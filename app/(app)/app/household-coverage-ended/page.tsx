@@ -6,7 +6,7 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { getUserHousehold, getHouseholdMembers } from "@/lib/household";
 
 export const metadata: Metadata = {
-  title: "Household subscription ended",
+  title: "Household Subscription Ended",
   robots: { index: false, follow: false },
 };
 

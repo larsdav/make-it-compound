@@ -359,9 +359,9 @@ export default async function DashboardBelowFold({
           {topCats.length > 0 ? (
             <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none px-6 py-5">
               <div className="flex items-center justify-between mb-5">
-                <p className="font-semibold text-brand-black dark:text-white">Top spending · {monthLabel}</p>
+                <p className="font-semibold text-brand-black dark:text-white">Top Spending · {monthLabel}</p>
                 <Link href="/app/transactions" className="text-xs text-brand-green font-medium hover:text-brand-gold transition-colors">
-                  All transactions →
+                  All Transactions →
                 </Link>
               </div>
               <div className="space-y-3">
@@ -407,9 +407,9 @@ export default async function DashboardBelowFold({
           {displayGoals.length > 0 ? (
             <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none px-6 py-5">
               <div className="flex items-center justify-between mb-5">
-                <p className="font-semibold text-brand-black dark:text-white">Active goals</p>
+                <p className="font-semibold text-brand-black dark:text-white">Active Goals</p>
                 <Link href="/app/goals" className="text-xs text-brand-green font-medium hover:text-brand-gold transition-colors">
-                  View all →
+                  View All →
                 </Link>
               </div>
               <div className="space-y-5">
@@ -489,9 +489,9 @@ export default async function DashboardBelowFold({
       {recentTxns.length > 0 && (
         <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none overflow-hidden">
           <div className="flex items-center justify-between px-6 py-4 border-b border-stone-100 dark:border-gray-800">
-            <p className="font-semibold text-brand-black dark:text-white">Recent transactions</p>
+            <p className="font-semibold text-brand-black dark:text-white">Recent Transactions</p>
             <Link href="/app/transactions" className="text-xs text-brand-green font-medium hover:text-brand-gold transition-colors">
-              See all →
+              See All →
             </Link>
           </div>
           <div className="divide-y divide-stone-100 dark:divide-gray-800">

@@ -20,7 +20,7 @@ import GoalProposalsPanel from "@/components/coach/GoalProposalsPanel";
 import CadencePanel from "@/components/coach/CadencePanel";
 
 export const metadata: Metadata = {
-  title: "Client · coach view",
+  title: "Client · Coach View",
   robots: { index: false, follow: false },
 };
 

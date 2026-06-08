@@ -13,7 +13,7 @@ import PageHeader from "@/components/app/PageHeader";
 import { fmtCents, fmtCentsRound as fmt } from "@/lib/format";
 
 export const metadata: Metadata = {
-  title: "Interest paid",
+  title: "Interest Paid",
   robots: { index: false, follow: false },
 };
 

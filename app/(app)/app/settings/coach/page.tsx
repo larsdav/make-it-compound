@@ -6,7 +6,7 @@ import CoachConnectForm from "./CoachConnectForm";
 import DisconnectButton from "./DisconnectButton";
 
 export const metadata: Metadata = {
-  title: "Coach connection",
+  title: "Coach Connection",
   robots: { index: false, follow: false },
 };
 

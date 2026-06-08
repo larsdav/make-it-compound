@@ -56,7 +56,7 @@ export default function DashboardCharts({ netWorthHistory, cashFlow }: Props) {
       {showNetWorth && (
         <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none px-6 py-5">
           <div className="flex items-center justify-between mb-4">
-            <p className="font-semibold text-brand-black dark:text-white">Net worth over time</p>
+            <p className="font-semibold text-brand-black dark:text-white">Net Worth Over Time</p>
             <div className="flex items-center gap-2">
               {availablePeriods.length > 1 && (
                 <div className="flex rounded-lg overflow-hidden border border-stone-200 dark:border-gray-700 text-[11px] font-semibold">
@@ -126,7 +126,7 @@ export default function DashboardCharts({ netWorthHistory, cashFlow }: Props) {
 
       {/* Cash flow */}
       <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none px-6 py-5">
-        <p className="font-semibold text-brand-black dark:text-white mb-4">Cash flow · Last 6 months</p>
+        <p className="font-semibold text-brand-black dark:text-white mb-4">Cash Flow · Last 6 Months</p>
         <ResponsiveContainer width="100%" height={160}>
           <BarChart data={cashFlow} barGap={2} barCategoryGap="30%">
             <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f5f5f4" />

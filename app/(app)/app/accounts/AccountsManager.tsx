@@ -709,7 +709,7 @@ export default function AccountsManager({
       {/* Grouping toggle */}
       {accounts.length > 0 && !formOpen && (
         <div className="flex items-center justify-end gap-2">
-          <span className="text-xs text-gray-500 dark:text-gray-400">Group by</span>
+          <span className="text-xs text-gray-500 dark:text-gray-400">Group By</span>
           <div className="inline-flex rounded-xl border border-stone-200 dark:border-gray-700 p-0.5 bg-white dark:bg-gray-900">
             {([["institution", "Bank"], ["type", "Type"]] as const).map(([val, label]) => (
               <button

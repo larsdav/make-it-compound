@@ -159,7 +159,7 @@ export function HouseholdSharePanel({ initialLinks, maxLinks }: Props) {
               disabled={creating}
               className="px-4 py-2 bg-brand-green text-white rounded-xl text-sm font-semibold hover:bg-brand-green/90 transition-colors disabled:opacity-50"
             >
-              {creating ? "Creating…" : "Create link"}
+              {creating ? "Creating…" : "Create Link"}
             </button>
           </div>
         </div>

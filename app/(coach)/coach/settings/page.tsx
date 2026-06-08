@@ -16,7 +16,7 @@ import PageShell from "@/components/app/PageShell";
 import PageHeader from "@/components/app/PageHeader";
 
 export const metadata: Metadata = {
-  title: "Coach · settings",
+  title: "Coach · Settings",
   robots: { index: false, follow: false },
 };
 
