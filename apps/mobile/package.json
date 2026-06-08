@@ -30,7 +30,7 @@
     "expo-font": "~13.0.4",
     "expo-haptics": "~14.0.0",
     "expo-image": "~2.0.0",
-    "expo-linking": "~7.0.3",
+    "expo-linking": "~56.0.13",
     "expo-local-authentication": "~15.0.1",
     "expo-network": "~7.0.4",
     "expo-notifications": "~0.29.10",
