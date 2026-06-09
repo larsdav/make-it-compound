@@ -44,7 +44,7 @@ export default function EditGoalScreen() {
   if (!query.data) {
     return (
       <ScreenContainer>
-        <Stack.Screen options={{ headerShown: true, title: "Edit goal" }} />
+        <Stack.Screen options={{ headerShown: true, title: "Edit Goal" }} />
         <SkeletonCard lines={3} />
       </ScreenContainer>
     );
@@ -53,7 +53,7 @@ export default function EditGoalScreen() {
   const g = query.data;
   return (
     <ScreenContainer>
-      <Stack.Screen options={{ headerShown: true, title: "Edit goal" }} />
+      <Stack.Screen options={{ headerShown: true, title: "Edit Goal" }} />
       <GoalForm
         submitting={mut.isPending}
         submitLabel="Save changes"

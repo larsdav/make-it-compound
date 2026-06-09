@@ -9,6 +9,7 @@ import { validateRequired, validateAmount, validateMask, hasErrors } from "@/lib
 import { Sparkline } from "@/components/app/Sparkline";
 import { fmtRelativeTime } from "@/lib/format";
 import { logClientError } from "@/lib/log-client";
+import type { ManagedRemovedAccount } from "@/components/plaid/PlaidLinkButton";
 
 // react-plaid-link is ~490 KB minified. Keep it out of the /app/accounts
 // initial bundle so LCP isn't paying for a chunk that only fires when the
@@ -327,6 +328,11 @@ export default function AccountsManager({
   const [saving, setSaving] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [disconnectingId, setDisconnectingId] = useState<string | null>(null);
+  // After the user removes accounts via Plaid Account Select (manage mode),
+  // these are the accounts that were detached to manual — the popup asks
+  // whether to also delete their transactions. null = popup closed.
+  const [removedAccounts, setRemovedAccounts] = useState<ManagedRemovedAccount[] | null>(null);
+  const [purgingRemoved, setPurgingRemoved] = useState(false);
   // Institution (default) vs type-based grouping lens.
   const [groupBy, setGroupBy] = useState<GroupBy>("institution");
   // Inline rename — works for both Plaid and manual accounts. Full edit
@@ -458,19 +464,59 @@ export default function AccountsManager({
   }
 
   async function handleDisconnect(itemId: string, institution: string) {
-    if (!confirm(`Disconnect ${institution}? Existing transactions stay, but new ones will stop syncing.`)) return;
+    if (!confirm(`Disconnect ${institution}? New transactions and balances will stop syncing.`)) return;
     setDisconnectingId(itemId);
     try {
       const res = await fetch(`/api/plaid/items/${itemId}/disconnect`, { method: "POST" });
-      const json = await res.json() as { ok?: boolean; error?: string; note?: string };
+      const json = await res.json() as { ok?: boolean; error?: string; note?: string; accounts?: ManagedRemovedAccount[] };
       if (!res.ok || !json.ok) {
         toast.error(json.error ?? "Could not disconnect");
         return;
       }
       toast.success(json.note ?? `${institution} disconnected.`);
       router.refresh();
+      // Offer to also delete the transaction history for this bank's accounts.
+      // Only worth prompting when there's actually history to remove.
+      const withTxns = (json.accounts ?? []).filter((a) => a.transactionCount > 0);
+      if (withTxns.length > 0) setRemovedAccounts(withTxns);
     } finally {
       setDisconnectingId(null);
+    }
+  }
+
+  // Manage-mode (Account Select) returned a set of removed accounts — already
+  // detached to manual server-side. Only surface the popup when something was
+  // actually removed; otherwise the button just refreshed the connection.
+  function handleManaged(removed: ManagedRemovedAccount[]) {
+    if (removed.length > 0) setRemovedAccounts(removed);
+  }
+
+  // "Delete transactions" choice in the popup: delete each detached account
+  // (which now also clears its ledger transactions). "Keep" simply dismisses —
+  // the accounts already live on as frozen manual accounts.
+  async function handlePurgeRemoved() {
+    if (!removedAccounts) return;
+    setPurgingRemoved(true);
+    try {
+      let failed = 0;
+      for (const acct of removedAccounts) {
+        const result = await deleteAccount(acct.id);
+        if (result.error) { failed++; toast.error(`Couldn't remove ${acct.name}: ${result.error}`); }
+      }
+      if (failed === 0) {
+        toast.success(
+          removedAccounts.length === 1
+            ? "Removed account and its transactions."
+            : `Removed ${removedAccounts.length} accounts and their transactions.`,
+        );
+      }
+      setRemovedAccounts(null);
+      router.refresh();
+    } catch (e) {
+      logClientError("accounts.purge_removed_failed", e, { module: "accounts.manager" });
+      toast.error("Couldn't delete the transactions. Check your connection and try again.");
+    } finally {
+      setPurgingRemoved(false);
     }
   }
 
@@ -544,14 +590,14 @@ export default function AccountsManager({
           </p>
           <div className="flex flex-col sm:flex-row gap-2 justify-center">
             <PlaidLinkButton
-              label="Connect a bank →"
+              label="Connect a Bank →"
               className="inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-brand-green text-white rounded-xl text-sm font-semibold hover:bg-brand-green/90 transition-colors disabled:opacity-50"
             />
             <button
               onClick={() => setShowAdd(true)}
               className="inline-flex items-center justify-center gap-1.5 px-4 py-2 border border-stone-200 dark:border-gray-600 text-brand-black dark:text-white rounded-xl text-sm font-semibold hover:bg-stone-50 dark:hover:bg-gray-800 transition-colors"
             >
-              <span className="text-lg leading-none" aria-hidden="true">+</span> Add manually
+              <span className="text-lg leading-none" aria-hidden="true">+</span> Add Manually
             </button>
           </div>
         </div>
@@ -564,14 +610,14 @@ export default function AccountsManager({
         <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none p-4">
           <div className="flex flex-wrap items-center gap-2">
             <PlaidLinkButton
-              label="Connect a bank"
+              label="Connect a Bank"
               className="inline-flex items-center gap-1.5 px-4 py-2 bg-brand-green text-white rounded-xl text-sm font-semibold hover:bg-brand-green/90 transition-colors disabled:opacity-50"
             />
             <button
               onClick={() => { setAddInitial(undefined); setShowInvestPicker(false); setShowAdd(true); }}
               className="inline-flex items-center gap-1.5 px-4 py-2 border border-stone-200 dark:border-gray-600 text-brand-black dark:text-white rounded-xl text-sm font-semibold hover:bg-stone-50 dark:hover:bg-gray-800 transition-colors"
             >
-              <span className="text-lg leading-none" aria-hidden="true">+</span> Add manually
+              <span className="text-lg leading-none" aria-hidden="true">+</span> Add Manually
             </button>
             <button
               onClick={() => setShowInvestPicker(v => !v)}
@@ -582,7 +628,7 @@ export default function AccountsManager({
                   : "border-stone-200 dark:border-gray-600 text-brand-black dark:text-white hover:bg-stone-50 dark:hover:bg-gray-800"
               }`}
             >
-              <span className="text-lg leading-none" aria-hidden="true">+</span> Add investment
+              <span className="text-lg leading-none" aria-hidden="true">+</span> Add Investment
             </button>
           </div>
 
@@ -642,7 +688,7 @@ export default function AccountsManager({
       {showAdd && (
         <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none p-4">
           <p className="text-sm font-semibold text-brand-black dark:text-white mb-3">
-            {addInitial?.type === "investment" ? "Add investment account" : "Add manual account"}
+            {addInitial?.type === "investment" ? "Add Investment Account" : "Add Manual Account"}
           </p>
           <form id="add-acct-form" onSubmit={handleCreate} noValidate aria-label="Add new account" />
           <AccountForm
@@ -663,7 +709,7 @@ export default function AccountsManager({
       {/* Grouping toggle */}
       {accounts.length > 0 && !formOpen && (
         <div className="flex items-center justify-end gap-2">
-          <span className="text-xs text-gray-500 dark:text-gray-400">Group by</span>
+          <span className="text-xs text-gray-500 dark:text-gray-400">Group By</span>
           <div className="inline-flex rounded-xl border border-stone-200 dark:border-gray-700 p-0.5 bg-white dark:bg-gray-900">
             {([["institution", "Bank"], ["type", "Type"]] as const).map(([val, label]) => (
               <button
@@ -729,17 +775,30 @@ export default function AccountsManager({
                 <p className={`text-sm font-semibold tabular-nums ${groupBalance >= 0 ? "text-brand-black dark:text-white" : "text-rose-600"}`}>
                   {fmt(Math.abs(groupBalance))}
                 </p>
-                {/* Disconnect lives in the institution header (Plaid items the
-                    caller owns). Switch to "Bank" grouping to manage these. */}
+                {/* Manage + Disconnect live in the institution header (Plaid
+                    items the caller owns). "Manage accounts" opens Plaid's
+                    Account Select so the user can remove a single account
+                    without dropping the whole bank. Switch to "Bank" grouping
+                    to see these. */}
                 {ownedItems.map((it) => (
-                  <button
-                    key={it.id}
-                    onClick={() => handleDisconnect(it.id, it.institution_name ?? "this bank")}
-                    disabled={disconnectingId === it.id}
-                    className="px-2.5 py-1 text-xs font-semibold text-rose-600 border border-rose-200 rounded-lg hover:bg-rose-50 disabled:opacity-50 transition-colors"
-                  >
-                    {disconnectingId === it.id ? "Disconnecting…" : "Disconnect"}
-                  </button>
+                  <span key={it.id} className="flex items-center gap-2">
+                    {it.status !== "needs_reauth" && (
+                      <PlaidLinkButton
+                        mode="manage"
+                        itemId={it.id}
+                        label="Manage Accounts"
+                        onManaged={handleManaged}
+                        className="px-2.5 py-1 text-xs font-semibold text-brand-green border border-brand-green/30 rounded-lg hover:bg-brand-green/5 disabled:opacity-50 transition-colors"
+                      />
+                    )}
+                    <button
+                      onClick={() => handleDisconnect(it.id, it.institution_name ?? "this bank")}
+                      disabled={disconnectingId === it.id}
+                      className="px-2.5 py-1 text-xs font-semibold text-rose-600 border border-rose-200 rounded-lg hover:bg-rose-50 disabled:opacity-50 transition-colors"
+                    >
+                      {disconnectingId === it.id ? "Disconnecting…" : "Disconnect"}
+                    </button>
+                  </span>
                 ))}
               </div>
             </div>
@@ -949,6 +1008,59 @@ export default function AccountsManager({
 
       {/* Plaid trust info — collapsed by default so it isn't permanent noise. */}
       {hasPlaidAccounts && !formOpen && <PlaidInfoCard />}
+
+      {/* Removed-account transactions prompt — shown after Account Select
+          detaches one or more accounts. They're already frozen as manual
+          accounts; the user decides whether to also wipe their history. */}
+      {removedAccounts && removedAccounts.length > 0 && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="removed-accts-title"
+        >
+          <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-xl border border-stone-200 dark:border-gray-800 max-w-md w-full p-6">
+            <p id="removed-accts-title" className="text-base font-semibold text-brand-black dark:text-white mb-1">
+              Delete transaction history?
+            </p>
+            <p className="text-sm text-gray-500 dark:text-gray-400 mb-4">
+              {removedAccounts.length === 1 ? "This account is" : `These ${removedAccounts.length} accounts are`} no
+              longer syncing. Do you also want to delete {removedAccounts.length === 1 ? "its" : "their"} transaction
+              history? If you keep it, the history stays and you can delete it anytime.
+            </p>
+            <ul className="space-y-1.5 mb-5 max-h-48 overflow-y-auto">
+              {removedAccounts.map((a) => (
+                <li key={a.id} className="flex items-center justify-between text-sm bg-stone-50 dark:bg-gray-800 rounded-lg px-3 py-2">
+                  <span className="font-medium text-brand-black dark:text-white truncate">
+                    {a.name}{a.mask ? ` ····${a.mask}` : ""}
+                  </span>
+                  <span className="text-xs text-gray-500 dark:text-gray-400 shrink-0 ml-2">
+                    {a.transactionCount} transaction{a.transactionCount === 1 ? "" : "s"}
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => { setRemovedAccounts(null); toast.success("Kept transaction history."); router.refresh(); }}
+                disabled={purgingRemoved}
+                className="px-4 py-2 text-sm font-semibold text-brand-black dark:text-white border border-stone-200 dark:border-gray-600 rounded-xl hover:bg-stone-50 dark:hover:bg-gray-800 transition-colors disabled:opacity-50"
+              >
+                Keep transactions
+              </button>
+              <button
+                type="button"
+                onClick={handlePurgeRemoved}
+                disabled={purgingRemoved}
+                className="px-4 py-2 text-sm font-semibold text-white bg-rose-600 rounded-xl hover:bg-rose-700 transition-colors disabled:opacity-50"
+              >
+                {purgingRemoved ? "Deleting…" : "Delete transactions"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

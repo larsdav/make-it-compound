@@ -53,11 +53,11 @@ export async function getCategoriesForUser(
   if (cached) {
     try {
       const list = JSON.parse(cached) as CategoryLite[];
-      log.info("categories_cache_hit", { userId, count: list.length });
+      log.debug("categories_cache_hit", { userId, count: list.length });
       return list;
     } catch { /* recompute */ }
   }
-  log.info("categories_cache_miss", { userId });
+  log.debug("categories_cache_miss", { userId });
 
   const { results } = await env.DB_CORE
     .prepare(
@@ -90,7 +90,7 @@ export async function getCategoriesForUser(
     }));
 
   await env.KV_CACHE.put(key(userId), JSON.stringify(list), { expirationTtl: TTL_SECONDS });
-  log.info("categories_cache_put", { userId, count: list.length, ttl: TTL_SECONDS });
+  log.debug("categories_cache_put", { userId, count: list.length, ttl: TTL_SECONDS });
   return list;
 }
 
@@ -102,7 +102,15 @@ export async function invalidateCategoriesForUser(
   userId: string,
   env:    CompoundEnv,
 ): Promise<void> {
-  await env.KV_CACHE.delete(key(userId));
+  // A category's flow_role (saving/investing) drives the wealth-building
+  // rollup, so tagging/retagging/archiving one must refresh that cache too.
+  // Scope-discriminated key, so a single bust covers the household. Dynamic
+  // import avoids a static cycle (wealth-building → household → …).
+  const { invalidateWealthBuildingCaches } = await import("@/lib/wealth-building");
+  await Promise.all([
+    env.KV_CACHE.delete(key(userId)),
+    invalidateWealthBuildingCaches(userId, env),
+  ]);
   log.info("categories_cache_invalidated", { userId });
 }
 

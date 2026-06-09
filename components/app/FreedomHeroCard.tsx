@@ -202,7 +202,7 @@ export default function FreedomHeroCard({
                 />
               )}
               {savingsRatePct !== null && (
-                <Stat label="Savings rate" value={`${savingsRatePct}%`} hint={savingsRatePct >= 20 ? "great — 20%+ " : "aim for 20%"} />
+                <Stat label="Savings Rate" value={`${savingsRatePct}%`} hint={savingsRatePct >= 20 ? "great — 20%+ " : "aim for 20%"} />
               )}
             </>
           )}

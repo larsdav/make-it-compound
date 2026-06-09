@@ -6,6 +6,8 @@ export {
   dbRenameAccount,
   dbUpdateAccount,
   dbDeleteAccount,
+  dbDeleteAccountTransactions,
+  dbDetachPlaidAccountToManual,
 } from "./accounts";
 export type { AccountData } from "./accounts";
 
@@ -49,3 +51,9 @@ export {
   dbDeletePaySchedule,
 } from "./pay-schedules";
 export type { PayScheduleRow } from "./pay-schedules";
+
+export {
+  dbSendCoachMessage,
+  dbMarkThreadRead,
+} from "./coach-messages";
+export type { SendCoachMessageInput, SendCoachMessageResult } from "./coach-messages";

@@ -29,6 +29,9 @@ import type {
   PlaidLinkTokenResponse,
   VersionResponse,
   WealthBuildingResponse,
+  NetWorthMilestoneResponse,
+  CoachMessagesResponse,
+  CoachMessageSendResponse,
 } from "./types";
 
 // ── Mobile-only ────────────────────────────────────────────────────────────
@@ -275,6 +278,14 @@ export const deleteDebt = (id: string) =>
 export const listRecurring = (): Promise<RecurringResponse> =>
   api("/api/insights/recurring");
 
+// ── Net-worth milestone ─────────────────────────────────────────────────────
+
+export const getNetWorthMilestone = (): Promise<NetWorthMilestoneResponse> =>
+  api("/api/milestones/net-worth");
+
+export const dismissNetWorthMilestone = (key: string) =>
+  api(`/api/milestones/net-worth?key=${encodeURIComponent(key)}`, { method: "DELETE" });
+
 // ── Notifications ──────────────────────────────────────────────────────────
 
 export const listNotifications = (): Promise<NotificationsResponse> =>
@@ -322,11 +333,39 @@ export const removeHouseholdMember = (userId: string) =>
 
 // ── Plaid ──────────────────────────────────────────────────────────────────
 
-export const createPlaidLinkToken = (): Promise<PlaidLinkTokenResponse> =>
-  api("/api/plaid/link-token/create", { method: "POST", body: {} });
+export const createPlaidLinkToken = (
+  // mode "reauth" reconnects a broken Item; "manage" opens Account Select so
+  // the user can add/remove individual accounts. Both require `itemId`.
+  opts?: { mode?: "create" | "reauth" | "manage"; itemId?: string },
+): Promise<PlaidLinkTokenResponse> =>
+  api("/api/plaid/link-token/create", {
+    method: "POST",
+    body: opts?.mode && opts.mode !== "create"
+      ? { mode: opts.mode, itemId: opts.itemId }
+      : {},
+  });
 
 export const exchangePlaidPublicToken = (publicToken: string, metadata: unknown) =>
   api("/api/plaid/exchange", { method: "POST", body: { publicToken, metadata } });
+
+/** Account detached by Account Select (manage mode). */
+export interface PlaidRemovedAccount {
+  id: string;
+  name: string;
+  mask: string | null;
+  transactionCount: number;
+}
+
+/**
+ * After the user edits account selection in Plaid Link (manage mode), reconcile
+ * our rows against Plaid. Accounts Plaid no longer reports are detached to
+ * frozen manual accounts and returned here with their transaction counts, so
+ * the caller can offer to delete the transactions (= DELETE /api/accounts/:id).
+ */
+export const reconcilePlaidAccounts = (
+  itemId: string,
+): Promise<{ removed: PlaidRemovedAccount[] }> =>
+  api(`/api/plaid/items/${itemId}/reconcile-accounts`, { method: "POST" });
 
 // ── Stripe ─────────────────────────────────────────────────────────────────
 
@@ -349,6 +388,18 @@ export const getMonthlyReport = (month: string): Promise<MonthlyReport> =>
 /** Fetch the rendered monthly-report PDF as base64 (for share/save). */
 export const downloadMonthlyReportPdf = (month: string): Promise<string> =>
   apiBinaryBase64(`/api/reports/monthly/${month}/pdf`);
+
+// ── Coach messages ───────────────────────────────────────────────────────────
+
+/** The client's thread with their active coach. 404 when not connected. */
+export const getCoachMessages = (): Promise<CoachMessagesResponse> =>
+  api("/api/coach/messages");
+
+export const sendCoachMessage = (body: string): Promise<CoachMessageSendResponse> =>
+  api("/api/coach/messages", { method: "POST", body: { body } });
+
+export const markCoachThreadRead = (): Promise<{ ok: true }> =>
+  api("/api/coach/messages", { method: "PATCH" });
 
 // ── Net worth ──────────────────────────────────────────────────────────────
 

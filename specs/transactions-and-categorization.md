@@ -26,6 +26,14 @@ be confused.
 - **Category cache invalidation is mandatory.** After any create/update/delete/
   archive of a category, call `invalidateCategoriesForUser(userId, env)`
   (KV `categories:<userId>:v3`). Active contract in CLAUDE.md.
+- **Transaction writes bust the dashboard-aggregate cache.** The dashboard's
+  6-month cash-flow trend + prior-3-month category spend are KV-cached
+  (`lib/dashboard-agg-cache.ts`, household-scoped, month-keyed, 6h TTL). Any
+  add/edit/delete/recategorize/split — and any Plaid sync that lands new/changed
+  rows — MUST call `invalidateRecurringCaches(userId, env)`, which now busts the
+  recurring caches AND these dashboard aggregates in one call. Web Server Actions
+  bust eagerly; the mobile `/api/*` mutation path relies on the TTL. Active
+  contract in CLAUDE.md.
 - **Every transaction query filters by `user_id`** (D1 has no RLS) and uses a
   `LIMIT`. No `SELECT *`; cursor pagination, not OFFSET. See
   [database-and-migrations.md](database-and-migrations.md).
@@ -115,6 +123,9 @@ be confused.
   `lib/categories/flow-role.ts` — `kind`/`flow_role` mapping
 - `lib/categories-cache.ts` — `invalidateCategoriesForUser` + KV key
   `categories:<userId>:v3` (the `v3` bump is because `flow_role` was added)
+- `lib/dashboard-agg-cache.ts` — KV-cached dashboard cash-flow + prev-3-month
+  aggregates (`dash-cf:`/`dash-prevagg:` keys); busted via
+  `invalidateRecurringCaches`
 - `lib/transactions/` — transaction logic, splits, `transferExclusionClause`
 - `lib/transfers/` — transfer pairing (0038)
 - `lib/onboarding/default-category-rules.ts` — default rule seed

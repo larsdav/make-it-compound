@@ -147,6 +147,13 @@ jobs:
     needs: setup
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # gitleaks-action lists the PR's commits on pull_request events, which
+    # needs pull-requests: read. The top-level block only grants
+    # contents: read, so without this the API call 403s
+    # ("Resource not accessible by integration").
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@v4
         with:

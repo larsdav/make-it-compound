@@ -50,7 +50,9 @@ export type BudgetAlertTier = "warning" | "over";
  * Pure tier decision. Returns the alert tier a category has reached, or null
  * when it's still under the warning line (or has no real envelope).
  *
- *   • `over`    when spend ≥ 100% of envelope.
+ *   • `over`    when spend > 100% of envelope (strictly over — matches the
+ *               budget page's `spent > budgetAmt` row math; spend landing
+ *               exactly on the limit is at 100%, not over).
  *   • `warning` when spend ≥ thresholdPct% of envelope AND thresholdPct < 100.
  *   • `null`    otherwise, or when the envelope is non-positive.
  */
@@ -61,7 +63,7 @@ export function budgetAlertTier(
 ): BudgetAlertTier | null {
   if (envelopeCents <= 0) return null;
   const ratio = spentCents / envelopeCents;
-  if (ratio >= 1) return "over";
+  if (ratio > 1) return "over";
   if (thresholdPct < 100 && ratio >= thresholdPct / 100) return "warning";
   return null;
 }

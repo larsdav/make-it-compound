@@ -22,9 +22,9 @@ export default function SessionNotesPanel({ clientId, initialNotes }: Props) {
   return (
     <section className="bg-white dark:bg-gray-900 rounded-2xl p-5 shadow-sm">
       <header className="flex items-baseline justify-between mb-3">
-        <h2 className="text-sm font-bold text-brand-black dark:text-white">Session notes</h2>
+        <h2 className="text-sm font-bold text-brand-black dark:text-white">Session Notes</h2>
         <Link href={`/coach/clients/${clientId}/notes`} className="text-xs text-brand-green underline">
-          Add / edit
+          Edit
         </Link>
       </header>
       <p className="text-xs text-gray-500 mb-4">Coach-private · encrypted</p>

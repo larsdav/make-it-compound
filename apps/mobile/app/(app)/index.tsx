@@ -29,6 +29,7 @@ import { typography } from "@/theme/typography";
 import { radius } from "@/theme/tokens";
 import {
   boot, listAccounts, listGoals, listTransactions, upsertNetWorthSnapshot, getWealthBuilding,
+  getNetWorthMilestone, dismissNetWorthMilestone,
 } from "@/api/endpoints";
 import { qk } from "@/api/queryClient";
 import type { BootResponse } from "@/api/types";
@@ -52,13 +53,27 @@ export default function DashboardScreen() {
   // the card hides itself when nothing was set aside, matching the web dashboard.
   const wealthQ = useQuery({ queryKey: qk.wealthBuilding, queryFn: () => getWealthBuilding(1) });
 
+  // Net-worth milestone (round-number ladder + all-time high). Mirrors the web
+  // dashboard banner; the server derives it from net_worth_snapshots and tracks
+  // dismissal per-milestone in KV. Locally hide on dismiss for instant feedback.
+  const milestoneQ = useQuery({ queryKey: qk.netWorthMilestone, queryFn: getNetWorthMilestone });
+  const [milestoneDismissed, setMilestoneDismissed] = useState(false);
+  const milestone = milestoneQ.data?.milestone ?? null;
+  const showMilestone = !!milestone && !milestoneQ.data?.dismissed && !milestoneDismissed;
+  const onDismissMilestone = useCallback(() => {
+    if (!milestone) return;
+    setMilestoneDismissed(true);
+    dismissNetWorthMilestone(milestone.key).catch(() => {});
+  }, [milestone]);
+
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
     await Promise.all([
       bootQ.refetch(), accountsQ.refetch(), goalsQ.refetch(), txQ.refetch(), wealthQ.refetch(),
+      milestoneQ.refetch(),
     ]);
     setRefreshing(false);
-  }, [bootQ, accountsQ, goalsQ, txQ, wealthQ]);
+  }, [bootQ, accountsQ, goalsQ, txQ, wealthQ, milestoneQ]);
 
   // Derived: net worth (assets − liabilities). Credit balances are
   // stored as negative current_balance_cents, so a simple sum works.
@@ -182,12 +197,36 @@ export default function DashboardScreen() {
             <View style={styles.emptyHeroIcon}>
               <Ionicons name="link" size={22} color={colors.brand.green} />
             </View>
-            <Text style={[typography.h2, { color: colors.brand.green }]}>Connect your first account</Text>
+            <Text style={[typography.h2, { color: colors.brand.green }]}>Connect Your First Account</Text>
             <Text style={[typography.body, { color: colors.text.secondary, marginTop: 6 }]}>
               Plaid keeps your transactions in sync. Open Accounts to get started.
             </Text>
           </Card>
         )}
+
+        {/* Net-worth milestone celebration (auto-hides when none / dismissed) */}
+        {showMilestone && milestone ? (
+          <Card variant="tint" style={styles.milestoneCard} testID="dashboard-milestone">
+            <View style={styles.milestoneRow}>
+              <Text style={{ fontSize: 26 }} accessibilityElementsHidden>🏆</Text>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.cardLabel}>Milestone</Text>
+                <Text style={[typography.h3, { color: colors.text.primary, marginTop: 2 }]}>{milestone.title}</Text>
+                <Text style={[typography.caption, { color: colors.text.secondary, marginTop: 4 }]}>
+                  {milestone.narrative}
+                </Text>
+              </View>
+              <Pressable
+                onPress={onDismissMilestone}
+                hitSlop={10}
+                accessibilityRole="button"
+                accessibilityLabel="Dismiss milestone"
+              >
+                <Ionicons name="close" size={18} color={colors.text.muted} />
+              </Pressable>
+            </View>
+          </Card>
+        ) : null}
 
         {/* Wealth-building rollup (auto-hides when nothing tagged) */}
         {wealthQ.data ? <WealthBuildingCard totals={wealthQ.data} /> : null}
@@ -351,6 +390,8 @@ const styles = StyleSheet.create({
   emptyHeroIcon:{ width: 44, height: 44, borderRadius: 22, backgroundColor: colors.surface.card, alignItems: "center", justifyContent: "center", marginBottom: 12 },
 
   card:         { padding: 16 },
+  milestoneCard:{ padding: 16 },
+  milestoneRow: { flexDirection: "row", alignItems: "flex-start", gap: 12 },
   cardLabel:    { ...typography.overline, color: colors.text.muted },
   goalHead:     { flexDirection: "row", alignItems: "center", gap: 12 },
   goalEmoji:    { width: 42, height: 42, borderRadius: radius.md, backgroundColor: colors.brand.greenLight, alignItems: "center", justifyContent: "center" },

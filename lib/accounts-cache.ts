@@ -33,11 +33,11 @@ export async function getAccountsLiteForUser(
   if (cached) {
     try {
       const list = JSON.parse(cached) as AccountLite[];
-      log.info("accounts_cache_hit", { userId, count: list.length });
+      log.debug("accounts_cache_hit", { userId, count: list.length });
       return list;
     } catch { /* recompute */ }
   }
-  log.info("accounts_cache_miss", { userId });
+  log.debug("accounts_cache_miss", { userId });
 
   const { results } = await env.DB_CORE
     .prepare("SELECT id, name, mask FROM accounts WHERE user_id = ? ORDER BY name LIMIT 200")
@@ -51,7 +51,7 @@ export async function getAccountsLiteForUser(
   }));
 
   await env.KV_CACHE.put(key(userId), JSON.stringify(list), { expirationTtl: TTL_SECONDS });
-  log.info("accounts_cache_put", { userId, count: list.length, ttl: TTL_SECONDS });
+  log.debug("accounts_cache_put", { userId, count: list.length, ttl: TTL_SECONDS });
   return list;
 }
 

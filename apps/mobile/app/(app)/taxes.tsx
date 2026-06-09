@@ -86,7 +86,7 @@ export default function TaxesScreen() {
       ) : !query.data || sorted.length === 0 ? (
         <EmptyState
           icon="receipt-outline"
-          title="No deductible activity yet"
+          title="No Deductible Activity Yet"
           body="Tag categories with a tax line in Settings → Categories on the web to start tracking deductions."
         />
       ) : (

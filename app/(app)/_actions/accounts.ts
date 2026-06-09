@@ -14,7 +14,7 @@ import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
 import { ledgerForUser } from "@/lib/db/ledger";
 import {
   dbCreateAccount, dbRenameAccount, dbUpdateAccount, dbDeleteAccount,
-  dbUpsertNetWorthSnapshot,
+  dbDeleteAccountTransactions, dbUpsertNetWorthSnapshot,
 } from "@/lib/mutations";
 import { getDbs } from "./shared";
 
@@ -201,6 +201,23 @@ export async function deleteAccount(id: string) {
   if (changes === 0) {
     void detectUnauthorizedAccess({ requestingUserId: user.id, targetResourceId: id, resourceType: "account" });
     return { error: "Account not found." };
+  }
+  // `transactions` live in compound-ledger, not core — deleting the account
+  // row above does NOT cascade across DBs. Clear the account's transactions
+  // explicitly so "delete account" honors its promise of removing linked
+  // transactions instead of orphaning them in the ledger.
+  const ledger = openWriteSession(ledgerForUser(user.id, env));
+  try {
+    await dbDeleteAccountTransactions(
+      ledger as unknown as Parameters<typeof dbDeleteAccountTransactions>[0],
+      user.id,
+      id,
+    );
+  } catch (err) {
+    // The account row is already gone; a ledger failure here leaves orphaned
+    // transactions but must not surface as a hard error to the user. Log via
+    // audit so the orphan is traceable.
+    void auditAction({ userId: user.id, action: "account.delete_transactions", resourceType: "account", resourceId: id, success: false, metadata: { error: toUserMessage(err) } });
   }
   void auditAction({
     userId:       user.id,

@@ -5,6 +5,7 @@ import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
 import { listThread } from "@/lib/coach/messages";
 import MessageThread from "@/components/coach/MessageThread";
+import RealtimeMount from "@/components/portal/RealtimeMount";
 
 export const metadata: Metadata = {
   title: "Coach · Messages",
@@ -31,7 +32,7 @@ export default async function ClientCoachThreadPage() {
   if (!connection) {
     return (
       <div className="max-w-2xl mx-auto px-6 py-12">
-        <h1 className="text-2xl font-bold text-brand-black dark:text-white mb-3">Coach messages</h1>
+        <h1 className="text-2xl font-bold text-brand-black dark:text-white mb-3">Coach Messages</h1>
         <p className="text-sm text-gray-500 mb-4">
           You&apos;re not connected to a coach yet.
         </p>
@@ -56,6 +57,7 @@ export default async function ClientCoachThreadPage() {
         counterpartyName={connection.coach_name}
         initialMessages={messages}
       />
+      <RealtimeMount tables={["coach_messages"]} />
     </div>
   );
 }

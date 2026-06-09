@@ -182,7 +182,7 @@ export default function TransactionDetailScreen() {
             {noteDraft !== null && noteDraft !== (tx.notes ?? "") ? (
               <View style={{ marginTop: 12 }}>
                 <Button
-                  label="Save note"
+                  label="Save Note"
                   loading={setNoteMut.isPending}
                   onPress={() => setNoteMut.mutate(noteDraft)}
                   testID="tx-detail-save-note"
@@ -193,7 +193,7 @@ export default function TransactionDetailScreen() {
 
           {isManual ? (
             <Button
-              label="Delete transaction"
+              label="Delete Transaction"
               variant="destructive"
               icon="trash-outline"
               testID="tx-detail-delete"

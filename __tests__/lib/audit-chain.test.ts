@@ -1,5 +1,9 @@
 import crypto from "node:crypto";
 import { verifyAuditChainRows, type AuditChainRow } from "@/lib/audit";
+import {
+  isDocumentedChainBreak,
+  KNOWN_AUDIT_CHAIN_BREAKS,
+} from "@/lib/audit-known-breaks";
 
 // Re-implement the canonical payload + hash the same way lib/audit.ts does, so
 // the test builds chains the verifier will accept. This also pins the
@@ -111,5 +115,54 @@ describe("verifyAuditChainRows", () => {
     const { ok, broken } = await verifyAuditChainRows(rows);
     expect(ok).toBe(true);
     expect(broken).toEqual([]);
+  });
+});
+
+describe("documented chain breaks (GDPR-erasure registry)", () => {
+  const entry = KNOWN_AUDIT_CHAIN_BREAKS[0]!;
+
+  // Build an orphan row whose parent was erased: content-consistent (rule 1
+  // passes) but its prev_hash points at a now-deleted parent (rule 2 would
+  // normally fire). Placed at index 1 so it is NOT the window-boundary anchor.
+  function makeOrphan(id: string, prevHash: string): AuditChainRow {
+    const base = {
+      id, user_id: null, action: "subscription.updated",
+      resource_type: "subscription" as string | null, resource_id: "evt_x" as string | null,
+      success: 1, metadata: "{}", created_at: "2026-05-27T13:38:00.643Z",
+    };
+    return { ...base, prev_hash: prevHash, row_hash: sha256Hex(canonical(base) + prevHash) };
+  }
+
+  it("isDocumentedChainBreak matches only the exact (id, prev_hash) pair", () => {
+    expect(isDocumentedChainBreak(entry.orphanId, entry.deletedParentHash)).toBe(true);
+    expect(isDocumentedChainBreak(entry.orphanId, "deadbeef".repeat(8))).toBe(false);
+    expect(isDocumentedChainBreak("not-a-real-id", entry.deletedParentHash)).toBe(false);
+  });
+
+  it("forgives a registered orphan whose parent was erased (rule 2)", async () => {
+    const anchor = makeRow(0, GENESIS); // a normal genesis-rooted row at index 0
+    const orphan = makeOrphan(entry.orphanId, entry.deletedParentHash);
+    const { ok, broken } = await verifyAuditChainRows([anchor, orphan]);
+    expect(ok).toBe(true);
+    expect(broken).toEqual([]);
+  });
+
+  it("still fires for a NEW orphan whose prev_hash is not in the registry", async () => {
+    const anchor = makeRow(0, GENESIS);
+    const orphan = makeOrphan(entry.orphanId, sha256Hex("a-different-deleted-parent"));
+    const { ok, broken } = await verifyAuditChainRows([anchor, orphan]);
+    expect(ok).toBe(false);
+    expect(broken).toContain(entry.orphanId);
+  });
+
+  it("still fires when a registered orphan is itself edited in place (rule 1)", async () => {
+    const anchor = makeRow(0, GENESIS);
+    const orphan = makeOrphan(entry.orphanId, entry.deletedParentHash);
+    // Tamper with content but leave row_hash stale — rule 1 must catch it even
+    // though the (id, prev_hash) pair is registered.
+    const edited = { ...orphan, action: "auth.logout" };
+    const { ok, broken } = await verifyAuditChainRows([anchor, edited]);
+    expect(ok).toBe(false);
+    expect(broken).toContain(entry.orphanId);
   });
 });

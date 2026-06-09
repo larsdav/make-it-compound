@@ -11,6 +11,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized, badRequest, serverError } from "@/lib/api-error";
+import { jsonPrivate } from "@/lib/http-cache";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "api.goals" });
@@ -112,7 +113,7 @@ export async function GET() {
       } satisfies GoalResponse;
     });
 
-    return NextResponse.json({ goals: items } satisfies GoalsResponse);
+    return jsonPrivate({ goals: items } satisfies GoalsResponse);
   } catch (err) {
     logger.error("GET /api/goals failed", { userId: user.id, err });
     return serverError();

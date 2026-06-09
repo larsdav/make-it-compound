@@ -94,7 +94,7 @@ export function BudgetHealthScore({ initialData }: { initialData?: Payload }) {
           <button
             type="button"
             onClick={() => setExpanded(true)}
-            aria-label={`Health score ${score} of 100 — tap to open breakdown`}
+            aria-label={`Health Score ${score} of 100 — tap to open breakdown`}
             className="relative shrink-0 rounded-full focus:outline-none focus:ring-2 focus:ring-brand-green focus:ring-offset-2 dark:focus:ring-offset-gray-900"
           >
             <div
@@ -103,7 +103,7 @@ export function BudgetHealthScore({ initialData }: { initialData?: Payload }) {
                 background: `conic-gradient(${color} ${arcPct}deg, #e7e5e4 ${arcPct}deg)`,
               }}
               role="progressbar"
-              aria-label="Budget health score"
+              aria-label="Budget Health Score"
               aria-valuemin={0}
               aria-valuemax={100}
               aria-valuenow={score}
@@ -120,7 +120,7 @@ export function BudgetHealthScore({ initialData }: { initialData?: Payload }) {
 
           <div className="flex-1 min-w-0 flex flex-col">
             <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 mb-1.5">
-              <h2 className="text-xs sm:text-sm font-bold text-brand-black dark:text-white uppercase tracking-wider">Health score</h2>
+              <h2 className="text-xs sm:text-sm font-bold text-brand-black dark:text-white uppercase tracking-wider">Health Score</h2>
               {delta !== null && delta !== 0 && (
                 <span className={`text-[11px] sm:text-xs font-semibold ${delta > 0 ? "text-emerald-600" : "text-rose-600"}`}>
                   {delta > 0 ? "↑" : "↓"} {Math.abs(delta)} vs last week
@@ -206,7 +206,7 @@ function HealthScoreModal({ score, color, arcPct, delta, narrative, components, 
         </button>
 
         <div className="p-6 sm:p-8">
-          <h2 id="health-modal-title" className="text-xs sm:text-sm font-bold text-brand-black dark:text-white uppercase tracking-wider mb-1">Budget health score</h2>
+          <h2 id="health-modal-title" className="text-xs sm:text-sm font-bold text-brand-black dark:text-white uppercase tracking-wider mb-1">Budget Health Score</h2>
           {delta !== null && delta !== 0 && (
             <p className={`text-xs font-semibold mb-4 ${delta > 0 ? "text-emerald-600" : "text-rose-600"}`}>
               {delta > 0 ? "↑" : "↓"} {Math.abs(delta)} vs last week
@@ -240,7 +240,7 @@ function HealthScoreModal({ score, color, arcPct, delta, narrative, components, 
               <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3 mb-2">
                 {[
                   { label: "Spending vs. budget",   value: components.spendingVsBudget },
-                  { label: "Savings rate",          value: components.savingsRate },
+                  { label: "Savings Rate",          value: components.savingsRate },
                   { label: "Category consistency",  value: components.categoryConsistency },
                   { label: "Engagement",            value: components.engagement },
                 ].map((row) => (
@@ -288,7 +288,7 @@ function EmptyStateWithCompute({ onComputed }: { onComputed: () => void }) {
 
   return (
     <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-5 sm:p-6 h-full min-h-[200px] flex flex-col items-center justify-center text-center">
-      <h2 className="text-sm font-bold text-brand-black dark:text-white uppercase tracking-wider mb-1">Budget health score</h2>
+      <h2 className="text-sm font-bold text-brand-black dark:text-white uppercase tracking-wider mb-1">Budget Health Score</h2>
       <p className="text-sm text-gray-500 dark:text-gray-400 mb-4 max-w-xs">
         Your weekly score lands every Monday morning. Want it now? Calculate the current week on demand.
       </p>

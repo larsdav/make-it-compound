@@ -268,6 +268,34 @@ npx wrangler d1 execute compound-core --remote --command \
 
 ---
 
+## 4b. Remove an orphaned Plaid Item (no access token — Plaid Dashboard only)
+
+An **orphaned Item** is one Plaid created (and is billing for) but we never
+persisted — caused by a failed initial link where `/api/plaid/exchange` threw
+after `itemPublicTokenExchange` but before the D1 INSERT. We hold no access
+token, so `/item/remove` is not callable from our worker.
+
+**Symptoms:** recurring `plaid.item_not_found` audit entries for a specific
+`item_id`; the worker skips them (since 2026-05-30) but Plaid keeps billing.
+
+**Fix (human only):**
+
+1. Log in to the [Plaid Dashboard](https://dashboard.plaid.com) → **Items**.
+2. Search for the item_id (e.g. `qkbdQvxEOPu...`).
+3. Click the item → **Remove item**. This stops billing and stops Plaid from
+   firing further webhooks.
+
+**After removal:** the skip-path in `lib/queue/worker.ts` continues to handle
+any stale queued jobs gracefully (marks them `skipped`). No code change needed.
+
+**Known orphans to remove:**
+
+| item_id (prefix) | user_id (prefix) | failed_at       | notes              |
+|------------------|------------------|-----------------|---------------------|
+| qkbdQvxEOPu...   | cbde02ba…        | 2026-05-22      | remove from Plaid   |
+
+---
+
 ## 5. Investigate a suspected security incident
 
 For policy (severity, notification timelines) see

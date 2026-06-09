@@ -106,7 +106,7 @@ export function HouseholdMembersPanel({ currentUserId, isOwner, members }: Props
       {isOwner && memberList.length < 5 ? (
         <div className={others.length > 0 ? "border-t border-stone-100 dark:border-gray-800 pt-5" : ""}>
           <label htmlFor="household-invite-email" className="block text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">
-            Invite partner by email
+            Invite Partner by Email
           </label>
           <div className="flex gap-2">
             <input

@@ -67,13 +67,13 @@ export interface GateCacheShape {
   // Household-owner bundling inputs (see gateForApp). For owners and solo
   // users these are null/false. Legacy cached entries predating this field
   // deserialize with these undefined — callers must treat that as null/false
-  // (the 60s TTL flushes them shortly regardless).
+  // (the 5 min TTL flushes them shortly regardless).
   householdOwnerSub?: GateRow;
   isHouseholdMember?: boolean;
 }
 
 const GATE_CACHE_PREFIX = "sub-gate:";
-const GATE_CACHE_TTL    = 60; // seconds — short, so eventual consistency is fine
+const GATE_CACHE_TTL    = 300; // seconds — invalidated explicitly on every sub change; 5 min is safe
 
 function gateCacheKey(userId: string): string {
   return `${GATE_CACHE_PREFIX}${userId}`;
@@ -91,10 +91,10 @@ export async function getCachedGateRows(
   try {
     const raw = await kv.get(gateCacheKey(userId));
     if (!raw) {
-      log.info("gate_cache_miss", { userId });
+      log.debug("gate_cache_miss", { userId });
       return null;
     }
-    log.info("gate_cache_hit", { userId });
+    log.debug("gate_cache_hit", { userId });
     return JSON.parse(raw) as GateCacheShape;
   } catch {
     return null;
@@ -110,7 +110,7 @@ export async function setCachedGateRows(
     await kv.put(gateCacheKey(userId), JSON.stringify(rows), {
       expirationTtl: GATE_CACHE_TTL,
     });
-    log.info("gate_cache_put", { userId, ttl: GATE_CACHE_TTL });
+    log.debug("gate_cache_put", { userId, ttl: GATE_CACHE_TTL });
   } catch {
     // Cache write failure is non-fatal — middleware just hits D1 next time.
   }
@@ -137,12 +137,12 @@ export async function invalidateGateCache(
 //
 // Middleware reads the profile row (role + onboarding/deletion gate columns +
 // the header-stamped display fields) on EVERY authenticated portal request.
-// Cache it for 30s so rapid in-app navigation skips the D1 point-lookup.
-// Every gate-relevant write path also busts the key via invalidateProfileCache()
-// for immediate consistency; the onboarding redirect is additionally guarded by
-// the `mic-onboarding-done` bridge cookie, so a stale "not onboarded" entry can
-// never wrongly bounce a user who just finished the wizard. Cosmetic columns
-// (name/tz/avatar) tolerate the 30s TTL even if a write path forgets to bust.
+// Cache it for 5 min — every gate-relevant write path busts the key via
+// invalidateProfileCache() for immediate consistency; the onboarding redirect
+// is additionally guarded by the `mic-onboarding-done` bridge cookie, so a
+// stale "not onboarded" entry can never wrongly bounce a user who just
+// finished the wizard. Cosmetic columns (name/tz/avatar) tolerate the TTL
+// even if a write path forgets to bust.
 
 export interface CachedProfile {
   role:                    string | null;
@@ -162,7 +162,7 @@ export interface CachedProfile {
 }
 
 const PROFILE_CACHE_PREFIX = "profile:";
-const PROFILE_CACHE_TTL    = 30; // seconds
+const PROFILE_CACHE_TTL    = 300; // seconds — busted explicitly on every profile write; 5 min TTL is the safety net
 
 function profileCacheKey(userId: string): string {
   return `${PROFILE_CACHE_PREFIX}${userId}`;
@@ -175,10 +175,10 @@ export async function getCachedProfile(
   try {
     const raw = await kv.get(profileCacheKey(userId));
     if (!raw) {
-      log.info("profile_cache_miss", { userId });
+      log.debug("profile_cache_miss", { userId });
       return null;
     }
-    log.info("profile_cache_hit", { userId });
+    log.debug("profile_cache_hit", { userId });
     return JSON.parse(raw) as CachedProfile;
   } catch {
     return null;
@@ -194,7 +194,7 @@ export async function setCachedProfile(
     await kv.put(profileCacheKey(userId), JSON.stringify(profile), {
       expirationTtl: PROFILE_CACHE_TTL,
     });
-    log.info("profile_cache_put", { userId, ttl: PROFILE_CACHE_TTL });
+    log.debug("profile_cache_put", { userId, ttl: PROFILE_CACHE_TTL });
   } catch {
     // Non-fatal — middleware just reads D1 next time.
   }

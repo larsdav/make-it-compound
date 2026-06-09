@@ -5,6 +5,7 @@ import { z } from "zod";
 import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
 import { auditAction } from "@/lib/audit";
+import { invalidateCoachDirectoryCache } from "@/lib/coach/directory-cache";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "coach.settings.actions" });
@@ -155,6 +156,8 @@ export async function toggleAcceptingClients(
     success:      true,
     metadata:     { accepting },
   });
+  // Toggling accepting-clients changes who appears in the shared directory cache.
+  await invalidateCoachDirectoryCache(env);
   revalidatePath("/coach/settings");
   return { ok: true };
 }

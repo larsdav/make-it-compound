@@ -40,7 +40,7 @@ export default function EditDebtScreen() {
   if (!debt) {
     return (
       <ScreenContainer>
-        <Stack.Screen options={{ headerShown: true, title: "Edit debt" }} />
+        <Stack.Screen options={{ headerShown: true, title: "Edit Debt" }} />
         <SkeletonCard lines={3} />
       </ScreenContainer>
     );
@@ -48,7 +48,7 @@ export default function EditDebtScreen() {
 
   return (
     <ScreenContainer>
-      <Stack.Screen options={{ headerShown: true, title: "Edit debt" }} />
+      <Stack.Screen options={{ headerShown: true, title: "Edit Debt" }} />
       <DebtForm
         submitting={mut.isPending}
         submitLabel="Save changes"

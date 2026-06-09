@@ -22,11 +22,20 @@ jest.mock("@/lib/audit", () => ({
   writeAuditLog: jest.fn().mockResolvedValue(undefined),
 }));
 
+const invalidateMock = jest.fn().mockResolvedValue(undefined);
+const invalidateHouseholdMock = jest.fn().mockResolvedValue(undefined);
 jest.mock("@/lib/categories-cache", () => ({
-  invalidateCategoriesForUser: jest.fn().mockResolvedValue(undefined),
+  invalidateCategoriesForUser: (...args: unknown[]) => invalidateMock(...args),
+  invalidateCategoriesForHousehold: (...args: unknown[]) => invalidateHouseholdMock(...args),
+}));
+
+const getHouseholdKeyMock = jest.fn();
+jest.mock("@/lib/household", () => ({
+  getHouseholdKey: (...args: unknown[]) => getHouseholdKeyMock(...args),
 }));
 
 const USER_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const HH     = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
 
 const CAT_ROW = {
   id:          "cccccccc-cccc-4ccc-8ccc-cccccccccc01",
@@ -40,13 +49,27 @@ const CAT_ROW = {
   created_at:  "2026-01-01T00:00:00Z",
 };
 
+type Call = { sql: string; bindings: unknown[] };
+const calls: Call[] = [];
+
 beforeEach(() => {
   jest.clearAllMocks();
   jest.resetModules();
+  calls.length = 0;
   mockGetApiUser.mockResolvedValue({ id: USER_A, email: "a@test.com" });
+  // Default: solo user (no household) — household-shared cases set this per-test.
+  getHouseholdKeyMock.mockResolvedValue({ householdId: null });
   const stmt = env.DB_CORE._stmt;
-  env.DB_CORE.prepare.mockReturnValue(stmt);
-  stmt.bind.mockReturnValue(stmt);
+  let lastCall: Call = { sql: "", bindings: [] };
+  env.DB_CORE.prepare.mockImplementation((sql: string) => {
+    lastCall = { sql, bindings: [] };
+    return stmt;
+  });
+  stmt.bind.mockImplementation((...args: unknown[]) => {
+    lastCall.bindings = args;
+    calls.push(lastCall);
+    return stmt;
+  });
 });
 
 describe("GET /api/categories", () => {
@@ -166,5 +189,27 @@ describe("POST /api/categories", () => {
     expect(res.status).toBe(201);
     const body = await res.json() as { id: string };
     expect(typeof body.id).toBe("string");
+    // Solo user: insert carries household_id = null and busts only the creator.
+    const insert = calls.find((c) => /INSERT INTO categories/.test(c.sql))!;
+    expect(insert.sql).toMatch(/household_id/);
+    expect(insert.bindings[2]).toBeNull(); // (id, user_id, household_id, ...)
+    expect(invalidateMock).toHaveBeenCalledWith(USER_A, env);
+  });
+
+  it("household member's create is shared (household_id set) + busts every member", async () => {
+    getHouseholdKeyMock.mockResolvedValue({ householdId: HH });
+    env.DB_CORE._stmt.run.mockResolvedValue({ success: true, meta: { changes: 1 } });
+    const { POST } = await import("@/app/api/categories/route");
+    const res = await POST(new NextRequest("http://localhost/api/categories", {
+      method: "POST",
+      body: JSON.stringify({ name: "Shared Travel", icon: "✈️", kind: "expense" }),
+      headers: { "Content-Type": "application/json" },
+    }));
+    expect(res.status).toBe(201);
+    const insert = calls.find((c) => /INSERT INTO categories/.test(c.sql))!;
+    expect(insert.bindings[1]).toBe(USER_A);
+    expect(insert.bindings[2]).toBe(HH); // household_id stamped so members see it
+    expect(invalidateHouseholdMock).toHaveBeenCalledWith(HH, env);
+    expect(invalidateMock).not.toHaveBeenCalled();
   });
 });

@@ -87,7 +87,7 @@ export default function OutreachClient({ cohorts }: Props) {
     <div className="space-y-6">
       {/* Cohort picker */}
       <section className="bg-white dark:bg-gray-900 rounded-2xl p-5 shadow-sm">
-        <h2 className="text-sm font-bold text-brand-black dark:text-white mb-3">1. Who to message</h2>
+        <h2 className="text-sm font-bold text-brand-black dark:text-white mb-3">1. Who to Message</h2>
         <div role="radiogroup" aria-label="Cohort" className="space-y-2">
           {cohorts.map((c) => (
             <label
@@ -117,7 +117,7 @@ export default function OutreachClient({ cohorts }: Props) {
 
       {/* Template */}
       <section className="bg-white dark:bg-gray-900 rounded-2xl p-5 shadow-sm">
-        <h2 className="text-sm font-bold text-brand-black dark:text-white mb-3">2. Draft your message</h2>
+        <h2 className="text-sm font-bold text-brand-black dark:text-white mb-3">2. Draft Your Message</h2>
         <label htmlFor={subjectId} className="block mb-3">
           <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Subject</span>
           <input

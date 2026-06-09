@@ -260,6 +260,9 @@ export interface ClientSnapshotPdfInput {
     pct: number;
     onTrack: boolean | null;
   }>;
+  /** Last 6 months income vs expense (oldest → newest). Optional — when absent
+   *  or empty the progress/trend section is omitted. */
+  spendingTrend?: Array<{ month: string; income: number; expense: number }>;
 }
 
 export function renderClientSnapshotHtml(input: ClientSnapshotPdfInput): string {
@@ -288,6 +291,20 @@ export function renderClientSnapshotHtml(input: ClientSnapshotPdfInput): string 
     <td class="right">${fmtCents(a.balanceCents)}</td>
   </tr>`).join("");
 
+  // 6-month income vs expense trend + the net (saved) per month — the
+  // "how are they actually trending" story that complements the balance sheet.
+  const trend = input.spendingTrend ?? [];
+  const trendRows = trend.map((t) => {
+    const net = t.income - t.expense;
+    const label = new Date(t.month + "-01T12:00:00Z").toLocaleDateString("en-US", { month: "short", year: "2-digit", timeZone: "UTC" });
+    return `<tr>
+      <td>${escapeHtml(label)}</td>
+      <td class="right">${fmtCents(t.income)}</td>
+      <td class="right">${fmtCents(t.expense)}</td>
+      <td class="right">${net >= 0 ? "+" : "−"}${fmtCents(Math.abs(net))}</td>
+    </tr>`;
+  }).join("");
+
   const body = `
     <div class="band">
       <div class="right">Net Worth: ${fmtCents(netWorth)}</div>
@@ -312,6 +329,13 @@ export function renderClientSnapshotHtml(input: ClientSnapshotPdfInput): string 
       <table>
         <thead><tr><th>Account</th><th>Type</th><th class="right">Balance</th></tr></thead>
         <tbody>${accountRows}</tbody>
+      </table>
+    ` : ""}
+    ${trend.length > 0 ? `
+      <h2>6-month trend</h2>
+      <table>
+        <thead><tr><th>Month</th><th class="right">Income</th><th class="right">Spending</th><th class="right">Net saved</th></tr></thead>
+        <tbody>${trendRows}</tbody>
       </table>
     ` : ""}
   `;

@@ -87,7 +87,7 @@ export default function ReadyToAssign({
       <div className="flex items-baseline justify-between gap-4">
         <div>
           <p className="text-xs font-medium text-gray-500 dark:text-gray-400">
-            {tone === "negative" ? "Over-assigned" : "Ready to assign"}
+            {tone === "negative" ? "Over-Assigned" : "Ready to Assign"}
           </p>
           <p className={`text-2xl font-bold ${amountColor}`}>
             {tone === "negative" ? "−" : ""}

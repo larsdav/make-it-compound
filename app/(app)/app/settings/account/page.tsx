@@ -67,7 +67,7 @@ export default async function AccountSettingsPage() {
       {profile?.role === "customer" && (
         <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none p-6 flex items-center justify-between gap-4">
           <div>
-            <p className="text-sm font-semibold text-brand-black dark:text-white">Are you a financial coach?</p>
+            <p className="text-sm font-semibold text-brand-black dark:text-white">Are You a Financial Coach?</p>
             <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
               Get a read-only dashboard for every client and manage your whole practice in one place.
             </p>

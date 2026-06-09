@@ -9,7 +9,7 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
-import { sendByClient, markThreadRead } from "@/lib/coach/messages";
+import { dbSendCoachMessage, dbMarkThreadRead } from "@/lib/mutations/coach-messages";
 import { auditAction } from "@/lib/audit";
 import { rateLimit } from "@/lib/rate-limit";
 
@@ -38,7 +38,19 @@ export async function sendClientMessage(input: { body: string }): Promise<Result
   const rl = rateLimit(`client-msg:${user.id}`, 60, 60_000);
   if (!rl.allowed) return { ok: false, error: "Slow down — try again in a minute" };
 
-  const res = await sendByClient({ coachId, clientId: user.id, body: input.body });
+  const env2 = await getEnvAsync();
+  const me = await env2.DB_CORE
+    .prepare("SELECT full_name FROM profiles WHERE id = ? LIMIT 1")
+    .bind(user.id)
+    .first<{ full_name: string | null }>();
+
+  const res = await dbSendCoachMessage({
+    coachId,
+    clientId:   user.id,
+    senderRole: "client",
+    body:       input.body,
+    senderName: me?.full_name ?? null,
+  });
   if (!res.ok) return { ok: false, error: res.error };
 
   void auditAction({
@@ -61,7 +73,7 @@ export async function markClientThreadRead(): Promise<Result> {
   const coachId = await getActiveCoachId(user.id);
   if (!coachId) return { ok: true };  // No-op when no coach.
 
-  await markThreadRead(coachId, user.id, "client");
+  await dbMarkThreadRead(coachId, user.id, "client");
   revalidatePath("/app/coach-thread");
   return { ok: true };
 }

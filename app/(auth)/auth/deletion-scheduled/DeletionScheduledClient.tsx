@@ -92,7 +92,7 @@ export default function DeletionScheduledClient({ email, daysLeft, formattedDate
             disabled={busy !== null}
             className="w-full py-2.5 border border-stone-200 dark:border-gray-700 rounded-xl text-sm font-medium text-gray-500 dark:text-gray-400 hover:border-stone-300 dark:hover:border-gray-600 transition-colors disabled:opacity-50"
           >
-            {busy === "signout" ? "Signing out…" : "Sign out and continue with deletion"}
+            {busy === "signout" ? "Signing out…" : "Sign Out and Continue with Deletion"}
           </button>
         </div>
 

@@ -185,7 +185,7 @@ export default function TransactionsScreen() {
         </View>
       ) : rows.length === 0 ? (
         <EmptyState
-          title="No transactions yet"
+          title="No Transactions Yet"
           body="Connect a bank from Accounts to start syncing transactions, or add a manual one."
         />
       ) : (
@@ -330,7 +330,7 @@ function FilterSheet({
 
       <Text style={[typography.caption, styles.filterLabel]}>Account</Text>
       <Card style={{ marginBottom: 16 }}>
-        <ListRow title="All accounts" onPress={() => setDraft((d) => ({ ...d, accountId: undefined }))}
+        <ListRow title="All Accounts" onPress={() => setDraft((d) => ({ ...d, accountId: undefined }))}
           right={draft.accountId == null ? <Text style={styles.activeMark}>✓</Text> : null} />
         {(accounts ?? []).map((a, idx) => (
           <ListRow
@@ -346,7 +346,7 @@ function FilterSheet({
 
       <Text style={[typography.caption, styles.filterLabel]}>Category</Text>
       <Card style={{ marginBottom: 16 }}>
-        <ListRow title="All categories" onPress={() => setDraft((d) => ({ ...d, categoryId: undefined }))}
+        <ListRow title="All Categories" onPress={() => setDraft((d) => ({ ...d, categoryId: undefined }))}
           right={draft.categoryId == null ? <Text style={styles.activeMark}>✓</Text> : null} />
         {(categories ?? []).filter((c) => !c.archivedAt).slice(0, 12).map((c, idx) => (
           <ListRow
@@ -359,10 +359,10 @@ function FilterSheet({
         ))}
       </Card>
 
-      <Button label="Apply filters" onPress={() => onApply(draft)} testID="tx-filter-apply" />
+      <Button label="Apply Filters" onPress={() => onApply(draft)} testID="tx-filter-apply" />
       {(draft.accountId || draft.categoryId || draft.q) ? (
         <View style={{ marginTop: 8 }}>
-          <Button label="Clear all" variant="ghost" onPress={() => onApply({})} />
+          <Button label="Clear All" variant="ghost" onPress={() => onApply({})} />
         </View>
       ) : null}
     </Sheet>

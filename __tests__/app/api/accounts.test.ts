@@ -255,6 +255,31 @@ describe("DELETE /api/accounts/[id]", () => {
     }));
   });
 
+  it("also clears the account's transactions in the LEDGER db (cross-DB, no FK cascade)", async () => {
+    const { DELETE } = await import("@/app/api/accounts/[id]/route");
+    await DELETE(
+      jsonReq("DELETE", {}),
+      { params: Promise.resolve({ id: ACCT }) },
+    );
+    // The accounts row lives in core; transactions live in ledger — deleting
+    // the account must explicitly delete its ledger transactions too.
+    expect(env.DB_LEDGER.prepare).toHaveBeenCalledWith(
+      expect.stringMatching(/DELETE FROM transactions WHERE user_id = \? AND account_id = \?/),
+    );
+    expect(env.DB_LEDGER._stmt.bind).toHaveBeenCalledWith(USER_A, ACCT);
+  });
+
+  it("does NOT touch the ledger when the account row wasn't found", async () => {
+    env.DB_CORE._stmt.run.mockResolvedValue({ success: true, meta: { changes: 0 } });
+    const { DELETE } = await import("@/app/api/accounts/[id]/route");
+    const res = await DELETE(
+      jsonReq("DELETE", {}),
+      { params: Promise.resolve({ id: ACCT }) },
+    );
+    expect(res.status).toBe(404);
+    expect(env.DB_LEDGER.prepare).not.toHaveBeenCalled();
+  });
+
   it("returns 404 + anomaly signal when no row matched", async () => {
     env.DB_CORE._stmt.run.mockResolvedValue({ success: true, meta: { changes: 0 } });
     const { DELETE } = await import("@/app/api/accounts/[id]/route");

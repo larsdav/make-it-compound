@@ -359,7 +359,7 @@ function CostOfDebtCalculator() {
     <div className="space-y-6">
       {/* Presets */}
       <div>
-        <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Quick presets</p>
+        <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Quick Presets</p>
         <div className="flex flex-wrap gap-2">
           {LOAN_PRESETS.map(p => (
             <button

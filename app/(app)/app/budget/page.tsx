@@ -360,7 +360,7 @@ export default async function BudgetPage({
         eyebrow={
           <>
             Budget
-            <HelpHint label="How budgets work" side="bottom" learnMoreHref="/help/rollover-budgets">
+            <HelpHint label="How Budgets Work" side="bottom" learnMoreHref="/help/rollover-budgets">
               Each category gets a monthly limit. Spending counts toward it automatically as
               transactions land. Toggle <em>rollover</em> on a row to carry any unspent
               balance forward to next month — useful for irregular categories like car

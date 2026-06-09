@@ -206,13 +206,21 @@ function AmountEditor({
 }
 
 export default function SubscriptionsClient({
-  subscriptions, totalMonthly, candidates, excludedMerchants, forceIncludedMerchants,
+  subscriptions, totalMonthly, candidates, excludedMerchants, forceIncludedMerchants, creep,
 }: {
   subscriptions:           Subscription[];
   totalMonthly:            number;
   candidates:              Candidate[];
   excludedMerchants:       string[];
   forceIncludedMerchants:  string[];
+  /** Recurring-cost trend vs ~3 months ago (lib/subscriptions/creep). null when
+   *  there's nothing meaningful to show. */
+  creep?: {
+    deltaCents:     number;
+    pctChange:      number | null;
+    newCount:       number;
+    increasedCount: number;
+  } | null;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -328,7 +336,7 @@ export default function SubscriptionsClient({
     return (
       <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none p-8 text-center">
         <div className="w-14 h-14 rounded-2xl bg-brand-green/10 text-brand-green flex items-center justify-center mx-auto mb-4 text-2xl" aria-hidden="true">🔁</div>
-        <p className="text-base font-semibold text-brand-black dark:text-white mb-1">Nothing to show yet</p>
+        <p className="text-base font-semibold text-brand-black dark:text-white mb-1">Nothing to Show Yet</p>
         <p className="text-sm text-gray-500 dark:text-gray-400 mb-4 max-w-md mx-auto leading-relaxed">
           Compound looks for charges that repeat — monthly streaming, quarterly insurance,
           annual domains — and groups them here. It needs at least 3 months of transaction
@@ -367,15 +375,35 @@ export default function SubscriptionsClient({
       {optimisticSubs.length > 0 && (
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
           {[
-            { label: "Subscriptions found", value: optimisticSubs.length.toString() },
-            { label: "Est. monthly total",  value: fmt(totalMonthly) },
-            { label: "Est. annual total",   value: fmt(totalMonthly * 12) },
+            { label: "Subscriptions Found", value: optimisticSubs.length.toString() },
+            { label: "Est. Monthly Total",  value: fmt(totalMonthly) },
+            { label: "Est. Annual Total",   value: fmt(totalMonthly * 12) },
           ].map(({ label, value }) => (
             <div key={label} className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm px-5 py-4">
               <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">{label}</p>
               <p className="text-xl font-bold text-brand-black dark:text-white">{value}</p>
             </div>
           ))}
+        </div>
+      )}
+
+      {/* Subscription creep: total recurring cost vs ~3 months ago. Only shows
+          a banner when costs CREPT UP (positive delta) — a flat or falling
+          total isn't a nag-worthy moment. */}
+      {creep && creep.deltaCents > 0 && (
+        <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/40 rounded-2xl p-4">
+          <p className="text-xs font-bold uppercase tracking-widest text-amber-600 dark:text-amber-400 mb-1">📈 Subscription creep</p>
+          <p className="text-sm font-semibold text-brand-black dark:text-white">
+            Your recurring costs are up {fmt(creep.deltaCents)}/mo
+            {creep.pctChange !== null && Number.isFinite(creep.pctChange) ? <> ({creep.pctChange > 0 ? "+" : ""}{Math.round(creep.pctChange)}%)</> : null}
+            {" "}vs 3 months ago
+          </p>
+          <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+            {[
+              creep.newCount > 0 ? `${creep.newCount} new subscription${creep.newCount === 1 ? "" : "s"}` : null,
+              creep.increasedCount > 0 ? `${creep.increasedCount} price increase${creep.increasedCount === 1 ? "" : "s"}` : null,
+            ].filter(Boolean).join(" · ") || "Small charges add up — a quick review usually finds something to trim."}
+          </p>
         </div>
       )}
 
@@ -417,7 +445,7 @@ export default function SubscriptionsClient({
                 {staleSubs.length} subscription{staleSubs.length === 1 ? "" : "s"} haven&apos;t charged recently — {fmt(staleMonthlyOpp)}/mo
               </p>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
-                Still paying? Hit <strong>STILL ACTIVE</strong> to dismiss for one cycle. Actually cancelled? Hit <strong>Not a sub</strong> to remove it.
+                Still paying? Hit <strong>STILL ACTIVE</strong> to dismiss for one cycle. Actually cancelled? Hit <strong>Not a Sub</strong> to remove it.
               </p>
             </div>
           )}
@@ -482,7 +510,7 @@ export default function SubscriptionsClient({
                     {/* Status badges */}
                     {sub.stale && (
                       <>
-                        <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 bg-amber-50 dark:bg-amber-950/30 px-2 py-0.5 rounded-full shrink-0" title="No charge in 1.5x the expected gap — likely cancelled">Possibly cancelled</span>
+                        <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 bg-amber-50 dark:bg-amber-950/30 px-2 py-0.5 rounded-full shrink-0" title="No charge in 1.5x the expected gap — likely cancelled">Possibly Cancelled</span>
                         <button
                           onClick={() => snoozeStale(sub)}
                           disabled={isBusy}
@@ -494,10 +522,10 @@ export default function SubscriptionsClient({
                       </>
                     )}
                     {!sub.stale && !sub.seenThisMonth && sub.frequencyMonths === 1 && !sub.frequencyDays && (
-                      <span className="text-[10px] font-semibold uppercase tracking-wider text-amber-600 bg-amber-50 dark:bg-amber-950/30 px-2 py-0.5 rounded-full shrink-0">Due this month</span>
+                      <span className="text-[10px] font-semibold uppercase tracking-wider text-amber-600 bg-amber-50 dark:bg-amber-950/30 px-2 py-0.5 rounded-full shrink-0">Due This Month</span>
                     )}
                     {isManual && (
-                      <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 bg-stone-100 dark:bg-gray-800 px-2 py-0.5 rounded-full shrink-0">Added by you</span>
+                      <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 bg-stone-100 dark:bg-gray-800 px-2 py-0.5 rounded-full shrink-0">Added By You</span>
                     )}
                     {(sub.frequencyMonths > 1 || sub.frequencyDays) && (
                       <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 bg-stone-100 dark:bg-gray-800 px-2 py-0.5 rounded-full shrink-0">
@@ -517,7 +545,7 @@ export default function SubscriptionsClient({
                         className="text-[10px] font-semibold uppercase tracking-wider text-sky-700 dark:text-sky-300 bg-sky-50 dark:bg-sky-950/40 px-2 py-0.5 rounded-full shrink-0"
                         title="Recently detected by Plaid — confidence grows with more history"
                       >
-                        Newly detected
+                        Newly Detected
                       </span>
                     )}
                     {sub.priceChange && !sub.stale && (
@@ -525,7 +553,7 @@ export default function SubscriptionsClient({
                         className="text-[10px] font-semibold text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/30 px-2 py-0.5 rounded-full shrink-0"
                         title={`Was ${fmt(sub.priceChange.prevCents)} → now ${fmt(sub.priceChange.newCents)} (+${Math.round(sub.priceChange.pctUp * 100)}%)`}
                       >
-                        ▲ Price up {fmt(sub.priceChange.deltaCents)}
+                        ▲ Price Up {fmt(sub.priceChange.deltaCents)}
                       </span>
                     )}
                     {sub.expectedCents !== null && (
@@ -555,7 +583,7 @@ export default function SubscriptionsClient({
                       disabled={isBusy}
                       className="text-[11px] px-2 py-0.5 border border-stone-200 dark:border-gray-700 rounded-md bg-white dark:bg-gray-900 text-gray-600 dark:text-gray-300 focus:outline-none focus:ring-2 focus:ring-brand-green disabled:opacity-30 shrink-0"
                       aria-label={`Billing frequency for ${sub.merchant}`}
-                      title="Billing frequency"
+                      title="Billing Frequency"
                     >
                       {FREQUENCY_OPTIONS.map((opt) => (
                         <option key={opt.value} value={opt.value}>{opt.label}</option>
@@ -565,7 +593,7 @@ export default function SubscriptionsClient({
                       onClick={() => setEditingAmount((m) => m === sub.merchant ? null : sub.merchant)}
                       disabled={isBusy}
                       className="text-[11px] font-medium text-gray-400 hover:text-brand-green px-2 py-0.5 rounded-lg hover:bg-stone-50 dark:hover:bg-gray-800 transition-colors disabled:opacity-30 shrink-0 min-h-[28px]"
-                      title="Set expected charge amount"
+                      title="Set Expected Charge Amount"
                       aria-expanded={editingAmount === sub.merchant}
                     >
                       Edit $
@@ -576,7 +604,7 @@ export default function SubscriptionsClient({
                       className="text-[11px] font-medium text-gray-400 hover:text-rose-600 dark:hover:text-rose-400 px-2 py-0.5 rounded-lg hover:bg-stone-50 dark:hover:bg-gray-800 transition-colors disabled:opacity-30 shrink-0 min-h-[28px]"
                       title={isManual ? "Undo — let auto detection handle this merchant" : "Hide — this is not a subscription"}
                     >
-                      {isBusy ? "…" : isManual ? "Undo" : "Not a sub"}
+                      {isBusy ? "…" : isManual ? "Undo" : "Not a Sub"}
                     </button>
                   </div>}
                   {editingAmount === sub.merchant && (
@@ -599,7 +627,7 @@ export default function SubscriptionsClient({
       <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm overflow-hidden">
         <div className="px-4 sm:px-6 py-4 border-b border-stone-100 dark:border-gray-800 flex items-center justify-between gap-3">
           <div>
-            <p className="text-sm font-semibold text-brand-black dark:text-white">Missing a subscription?</p>
+            <p className="text-sm font-semibold text-brand-black dark:text-white">Missing a Subscription?</p>
             <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">Add a merchant we didn&apos;t catch. Future charges will be tracked automatically.</p>
           </div>
           <button
@@ -654,7 +682,7 @@ export default function SubscriptionsClient({
       {excludedMerchants.length > 0 && (
         <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm overflow-hidden">
           <div className="px-4 sm:px-6 py-3 border-b border-stone-100 dark:border-gray-800">
-            <p className="text-sm font-semibold text-brand-black dark:text-white">Hidden from this list</p>
+            <p className="text-sm font-semibold text-brand-black dark:text-white">Hidden From This List</p>
             <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">Merchants you&apos;ve marked as &ldquo;not a subscription.&rdquo;</p>
           </div>
           <ul className="divide-y divide-stone-100 dark:divide-gray-800">

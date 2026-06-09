@@ -32,7 +32,7 @@ export default function NewAccountScreen() {
 
   return (
     <ScreenContainer>
-      <Stack.Screen options={{ headerShown: true, title: "Add account" }} />
+      <Stack.Screen options={{ headerShown: true, title: "Add Account" }} />
       <AccountForm
         submitting={mut.isPending}
         onSubmit={(v) => mut.mutate(v)}

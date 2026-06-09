@@ -411,6 +411,10 @@ export async function createTransaction(input: TransactionInput) {
     .catch(() => undefined);
 
   void auditAction({ userId: user.id, action: "transaction.create", resourceType: "transaction", success: true });
+  // A manual entry (possibly backdated into a closed month) changes the
+  // dashboard cash-flow / prev-3-month aggregates — bust the transaction-
+  // derived dashboard + recurring caches.
+  await invalidateRecurringCaches(user.id, env);
   await flushBookmark(ledger);
   revalidatePath("/app/transactions");
   revalidatePath("/app/budget");
@@ -440,6 +444,7 @@ export async function deleteTransaction(id: string) {
     return { error: "Transaction not found." };
   }
   void auditAction({ userId: user.id, action: "transaction.delete", resourceType: "transaction", resourceId: id, success: true });
+  await invalidateRecurringCaches(user.id, env);
   await flushBookmark(ledger);
   revalidatePath("/app/transactions");
   revalidatePath("/app/budget");
@@ -610,6 +615,7 @@ export async function bulkDeleteTransactions(ids: string[]) {
     return { error: toUserMessage(err) };
   }
   void auditAction({ userId: user.id, action: "transaction.delete", resourceType: "transaction", success: true, metadata: { count: ids.length } });
+  await invalidateRecurringCaches(user.id, env);
   await flushBookmark(ledger);
   revalidatePath("/app/transactions");
   revalidatePath("/app/budget");
@@ -720,6 +726,10 @@ export async function splitTransaction(transactionId: string, splits: SplitInput
     return { error: toUserMessage(err) };
   }
 
+  // Splitting nulls the parent's category and re-buckets the amount across
+  // split categories — both feed the dashboard prev-3-month / cash-flow
+  // aggregates, so bust them.
+  await invalidateRecurringCaches(user.id, env);
   await flushBookmark(core, ledger);
   revalidatePath("/app/transactions");
   revalidatePath("/app/budget");
@@ -729,7 +739,7 @@ export async function splitTransaction(transactionId: string, splits: SplitInput
 export async function unsplitTransaction(transactionId: string) {
   if (!uuidSchema.safeParse(transactionId).success) return { error: "Invalid id" };
   const user = await requireRequestUser();
-  const { core } = await getDbs();
+  const { core, env } = await getDbs();
 
   try {
     await core
@@ -739,6 +749,7 @@ export async function unsplitTransaction(transactionId: string) {
   } catch (err) {
     return { error: toUserMessage(err) };
   }
+  await invalidateRecurringCaches(user.id, env);
   await flushBookmark(core);
   revalidatePath("/app/transactions");
   return {};
@@ -833,6 +844,7 @@ export async function importTransactions(rows: CsvRow[]) {
     )
     .catch(() => undefined);
 
+  await invalidateRecurringCaches(user.id, env);
   await flushBookmark(ledger);
   revalidatePath("/app/transactions");
   revalidatePath("/app/budget");

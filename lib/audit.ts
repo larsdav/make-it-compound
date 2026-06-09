@@ -26,6 +26,7 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { logger } from "@/lib/log";
 import { type NextRequest } from "next/server";
 import type { Json } from "@/lib/types/db";
+import { isDocumentedChainBreak } from "@/lib/audit-known-breaks";
 
 export type AuditAction =
   // Auth
@@ -57,6 +58,7 @@ export type AuditAction =
   | "account.create"
   | "account.update"
   | "account.delete"
+  | "account.delete_transactions"
   | "transaction.create"
   | "transaction.update"
   | "transaction.delete"
@@ -80,6 +82,7 @@ export type AuditAction =
   // Plaid
   | "plaid.connect"
   | "plaid.disconnect"
+  | "plaid.account_removed"
   | "plaid.sync"
   | "plaid.webhook_received"
   | "plaid.webhook_dead_lettered"
@@ -479,6 +482,12 @@ export const AUDIT_CHAIN_COLUMNS =
  * It deliberately does NOT detect pure reordering — consistent with the
  * documented branching-DAG model; created_at can't establish a total order.
  *
+ * Documented breaks: a reviewed (id, prev_hash) pair in
+ * lib/audit-known-breaks.ts is forgiven for rule 2 ONLY (a deleted parent, e.g.
+ * a GDPR erasure). Rule 1 edits are never forgiven, and any orphan not in the
+ * registry still fires — so the chain stays tamper-evident while the daily cron
+ * stops false-alarming on an already-investigated, accepted break.
+ *
  * Window boundary: once the daily archive deletes rows >90d old, the earliest
  * surviving row's prev_hash points at an archived (deleted) row. Archival cuts
  * on created_at, so the boundary row is the created_at-earliest — rows[0]. We
@@ -512,11 +521,17 @@ export async function verifyAuditChainRows(
       row.prev_hash,
     );
     if (recomputed !== row.row_hash) {
+      // Rule 1 (content edit) is NEVER forgiven — not even for a documented
+      // break. An in-place edit of an orphan must still fire.
       broken.push(row.id);
     } else if (!present.has(row.prev_hash)) {
       // prev_hash refers to no surviving row and isn't the boundary/genesis —
-      // a descendant of a deleted row.
-      broken.push(row.id);
+      // a descendant of a deleted row. Forgive ONLY if this exact
+      // (id, prev_hash) pair is a reviewed, documented break (e.g. a GDPR
+      // erasure that removed the parent). Any other orphan still fires.
+      if (!isDocumentedChainBreak(row.id, row.prev_hash)) {
+        broken.push(row.id);
+      }
     }
   }
   return { ok: broken.length === 0, broken };

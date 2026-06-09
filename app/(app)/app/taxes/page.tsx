@@ -312,7 +312,7 @@ export default async function TaxesPage({
           {/* Mortgage interest */}
           {mortgageInterest > 0 && (
             <DeductionCard
-              title="Mortgage interest"
+              title="Mortgage Interest"
               note={mortgageFromForm
                 ? "From your 1098 Box 1"
                 : `Estimated from mortgage account interest charges — enter the 1098 Box 1 amount above for accuracy`}
@@ -340,7 +340,7 @@ export default async function TaxesPage({
           {/* Charitable */}
           {charitableTotal > 0 && (
             <DeductionCard
-              title="Charitable contributions"
+              title="Charitable Contributions"
               note={charitableExtra > 0
                 ? `${fmt(charitableAuto)} from your feed + ${fmt(charitableExtra)} manual`
                 : "Review for ineligible gifts (e.g. GoFundMe, family gifts)"}
@@ -355,7 +355,7 @@ export default async function TaxesPage({
           {/* Medical */}
           {medicalGross > 0 && (
             <DeductionCard
-              title="Medical expenses"
+              title="Medical Expenses"
               note={inputs.agiCents
                 ? `${fmt(medicalGross)} gross · 7.5%-of-AGI floor: ${fmt(medicalFloor)}`
                 : "Enter AGI above to apply the 7.5% floor"}
@@ -369,7 +369,7 @@ export default async function TaxesPage({
           )}
 
           <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm px-4 sm:px-5 py-3.5 flex items-center justify-between">
-            <span className="text-sm font-bold text-brand-black dark:text-white">Total itemized</span>
+            <span className="text-sm font-bold text-brand-black dark:text-white">Total Itemized</span>
             <span className="text-base font-bold text-brand-black dark:text-white">{fmt(itemizedTotal)}</span>
           </div>
         </div>
@@ -399,13 +399,13 @@ export default async function TaxesPage({
           <h3 className="text-sm font-bold text-brand-black dark:text-white">Self-employed</h3>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {inputs.scheduleCGrossCents !== null && (
-              <Stat label="Schedule C gross receipts" cents={inputs.scheduleCGrossCents} />
+              <Stat label="Schedule C Gross Receipts" cents={inputs.scheduleCGrossCents} />
             )}
             {byTaxLine.business_expense && (
-              <Stat label="Tracked business expenses" cents={byTaxLine.business_expense.totalCents} />
+              <Stat label="Tracked Business Expenses" cents={byTaxLine.business_expense.totalCents} />
             )}
             {inputs.quarterlyPaidCents !== null && (
-              <Stat label="Quarterly estimates paid (1040-ES)" cents={inputs.quarterlyPaidCents} />
+              <Stat label="Quarterly Estimates Paid (1040-ES)" cents={inputs.quarterlyPaidCents} />
             )}
           </div>
           {drillByLine.business_expense && drillByLine.business_expense.length > 0 && (
@@ -441,7 +441,7 @@ export default async function TaxesPage({
       {/* CPA-ready export */}
       <div className="bg-brand-green/5 dark:bg-brand-green/10 border border-brand-green/20 rounded-2xl p-4 sm:p-5 flex items-center justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-sm font-bold text-brand-black dark:text-white">Export for your CPA</p>
+          <p className="text-sm font-bold text-brand-black dark:text-white">Export for Your CPA</p>
           <p className="text-xs text-gray-600 dark:text-gray-400 mt-0.5">
             Itemized totals + every supporting transaction, in CSV.
           </p>

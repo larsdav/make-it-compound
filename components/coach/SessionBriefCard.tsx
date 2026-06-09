@@ -206,7 +206,7 @@ function BriefBody({ brief }: { brief: Brief }) {
 
       {brief.categoryAlerts.length > 0 && (
         <div>
-          <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">Category alerts</p>
+          <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">Category Alerts</p>
           <ul className="space-y-1">
             {brief.categoryAlerts.map((a) => (
               <li key={a.category} className="text-xs text-gray-600 dark:text-gray-400">
@@ -237,7 +237,7 @@ function BriefBody({ brief }: { brief: Brief }) {
 
       {brief.recentWins.length > 0 && (
         <div>
-          <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">Recent wins</p>
+          <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">Recent Wins</p>
           <ul className="space-y-1">
             {brief.recentWins.map((w, i) => (
               <li key={i} className="text-xs text-emerald-700 dark:text-emerald-400">✓ {w}</li>

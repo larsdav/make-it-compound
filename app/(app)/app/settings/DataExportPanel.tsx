@@ -88,7 +88,7 @@ export default function DataExportPanel({ email, recentExports }: Props) {
           aria-disabled={busy}
           className="px-4 py-2.5 bg-brand-green text-white rounded-xl text-sm font-semibold hover:bg-brand-green/90 transition-colors disabled:opacity-50 whitespace-nowrap"
         >
-          {busy ? "Queuing…" : "Request export"}
+          {busy ? "Queuing…" : "Request Export"}
         </button>
       </div>
 
@@ -108,7 +108,7 @@ export default function DataExportPanel({ email, recentExports }: Props) {
       {recentExports.length > 0 && (
         <div>
           <p className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">
-            Recent exports
+            Recent Exports
           </p>
           <ul className="space-y-1.5">
             {recentExports.map((e) => {

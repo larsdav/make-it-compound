@@ -6,7 +6,7 @@ import OnboardingWizard from "./OnboardingWizard";
 import { ONBOARDING_TOTAL_STEPS } from "@/schemas/domain/lifecycle";
 
 export const metadata: Metadata = {
-  title: "Get started",
+  title: "Get Started",
   robots: { index: false, follow: false },
 };
 

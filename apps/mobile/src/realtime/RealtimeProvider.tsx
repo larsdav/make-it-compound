@@ -63,6 +63,9 @@ function invalidateForTables(qc: ReturnType<typeof useQueryClient>, tables: stri
         // A flow_role retag changes which transfers count as wealth-building.
         qc.invalidateQueries({ queryKey: qk.wealthBuilding });
         break;
+      case "coach_messages":
+        qc.invalidateQueries({ queryKey: qk.coachMessages });
+        break;
     }
   }
 }

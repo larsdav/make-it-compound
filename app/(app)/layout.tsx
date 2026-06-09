@@ -1,10 +1,11 @@
+import { headers } from "next/headers";
 import { getEnvAsync } from "@/lib/cf-context";
 import { requireRequestUser } from "@/lib/auth/request-user";
 import { getRequestProfile, type RequestProfile } from "@/lib/auth/request-profile";
 import PortalSidebar from "@/components/portal/PortalSidebar";
 import { getBrandingForClient } from "@/lib/coach/branding";
 import { r2Url } from "@/lib/r2-public-url";
-import { ThemeProvider } from "@/components/portal/ThemeProvider";
+import { ThemeProvider, type Theme } from "@/components/portal/ThemeProvider";
 import ReauthBanner from "@/components/portal/ReauthBanner";
 import NotificationsBellMount from "@/components/portal/NotificationsBell";
 import IdleWatcher from "@/components/portal/IdleWatcher";
@@ -20,6 +21,16 @@ export default async function AppLayout({
 }: {
   children: React.ReactNode;
 }) {
+  // Read theme from the middleware-stamped header so ThemeProvider can
+  // initialize with the correct value server-side, matching the `dark` class
+  // already applied to <html> by the root layout.
+  const h = await headers();
+  const rawTheme = h.get("x-mic-theme");
+  const initialTheme: Theme | undefined =
+    rawTheme === "dark" || rawTheme === "light" || rawTheme === "system"
+      ? rawTheme
+      : undefined;
+
   // Identity comes from the middleware-verified `x-mic-user-id` header (no
   // Supabase round-trip); redirects to sign-in if absent. Middleware should
   // have redirected already, but this is belt-and-suspenders.
@@ -55,23 +66,14 @@ export default async function AppLayout({
   }
 
   // Pro-tier coach white-label — surfaces in the client sidebar (logo + name +
-  // tagline) and recolors the portal accent. Null for everyone whose coach
-  // isn't on Pro (or isn't connected).
+  // tagline). Null for everyone whose coach isn't on Pro (or isn't connected).
+  // The full-app accent repaint was removed in migration 0081 — too much blast
+  // radius (a bad color turned a client's whole portal off-brand).
   const coachBranding = await getBrandingForClient(user.id).catch(() => null);
   const coachLogoUrl = coachBranding?.logoR2Key ? r2Url(coachBranding.logoR2Key) : null;
 
-  // Override `--brand-accent` at the portal root so every `bg-brand-green` /
-  // `text-brand-green` utility repaints to the coach's color without touching
-  // individual classnames. The `brand-green` theme token resolves to
-  // `var(--brand-accent)` (see app/globals.css) precisely so this cascade
-  // works under Tailwind v4 `@theme inline`, which otherwise bakes literals
-  // into utilities. Validated #RRGGBB upstream.
-  const brandStyle = coachBranding?.brandColor
-    ? ({ "--brand-accent": coachBranding.brandColor } as React.CSSProperties)
-    : undefined;
-
   return (
-    <ThemeProvider>
+    <ThemeProvider initialTheme={initialTheme}>
       {/* Sidebar Link prefetch (Next's default) warms each route's loading
           boundary + shared shell into the router cache, so a click shows the
           loading.tsx skeleton instantly instead of waiting on a server
@@ -82,7 +84,7 @@ export default async function AppLayout({
       <TimezoneSync storedTimezone={profile?.preferredTimezone ?? null} />
       <ServiceWorkerRegister />
       <InstallPrompt />
-      <div className="min-h-screen flex bg-brand-cream dark:bg-gray-950" style={brandStyle}>
+      <div className="min-h-screen flex bg-brand-cream dark:bg-gray-950">
         <PortalSidebar
           isAdmin={profile?.role === "admin"}
           isCoach={profile?.role === "coach" || profile?.role === "admin"}

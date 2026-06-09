@@ -32,6 +32,7 @@ import { logger } from "@/lib/log";
 import type { TransactionsResponse } from "@/schemas/api/responses";
 import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
 import { ledgerForUser } from "@/lib/db/ledger";
+import { invalidateRecurringCaches } from "@/lib/recurring";
 
 const log = logger.child({ module: "api.transactions" });
 
@@ -239,6 +240,13 @@ export async function POST(req: NextRequest) {
     success:      true,
   });
   await flushBookmark(ledger);
+
+  // Mirror the web Server Action + bulk route: a new manual transaction shifts
+  // recurring/bills/income detection and the dashboard cashflow/prev-month
+  // aggregates, so bust the transaction-derived caches. Without this, a mobile
+  // create left those caches stale until their TTL (up to 6h for the dashboard
+  // aggregates) — a web↔mobile parity gap.
+  await invalidateRecurringCaches(user.id, env);
 
   return NextResponse.json({ id }, { status: 201 });
 }

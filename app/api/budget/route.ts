@@ -23,10 +23,12 @@ import { z } from "zod";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized, badRequest, serverError } from "@/lib/api-error";
+import { jsonPrivate } from "@/lib/http-cache";
 import { auditAction } from "@/lib/audit";
 import { logger } from "@/lib/log";
 import type { BudgetsResponse } from "@/schemas/api/responses";
 import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
+import { getHouseholdKey, sharedResourceWhere } from "@/lib/household";
 
 const log = logger.child({ module: "api.budget" });
 
@@ -55,9 +57,11 @@ export async function GET(req: NextRequest) {
 
   const env = await getEnvAsync();
   try {
+    const { householdId } = await getHouseholdKey(user.id, env);
+    const scope = sharedResourceWhere(householdId, user.id);
     const res = await env.DB_CORE
-      .prepare("SELECT category_id, month, amount_cents FROM budgets WHERE user_id = ? AND month = ?")
-      .bind(user.id, monthRaw)
+      .prepare(`SELECT category_id, month, amount_cents FROM budgets WHERE ${scope.sql} AND month = ?`)
+      .bind(...scope.binds, monthRaw)
       .all<BudgetRow>();
 
     const body = {
@@ -68,7 +72,7 @@ export async function GET(req: NextRequest) {
         amountCents: r.amount_cents,
       })),
     } satisfies BudgetsResponse;
-    return NextResponse.json(body);
+    return jsonPrivate(body);
   } catch (err) {
     log.error("get_failed", { userId: user.id, month: monthRaw, err });
     return serverError();

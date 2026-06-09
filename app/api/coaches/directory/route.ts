@@ -15,6 +15,7 @@ import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized, badRequest, forbidden } from "@/lib/api-error";
 import { jsonPrivate } from "@/lib/http-cache";
+import { coachDirectoryCacheKey } from "@/lib/coach/directory-cache";
 import { r2Url } from "@/lib/r2-public-url";
 
 const QuerySchema = z.object({
@@ -60,6 +61,21 @@ export async function GET(req: NextRequest) {
     .first<{ status: string }>();
   if (!sub || (sub.status !== "active" && sub.status !== "trialing")) {
     return forbidden("Active subscription required");
+  }
+
+  // The directory result is NON-personalized (display name → first name + last
+  // initial, public bio, public avatar — no per-user fields), so a given
+  // (specialty, cursor, limit) page is byte-identical for every subscribed
+  // user. Cache the computed page in KV (10min) shared across all callers so
+  // one D1 scan serves everyone instead of one scan per request. The
+  // subscription gate above stays BEFORE the cache read so gating is never
+  // skipped. Busted on coach approval / accepting-clients toggle.
+  const dirCacheKey = coachDirectoryCacheKey(specialty, cursor, limit);
+  const cachedDir = await env.KV_CACHE.get(dirCacheKey).catch(() => null);
+  if (cachedDir) {
+    try {
+      return jsonPrivate(JSON.parse(cachedDir), { maxAge: 600, staleWhileRevalidate: 3600 });
+    } catch { /* fall through to recompute */ }
   }
 
   // Cursor is `${created_at}|${id}` to keep ordering stable across pages.
@@ -119,7 +135,13 @@ export async function GET(req: NextRequest) {
     };
   });
 
+  const payload = { coaches, nextCursor };
+  // Shared 10min KV cache (see dirCacheKey above) — one D1 scan serves every
+  // browsing user. TTL slightly above the browser maxAge so a colo re-warm is
+  // cheap. Fire-and-forget.
+  await env.KV_CACHE.put(dirCacheKey, JSON.stringify(payload), { expirationTtl: 660 }).catch(() => undefined);
+
   // Coach directory rarely changes within a session. 10min fresh + 1hr
   // stale-while-revalidate lets the browser back-button feel instant.
-  return jsonPrivate({ coaches, nextCursor }, { maxAge: 600, staleWhileRevalidate: 3600 });
+  return jsonPrivate(payload, { maxAge: 600, staleWhileRevalidate: 3600 });
 }

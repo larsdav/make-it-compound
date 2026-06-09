@@ -34,7 +34,7 @@ export default function NewGoalScreen() {
 
   return (
     <ScreenContainer>
-      <Stack.Screen options={{ headerShown: true, title: "New goal" }} />
+      <Stack.Screen options={{ headerShown: true, title: "New Goal" }} />
       <GoalForm
         submitting={mut.isPending}
         accounts={accountsQuery.data}

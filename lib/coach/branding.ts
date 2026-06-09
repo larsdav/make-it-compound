@@ -5,27 +5,27 @@
  *   • Gating on the read side — getBrandingForClient returns null unless
  *     the coach's current plan is "pro". A coach who downgrades retains
  *     the data (so a re-upgrade just re-enables) but the UI hides it.
- *   • Brand color validated as #RRGGBB. Tagline capped at 80 chars.
+ *   • Logo + tagline only. The full-app brand-color repaint was removed in
+ *     migration 0081 (it turned a connected client's whole portal an off-brand
+ *     color via the --brand-accent CSS var — too much blast radius for a
+ *     cosmetic feature). Tagline capped at 80 chars.
  */
 
 import { getEnvAsync } from "@/lib/cf-context";
 import { getCoachSubscriptionState } from "@/lib/coach/billing";
 
 export const BRAND_TAGLINE_MAX = 80;
-const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 
 export interface CoachBranding {
   coachId:       string;
   displayName:   string;
   logoR2Key:     string | null;
-  brandColor:    string | null;
   brandTagline:  string | null;
 }
 
 interface Raw {
   display_name:       string;
   brand_logo_r2_key:  string | null;
-  brand_color:        string | null;
   brand_tagline:      string | null;
 }
 
@@ -33,7 +33,7 @@ export async function getBrandingForCoach(coachId: string): Promise<CoachBrandin
   const env = await getEnvAsync();
   const row = await env.DB_CORE
     .prepare(
-      `SELECT display_name, brand_logo_r2_key, brand_color, brand_tagline
+      `SELECT display_name, brand_logo_r2_key, brand_tagline
        FROM coach_profiles WHERE id = ? LIMIT 1`,
     )
     .bind(coachId)
@@ -43,7 +43,6 @@ export async function getBrandingForCoach(coachId: string): Promise<CoachBrandin
     coachId,
     displayName:  row.display_name,
     logoR2Key:    row.brand_logo_r2_key,
-    brandColor:   row.brand_color,
     brandTagline: row.brand_tagline,
   };
 }
@@ -118,7 +117,6 @@ export async function invalidateBrandingForClient(clientId: string): Promise<voi
 
 export interface SaveBrandingInput {
   coachId:       string;
-  brandColor?:   string | null;
   brandTagline?: string | null;
   logoR2Key?:    string | null;
 }
@@ -131,9 +129,6 @@ export async function saveBranding(input: SaveBrandingInput): Promise<{ ok: bool
     return { ok: false, error: "White-label branding is available on the Pro plan only" };
   }
 
-  if (input.brandColor !== undefined && input.brandColor !== null && input.brandColor !== "") {
-    if (!HEX_COLOR_RE.test(input.brandColor)) return { ok: false, error: "Brand color must be #RRGGBB" };
-  }
   if (input.brandTagline !== undefined && input.brandTagline !== null) {
     if (input.brandTagline.length > BRAND_TAGLINE_MAX) {
       return { ok: false, error: `Tagline exceeds ${BRAND_TAGLINE_MAX} chars` };
@@ -142,7 +137,6 @@ export async function saveBranding(input: SaveBrandingInput): Promise<{ ok: bool
 
   const sets: string[] = [];
   const params: unknown[] = [];
-  if (input.brandColor !== undefined)   { sets.push("brand_color = ?");       params.push(input.brandColor || null); }
   if (input.brandTagline !== undefined) { sets.push("brand_tagline = ?");     params.push(input.brandTagline || null); }
   if (input.logoR2Key !== undefined)    { sets.push("brand_logo_r2_key = ?"); params.push(input.logoR2Key || null); }
   if (sets.length === 0) return { ok: true };

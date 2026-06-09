@@ -66,6 +66,7 @@ export type NotificationType =
   | "recurring_detected"
   | "budget_threshold_warning"
   | "budget_threshold_over"
+  | "coach_message"
   | "system";
 
 export interface Notification {

@@ -22,20 +22,20 @@ export interface HelpArticle {
 }
 
 export type HelpCategory =
-  | "Getting started"
-  | "Budgeting & features"
-  | "Account & security"
+  | "Getting Started"
+  | "Budgeting & Features"
+  | "Account & Security"
   | "Coaching"
   | "Billing"
-  | "Data & privacy";
+  | "Data & Privacy";
 
 export const CATEGORY_ORDER: HelpCategory[] = [
-  "Getting started",
-  "Budgeting & features",
-  "Account & security",
+  "Getting Started",
+  "Budgeting & Features",
+  "Account & Security",
   "Coaching",
   "Billing",
-  "Data & privacy",
+  "Data & Privacy",
 ];
 
 export const ARTICLES: HelpArticle[] = [
@@ -43,7 +43,7 @@ export const ARTICLES: HelpArticle[] = [
   {
     slug:     "getting-started",
     title:    "Welcome to Compound",
-    category: "Getting started",
+    category: "Getting Started",
     summary:  "What Compound is, what you can do here, and the fastest path to a useful first session.",
     body: (
       <>
@@ -81,8 +81,8 @@ export const ARTICLES: HelpArticle[] = [
   },
   {
     slug:     "connect-bank",
-    title:    "Connecting a bank account",
-    category: "Getting started",
+    title:    "Connecting a Bank Account",
+    category: "Getting Started",
     summary:  "How the bank connection works, what we can see, and how to disconnect at any time.",
     body: (
       <>
@@ -143,8 +143,8 @@ export const ARTICLES: HelpArticle[] = [
   // ── Account & security ──────────────────────────────────────────────────
   {
     slug:     "magic-link-troubleshooting",
-    title:    "I didn't receive my sign-in email",
-    category: "Account & security",
+    title:    "I Didn't Receive My Sign-In Email",
+    category: "Account & Security",
     summary:  "Common reasons the magic-link email doesn't arrive and how to fix each one.",
     body: (
       <>
@@ -185,8 +185,8 @@ export const ARTICLES: HelpArticle[] = [
   },
   {
     slug:     "two-factor-authentication",
-    title:    "Turning on two-factor authentication",
-    category: "Account & security",
+    title:    "Turning on Two-Factor Authentication",
+    category: "Account & Security",
     summary:  "How to enable an authenticator app and what your recovery codes do.",
     body: (
       <>
@@ -231,8 +231,8 @@ export const ARTICLES: HelpArticle[] = [
   },
   {
     slug:     "active-sessions",
-    title:    "Managing devices that are signed in",
-    category: "Account & security",
+    title:    "Managing Devices That Are Signed In",
+    category: "Account & Security",
     summary:  "Where to see your active sessions and how to sign out remotely.",
     body: (
       <>
@@ -256,8 +256,8 @@ export const ARTICLES: HelpArticle[] = [
   },
   {
     slug:     "delete-account",
-    title:    "Deleting your account",
-    category: "Account & security",
+    title:    "Deleting Your Account",
+    category: "Account & Security",
     summary:  "Self-serve deletion with a 7-day grace period — no support ticket needed.",
     body: (
       <>
@@ -304,7 +304,7 @@ export const ARTICLES: HelpArticle[] = [
   // ── Coaching ─────────────────────────────────────────────────────────────
   {
     slug:     "connect-to-a-coach",
-    title:    "Connecting with a coach",
+    title:    "Connecting with a Coach",
     category: "Coaching",
     summary:  "How the coach code works and what your coach can and can't see.",
     body: (
@@ -360,7 +360,7 @@ export const ARTICLES: HelpArticle[] = [
   // ── Billing ──────────────────────────────────────────────────────────────
   {
     slug:     "billing-and-subscription",
-    title:    "Billing and subscription",
+    title:    "Billing and Subscription",
     category: "Billing",
     summary:  "Trial, paid plans, what's included, and how to cancel.",
     body: (
@@ -415,8 +415,8 @@ export const ARTICLES: HelpArticle[] = [
   // ── Data & privacy ───────────────────────────────────────────────────────
   {
     slug:     "export-data",
-    title:    "Exporting your data",
-    category: "Data & privacy",
+    title:    "Exporting Your Data",
+    category: "Data & Privacy",
     summary:  "Download a full copy of your account as JSON or CSV.",
     body: (
       <>
@@ -462,8 +462,8 @@ export const ARTICLES: HelpArticle[] = [
   },
   {
     slug:     "security-model",
-    title:    "How we protect your data",
-    category: "Data & privacy",
+    title:    "How We Protect Your Data",
+    category: "Data & Privacy",
     summary:  "The technical and operational protections behind Compound.",
     body: (
       <>
@@ -516,8 +516,8 @@ export const ARTICLES: HelpArticle[] = [
   // ── Budgeting & features ─────────────────────────────────────────────────
   {
     slug:     "safe-to-spend",
-    title:    "What is Safe to Spend?",
-    category: "Budgeting & features",
+    title:    "What Is Safe to Spend?",
+    category: "Budgeting & Features",
     summary:  "How Compound calculates the dollars you can actually spend this month without breaking your plan.",
     body: (
       <>
@@ -554,8 +554,8 @@ export const ARTICLES: HelpArticle[] = [
   },
   {
     slug:     "rollover-budgets",
-    title:    "Rollover budgets — carrying unspent money forward",
-    category: "Budgeting & features",
+    title:    "Rollover Budgets — Carrying Unspent Money Forward",
+    category: "Budgeting & Features",
     summary:  "When to turn on rollover for a budget category, and how the math works month over month.",
     body: (
       <>
@@ -590,8 +590,8 @@ export const ARTICLES: HelpArticle[] = [
   },
   {
     slug:     "recurring-detection",
-    title:    "How Compound detects subscriptions",
-    category: "Budgeting & features",
+    title:    "How Compound Detects Subscriptions",
+    category: "Budgeting & Features",
     summary:  "What counts as recurring, how price hikes and cancellations are flagged, and how to fix detection mistakes.",
     body: (
       <>
@@ -637,8 +637,8 @@ export const ARTICLES: HelpArticle[] = [
   },
   {
     slug:     "categorization-rules",
-    title:    "How auto-categorization learns",
-    category: "Budgeting & features",
+    title:    "How Auto-Categorization Learns",
+    category: "Budgeting & Features",
     summary:  "How correcting one transaction teaches Compound to handle similar ones automatically.",
     body: (
       <>
@@ -678,8 +678,8 @@ export const ARTICLES: HelpArticle[] = [
   },
   {
     slug:     "round-ups",
-    title:    "The weekly round-up card",
-    category: "Budgeting & features",
+    title:    "The Weekly Round-Up Card",
+    category: "Budgeting & Features",
     summary:  "What &ldquo;you would have saved&rdquo; means, and how to actually move that money to a goal.",
     body: (
       <>
@@ -710,8 +710,8 @@ export const ARTICLES: HelpArticle[] = [
   },
   {
     slug:     "net-worth",
-    title:    "Net worth — what it means and how it updates",
-    category: "Budgeting & features",
+    title:    "Net Worth — What It Means and How It Updates",
+    category: "Budgeting & Features",
     summary:  "How Compound calculates net worth, what counts as an asset vs a debt, and how often it refreshes.",
     body: (
       <>
@@ -751,8 +751,8 @@ export const ARTICLES: HelpArticle[] = [
   },
   {
     slug:     "household-sharing",
-    title:    "Sharing Compound with a partner",
-    category: "Budgeting & features",
+    title:    "Sharing Compound with a Partner",
+    category: "Budgeting & Features",
     summary:  "What gets shared inside a household, what stays private, and how to invite or leave.",
     body: (
       <>
@@ -788,8 +788,8 @@ export const ARTICLES: HelpArticle[] = [
   },
   {
     slug:     "goals-vs-debts",
-    title:    "Goals vs Debts — when to use which",
-    category: "Budgeting & features",
+    title:    "Goals vs Debts — When to Use Which",
+    category: "Budgeting & Features",
     summary:  "How to decide whether something belongs as a savings goal or a debt to pay down.",
     body: (
       <>

@@ -118,6 +118,30 @@ OTA JS-only updates: `npx eas update --branch production`.
   contract + `payScheduleResponseSchema` are live; the pure `lib/budget/pay-periods`
   engine is portable. **Deferred:** the mobile budget-screen "this paycheck" card +
   cadence editor.
+- **Monthly snapshot share card** — web shows a "Share snapshot" action on each
+  expanded monthly report: a branded card (savings rate / saved / safe-to-spend /
+  win) plus a one-tap Share via the Web Share API, with the caption built by the
+  portable pure helper `buildShareSummary` in `lib/reports/share-summary.ts`.
+  **Deferred:** the mobile equivalent — render the same card on the reports
+  screen and wire React Native's `Share.share({ message: buildShareSummary(...) })`.
+  No new endpoint (`safeToSpendCents` is already on the shared monthly-report
+  response shape).
+- **Subscription creep trend** — web shows a "your recurring costs are up $X/mo
+  (+Y%) vs 3 months ago" banner on the subscriptions page, computed by the pure
+  `computeSubscriptionCreep` in `lib/subscriptions/creep.ts` from the 6-month
+  transaction window the page already scans. **Deferred:** to mirror on mobile,
+  expose the creep summary on `GET /api/insights/recurring` (re-derive the
+  baseline-month per-merchant amount there and run the same pure helper), add it
+  to `recurringResponseSchema`, and render a banner on the mobile Subscriptions
+  screen. No new client math beyond the shared helper.
+- **Debt payoff projection + extra-payment simulator** — web shows a per-debt
+  payoff date / total interest and a live "what if I paid $X extra" recompute on
+  the goals/debts page. The math is the portable pure function `calcDebtPayoff`
+  in `lib/debts.ts` (single source of truth; web imports it directly). The mobile
+  debts list currently shows balance / APR / min payment only. **Deferred:** the
+  mobile debt-detail (`debts/[id]`) projection block + an extra-payment input that
+  recomputes via a port of `calcDebtPayoff` (no new endpoint needed — it's pure
+  client math over the debt fields already returned by `GET /api/debts`).
 - **Ready-to-Assign "still due this month" line** (recurring bills + planned
   expenses) — web-only display change on the budget screen; mirror the
   informational line on the mobile budget screen (data is already available via
@@ -129,3 +153,20 @@ OTA JS-only updates: `npx eas update --branch production`.
   live on the `/api/notifications/preferences` PATCH contract) and routing the
   `/app/budget?cover=<id>` deep-link to the mobile budget screen with the cover
   sheet pre-opened.
+- **Remove a single account from a Plaid connection** — the full REST surface is
+  live and mirrored in `src/api/endpoints.ts`: `createPlaidLinkToken({ mode:
+  "manage", itemId })` opens Plaid's Account Select in update mode, and
+  `reconcilePlaidAccounts(itemId)` detaches the removed accounts (→ frozen manual
+  accounts) and returns them with transaction counts. **Deferred:** the mobile UI
+  — a "Manage accounts" affordance that launches Account Select via
+  `react-native-plaid-link-sdk` update mode, then shows the keep-vs-delete-
+  transactions prompt (delete = `deleteAccount(id)`, which now clears the ledger
+  rows too). Web parity: `components/plaid/PlaidLinkButton.tsx` (`mode="manage"`)
+  + `app/(app)/app/accounts/AccountsManager.tsx`.
+- **Whole-bank Disconnect + delete-transactions prompt** — web-only today
+  (mobile has no Disconnect/account-management screen yet, only marketing copy in
+  `connect.tsx`). The web `POST /api/plaid/items/[itemId]/disconnect` response now
+  includes `accounts: [{ id, name, mask, transactionCount }]` so the client can
+  offer "also delete the transaction history?" (delete = `deleteAccount(id)` per
+  account). **Deferred:** the mobile Accounts → bank-details Disconnect UI +
+  this prompt.

@@ -72,7 +72,7 @@ export default function ClientTransactions({ transactions, categories }: Props) 
   return (
     <section>
       <div className="flex flex-wrap items-center gap-3 mb-3">
-        <h2 className="text-sm font-bold text-brand-black dark:text-white">Recent transactions</h2>
+        <h2 className="text-sm font-bold text-brand-black dark:text-white">Recent Transactions</h2>
         <div className="flex flex-wrap gap-2 sm:ml-auto">
           <input
             type="search"

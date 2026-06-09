@@ -50,7 +50,7 @@ export default function RentVsBuyPage() {
       <section className="bg-white py-16 lg:py-20">
         <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8">
           <h2 className="text-2xl lg:text-3xl font-bold text-brand-black mb-6">
-            Why the answer matters more than the headline
+            Why the Answer Matters More Than the Headline
           </h2>
           <p className="text-gray-600 leading-relaxed mb-4">
             &ldquo;Buying always wins over renting&rdquo; is a half-truth that has cost middle-income
@@ -81,7 +81,7 @@ export default function RentVsBuyPage() {
             Bigger than a calculator
           </p>
           <h2 className="text-3xl lg:text-4xl font-bold text-white leading-tight mb-4">
-            See your full financial picture in Compound
+            See Your Full Financial Picture in Compound
           </h2>
           <p className="text-white/75 text-lg leading-relaxed mb-8">
             Track every dollar, see how much you&apos;re paying in interest each year, and project

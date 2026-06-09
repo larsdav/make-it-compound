@@ -95,14 +95,14 @@ export default function ResourceTabs({ coachesContent, anyoneContent }: Props) {
             <TabButton
               id="coaches"
               label="For Coaches"
-              sublabel="Practice tools + client handouts"
+              sublabel="Practice Tools + Client Handouts"
               active={active === "coaches"}
               onClick={() => selectTab("coaches")}
             />
             <TabButton
               id="anyone"
               label="For Anyone"
-              sublabel="Calculators + guides for individuals"
+              sublabel="Calculators + Guides for Individuals"
               active={active === "anyone"}
               onClick={() => selectTab("anyone")}
             />

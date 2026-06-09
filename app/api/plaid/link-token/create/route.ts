@@ -9,6 +9,13 @@
  *   • Re-auth     — body `{ mode: "reauth", itemId: "<plaid_items.id>" }`.
  *     Decrypts the existing access_token and threads it through Link so
  *     the user sees the "Update mode" UX instead of starting fresh.
+ *   • Manage accounts — body `{ mode: "manage", itemId: "<plaid_items.id>" }`.
+ *     Same update-mode token as re-auth PLUS `update.account_selection_enabled`
+ *     so Plaid shows the Account Select screen. This is the ONLY way to remove
+ *     a single account from a connected Item — Plaid has no server-side
+ *     "remove one account" call. After the user deselects accounts and Link
+ *     closes, the client calls /api/plaid/items/[itemId]/reconcile-accounts to
+ *     detect and detach what they removed.
  *
  * Auth: signed-in user. Rate-limited at 10/min/user — Link token creation
  * is cheap but spammy clients shouldn't churn tokens.
@@ -31,6 +38,7 @@ import { CountryCode, Products } from "plaid";
 const BodySchema = z.union([
   z.object({ mode: z.literal("create").optional() }),
   z.object({ mode: z.literal("reauth"), itemId: z.string().uuid() }),
+  z.object({ mode: z.literal("manage"), itemId: z.string().uuid() }),
 ]);
 
 export async function POST(req: NextRequest) {
@@ -56,14 +64,18 @@ export async function POST(req: NextRequest) {
 
   let request: Parameters<ReturnType<typeof createPlaidClient>["linkTokenCreate"]>[0];
 
-  if ("mode" in body.data && body.data.mode === "reauth") {
-    // Re-auth flow — pass the existing access_token; `products` MUST be omitted.
+  const mode = "mode" in body.data ? body.data.mode : "create";
+
+  if (mode === "reauth" || mode === "manage") {
+    // Update-mode flows — pass the existing access_token; `products` MUST be
+    // omitted. `manage` additionally enables Account Select so the user can
+    // add/remove individual accounts on the Item.
     const row = await env.DB_CORE
       .prepare(
         `SELECT access_token_encrypted FROM plaid_items
          WHERE id = ? AND user_id = ? LIMIT 1`,
       )
-      .bind(body.data.itemId, user.id)
+      .bind((body.data as { itemId: string }).itemId, user.id)
       .first<{ access_token_encrypted: string }>();
     if (!row) return notFound();
 
@@ -73,7 +85,11 @@ export async function POST(req: NextRequest) {
     } catch {
       return apiError(500, "Could not decrypt stored token");
     }
-    request = { ...baseRequest, access_token: accessToken };
+    request = {
+      ...baseRequest,
+      access_token: accessToken,
+      ...(mode === "manage" ? { update: { account_selection_enabled: true } } : {}),
+    };
   } else {
     // products = REQUIRED at link time; additional_consented_products =
     // OPTIONAL "if this Item supports it" so brokers (Fidelity/Schwab/etc)
@@ -101,7 +117,7 @@ export async function POST(req: NextRequest) {
     // Capture the underlying Plaid error so 502s here are diagnosable from
     // Workers tail / Sentry instead of guessing at the request shape.
     logger.error("plaid_link_token_create_failed", {
-      mode: "mode" in body.data && body.data.mode === "reauth" ? "reauth" : "create",
+      mode,
       category: info.category,
       errorCode: info.errorCode,
       errorType: info.errorType,

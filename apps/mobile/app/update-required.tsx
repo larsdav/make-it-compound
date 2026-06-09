@@ -28,7 +28,7 @@ export default function UpdateRequiredScreen() {
           using Compound.
         </Text>
         <Button
-          label="Open the store"
+          label="Open the Store"
           icon="open-outline"
           onPress={() => {
             if (storeUrl) void Linking.openURL(storeUrl);

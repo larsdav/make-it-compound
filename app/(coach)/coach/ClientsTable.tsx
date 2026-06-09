@@ -35,7 +35,7 @@ function fmtSessionDate(iso: string | null): string {
   const now = new Date();
   const diffMs = d.getTime() - now.getTime();
   const diffDays = Math.ceil(diffMs / 86_400_000);
-  if (diffDays < 0) return "overdue";
+  if (diffDays < 0) return "Overdue";
   if (diffDays === 0) return "Today";
   if (diffDays === 1) return "Tomorrow";
   if (diffDays <= 6) return `${diffDays}d`;
@@ -110,7 +110,7 @@ export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
   const filters: { id: Filter; label: string; count: number }[] = [
     { id: "all",             label: "All",              count: c.all },
     { id: "active",          label: "Active 7d",        count: c.active },
-    { id: "needs_attention", label: "Needs attention",  count: c.needs_attention },
+    { id: "needs_attention", label: "Needs Attention",  count: c.needs_attention },
     { id: "inactive",        label: "Inactive 30+",     count: c.inactive },
   ];
 
@@ -175,7 +175,7 @@ export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
                         {c.fullName ?? <span className="text-gray-400 font-normal">(no name set)</span>}
                       </p>
                       <p className="text-xs text-gray-500 mt-0.5">
-                        Last active {c.lastActiveAt ? fmtDate(c.lastActiveAt) : "never"}
+                        Last active {c.lastActiveAt ? fmtDate(c.lastActiveAt) : "Never"}
                         {c.nextSessionAt && (
                           <span className={`ml-2 font-semibold ${new Date(c.nextSessionAt) <= new Date() ? "text-rose-600" : "text-brand-green"}`}>
                             · {fmtSessionDate(c.nextSessionAt)}
@@ -234,7 +234,7 @@ export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
                       {c.fullName ?? <span className="text-gray-400">(no name set)</span>}
                     </td>
                     <td className="px-6 py-4 text-sm text-gray-500">
-                      {c.lastActiveAt ? fmtDate(c.lastActiveAt) : <span className="text-gray-400">never</span>}
+                      {c.lastActiveAt ? fmtDate(c.lastActiveAt) : <span className="text-gray-400">Never</span>}
                     </td>
                     <td className="px-6 py-4 text-sm">
                       {c.nextSessionAt ? (
@@ -290,10 +290,10 @@ function BudgetBadge({ health, budgetedCents, spentCents }: {
     no_data:         "bg-stone-100 text-gray-500",
   } as const;
   const label = {
-    on_track:        "on track",
-    over_budget:     "over budget",
-    needs_attention: "needs attention",
-    no_data:         "no data",
+    on_track:        "On Track",
+    over_budget:     "Over Budget",
+    needs_attention: "Needs Attention",
+    no_data:         "No Data",
   } as const;
   const showAmount = (health === "on_track" || health === "over_budget") && budgetedCents > 0;
   return (
@@ -315,9 +315,9 @@ function PlaidBadge({ status }: { status: ClientRow["plaidStatus"] }) {
     no_connection:  "bg-stone-100 text-gray-500",
   } as const;
   const label = {
-    healthy:        "synced",
-    needs_reauth:   "needs reauth",
-    no_connection:  "no bank",
+    healthy:        "Synced",
+    needs_reauth:   "Needs reauth",
+    no_connection:  "No bank",
   } as const;
   return (
     <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold ${styles[status]}`}>

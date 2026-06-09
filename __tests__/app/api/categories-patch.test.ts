@@ -32,8 +32,15 @@ const auditMock = jest.fn().mockResolvedValue(undefined);
 jest.mock("@/lib/audit", () => ({ auditAction: (...args: unknown[]) => auditMock(...args) }));
 
 const invalidateMock = jest.fn().mockResolvedValue(undefined);
+const invalidateHouseholdMock = jest.fn().mockResolvedValue(undefined);
 jest.mock("@/lib/categories-cache", () => ({
   invalidateCategoriesForUser: (...args: unknown[]) => invalidateMock(...args),
+  invalidateCategoriesForHousehold: (...args: unknown[]) => invalidateHouseholdMock(...args),
+}));
+
+const getHouseholdKeyMock = jest.fn();
+jest.mock("@/lib/household", () => ({
+  getHouseholdKey: (...args: unknown[]) => getHouseholdKeyMock(...args),
 }));
 
 const anomalyMock = jest.fn().mockResolvedValue(undefined);
@@ -43,6 +50,7 @@ jest.mock("@/lib/anomaly", () => ({
 
 const USER_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const CAT    = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+const HH     = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
 
 type Call = { sql: string; bindings: unknown[] };
 const calls: Call[] = [];
@@ -51,6 +59,8 @@ beforeEach(() => {
   jest.clearAllMocks();
   calls.length = 0;
   mockGetUser.mockResolvedValue({ data: { user: { id: USER_A, email: "a@test.com" } } });
+  // Default: solo user (no household) — household-shared cases set this per-test.
+  getHouseholdKeyMock.mockResolvedValue({ householdId: null });
 
   const stmt = env.DB_CORE._stmt;
   let lastCall: Call = { sql: "", bindings: [] };
@@ -120,10 +130,10 @@ describe("PATCH /api/categories/[categoryId]", () => {
     );
     expect(res.status).toBe(200);
     expect(calls[0]!.sql).toMatch(/UPDATE categories SET name = \?/);
-    expect(calls[0]!.sql).not.toMatch(/is_archived/);
-    expect(calls[0]!.sql).not.toMatch(/color/);
-    // bindings: name, id, user_id
-    expect(calls[0]!.bindings).toEqual(["Groceries v2", CAT, USER_A]);
+    expect(calls[0]!.sql).not.toMatch(/is_archived = /);
+    expect(calls[0]!.sql).not.toMatch(/color = /);
+    // bindings: name, id, user_id, householdId (null for a solo user)
+    expect(calls[0]!.bindings).toEqual(["Groceries v2", CAT, USER_A, null]);
   });
 
   it("archived:true sets is_archived=1 and audits as op:archive", async () => {
@@ -161,12 +171,30 @@ describe("PATCH /api/categories/[categoryId]", () => {
     expect(calls[0]!.sql).toMatch(/name = \?/);
     expect(calls[0]!.sql).toMatch(/color = \?/);
     expect(calls[0]!.sql).toMatch(/is_income = \?/);
-    expect(calls[0]!.sql).not.toMatch(/is_archived/);
-    expect(calls[0]!.sql).not.toMatch(/icon/);
-    // Last two bindings: (id, user_id)
+    expect(calls[0]!.sql).not.toMatch(/is_archived = /);
+    expect(calls[0]!.sql).not.toMatch(/icon = /);
+    // Last three bindings: (id, user_id, householdId)
     const b = calls[0]!.bindings;
-    expect(b[b.length - 2]).toBe(CAT);
-    expect(b[b.length - 1]).toBe(USER_A);
+    expect(b[b.length - 3]).toBe(CAT);
+    expect(b[b.length - 2]).toBe(USER_A);
+    expect(b[b.length - 1]).toBeNull();
+  });
+
+  it("household member edits a shared category: WHERE allows household_id + busts every member", async () => {
+    getHouseholdKeyMock.mockResolvedValue({ householdId: HH });
+    const { PATCH } = await import("@/app/api/categories/[categoryId]/route");
+    const res = await PATCH(
+      patchReq({ name: "Shared Groceries" }),
+      { params: Promise.resolve({ categoryId: CAT }) },
+    );
+    expect(res.status).toBe(200);
+    // WHERE widened so a member can edit a household-owned category (not just
+    // their own rows) — this is also what stops the false anomaly on no-match.
+    expect(calls[0]!.sql).toMatch(/household_id = \?/);
+    expect(calls[0]!.bindings).toEqual(["Shared Groceries", CAT, USER_A, HH]);
+    // All members' caches busted, not just the editor's.
+    expect(invalidateHouseholdMock).toHaveBeenCalledWith(HH, env);
+    expect(invalidateMock).not.toHaveBeenCalled();
   });
 
   it("404 + anomaly on no-match", async () => {

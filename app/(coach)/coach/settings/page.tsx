@@ -16,7 +16,7 @@ import PageShell from "@/components/app/PageShell";
 import PageHeader from "@/components/app/PageHeader";
 
 export const metadata: Metadata = {
-  title: "Coach · settings",
+  title: "Coach · Settings",
   robots: { index: false, follow: false },
 };
 
@@ -172,7 +172,6 @@ export default async function CoachSettingsPage({
           <PublicSlugCard initialSlug={publicSlug} siteUrl={siteUrl} />
           <BrandingCard
             isPro={sub.hasActive && sub.plan === "pro"}
-            initialColor={branding?.brandColor ?? null}
             initialTagline={branding?.brandTagline ?? null}
             initialLogoKey={branding?.logoR2Key ?? null}
           />
@@ -185,11 +184,11 @@ export default async function CoachSettingsPage({
           <section className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-6">
             {sub.hasActive && sub.plan ? (
               <div>
-                <p className="text-xs uppercase tracking-wider text-gray-500 font-semibold mb-1">Current plan</p>
+                <p className="text-xs uppercase tracking-wider text-gray-500 font-semibold mb-1">Current Plan</p>
                 <p className="text-2xl font-bold text-brand-black dark:text-white">{COACH_PLAN_DISPLAY[sub.plan].name}</p>
                 <p className="text-sm text-gray-600">${COACH_PLAN_DISPLAY[sub.plan].priceUsd}/mo · {COACH_PLAN_DISPLAY[sub.plan].clients}</p>
                 <p className="text-sm text-gray-500 mt-2">
-                  Status: <span className="font-mono">{sub.status}</span>
+                  Status: <span className="font-mono capitalize">{sub.status}</span>
                   {sub.currentPeriodEndsAt && (
                     <> · renews {new Date(sub.currentPeriodEndsAt).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" })}</>
                   )}

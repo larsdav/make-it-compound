@@ -207,6 +207,34 @@ export interface RecurringBill {
   plaidStatus: "MATURE" | "EARLY_DETECTION" | "UNKNOWN" | null;
 }
 
+/** Days in a calendar month (averaged) — days→monthly cadence conversion. */
+export const DAYS_PER_MONTH = 30.4375;
+
+/**
+ * Monthly-equivalent cost for a recurring charge, in cents. Days-based cadence
+ * (weekly/biweekly) scales by 30.4375/days; months-based scales by 1/months.
+ * A user-pinned `expectedCents` wins over the detected `typicalCents` average.
+ *
+ * Single source of truth for the cadence math: the subscriptions page rollup,
+ * the monthly-report "safe to spend" estimate, and any other recurring total
+ * must use THIS so they can't drift. Accepts the minimal shape the math needs
+ * (a subset of RecurringBill) so callers can pass either a full bill or a
+ * re-priced variant.
+ */
+export function recurringMonthlyEquivalentCents(charge: {
+  typicalCents:    number;
+  expectedCents:   number | null;
+  frequencyMonths: number;
+  frequencyDays:   number | null;
+}): number {
+  const baseCents = charge.expectedCents ?? charge.typicalCents;
+  if (charge.frequencyDays && charge.frequencyDays > 0) {
+    return Math.round(baseCents * (DAYS_PER_MONTH / charge.frequencyDays));
+  }
+  const months = charge.frequencyMonths > 0 ? charge.frequencyMonths : 1;
+  return Math.round(baseCents / months);
+}
+
 /**
  * Category names that strongly imply a charge is a recurring subscription
  * or fixed bill. When a merchant's category is one of these AND it appears
@@ -272,7 +300,18 @@ export async function invalidateRecurringCaches(userId: string, env: CompoundEnv
     scopeKey("bills",     userId, env),
     scopeKey("income",    userId, env),
   ]);
-  await Promise.all(keys.map((k) => env.KV_CACHE.delete(k)));
+  // The dashboard cash-flow / prev-3-month aggregates are the same shape of
+  // transaction-derived, household-scoped, month-keyed ledger cache, so every
+  // write path that busts the recurring caches must bust those too. Folded in
+  // here to keep ONE invalidation contract for all transaction-derived
+  // dashboard caches (see lib/dashboard-agg-cache.ts).
+  const { invalidateDashboardAggCaches } = await import("@/lib/dashboard-agg-cache");
+  const { invalidateWealthBuildingCaches } = await import("@/lib/wealth-building");
+  await Promise.all([
+    ...keys.map((k) => env.KV_CACHE.delete(k)),
+    invalidateDashboardAggCaches(userId, env),
+    invalidateWealthBuildingCaches(userId, env),
+  ]);
 }
 
 /**

@@ -15,8 +15,10 @@ import { z } from "zod";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized, badRequest, serverError } from "@/lib/api-error";
+import { jsonPrivate } from "@/lib/http-cache";
 import { auditAction } from "@/lib/audit";
-import { invalidateCategoriesForUser } from "@/lib/categories-cache";
+import { invalidateCategoriesForUser, invalidateCategoriesForHousehold } from "@/lib/categories-cache";
+import { getHouseholdKey } from "@/lib/household";
 import { FLOW_ROLES, transferKindForFlowRole } from "@/lib/categories/flow-role";
 import { logger } from "@/lib/log";
 import type { CategoryResponse } from "@/schemas/api/responses";
@@ -71,7 +73,7 @@ export async function GET(req: NextRequest) {
       )
       .bind(user.id)
       .all<CategoryRow>();
-    return NextResponse.json({ categories: (res.results ?? []).map(serialize) });
+    return jsonPrivate({ categories: (res.results ?? []).map(serialize) });
   } catch (err) {
     log.error("get_failed", { userId: user.id, err });
     return serverError();
@@ -99,6 +101,11 @@ export async function POST(req: NextRequest) {
 
   const id = crypto.randomUUID();
   const env = await getEnvAsync();
+  // Household-shared categories: mirror the web createCategory Server Action,
+  // which stamps household_id so the new category is visible to every member.
+  // Without it, a mobile-created category never appeared for the rest of the
+  // household — a web↔mobile parity gap.
+  const { householdId } = await getHouseholdKey(user.id, env);
   // CONTRACT (lib/categories/flow-role): a wealth-building flow_role is an
   // internal move, so it forces kind='transfer' regardless of the requested
   // kind — otherwise savings-rate double-counts it as spending (migration 0060).
@@ -108,11 +115,11 @@ export async function POST(req: NextRequest) {
   try {
     await env.DB_CORE
       .prepare(
-        `INSERT INTO categories (id, user_id, name, icon, is_income, kind, flow_role)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO categories (id, user_id, household_id, name, icon, is_income, kind, flow_role)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
-        id, user.id, c.name, c.icon ?? null,
+        id, user.id, householdId, c.name, c.icon ?? null,
         c.isIncome ? 1 : 0,
         kind,
         c.flowRole ?? null,
@@ -123,7 +130,13 @@ export async function POST(req: NextRequest) {
     return serverError();
   }
 
-  await invalidateCategoriesForUser(user.id, env);
+  // Bust every member's per-user category cache when household-shared, else
+  // just the creator's — matches the web Server Action.
+  if (householdId) {
+    await invalidateCategoriesForHousehold(householdId, env);
+  } else {
+    await invalidateCategoriesForUser(user.id, env);
+  }
   void auditAction({
     userId: user.id, action: "settings.update", resourceType: "category", resourceId: id, success: true,
     metadata: { op: "create", name: c.name },

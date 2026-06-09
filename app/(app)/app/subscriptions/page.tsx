@@ -7,8 +7,9 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { ledgerForUser } from "@/lib/db/ledger";
 import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import { getRecurringOverridesForUser } from "@/lib/recurring-overrides";
-import { getRecurringBillsForUser } from "@/lib/recurring";
+import { getRecurringBillsForUser, recurringMonthlyEquivalentCents } from "@/lib/recurring";
 import { normalizeMerchant } from "@/lib/merchants/normalize";
+import { computeSubscriptionCreep } from "@/lib/subscriptions/creep";
 import SubscriptionsClient from "./SubscriptionsClient";
 import HelpHint from "@/components/ui/HelpHint";
 import ProactiveHint from "@/components/app/ProactiveHint";
@@ -16,23 +17,19 @@ import { getDismissedHints, HINT_KEYS } from "@/lib/hints";
 import PageShell from "@/components/app/PageShell";
 import PageHeader from "@/components/app/PageHeader";
 
-/** Days in a calendar month (averaged) — used for days→monthly conversion. */
-const DAYS_PER_MONTH = 30.4375;
-
 /**
- * Monthly-equivalent cost for a subscription. Days-based cadence (weekly,
- * biweekly) scales by 30.4375/days; months-based scales by 1/months.
- * Kept here so the totals math is identical to what the client renders.
+ * Monthly-equivalent cost for a subscription. Thin adapter over the shared
+ * `recurringMonthlyEquivalentCents` (lib/recurring) — the single source of
+ * truth for cadence math — mapping the page's `avgCents` field onto the
+ * helper's `typicalCents`. Keeps the totals math identical to the report's.
  */
 function monthlyEquivalentCents(sub: { avgCents: number; expectedCents: number | null; frequencyMonths: number; frequencyDays: number | null }): number {
-  // User-pinned expected amount wins over computed average. Lets the user
-  // assert "this is $X/charge" so the rollup totals match their mental model.
-  const baseCents = sub.expectedCents ?? sub.avgCents;
-  if (sub.frequencyDays && sub.frequencyDays > 0) {
-    return Math.round(baseCents * (DAYS_PER_MONTH / sub.frequencyDays));
-  }
-  const months = sub.frequencyMonths > 0 ? sub.frequencyMonths : 1;
-  return Math.round(baseCents / months);
+  return recurringMonthlyEquivalentCents({
+    typicalCents:    sub.avgCents,
+    expectedCents:   sub.expectedCents,
+    frequencyMonths: sub.frequencyMonths,
+    frequencyDays:   sub.frequencyDays,
+  });
 }
 
 export const metadata: Metadata = { title: "Subscriptions", robots: { index: false, follow: false } };
@@ -167,6 +164,44 @@ export default async function SubscriptionsPage() {
     .map(({ merchant, icon, color, lastCents }) => ({ merchant, icon, color, lastCents }))
     .sort((a, b) => a.merchant.localeCompare(b.merchant));
 
+  // ── Subscription creep: total recurring cost now vs ~3 months ago ──
+  // Reuses the 6-month `txnRows` already loaded above (no new query). For each
+  // non-stale subscription we find its charge closest to the baseline month
+  // (3 months back) and price it through the SAME monthlyEquivalentCents math,
+  // then diff against today's total. A subscription with no charge that far
+  // back is genuinely new spend (baseline = null → counted as creep).
+  const baselineMonthKey = (() => {
+    const d = new Date();
+    d.setUTCMonth(d.getUTCMonth() - 3, 1);
+    return d.toISOString().slice(0, 7); // YYYY-MM
+  })();
+  // Per-normalized-merchant charge amount observed in the baseline month.
+  const baselineAmountByKey = new Map<string, number>();
+  for (const t of txnRows) {
+    if (t.date.slice(0, 7) !== baselineMonthKey) continue;
+    const key = normalizeMerchant(t.merchant_name || t.name || "");
+    if (!key) continue;
+    // Keep the largest charge that month as the representative amount (handles
+    // a refund/partial alongside the real charge).
+    const prev = baselineAmountByKey.get(key) ?? 0;
+    if (t.amount_cents > prev) baselineAmountByKey.set(key, t.amount_cents);
+  }
+  const creep = computeSubscriptionCreep(
+    subscriptions
+      .filter((sub) => !sub.stale)
+      .map((sub) => {
+        const baseCents = baselineAmountByKey.get(normalizeMerchant(sub.merchant)) ?? null;
+        return {
+          merchant:            sub.merchant,
+          currentMonthlyCents: monthlyEquivalentCents(sub),
+          // Re-price the baseline charge through the same cadence math.
+          baselineMonthlyCents: baseCents === null
+            ? null
+            : monthlyEquivalentCents({ ...sub, avgCents: baseCents, expectedCents: null }),
+        };
+      }),
+  );
+
   const overrides = await overridesPromise;
   const excludedMerchants = Array.from(overrides.excludeSet).sort();
 
@@ -186,7 +221,7 @@ export default async function SubscriptionsPage() {
         title={
           <>
             Recurring Expenses
-            <HelpHint label="How recurring detection works" learnMoreHref="/help/recurring-detection">
+            <HelpHint label="How Recurring Detection Works" learnMoreHref="/help/recurring-detection">
               Compound watches your transaction history for charges that repeat on a rhythm
               — monthly streaming, quarterly insurance, annual domains — and groups them so
               you can see your true fixed costs. We flag price hikes and merchants that
@@ -242,6 +277,7 @@ export default async function SubscriptionsPage() {
         candidates={candidates}
         excludedMerchants={excludedMerchants}
         forceIncludedMerchants={Array.from(overrides.forceIncludeSet)}
+        creep={creep}
       />
     </PageShell>
   );

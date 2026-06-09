@@ -168,7 +168,7 @@ export default function Contact() {
       {/* ── Hero ── */}
       <PageHero
         eyebrow="Contact"
-        headline="Got a question? We'd love to hear from you."
+        headline="Got a Question? We'd Love to Hear from You."
         subtitle="Whether you're signing up as a coach, evaluating Compound for your practice, or just trying it for yourself — get in touch."
       />
 
@@ -203,7 +203,7 @@ export default function Contact() {
               FAQ
             </p>
             <h2 className="text-3xl lg:text-4xl font-bold text-brand-black leading-tight mb-4">
-              Questions we get all the time
+              Questions We Get All the Time
             </h2>
             <p className="text-gray-600 leading-relaxed">
               Don&apos;t see yours? Email us and we&apos;ll add it.

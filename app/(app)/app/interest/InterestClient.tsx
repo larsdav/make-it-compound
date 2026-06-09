@@ -290,7 +290,7 @@ export function PayoffSlider(p: PayoffSliderProps) {
               </div>
               {interestSavedCents > 0 && (
                 <div className="bg-amber-50 dark:bg-amber-950/30 rounded-lg px-3 py-2 text-center">
-                  <p className="text-[10px] text-amber-700/70 dark:text-amber-300/70 uppercase tracking-wider font-semibold">Interest saved</p>
+                  <p className="text-[10px] text-amber-700/70 dark:text-amber-300/70 uppercase tracking-wider font-semibold">Interest Saved</p>
                   <p className="text-sm font-bold text-amber-800 dark:text-amber-200">{fmt(interestSavedCents)}</p>
                 </div>
               )}

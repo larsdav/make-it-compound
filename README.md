@@ -6,7 +6,11 @@ One product, two purchase paths, under one Next.js app:
 - **Primary buyer:** financial coaches, advisors, and planners — pay $49 / $99 / $199 per month via `coach_subscriptions`, get the `/coach/*` dashboard + their own Compound app included.
 - **Secondary buyer:** individuals — pay $12/mo or $99/yr via `subscriptions` to use `/app/*` on their own.
 
-Everything runs on the same codebase at `makeitcompound.com`, shares Supabase for auth + storage, and shares Stripe for billing (with separate product/price IDs per buyer path). See [ARCHITECTURE.md](ARCHITECTURE.md) for the full topology, [SECURITY.md](SECURITY.md) for the security posture, and [RUNBOOK.md](RUNBOOK.md) for incident response.
+Everything runs on the same codebase at `makeitcompound.com`, uses Supabase for auth identity (data lives in Cloudflare D1), and shares Stripe for billing (with separate product/price IDs per buyer path).
+
+> **New here? Start with [docs/app-overview.md](docs/app-overview.md)** — the whole-app front door: zones, every UI surface, flows, and the golden rules, all linking into the per-domain specs.
+
+See [specs/00-architecture.md](specs/00-architecture.md) for the full topology, [SECURITY.md](SECURITY.md) for the security posture, and [RUNBOOK.md](RUNBOOK.md) for incident response.
 
 ---
 
@@ -14,12 +18,13 @@ Everything runs on the same codebase at `makeitcompound.com`, shares Supabase fo
 
 | Layer | Choice |
 |---|---|
-| Hosting | Cloudflare Pages (via `@opennextjs/cloudflare`) |
+| Hosting | Cloudflare Workers (via `@opennextjs/cloudflare`; legacy "Pages" wording = Workers) |
 | Framework | Next.js 16 App Router + Tailwind CSS 4 |
 | Language | TypeScript (strict mode) |
 | CMS / blog | Sanity |
-| Auth + DB | Supabase (PostgreSQL + Auth + Realtime + Edge Functions) |
-| Financial data | Plaid (`/transactions/sync`) |
+| Auth | Supabase — **auth identity only** (magic link, ES256 JWTs verified via JWKS) |
+| App data | Cloudflare **D1** — six SQLite databases, no RLS (every query filters by `user_id`) |
+| Financial data | Plaid (`/transactions/sync`, transactions product only) |
 | Payments | Stripe (consumer + coach product lines) |
 | Email | Resend (HTML + plain-text, Svix-signed webhooks for delivery/open tracking) |
 | Tests | Jest + React Testing Library |
@@ -34,7 +39,8 @@ Everything runs on the same codebase at `makeitcompound.com`, shares Supabase fo
 
 - **Node 20+** (use `nvm install 20`)
 - **npm 10+**
-- A **Supabase project** — create one at supabase.com, link it locally with `supabase link --project-ref <id>`
+- A **Supabase project** — create one at supabase.com (used for **auth identity only**; app data lives in Cloudflare D1)
+- A **Cloudflare account** with Wrangler authed (`npx wrangler login`) for the D1/KV/Workers bindings
 - A **Plaid sandbox** account (free) for the Plaid integration
 - A **Stripe test account** with two consumer prices + three coach prices created
 - A **Resend** account with `makeitcompound.com` (or a stand-in dev domain) verified
@@ -51,16 +57,13 @@ npm install
 cp .dev.vars .env.local
 # … then fill .env.local with real values (see "Environment variables" below)
 
-# 3. Apply database migrations
-supabase db push     # OR paste each .sql file from supabase/migrations/ in order
+# 3. Apply D1 migrations to your dev databases
+npm run migrate:dev
 
-# 4. Regenerate Supabase types after a schema change
-supabase gen types typescript --project-id <project-id> > supabase/types.ts
-
-# 5. Start the dev server
+# 4. Start the dev server
 npm run dev          # http://localhost:3000
 
-# 6. Sanity check
+# 5. Sanity check
 npx tsc --noEmit && npm test && npm run lint
 ```
 
@@ -89,7 +92,7 @@ Every variable the app reads is validated by Zod at startup ([schemas/env.ts](sc
 |---|---|---|
 | `NEXT_PUBLIC_SUPABASE_URL` | Project URL from Supabase dashboard. HTTPS only (localhost OK in dev). | `https://abcdefg.supabase.co` |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Public anon key — safe in client bundles. | `eyJhbGciOiJIUzI1NiIs…` |
-| `SUPABASE_SERVICE_ROLE_KEY` | Service-role key. **Server-only**, bypasses RLS. | `eyJhbGciOiJIUzI1NiIs…` |
+| `SUPABASE_SERVICE_ROLE_KEY` | Supabase service-role key. **Server-only** — used for auth admin operations (lookup, sign-out, delete user). | `eyJhbGciOiJIUzI1NiIs…` |
 | `DATA_ENCRYPTION_KEY` | 64-char hex (32 bytes). AES-256-GCM key for Plaid tokens + coaching notes. Generate with `openssl rand -hex 32`. | `0123…abcd` |
 | `RESEND_API_KEY` | Resend API key. | `re_xxxxxxxxxxxx` |
 
@@ -165,42 +168,37 @@ The full template lives in [`.dev.vars`](.dev.vars).
 
 ## Database migrations
 
-Migrations live in [`supabase/migrations/`](supabase/migrations/) and are numbered `0000_…` through `0032_…`. Each is **idempotent and additive** — re-running an existing migration is a no-op.
+Migrations are **Cloudflare D1** files in [`src/db/migrations/`](src/db/migrations/),
+numbered `0001_…` upward. Each carries a `-- Apply to: compound-<db>` comment on
+line 1–2 that routes it to the right database (one of the six D1 DBs), and each is
+**idempotent and additive** — the runner records applied filenames in a
+`schema_migrations` table per DB and skips them on re-run.
 
 ### Apply migrations
 
 ```bash
-# Recommended — uses the Supabase CLI's migration runner
-supabase db push
-
-# Alternative — paste each migration into the Supabase SQL editor in order
+npm run migrate:dev          # apply pending migrations to all dev DBs
+npm run migrate              # apply pending migrations to all prod DBs
+npm run migrate:status:dev   # show applied vs pending (dev)
+npm run migrate:dry-run      # preview what would apply to prod
 ```
 
-### Regenerate types
+A new migration file must include the `-- Apply to:` comment or the runner errors.
+Full discipline + query rules: [specs/database-and-migrations.md](specs/database-and-migrations.md).
+There is no Supabase/Postgres type-gen step — D1 is plain SQLite and types come
+from the Zod schemas in `schemas/`.
 
-After any schema change, regenerate the TypeScript types:
+### Background jobs & crons
 
-```bash
-supabase gen types typescript --project-id <project-id> > supabase/types.ts
-```
-
-Diff the result against the manually maintained additions in `supabase/types.ts` — anything we declare by hand (Compound for Coaches tables, notifications, email_events) should still be present.
-
-### Schedule the edge functions
-
-Two edge functions need scheduled invocations. Set these via the Supabase Dashboard → Edge Functions → schedule:
-
-| Function | Cron | What it does |
-|---|---|---|
-| `nightly-retention` | `30 3 * * *` (03:30 UTC) | Archives old transactions, purges processed webhooks, flags stale items |
-| `daily-cost-monitor` | `0 13 * * *` (13:00 UTC) | Plaid orphan detection, cost threshold alerts, expires stale coach invitations |
-
-There's also a `pg_cron` job for monthly partition maintenance — added once via the SQL editor:
-
-```sql
-select cron.schedule('maintain-monthly-partitions', '15 3 * * *',
-  $$select public.maintain_monthly_partitions();$$);
-```
+Scheduled work runs as **Cloudflare cron triggers on the consumer worker**
+(`src/workers/cron/`) — not Supabase Edge Functions or `pg_cron`. The daily pass
+(`runDailyCron`, 02:00 UTC) handles transaction archival, retention sweeps, D1
+size checks, Plaid orphan detection, and cost alerts; other crons cover cost
+alerts, the weekly budget-health score, the mid-month nudge, and the monthly
+report. Durable, multi-step jobs (Plaid onboarding sync, account deletion) run as
+Cloudflare Workflows. See
+[specs/background-jobs-and-workers.md](specs/background-jobs-and-workers.md) and
+[docs/workflows.md](docs/workflows.md).
 
 ---
 
@@ -222,38 +220,41 @@ CI runs `tsc + lint + test + build` on every PR via [`.github/workflows/ci.yml`]
 
 ## Deployment
 
-Production is **Cloudflare Pages** with the OpenNext adapter. Every push to `main` triggers a deploy:
+Production runs on **Cloudflare Workers** (two workers: the main Next app + the
+consumer worker) via the OpenNext adapter. **Deploys are manual** (not
+auto-on-push) and **always run D1 migrations first, to both envs for a full
+deploy**. The canonical, authoritative sequence — including the mandatory
+`Remove-Item -Recurse -Force .open-next` between dev↔prod targets and "deploy the
+consumer worker after the main worker" — lives in
+[CLAUDE.md](CLAUDE.md) "Deploy Procedure". The short version:
 
-1. Cloudflare Pages clones the repo.
-2. Build command: `npm run deploy` (via `opennextjs-cloudflare build && opennextjs-cloudflare deploy`).
-3. Cloudflare injects the production env vars at runtime.
-
-### Manual deploy
-
-```bash
-# Build + push to the configured CF Pages project
-npm run deploy
-
-# Build + preview locally (Cloudflare-compatible)
-npm run preview
+```powershell
+npm run migrate:dev            # apply pending D1 migrations to dev
+Remove-Item -Recurse -Force .open-next
+npm run deploy:dev             # main worker (dev)
+npm run consumer:deploy:dev    # consumer worker (dev)
+# repeat with migrate / deploy / consumer:deploy for prod
+npm run preview                # local Cloudflare-compatible build
 ```
 
 ### Rolling out a schema change
 
-Migrations run **separately** from code deployment — Cloudflare Pages doesn't touch Supabase. The safe order:
-
-1. Make the migration additive-only (new columns nullable, new tables/policies don't break old reads).
-2. `supabase db push` against the production project **before** the code that depends on it deploys.
-3. Push code to `main`. CF Pages deploys.
-4. Regenerate types. Commit the diff.
-5. Once confident, optionally tighten the schema (NOT NULL, drop legacy columns) in a follow-up migration.
+Migrations are **D1** files (`src/db/migrations/NNNN_*.sql`), each routed by its
+`-- Apply to: compound-<db>` comment and tracked idempotently in a
+`schema_migrations` table per database. `npm run migrate[:dev]` applies pending
+files; it's safe to re-run. Schema must never lag the worker, so the migrate step
+runs first on every deploy. Keep migrations additive where possible (new columns
+nullable) so old reads don't break mid-deploy. Detail:
+[specs/database-and-migrations.md](specs/database-and-migrations.md).
 
 ### Rollbacks
 
-- **Code:** Cloudflare Pages → Deployments → Rollback (one click).
-- **Schema:** never write down-migrations for additive changes. If a migration breaks something, write a new `_revert_*.sql` that undoes only the broken part.
+- **Code:** re-run the deploy from a prior commit (workers don't auto-roll-back).
+- **Schema:** never write down-migrations for additive changes; if a migration
+  breaks something, add a new forward migration that undoes only the broken part.
 
-See [RUNBOOK.md](RUNBOOK.md) for the full rollback procedure including correlated config in Supabase + Stripe + Resend.
+See [RUNBOOK.md](RUNBOOK.md) for the full rollback procedure including correlated
+config in Stripe + Resend.
 
 ### Go-live checklist
 
@@ -317,7 +318,7 @@ __tests__/                    Jest test suites
 ## Documentation
 
 - **[ARCHITECTURE.md](ARCHITECTURE.md)** — system topology, data flow, auth flow, webhook flow.
-- **[SECURITY.md](SECURITY.md)** — security posture, encryption, RLS structure, incident response, key rotation.
+- **[SECURITY.md](SECURITY.md)** — security posture, encryption, explicit `user_id` scoping (D1 has no RLS), incident response, key rotation.
 - **[RUNBOOK.md](RUNBOOK.md)** — ops procedures (outages, rollbacks, manual triggers, user deletion).
 - **[GO_LIVE.md](GO_LIVE.md)** — one-time production go-live checklist.
 - **[CLAUDE.md](CLAUDE.md)** — long-form context for AI-assisted coding sessions.

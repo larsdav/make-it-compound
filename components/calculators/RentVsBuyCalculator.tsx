@@ -211,7 +211,7 @@ export default function RentVsBuyCalculator() {
 
       {/* Chart */}
       <div className="border-t border-stone-100 pt-6">
-        <h3 className="text-sm font-bold text-brand-black mb-3">Net cost over time</h3>
+        <h3 className="text-sm font-bold text-brand-black mb-3">Net Cost Over Time</h3>
         <SimpleLineChart data={results} />
         <p className="text-xs text-gray-400 mt-3 leading-relaxed">
           Net cost = total cash spent minus assets built (home equity for buying, invested portfolio for renting).

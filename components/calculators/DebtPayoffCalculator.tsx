@@ -493,7 +493,7 @@ export default function DebtPayoffCalculator() {
                       {formatDuration(snowballFirstWinAdvantage)} before Avalanche would
                     </p>
                   ) : (
-                    <p className="text-xs text-amber-700">Your first psychological win</p>
+                    <p className="text-xs text-amber-700">Your First Psychological Win</p>
                   )}
                 </div>
               )}

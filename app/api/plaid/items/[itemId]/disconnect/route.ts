@@ -14,7 +14,8 @@ import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized, notFound } from "@/lib/api-error";
 import { createPlaidClient, callPlaid, classifyPlaidError } from "@/lib/plaid";
-import { decryptPlaidAccessToken } from "@/lib/encryption";
+import { decryptPlaidAccessToken, decryptAccountMask } from "@/lib/encryption";
+import { ledgerForUser } from "@/lib/db/ledger";
 import { auditAction } from "@/lib/audit";
 
 export async function POST(
@@ -88,12 +89,39 @@ export async function POST(
     },
   });
 
+  // Surface the accounts on this Item + their transaction counts so the client
+  // can offer "also delete their transaction history?". Transactions + accounts
+  // are retained by default (disconnect only stops syncing) — deleting is an
+  // explicit follow-up the user opts into (DELETE /api/accounts/[id], which now
+  // also clears the ledger rows).
+  const acctRows = await env.DB_CORE
+    .prepare("SELECT id, name, mask FROM accounts WHERE user_id = ? AND plaid_item_id = ?")
+    .bind(user.id, itemId)
+    .all<{ id: string; name: string; mask: string | null }>();
+
+  const ledger = ledgerForUser(user.id, env);
+  const accounts: Array<{ id: string; name: string; mask: string | null; transactionCount: number }> = [];
+  for (const a of acctRows.results ?? []) {
+    let transactionCount = 0;
+    try {
+      const c = await ledger
+        .prepare("SELECT COUNT(*) AS n FROM transactions WHERE user_id = ? AND account_id = ?")
+        .bind(user.id, a.id)
+        .first<{ n: number }>();
+      transactionCount = c?.n ?? 0;
+    } catch { /* best-effort count — leave 0 */ }
+    let mask: string | null = null;
+    if (a.mask) { try { mask = decryptAccountMask(a.mask); } catch { /* leave null */ } }
+    accounts.push({ id: a.id, name: a.name, mask, transactionCount });
+  }
+
   if (!plaidRevoked) {
     return NextResponse.json({
       ok: true,
       plaidRevoked: false,
       note: "Bank disconnected locally; Plaid revocation will retry automatically.",
+      accounts,
     });
   }
-  return NextResponse.json({ ok: true, plaidRevoked: true });
+  return NextResponse.json({ ok: true, plaidRevoked: true, accounts });
 }

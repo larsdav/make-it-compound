@@ -7,8 +7,9 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/auth/server";
+import { getEnvAsync } from "@/lib/cf-context";
 import { assertCoachAccess, logCoachAccess } from "@/lib/coach/access";
-import { sendByCoach, markThreadRead } from "@/lib/coach/messages";
+import { dbSendCoachMessage, dbMarkThreadRead } from "@/lib/mutations/coach-messages";
 import { auditAction } from "@/lib/audit";
 import { rateLimit } from "@/lib/rate-limit";
 
@@ -30,7 +31,19 @@ export async function sendCoachMessage(input: {
   const rl = rateLimit(`coach-msg:${user.id}:${input.customerId}`, 60, 60_000);
   if (!rl.allowed) return { ok: false, error: "You're sending messages too fast — slow down" };
 
-  const res = await sendByCoach({ coachId: user.id, clientId: input.customerId, body: input.body });
+  const env = await getEnvAsync();
+  const me = await env.DB_CORE
+    .prepare("SELECT full_name FROM profiles WHERE id = ? LIMIT 1")
+    .bind(user.id)
+    .first<{ full_name: string | null }>();
+
+  const res = await dbSendCoachMessage({
+    coachId:    user.id,
+    clientId:   input.customerId,
+    senderRole: "coach",
+    body:       input.body,
+    senderName: me?.full_name ?? null,
+  });
   if (!res.ok) return { ok: false, error: res.error };
 
   void auditAction({
@@ -57,7 +70,7 @@ export async function markCoachThreadRead(customerId: string): Promise<Result> {
   const access = await assertCoachAccess(user.id, customerId);
   if (!access.ok) return { ok: false, error: "Client not connected" };
 
-  await markThreadRead(user.id, customerId, "coach");
+  await dbMarkThreadRead(user.id, customerId, "coach");
   revalidatePath(`/coach/clients/${customerId}`);
   return { ok: true };
 }

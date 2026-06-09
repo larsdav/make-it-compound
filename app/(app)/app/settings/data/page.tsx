@@ -6,7 +6,7 @@ import DataExportPanel from "../DataExportPanel";
 import DeleteAccountPanel from "../DeleteAccountPanel";
 
 export const metadata: Metadata = {
-  title: "Data & privacy",
+  title: "Data & Privacy",
   robots: { index: false, follow: false },
 };
 

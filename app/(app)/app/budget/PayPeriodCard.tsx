@@ -72,7 +72,7 @@ export default function PayPeriodCard({ initialSchedule, monthlyExpectedCents, t
         if (res?.error) { toast.error(res.error); return; }
         setSchedule({ frequency, anchorDate, amountCents });
         setEditing(false);
-        toast.success("Paycheck cadence saved");
+        toast.success("Paycheck Cadence saved");
         router.refresh();
       } catch {
         toast.error("Couldn't reach the server. Please try again.");
@@ -87,7 +87,7 @@ export default function PayPeriodCard({ initialSchedule, monthlyExpectedCents, t
         if (res?.error) { toast.error(res.error); return; }
         setSchedule(null);
         setEditing(false);
-        toast.success("Paycheck cadence removed");
+        toast.success("Paycheck Cadence removed");
         router.refresh();
       } catch {
         toast.error("Couldn't reach the server. Please try again.");
@@ -113,7 +113,7 @@ export default function PayPeriodCard({ initialSchedule, monthlyExpectedCents, t
   if (editing) {
     return (
       <div className="rounded-2xl border border-stone-200/70 dark:border-gray-800 bg-white dark:bg-gray-900 shadow-sm dark:shadow-none px-5 py-4 space-y-3">
-        <p className="text-xs font-bold uppercase tracking-widest text-gray-500 dark:text-gray-400">Paycheck cadence</p>
+        <p className="text-xs font-bold uppercase tracking-widest text-gray-500 dark:text-gray-400">Paycheck Cadence</p>
         <div className="grid gap-3 sm:grid-cols-3">
           <label className="block">
             <span className="block text-xs text-gray-500 dark:text-gray-400 mb-1">How often</span>

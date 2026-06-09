@@ -171,6 +171,9 @@ export function gateForNotificationType(
     case "account_deletion_cancelled":
     case "coach_connected":
     case "coach_disconnected":
+    // A direct message from your coach (or client) is a relationship signal,
+    // not a mutable alert category — always-on, like coach_connected.
+    case "coach_message":
     case "subscription_payment_failed":
     case "subscription_trial_ending":
     case "system":

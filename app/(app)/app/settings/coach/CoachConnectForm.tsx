@@ -45,7 +45,7 @@ export default function CoachConnectForm() {
     <form onSubmit={submit} className="space-y-3">
       <div>
         <label htmlFor="coach-code" className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1.5">
-          Coach connection code
+          Coach Connection Code
         </label>
         <input
           id="coach-code"
@@ -94,7 +94,7 @@ export default function CoachConnectForm() {
         disabled={busy || !code.trim() || !captchaToken}
         className="px-4 py-2 bg-brand-green text-white rounded-xl text-sm font-semibold hover:bg-brand-green/90 transition-colors disabled:opacity-50"
       >
-        {busy ? "Connecting…" : "Connect with my coach"}
+        {busy ? "Connecting…" : "Connect With My Coach"}
       </button>
     </form>
   );

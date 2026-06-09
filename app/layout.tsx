@@ -63,12 +63,36 @@ export const viewport: Viewport = {
 export default async function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
-  // Read the per-request nonce set by middleware so Next.js propagates it to
-  // all <script> tags it generates — enabling CSP without 'unsafe-inline'.
-  const nonce = (await headers()).get("x-nonce") ?? undefined;
+  // Read the theme cookie value stamped onto the request by middleware as
+  // x-mic-theme. Using this to set the `dark` class on <html> server-side
+  // eliminates the flash that the old pre-paint inline script prevented, and
+  // removes the last inline script so the nonce-based CSP can be dropped in
+  // favour of SRI + strict-dynamic, which in turn unblocks PPR.
+  // Falls back to no class (light) when the header is absent (unauthenticated
+  // marketing pages, first visit before the cookie exists).
+  const h = await headers();
+  const themeCookie = h.get("x-mic-theme");
+  // Dark mode is a portal-only feature: only /app, /admin, and /coach mount the
+  // ThemeProvider + theme toggle. The mic-theme cookie is path=/ so it rides
+  // along to the marketing (`(main)`) and auth (`(auth)`) pages too, but those
+  // are styled light-first with no way to toggle back — so we scope the `dark`
+  // class to the portal paths via the middleware-stamped x-pathname header.
+  const pathname = h.get("x-pathname") ?? "";
+  const isPortalPath =
+    pathname === "/app" ||
+    pathname.startsWith("/app/") ||
+    pathname === "/admin" ||
+    pathname.startsWith("/admin/") ||
+    pathname === "/coach" ||
+    pathname.startsWith("/coach/");
+  // "system" means "let the OS decide" — we can't know the OS preference
+  // server-side, so we omit the class and let ThemeProvider resolve it
+  // client-side on mount. The OS-default case is light, so omitting `dark`
+  // is the correct server-side default.
+  const darkClass = isPortalPath && themeCookie === "dark" ? "dark" : "";
 
   return (
-    <html lang="en" className={`${inter.variable} h-full`} suppressHydrationWarning>
+    <html lang="en" className={`${inter.variable} h-full ${darkClass}`.trim()} suppressHydrationWarning>
       <head>
         {/* These origins aren't used on every route — the dashboard hits none
             of them on first paint. Use dns-prefetch globally (cheap DNS warm,
@@ -82,26 +106,6 @@ export default async function RootLayout({
         <link rel="dns-prefetch" href="https://production.plaid.com" />
         <link rel="dns-prefetch" href="https://api.stripe.com" />
         <link rel="dns-prefetch" href="https://gateway.ai.cloudflare.com" />
-
-        {/* Pre-paint theme switch — runs before first paint to avoid a flash.
-            Uses a plain <script> rather than next/script because:
-              (a) it must run synchronously before the first paint, and
-              (b) <Script strategy="beforeInteractive" nonce={...}> caused a
-                  hydration mismatch — Next emits the nonce server-side but
-                  the React tree didn't carry it, so React saw nonce="" on
-                  hydration. Plain <script> in <head> is SSR-only and never
-                  hydrates, eliminating the mismatch.
-            The `nonce` prop is still required so our CSP (no 'unsafe-inline')
-            allows the inline body. */}
-        <script
-          // suppressHydrationWarning lets React skip diffing nonce attributes
-          // even in the (rare) case some browser extension touches the node.
-          suppressHydrationWarning
-          nonce={nonce}
-          dangerouslySetInnerHTML={{
-            __html: `(function(){try{var t=localStorage.getItem('mic-theme');var d=t||(window.matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light');if(d==='dark')document.documentElement.classList.add('dark');}catch(e){}})();`,
-          }}
-        />
       </head>
       <body className="min-h-full flex flex-col antialiased bg-brand-cream dark:bg-gray-950 text-brand-black dark:text-white">
         <a
@@ -121,7 +125,6 @@ export default async function RootLayout({
             src="https://static.cloudflare.com/beacon.js/v1/beam.js"
             data-cf-beacon={`{"token": "${process.env.NEXT_PUBLIC_CF_ANALYTICS_TOKEN}"}`}
             strategy="afterInteractive"
-            nonce={nonce}
           />
         )}
       </body>

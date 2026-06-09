@@ -125,3 +125,53 @@ export async function dbDeleteAccount(
     .run();
   return res.meta?.changes ?? 0;
 }
+
+/**
+ * Delete every transaction belonging to an account, in the LEDGER db.
+ *
+ * `accounts` lives in compound-core but `transactions` lives in
+ * compound-ledger, and cross-DB FKs are NOT enforced by D1 — so deleting the
+ * account row alone orphans its transactions. Callers that delete an account
+ * (or remove a Plaid account "with transactions") must run this against the
+ * user's ledger session to actually clear the rows. Returns rows changed.
+ */
+export async function dbDeleteAccountTransactions(
+  ledger: D1Queryable,
+  userId: string,
+  accountId: string,
+): Promise<number> {
+  const res = await ledger
+    .prepare("DELETE FROM transactions WHERE user_id = ? AND account_id = ?")
+    .bind(userId, accountId)
+    .run();
+  return res.meta?.changes ?? 0;
+}
+
+/**
+ * Convert a previously Plaid-linked account into a frozen MANUAL account:
+ * drop the Plaid linkage (plaid_account_id / plaid_item_id) and flip
+ * is_manual=1 so the sync path no longer touches it, while the row + its
+ * transactions + last-known balance are retained as historical data.
+ *
+ * Used when a user removes an account from a Plaid connection (via Account
+ * Select in update mode) but chooses to KEEP its transactions. Owner-scoped.
+ * Returns rows changed.
+ */
+export async function dbDetachPlaidAccountToManual(
+  db: D1Queryable,
+  userId: string,
+  id: string,
+): Promise<number> {
+  const res = await db
+    .prepare(
+      `UPDATE accounts SET
+         is_manual        = 1,
+         plaid_account_id = NULL,
+         plaid_item_id    = NULL,
+         updated_at       = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+       WHERE id = ? AND user_id = ?`,
+    )
+    .bind(id, userId)
+    .run();
+  return res.meta?.changes ?? 0;
+}

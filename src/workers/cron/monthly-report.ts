@@ -159,8 +159,12 @@ export async function reportOneUser(
         `monthly_report_${userId}_${monthKey}`,
         userId,
         `Your ${report.label} report is ready`,
-        "Your month in numbers is in — see where it all went.",
-        JSON.stringify({ month: monthKey, label: report.label }),
+        // Lead with the forward-looking safe-to-spend figure when we have it —
+        // it's the most actionable line for the month just starting.
+        report.safeToSpendCents !== null
+          ? `You have about $${Math.round(report.safeToSpendCents / 100).toLocaleString()} safe to spend this month — see your full report.`
+          : "Your month in numbers is in — see where it all went.",
+        JSON.stringify({ month: monthKey, label: report.label, safeToSpendCents: report.safeToSpendCents }),
       )
       .run();
   }

@@ -52,9 +52,9 @@ const NAV: NavItem[] = [
   { label: "Subscriptions",href: "/app/subscriptions",icon: RepeatIcon,   section: "planning" },
 
   { label: "Tax Summary",  href: "/app/taxes",        icon: TaxIcon,      section: "taxes" },
-  { label: "Interest paid",href: "/app/interest",     icon: InterestIcon, section: "taxes" },
+  { label: "Interest Paid",href: "/app/interest",     icon: InterestIcon, section: "taxes" },
 
-  { label: "Find a coach", href: "/app/find-a-coach", icon: CoachIcon,    section: "account" },
+  { label: "Find a Coach",        href: "/app/find-a-coach", icon: CoachIcon,    section: "account" },
   { label: "Coach Messages", href: "/app/coach-thread", icon: CoachIcon,  section: "account" },
   { label: "Settings",     href: "/app/settings",     icon: GearIcon,     section: "account" },
   { label: "Help",         href: "/help",             icon: HelpIcon,     section: "account" },
@@ -81,6 +81,18 @@ function isActiveRoute(pathname: string, href: string): boolean {
   // also light up the root dashboard item.
   if (href === "/app" || href === "/coach" || href === "/admin") return false;
   return pathname.startsWith(href);
+}
+
+/**
+ * `/admin*` is fronted by Cloudflare Access. Next's RSC prefetch of these Links
+ * gets 302'd to the Access login host on a lapsed session, which fires a
+ * connect-src CSP report (the blockedUri is masked to the same-origin
+ * `/admin?_rsc=…`). Prefetch is wasted on an Access-gated route anyway, so we
+ * disable it at the source rather than allowlisting Access redirect hosts in
+ * the CSP (lib/csp.ts) — that was whack-a-mole. (2026-06-08)
+ */
+function isAccessGated(href: string): boolean {
+  return href === "/admin" || href.startsWith("/admin/");
 }
 
 function visibleFor(role: NavRole): NavItem[] {
@@ -201,6 +213,7 @@ function NavLinks({ pathname, isAdmin, isCoach, userEmail, userFullName, avatarK
                       href={href}
                       onClick={onNavigate}
                       aria-label={label}
+                      prefetch={isAccessGated(href) ? false : undefined}
                       className={`flex items-center justify-center h-9 w-9 mx-auto rounded-xl transition-all ${cls}`}
                     >
                       <Icon />
@@ -228,6 +241,7 @@ function NavLinks({ pathname, isAdmin, isCoach, userEmail, userFullName, avatarK
                     onClick={onNavigate}
                     role="tab"
                     aria-selected={active}
+                    prefetch={isAccessGated(href) ? false : undefined}
                     className={`flex-1 text-center text-xs font-semibold py-1.5 rounded-lg transition-all ${cls}`}
                   >
                     {label}
@@ -284,6 +298,7 @@ function NavLinks({ pathname, isAdmin, isCoach, userEmail, userFullName, avatarK
                           onClick={onNavigate}
                           aria-label={itemLabel}
                           aria-current={active ? "page" : undefined}
+                          prefetch={isAccessGated(href) ? false : undefined}
                           className={`flex items-center justify-center h-9 w-9 mx-auto rounded-xl transition-colors ${iconColorClass}`}
                         >
                           <Icon />
@@ -306,6 +321,7 @@ function NavLinks({ pathname, isAdmin, isCoach, userEmail, userFullName, avatarK
                       href={href}
                       onClick={onNavigate}
                       aria-current={active ? "page" : undefined}
+                      prefetch={isAccessGated(href) ? false : undefined}
                       className={`${baseClass} ${stateClass}`}
                     >
                       <span aria-hidden="true" className={iconClass}><Icon /></span>

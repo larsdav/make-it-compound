@@ -55,9 +55,9 @@ export default async function AdminCoachesPage() {
               <th className="text-left text-xs font-semibold text-gray-500 uppercase tracking-wider px-6 py-3">Name</th>
               <th className="text-left text-xs font-semibold text-gray-500 uppercase tracking-wider px-6 py-3">Email</th>
               <th className="text-left text-xs font-semibold text-gray-500 uppercase tracking-wider px-6 py-3">Role</th>
-              <th className="text-left text-xs font-semibold text-gray-500 uppercase tracking-wider px-6 py-3">Coach code</th>
+              <th className="text-left text-xs font-semibold text-gray-500 uppercase tracking-wider px-6 py-3">Coach Code</th>
               <th className="text-right text-xs font-semibold text-gray-500 uppercase tracking-wider px-6 py-3">Clients</th>
-              <th className="text-left text-xs font-semibold text-gray-500 uppercase tracking-wider px-6 py-3">Last active</th>
+              <th className="text-left text-xs font-semibold text-gray-500 uppercase tracking-wider px-6 py-3">Last Active</th>
               <th className="text-right text-xs font-semibold text-gray-500 uppercase tracking-wider px-6 py-3"></th>
             </tr>
           </thead>

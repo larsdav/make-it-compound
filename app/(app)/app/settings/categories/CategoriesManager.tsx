@@ -189,7 +189,7 @@ function CategoryForm({ form, setForm, error, saving, editId, onSave, onCancel }
             value={form.color ?? "#3b82f6"}
             onChange={e => setForm(f => ({ ...f, color: e.target.value }))}
             className="w-7 h-7 rounded-full cursor-pointer border-0 p-0 bg-transparent"
-            title="Custom color"
+            title="Custom Color"
             aria-label="Custom color picker"
           />
         </div>
@@ -212,7 +212,7 @@ function CategoryForm({ form, setForm, error, saving, editId, onSave, onCancel }
           aria-disabled={saving}
           className="px-4 py-2 bg-brand-green text-white rounded-xl text-sm font-semibold hover:bg-brand-green/90 transition-colors disabled:opacity-50"
         >
-          {saving ? "Saving…" : editId ? "Save changes" : "Add category"}
+          {saving ? "Saving…" : editId ? "Save Changes" : "Add category"}
         </button>
       </div>
     </div>
@@ -331,7 +331,7 @@ export default function CategoriesManager({ categories }: { categories: Category
             onClick={startNew}
             className="flex items-center gap-1.5 text-xs font-semibold text-brand-green hover:text-brand-green/80 transition-colors"
           >
-            <span className="text-base leading-none">+</span> Add category
+            <span className="text-base leading-none">+</span> Add Category
           </button>
         </div>
 

@@ -13,7 +13,8 @@
  * to create() instances. Unlike account-deletion, the sync code already runs on
  * THIS worker, so steps call lib/plaid/sync directly (no MAIN_APP hop).
  *
- * Per-page checkpointing: each Plaid page is its own `page-${i}` step. A retry
+ * Per-page checkpointing: each Plaid page is its own `fetch-transactions-page-${i}`
+ * step. A retry
  * resumes at the FAILED page — it never re-pulls the 24-month backfill (or
  * re-runs AI categorization) for pages already done, and each page gets a fresh
  * worker CPU budget instead of fighting the 10s cap as one blob. The step
@@ -21,7 +22,9 @@
  * single-page re-run never double-counts (audited: no emails/notifications/
  * counters fire in the sync path — those live in /api/plaid/exchange).
  *
- *   position → page-0 → page-1 → … → finalize → pair-transfers → audit
+ *   load-sync-cursor → fetch-transactions-page-0 → fetch-transactions-page-1 →
+ *   … → finalize-sync → pair-internal-transfers → write-audit-log →
+ *   sync-recurring-streams
  */
 
 import {
@@ -71,7 +74,7 @@ export class PlaidOnboardingWorkflow extends WorkflowEntrypoint<PlaidOnboardingW
     const env = this.env as unknown as CompoundEnv;
     log.info("onboarding_workflow_started", { itemId, userId });
 
-    const start = await step.do<SyncPosition>("position", SHORT_STEP, async () => {
+    const start = await step.do<SyncPosition>("load-sync-cursor", SHORT_STEP, async () => {
       const { startSyncPosition } = await import("@/lib/plaid/sync");
       return startSyncPosition(itemId, env);
     });
@@ -86,7 +89,7 @@ export class PlaidOnboardingWorkflow extends WorkflowEntrypoint<PlaidOnboardingW
       // `pos` is reconstructed deterministically on replay: completed page
       // steps return their durable outcome, so the loop rebuilds the position.
       const current = pos;
-      const outcome = await step.do<SyncPageOutcome>(`page-${i}`, PAGE_STEP, async () => {
+      const outcome = await step.do<SyncPageOutcome>(`fetch-transactions-page-${i}`, PAGE_STEP, async () => {
         const { syncOnePage } = await import("@/lib/plaid/sync");
         return syncOnePage(itemId, current, env);
       });
@@ -101,7 +104,7 @@ export class PlaidOnboardingWorkflow extends WorkflowEntrypoint<PlaidOnboardingW
       }
     }
 
-    await step.do<{ ok: true }>("finalize", SHORT_STEP, async () => {
+    await step.do<{ ok: true }>("finalize-sync", SHORT_STEP, async () => {
       const { finalizeSync } = await import("@/lib/plaid/sync");
       await finalizeSync(itemId, notReady, env);
       return { ok: true as const };
@@ -114,13 +117,13 @@ export class PlaidOnboardingWorkflow extends WorkflowEntrypoint<PlaidOnboardingW
     // Skip pairing + audit when the item wasn't ready — there's nothing synced
     // yet; a webhook will re-run the whole onboarding.
     if (!notReady) {
-      await step.do<{ ok: true }>("pair-transfers", SHORT_STEP, async () => {
+      await step.do<{ ok: true }>("pair-internal-transfers", SHORT_STEP, async () => {
         const { runPairingForUser } = await import("@/lib/plaid/sync");
         await runPairingForUser(userId, env);
         return { ok: true as const };
       });
 
-      await step.do<{ ok: true }>("audit", SHORT_STEP, async () => {
+      await step.do<{ ok: true }>("write-audit-log", SHORT_STEP, async () => {
         const { insertAuditRowWithEnv } = await import("@/lib/audit-core");
         await insertAuditRowWithEnv(this.env.DB_AUDIT, {
           userId,
@@ -137,7 +140,7 @@ export class PlaidOnboardingWorkflow extends WorkflowEntrypoint<PlaidOnboardingW
       // transient Plaid error retries in isolation and never re-pulls
       // transactions. Best-effort: a permanent failure (e.g. product not
       // yet ready) leaves the webhook path to fill it in later.
-      await step.do<{ ok: true }>("recurring", SHORT_STEP, async () => {
+      await step.do<{ ok: true }>("sync-recurring-streams", SHORT_STEP, async () => {
         const { syncRecurringStreams } = await import("@/lib/plaid/recurring");
         await syncRecurringStreams(itemId, env);
         return { ok: true as const };

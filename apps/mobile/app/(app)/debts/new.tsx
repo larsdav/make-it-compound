@@ -37,7 +37,7 @@ export default function NewDebtScreen() {
 
   return (
     <ScreenContainer>
-      <Stack.Screen options={{ headerShown: true, title: "Add debt" }} />
+      <Stack.Screen options={{ headerShown: true, title: "Add Debt" }} />
       <DebtForm submitting={mut.isPending} onSubmit={(v) => mut.mutate(v)} submitLabel="Add debt" />
     </ScreenContainer>
   );

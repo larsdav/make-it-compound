@@ -10,7 +10,7 @@ import PageShell from "@/components/app/PageShell";
 import PageHeader from "@/components/app/PageHeader";
 
 export const metadata: Metadata = {
-  title: "Session notes",
+  title: "Session Notes",
   robots: { index: false, follow: false },
 };
 

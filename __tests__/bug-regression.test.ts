@@ -19,17 +19,21 @@ function readSource(rel: string): string {
 }
 
 // ─────────────────────────────────────────────────────────────────────
-// #1 — Marketing pages must NOT set `Cache-Control: public` because a
-//      per-request CSP nonce is applied after the cache header. A shared
-//      cache would let every visitor in the cache window read one nonce.
+// #1 — Marketing pages must NOT set `Cache-Control: public` in middleware.
+//      (Original bug: a shared cache would let visitors share a nonce.
+//       The per-request CSP nonce is back — see lib/csp.ts — but the
+//       no-public-cache rule on PORTAL routes remains important for auth
+//       correctness regardless of the nonce scheme.)
 // ─────────────────────────────────────────────────────────────────────
-describe("#1 middleware never public-caches a nonce'd HTML response", () => {
-  it("middleware.ts must not set Cache-Control: public, s-maxage on marketing routes", () => {
+describe("#1 middleware never public-caches portal HTML responses", () => {
+  it("middleware.ts must not set Cache-Control: public, s-maxage on any route", () => {
     const src = readSource("middleware.ts");
-    // Old buggy header signature — must be gone.
+    // Must be gone — no route in middleware should set a public shared cache.
     expect(src).not.toMatch(/Cache-Control[^\n]*public,\s*s-maxage/);
-    // And the marketing-route block must still call applyNonceCsp.
-    expect(src).toMatch(/applyNonceCsp\(response, nonce\)/);
+    // Nonce has been replaced with SRI — the old applyNonceCsp must be gone.
+    expect(src).not.toMatch(/applyNonceCsp/);
+    // The replacement applyCsp function must be present.
+    expect(src).toMatch(/applyCsp\(/);
   });
 });
 

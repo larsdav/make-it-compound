@@ -39,7 +39,7 @@ export default function DpaPage() {
               you rely on it for a specific compliance obligation.
             </p>
 
-            <h2>1. Roles of the parties</h2>
+            <h2>1. Roles of the Parties</h2>
             <p>
               For personal data relating to clients you invite and connect to your dashboard
               (&ldquo;Client Personal Data&rdquo;), <strong>you (the Coach) act as the data controller</strong> and{" "}
@@ -49,14 +49,14 @@ export default function DpaPage() {
               <Link href="/privacy">Privacy Policy</Link>.
             </p>
 
-            <h2>2. Subject matter, duration, nature &amp; purpose</h2>
+            <h2>2. Subject Matter, Duration, Nature &amp; Purpose</h2>
             <ul>
               <li><strong>Subject matter:</strong> Make It Compound&apos;s provision of the Compound for Coaches platform.</li>
               <li><strong>Duration:</strong> For as long as an active coach–client connection exists and you maintain an account, plus any retention period required by law.</li>
               <li><strong>Nature &amp; purpose:</strong> Hosting, displaying (read-only to you), storing, and securing Client Personal Data so you can deliver financial-coaching services to that client.</li>
             </ul>
 
-            <h2>3. Categories of data subjects &amp; personal data</h2>
+            <h2>3. Categories of Data Subjects &amp; Personal Data</h2>
             <ul>
               <li><strong>Data subjects:</strong> Your clients who accept a connection and use Compound.</li>
               <li>
@@ -68,7 +68,7 @@ export default function DpaPage() {
               </li>
             </ul>
 
-            <h2>4. Processor obligations</h2>
+            <h2>4. Processor Obligations</h2>
             <p>Make It Compound will:</p>
             <ul>
               <li>Process Client Personal Data only on your documented instructions, including the operation of the platform as configured, unless required by law.</li>
@@ -79,7 +79,7 @@ export default function DpaPage() {
               <li>Make available the information necessary to demonstrate compliance and allow for reasonable audits (see Section 8).</li>
             </ul>
 
-            <h2>5. Sub-processors</h2>
+            <h2>5. Sub-Processors</h2>
             <p>
               You provide general authorisation for Make It Compound to engage the sub-processors listed on our{" "}
               <Link href="/subprocessors">sub-processors page</Link>, each bound by data-protection terms no less
@@ -89,7 +89,7 @@ export default function DpaPage() {
               <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>.
             </p>
 
-            <h2>6. Security measures</h2>
+            <h2>6. Security Measures</h2>
             <p>
               Make It Compound maintains the measures summarised on our{" "}
               <Link href="/security">Security &amp; Trust page</Link>, including: AES-256-GCM field-level
@@ -99,7 +99,7 @@ export default function DpaPage() {
               transparency log; least-data collection; and hosting on independently audited infrastructure.
             </p>
 
-            <h2>7. Personal data breaches</h2>
+            <h2>7. Personal Data Breaches</h2>
             <p>
               Make It Compound will notify you without undue delay after becoming aware of a personal-data breach
               affecting Client Personal Data, with the information reasonably available to help you meet your own
@@ -114,14 +114,14 @@ export default function DpaPage() {
               sub-processors in lieu of on-site audits.
             </p>
 
-            <h2>9. International transfers</h2>
+            <h2>9. International Transfers</h2>
             <p>
               Client Personal Data is processed primarily in the United States by the providers listed on the
               sub-processors page. Where required, transfers are made under an appropriate transfer mechanism
               (such as Standard Contractual Clauses) maintained by the relevant sub-processor.
             </p>
 
-            <h2>10. Return &amp; deletion</h2>
+            <h2>10. Return &amp; Deletion</h2>
             <p>
               On termination of a coach–client connection, your dashboard access to that client&apos;s data ends
               immediately. The client retains their own account and data. On termination of your coach account,
@@ -130,7 +130,7 @@ export default function DpaPage() {
               delete their own data at any time.
             </p>
 
-            <h2>11. Liability &amp; precedence</h2>
+            <h2>11. Liability &amp; Precedence</h2>
             <p>
               This DPA is incorporated into and subject to the{" "}
               <Link href="/terms">Terms &amp; Conditions</Link>. In the event of a conflict between this DPA and

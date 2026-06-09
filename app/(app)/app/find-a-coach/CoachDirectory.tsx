@@ -125,7 +125,7 @@ export default function CoachDirectory({
                 rel="noopener noreferrer"
                 className="inline-block w-full text-center px-4 py-2 bg-brand-green text-white rounded-xl text-sm font-semibold hover:bg-brand-green/90 transition-colors"
               >
-                Book a free intro call →
+                Book a Free Intro Call →
               </a>
             ) : (
               <Link

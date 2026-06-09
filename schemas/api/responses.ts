@@ -237,6 +237,31 @@ export const notificationsResponseSchema = z.object({
   unreadCount:   z.number(),
 });
 
+// ── Coach <-> client messages ───────────────────────────────────────────────
+
+/** A single coach<->client message. Bodies are plaintext (migration 0030). */
+export const coachMessageSchema = z.object({
+  id:         z.string(),
+  coachId:    z.string(),
+  clientId:   z.string(),
+  senderRole: z.enum(["coach", "client"]),
+  body:       z.string(),
+  readAt:     z.string().nullable(),
+  createdAt:  z.string(),
+});
+
+/** GET thread (coach or client mirror). `counterpartyName` is the other party's
+ *  display name for the header; null when unknown. */
+export const coachMessagesResponseSchema = z.object({
+  messages:         z.array(coachMessageSchema),
+  counterpartyName: z.string().nullable(),
+});
+
+/** POST send → the persisted message. */
+export const coachMessageSendResponseSchema = z.object({
+  message: coachMessageSchema,
+});
+
 // ── Profile / Household ────────────────────────────────────────────────────
 
 export const householdMemberSchema = z.object({
@@ -278,6 +303,9 @@ export const monthlyReportResponseSchema = z.object({
   totalIncomeCents: z.number(),
   totalSpentCents:  z.number(),
   totalSavedCents:  z.number(),
+  /** Forward-looking "safe to spend this month" (income − recurring bills),
+   *  floored at 0. null when income isn't known. */
+  safeToSpendCents: z.number().nullable(),
   topCategories:    z.array(z.object({
     name:          z.string(),
     spentCents:    z.number(),
@@ -345,6 +373,27 @@ export type HouseholdResponse      = z.infer<typeof householdResponseSchema>;
 export type PayFrequency           = z.infer<typeof payFrequencySchema>;
 export type PayScheduleResponse    = z.infer<typeof payScheduleSchema>;
 export type PayScheduleGetResponse = z.infer<typeof payScheduleResponseSchema>;
+// ── Net-worth milestone ─────────────────────────────────────────────────────
+
+export const netWorthMilestoneSchema = z.object({
+  /** Stable dedup id: the crossed amount in cents (ladder), or "ath". */
+  key:         z.string(),
+  kind:        z.enum(["ladder", "all_time_high"]),
+  amountCents: z.number().int(),
+  title:       z.string(),
+  narrative:   z.string(),
+});
+export const netWorthMilestoneResponseSchema = z.object({
+  milestone: netWorthMilestoneSchema.nullable(),
+  dismissed: z.boolean(),
+});
+
+export type NetWorthMilestoneResponse = z.infer<typeof netWorthMilestoneResponseSchema>;
+
 export type MonthlyReportResponse      = z.infer<typeof monthlyReportResponseSchema>;
 export type MonthlyReportListItem      = z.infer<typeof monthlyReportListItemSchema>;
 export type MonthlyReportsListResponse = z.infer<typeof monthlyReportsListResponseSchema>;
+
+export type CoachMessageResponse         = z.infer<typeof coachMessageSchema>;
+export type CoachMessagesResponse        = z.infer<typeof coachMessagesResponseSchema>;
+export type CoachMessageSendResponse     = z.infer<typeof coachMessageSendResponseSchema>;

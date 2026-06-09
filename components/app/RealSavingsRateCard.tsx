@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * "Your real savings rate" — the reveal.
+ * "Your Real Savings Rate" — the reveal.
  *
  * Most people think their savings rate is the few percent of surplus they see
  * left in checking. It isn't: the 401(k), employer match, and HSA they save
@@ -135,7 +135,7 @@ export default function RealSavingsRateCard({
         ref={cardRef}
         className="rounded-2xl border border-stone-200/70 dark:border-gray-800 bg-white dark:bg-gray-900 p-6 shadow-sm dark:shadow-none"
       >
-        <p className="text-xs font-bold uppercase tracking-widest text-brand-gold mb-1">Your real savings rate</p>
+        <p className="text-xs font-bold uppercase tracking-widest text-brand-gold mb-1">Your Real Savings Rate</p>
         <p className="text-sm text-gray-600 dark:text-gray-300">
           You&apos;re saving{" "}
           <span className="font-bold text-brand-black dark:text-white">{netRatePct ?? "—"}%</span>{" "}
@@ -179,7 +179,7 @@ export default function RealSavingsRateCard({
       <div aria-hidden className="pointer-events-none absolute -right-16 -top-16 h-48 w-48 rounded-full bg-brand-gold/20 blur-3xl" />
 
       <div className="relative">
-        <p className="text-xs font-semibold uppercase tracking-wider text-emerald-200/80">Your real savings rate</p>
+        <p className="text-xs font-semibold uppercase tracking-wider text-emerald-200/80">Your Real Savings Rate</p>
 
         <div className="mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-1">
           <span className="text-5xl font-bold tracking-tight sm:text-6xl tabular-nums">{shownRate}%</span>
@@ -260,7 +260,7 @@ export default function RealSavingsRateCard({
               {/* Income basis */}
               <div className="space-y-1.5">
                 <p className="text-[10px] font-semibold uppercase tracking-wider text-emerald-300/70 mb-2">
-                  Income basis (monthly avg)
+                  Income Basis (Monthly Avg)
                 </p>
                 <CalcRow label="Take-home pay" cents={takeHomeCents} />
                 {taxesCents > 0 && (
@@ -289,7 +289,7 @@ export default function RealSavingsRateCard({
               {/* Savings */}
               <div className="space-y-1.5 border-t border-white/15 pt-3">
                 <p className="text-[10px] font-semibold uppercase tracking-wider text-emerald-300/70 mb-2">
-                  Savings (monthly avg)
+                  Savings (Monthly Avg)
                 </p>
                 <CalcRow label="Cash surplus" cents={components.cashSavedCents} />
                 {components.savingsTransferCents > 0 && (

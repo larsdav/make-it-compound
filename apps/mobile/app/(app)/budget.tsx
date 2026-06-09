@@ -128,7 +128,7 @@ export default function BudgetScreen() {
           <SkeletonList rows={8} />
         ) : liveCategories.length === 0 ? (
           <EmptyState
-            title="No categories yet"
+            title="No Categories Yet"
             body="Add categories from Settings → Categories to start budgeting."
           />
         ) : (
@@ -163,7 +163,7 @@ export default function BudgetScreen() {
         )}
 
         <Button
-          label="Copy last month's budget"
+          label="Copy Last Month's Budget"
           variant="secondary"
           loading={copyMut.isPending}
           onPress={() => copyMut.mutate()}

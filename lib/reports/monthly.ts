@@ -20,6 +20,7 @@ import { resolveGoalCurrentCents } from "@/lib/goals";
 import type { CompoundEnv } from "@/lib/db/env";
 import { ledgerForUser } from "@/lib/db/ledger";
 import { aiRunGatewayOpts } from "@/lib/ai/gateway";
+import { getRecurringBillsForUser, recurringMonthlyEquivalentCents } from "@/lib/recurring";
 
 const MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
 
@@ -30,6 +31,15 @@ export const monthlyReportSchema = z.object({
   totalIncomeCents: z.number().int(),
   totalSpentCents:  z.number().int(),
   totalSavedCents:  z.number().int(),
+  /** Forward-looking "safe to spend this month" estimate for the month the
+   *  report lands in: declared monthly income minus detected recurring bills
+   *  (the fixed costs). Floored at 0. null when income isn't known. Folded into
+   *  the report (no separate notification) — see the monthly-report cron. */
+  // .default(null) (not bare .nullable()) so reports written before this field
+  // existed (pre 2026-06-08) still parse — otherwise listMonthlyReports + the
+  // [month] route silently drop every legacy report. New fields MUST follow
+  // suit: .optional() or .default() so old R2 payloads keep validating.
+  safeToSpendCents: z.number().int().nullable().default(null),
   topCategories:    z.array(z.object({
     name:          z.string(),
     spentCents:    z.number().int(),
@@ -133,6 +143,25 @@ export async function assembleMonthlyReport(
     .bind(...txnSc.binds, from, to, ...xSc.binds).first<{ total: number }>();
   const totalSpentCents = spendRow?.total ?? 0;
   const totalSavedCents = Math.max(totalIncomeCents - totalSpentCents, 0);
+
+  // Forward-looking "safe to spend this month" for the month the report lands
+  // in: declared monthly income minus detected recurring bills (fixed costs),
+  // floored at 0. Reuses the same KV-cached recurring detection + shared
+  // cadence math the subscriptions/bills pages use — no new scan. Best-effort:
+  // any failure leaves it null and the report still sends. null when income
+  // isn't known (can't estimate without it).
+  let safeToSpendCents: number | null = null;
+  if (totalIncomeCents > 0) {
+    try {
+      const bills = await getRecurringBillsForUser(userId, env as unknown as CompoundEnv);
+      const monthlyBillsCents = bills
+        .filter((b) => !b.stale)
+        .reduce((s, b) => s + recurringMonthlyEquivalentCents(b), 0);
+      safeToSpendCents = Math.max(0, totalIncomeCents - monthlyBillsCents);
+    } catch {
+      safeToSpendCents = null;
+    }
+  }
 
   // ── Top 3 categories vs budget ─────────────────────────────────────────
   const catSpend = await ledger
@@ -262,6 +291,7 @@ export async function assembleMonthlyReport(
     totalIncomeCents,
     totalSpentCents,
     totalSavedCents,
+    safeToSpendCents,
     topCategories,
     biggestWin,
     goalProgress,

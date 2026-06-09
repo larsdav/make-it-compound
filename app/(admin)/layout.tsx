@@ -1,10 +1,11 @@
 import { redirect } from "next/navigation";
+import { headers } from "next/headers";
 import { getEnvAsync } from "@/lib/cf-context";
 import { getRequestUser } from "@/lib/auth/request-user";
 import { getRequestProfile, type RequestProfile } from "@/lib/auth/request-profile";
 import PortalSidebar from "@/components/portal/PortalSidebar";
 import NotificationsBellMount from "@/components/portal/NotificationsBell";
-import { ThemeProvider } from "@/components/portal/ThemeProvider";
+import { ThemeProvider, type Theme } from "@/components/portal/ThemeProvider";
 import IdleWatcher from "@/components/portal/IdleWatcher";
 import { logger } from "@/lib/log";
 
@@ -15,6 +16,13 @@ export default async function AdminLayout({
 }: {
   children: React.ReactNode;
 }) {
+  const h = await headers();
+  const rawTheme = h.get("x-mic-theme");
+  const initialTheme: Theme | undefined =
+    rawTheme === "dark" || rawTheme === "light" || rawTheme === "system"
+      ? rawTheme
+      : undefined;
+
   const user = await getRequestUser();
   if (!user) redirect("/login");
 
@@ -46,7 +54,7 @@ export default async function AdminLayout({
   if (profile?.role !== "admin") redirect("/app");
 
   return (
-    <ThemeProvider>
+    <ThemeProvider initialTheme={initialTheme}>
       <IdleWatcher />
       <div className="min-h-screen flex bg-stone-50 dark:bg-gray-950">
         <PortalSidebar

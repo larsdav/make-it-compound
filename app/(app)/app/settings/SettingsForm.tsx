@@ -125,7 +125,7 @@ export default function SettingsForm({
   return (
     <form onSubmit={handleSubmit} className="space-y-5" noValidate aria-label="Profile settings">
       <div>
-        <label htmlFor="sf-full-name" className={labelCls}>Full name</label>
+        <label htmlFor="sf-full-name" className={labelCls}>Full Name</label>
         <input
           id="sf-full-name"
           name="full_name"
@@ -144,7 +144,7 @@ export default function SettingsForm({
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>
-          <label htmlFor="sf-household" className={labelCls}>Household size</label>
+          <label htmlFor="sf-household" className={labelCls}>Household Size</label>
           <input
             id="sf-household"
             name="household_size"
@@ -162,7 +162,7 @@ export default function SettingsForm({
           {fieldErrors.household_size && <p id="sf-household-err" className={errCls} role="alert">{fieldErrors.household_size}</p>}
         </div>
         <div>
-          <label htmlFor="sf-income" className={labelCls}>Monthly take-home income</label>
+          <label htmlFor="sf-income" className={labelCls}>Monthly Take-Home Income</label>
           <MoneyInput
             id="sf-income"
             name="monthly_income"
@@ -182,7 +182,7 @@ export default function SettingsForm({
           rate + a sharper financial-independence date. */}
       <fieldset className="rounded-2xl border border-stone-200 dark:border-gray-700 p-4 sm:p-5">
         <legend className="px-2 text-xs font-bold uppercase tracking-widest text-brand-gold">
-          Complete your paycheck
+          Complete Your Paycheck
         </legend>
         <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">
           Grab your latest paystub — these pre-tax amounts never hit your bank account, so we
@@ -204,7 +204,7 @@ export default function SettingsForm({
             />
           </div>
           <div>
-            <label htmlFor="sf-match" className={labelCls}>Employer match</label>
+            <label htmlFor="sf-match" className={labelCls}>Employer Match</label>
             <MoneyInput
               id="sf-match"
               name="pretax_match"
@@ -230,7 +230,7 @@ export default function SettingsForm({
             />
           </div>
           <div>
-            <label htmlFor="sf-gross" className={labelCls}>Gross monthly income</label>
+            <label htmlFor="sf-gross" className={labelCls}>Gross Monthly Income</label>
             <MoneyInput
               id="sf-gross"
               name="gross_income"
@@ -258,7 +258,7 @@ export default function SettingsForm({
           aria-disabled={saving}
           className="bg-brand-green text-white font-semibold text-sm px-6 py-2.5 rounded-xl hover:bg-emerald-800 transition-colors disabled:opacity-50"
         >
-          {saving ? "Saving…" : "Save changes"}
+          {saving ? "Saving…" : "Save Changes"}
         </button>
         {saved && (
           <span className="text-sm text-brand-green font-medium" role="status" aria-live="polite">

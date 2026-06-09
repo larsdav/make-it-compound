@@ -11,9 +11,22 @@ deletion fully erases a user; bank disconnection erases that bank's data.
 
 - **Account deletion is a complete erase, in order.** (1) revoke all sessions,
   (2) revoke all Plaid access tokens via `revokeAllUserPlaidItems`, (3) delete all
-  transactions/accounts/financial data, (4) delete all audit logs for the user,
-  (5) delete the user record, (6) confirm no orphaned records remain. Driven by
-  the account-deletion workflow.
+  transactions/accounts/financial data, (4) delete the user record, (5) confirm no
+  orphaned records remain. Driven by the account-deletion workflow.
+- **`audit_log` is RETAINED across account deletion — never erased per-user.** The
+  product flow (`deleteUserD1Rows`) deliberately does NOT touch `audit_log`
+  (compound-audit); the tamper-evident hash chain (specs/security.md) makes
+  interior deletes destructive, and security/audit logs are kept under the
+  legal-obligation / legitimate-interest basis, not subject to erasure. **Never run
+  `DELETE FROM audit_log` by hand to scrub a user** — it breaks the chain on every
+  descendant row and trips the daily integrity cron (this is exactly what the
+  2026-06-04 GDPR-purge incident did; see SECURITY.md §4). You also can't
+  "anonymize" rows in place: `user_id` is part of the hashed payload, so nulling it
+  is itself a rule-1 break. If a regulator ever compels erasing audit PII for a
+  specific user, the ONLY sanctioned path is: delete via a reviewed change, then
+  register each resulting orphan in `lib/audit-known-breaks.ts` (exact
+  id→deleted-parent-hash pair) so the break is documented, not laundered. Rows age
+  out to R2 at >90 days via the normal retention sweep (below).
 - **The cascade only reaches compound-core; every other DB must be wiped
   explicitly.** `deleteUserD1Rows` deletes the core `profiles` row (FK
   `ON DELETE CASCADE` erases all owned core tables — accounts, categories,

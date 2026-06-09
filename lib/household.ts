@@ -518,14 +518,14 @@ export const getHouseholdReadScope = cache(async function getHouseholdReadScope(
       // the field — treat those as a miss so the field is populated rather
       // than served as `undefined` (which would mis-key household callers).
       if (parsed && Array.isArray(parsed.userIds) && "householdId" in parsed) {
-        log.info("household_scope_cache_hit", { userId, memberCount: parsed.userIds.length, isShared: parsed.isShared });
+        log.debug("household_scope_cache_hit", { userId, memberCount: parsed.userIds.length, isShared: parsed.isShared });
         return parsed as HouseholdReadScope;
       }
     } catch {
       // malformed — fall through and recompute
     }
   }
-  log.info("household_scope_cache_miss", { userId });
+  log.debug("household_scope_cache_miss", { userId });
 
   const profile = await env.DB_CORE
     .prepare(
@@ -556,7 +556,7 @@ export const getHouseholdReadScope = cache(async function getHouseholdReadScope(
 
   await env.KV_CACHE.put(cacheKey, JSON.stringify(scope), { expirationTtl: SCOPE_CACHE_TTL_S })
     .catch(() => undefined);
-  log.info("household_scope_cache_put", { userId, memberCount: scope.userIds.length, isShared: scope.isShared, ttl: SCOPE_CACHE_TTL_S });
+  log.debug("household_scope_cache_put", { userId, memberCount: scope.userIds.length, isShared: scope.isShared, ttl: SCOPE_CACHE_TTL_S });
   return scope;
 });
 

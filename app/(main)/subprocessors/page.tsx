@@ -86,7 +86,7 @@ export default function Subprocessors() {
           >
             ← Make It Compound
           </Link>
-          <h1 className="text-3xl font-bold text-brand-black">Sub-processors</h1>
+          <h1 className="text-3xl font-bold text-brand-black">Sub-Processors</h1>
           <p className="text-gray-500 text-sm mt-2">Last updated: {LAST_UPDATED}</p>
         </div>
       </div>
@@ -95,7 +95,7 @@ export default function Subprocessors() {
       <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-12 lg:py-16">
         <div className="bg-white rounded-2xl shadow-sm p-8 lg:p-12">
           <div className="prose prose-slate max-w-none prose-headings:font-bold prose-headings:text-brand-black prose-a:text-brand-green prose-a:no-underline hover:prose-a:underline prose-strong:text-brand-black">
-            <h2>What this page is</h2>
+            <h2>What This Page Is</h2>
             <p>
               To operate Compound we rely on a small set of trusted third-party
               service providers (&ldquo;sub-processors&rdquo;) that may process
@@ -112,7 +112,7 @@ export default function Subprocessors() {
               personal data overall.
             </p>
 
-            <h2>Current sub-processors</h2>
+            <h2>Current Sub-Processors</h2>
           </div>
 
           {/* Sub-processor table — outside prose to control overflow */}
@@ -149,7 +149,7 @@ export default function Subprocessors() {
           </div>
 
           <div className="prose prose-slate max-w-none prose-headings:font-bold prose-headings:text-brand-black prose-a:text-brand-green prose-a:no-underline hover:prose-a:underline prose-strong:text-brand-black">
-            <h2>Changes &amp; notice</h2>
+            <h2>Changes &amp; Notice</h2>
             <p>
               We update this list when we add, remove, or materially change a
               sub-processor. The &ldquo;Last updated&rdquo; date above reflects

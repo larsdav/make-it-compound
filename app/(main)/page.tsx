@@ -119,10 +119,10 @@ function HeroSection() {
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-12 lg:gap-16 items-center">
           <div>
             <p className="text-amber-300 font-semibold text-sm uppercase tracking-widest mb-4">
-              Compound · for financial coaches
+              Compound · For Financial Coaches
             </p>
             <h1 className="text-4xl lg:text-6xl font-bold leading-tight mb-6">
-              Your clients&apos; real numbers — live, in one dashboard.
+              Your Clients&apos; Real Numbers — Live, in One Dashboard.
             </h1>
             <p className="text-lg lg:text-xl text-white/90 leading-relaxed mb-10 max-w-xl">
               Compound is the budgeting app built for financial coaches,
@@ -166,8 +166,8 @@ function SocialProofBar() {
   const items = [
     "Powered by Plaid",
     "Secured by Cloudflare",
-    "Bank-level AES-256 encryption",
-    "Read-only coach access — clients always in control",
+    "Bank-Level AES-256 Encryption",
+    "Read-Only Coach Access — Clients Always in Control",
   ];
   return (
     <section className="bg-white border-b border-stone-100">
@@ -234,17 +234,17 @@ function HowItWorksSection() {
   const steps = [
     {
       number: "01",
-      title: "Sign up in two minutes",
+      title: "Sign Up in Two Minutes",
       body:  "Tell us about your practice and agree to the Coach Agreement. Every application is reviewed before we grant access to client financial data — you'll hear back within 2 business days. No certification required.",
     },
     {
       number: "02",
-      title: "Invite your clients",
+      title: "Invite Your Clients",
       body:  "Send a single email. Your client sets up their Compound account in minutes, connects their bank securely via Plaid, and you're in.",
     },
     {
       number: "03",
-      title: "See every client's live data",
+      title: "See Every Client's Live Data",
       body:  "Budgets, accounts, transactions, goals — all read-only, updated in real time. Add encrypted session notes only you can see.",
     },
   ];
@@ -253,7 +253,7 @@ function HowItWorksSection() {
     <section id="how-it-works" className="py-20 lg:py-28 bg-white scroll-mt-20">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <SectionHeading
-          eyebrow="How Compound works"
+          eyebrow="How Compound Works"
           title="Three Steps to a Smarter Coaching Practice."
           goldAccent
         />
@@ -280,30 +280,22 @@ function HowItWorksSection() {
 }
 
 // ── 5. Testimonials ──────────────────────────────────────────────────────────
+// Gated by NEXT_PUBLIC_SHOW_TESTIMONIALS=true. Replace TESTIMONIALS with real
+// quotes before enabling — the placeholder data below must never go live.
 
-/* TODO: Replace with real testimonials */
-const TESTIMONIALS = [
-  {
-    quote: "Before Compound, I was spending the first 15 minutes of every session just catching up. Now I walk in already knowing what happened.",
-    name: "Sarah M.",
-    title: "Financial Coach",
-    location: "Austin, TX",
-  },
-  {
-    quote: "My clients actually stick to their budgets now because they know I can see the data. The accountability piece alone is worth it.",
-    name: "James R.",
-    title: "Independent Financial Coach",
-    location: "Denver, CO",
-  },
-  {
-    quote: "The AI session brief is the feature I didn't know I needed. I open it 5 minutes before a call and I'm immediately ready.",
-    name: "Michelle T.",
-    title: "Money Coach",
-    location: "Nashville, TN",
-  },
+interface Testimonial {
+  quote:    string;
+  name:     string;
+  title:    string;
+  location: string;
+}
+
+const TESTIMONIALS: Testimonial[] = [
+  // Replace with real coach quotes before setting NEXT_PUBLIC_SHOW_TESTIMONIALS=true
 ];
 
 function TestimonialsSection() {
+  if (TESTIMONIALS.length === 0) return null;
   return (
     <section className="py-20 lg:py-28 bg-white">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -370,7 +362,7 @@ function FeatureSplitSection() {
     <section className="py-20 lg:py-28 bg-brand-cream">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <SectionHeading
-          eyebrow="The whole picture"
+          eyebrow="The Whole Picture"
           title="One Platform. Two Sides of the Table."
           goldAccent
         />
@@ -378,7 +370,7 @@ function FeatureSplitSection() {
           {/* Coach card first — primary audience */}
           <div className="p-8 lg:p-10 flex flex-col rounded-2xl shadow-sm bg-brand-green text-white">
             <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-2">
-              For coaches
+              For Coaches
             </p>
             <h3 className="text-2xl font-bold mb-6 text-white">
               Coach a Full Book Without Ever Flying Blind
@@ -423,15 +415,15 @@ function FeatureSplitSection() {
 function SecuritySection() {
   const points = [
     {
-      title: "Bank-level encryption",
+      title: "Bank-Level Encryption",
       body:  "Plaid access tokens encrypted with AES-256-GCM before storage. Session notes encrypted at rest. Keys never leave Cloudflare.",
     },
     {
-      title: "Read-only by design",
+      title: "Read-Only by Design",
       body:  "Coaches can read a client's financial data but never move money or edit it. Collaboration tools like notes and goal proposals are additive — the client always owns their data and can revoke access in one click.",
     },
     {
-      title: "Built on trusted infrastructure",
+      title: "Built on Trusted Infrastructure",
       body:  "Powered by Plaid for bank connections — the same technology trusted by Venmo, Robinhood, and thousands of other financial apps.",
     },
   ];
@@ -440,7 +432,7 @@ function SecuritySection() {
     <section className="py-20 lg:py-28 bg-white">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <SectionHeading
-          eyebrow="Trust & security"
+          eyebrow="Trust & Security"
           title="Your Clients' Data, Treated Like Your Own."
           goldAccent
         />
@@ -484,7 +476,7 @@ function PricingSection() {
             >
               {tier.featured && (
                 <span className="absolute -top-3 right-6 bg-brand-gold text-brand-black text-xs font-bold px-3 py-1 rounded-full">
-                  Most popular
+                  Most Popular
                 </span>
               )}
               <h3 className="text-xl font-bold text-brand-black mb-1">{tier.name}</h3>
@@ -523,10 +515,10 @@ function IndividualsSection() {
         <div className="flex flex-col sm:flex-row items-start sm:items-center gap-6 justify-between">
           <div>
             <p className="text-xs font-bold text-gray-400 uppercase tracking-widest mb-1">
-              Just for me?
+              Just for Me?
             </p>
             <h2 className="text-2xl font-bold text-brand-black mb-2">
-              Use Compound without a coach.
+              Use Compound Without a Coach.
             </h2>
             <p className="text-sm text-gray-500 leading-relaxed max-w-xl">
               Compound is a serious budgeting app on its own. Start a {TRIAL_DAYS}-day free
@@ -618,10 +610,10 @@ function FinalCtaSection() {
     <section className="bg-brand-green py-20 lg:py-28 text-white text-center">
       <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-8">
         <p className="text-amber-300 font-semibold text-sm uppercase tracking-widest mb-4">
-          Ready when you are
+          Ready When You Are
         </p>
         <h2 className="text-4xl lg:text-5xl font-bold leading-tight mb-5">
-          Stop coaching from spreadsheets.
+          Stop Coaching from Spreadsheets.
         </h2>
         <p className="text-white/90 text-lg mb-10 leading-relaxed">
           Apply for Compound for Coaches and get live access to every client&apos;s budget — so every session starts with facts, not guesses.

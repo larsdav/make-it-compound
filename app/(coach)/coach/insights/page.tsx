@@ -64,7 +64,7 @@ export default async function CoachInsightsPage() {
             You haven&apos;t connected any clients yet.
           </p>
           <Link href="/coach/invite" className="inline-block px-4 py-2 rounded-lg bg-brand-green text-white text-sm font-semibold hover:bg-brand-green/85">
-            Invite your first client
+            Invite Your First Client
           </Link>
         </div>
       ) : (
@@ -72,13 +72,13 @@ export default async function CoachInsightsPage() {
           {/* Headline stat grid — responsive: 2-up on mobile, 4-up on desktop */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-8">
             <Stat
-              label="Combined net worth"
+              label="Combined Net Worth"
               value={fmtUsd(insights.combinedNetWorthCents)}
               sub={`${fmtUsd(insights.combinedAssetsCents)} assets · ${fmtUsd(insights.combinedDebtsCents)} debt`}
               tooltip="Sum of every connected client's assets minus debts. Read-only — clients see only their own numbers."
             />
             <Stat
-              label="Aggregate savings rate"
+              label="Aggregate Savings Rate"
               value={insights.aggregateSavingsRate === null
                 ? "—"
                 : `${Math.round(insights.aggregateSavingsRate * 100)}%`}
@@ -86,24 +86,24 @@ export default async function CoachInsightsPage() {
               tooltip="(Combined income − combined expense) ÷ combined income for the current month."
             />
             <Stat
-              label="Hitting savings goals"
+              label="Hitting Savings Goals"
               value={`${insights.clientsHittingSavingsGoals} / ${insights.clientsSampled}`}
               sub="≥100% of target"
             />
             <Stat
-              label="Active last 7 days"
+              label="Active Last 7 Days"
               value={`${insights.clientsActiveLast7Days} / ${insights.clientsSampled}`}
               sub="Opened the app or checked notifications"
               tone={insights.clientsActiveLast7Days < Math.ceil(insights.clientsSampled / 2) ? "warn" : undefined}
               href="/coach?filter=inactive"
-              hrefLabel="See inactive clients"
+              hrefLabel="See Inactive Clients"
             />
           </div>
 
           {/* Budget health histogram */}
           <section className="bg-white dark:bg-gray-900 rounded-2xl p-6 mb-6">
             <h2 className="text-sm font-bold text-brand-black dark:text-white mb-1">
-              Budget health
+              Budget Health
             </h2>
             <p className="text-xs text-gray-500 mb-4">
               Derived from bank-sync status + whether a current-month budget exists.
@@ -113,15 +113,15 @@ export default async function CoachInsightsPage() {
             ) : (
               <div className="space-y-3">
                 <HistogramRow
-                  label="On track" count={insights.budgetHealthHistogram.onTrack}
+                  label="On Track" count={insights.budgetHealthHistogram.onTrack}
                   total={histogramTotal} barClass="bg-emerald-500"
                 />
                 <HistogramRow
-                  label="Needs attention" count={insights.budgetHealthHistogram.needsAttention}
+                  label="Needs Attention" count={insights.budgetHealthHistogram.needsAttention}
                   total={histogramTotal} barClass="bg-amber-500"
                 />
                 <HistogramRow
-                  label="No data" count={insights.budgetHealthHistogram.noData}
+                  label="No Data" count={insights.budgetHealthHistogram.noData}
                   total={histogramTotal} barClass="bg-stone-300 dark:bg-gray-600"
                 />
               </div>
@@ -144,7 +144,7 @@ export default async function CoachInsightsPage() {
                 href="/coach?filter=needs_attention"
                 className="inline-block mt-3 text-xs font-semibold text-rose-900 dark:text-rose-200 underline"
               >
-                View affected clients →
+                View Affected Clients →
               </Link>
             </div>
           )}
@@ -153,7 +153,7 @@ export default async function CoachInsightsPage() {
           {insights.topMerchantsAcrossClients.length > 0 && (
             <section className="bg-white dark:bg-gray-900 rounded-2xl p-6">
               <h2 className="text-sm font-bold text-brand-black dark:text-white mb-1">
-                Top merchants this month
+                Top Merchants This Month
               </h2>
               <p className="text-xs text-gray-500 mb-4">
                 Aggregate spending across your book of business. Useful for spotting category
@@ -189,7 +189,7 @@ function Stat({
       {sub && <p className="text-xs text-gray-400 mt-1">{sub}</p>}
       {href && (
         <Link href={href} className="inline-block mt-2 text-xs font-semibold text-brand-green hover:underline">
-          {hrefLabel ?? "View clients →"}
+          {hrefLabel ?? "View Clients →"}
         </Link>
       )}
     </div>

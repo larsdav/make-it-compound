@@ -65,7 +65,7 @@ export default function ReportsScreen() {
       ) : reports.length === 0 ? (
         <EmptyState
           icon="calendar-outline"
-          title="No reports yet"
+          title="No Reports Yet"
           body="Your first monthly report lands on the 1st of next month."
         />
       ) : (

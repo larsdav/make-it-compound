@@ -14,10 +14,11 @@
  * matching the web card.
  */
 
-import { NextResponse, type NextRequest } from "next/server";
+import { type NextRequest } from "next/server";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized, serverError } from "@/lib/api-error";
+import { jsonPrivate } from "@/lib/http-cache";
 import { getWealthBuildingTotals } from "@/lib/wealth-building";
 import { logger } from "@/lib/log";
 import type { WealthBuildingResponse } from "@/schemas/api/responses";
@@ -34,7 +35,7 @@ export async function GET(req: NextRequest) {
   const env = await getEnvAsync();
   try {
     const totals = await getWealthBuildingTotals(user.id, months, env);
-    return NextResponse.json({
+    return jsonPrivate({
       savingCents:    totals.savingCents,
       investingCents: totals.investingCents,
       totalCents:     totals.totalCents,

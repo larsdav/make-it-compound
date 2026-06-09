@@ -27,7 +27,7 @@ export function CategorySheet({ visible, onClose, onSelect, allowNone = true, se
 
   return (
     <Sheet visible={visible} onClose={onClose} testID={testID}>
-      <Text style={[typography.h2, styles.title]}>Choose category</Text>
+      <Text style={[typography.h2, styles.title]}>Choose Category</Text>
       {isLoading ? (
         <View style={styles.loading}><ActivityIndicator color={colors.brand.green} /></View>
       ) : (

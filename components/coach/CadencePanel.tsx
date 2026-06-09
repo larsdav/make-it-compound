@@ -89,7 +89,7 @@ export default function CadencePanel({ customerId, initialCadence, initialNextAt
           </select>
         </label>
         <label className="block">
-          <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Next session</span>
+          <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Next Session</span>
           <input
             type="datetime-local"
             value={nextAt}

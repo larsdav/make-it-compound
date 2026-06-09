@@ -18,14 +18,14 @@ export default function ConnectScreen() {
 
   return (
     <ScreenContainer>
-      <Stack.Screen options={{ headerShown: true, title: "Connect a bank" }} />
+      <Stack.Screen options={{ headerShown: true, title: "Connect a Bank" }} />
 
       <ScrollView contentContainerStyle={styles.content}>
         <View style={styles.heroWrap}>
           <View style={styles.heroIcon}>
             <Ionicons name="shield-checkmark" size={28} color={colors.brand.green} />
           </View>
-          <Text style={[typography.h1, { color: colors.text.primary, marginTop: 14 }]}>Securely link your bank</Text>
+          <Text style={[typography.h1, { color: colors.text.primary, marginTop: 14 }]}>Securely Link Your Bank</Text>
           <Text style={[typography.body, styles.intro]}>
             We use Plaid to read transactions and balances. Compound never sees your bank
             password — Plaid does the OAuth handoff and stores the credentials.
@@ -44,7 +44,7 @@ export default function ConnectScreen() {
         />
 
         <Button
-          label="Add a manual account instead"
+          label="Add a Manual Account Instead"
           variant="ghost"
           onPress={() => router.push("/(app)/accounts/new")}
           testID="connect-manual"

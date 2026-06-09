@@ -63,7 +63,7 @@ export function DebtForm({ initial, submitting, submitLabel = "Save", onSubmit }
           <Divider />
           <Field label="APR (%) *" value={v.apr} onChange={(s) => setV((p) => ({ ...p, apr: s.replace(/[^\d.]/g, "") }))} keyboardType="decimal-pad" placeholder="22.99" testID="debt-apr" />
           <Divider />
-          <Field label="Minimum payment" value={v.minimumPayment} onChange={(s) => setV((p) => ({ ...p, minimumPayment: s.replace(/[^\d.]/g, "") }))} keyboardType="decimal-pad" placeholder="100.00" />
+          <Field label="Minimum Payment" value={v.minimumPayment} onChange={(s) => setV((p) => ({ ...p, minimumPayment: s.replace(/[^\d.]/g, "") }))} keyboardType="decimal-pad" placeholder="100.00" />
         </Card>
 
         <View>

@@ -169,16 +169,17 @@ export default function NotificationsBell({ initialNotifications, initialUnread 
         <div
           role="dialog"
           aria-label="Notifications"
-          // Single absolute panel anchored to the bell wrapper's right edge
-          // across every viewport. Width grows by breakpoint:
-          //   • Phone   (< sm):  380px, capped at 92vw so a 320-CSS-px phone
-          //                      can't overflow horizontally.
-          //   • Tablet  (sm):    420px — a small phone landscape size.
-          //   • Desktop (lg):    clamp(360px, 25vw, 520px) — about a quarter
-          //                      of the page, never too narrow on a small
-          //                      laptop, never too wide on an ultrawide.
-          // top-full + mt-2 drops the panel just below the bell button.
-          className="absolute right-0 top-full mt-2 z-50 w-[min(92vw,380px)] sm:w-[min(92vw,420px)] lg:w-[clamp(360px,25vw,520px)] bg-white dark:bg-gray-900 rounded-2xl shadow-lg border border-stone-100 dark:border-gray-800 overflow-hidden"
+          // Mobile (< lg): the bell lives in the fixed top bar at right-[104px]
+          //   (clear of the ThemeToggle), NOT at the viewport edge — so an
+          //   absolute panel anchored to the bell's right edge would overflow
+          //   off the LEFT of a narrow phone while wasting 104px on the right.
+          //   Instead pin a full-width sheet to the viewport (fixed, left/right
+          //   inset) just below the bar so it always fits and is easy to tap.
+          // Desktop (lg): an in-flow sticky bar owns the bell at the right edge,
+          //   so anchor an absolute dropdown to its right edge — width
+          //   clamp(360px, 25vw, 520px), about a quarter page, never too narrow
+          //   on a small laptop nor too wide on an ultrawide.
+          className="fixed left-2 right-2 top-14 z-50 lg:absolute lg:left-auto lg:right-0 lg:top-full lg:mt-2 w-auto lg:w-[clamp(360px,25vw,520px)] bg-white dark:bg-gray-900 rounded-2xl shadow-lg border border-stone-100 dark:border-gray-800 overflow-hidden"
         >
           <header className="flex items-center justify-between px-4 py-3 border-b border-stone-100 dark:border-gray-800">
             <h2 className="text-sm font-bold text-brand-black dark:text-white">Notifications</h2>
@@ -212,7 +213,7 @@ export default function NotificationsBell({ initialNotifications, initialUnread 
             </div>
           </header>
 
-          <div className="max-h-[480px] overflow-y-auto">
+          <div className="max-h-[60vh] lg:max-h-[480px] overflow-y-auto">
             {items.length === 0 ? (
               <p className="px-4 py-8 text-center text-sm text-gray-500">You&apos;re all caught up.</p>
             ) : (

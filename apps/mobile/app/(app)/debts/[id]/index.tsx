@@ -92,17 +92,17 @@ export default function DebtDetailScreen() {
 
         <Card>
           <Row label="Type"    value={debt.type.replace(/_/g, " ")} />
-          <Row label="Minimum payment" value={formatCurrency(debt.minPaymentCents)} divider />
-          <Row label="Payoff strategy" value={debt.payoffStrategy} divider />
+          <Row label="Minimum Payment" value={formatCurrency(debt.minPaymentCents)} divider />
+          <Row label="Payoff Strategy" value={debt.payoffStrategy} divider />
         </Card>
 
-        <Button label="Record a payment" icon="cash-outline" onPress={() => setPaymentOpen(true)} testID="debt-pay" />
-        <Button label="Edit debt" variant="secondary" icon="create-outline"
+        <Button label="Record a Payment" icon="cash-outline" onPress={() => setPaymentOpen(true)} testID="debt-pay" />
+        <Button label="Edit Debt" variant="secondary" icon="create-outline"
           onPress={() => router.push({ pathname: "/(app)/debts/[id]/edit", params: { id: debt.id } })}
           testID="debt-edit"
         />
         <Button
-          label="Delete debt" variant="ghost"
+          label="Delete Debt" variant="ghost"
           loading={deleteMut.isPending}
           onPress={() => Alert.alert("Delete this debt?", "Payment history is removed.", [
             { text: "Cancel", style: "cancel" },
@@ -112,7 +112,7 @@ export default function DebtDetailScreen() {
       </ScrollView>
 
       <Sheet visible={paymentOpen} onClose={() => setPaymentOpen(false)}>
-        <Text style={[typography.h2, { color: colors.text.primary, marginBottom: 16 }]}>Record a payment</Text>
+        <Text style={[typography.h2, { color: colors.text.primary, marginBottom: 16 }]}>Record a Payment</Text>
         <Text style={[typography.overline, { color: colors.text.muted, marginBottom: 6 }]}>Amount</Text>
         <TextInput
           testID="debt-pay-amount"

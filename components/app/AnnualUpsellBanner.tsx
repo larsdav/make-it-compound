@@ -37,7 +37,7 @@ export function AnnualUpsellBanner({ portalUrl, initialDismissed }: Props) {
       <div className="flex items-start gap-4 pr-6">
         <span className="text-3xl shrink-0" aria-hidden="true">💰</span>
         <div className="flex-1 min-w-0">
-          <h3 className="text-base font-bold mb-1">Switch to annual and save $45 this year</h3>
+          <h3 className="text-base font-bold mb-1">Switch to Annual and Save $45 This Year</h3>
           <p className="text-sm text-white/90 leading-relaxed mb-3">
             Same Compound, billed once a year at $99 instead of $144. Locks in today&apos;s price.
           </p>

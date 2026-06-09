@@ -33,6 +33,7 @@ export type InvalidateTable =
   | "budgets"
   | "goals"
   | "debts"
+  | "coach_messages"
   | "notifications";
 
 interface ConsumerBinding {

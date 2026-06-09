@@ -165,9 +165,9 @@ export function ForecastClient({ payload }: { payload: ForecastPayload }) {
 
       {/* Summary strip — 2-col on mobile, 4-col on sm+ */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
-        <SummaryCard label="Current liquid" value={fmt(liquidCents)} negative={liquidCents < 0} />
-        <SummaryCard label="Projected in (12 wk)" value={fmt(totalProjectedIn)} tone="emerald" />
-        <SummaryCard label="Projected out (12 wk)" value={fmt(totalProjectedOut)} />
+        <SummaryCard label="Current Liquid" value={fmt(liquidCents)} negative={liquidCents < 0} />
+        <SummaryCard label="Projected In (12 wk)" value={fmt(totalProjectedIn)} tone="emerald" />
+        <SummaryCard label="Projected Out (12 wk)" value={fmt(totalProjectedOut)} />
         <SummaryCard label="Balance in 12 wk" value={fmt(finalBal)} negative={finalBal < 0} />
       </div>
 
@@ -825,7 +825,7 @@ function PlanEventModal({ onClose, existing, onDelete }: {
 
         {existing.length > 0 && (
           <div className="px-5 py-4 border-t border-stone-100 dark:border-gray-800">
-            <p className="text-xs font-semibold text-gray-600 dark:text-gray-300 mb-2">Your planned events</p>
+            <p className="text-xs font-semibold text-gray-600 dark:text-gray-300 mb-2">Your Planned Events</p>
             <div className="space-y-1">
               {existing.map((e) => (
                 <div key={e.id} className="flex items-center gap-2 py-1.5 text-sm">

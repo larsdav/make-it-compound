@@ -44,7 +44,7 @@ runs off the request path so user requests never block.
 - `src/workers/fanout.ts` + `src/workers/cron/fanout-producer.ts` — fanout queue.
 - `src/workers/workflows/account-deletion.ts`,
   `src/workers/workflows/plaid-onboarding.ts` — Cloudflare Workflows (durable,
-  multi-step).
+  multi-step). **Per-step rundown:** [docs/workflows.md](../docs/workflows.md).
 
 ### Crons (`src/workers/cron/`)
 - `daily.ts` — `runDailyCron` at **02:00 UTC**: `archiveOldTransactions`,
@@ -61,6 +61,14 @@ runs off the request path so user requests never block.
   Rendering: Edit) on the consumer worker; when unset the PDF is skipped and the
   JSON + email still deliver. PDF presence is tracked separately from the JSON so a
   retry can backfill it.
+  - **Forward-looking "safe to spend this month" rides INSIDE the report —
+    there is no separate 1st-of-month job.** `assembleMonthlyReport` sets
+    `safeToSpendCents = max(0, declared monthly income − non-stale recurring
+    bills)` (reusing the KV-cached `getRecurringBillsForUser` + the shared
+    `recurringMonthlyEquivalentCents` cadence math — no new scan), or null when
+    income is unknown. It flows into the report JSON, the email (HTML + text),
+    and the in-app bell body (which leads with the figure when present). Do NOT
+    add a parallel safe-to-spend cron/notification — fold any change here.
 - `trial-emails.ts`, `stale-items.ts`, `meeting-cadence.ts`, `wins.ts`,
   `enrich-drain.ts` (≤250/day), `fund-metrics-drain.ts`, `audit-integrity.ts`,
   `heartbeat.ts`, `alert-email.ts`.

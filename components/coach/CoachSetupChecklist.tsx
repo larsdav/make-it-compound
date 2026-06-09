@@ -110,7 +110,7 @@ export default function CoachSetupChecklist({ hasPhoto, hasBio, hasClients, conn
       {connectionCode && (
         <div className="bg-white/10 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center gap-3">
           <div className="flex-1 min-w-0">
-            <p className="text-xs text-white/70 uppercase tracking-wider mb-1">Your coach code</p>
+            <p className="text-xs text-white/70 uppercase tracking-wider mb-1">Your Coach Code</p>
             <code className="font-mono text-lg text-brand-gold">{connectionCode}</code>
           </div>
           <button

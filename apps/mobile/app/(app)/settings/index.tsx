@@ -36,8 +36,8 @@ export default function SettingsHubScreen() {
 
         <Card style={{ padding: 0 }}>
           <ListRow icon="person-outline"        title="Profile"                  onPress={() => router.push("/(app)/settings/profile")}        chevron testID="settings-profile" />
-          <ListRow icon="notifications-outline" title="Notification preferences" onPress={() => router.push("/(app)/settings/notifications")} chevron divider testID="settings-notifications" />
-          <ListRow icon="lock-closed-outline"   title="Security & lock"          onPress={() => router.push("/(app)/settings/security")}       chevron divider testID="settings-security" />
+          <ListRow icon="notifications-outline" title="Notification Preferences" onPress={() => router.push("/(app)/settings/notifications")} chevron divider testID="settings-notifications" />
+          <ListRow icon="lock-closed-outline"   title="Security & Lock"          onPress={() => router.push("/(app)/settings/security")}       chevron divider testID="settings-security" />
           <ListRow icon="people-outline"        title="Household"                onPress={() => router.push("/(app)/settings/household")}      chevron divider testID="settings-household" />
           <ListRow icon="pricetags-outline"     title="Categories"               onPress={() => router.push("/(app)/settings/categories")}     chevron divider testID="settings-categories" />
         </Card>
@@ -45,20 +45,20 @@ export default function SettingsHubScreen() {
         <Card style={{ padding: 0 }}>
           <ListRow
             icon="card-outline"
-            title="Manage subscription"
+            title="Manage Subscription"
             subtitle="Open billing in browser"
             onPress={() => WebBrowser.openAuthSessionAsync(`${apiBaseUrl}/app/settings/billing`, "compound://")}
             chevron
           />
           <ListRow
             icon="shield-outline"
-            title="Privacy policy"
+            title="Privacy Policy"
             onPress={() => WebBrowser.openBrowserAsync(`${apiBaseUrl}/privacy`)}
             chevron divider
           />
           <ListRow
             icon="document-text-outline"
-            title="Terms of service"
+            title="Terms of Service"
             onPress={() => WebBrowser.openBrowserAsync(`${apiBaseUrl}/terms`)}
             chevron divider
           />
@@ -66,7 +66,7 @@ export default function SettingsHubScreen() {
 
         <View style={{ marginTop: 8 }}>
           <Button
-            label="Sign out"
+            label="Sign Out"
             variant="secondary"
             testID="signout-button"
             onPress={() => Alert.alert("Sign out?", "You'll need to verify again next time.", [

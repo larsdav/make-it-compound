@@ -41,6 +41,13 @@ const SnapshotSchema = z.object({
     pct:          z.number().min(0).max(10_000),
     onTrack:      z.boolean().nullable(),
   })).max(200),
+  // Last 6 months of income vs expense (oldest → newest), mirroring the
+  // on-screen trend. Optional so older clients still validate.
+  spendingTrend: z.array(z.object({
+    month:   z.string().regex(/^\d{4}-\d{2}$/),
+    income:  z.number().int(),
+    expense: z.number().int(),
+  })).max(24).optional().default([]),
 });
 
 export async function POST(

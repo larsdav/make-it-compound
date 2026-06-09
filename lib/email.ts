@@ -511,7 +511,7 @@ export async function sendCoachApprovedEmail(input: {
      <ul style="margin:0 0 16px;padding-left:20px;font-size:14px;color:#475569;line-height:1.6">
        <li>Starter — $49/mo, up to 10 clients</li>
        <li>Growth — $99/mo, up to 30 clients</li>
-       <li>Pro — $199/mo, unlimited clients</li>
+       <li>Pro — $199/mo, Unlimited Clients</li>
      </ul>`,
     // Route through magic-link sign-in — the applicant has no session yet, and
     // /coach/onboarding 404s for unauthenticated callers (anti-enumeration in
@@ -637,7 +637,7 @@ export async function sendCoachActivationReminderEmail(input: {
      <ul style="margin:0 0 16px;padding-left:20px;font-size:14px;color:#475569;line-height:1.6">
        <li><strong>Starter — $49/mo</strong>, up to 10 clients</li>
        <li><strong>Growth — $99/mo</strong>, up to 30 clients</li>
-       <li><strong>Pro — $199/mo</strong>, unlimited clients</li>
+       <li><strong>Pro — $199/mo</strong>, Unlimited Clients</li>
      </ul>
      <p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">Your plan covers your own Compound app — so you can run the tool on your own money while you onboard your first client.</p>`,
     // Sign-in first — see note in sendCoachApprovedEmail. A coach returning

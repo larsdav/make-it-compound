@@ -42,8 +42,19 @@ isolation is enforced at the routing layer by a Durable Object keyed on user id.
   or wrap it in `waitUntil` so the DB insert + push actually run.
 - **Realtime scope is intentionally narrow.** Enabled tables (migration 0022):
   `transactions`, `accounts`, `plaid_items`, `transactions_sync_queue`,
-  `subscriptions`, `coach_access_log`. Explicitly NOT enabled: `audit_log`,
-  `webhook_events` (high-volume write paths the user never needs live).
+  `subscriptions`, `coach_access_log`, plus the logical `coach_messages`
+  invalidation key (coach↔client chat — invalidate+refetch, NOT a streamed
+  message body). Explicitly NOT enabled: `audit_log`, `webhook_events`
+  (high-volume write paths the user never needs live).
+- **Coach↔client chat uses invalidate+refetch, not socket streaming.** A sent
+  message calls `notify()` (in-app row + push to the recipient) AND
+  `pushInvalidate(recipientId, ["coach_messages"])`. The open thread mounts
+  `<RealtimeMount tables={["coach_messages"]}>` (web) / invalidates
+  `qk.coachMessages` (mobile) and refetches. The NotificationHub DO is NOT
+  extended with a message-body broadcast type — the body travels only the
+  normal load path. Both side effects live in the shared mutation
+  `lib/mutations/coach-messages.dbSendCoachMessage`, so the web Server Actions
+  and the REST mirrors can't diverge. (Detail: [coach-platform.md](coach-platform.md).)
 - **Transaction subscriptions are user-scoped on the wire.** The `transactions`
   RealtimeMount passes `filter: user_id=eq.<id>` so only the caller's rows are
   broadcast.

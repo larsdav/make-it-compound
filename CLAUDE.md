@@ -43,8 +43,10 @@ reverted/deleted/regressed.
 Operational/architectural references also live under `docs/` (ai-usage, api,
 background-jobs, cold-start-and-worker-split, data-retention, db-split-plan,
 health-check, infrastructure, ledger-sharding-runbook, production-audit,
-scale-roadmap, test-coverage-analysis), plus `README.md`, `RUNBOOK.md`,
-`SECURITY.md`.
+scale-roadmap, test-coverage-analysis, workflows), plus `README.md`, `RUNBOOK.md`,
+`SECURITY.md`. **New devs start with [docs/app-overview.md](docs/app-overview.md)**
+— the whole-app front door (zones, every UI surface, flows) that links into the
+specs.
 
 ---
 
@@ -181,6 +183,29 @@ spec; these are the short enforce-in-review versions kept in always-on context.
 - **Category-cache invalidation.** After any create/update/delete/archive of a
   category, call `invalidateCategoriesForUser(userId, env)` (KV `categories:<userId>:v3`,
   in [lib/categories-cache.ts](lib/categories-cache.ts)).
+- **Dashboard-aggregate cache invalidation.** The dashboard's 6-month cash-flow
+  trend + prior-3-month category spend are KV-cached (household-scoped,
+  month-keyed, 6h TTL, in [lib/dashboard-agg-cache.ts](lib/dashboard-agg-cache.ts))
+  and read by [app/(app)/app/page.tsx](app/(app)/app/page.tsx). Any path that
+  adds/edits/deletes/recategorizes/splits a transaction (incl. a Plaid sync that
+  lands new/changed rows) MUST bust them. They're folded into
+  `invalidateRecurringCaches(userId, env)` ([lib/recurring.ts](lib/recurring.ts)),
+  so that one call busts both — every transaction-write web Server Action + the
+  Plaid sync/backfill paths already do. Convention (matches the recurring
+  caches): web actions bust eagerly; the mobile `/api/*` mutation path relies on
+  the 6h TTL.
+- **Wealth-building cache invalidation.** The "money moved toward your future"
+  rollup (saving + investing `flow_role` transfers) is KV-cached (household-
+  scoped, 1h TTL, in [lib/wealth-building.ts](lib/wealth-building.ts)), read by
+  the dashboard + `/api/wealth-building`. A transaction write busts it via
+  `invalidateRecurringCaches` (folded in); a category `flow_role` change busts it
+  via `invalidateCategoriesForUser` (folded in) — so the same two helpers you
+  already call for those mutations cover it.
+- **Coach-directory cache invalidation.** GET `/api/coaches/directory` results are
+  KV-cached shared across users (non-personalized payload, ~10min, keyed by
+  specialty/cursor/limit, in [lib/coach/directory-cache.ts](lib/coach/directory-cache.ts)).
+  Call `invalidateCoachDirectoryCache(env)` after any change to directory
+  eligibility — application approval + `is_accepting_clients` toggle already do.
 - **API error shape.** All NEW `/api/*` routes MUST return `{ error, code?, issues? }`
   via the `apiError()` helper in `lib/api-error.ts`. Migration of the ~22 legacy
   routes is incremental — convert as you touch them.
@@ -200,6 +225,16 @@ spec; these are the short enforce-in-review versions kept in always-on context.
   `notification_preferences` (`inapp_budget_alerts_enabled`,
   `budget_alert_threshold_pct`); dedup is `budget-<tier>-<categoryId>-<YYYY-MM>`.
   (Detail: [specs/budgets-goals-debts.md](specs/budgets-goals-debts.md).)
+- **`audit_log` is append-only — never delete or edit interior rows.** The log is
+  hash-chained and a break is a SEV-1 tamper signal. The product deletion flow
+  intentionally retains `audit_log` (it is NOT erased per-user); never run a manual
+  `DELETE FROM audit_log` to scrub a user, and never "fix" a broken chain by
+  recomputing hashes (that launders evidence). A legally-compelled erasure that
+  removes a parent is documented by registering the exact (orphanId,
+  deletedParentHash) pair in [lib/audit-known-breaks.ts](lib/audit-known-breaks.ts)
+  — the verifier forgives that pair for the missing-parent case ONLY. (Cause of the
+  2026-06-04 GDPR-purge chain break; detail: [specs/security.md](specs/security.md)
+  + [specs/data-lifecycle-and-retention.md](specs/data-lifecycle-and-retention.md).)
 - **Web ↔ Mobile parity.** See the top-of-file rule — every web change is mirrored
   to the mobile REST surface + app, or explicitly deferred with a note.
 - **Docs & specs never lag code.** See Development Guidelines below.
@@ -338,7 +373,7 @@ SENTRY_AUTH_TOKEN=
 - [ ] Anomaly detection alerts confirmed sending to admin email
 - [ ] robots.txt configured — `/app/*` routes set to noindex
 - [ ] Privacy Policy and Terms of Service live and linked from footer and login page
-- [ ] All `[PLACEHOLDER]` markers resolved — `grep -rn "\[PLACEHOLDER" app/ components/`
+- [ ] All `[PLACEHOLDER]` markers resolved — `grep -rn "\[PLACEHOLDER" app/ components/ public/`
 - [ ] Pricing constants in `app/(main)/_home/pricing-constants.ts` + `lib/coach/plans.ts` match the Stripe Dashboard products
 - [ ] **Mobile parity confirmed** — any new/changed web behavior is mirrored in the REST surface + `apps/mobile/` (or explicitly deferred in `apps/mobile/README.md`)
 - [x] Better Stack uptime monitors configured (health probe prod + dev; functional monitors homepage/login/pricing)

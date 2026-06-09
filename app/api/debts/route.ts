@@ -14,6 +14,7 @@ import { z } from "zod";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized, badRequest, serverError } from "@/lib/api-error";
+import { jsonPrivate } from "@/lib/http-cache";
 import { auditAction } from "@/lib/audit";
 import { resolveDebtBalanceCents } from "@/lib/debts";
 import { logger } from "@/lib/log";
@@ -80,7 +81,7 @@ export async function GET() {
     const debts = (res.results ?? [])
       .map(serialize)
       .sort((a, b) => b.balanceCents - a.balanceCents);
-    return NextResponse.json({ debts });
+    return jsonPrivate({ debts });
   } catch (err) {
     log.error("get_failed", { userId: user.id, err });
     return serverError();
