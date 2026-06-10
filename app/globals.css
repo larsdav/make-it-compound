@@ -14,6 +14,20 @@
   --color-brand-cream: #FAF8F4;
   --color-brand-black: #1A1A18;
   --color-brand-green-light: #F0F7F4;
+
+  /* Semantic status tokens. The convention has always been emerald=positive,
+     rose=negative, amber=warn, but only by discipline — these tokens make it
+     structural. New status UI should use text-success / bg-danger-soft / etc.
+     instead of raw palette classes; migrate existing emerald-/rose-/amber-
+     status usages opportunistically as you touch them. Values are the
+     Tailwind palette shades the codebase already renders (600 for text/
+     icons, 50 for soft backgrounds), so a migrated class is pixel-identical. */
+  --color-success: #059669;       /* emerald-600 */
+  --color-success-soft: #ecfdf5;  /* emerald-50  */
+  --color-warning: #d97706;       /* amber-600   */
+  --color-warning-soft: #fffbeb;  /* amber-50    */
+  --color-danger: #e11d48;        /* rose-600    */
+  --color-danger-soft: #fff1f2;   /* rose-50     */
 }
 
 html {

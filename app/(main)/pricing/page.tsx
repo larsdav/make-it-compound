@@ -70,7 +70,7 @@ export default function PricingPage() {
     <main className="bg-brand-cream min-h-screen">
       {/* ── Hero ──────────────────────────────────────────── */}
       <section className="px-6 pt-16 pb-12 text-center">
-        <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-3">Coach plans</p>
+        <p className="text-xs font-bold text-amber-700 uppercase tracking-widest mb-3">Coach plans</p>
         <h1 className="text-4xl lg:text-5xl font-bold text-brand-black mb-4 max-w-2xl mx-auto leading-tight">
           Pricing Built Around Your Client Load.
         </h1>
@@ -177,7 +177,7 @@ export default function PricingPage() {
                 </div>
               </div>
 
-              <p className="text-xs text-gray-500">
+              <p className="text-xs text-gray-600">
                 {TRIAL_DAYS} days free · no card required · cancel anytime
               </p>
             </div>

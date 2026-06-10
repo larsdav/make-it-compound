@@ -75,7 +75,7 @@ export default function BrandLogoUpload({ isPro, currentKey }: Props) {
 
   return (
     <div className="space-y-2">
-      <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Logo</span>
+      <span className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Logo</span>
       <div className="flex items-center gap-4">
         <div className="h-12 w-40 rounded-lg border border-stone-200 dark:border-gray-700 bg-stone-50 dark:bg-gray-950 grid place-items-center overflow-hidden shrink-0">
           {logoUrl ? (
@@ -89,7 +89,7 @@ export default function BrandLogoUpload({ isPro, currentKey }: Props) {
               className="max-h-10 w-auto object-contain"
             />
           ) : (
-            <span className="text-xs text-gray-400">No logo</span>
+            <span className="text-xs text-gray-500 dark:text-gray-400">No logo</span>
           )}
         </div>
         <div className="flex flex-col sm:flex-row gap-2">
@@ -114,7 +114,7 @@ export default function BrandLogoUpload({ isPro, currentKey }: Props) {
           )}
         </div>
       </div>
-      <p className="text-[11px] text-gray-400">PNG or JPG · wide wordmark works best · scaled to 320px wide.</p>
+      <p className="text-[11px] text-gray-500 dark:text-gray-400">PNG or JPG · wide wordmark works best · scaled to 320px wide.</p>
       <input
         ref={inputRef}
         type="file"

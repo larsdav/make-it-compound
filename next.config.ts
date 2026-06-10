@@ -20,7 +20,9 @@ import { initOpenNextCloudflareForDev } from "@opennextjs/cloudflare";
 const securityHeaders = [
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "X-Frame-Options", value: "DENY" },
-  { key: "X-XSS-Protection", value: "1; mode=block" },
+  // "0" disables the legacy XSS auditor per current guidance — the auditor
+  // itself enabled exfiltration bugs in old browsers; CSP is the real defense.
+  { key: "X-XSS-Protection", value: "0" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
   { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=()" },
   // Strict-Transport-Security — 2 years, includeSubdomains, preload-ready.

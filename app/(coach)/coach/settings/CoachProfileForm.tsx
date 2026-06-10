@@ -91,7 +91,7 @@ function Field(props: {
 }) {
   return (
     <label className="block">
-      <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider">{props.label}</span>
+      <span className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">{props.label}</span>
       <input
         name={props.name}
         type="text"
@@ -118,7 +118,7 @@ function TextArea(props: {
 }) {
   return (
     <label className="block">
-      <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider">{props.label}</span>
+      <span className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">{props.label}</span>
       <textarea
         name={props.name}
         rows={props.rows}

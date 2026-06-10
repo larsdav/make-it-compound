@@ -241,6 +241,25 @@ order by failed_at desc;
    ```
    The next reconciliation pass will pick it up.
 
+### A Cloudflare Queues message hit the DLQ — what now?
+
+Separate layer from the D1 `webhook_events` flow above: all five Cloudflare
+Queues consumers (`plaid`, `stripe`, `email`, `fanout`, `sync-trigger`) set
+`dead_letter_queue: "compound-dlq"` (`compound-dlq-dev` in dev), so a message
+that fails 3 deliveries lands there instead of being dropped. The DLQ
+consumer (`handleDeadLetterBatch` in `src/workers/queue-consumer.ts`):
+
+1. Logs `queue_message_dead_lettered` at error level → Sentry issue.
+2. Emits a `queue.dead_letter` Analytics Engine metric (label1 = inferred
+   source queue).
+3. Writes a `queue_message_dead_lettered` row to `audit_log` (compound-audit)
+   carrying the full payload.
+
+To replay: pull the payload from the audit row and either re-send it
+(`npx wrangler queues send <queue> --body '<json>'` after fixing the root
+cause) or invoke the relevant lib helper directly. Email-queue drops also
+show as `email.message_failed` metrics before they dead-letter.
+
 ### Jobs are piling up in `pending`
 
 Check the worker route is being called: tail the cron Worker logs in the

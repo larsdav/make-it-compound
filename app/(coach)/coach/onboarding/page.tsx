@@ -76,12 +76,12 @@ export default async function CoachOnboardingPage() {
               </span>
             )}
             <h3 className="text-lg font-bold text-brand-black dark:text-white mb-1">{tier.name}</h3>
-            <p className="text-xs text-gray-500 mb-3">{tier.cap}</p>
+            <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">{tier.cap}</p>
             <p className="mb-2">
               <span className="text-3xl font-bold text-brand-black dark:text-white">${tier.priceUsd}</span>
-              <span className="text-gray-500 text-sm ml-1">/ mo</span>
+              <span className="text-gray-500 dark:text-gray-400 text-sm ml-1">/ mo</span>
             </p>
-            <p className="text-xs text-gray-500 leading-relaxed">{tier.description}</p>
+            <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed">{tier.description}</p>
           </div>
         ))}
       </section>

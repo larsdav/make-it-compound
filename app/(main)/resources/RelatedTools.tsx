@@ -77,7 +77,7 @@ export default function RelatedTools({ current }: { current: ToolSlug }) {
   return (
     <section className="bg-white py-16 lg:py-20">
       <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
-        <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-6">Related free tools</p>
+        <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-6">Related free tools</p>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           {others.map((t) => (
             <Link

@@ -66,7 +66,7 @@ export default function ComplianceExportButton({ clientId, clientName }: Props) 
       onClick={generate}
       disabled={generating}
       title="Download a PDF of session notes + access log for your compliance file (last 12 months)"
-      className="text-xs font-semibold text-brand-green hover:underline disabled:opacity-50 min-h-[32px] px-2"
+      className="text-xs font-semibold text-brand-green dark:text-emerald-400 hover:underline disabled:opacity-50 min-h-[32px] px-2"
     >
       {generating ? "Generating…" : "Compliance export ↓"}
     </button>

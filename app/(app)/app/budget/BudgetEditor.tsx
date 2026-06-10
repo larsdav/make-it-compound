@@ -184,7 +184,7 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
           <div className="flex items-center justify-between px-6 py-3.5 bg-emerald-50 dark:bg-emerald-950/30 border-b border-emerald-100 dark:border-emerald-900/40">
             <p className="text-xs font-bold text-emerald-700 dark:text-emerald-400 uppercase tracking-widest">Income</p>
             <div className="flex items-center gap-3 text-xs text-gray-500 dark:text-gray-400">
-              <span className="font-semibold text-brand-green">
+              <span className="font-semibold text-brand-green dark:text-emerald-400">
                 {fmt(Object.values(incomeByCat).reduce((s, v) => s + v, 0))}
               </span>
               <span>of {fmt(incomeBudgets.reduce((s, b) => s + b.amount_cents, 0))} expected</span>
@@ -203,7 +203,7 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
                       <span className="text-sm font-medium text-brand-black dark:text-white">{cat.name}</span>
                     </div>
                     <div className="flex items-center gap-2">
-                      <span className="text-sm font-semibold text-brand-green">{fmt(received)}</span>
+                      <span className="text-sm font-semibold text-brand-green dark:text-emerald-400">{fmt(received)}</span>
                       <span className="text-gray-300 dark:text-gray-600 text-sm">/</span>
                       <InlineAmount
                         valueCents={b.amount_cents}

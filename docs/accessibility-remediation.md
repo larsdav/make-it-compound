@@ -124,21 +124,65 @@ credit balances owed"). `inputMode="decimal"` keyboards on iOS may not show a
 minus key. Mitigation options if this surfaces in feedback: a sign toggle
 button, or `inputMode="text"` for that one field.
 
-## Needs a rendered-browser audit to close (follow-ups)
+## Rendered-browser audit (closed 2026-06-10)
 
-These checklist items can't be conclusively verified by static inspection and
-should get a pass with axe/Lighthouse against a running build:
+Run with axe-core 4.10 (WCAG 2.0/2.1 A+AA rules) against deployed dev, both
+themes, on: `/coach`, `/coach/clients`, `/coach/clients/[id]`,
+`/coach/settings`, `/app`, `/app/budget`, `/app/transactions`, `/login`,
+`/pricing`, and the three calculator pages. Plus a 390px-wide touch-target
+sweep of `/app/transactions` + `/app/budget`. Everything found was fixed:
 
-1. **Color contrast** — token-level grep found no obvious
-   `text-gray-400`-on-white body text (gray-400 is used for `$` prefixes and
-   placeholders, mostly `aria-hidden`), but computed contrast across both
-   themes (dark mode especially) needs axe.
-2. ~~**Focus traps in every modal**~~ — **closed 2026-06-10**: every modal now
-   contains Tab (shared `useFocusTrap` hook or pre-existing hand-rolled trap;
-   see "Follow-ups closed" above). A browser pass remains useful as
-   regression verification but no known gap is outstanding.
-3. **44×44 touch targets** — spot-checked icon buttons look adequate, but a
-   device-width sweep of dense rows (transaction list actions) is pending.
-4. Suggested command: `npx playwright test --project=visual` plus an
-   axe-core scan of `/app`, `/app/budget`, `/app/transactions`,
-   `/coach/clients/[id]`.
+**Token-level:** `--color-brand-gold` lightened `#EF9F27` → `#F2A93C`
+(4.70:1 on brand-green vs 4.32:1) in `app/globals.css`, mirrored to
+`mobile/tailwind.config.js` + `mobile/constants/colors.ts`. This fixes every
+gold-on-green eyebrow/link/logo in one move. (Emails in `lib/email.ts`, the
+OG-image/PDF scripts, and `public/cf-error-5xx.html` still hardcode the old
+hex — cosmetic, not WCAG surfaces.) Gold on light backgrounds can never
+pass, so light-background gold text became `text-amber-700
+dark:text-brand-gold` (PageHeader eyebrow, sidebar coach-nav/zone-switcher
+active states, pricing eyebrow, CoverFromCategoryModal eyebrow).
+
+**Dark mode:** `text-brand-green` (#085041) is 1.5–2.1:1 on dark
+surfaces — added `dark:text-emerald-400` to the sidebar logo/bottom-nav
+active state, coach code chips, "Invite a client" link, settings tab,
+budget income amounts, PayPeriodCard expected amount, "+ Add target",
+sinking-fund pace line, and the (app)/(coach) error boundaries (whose
+heading was 1.15:1).
+
+**Gray ramps:** small `text-gray-400` body/label text (2.4–2.6:1) →
+`gray-500` (white bg) or `gray-600` (tinted cards) across sidebar
+disclaimer, auth-layout/not-found footers, login footer, calculator
+labels/affixes/captions, ClientsTable header (dark), budget hint.
+`opacity-70` spans inside emerald/rose badges and filter-pill counts →
+full-opacity. `white/60`→`white/75`, `white/70`→`white/80` on the coach
+welcome card; `amber-600`/`brand-green/60` captions → `700`//`80`.
+
+**Names:** `aria-label` added to the budget month picker, transactions
+month filter, split-row category selects, and CSV-review category selects
+(axe `select-name`).
+
+**Touch targets (WCAG 2.2 2.5.8 ≥24px):** HelpHint's "?" trigger now has a
+24px hit area around the 16px circle; sidebar "Sign out" got vertical
+padding. Theme-toggle segments (26px) already pass 2.5.8; dense transaction
+rows had no sub-24px controls. Strict 44px (AAA 2.5.5) is not enforced.
+
+**Real bug found by the audit (not a11y):** `/coach/clients/[id]` failed
+with `D1_ERROR: too many SQL variables` for any client with 100+ recent
+transactions — ClientView chunked its splits `IN` query at 500 ids, but D1
+caps bound parameters at 100/query. Chunks reduced to 90 (and the category
+name lookup chunked too).
+
+**Second wave (after the D1 fix let the client view render):** the coach
+zone had never had a dark-mode contrast pass — a scripted sweep added
+`dark:text-gray-400` to ~130 unguarded `text-gray-400/500` text classes
+across `components/coach/*` and all `app/(coach)` pages; status colors
+gained dark variants (`rose-600`/`emerald-600`/`amber-600` →
+`dark:*-400`, with light-mode emerald/amber bumped to `700` where small);
+`bg-stone-100 text-gray-500` badge chips → `text-gray-600` + dark chip
+colors; coach `View →`/Nudge/Refresh/back links got
+`dark:text-emerald-400` / `text-amber-700 dark:text-brand-gold`.
+SessionBriefCard's `role="button"` header wrapping real buttons
+(axe `nested-interactive`) was demoted to a mouse-only target with the
+chevron as the accessible toggle. Login's Terms/Privacy links gained
+underlines (axe `link-in-text-block`). Note for future scans: marketing
+routes are edge-cached — verify fixes with a cache-busting query param.

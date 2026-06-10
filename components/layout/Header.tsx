@@ -32,7 +32,7 @@ export default function Header() {
               <span className="text-xl font-bold text-brand-black tracking-tight">
                 Make It <span className="text-brand-green">Compound</span>
               </span>
-              <span className="hidden sm:block text-[10px] font-semibold text-gray-500 uppercase tracking-[0.18em] mt-1 group-hover:text-brand-green transition-colors">
+              <span className="hidden sm:block text-[10px] font-semibold text-gray-600 uppercase tracking-[0.18em] mt-1 group-hover:text-brand-green transition-colors">
                 Budgeting App
               </span>
             </Link>

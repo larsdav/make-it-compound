@@ -72,23 +72,31 @@
       { "binding": "SYNC_TRIGGER_QUEUE", "queue": "compound-sync-trigger-queue" }
     ],
     "consumers": [
+      // Every primary consumer dead-letters to compound-dlq after
+      // max_retries — a dropped message previously vanished with no trace
+      // (production audit M-1). The DLQ consumer (handleDeadLetterBatch in
+      // src/workers/queue-consumer.ts) logs to Sentry + writes the payload
+      // to compound-audit for replay.
       {
         "queue": "compound-plaid-queue",
         "max_batch_size": 10,
         "max_batch_timeout": 5,
-        "max_retries": 3
+        "max_retries": 3,
+        "dead_letter_queue": "compound-dlq"
       },
       {
         "queue": "compound-stripe-queue",
         "max_batch_size": 10,
         "max_batch_timeout": 5,
-        "max_retries": 3
+        "max_retries": 3,
+        "dead_letter_queue": "compound-dlq"
       },
       {
         "queue": "compound-email-queue",
         "max_batch_size": 25,
         "max_batch_timeout": 10,
-        "max_retries": 3
+        "max_retries": 3,
+        "dead_letter_queue": "compound-dlq"
       },
       {
         // Larger batches OK — each fanout message is one user's lookup
@@ -97,7 +105,8 @@
         "queue": "compound-fanout-queue",
         "max_batch_size": 25,
         "max_batch_timeout": 5,
-        "max_retries": 3
+        "max_retries": 3,
+        "dead_letter_queue": "compound-dlq"
       },
       {
         // Wake-signal queue. Each message is a tiny { jobId } payload;
@@ -108,6 +117,16 @@
         "queue": "compound-sync-trigger-queue",
         "max_batch_size": 50,
         "max_batch_timeout": 2,
+        "max_retries": 3,
+        "dead_letter_queue": "compound-dlq"
+      },
+      {
+        // The DLQ itself. The handler only does bookkeeping (Sentry +
+        // audit row) and always acks; no further dead-lettering — after
+        // 3 failed bookkeeping attempts the message is dropped for real.
+        "queue": "compound-dlq",
+        "max_batch_size": 25,
+        "max_batch_timeout": 10,
         "max_retries": 3
       }
     ]
@@ -281,11 +300,12 @@
           { "binding": "SYNC_TRIGGER_QUEUE", "queue": "compound-sync-trigger-queue-dev" }
         ],
         "consumers": [
-          { "queue": "compound-plaid-queue-dev",         "max_batch_size": 10, "max_batch_timeout": 5,  "max_retries": 3 },
-          { "queue": "compound-stripe-queue-dev",        "max_batch_size": 10, "max_batch_timeout": 5,  "max_retries": 3 },
-          { "queue": "compound-email-queue-dev",         "max_batch_size": 25, "max_batch_timeout": 10, "max_retries": 3 },
-          { "queue": "compound-fanout-queue-dev",        "max_batch_size": 25, "max_batch_timeout": 5,  "max_retries": 3 },
-          { "queue": "compound-sync-trigger-queue-dev",  "max_batch_size": 50, "max_batch_timeout": 2,  "max_retries": 3 }
+          { "queue": "compound-plaid-queue-dev",         "max_batch_size": 10, "max_batch_timeout": 5,  "max_retries": 3, "dead_letter_queue": "compound-dlq-dev" },
+          { "queue": "compound-stripe-queue-dev",        "max_batch_size": 10, "max_batch_timeout": 5,  "max_retries": 3, "dead_letter_queue": "compound-dlq-dev" },
+          { "queue": "compound-email-queue-dev",         "max_batch_size": 25, "max_batch_timeout": 10, "max_retries": 3, "dead_letter_queue": "compound-dlq-dev" },
+          { "queue": "compound-fanout-queue-dev",        "max_batch_size": 25, "max_batch_timeout": 5,  "max_retries": 3, "dead_letter_queue": "compound-dlq-dev" },
+          { "queue": "compound-sync-trigger-queue-dev",  "max_batch_size": 50, "max_batch_timeout": 2,  "max_retries": 3, "dead_letter_queue": "compound-dlq-dev" },
+          { "queue": "compound-dlq-dev",                 "max_batch_size": 25, "max_batch_timeout": 10, "max_retries": 3 }
         ]
       },
       "r2_buckets": [

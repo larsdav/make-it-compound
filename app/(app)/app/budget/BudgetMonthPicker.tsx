@@ -19,6 +19,7 @@ export default function BudgetMonthPicker({ months, activeMonth }: Props) {
 
   return (
     <select
+      aria-label="Budget month"
       value={activeMonth}
       onChange={(e) => router.push(`/app/budget?month=${e.target.value}`)}
       onFocus={prefetchAdjacent}

@@ -63,7 +63,7 @@ export default function NotFound() {
 
       {/* Footer */}
       <footer className="bg-white border-t border-stone-100 py-6 px-4 text-center">
-        <p className="text-xs text-gray-400">
+        <p className="text-xs text-gray-500">
           © {new Date().getFullYear()} Make It Compound. All rights reserved.
         </p>
       </footer>

@@ -522,7 +522,7 @@ export default async function TransactionsPage({
               {q || account ? "No results match your filters — try adjusting the month or search." : "Add your first transaction or change the month above."}
             </p>
             {!q && !account && (
-              <p className="inline-flex items-center gap-1.5 text-sm font-medium text-brand-green">
+              <p className="inline-flex items-center gap-1.5 text-sm font-medium text-brand-green dark:text-emerald-400">
                 ↑ Use the “Add Transaction” button above
               </p>
             )}

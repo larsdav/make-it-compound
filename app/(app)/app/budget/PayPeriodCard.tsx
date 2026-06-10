@@ -174,7 +174,7 @@ export default function PayPeriodCard({ initialSchedule, monthlyExpectedCents, t
             {fmtDate(period.startIso)} – {fmtDate(period.endIso)}
           </p>
           <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
-            <span className="font-semibold text-brand-green">{fmt(perCheck)}</span> expected
+            <span className="font-semibold text-brand-green dark:text-emerald-400">{fmt(perCheck)}</span> expected
             {schedule!.amountCents == null && " (est.)"} · next payday {fmtDate(nextPay)} ·{" "}
             {daysLeft} {daysLeft === 1 ? "day" : "days"} left
           </p>

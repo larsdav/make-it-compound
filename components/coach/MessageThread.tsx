@@ -98,10 +98,10 @@ export default function MessageThread({ viewer, customerId, counterpartyName, in
         <h2 id="message-thread-heading" className="text-sm font-bold text-brand-black dark:text-white">
           Messages
           {counterpartyName && (
-            <span className="ml-2 text-xs font-normal text-gray-500">with {counterpartyName}</span>
+            <span className="ml-2 text-xs font-normal text-gray-500 dark:text-gray-400">with {counterpartyName}</span>
           )}
         </h2>
-        <p className="text-[11px] text-gray-400 mt-0.5">
+        <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">
           Short check-ins. For private notes only you should see, use session notes instead.
         </p>
       </header>
@@ -112,7 +112,7 @@ export default function MessageThread({ viewer, customerId, counterpartyName, in
         aria-relevant="additions"
       >
         {messages.length === 0 ? (
-          <p className="text-sm text-gray-400 italic text-center py-8">
+          <p className="text-sm text-gray-500 dark:text-gray-400 italic text-center py-8">
             No messages yet — say hi 👋
           </p>
         ) : (
@@ -124,7 +124,7 @@ export default function MessageThread({ viewer, customerId, counterpartyName, in
             return (
               <div key={m.id}>
                 {showDate && (
-                  <p className="text-[10px] uppercase tracking-wider text-gray-400 text-center my-3">{dateLabel}</p>
+                  <p className="text-[10px] uppercase tracking-wider text-gray-500 dark:text-gray-400 text-center my-3">{dateLabel}</p>
                 )}
                 <div className={`flex ${mine ? "justify-end" : "justify-start"}`}>
                   <div
@@ -136,7 +136,7 @@ export default function MessageThread({ viewer, customerId, counterpartyName, in
                   >
                     {m.body}
                     <span
-                      className={`block text-[10px] mt-1 ${mine ? "text-white/70" : "text-gray-400"}`}
+                      className={`block text-[10px] mt-1 ${mine ? "text-white/70" : "text-gray-500 dark:text-gray-400"}`}
                       title={new Date(m.createdAt).toLocaleString()}
                     >
                       {formatTime(m.createdAt)}

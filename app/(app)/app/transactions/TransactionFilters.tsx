@@ -209,6 +209,7 @@ export default function TransactionFilters({
             {/* Month picker */}
             {!crossMonth && (
               <select
+                aria-label="Filter by month"
                 value={activeMonth}
                 onChange={(e) => navigate({ month: e.target.value })}
                 className="text-sm border border-stone-200 dark:border-gray-600 rounded-lg px-3 py-1.5 bg-white dark:bg-gray-800 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green"

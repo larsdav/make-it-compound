@@ -205,7 +205,7 @@ export default function RentVsBuyCalculator() {
           <div className="bg-brand-green/5 border border-brand-green/20 rounded-2xl p-5">
             <p className="text-xs font-bold text-brand-green uppercase tracking-wider mb-1">After {horizonYears} years</p>
             <p className="text-2xl font-bold text-brand-black">{verdict}</p>
-            <p className="text-xs text-gray-500 mt-1">by {fmt(diff)} in net worth</p>
+            <p className="text-xs text-gray-600 mt-1">by {fmt(diff)} in net worth</p>
           </div>
           <div className="bg-stone-50 rounded-2xl p-5">
             <p className="text-xs text-gray-500 uppercase tracking-wider mb-1">Break-even point</p>
@@ -228,7 +228,7 @@ export default function RentVsBuyCalculator() {
       <div className="border-t border-stone-100 pt-6">
         <h3 className="text-sm font-bold text-brand-black mb-3">Net Cost Over Time</h3>
         <SimpleLineChart data={results} />
-        <p className="text-xs text-gray-400 mt-3 leading-relaxed">
+        <p className="text-xs text-gray-500 mt-3 leading-relaxed">
           Net cost = total cash spent minus assets built (home equity for buying, invested portfolio for renting).
           Lower line wins.
         </p>
@@ -273,7 +273,7 @@ function NumberField({
     <label className="block">
       <span className="block text-xs text-gray-500 mb-1">{label}</span>
       <div className="relative">
-        {prefix && <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-gray-400">{prefix}</span>}
+        {prefix && <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-gray-500">{prefix}</span>}
         <input
           type="text"
           inputMode="decimal"
@@ -281,7 +281,7 @@ function NumberField({
           onChange={(e) => onChange(e.target.value)}
           className={`w-full ${prefix ? "pl-7" : "pl-3"} ${suffix ? "pr-9" : "pr-3"} py-2 border border-stone-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand-green`}
         />
-        {suffix && <span className="absolute right-3 top-1/2 -translate-y-1/2 text-sm text-gray-400">{suffix}</span>}
+        {suffix && <span className="absolute right-3 top-1/2 -translate-y-1/2 text-sm text-gray-500">{suffix}</span>}
       </div>
     </label>
   );

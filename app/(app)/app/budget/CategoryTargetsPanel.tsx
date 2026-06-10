@@ -106,12 +106,12 @@ export default function CategoryTargetsPanel({ items, availableCategories }: Pro
       <div className="flex items-center justify-between px-6 py-3.5 bg-stone-50 dark:bg-gray-800 border-b border-stone-100 dark:border-gray-700">
         <div>
           <p className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-widest">Sinking Funds</p>
-          <p className="text-[11px] text-gray-400 dark:text-gray-500 mt-0.5">Save toward irregular costs — gifts, car repairs, annual bills.</p>
+          <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">Save toward irregular costs — gifts, car repairs, annual bills.</p>
         </div>
         {!open && availableCategories.length > 0 && (
           <button
             onClick={startAdd}
-            className="text-xs font-semibold text-brand-green border border-brand-green/30 rounded-lg px-2.5 py-1 hover:bg-brand-green/5 transition-colors"
+            className="text-xs font-semibold text-brand-green dark:text-emerald-400 border border-brand-green/30 dark:border-emerald-400/30 rounded-lg px-2.5 py-1 hover:bg-brand-green/5 dark:hover:bg-emerald-400/10 transition-colors"
           >
             + Add target
           </button>
@@ -152,7 +152,7 @@ export default function CategoryTargetsPanel({ items, availableCategories }: Pro
                   {it.targetDate ? ` by ${fmtDate(it.targetDate)}` : " · No deadline"}
                 </p>
                 {p.suggestedMonthlyCents !== null && (
-                  <p className={`text-xs font-medium ${monthlyShort ? "text-amber-700 dark:text-amber-400" : "text-brand-green"}`}>
+                  <p className={`text-xs font-medium ${monthlyShort ? "text-amber-700 dark:text-amber-400" : "text-brand-green dark:text-emerald-400"}`}>
                     Set aside {fmt(p.suggestedMonthlyCents)}/mo
                     {monthlyShort && it.currentBudgetCents > 0 && ` (you budget ${fmt(it.currentBudgetCents)})`}
                   </p>

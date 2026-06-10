@@ -130,13 +130,13 @@ export default function ActionItemsPanel({ customerId, initialItems }: Props) {
         <button
           type="button"
           onClick={() => setShowForm((v) => !v)}
-          className="text-xs font-semibold text-brand-green hover:underline min-h-[32px] px-2"
+          className="text-xs font-semibold text-brand-green dark:text-emerald-400 hover:underline min-h-[32px] px-2"
           title={showForm ? "Cancel" : "Assign a task this client will see in their app"}
         >
           {showForm ? "Cancel" : "+ Add"}
         </button>
       </header>
-      <p className="text-xs text-gray-500 mb-4">
+      <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">
         Visible to the client in their Compound dashboard.
       </p>
 
@@ -166,7 +166,7 @@ export default function ActionItemsPanel({ customerId, initialItems }: Props) {
               className="w-full rounded-lg border border-stone-200 dark:border-gray-700 px-3 py-2 text-sm bg-white dark:bg-gray-950 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green"
             />
           </label>
-          <label className="flex items-center gap-2 text-xs text-gray-500">
+          <label className="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
             Due
             <input
               type="date"
@@ -189,7 +189,7 @@ export default function ActionItemsPanel({ customerId, initialItems }: Props) {
       )}
 
       {items.length === 0 ? (
-        <div className="text-sm text-gray-500 italic py-4" role="status">
+        <div className="text-sm text-gray-500 dark:text-gray-400 italic py-4" role="status">
           <p>No action items yet.</p>
           <p className="text-xs mt-1">
             Tasks you assign here show up on the client&apos;s dashboard as a checklist.
@@ -220,17 +220,17 @@ export default function ActionItemsPanel({ customerId, initialItems }: Props) {
                   {isDone && <span aria-hidden="true" className="text-xs leading-none">✓</span>}
                 </button>
                 <div className="flex-1 min-w-0">
-                  <p className={`text-sm ${isDone ? "line-through text-gray-400" : "text-brand-black dark:text-white"}`}>
+                  <p className={`text-sm ${isDone ? "line-through text-gray-500 dark:text-gray-400" : "text-brand-black dark:text-white"}`}>
                     {item.title}
                   </p>
                   {item.detail && !isDone && (
-                    <p className="text-xs text-gray-500 mt-0.5 line-clamp-2">{item.detail}</p>
+                    <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5 line-clamp-2">{item.detail}</p>
                   )}
                   {!isDone && (
                     <p className={`text-xs mt-1 ${
-                      due.tone === "overdue" ? "text-rose-600 font-semibold"
+                      due.tone === "overdue" ? "text-rose-600 dark:text-rose-400 font-semibold"
                       : due.tone === "soon"  ? "text-amber-600 font-semibold"
-                      : "text-gray-400"
+                      : "text-gray-500 dark:text-gray-400"
                     }`}>
                       {due.label}
                     </p>

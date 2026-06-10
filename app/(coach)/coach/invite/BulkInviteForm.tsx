@@ -81,14 +81,14 @@ export default function BulkInviteForm() {
         {failures.length > 0 && (
           <div className="rounded-xl border border-stone-200 dark:border-gray-700 overflow-hidden">
             <table className="w-full text-sm">
-              <thead className="bg-stone-50 dark:bg-gray-800 text-xs uppercase text-gray-500">
+              <thead className="bg-stone-50 dark:bg-gray-800 text-xs uppercase text-gray-500 dark:text-gray-400">
                 <tr><th className="text-left px-4 py-2">Email</th><th className="text-left px-4 py-2">Issue</th></tr>
               </thead>
               <tbody>
                 {failures.map((f) => (
                   <tr key={f.email} className="border-t border-stone-100 dark:border-gray-800">
                     <td className="px-4 py-2 text-brand-black dark:text-white">{f.email}</td>
-                    <td className="px-4 py-2 text-gray-500">{f.error}</td>
+                    <td className="px-4 py-2 text-gray-500 dark:text-gray-400">{f.error}</td>
                   </tr>
                 ))}
               </tbody>
@@ -109,7 +109,7 @@ export default function BulkInviteForm() {
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
       <label htmlFor={textId} className="block">
-        <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider">
+        <span className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">
           Paste emails or upload a CSV
         </span>
         <textarea
@@ -127,12 +127,12 @@ export default function BulkInviteForm() {
           <input type="file" accept=".csv,text/csv,text/plain" onChange={handleFile} className="hidden" />
           Upload CSV
         </label>
-        <span className="text-xs text-gray-500">
+        <span className="text-xs text-gray-500 dark:text-gray-400">
           We pull every email address out — extra columns and headers are fine.
         </span>
       </div>
 
-      <p className="text-xs text-gray-500">
+      <p className="text-xs text-gray-500 dark:text-gray-400">
         {emails.length === 0
           ? "No addresses detected yet."
           : overCap
@@ -141,7 +141,7 @@ export default function BulkInviteForm() {
       </p>
 
       <label htmlFor={msgId} className="block">
-        <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Personal message (optional)</span>
+        <span className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Personal message (optional)</span>
         <textarea
           id={msgId}
           value={message}

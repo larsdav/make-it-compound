@@ -656,6 +656,7 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
                 <div key={i} className="space-y-1.5 sm:space-y-0 sm:grid sm:grid-cols-[1fr_auto_1fr_auto] sm:gap-2 sm:items-center">
                   <div className="flex gap-2 sm:contents">
                     <select
+                      aria-label={`Split ${i + 1} category`}
                       value={s.category_id ?? ""}
                       onChange={e => { updateSplit(i, "category_id", e.target.value); if (e.target.value) recordRecentCategory(e.target.value); }}
                       className="flex-1 min-w-0 px-2 py-2 border border-stone-200 dark:border-gray-600 rounded-lg text-xs bg-white dark:bg-gray-800 text-brand-black dark:text-white focus:outline-none focus:ring-1 focus:ring-brand-green"

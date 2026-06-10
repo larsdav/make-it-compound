@@ -105,7 +105,7 @@ export default function ClientSnapshotPdfButton(props: Props) {
       onClick={generate}
       disabled={generating}
       title="Download a one-page financial snapshot to print or hand to the client"
-      className="inline-flex items-center justify-center gap-1.5 self-start sm:self-auto px-4 py-2 rounded-lg border-2 border-brand-green text-brand-green text-xs sm:text-sm font-semibold hover:bg-brand-green/5 disabled:opacity-50 min-h-[40px]"
+      className="inline-flex items-center justify-center gap-1.5 self-start sm:self-auto px-4 py-2 rounded-lg border-2 border-brand-green dark:border-emerald-400 text-brand-green dark:text-emerald-400 text-xs sm:text-sm font-semibold hover:bg-brand-green/5 dark:hover:bg-emerald-400/10 disabled:opacity-50 min-h-[40px]"
     >
       <span aria-hidden="true">📄</span>
       {generating ? "Generating…" : "Download snapshot PDF"}

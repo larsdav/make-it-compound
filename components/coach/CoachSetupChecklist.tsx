@@ -97,10 +97,10 @@ export default function CoachSetupChecklist({ hasPhoto, hasBio, hasClients, conn
             >
               ✓
             </span>
-            <span className={item.done ? "text-white/60 line-through" : "text-white/90"}>
+            <span className={item.done ? "text-white/75 line-through" : "text-white/90"}>
               {item.label}
               {!item.done && item.hint && (
-                <span className="block text-xs text-white/60 no-underline mt-0.5">{item.hint}</span>
+                <span className="block text-xs text-white/75 no-underline mt-0.5">{item.hint}</span>
               )}
             </span>
           </li>
@@ -110,8 +110,10 @@ export default function CoachSetupChecklist({ hasPhoto, hasBio, hasClients, conn
       {connectionCode && (
         <div className="bg-white/10 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center gap-3">
           <div className="flex-1 min-w-0">
-            <p className="text-xs text-white/70 uppercase tracking-wider mb-1">Your Coach Code</p>
-            <code className="font-mono text-lg text-brand-gold">{connectionCode}</code>
+            <p className="text-xs text-white/80 uppercase tracking-wider mb-1">Your Coach Code</p>
+            {/* xl + bold qualifies as WCAG large text (≥18.66px bold), where
+                gold-on-green's 3.7:1 passes; at text-lg it would need 4.5:1. */}
+            <code className="font-mono text-xl font-bold text-brand-gold">{connectionCode}</code>
           </div>
           <button
             type="button"

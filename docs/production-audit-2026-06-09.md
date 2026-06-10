@@ -295,6 +295,42 @@ None.
 | Plaid Integration | 9 | Fail-closed signatures, full event matrix, cost tripwires |
 | Multi-Tenancy | 9 | Active-connection gate + access logging everywhere |
 
+## Remediation status (2026-06-10)
+
+All actionable findings were implemented on 2026-06-10 (mobile-side work
+explicitly out of scope for that pass):
+
+- **H-1** — `STRIPE_SECRET_KEY` removed from both wrangler `env.dev` vars
+  blocks; CI grep gate for `(sk|rk)_(test|live)_` added to the `secret-scan`
+  job. **Manual steps still open:** (1) roll the test key in the Stripe
+  Dashboard (it remains in git history), (2) after the next dev deploy drops
+  the old plaintext var binding, `wrangler secret put STRIPE_SECRET_KEY --env
+  dev` on both workers with the NEW key (the secrets API refuses while the
+  deployed worker still has the plaintext var binding; note the CI main-worker
+  deploy uses `--keep-vars`, so the main dev worker's stale var must be
+  removed via dashboard or a non-`--keep-vars` deploy).
+- **M-1 / M-3** — `dead_letter_queue: compound-dlq[-dev]` on all five
+  consumers; queues created; `handleDeadLetterBatch` logs to Sentry + writes
+  the payload to compound-audit + emits `queue.dead_letter`;
+  `email.message_failed` metric on email batch failure. The queue dispatch
+  switch also now normalizes the `-dev` suffix (previously dev plaid/stripe/
+  email batches fell through to `unknown_queue` and were acked unprocessed).
+- **M-2** — `deriveKey()` memoized per (domain, version, passphrase).
+- **L-1** — `__tests__/security/api-route-auth.test.ts` freezes the
+  every-route-authenticates invariant with an explicit PUBLIC_ROUTES allowlist.
+- **L-2** — `X-XSS-Protection: 0`.
+- **L-5** — verified already closed: `dev/seed` hard-gates on
+  `ENVIRONMENT !== "development"` → 404 and requires `getApiUser()`.
+- **L-9** — verified already closed in current code: transaction
+  categorization (`TransactionRow.handleCategoryChange`) and budget inline
+  edits (`InlineAmount`) are both optimistic with rollback.
+- **L-10** — segment skeleton at `app/(coach)/coach/clients/[id]/loading.tsx`.
+- **L-14** — semantic `--color-success/warning/danger` (+`-soft`) tokens in
+  `app/globals.css`; existing raw palette classes migrate opportunistically.
+- **L-18** — CLAUDE.md already says "14 remain as of 2026-06-09"; no change.
+- **L-16** (visual review) is the only finding not addressed — it requires a
+  rendered pass, not a code change.
+
 ## Recommended Fix Order
 
 1. **H-1** — Move dev `STRIPE_SECRET_KEY` to `wrangler secret`, roll the test key. (15 min, closes the only HIGH)

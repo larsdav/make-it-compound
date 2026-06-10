@@ -135,7 +135,7 @@ export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
                   : "bg-white dark:bg-gray-900 border-stone-200 dark:border-gray-700 text-gray-500 dark:text-gray-400 hover:border-brand-green hover:text-brand-green"
               }`}
             >
-              {f.label} <span className="opacity-70">({f.count})</span>
+              {f.label} <span className="font-normal">({f.count})</span>
             </button>
           ))}
         </div>
@@ -155,7 +155,7 @@ export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
       </div>
 
       {visible.length === 0 ? (
-        <div className="bg-white dark:bg-gray-900 rounded-2xl p-10 text-center text-sm text-gray-500" role="status">
+        <div className="bg-white dark:bg-gray-900 rounded-2xl p-10 text-center text-sm text-gray-500 dark:text-gray-400" role="status">
           No clients match this filter.
         </div>
       ) : (
@@ -172,9 +172,9 @@ export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <p className="text-sm font-semibold text-brand-black dark:text-white truncate">
-                        {c.fullName ?? <span className="text-gray-400 font-normal">(no name set)</span>}
+                        {c.fullName ?? <span className="text-gray-500 dark:text-gray-400 font-normal">(no name set)</span>}
                       </p>
-                      <p className="text-xs text-gray-500 mt-0.5">
+                      <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
                         Last active {c.lastActiveAt ? fmtDate(c.lastActiveAt) : "Never"}
                         {c.nextSessionAt && (
                           <span className={`ml-2 font-semibold ${new Date(c.nextSessionAt) <= new Date() ? "text-rose-600" : "text-brand-green"}`}>
@@ -185,7 +185,7 @@ export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
                     </div>
                     <Link
                       href={`/coach/clients/${c.customerId}`}
-                      className="shrink-0 text-sm font-semibold text-brand-green hover:underline"
+                      className="shrink-0 text-sm font-semibold text-brand-green dark:text-emerald-400 hover:underline"
                     >
                       View →
                     </Link>
@@ -198,7 +198,7 @@ export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
                         type="button"
                         onClick={() => handleNudge(c.customerId)}
                         disabled={pendingNudge && nudgingId === c.customerId}
-                        className="ml-auto text-xs font-semibold text-brand-gold hover:underline disabled:opacity-50 min-h-[32px]"
+                        className="ml-auto text-xs font-semibold text-amber-700 dark:text-brand-gold hover:underline disabled:opacity-50 min-h-[32px]"
                         title="Send a check-in email"
                       >
                         {pendingNudge && nudgingId === c.customerId ? "Sending…" : "Nudge"}
@@ -213,7 +213,7 @@ export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
           {/* Desktop: full table */}
           <div className="hidden md:block bg-white dark:bg-gray-900 rounded-2xl overflow-hidden shadow-sm overflow-x-auto">
             <table className="w-full min-w-[720px]" aria-label="Connected clients">
-            <thead className="bg-stone-50 dark:bg-gray-800 text-xs uppercase tracking-wider text-gray-500">
+            <thead className="bg-stone-50 dark:bg-gray-800 text-xs uppercase tracking-wider text-gray-500 dark:text-gray-400">
               <tr>
                 <th className="text-left px-6 py-3">Client</th>
                 <th className="text-left px-6 py-3">Last active</th>
@@ -231,10 +231,10 @@ export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
                 return (
                   <tr key={c.customerId} className="border-t border-stone-100 dark:border-gray-800">
                     <td className="px-6 py-4 text-sm text-brand-black dark:text-white">
-                      {c.fullName ?? <span className="text-gray-400">(no name set)</span>}
+                      {c.fullName ?? <span className="text-gray-500 dark:text-gray-400">(no name set)</span>}
                     </td>
-                    <td className="px-6 py-4 text-sm text-gray-500">
-                      {c.lastActiveAt ? fmtDate(c.lastActiveAt) : <span className="text-gray-400">Never</span>}
+                    <td className="px-6 py-4 text-sm text-gray-500 dark:text-gray-400">
+                      {c.lastActiveAt ? fmtDate(c.lastActiveAt) : <span className="text-gray-500 dark:text-gray-400">Never</span>}
                     </td>
                     <td className="px-6 py-4 text-sm">
                       {c.nextSessionAt ? (
@@ -242,7 +242,7 @@ export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
                           {fmtSessionDate(c.nextSessionAt)}
                         </span>
                       ) : (
-                        <span className="text-gray-400">—</span>
+                        <span className="text-gray-500 dark:text-gray-400">—</span>
                       )}
                     </td>
                     <td className="px-6 py-4 text-sm"><BudgetBadge health={c.budgetHealth} budgetedCents={c.budgetedCents} spentCents={c.spentCents} /></td>
@@ -253,7 +253,7 @@ export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
                           type="button"
                           onClick={() => handleNudge(c.customerId)}
                           disabled={pendingNudge && nudgingId === c.customerId}
-                          className="mr-3 text-xs font-semibold text-brand-gold hover:underline disabled:opacity-50"
+                          className="mr-3 text-xs font-semibold text-amber-700 dark:text-brand-gold hover:underline disabled:opacity-50"
                           title="Send a check-in email"
                         >
                           {pendingNudge && nudgingId === c.customerId ? "Sending…" : "Nudge"}
@@ -261,7 +261,7 @@ export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
                       )}
                       <Link
                         href={`/coach/clients/${c.customerId}`}
-                        className="text-sm font-semibold text-brand-green hover:underline"
+                        className="text-sm font-semibold text-brand-green dark:text-emerald-400 hover:underline"
                       >
                         View →
                       </Link>
@@ -287,7 +287,7 @@ function BudgetBadge({ health, budgetedCents, spentCents }: {
     on_track:        "bg-emerald-100 text-emerald-700",
     over_budget:     "bg-rose-100 text-rose-700",
     needs_attention: "bg-amber-100 text-amber-700",
-    no_data:         "bg-stone-100 text-gray-500",
+    no_data:         "bg-stone-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300",
   } as const;
   const label = {
     on_track:        "On Track",
@@ -300,7 +300,7 @@ function BudgetBadge({ health, budgetedCents, spentCents }: {
     <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold ${styles[health]}`}>
       {label[health]}
       {showAmount && (
-        <span className="opacity-70 font-normal">
+        <span className="font-normal">
           {fmtCents(spentCents)}/{fmtCents(budgetedCents)}
         </span>
       )}
@@ -312,7 +312,7 @@ function PlaidBadge({ status }: { status: ClientRow["plaidStatus"] }) {
   const styles = {
     healthy:        "bg-emerald-100 text-emerald-700",
     needs_reauth:   "bg-rose-100 text-rose-700",
-    no_connection:  "bg-stone-100 text-gray-500",
+    no_connection:  "bg-stone-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300",
   } as const;
   const label = {
     healthy:        "Synced",

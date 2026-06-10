@@ -49,6 +49,14 @@ past incident — weakening one re-opens that hole.
   use `validateBody`. Responses strip excess fields; errors are generic (no stack
   traces, no internal field names). New routes return the `{ error, code?, issues? }`
   shape via `apiError()` (`lib/api-error.ts`); legacy-route migration is incremental.
+- **Every `/api/*` route enforces its own auth — frozen by a test.** Middleware
+  excludes `/api/*` by design, so each route must call `getApiUser()`/
+  `requireAdmin()`, verify a webhook signature, or check a shared secret. The
+  invariant is enforced by
+  [__tests__/security/api-route-auth.test.ts](../__tests__/security/api-route-auth.test.ts):
+  every `app/api/**/route.ts` must reference a recognized auth mechanism or be
+  explicitly listed in the test's `PUBLIC_ROUTES` allowlist with a reason. CI
+  fails on a new unauthenticated route.
 - **CORS locked** to production domain + localhost. HTTP always redirects to HTTPS.
 - **Plaid webhooks validate the `Plaid-Verification` signature** on every request;
   Stripe + Resend webhooks verify their signatures (`STRIPE_WEBHOOK_SECRET`,

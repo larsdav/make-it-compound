@@ -29,7 +29,7 @@ const STATUS_STYLE: Record<GoalProposal["status"], string> = {
   proposed:  "bg-amber-100 text-amber-700",
   accepted:  "bg-emerald-100 text-emerald-700",
   declined:  "bg-rose-100 text-rose-700",
-  withdrawn: "bg-stone-100 text-gray-500",
+  withdrawn: "bg-stone-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300",
 };
 
 export default function GoalProposalsPanel({ customerId, initialProposals, readOnly }: Props) {
@@ -105,17 +105,17 @@ export default function GoalProposalsPanel({ customerId, initialProposals, readO
           <button
             type="button"
             onClick={() => setShow((v) => !v)}
-            className="text-xs font-semibold text-brand-green hover:underline min-h-[32px] px-2"
+            className="text-xs font-semibold text-brand-green dark:text-emerald-400 hover:underline min-h-[32px] px-2"
             title={show ? "Cancel" : "Draft a savings goal the client one-clicks to accept"}
           >
             {show ? "Cancel" : "+ Propose"}
           </button>
         )}
       </header>
-      <p className="text-xs text-gray-500 mb-1">
+      <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">
         Client sees this on their dashboard and accepts with one tap.
       </p>
-      <p className="text-[10px] text-gray-400 dark:text-gray-500 mb-4">
+      <p className="text-[10px] text-gray-500 dark:text-gray-400 mb-4">
         Proposals are coaching guidance only — not regulated financial advice.
       </p>
 
@@ -171,7 +171,7 @@ export default function GoalProposalsPanel({ customerId, initialProposals, readO
       )}
 
       {proposals.length === 0 ? (
-        <p className="text-sm text-gray-500 italic py-2" role="status">
+        <p className="text-sm text-gray-500 dark:text-gray-400 italic py-2" role="status">
           No proposals yet.
         </p>
       ) : (
@@ -184,7 +184,7 @@ export default function GoalProposalsPanel({ customerId, initialProposals, readO
                   {p.status}
                 </span>
               </div>
-              <p className="text-xs text-gray-500 mt-0.5 tabular-nums">
+              <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5 tabular-nums">
                 {fmt(p.targetCents)}{p.targetDate && ` by ${p.targetDate}`}
               </p>
               {p.status === "proposed" && !readOnly && !p.id.startsWith("tmp-") && (
@@ -192,7 +192,7 @@ export default function GoalProposalsPanel({ customerId, initialProposals, readO
                   type="button"
                   onClick={() => withdraw(p)}
                   disabled={pending}
-                  className="text-[11px] font-semibold text-gray-400 hover:text-rose-600 mt-1.5 min-h-[24px] px-1"
+                  className="text-[11px] font-semibold text-gray-500 dark:text-gray-400 hover:text-rose-600 mt-1.5 min-h-[24px] px-1"
                   title="Pull this back so the client no longer sees it"
                 >
                   Withdraw

@@ -516,7 +516,7 @@ function Field({
       ) : labelEl}
       <div className="relative">
         {prefix && (
-          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm pointer-events-none">{prefix}</span>
+          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 text-sm pointer-events-none">{prefix}</span>
         )}
         <input
           type="text"
@@ -528,7 +528,7 @@ function Field({
           className={`w-full py-2.5 rounded-xl border border-gray-200 text-sm text-brand-black placeholder:text-gray-300 focus:outline-none focus:ring-2 focus:ring-brand-green focus:border-transparent bg-white ${prefix ? 'pl-6 pr-3' : suffix ? 'pl-3 pr-12' : 'px-3'}`}
         />
         {suffix && (
-          <span className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm pointer-events-none">{suffix}</span>
+          <span className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-500 text-sm pointer-events-none">{suffix}</span>
         )}
       </div>
     </div>

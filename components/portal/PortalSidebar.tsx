@@ -367,14 +367,14 @@ function NavLinks({ pathname, isAdmin, isCoach, userEmail, userFullName, avatarK
             <button
               type="button"
               onClick={onSignOut}
-              className="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400 hover:text-rose-500 transition-colors"
+              className="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400 hover:text-rose-500 transition-colors py-1.5 -my-1.5"
             >
               <SignOutIcon />
               Sign out
             </button>
             <ThemeToggle />
           </div>
-          <p className="mt-3 text-[10px] leading-snug text-gray-400 dark:text-gray-500">
+          <p className="mt-3 text-[10px] leading-snug text-gray-500 dark:text-gray-400">
             Compound is a budgeting tool, not financial advice.{" "}
             <Link
               href="/disclaimer"
@@ -485,11 +485,11 @@ export default function PortalSidebar({
               key={href}
               href={href}
               className={`flex-1 flex flex-col items-center justify-center gap-0.5 text-xs font-medium transition-colors ${
-                active ? "text-brand-green" : "text-gray-500 dark:text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
+                active ? "text-brand-green dark:text-emerald-400" : "text-gray-500 dark:text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
               }`}
               aria-current={active ? "page" : undefined}
             >
-              <span className={active ? "text-brand-green" : ""} aria-hidden="true"><Icon /></span>
+              <span className={active ? "text-brand-green dark:text-emerald-400" : ""} aria-hidden="true"><Icon /></span>
               {shortLabel}
             </Link>
           );
@@ -518,7 +518,7 @@ export default function PortalSidebar({
         <div className={`border-b border-stone-100 dark:border-gray-800 flex items-center shrink-0 ${collapsed ? "justify-center py-[18px] px-2" : "px-5 py-5 gap-2"}`}>
           {collapsed ? (
             // Collapsed: coach logo (if white-labelled) else the "C" monogram
-            <Link href="/" aria-label={branding?.logoUrl ? branding.displayName : "Make It Compound"} className="text-base font-bold text-brand-green">
+            <Link href="/" aria-label={branding?.logoUrl ? branding.displayName : "Make It Compound"} className="text-base font-bold text-brand-green dark:text-emerald-400">
               {branding?.logoUrl ? (
                 <Image
                   src={branding.logoUrl}
@@ -545,7 +545,7 @@ export default function PortalSidebar({
                 />
               ) : (
                 <span className="text-base font-bold text-brand-black dark:text-white tracking-tight">
-                  Make It <span className="text-brand-green">Compound</span>
+                  Make It <span className="text-brand-green dark:text-emerald-400">Compound</span>
                 </span>
               )}
               <span className="block text-xs text-gray-500 dark:text-gray-400 mt-0.5">{portalSubtitle}</span>
@@ -596,7 +596,7 @@ export default function PortalSidebar({
             />
           ) : (
             <span className="text-sm font-bold text-brand-black dark:text-white tracking-tight">
-              Make It <span className="text-brand-green">Compound</span>
+              Make It <span className="text-brand-green dark:text-emerald-400">Compound</span>
             </span>
           )}
         </Link>
@@ -638,7 +638,7 @@ export default function PortalSidebar({
               />
             ) : (
               <span className="text-base font-bold text-brand-black dark:text-white tracking-tight">
-                Make It <span className="text-brand-green">Compound</span>
+                Make It <span className="text-brand-green dark:text-emerald-400">Compound</span>
               </span>
             )}
             <span className="block text-xs text-gray-500 dark:text-gray-400 mt-0.5">{portalSubtitle}</span>

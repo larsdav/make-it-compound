@@ -21,6 +21,14 @@ runs off the request path so user requests never block.
 - **Webhook processing is idempotent.** Raw payloads are stored before processing;
   duplicates process once (`webhook_events` dedup). Failed webhooks retry 3× then
   move to `failed_webhooks` (compound-audit) with an admin alert.
+- **Every queue dead-letters to `compound-dlq` — a message is never silently
+  dropped.** All five primary consumers (`plaid`, `stripe`, `email`, `fanout`,
+  `sync-trigger`) set `max_retries: 3` + `dead_letter_queue: "compound-dlq"`
+  (`compound-dlq-dev` in dev). The DLQ consumer (`handleDeadLetterBatch` in
+  `src/workers/queue-consumer.ts`) logs to Sentry, emits a `queue.dead_letter`
+  metric, and writes a `queue_message_dead_lettered` audit row to compound-audit
+  carrying the full payload for manual replay. A new queue MUST declare a
+  `dead_letter_queue` in `wrangler.consumer.jsonc`.
 - **`/api/jobs/*` is the reconciliation path, not the primary path.** It drains the
   `transactions_sync_queue` D1 table for stuck/stale jobs. It is bearer-gated by
   `JOBS_TRIGGER_SECRET` (set on BOTH workers; consumer calls the main worker's

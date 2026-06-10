@@ -59,9 +59,12 @@ export default function HelpHint({ children, learnMoreHref, label = "More info",
         aria-expanded={open}
         aria-controls={id}
         aria-label={label}
-        className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-stone-200 dark:bg-gray-700 text-gray-600 dark:text-gray-300 text-[10px] font-bold leading-none hover:bg-stone-300 dark:hover:bg-gray-600 transition-colors focus:outline-none focus:ring-2 focus:ring-brand-green focus:ring-offset-1 dark:focus:ring-offset-gray-900"
+        className="group/hint inline-flex items-center justify-center w-6 h-6 -my-1 rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-brand-green focus:ring-offset-1 dark:focus:ring-offset-gray-900"
       >
-        ?
+        {/* Visible 16px circle inside a 24px hit target (WCAG 2.5.8). */}
+        <span aria-hidden="true" className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-stone-200 dark:bg-gray-700 text-gray-600 dark:text-gray-300 text-[10px] font-bold leading-none group-hover/hint:bg-stone-300 dark:group-hover/hint:bg-gray-600 transition-colors">
+          ?
+        </span>
       </button>
       {open && (
         <span

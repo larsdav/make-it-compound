@@ -263,6 +263,7 @@ export default function CsvImport({ categories, accounts, compact }: { categorie
                       {row.is_income ? "+" : ""}${row.amount}
                     </p>
                     <select
+                      aria-label={`Category for ${row.name}`}
                       value={row.category_id}
                       onChange={e => { const v = e.target.value; setRows(prev => prev.map((r, j) => j === i ? { ...r, category_id: v } : r)); if (v) recordRecentCategory(v); }}
                       className="text-xs px-2 py-1 border border-stone-200 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-300 focus:outline-none focus:ring-1 focus:ring-brand-green"
