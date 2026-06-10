@@ -158,7 +158,7 @@ jobs:
 
       - name: Upload updated snapshots artifact
         if: ${{ github.event.inputs.update_snapshots == 'true' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: visual-snapshots
           path: e2e/tests/visual.spec.ts-snapshots/
@@ -167,7 +167,7 @@ jobs:
       # Always upload the HTML report so diffs are inspectable without a local repro.
       - name: Upload Playwright report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: visual-report-${{ github.run_id }}
           path: playwright-report/
