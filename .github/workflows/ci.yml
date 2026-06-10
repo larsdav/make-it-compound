@@ -68,7 +68,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -88,7 +88,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - uses: actions/cache@v4
@@ -102,7 +102,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - uses: actions/cache@v4
@@ -116,7 +116,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - uses: actions/cache@v4
@@ -130,7 +130,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - uses: actions/cache@v4
@@ -155,7 +155,7 @@ jobs:
       contents: read
       pull-requests: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           fetch-depth: 0   # full history — a secret in any past commit is a finding
       # Hard grep gate for Stripe secret keys in tracked files (production
@@ -211,7 +211,7 @@ jobs:
       contents: read
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - uses: actions/cache@v4
@@ -295,7 +295,7 @@ jobs:
       matrix:
         target: ${{ fromJSON(github.event_name == 'push' && github.ref == 'refs/heads/main' && '["dev","prod"]' || github.event_name == 'workflow_dispatch' && format('["{0}"]', github.event.inputs.deploy_target) || '["prod"]') }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - uses: actions/cache@v4
@@ -388,7 +388,7 @@ jobs:
     container:
       image: returntocorp/semgrep
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - run: semgrep ci --text --sarif --output=semgrep.sarif --config p/owasp-top-ten --config p/typescript --config p/nextjs --config p/javascript
         continue-on-error: true
       - if: always()
@@ -417,7 +417,7 @@ jobs:
     #   name: dev
     #   url: https://dev.makeitcompound.com
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - uses: actions/cache@v4
@@ -479,7 +479,7 @@ jobs:
     #   name: production
     #   url: https://makeitcompound.com
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - uses: actions/cache@v4
