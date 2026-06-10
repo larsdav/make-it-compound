@@ -4,7 +4,12 @@
     "strict": true,
     "noUncheckedIndexedAccess": true,
     "paths": {
-      "@/*": ["./*"]
+      "@/*": ["./*"],
+      // react-native-plaid-link-sdk 12.x publishes "types": "dist/index.d.ts"
+      // but the file actually lives at dist/src/index.d.ts (Metro is fine —
+      // it resolves the "react-native" field to src/index.ts). Point tsc at
+      // the real declarations.
+      "react-native-plaid-link-sdk": ["./node_modules/react-native-plaid-link-sdk/dist/src/index"]
     }
   },
   "include": ["**/*.ts", "**/*.tsx", ".expo/types/**/*.ts", "expo-env.d.ts", "nativewind-env.d.ts"],

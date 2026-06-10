@@ -1,0 +1,38 @@
+import { useCallback, useEffect, useState } from "react";
+import * as SecureStore from "expo-secure-store";
+import * as Haptics from "expo-haptics";
+import { useBiometrics } from "./useBiometrics";
+
+const BIOMETRIC_LOCK_KEY = "biometric_lock_enabled";
+
+/**
+ * The biometric-unlock SETTING (stored flag + enrollment prompt). The
+ * app-lock layer that actually enforces it on cold start ships in Session 3
+ * (per the Session-1 handoff: a local biometric can't satisfy a Supabase
+ * TOTP challenge, so this is an app-lock, not an auth factor).
+ */
+export function useBiometricLock() {
+  const { isAvailable, label, authenticate } = useBiometrics();
+  const [enabled, setEnabledState] = useState(false);
+
+  useEffect(() => {
+    void SecureStore.getItemAsync(BIOMETRIC_LOCK_KEY).then((v) => setEnabledState(v === "1"));
+  }, []);
+
+  const setEnabled = useCallback(
+    async (next: boolean) => {
+      if (next) {
+        // Confirm enrollment immediately so a broken sensor can't lock the
+        // user out later.
+        const ok = await authenticate("Confirm to enable app lock");
+        if (!ok) return;
+        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      }
+      setEnabledState(next);
+      await SecureStore.setItemAsync(BIOMETRIC_LOCK_KEY, next ? "1" : "0");
+    },
+    [authenticate],
+  );
+
+  return { isAvailable, label, enabled, setEnabled };
+}

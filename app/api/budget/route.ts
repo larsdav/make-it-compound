@@ -9,8 +9,14 @@
  * Response GET:
  *   {
  *     month:   "YYYY-MM-01",
- *     budgets: [{ categoryId, amountCents, month }, ...]
+ *     budgets: [{ categoryId, amountCents, rolloverCents, spentCents, month }, ...]
  *   }
+ *
+ * `spentCents` is the category's net spend for the month — transfer-excluded,
+ * refunds netted, floored at 0, income categories always 0 — the SAME envelope
+ * math as the web budget page and lib/budget/threshold-alerts.ts, so the
+ * mobile budget screen can never disagree with the web rows or the push
+ * alerts. `rolloverCents` is the persisted carry (envelope = amount + rollover).
  *
  * Request PUT body:
  *   {
@@ -28,7 +34,15 @@ import { auditAction } from "@/lib/audit";
 import { logger } from "@/lib/log";
 import type { BudgetsResponse } from "@/schemas/api/responses";
 import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
-import { getHouseholdKey, sharedResourceWhere } from "@/lib/household";
+import {
+  getHouseholdKey,
+  getHouseholdReadScope,
+  householdScopeSql,
+  sharedResourceWhere,
+} from "@/lib/household";
+import { ledgerForUser } from "@/lib/db/ledger";
+import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
+import { getCategoriesForScope } from "@/lib/categories-cache";
 
 const log = logger.child({ module: "api.budget" });
 
@@ -40,9 +54,10 @@ function currentMonthIso(): string {
 }
 
 interface BudgetRow {
-  category_id:  string;
-  month:        string;
-  amount_cents: number;
+  category_id:    string;
+  month:          string;
+  amount_cents:   number;
+  rollover_cents: number | null;
 }
 
 export async function GET(req: NextRequest) {
@@ -59,17 +74,55 @@ export async function GET(req: NextRequest) {
   try {
     const { householdId } = await getHouseholdKey(user.id, env);
     const scope = sharedResourceWhere(householdId, user.id);
-    const res = await env.DB_CORE
-      .prepare(`SELECT category_id, month, amount_cents FROM budgets WHERE ${scope.sql} AND month = ?`)
-      .bind(...scope.binds, monthRaw)
-      .all<BudgetRow>();
+
+    // Month spend window for spentCents: monthRaw is YYYY-MM-01.
+    const [yearStr, monthStr] = monthRaw.split("-") as [string, string];
+    const lastDay = new Date(Number(yearStr), Number(monthStr), 0).getDate();
+    const monthEnd = `${yearStr}-${monthStr}-${String(lastDay).padStart(2, "0")}`;
+
+    const [readScope, transferIds] = await Promise.all([
+      getHouseholdReadScope(user.id, env),
+      getTransferCategoryIds(user.id, env),
+    ]);
+    const tSc = householdScopeSql(readScope, "user_id");
+    const xSc = transferExclusionClause(transferIds);
+
+    const [res, spendRes, categories] = await Promise.all([
+      env.DB_CORE
+        .prepare(
+          `SELECT category_id, month, amount_cents, rollover_cents
+           FROM budgets WHERE ${scope.sql} AND month = ?`,
+        )
+        .bind(...scope.binds, monthRaw)
+        .all<BudgetRow>(),
+      ledgerForUser(user.id, env)
+        .prepare(
+          `SELECT category_id, amount_cents FROM transactions
+           WHERE ${tSc.whereClause} AND date >= ? AND date <= ?${xSc.sql}`,
+        )
+        .bind(...tSc.binds, monthRaw, monthEnd, ...xSc.binds)
+        .all<{ category_id: string | null; amount_cents: number }>(),
+      getCategoriesForScope(readScope.userIds, env),
+    ]);
+
+    // Net spend per category — refunds (negative rows) reduce the total;
+    // income categories never count. Mirrors lib/budget/threshold-alerts.ts.
+    const catById = new Map(categories.map((c) => [c.id, c]));
+    const spendByCat = new Map<string, number>();
+    for (const row of spendRes.results ?? []) {
+      if (!row.category_id) continue;
+      if (catById.get(row.category_id)?.is_income) continue;
+      spendByCat.set(row.category_id, (spendByCat.get(row.category_id) ?? 0) + row.amount_cents);
+    }
 
     const body = {
       month: monthRaw,
       budgets: (res.results ?? []).map((r) => ({
-        categoryId:  r.category_id,
-        month:       r.month,
-        amountCents: r.amount_cents,
+        categoryId:    r.category_id,
+        month:         r.month,
+        amountCents:   r.amount_cents,
+        rolloverCents: r.rollover_cents ?? 0,
+        spentCents:    Math.max(spendByCat.get(r.category_id) ?? 0, 0),
       })),
     } satisfies BudgetsResponse;
     return jsonPrivate(body);

@@ -13,6 +13,7 @@
   "dependencies": {
     "@compound/shared": "file:../packages/shared",
     "@hookform/resolvers": "^5.2.2",
+    "@react-native-community/datetimepicker": "8.4.4",
     "@react-native-community/netinfo": "11.4.1",
     "@react-navigation/native": "^7.1.8",
     "@sentry/react-native": "~7.2.0",
@@ -21,6 +22,7 @@
     "@tanstack/react-query": "^5.90.2",
     "expo": "~54.0.12",
     "expo-constants": "~18.0.9",
+    "expo-file-system": "~19.0.23",
     "expo-haptics": "~15.0.7",
     "expo-image": "~3.0.8",
     "expo-linking": "~8.0.8",
@@ -32,6 +34,7 @@
     "expo-splash-screen": "~31.0.10",
     "expo-status-bar": "~3.0.8",
     "expo-updates": "~29.0.11",
+    "expo-web-browser": "~15.0.11",
     "nativewind": "^4.2.1",
     "react": "19.1.0",
     "react-dom": "19.1.0",

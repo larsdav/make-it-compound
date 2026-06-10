@@ -1,5 +1,216 @@
-import { Placeholder } from "@/components/layout/Placeholder";
+import { useState } from "react";
+import { Pressable, ScrollView, Switch, Text, View } from "react-native";
+import { useRouter } from "expo-router";
+import Constants from "expo-constants";
+import * as WebBrowser from "expo-web-browser";
+import * as Sharing from "expo-sharing";
+import { File, Paths } from "expo-file-system";
+import * as Haptics from "expo-haptics";
+import { currentMonthKey, formatDate } from "@compound/shared";
+import { useQuery } from "@tanstack/react-query";
+import { api } from "@/lib/api";
+import { queryKeys } from "@/constants/queryKeys";
+import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { useAuthStore } from "@/stores/auth";
+import { useBiometricLock } from "@/hooks/useBiometricLock";
+import { messageForError } from "@/lib/errors/messages";
+import { Screen } from "@/components/layout/Screen";
+import { Header } from "@/components/layout/Header";
+import { ActionSheet, useToast } from "@/components/ui";
+import { colors } from "@/constants/colors";
+import { MIN_TOUCH_TARGET } from "@/constants/spacing";
+
+const PLAN_LABEL: Record<string, string> = {
+  free_trial: "Free trial",
+  monthly: "Monthly plan",
+  annual: "Annual plan",
+  legacy_free: "Free (legacy)",
+};
+
+function Row({
+  label,
+  value,
+  onPress,
+  right,
+  danger = false,
+}: {
+  label: string;
+  value?: string | null;
+  onPress?: () => void;
+  right?: React.ReactNode;
+  danger?: boolean;
+}) {
+  return (
+    <Pressable
+      accessibilityRole={onPress ? "button" : undefined}
+      onPress={onPress}
+      disabled={!onPress}
+      className={`flex-row items-center justify-between border-b border-border px-4 ${onPress ? "active:bg-muted" : ""}`}
+      style={{ minHeight: MIN_TOUCH_TARGET + 6, backgroundColor: colors.surface }}
+    >
+      <Text
+        className="flex-1 font-sans text-base"
+        style={{ color: danger ? colors.danger : colors.foreground }}
+      >
+        {label}
+      </Text>
+      {right ??
+        (value !== undefined ? (
+          <Text className="font-sans text-sm text-muted-foreground" numberOfLines={1}>
+            {value ?? "—"}
+          </Text>
+        ) : (
+          <Text className="font-sans text-lg text-muted-foreground">›</Text>
+        ))}
+    </Pressable>
+  );
+}
+
+function SectionTitle({ children }: { children: string }) {
+  return (
+    <Text className="mb-1 mt-5 px-4 font-sans text-xs font-semibold uppercase text-muted-foreground">
+      {children}
+    </Text>
+  );
+}
 
 export default function SettingsScreen() {
-  return <Placeholder title="Settings" session={3} />;
+  const router = useRouter();
+  const toast = useToast();
+  const { user, profile, subscription } = useCurrentUser();
+  const signOut = useAuthStore((s) => s.signOut);
+  const biometric = useBiometricLock();
+  const [signOutOpen, setSignOutOpen] = useState(false);
+  const [deleteWarnOpen, setDeleteWarnOpen] = useState(false);
+  const [exporting, setExporting] = useState(false);
+
+  const household = useQuery({
+    queryKey: queryKeys.household,
+    queryFn: api.household.get,
+    staleTime: 15 * 60 * 1000,
+  });
+  const memberCount = household.data?.members.length ?? 0;
+
+  const openPortal = async () => {
+    try {
+      const { url } = await api.stripe.portalUrl();
+      await WebBrowser.openBrowserAsync(url);
+    } catch (err) {
+      toast.show({ message: messageForError(err), variant: "error" });
+    }
+  };
+
+  const exportData = async () => {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      const month = currentMonthKey();
+      const csv = await api.transactions.exportCsv(month);
+      const file = new File(Paths.cache, `compound-transactions-${month}.csv`);
+      if (file.exists) file.delete();
+      file.write(csv);
+      await Sharing.shareAsync(file.uri, { mimeType: "text/csv" });
+    } catch (err) {
+      toast.show({ message: messageForError(err), variant: "error" });
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const version = Constants.expoConfig?.version ?? "1.0.0";
+
+  return (
+    <Screen>
+      <Header title="Settings" />
+      <ScrollView contentContainerStyle={{ paddingBottom: 40 }}>
+        <SectionTitle>Account</SectionTitle>
+        <Row label="Profile" onPress={() => router.push("/(app)/settings/profile")} />
+        <Row label="Email" value={user?.email ?? "—"} />
+        <Row label="Sign out" danger onPress={() => setSignOutOpen(true)} />
+
+        <SectionTitle>Subscription</SectionTitle>
+        <Row
+          label={PLAN_LABEL[subscription?.plan ?? ""] ?? "No plan"}
+          value={
+            subscription?.currentPeriodEndsAt
+              ? `Renews ${formatDate(subscription.currentPeriodEndsAt)}`
+              : subscription?.trialEndsAt
+                ? `Trial ends ${formatDate(subscription.trialEndsAt)}`
+                : null
+          }
+        />
+        <Row label="Manage subscription" onPress={() => void openPortal()} />
+        <Row label="Plan details" onPress={() => router.push("/(app)/settings/subscription")} />
+
+        <SectionTitle>Household</SectionTitle>
+        <Row
+          label={memberCount > 1 ? `${memberCount} members` : "Just you"}
+          onPress={() => router.push("/(app)/settings/household")}
+          right={<Text className="font-sans text-lg text-muted-foreground">›</Text>}
+        />
+
+        <SectionTitle>Security</SectionTitle>
+        <Row
+          label={`${biometric.label} unlock`}
+          right={
+            <Switch
+              value={biometric.enabled}
+              disabled={!biometric.isAvailable}
+              onValueChange={(v) => void biometric.setEnabled(v)}
+              trackColor={{ true: colors.primary }}
+            />
+          }
+        />
+        <Row label="Active sessions" onPress={() => router.push("/(app)/settings/security")} />
+
+        <SectionTitle>Notifications</SectionTitle>
+        <Row label="Notification preferences" onPress={() => router.push("/(app)/settings/notifications")} />
+
+        <SectionTitle>Data</SectionTitle>
+        <Row label={exporting ? "Preparing export..." : "Export my data"} onPress={() => void exportData()} />
+        <Row label="Delete my account" danger onPress={() => setDeleteWarnOpen(true)} />
+
+        <SectionTitle>Legal</SectionTitle>
+        <Row
+          label="Privacy Policy"
+          onPress={() => void WebBrowser.openBrowserAsync("https://makeitcompound.com/privacy")}
+        />
+        <Row
+          label="Terms of Service"
+          onPress={() => void WebBrowser.openBrowserAsync("https://makeitcompound.com/terms")}
+        />
+
+        <SectionTitle>About</SectionTitle>
+        <Row label="Version" value={`${version} (${profile ? "signed in" : "guest"})`} />
+      </ScrollView>
+
+      <ActionSheet
+        isOpen={signOutOpen}
+        onClose={() => setSignOutOpen(false)}
+        title="Sign out of Compound on this device?"
+        actions={[
+          {
+            label: "Sign out",
+            variant: "danger",
+            onPress: () => {
+              void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+              void signOut();
+            },
+          },
+        ]}
+      />
+      <ActionSheet
+        isOpen={deleteWarnOpen}
+        onClose={() => setDeleteWarnOpen(false)}
+        title="Deleting your account erases your data after a grace period. This can't be undone."
+        actions={[
+          {
+            label: "Continue to delete",
+            variant: "danger",
+            onPress: () => router.push("/(app)/settings/delete-account"),
+          },
+        ]}
+      />
+    </Screen>
+  );
 }

@@ -5,6 +5,8 @@
 
 export const queryKeys = {
   boot: ["boot"] as const,
+  dashboard: ["dashboard"] as const,
+  profile: ["profile"] as const,
   accounts: ["accounts"] as const,
   categories: ["categories"] as const,
   budget: {
@@ -37,6 +39,7 @@ export const queryKeys = {
   },
   household: ["household"] as const,
   coach: {
+    mine: ["coach", "mine"] as const,
     directory: (specialty?: string) => ["coach", "directory", specialty ?? "all"] as const,
     messages: ["coach", "messages"] as const,
     clientMessages: (clientId: string) => ["coach", "clients", clientId, "messages"] as const,

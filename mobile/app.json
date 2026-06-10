@@ -27,20 +27,33 @@
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#FAF8F4"
       },
-      "permissions": ["USE_BIOMETRIC", "USE_FINGERPRINT", "RECEIVE_BOOT_COMPLETED", "VIBRATE"]
+      "permissions": [
+        "USE_BIOMETRIC",
+        "USE_FINGERPRINT",
+        "RECEIVE_BOOT_COMPLETED",
+        "VIBRATE"
+      ]
     },
     "plugins": [
       "expo-router",
       "expo-secure-store",
       [
         "expo-local-authentication",
-        { "faceIDPermission": "Use Face ID to sign in to Compound quickly and securely." }
+        {
+          "faceIDPermission": "Use Face ID to sign in to Compound quickly and securely."
+        }
       ],
       [
         "expo-notifications",
-        { "icon": "./assets/notification-icon.png", "color": "#085041", "sounds": [] }
+        {
+          "icon": "./assets/notification-icon.png",
+          "color": "#085041",
+          "sounds": []
+        }
       ],
-      "@sentry/react-native/expo"
+      "@sentry/react-native/expo",
+      "expo-web-browser",
+      "@react-native-community/datetimepicker"
     ],
     "experiments": {
       "typedRoutes": true,

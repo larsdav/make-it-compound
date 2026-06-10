@@ -329,6 +329,17 @@ async function handleInvoicePaymentFailed(invoice: Stripe.Invoice) {
     const { data: userRes } = await admin.auth.admin.getUserById(subRow.user_id);
     const email = userRes?.user?.email;
     if (email) void sendPaymentFailedEmail(email).catch((err) => log.error("payment_failed_email_failed", { err }));
+
+    // In-app bell + WebSocket + native push (notify() fans out to all three).
+    // Deduped per invoice so Stripe's retry deliveries don't re-alert.
+    await notify({
+      userId:   subRow.user_id,
+      type:     "subscription_payment_failed",
+      dedupeId: `payment-failed-${invoice.id}`,
+      title:    "Payment failed",
+      body:     "We couldn't process your subscription payment. Update your payment method to keep your account active.",
+      actionUrl: "/app/settings/billing",
+    }).catch((err) => log.error("payment_failed_notify_failed", { err }));
   }
 }
 

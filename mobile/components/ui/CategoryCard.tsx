@@ -1,0 +1,108 @@
+import { Pressable, Text, View } from "react-native";
+import { formatCurrency, calcPercentUsed } from "@compound/shared";
+import { Card } from "./Card";
+import { BudgetProgressBar } from "./BudgetProgressBar";
+import { CurrencyDisplay } from "./CurrencyDisplay";
+import { colors } from "../../constants/colors";
+import { MIN_TOUCH_TARGET } from "../../constants/spacing";
+
+/** The view-model both the dashboard and budget screens render — a category
+ *  joined with its month envelope. Built from the budget/dashboard APIs. */
+export interface BudgetCategoryView {
+  categoryId: string;
+  name: string;
+  /** Emoji glyph (categories.icon) — nullable in the wire shape. */
+  icon: string | null;
+  spentCents: number;
+  /** Full envelope: amount + rollover. */
+  budgetedCents: number;
+}
+
+export interface CategoryCardProps {
+  category: BudgetCategoryView;
+  variant: "compact" | "full";
+  onPress?: () => void;
+  /** Full variant only: tapping the budgeted amount starts an inline edit. */
+  onEditTarget?: () => void;
+  readOnly?: boolean;
+}
+
+/**
+ * Budget envelope card.
+ *  • compact — fixed-width tile for the dashboard's horizontal rail.
+ *  • full    — list row for the budget screen, with remaining + edit affordance.
+ */
+export function CategoryCard({
+  category,
+  variant,
+  onPress,
+  onEditTarget,
+  readOnly = false,
+}: CategoryCardProps) {
+  const { name, icon, spentCents, budgetedCents } = category;
+  const remaining = budgetedCents - spentCents;
+  const pct = Math.round(calcPercentUsed(spentCents, budgetedCents));
+
+  if (variant === "compact") {
+    return (
+      <Card onPress={onPress} style={{ width: 140, marginRight: 12 }}>
+        <Text className="text-2xl">{icon ?? "📊"}</Text>
+        <Text className="mt-1 font-sans text-sm font-semibold text-foreground" numberOfLines={1}>
+          {name}
+        </Text>
+        <View className="mt-2">
+          <BudgetProgressBar spentCents={spentCents} budgetedCents={budgetedCents} />
+        </View>
+        <Text className="mt-1 font-sans text-xs text-muted-foreground">
+          {formatCurrency(spentCents, { compact: true })} / {formatCurrency(budgetedCents, { compact: true })}
+        </Text>
+      </Card>
+    );
+  }
+
+  return (
+    <Card onPress={onPress} style={{ marginBottom: 10 }}>
+      <View className="flex-row items-center justify-between">
+        <View className="flex-1 flex-row items-center gap-2 pr-2">
+          <Text className="text-xl">{icon ?? "📊"}</Text>
+          <Text className="flex-1 font-sans text-base font-semibold text-foreground" numberOfLines={1}>
+            {name}
+          </Text>
+        </View>
+        {readOnly ? (
+          <Text className="font-sans text-sm text-muted-foreground">
+            {formatCurrency(spentCents)} / {formatCurrency(budgetedCents)}
+          </Text>
+        ) : (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Edit ${name} budget`}
+            onPress={onEditTarget}
+            className="items-end justify-center active:opacity-70"
+            style={{ minHeight: MIN_TOUCH_TARGET, minWidth: MIN_TOUCH_TARGET }}
+          >
+            <Text className="font-sans text-sm text-muted-foreground">
+              {formatCurrency(spentCents)} / <Text style={{ color: colors.primary }}>{formatCurrency(budgetedCents)}</Text>
+            </Text>
+          </Pressable>
+        )}
+      </View>
+      <View className="mt-2">
+        <BudgetProgressBar spentCents={spentCents} budgetedCents={budgetedCents} />
+      </View>
+      <View className="mt-1.5 flex-row items-center justify-between">
+        <Text className="font-sans text-xs text-muted-foreground">{pct}% used</Text>
+        <View className="flex-row items-center gap-1">
+          <Text className="font-sans text-xs text-muted-foreground">
+            {remaining >= 0 ? "remaining" : "over"}
+          </Text>
+          <CurrencyDisplay
+            amountCents={Math.abs(remaining)}
+            size="sm"
+            style={{ color: remaining < 0 ? colors.danger : colors.primary }}
+          />
+        </View>
+      </View>
+    </Card>
+  );
+}

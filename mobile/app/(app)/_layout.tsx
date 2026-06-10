@@ -1,12 +1,95 @@
+import { useEffect, useState } from "react";
+import { Text, View } from "react-native";
 import { Redirect, Tabs } from "expo-router";
+import * as WebBrowser from "expo-web-browser";
 import { useSession } from "../../hooks/useSession";
+import { useCurrentUser } from "../../hooks/useCurrentUser";
+import { useAuthStore } from "../../stores/auth";
+import { registerForPushNotifications } from "../../lib/push";
+import { messageForError } from "../../lib/errors/messages";
+import { api } from "../../lib/api";
 import { TabBar } from "../../components/layout/TabBar";
+import { Screen } from "../../components/layout/Screen";
+import { Button, Skeleton, useToast } from "../../components/ui";
+
+/** Subscription gate wall — boot's `gate` is the same server-side answer the
+ *  web middleware enforces; mobile must not render product data past it. */
+function Paywall({ reason }: { reason: string | null }) {
+  const toast = useToast();
+  const signOut = useAuthStore((s) => s.signOut);
+
+  const openPortal = async () => {
+    try {
+      const { url } = await api.stripe.portalUrl();
+      await WebBrowser.openBrowserAsync(url);
+    } catch (err) {
+      toast.show({ message: messageForError(err), variant: "error" });
+    }
+  };
+
+  return (
+    <Screen>
+      <View className="flex-1 justify-center px-6">
+        <Text className="text-5xl">🔒</Text>
+        <Text className="mt-4 font-sans text-2xl font-bold text-foreground">
+          Your subscription needs attention
+        </Text>
+        <Text className="mt-2 font-sans text-base text-muted-foreground">
+          {reason === "past_due"
+            ? "Your last payment didn't go through. Update your payment method to get back in."
+            : "An active subscription is required to use Compound. Manage your plan to continue."}
+        </Text>
+        <View className="mt-6 gap-3">
+          <Button onPress={() => void openPortal()}>Manage subscription</Button>
+          <Button variant="ghost" onPress={() => void signOut()}>
+            Sign out
+          </Button>
+        </View>
+      </View>
+    </Screen>
+  );
+}
+
+function BootSkeleton() {
+  return (
+    <Screen>
+      <View className="gap-4 px-4 pt-4">
+        <Skeleton width={180} height={24} />
+        <Skeleton width="100%" height={180} borderRadius={16} />
+        <Skeleton width="100%" height={64} borderRadius={16} />
+        <Skeleton width="100%" height={64} borderRadius={16} />
+      </View>
+    </Screen>
+  );
+}
 
 export default function AppLayout() {
   const { session, isInitialized } = useSession();
+  const { profile, gate, isLoading } = useCurrentUser();
+  const [pushRegistered, setPushRegistered] = useState(false);
+
+  // Register the native push token once per signed-in launch.
+  useEffect(() => {
+    if (session && !pushRegistered) {
+      setPushRegistered(true);
+      void registerForPushNotifications();
+    }
+  }, [session, pushRegistered]);
 
   if (!isInitialized) return null; // splash screen holds during init
   if (!session) return <Redirect href="/(auth)" />;
+
+  // Wait for the boot snapshot before gating decisions (skeleton, no spinner).
+  if (isLoading) return <BootSkeleton />;
+
+  // New users finish onboarding before anything else.
+  if (profile && profile.onboardingCompletedAt === null) {
+    return <Redirect href="/onboarding/welcome" />;
+  }
+
+  if (gate !== null && gate !== "allow") {
+    return <Paywall reason={gate === "block" ? "blocked" : "past_due"} />;
+  }
 
   return (
     <Tabs

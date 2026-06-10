@@ -40,6 +40,13 @@ import type {
   NotificationPreferences,
   NotificationPreferencesPatch,
 } from "@compound/shared";
+// New Session-2 wire types come straight from the repo-root contract file
+// (`import type` — zod is erased). packages/shared is frozen from Session 1;
+// fold these re-exports into it when it next opens for changes.
+import type {
+  MobileDashboardResponse,
+  CoachMineResponse,
+} from "../../schemas/api/responses";
 import { getAccessToken } from "./supabase";
 
 const BASE_URL = process.env.EXPO_PUBLIC_API_URL ?? "https://makeitcompound.com";
@@ -110,6 +117,40 @@ function q(params: object): string {
   return s ? `?${s}` : "";
 }
 
+/** GET /api/transactions/export — raw CSV text for one month. */
+async function requestText(path: string): Promise<string> {
+  const token = await getAccessToken();
+  const response = await fetch(`${BASE_URL}${path}`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  if (!response.ok) {
+    throw new ApiError(response.status, "unknown", `HTTP ${response.status}`);
+  }
+  return response.text();
+}
+
+/** GET /api/profile — profile detail beyond the boot snapshot. */
+export interface ProfileResponse {
+  id:                    string;
+  email:                 string;
+  fullName:              string | null;
+  role:                  string;
+  householdSize:         number | null;
+  monthlyIncomeCents:    number | null;
+  avatarUrl:             string | null;
+  preferredTimezone:     string | null;
+  onboardingCompletedAt: string | null;
+  createdAt:             string;
+  updatedAt:             string;
+}
+
+/** PATCH /api/profile body (subset mobile edits). */
+export interface ProfilePatch {
+  fullName?:          string | null;
+  preferredTimezone?: string | null;
+  householdSize?:     number | null;
+}
+
 export interface TransactionListParams {
   limit?: number;
   cursor?: string;
@@ -126,6 +167,9 @@ export const api = {
     boot: () => request<MobileBootResponse>("/api/mobile/boot"),
     /** Minimum-supported-version gate. */
     version: () => request<MobileVersionResponse>("/api/mobile/version"),
+    /** One-round-trip home-screen aggregate (month totals, top categories,
+     *  recent transactions, account health, hasCoach). */
+    dashboard: () => request<MobileDashboardResponse>("/api/mobile/dashboard"),
   },
 
   accounts: {
@@ -136,8 +180,13 @@ export const api = {
   },
 
   plaid: {
-    createLinkToken: () =>
-      request<PlaidLinkTokenResponse>("/api/plaid/link-token/create", { method: "POST", body: {} }),
+    /** New connection by default; pass `{ mode: "reauth", itemId }` for
+     *  Plaid Link update mode on an item that needs re-auth. */
+    createLinkToken: (body: { mode?: "create" | "reauth" | "manage"; itemId?: string } = {}) =>
+      request<PlaidLinkTokenResponse>("/api/plaid/link-token/create", {
+        method: "POST",
+        body: body as Json,
+      }),
     exchange: (body: Json) =>
       request<Json>("/api/plaid/exchange", { method: "POST", body }),
     disconnectItem: (itemId: string) =>
@@ -149,15 +198,25 @@ export const api = {
   transactions: {
     list: (params: TransactionListParams = {}) =>
       request<TransactionsResponse>(`/api/transactions${q(params)}`),
+    get: (id: string) => request<Transaction>(`/api/transactions/${id}`),
     update: (id: string, patch: TransactionPatch) =>
       request<{ transaction: Transaction }>(`/api/transactions/${id}`, {
         method: "PATCH",
         body: patch as Json,
       }),
+    /** Raw CSV for one month (YYYY-MM) — caller shares it via expo-sharing. */
+    exportCsv: (month: string) =>
+      requestText(`/api/transactions/export${q({ month })}`),
   },
 
   categories: {
     list: () => request<CategoriesResponse>("/api/categories"),
+    create: (body: { name: string; icon?: string; isIncome?: boolean }) =>
+      request<{ id: string }>("/api/categories", { method: "POST", body: body as Json }),
+    /** Partial update; `archived: true` archives (full deletes aren't exposed —
+     *  matches the web action; transaction/budget references are preserved). */
+    update: (id: string, body: { name?: string; icon?: string | null; archived?: boolean }) =>
+      request<Json>(`/api/categories/${id}`, { method: "PATCH", body: body as Json }),
   },
 
   budget: {
@@ -219,7 +278,40 @@ export const api = {
     get: () => request<HouseholdResponse>("/api/household"),
   },
 
+  profile: {
+    get: () => request<ProfileResponse>("/api/profile"),
+    update: (patch: ProfilePatch) =>
+      request<Json>("/api/profile", { method: "PATCH", body: patch as Json }),
+  },
+
+  onboarding: {
+    /** Marks onboarding complete; first call MUST carry acceptedTerms (the
+     *  mobile flow has no separate accept-terms step — the server records
+     *  legal acceptance inline). */
+    complete: (acceptedTerms: boolean) =>
+      request<Json>("/api/onboarding/complete", { method: "POST", body: { acceptedTerms } }),
+  },
+
+  stripe: {
+    /** Stripe Customer Portal session — open `url` in a system browser tab
+     *  (expo-web-browser), never a WebView. */
+    portalUrl: () => request<{ url: string }>("/api/stripe/portal", { method: "POST", body: {} }),
+  },
+
+  analytics: {
+    event: (event: string, metadata?: Record<string, string>, value?: number) =>
+      request<Json>("/api/analytics/event", { method: "POST", body: { event, metadata, value } }),
+  },
+
+  account: {
+    /** Schedules account deletion (grace window server-side). */
+    requestDeletion: () =>
+      request<Json>("/api/account/delete", { method: "POST", body: {} }),
+  },
+
   coach: {
+    /** The caller's connected coach (null when none). */
+    mine: () => request<CoachMineResponse>("/api/coach/mine"),
     /** Find-a-coach directory (subscriber-gated, non-personalized). */
     directory: (params: { specialty?: string; cursor?: string; limit?: number } = {}) =>
       request<CoachDirectoryResponse>(`/api/coaches/directory${q(params)}`),

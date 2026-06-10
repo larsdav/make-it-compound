@@ -1,4 +1,8 @@
-# Mobile Session 1 → 2/3 Handoff
+# Mobile Session 1/2 → 3 Handoff
+
+> Session 2 (2026-06-10) is documented in the **Session 2** section at the
+> bottom; the Session-1 material below is preserved as written (still accurate
+> except where the Session-2 section supersedes it).
 
 Session 1 (2026-06-09) delivered the foundation: workspace + shared package,
 design system, auth end-to-end, and placeholder screens at every route.
@@ -130,6 +134,24 @@ When adding any of these: shapes go in root `schemas/api/responses.ts`
 (server `satisfies`, shared re-exports `import type`), errors via `apiError()`,
 copy from `lib/errors/messages.ts`, `track()` at the shared seam.
 
+### Web changes explicitly deferred to Sessions 2/3 (parity rule, 2026-06-10)
+
+Shipped on web in the competitive-matrix gap pass; mobile side deferred by
+explicit instruction ("minus the mobile app"):
+
+5. **Retirement holdings/projection screen** — `/app/retirement` was un-paused
+   on web (holdings per investment account + 10/20/30-yr projection). No REST
+   mirror for `upsertHolding`/`deleteHolding` aside from `app/api/funds/*`;
+   verify those routes' shapes before building the screen.
+6. **OFX/QFX (and CSV) transaction import** — web-only by design (file dialog +
+   client-side parse in `app/(app)/app/transactions/CsvImport.tsx`;
+   `importTransactions` is a Server Action with no REST mirror). Decide whether
+   mobile imports at all or points users at web.
+7. **Property/vehicle account subtypes** (migration 0082) — manual illiquid
+   assets counted in net worth via `isAssetAccount` in `schemas/domain/account.ts`.
+   Mobile `AccountCard` subtype labels + any mobile net-worth math must use the
+   same helper (it's in the shared-schemas layer already).
+
 ## Architecture decisions (binding for Sessions 2/3)
 
 - **Cents everywhere.** All money is integer cents end-to-end;
@@ -195,3 +217,127 @@ copy from `lib/errors/messages.ts`, `track()` at the shared seam.
   (build-time warning otherwise; runtime is fine).
 - `device_tokens` migration + `FCM_SERVICE_ACCOUNT_JSON` are prerequisites
   for push (Session 3).
+
+---
+
+# Session 2 (2026-06-10) — Consumer screens · Onboarding · Push
+
+Every consumer screen in `app/(app)/` and the onboarding flow are now fully
+built (no placeholders remain on the consumer side; the `(coach)` zone is
+still all placeholders — Session 3). Verified at exit: `npx tsc --noEmit`
+0 errors, `npx expo export --platform ios` full Hermes bundle passes, root
+web `tsc` + full jest (2,425 tests) + eslint on changed files all green.
+
+## Backend added this session (web repo)
+
+| Endpoint | Notes |
+|---|---|
+| `GET /api/mobile/dashboard` | One-round-trip home aggregate: month totals (transfer-excluded, profile-timezone boundaries — mirrors the web dashboard hero math), top-5 categories (spend+budget), 5 recent transactions, accounts with server-computed `health` (`healthy`/`stale` >24h/`reauth`), `hasCoach`. Shape `mobileDashboardResponseSchema`. |
+| `GET /api/budget` (extended) | Rows now carry `rolloverCents` + `spentCents` (same envelope math as web budget page / threshold-alerts: transfer-excluded, refunds netted, floored, income cats 0). Test updated. |
+| `GET /api/coach/mine` | Connected coach or `{coach:null}`; directory-style privacy reduction. Shape `coachMineResponseSchema`. |
+| `POST /api/analytics/event` | Client `track()` seam; explicit CLIENT_EVENTS allowlist (no forging billing/coach funnel events); stamps `surface:"mobile"`; 60/min/user. |
+| `PATCH /api/profile` (extended) | Accepts `preferredTimezone` (Intl-validated); GET returns it. Drives month boundaries + quiet hours. |
+| Stripe webhook | `invoice.payment_failed` now also fires `notify(subscription_payment_failed)` → bell + WS + **native push**, deduped per invoice. Plaid `ITEM_LOGIN_REQUIRED` already notified (no change needed). |
+
+New wire types live in root `schemas/api/responses.ts`. **packages/shared was
+frozen this session**, so `mobile/lib/api.ts` imports the two new types
+directly via `import type { ... } from "../../schemas/api/responses"` —
+fold these re-exports into `packages/shared/types/` when it next opens.
+
+## Push notifications — what the brief said vs what shipped
+
+The brief specified an Expo-push design (expo push tokens, `users` columns,
+new register endpoint, queue consumer changes). **The repo already has a
+complete FCM pipeline** (`device_tokens` table, `/api/devices/register`,
+`notify()` → `lib/notifications/push.ts` FCM HTTP v1, quiet-hours gate,
+per-type preference gating), so per the running-code-precedence rule the
+existing architecture was used instead — none of the brief's schema/queue
+changes were needed:
+
+- **Registration:** `lib/push.ts` `registerForPushNotifications()` —
+  permission prompt → `Notifications.getDevicePushTokenAsync()` (NATIVE
+  FCM/APNs token, not an Expo token) → `POST /api/devices/register`. Wired
+  in `(app)/_layout` once per signed-in launch.
+- **Deep links:** server `notify()` puts the web `actionUrl` in `data.url`;
+  `routeForPushData()` maps web paths + notification types onto mobile
+  routes. Tap handler (incl. cold-start via
+  `getLastNotificationResponseAsync`) is in root `app/_layout.tsx`.
+- **Preferences:** the notifications settings screen drives the REAL
+  server fields (`notificationPreferencesSchema`), not the brief's invented
+  toggle list. PATCH is `.strict()` — never send unknown keys.
+
+## Deliberate deviations from the Session-2 brief (carry into Session 3)
+
+- **No victory-native.** v41 requires `@shopify/react-native-skia` (not
+  installed). Dashboard arc = `components/ui/ProgressArc` (react-native-svg);
+  budget 6-month chart = plain View bars. Swap to Skia charts only if a real
+  need appears.
+- **Budget drag-to-reorder: deferred.** No server ordering endpoint (the
+  `categories.sort_order` column exists but no REST surface writes it).
+  List is sorted over-budget-first / %-spent-desc instead.
+- **Category "delete" = archive** (`PATCH /api/categories/[id]
+  {archived:true}`) — full deletes aren't exposed by the server; matches web.
+- **Transactions filter chips are single-select** (server supports one
+  `category_id`); "AND logic across category chips" doesn't apply to
+  one-category-per-transaction data.
+- **Coach tab:** "Message coach" opens the real in-app thread
+  (`/api/coach/messages`) in a bottom sheet instead of email/SMS — the
+  platform has first-class messaging. "Last session summary" was NOT built:
+  no client-visible session-note endpoint exists (session notes are
+  coach-side). If wanted, that's a Session-3 backend+screen item.
+- **Onboarding:** budget step uses the server-seeded categories (top 5
+  expense kinds) with keyword-suggested editable targets — there is no
+  `suggested-categories` endpoint and Plaid's initial sync is async anyway.
+  Bulk save = existing `PUT /api/budget`. Completion = existing
+  `POST /api/onboarding/complete`, which REQUIRES `acceptedTerms:true` the
+  first time → the welcome step has a Terms/Privacy checkbox (don't remove
+  it; completion 400s without recorded acceptance).
+- **Account deletion:** typed-DELETE confirm screen calls
+  `POST /api/account/delete`; the route is step-up gated (`mic-mfa-step`)
+  which mobile can't satisfy yet → on 403 the screen routes users to the web
+  settings page. Mobile step-up flow is an open Session-3+ item.
+- **Subscription gate:** `(app)/_layout` now enforces boot's `gate` with a
+  Paywall screen (manage via Stripe portal in a system browser tab) and
+  redirects `onboardingCompletedAt === null` users to `/onboarding/welcome`.
+
+## New deps (npx expo install): `expo-web-browser`,
+`@react-native-community/datetimepicker`, `expo-file-system` (new File/Paths
+API used for CSV export + expo-sharing).
+
+## Gotchas hit this session
+
+- **react-native-plaid-link-sdk 12.x is double-broken in packaging:**
+  (1) `"types": "dist/index.d.ts"` doesn't exist — real file is
+  `dist/src/index.d.ts`; fixed with a tsconfig `paths` alias. (2) Metro
+  resolves the package into compiled `dist/` where the
+  `*NativeComponent.js` files fail the codegen babel check ("Could not find
+  component config for native component") at 97% of the bundle; fixed with a
+  `resolveRequest` alias in `metro.config.cjs` pinning the bare import to
+  `src/index.ts`. Both fixes are annotated inline — don't remove on SDK bump
+  without re-running `expo export`.
+- **`expo lint` is broken** (root eslint config ignores `mobile/**`, and
+  mobile has no own flat config) — pre-existing from Session 1. Quality
+  gates used instead: tsc strict, expo export, manual `console.log`/`any`
+  sweeps (all clean). Session 3 should add `mobile/eslint.config.js`.
+- **Month params:** server budget month key is `YYYY-MM-01` (full date).
+  `currentMonthKey()` returns `YYYY-MM` — always append `-01`. (The
+  `packages/shared/schemas/budget.ts` zod mirror says `YYYY-MM` and is WRONG
+  vs the server; couldn't fix this session because shared is frozen — fix in
+  Session 3.)
+- **Amount display convention:** wire `amountCents` is positive-for-spend
+  (Plaid). `TransactionRow`/detail render `-amountCents` with `colorCoded`
+  so debits read red-negative, credits green-positive.
+
+## Session 3 backlog (beyond the original Session-3 brief)
+
+1. Coach-zone screens (all `(coach)/*` placeholders) + the two missing
+   coach REST mirrors from the Session-1 list (client list/detail, session
+   notes CRUD).
+2. App-lock layer enforcing the biometric setting
+   (`hooks/useBiometricLock.ts` stores the flag; nothing enforces it yet).
+3. Mobile eslint config; mobile test suite (none yet).
+4. Fold `MobileDashboardResponse` / `CoachMineResponse` re-exports +
+   budget month-key fix into `packages/shared`.
+5. Client-visible "last session summary" (needs new endpoint) if product
+   wants it.
+6. Mobile step-up auth for destructive actions (account delete).

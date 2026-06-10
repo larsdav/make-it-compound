@@ -70,7 +70,10 @@ consumer app and that households share one subscription.
   revoked, client notification emails queued).
 - `invoice.payment_succeeded` → bump `current_period_ends_at`; send renewed email
   on `billing_reason=subscription_cycle`.
-- `invoice.payment_failed` → set `past_due`; send payment-failed email.
+- `invoice.payment_failed` → set `past_due`; send payment-failed email; fire
+  `notify(type: subscription_payment_failed)` (in-app bell + WebSocket + native
+  push, deduped per invoice id so Stripe retries don't re-alert; deep-links to
+  `/app/settings/billing`).
 - `customer.subscription.trial_will_end` → send trial-ending reminder.
 
 ### Checkout / portal

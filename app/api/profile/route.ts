@@ -32,6 +32,7 @@ interface ProfileRow {
   pretax_hsa_cents:         number | null;
   gross_income_cents:       number | null;
   avatar_r2_key:            string | null;
+  preferred_timezone:       string | null;
   notification_prefs:       string;
   onboarding_completed_at:  string | null;
   coach_connection_code:    string | null;
@@ -52,7 +53,7 @@ export async function GET() {
     .prepare(
       `SELECT id, full_name, role, household_size, monthly_income_cents,
               pretax_401k_cents, pretax_match_cents, pretax_hsa_cents, gross_income_cents,
-              avatar_r2_key, notification_prefs, onboarding_completed_at,
+              avatar_r2_key, preferred_timezone, notification_prefs, onboarding_completed_at,
               coach_connection_code, created_at, updated_at
        FROM profiles WHERE id = ? LIMIT 1`,
     )
@@ -73,6 +74,7 @@ export async function GET() {
     pretaxHsaCents:        row.pretax_hsa_cents,
     grossIncomeCents:      row.gross_income_cents,
     avatarUrl:             row.avatar_r2_key ? r2Url(row.avatar_r2_key) : null,
+    preferredTimezone:     row.preferred_timezone,
     notificationPrefs:     safeParseJson(row.notification_prefs),
     onboardingCompletedAt: row.onboarding_completed_at,
     coachConnectionCode:   row.coach_connection_code,
@@ -90,6 +92,15 @@ const patchSchema = z.object({
   pretaxHsaCents:     z.number().int().min(0).max(999_999_999_00).nullable().optional(),
   grossIncomeCents:   z.number().int().min(0).max(999_999_999_00).nullable().optional(),
   notificationPrefs:  z.record(z.string(), z.boolean()).optional(),
+  // IANA timezone — drives month boundaries + push quiet hours. Validated
+  // against Intl so an unknown zone can't poison date math downstream.
+  preferredTimezone:  z.string().max(64).nullable().optional().refine(
+    (tz) => {
+      if (tz === null || tz === undefined) return true;
+      try { new Intl.DateTimeFormat("en-US", { timeZone: tz }); return true; } catch { return false; }
+    },
+    { message: "Unknown timezone" },
+  ),
 });
 
 const COLUMN_BY_KEY: Record<keyof z.infer<typeof patchSchema>, string> = {
@@ -101,6 +112,7 @@ const COLUMN_BY_KEY: Record<keyof z.infer<typeof patchSchema>, string> = {
   pretaxHsaCents:     "pretax_hsa_cents",
   grossIncomeCents:   "gross_income_cents",
   notificationPrefs:  "notification_prefs",
+  preferredTimezone:  "preferred_timezone",
 };
 
 export async function PATCH(req: NextRequest) {

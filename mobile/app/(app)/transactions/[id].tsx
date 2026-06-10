@@ -1,5 +1,267 @@
-import { Placeholder } from "@/components/layout/Placeholder";
+import { useMemo, useState } from "react";
+import { Pressable, ScrollView, Text, View } from "react-native";
+import { useLocalSearchParams } from "expo-router";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import * as Haptics from "expo-haptics";
+import {
+  calcPercentUsed,
+  currentMonthKey,
+  monthLabel,
+  parseApiDate,
+  type Category,
+  type Transaction,
+} from "@compound/shared";
+import { api } from "@/lib/api";
+import { queryKeys } from "@/constants/queryKeys";
+import { queryClient } from "@/lib/queryClient";
+import { trackEvent } from "@/lib/analytics";
+import { messageForError } from "@/lib/errors/messages";
+import { Screen } from "@/components/layout/Screen";
+import { Header } from "@/components/layout/Header";
+import { CategoryPickerSheet } from "@/components/CategoryPickerSheet";
+import {
+  Badge,
+  Button,
+  Card,
+  CurrencyDisplay,
+  ErrorState,
+  Input,
+  Skeleton,
+  useToast,
+} from "@/components/ui";
+import { colors } from "@/constants/colors";
+import { MIN_TOUCH_TARGET } from "@/constants/spacing";
+
+const NOTE_LIMIT = 500;
+
+function formatFullDate(t: Transaction): string {
+  const date = parseApiDate(t.date);
+  const dateStr = new Intl.DateTimeFormat("en-US", {
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+    year: "numeric",
+  }).format(date);
+  // Posting dates are timezone-less days; createdAt carries the sync time.
+  const created = new Date(t.createdAt);
+  const timeStr = Number.isNaN(created.getTime())
+    ? null
+    : new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit" }).format(created);
+  return timeStr ? `${dateStr} at ${timeStr}` : dateStr;
+}
+
+function DetailSkeleton() {
+  return (
+    <View className="items-center gap-4 px-4 pt-6">
+      <Skeleton width={160} height={40} />
+      <Skeleton width={220} height={22} />
+      <Skeleton width={180} height={14} />
+      <View className="mt-4 w-full gap-3">
+        <Skeleton width="100%" height={72} borderRadius={16} />
+        <Skeleton width="100%" height={72} borderRadius={16} />
+        <Skeleton width="100%" height={120} borderRadius={16} />
+      </View>
+    </View>
+  );
+}
 
 export default function TransactionDetailScreen() {
-  return <Placeholder title="Transaction detail" session={2} />;
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const toast = useToast();
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [noteDraft, setNoteDraft] = useState<string | null>(null);
+
+  const detailKey = queryKeys.transactions.detail(id);
+  const txnQuery = useQuery({
+    queryKey: detailKey,
+    queryFn: () => api.transactions.get(id),
+    staleTime: 2 * 60 * 1000,
+  });
+
+  const categoriesQuery = useQuery({
+    queryKey: queryKeys.categories,
+    queryFn: api.categories.list,
+    staleTime: 10 * 60 * 1000,
+  });
+  const categories = categoriesQuery.data?.categories ?? [];
+  const catById = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
+
+  const accountsQuery = useQuery({
+    queryKey: queryKeys.accounts,
+    queryFn: api.accounts.list,
+    staleTime: 15 * 60 * 1000,
+  });
+
+  const month = currentMonthKey();
+  const isCurrentMonth = txnQuery.data?.date.slice(0, 7) === month;
+  const budgetQuery = useQuery({
+    queryKey: queryKeys.budget.month(month),
+    queryFn: () => api.budget.get(`${month}-01`),
+    staleTime: 10 * 60 * 1000,
+    enabled: isCurrentMonth,
+  });
+
+  const update = useMutation({
+    mutationFn: (patch: { categoryId?: string; notes?: string; excludedFromRate?: boolean }) =>
+      api.transactions.update(id, patch),
+    onMutate: async (patch) => {
+      await queryClient.cancelQueries({ queryKey: detailKey });
+      const previous = queryClient.getQueryData<Transaction>(detailKey);
+      queryClient.setQueryData<Transaction>(detailKey, (old) =>
+        old
+          ? {
+              ...old,
+              categoryId: patch.categoryId ?? old.categoryId,
+              notes: patch.notes ?? old.notes,
+              excludedFromRate: patch.excludedFromRate ?? old.excludedFromRate,
+            }
+          : old,
+      );
+      return { previous };
+    },
+    onError: (err, _vars, ctx) => {
+      if (ctx?.previous) queryClient.setQueryData(detailKey, ctx.previous);
+      toast.show({ message: messageForError(err), variant: "error" });
+    },
+    onSuccess: (_data, vars) => {
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      if (vars.categoryId) {
+        trackEvent("transaction_categorized");
+        void queryClient.invalidateQueries({ queryKey: queryKeys.dashboard });
+        void queryClient.invalidateQueries({ queryKey: queryKeys.budget.all });
+      }
+      void queryClient.invalidateQueries({ queryKey: queryKeys.transactions.all });
+    },
+  });
+
+  if (txnQuery.isLoading) {
+    return (
+      <Screen>
+        <Header title="Transaction" />
+        <DetailSkeleton />
+      </Screen>
+    );
+  }
+  if (txnQuery.isError || !txnQuery.data) {
+    return (
+      <Screen>
+        <Header title="Transaction" />
+        <ErrorState
+          title="Couldn't load this transaction"
+          body="It may have been removed, or the connection dropped."
+          onRetry={() => void txnQuery.refetch()}
+        />
+      </Screen>
+    );
+  }
+
+  const t = txnQuery.data;
+  const category = t.categoryId ? catById.get(t.categoryId) : undefined;
+  const account = (accountsQuery.data?.accounts ?? []).find((a) => a.id === t.accountId);
+  const budgetRow = (budgetQuery.data?.budgets ?? []).find((b) => b.categoryId === t.categoryId);
+  const budgetPct =
+    budgetRow && budgetRow.amountCents + budgetRow.rolloverCents > 0 && t.amountCents > 0
+      ? Math.round(
+          calcPercentUsed(t.amountCents, budgetRow.amountCents + budgetRow.rolloverCents),
+        )
+      : null;
+
+  return (
+    <Screen>
+      <Header title={t.pending ? "Pending transaction" : "Transaction"} />
+      <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 32 }}>
+        <View className="items-center py-4">
+          <CurrencyDisplay amountCents={-t.amountCents} size="display" colorCoded showSign={t.amountCents < 0} />
+          <Text className="mt-2 text-center font-sans text-xl font-semibold text-foreground">
+            {t.merchantName ?? t.name}
+          </Text>
+          <Text className="mt-1 font-sans text-sm text-muted-foreground">{formatFullDate(t)}</Text>
+        </View>
+
+        {/* Account */}
+        <Card style={{ marginBottom: 12 }}>
+          <Text className="font-sans text-xs text-muted-foreground">Account</Text>
+          <Text className="mt-1 font-sans text-base text-foreground">
+            {account
+              ? `${account.institutionName ?? account.name}${account.mask ? ` ••${account.mask}` : ""}`
+              : "—"}
+          </Text>
+        </Card>
+
+        {/* Category */}
+        <Card style={{ marginBottom: 12 }}>
+          <Text className="font-sans text-xs text-muted-foreground">Category</Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Change category"
+            onPress={() => setPickerOpen(true)}
+            className="mt-2 flex-row items-center justify-between active:opacity-70"
+            style={{ minHeight: MIN_TOUCH_TARGET }}
+          >
+            <View className="flex-row items-center gap-2">
+              <Text className="text-xl">{category?.icon ?? "💳"}</Text>
+              <Badge
+                label={category?.name ?? "Uncategorized"}
+                variant={category ? "info" : "warning"}
+                size="md"
+              />
+            </View>
+            <Text className="font-sans text-sm font-semibold text-primary">Change</Text>
+          </Pressable>
+          <Text className="mt-2 font-sans text-xs text-muted-foreground">
+            {category ? "Manually categorized" : "Not categorized yet"}
+          </Text>
+        </Card>
+
+        {/* Note */}
+        <Card style={{ marginBottom: 12 }}>
+          <Text className="mb-2 font-sans text-xs text-muted-foreground">Note</Text>
+          <Input
+            multiline
+            placeholder="Add a note..."
+            value={noteDraft ?? t.notes ?? ""}
+            maxLength={NOTE_LIMIT}
+            onChangeText={setNoteDraft}
+            onBlur={() => {
+              if (noteDraft !== null && noteDraft !== (t.notes ?? "")) {
+                update.mutate({ notes: noteDraft });
+              }
+              setNoteDraft(null);
+            }}
+            style={{ minHeight: 72, textAlignVertical: "top", paddingTop: 10 }}
+          />
+          <Text className="mt-1 self-end font-sans text-xs text-muted-foreground">
+            {(noteDraft ?? t.notes ?? "").length}/{NOTE_LIMIT}
+          </Text>
+        </Card>
+
+        {/* Budget impact */}
+        {budgetPct !== null && category && isCurrentMonth ? (
+          <Card style={{ marginBottom: 12, backgroundColor: colors.muted }}>
+            <Text className="font-sans text-sm text-foreground">
+              This used {budgetPct}% of your {category.name} budget for {monthLabel(month)}.
+            </Text>
+          </Card>
+        ) : null}
+
+        {/* Flag (exclude from savings rate) */}
+        <Button
+          variant="secondary"
+          onPress={() => update.mutate({ excludedFromRate: !t.excludedFromRate })}
+        >
+          {t.excludedFromRate ? "Include in savings rate" : "Flag as one-off (exclude from rate)"}
+        </Button>
+      </ScrollView>
+
+      <CategoryPickerSheet
+        isOpen={pickerOpen}
+        selectedId={t.categoryId}
+        onClose={() => setPickerOpen(false)}
+        onSelect={(c: Category) => {
+          setPickerOpen(false);
+          update.mutate({ categoryId: c.id });
+        }}
+      />
+    </Screen>
+  );
 }

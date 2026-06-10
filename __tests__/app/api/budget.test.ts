@@ -21,9 +21,24 @@ jest.mock("@/lib/audit", () => ({
 }));
 
 const getHouseholdKeyMock = jest.fn();
+const getHouseholdReadScopeMock = jest.fn();
 jest.mock("@/lib/household", () => ({
-  getHouseholdKey:     (...args: unknown[]) => getHouseholdKeyMock(...args),
-  sharedResourceWhere: jest.requireActual("@/lib/household").sharedResourceWhere,
+  getHouseholdKey:       (...args: unknown[]) => getHouseholdKeyMock(...args),
+  getHouseholdReadScope: (...args: unknown[]) => getHouseholdReadScopeMock(...args),
+  sharedResourceWhere:   jest.requireActual("@/lib/household").sharedResourceWhere,
+  householdScopeSql:     jest.requireActual("@/lib/household").householdScopeSql,
+}));
+
+// GET's spentCents computation reads the ledger + categories cache.
+jest.mock("@/lib/db/ledger", () => ({
+  ledgerForUser: () => env.DB_CORE,
+}));
+jest.mock("@/lib/categories/system", () => ({
+  getTransferCategoryIds:  jest.fn().mockResolvedValue([]),
+  transferExclusionClause: jest.requireActual("@/lib/categories/system").transferExclusionClause,
+}));
+jest.mock("@/lib/categories-cache", () => ({
+  getCategoriesForScope: jest.fn().mockResolvedValue([]),
 }));
 
 const USER_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -39,6 +54,9 @@ beforeEach(() => {
   calls.length = 0;
   mockGetApiUser.mockResolvedValue({ id: USER_A, email: "a@test.com" });
   getHouseholdKeyMock.mockResolvedValue({ householdId: null });
+  getHouseholdReadScopeMock.mockResolvedValue({
+    userIds: [USER_A], isShared: false, ownerId: null, householdId: null,
+  });
   const stmt = env.DB_CORE._stmt;
   let lastCall: SqlCall = { sql: "", bindings: [] };
   env.DB_CORE.prepare.mockImplementation((sql: string) => {
@@ -62,17 +80,36 @@ describe("GET /api/budget", () => {
     expect(res.status).toBe(401);
   });
 
-  it("returns budgets for the requested month", async () => {
-    env.DB_CORE._stmt.all.mockResolvedValue({
-      success: true, meta: {},
-      results: [{ category_id: CAT_1, month: "2026-05-01", amount_cents: 50_000 }],
+  it("returns budgets for the requested month with spend + rollover", async () => {
+    env.DB_CORE._stmt.all.mockImplementation((..._args: unknown[]) => {
+      // Both the budgets read and the ledger spend read run through the same
+      // mocked stmt — branch on the last-prepared SQL.
+      const last = calls[calls.length - 1];
+      if (last?.sql.includes("FROM transactions")) {
+        return Promise.resolve({
+          success: true, meta: {},
+          results: [
+            { category_id: CAT_1, amount_cents: 12_000 },
+            { category_id: CAT_1, amount_cents: -2_000 }, // refund nets out
+          ],
+        });
+      }
+      return Promise.resolve({
+        success: true, meta: {},
+        results: [{ category_id: CAT_1, month: "2026-05-01", amount_cents: 50_000, rollover_cents: 1_000 }],
+      });
     });
     const { GET } = await import("@/app/api/budget/route");
     const res = await GET(new NextRequest("http://localhost/api/budget?month=2026-05-01"));
     expect(res.status).toBe(200);
-    const body = await res.json() as { month: string; budgets: Array<{ categoryId: string }> };
+    const body = await res.json() as {
+      month: string;
+      budgets: Array<{ categoryId: string; amountCents: number; rolloverCents: number; spentCents: number }>;
+    };
     expect(body.month).toBe("2026-05-01");
     expect(body.budgets[0]!.categoryId).toBe(CAT_1);
+    expect(body.budgets[0]!.rolloverCents).toBe(1_000);
+    expect(body.budgets[0]!.spentCents).toBe(10_000);
   });
 
   it("400 on bad month format", async () => {

@@ -1,7 +1,9 @@
 import "../global.css";
 import { useEffect } from "react";
-import { Stack } from "expo-router";
+import { Stack, router } from "expo-router";
+import * as Notifications from "expo-notifications";
 import * as SplashScreen from "expo-splash-screen";
+import { routeForPushData } from "../lib/push";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
@@ -29,6 +31,22 @@ export default function RootLayout() {
   useEffect(() => {
     if (isInitialized) void SplashScreen.hideAsync();
   }, [isInitialized]);
+
+  // Route notification taps to the matching screen (the server puts the web
+  // actionUrl in data.url; routeForPushData maps it onto the mobile router).
+  useEffect(() => {
+    const sub = Notifications.addNotificationResponseReceivedListener((response) => {
+      const target = routeForPushData(response.notification.request.content.data);
+      if (target) router.push(target as Parameters<typeof router.push>[0]);
+    });
+    // A tap that COLD-started the app is delivered here, not to the listener.
+    void Notifications.getLastNotificationResponseAsync().then((response) => {
+      if (!response) return;
+      const target = routeForPushData(response.notification.request.content.data);
+      if (target) router.push(target as Parameters<typeof router.push>[0]);
+    });
+    return () => sub.remove();
+  }, []);
 
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>

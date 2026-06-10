@@ -45,7 +45,10 @@ action has a parallel REST mirror backed by the same shared SQL helper.
 | Route | Purpose |
 |---|---|
 | `GET  /api/mobile/boot` | Cold-start payload: user, profile, subscription, gate decision, unread count, server time |
+| `GET  /api/mobile/dashboard` | One-round-trip home-screen aggregate (shape `mobileDashboardResponseSchema`): live-month totals (transfer-excluded, profile-timezone month boundaries — same math as the web dashboard hero), top-5 categories with spend+budget, 5 recent transactions, accounts with server-computed `health` (`healthy`/`stale` >24h/`reauth`), `hasCoach` |
 | `GET  /api/mobile/version` | Soft/hard upgrade gate from KV `mobile:version:{ios,android}`; returns `{ minimum, latest, storeUrl, blocked, updateAvailable, message?, maintenance? }`. Public (pre-auth) |
+| `GET  /api/coach/mine` | The caller's connected coach or `{ coach: null }` (shape `coachMineResponseSchema`; same first-name + last-initial privacy reduction as the directory) |
+| `POST /api/analytics/event` | Client-emitted `track()` events (`{ event, metadata?, value? }`). Event name validated against an explicit CLIENT_EVENTS allowlist — billing/coach-approval funnel events stay server-emitted only; userId always from the bearer token; metadata stamped `surface: "mobile"`. Rate-limited 60/min/user |
 | `POST /api/devices/register` | Upsert FCM/APNs token `{ platform, token, appVersion? }` |
 | `POST /api/devices/unregister` | Idempotent delete by `{ token }` |
 
@@ -63,7 +66,7 @@ action has a parallel REST mirror backed by the same shared SQL helper.
 | `bulkDeleteTransactions` | `POST /api/transactions/bulk` `{op:"delete",ids}` |
 | `createCategory` | `POST /api/categories` (`flowRole` sets the wealth-building tag; server forces `kind='transfer'` when set — lib/categories/flow-role) |
 | `updateCategory` / `archiveCategory` | `PATCH /api/categories/[categoryId]` (`archived` field folds both; `flowRole` editable, same kind='transfer' enforcement) |
-| `getBudgets` | `GET /api/budget?month=YYYY-MM-01` — household-scoped read (uses `sharedResourceWhere`; returns shared budget rows for all household members) |
+| `getBudgets` | `GET /api/budget?month=YYYY-MM-01` — household-scoped read (uses `sharedResourceWhere`; returns shared budget rows for all household members). Each row carries `rolloverCents` + server-computed `spentCents` (transfer-excluded, refunds netted, floored at 0, income categories 0 — the SAME envelope math as the web budget page and `lib/budget/threshold-alerts.ts`, so mobile rows can never disagree with web rows or push alerts) |
 | `upsertBudgets` | `PUT /api/budget` — user-scoped write (`ON CONFLICT(user_id, category_id, month)`; deliberate simple path — each member owns their own budget rows) |
 | `copyLastMonthBudget` | `POST /api/budget/copy-last-month` |
 | `coverFromCategory` | `POST /api/budget/cover` (stable error codes) |
@@ -71,6 +74,7 @@ action has a parallel REST mirror backed by the same shared SQL helper.
 | `applyRoundupToGoal` | `POST /api/goals/[goalId]/roundup` (clamps to target) |
 | `upsertNetWorthSnapshot` | `POST /api/net-worth/snapshot` (month computed server-side) |
 | `getPaySchedule` / `savePaySchedule` / `deletePaySchedule` | `GET` / `PUT` / `DELETE /api/pay-schedule` (shape `payScheduleResponseSchema`) |
+| profile edit (settings) | `GET` / `PATCH /api/profile` — PATCH accepts `fullName`, household/income fields, `notificationPrefs`, and `preferredTimezone` (Intl-validated IANA zone; drives month boundaries + push quiet hours; busts the middleware profile cache). GET returns `preferredTimezone` |
 | `sendClientMessage` / `markClientThreadRead` (client→coach chat) | `GET` / `POST` / `PATCH /api/coach/messages` — coach id resolved server-side from the active connection; shapes `coachMessagesResponseSchema` / `coachMessageSendResponseSchema`. Mobile screen: `apps/mobile/app/(app)/coach-messages.tsx`. |
 | `sendCoachMessage` / `markCoachThreadRead` (coach→client chat) | `GET` / `POST` / `PATCH /api/coach/clients/[clientId]/messages` — `assertCoachAccess` gate; admin bypass can read but not send. (Coach-facing; no mobile coach client yet.) |
 

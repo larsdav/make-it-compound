@@ -100,6 +100,13 @@ export const budgetRowSchema = z.object({
   categoryId:  z.string(),
   month:       z.string(),
   amountCents: z.number(),
+  /** Persisted envelope carry from last month (may be 0 until the web budget
+   *  page backfills it for the new month — same caveat as threshold alerts). */
+  rolloverCents: z.number(),
+  /** Net spend in the category for `month`: transfer-excluded, refunds netted,
+   *  floored at 0, income categories always 0 — the same envelope math as the
+   *  web budget page and lib/budget/threshold-alerts.ts. */
+  spentCents:  z.number(),
 });
 export const budgetsResponseSchema = z.object({
   month:   z.string(),
@@ -342,6 +349,65 @@ export const monthlyReportsListResponseSchema = z.object({
   reports: z.array(monthlyReportListItemSchema),
 });
 
+// ── Mobile dashboard aggregate ──────────────────────────────────────────────
+
+/** One account row on the mobile dashboard / accounts screen, with the
+ *  server-computed health state for the status dot. */
+export const mobileDashboardAccountSchema = z.object({
+  id:                  z.string(),
+  name:                z.string(),
+  mask:                z.string().nullable(),
+  type:                z.string(),
+  institutionName:     z.string().nullable(),
+  institutionId:       z.string().nullable(),
+  currentBalanceCents: z.number(),
+  balanceUpdatedAt:    z.string().nullable(),
+  plaidItemId:         z.string().nullable(),
+  /** healthy | stale (last sync >24h) | reauth (Plaid login required).
+   *  Manual accounts are always healthy. */
+  health:              z.enum(["healthy", "stale", "reauth"]),
+});
+
+/** GET /api/mobile/dashboard — one-round-trip home screen aggregate.
+ *  Same household scoping + transfer-exclusion math as the web dashboard
+ *  (app/(app)/app/page.tsx); month boundaries use the profile timezone. */
+export const mobileDashboardResponseSchema = z.object({
+  month:              z.string(), // YYYY-MM-01
+  monthLabel:         z.string(), // "June 2026"
+  daysLeft:           z.number(), // includes today; min 1
+  totalSpentCents:    z.number(),
+  totalIncomeCents:   z.number(),
+  totalBudgetedCents: z.number(),
+  savedCents:         z.number(), // income − spend (can be negative)
+  topCategories: z.array(z.object({
+    categoryId:    z.string(),
+    name:          z.string(),
+    icon:          z.string().nullable(),
+    color:         z.string().nullable(),
+    spentCents:    z.number(),
+    budgetedCents: z.number(),
+  })),
+  recentTransactions: z.array(transactionSchema),
+  accounts:           z.array(mobileDashboardAccountSchema),
+  hasCoach:           z.boolean(),
+});
+
+// ── Client's connected coach (GET /api/coach/mine) ─────────────────────────
+
+/** Same privacy reduction as the directory: first name + last initial only. */
+export const coachMineResponseSchema = z.object({
+  coach: z.object({
+    id:          z.string(),
+    firstName:   z.string(),
+    lastInitial: z.string(),
+    bio:         z.string(),
+    specialties: z.array(z.string()),
+    bookingUrl:  z.string(),
+    avatarUrl:   z.string().nullable(),
+    connectedAt: z.string(),
+  }).nullable(),
+});
+
 // ── Inferred types (what the mobile client imports via `import type`) ──────────
 
 export type AccountResponse        = z.infer<typeof accountSchema>;
@@ -393,6 +459,10 @@ export type NetWorthMilestoneResponse = z.infer<typeof netWorthMilestoneResponse
 export type MonthlyReportResponse      = z.infer<typeof monthlyReportResponseSchema>;
 export type MonthlyReportListItem      = z.infer<typeof monthlyReportListItemSchema>;
 export type MonthlyReportsListResponse = z.infer<typeof monthlyReportsListResponseSchema>;
+
+export type MobileDashboardAccount     = z.infer<typeof mobileDashboardAccountSchema>;
+export type MobileDashboardResponse    = z.infer<typeof mobileDashboardResponseSchema>;
+export type CoachMineResponse          = z.infer<typeof coachMineResponseSchema>;
 
 export type CoachMessageResponse         = z.infer<typeof coachMessageSchema>;
 export type CoachMessagesResponse        = z.infer<typeof coachMessagesResponseSchema>;

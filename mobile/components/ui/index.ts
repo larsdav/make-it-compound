@@ -13,3 +13,9 @@ export { ToastProvider, useToast, type ToastOptions, type ToastVariant } from ".
 export { BottomSheet, type BottomSheetProps } from "./BottomSheet";
 export { ActionSheet, type ActionSheetProps, type ActionSheetAction } from "./ActionSheet";
 export { OfflineBanner } from "./OfflineBanner";
+// ── Session 2 additions (additive only — Session 1 components are frozen) ──
+export { ProgressArc, type ProgressArcProps } from "./ProgressArc";
+export { CategoryCard, type CategoryCardProps, type BudgetCategoryView } from "./CategoryCard";
+export { TransactionRow, type TransactionRowProps } from "./TransactionRow";
+export { AccountCard, type AccountCardProps, type AccountView, type AccountHealth } from "./AccountCard";
+export { CoachCard, CoachAvatar, type CoachCardProps } from "./CoachCard";
