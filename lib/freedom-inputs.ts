@@ -236,6 +236,9 @@ export async function getFreedomSnapshot(userId: string, env: CompoundEnv): Prom
     treatment:       (d.treatment ?? undefined) as FreedomDebt["treatment"],
   }));
 
+  // Deliberately NOT isAssetAccount: property/vehicle subtypes count toward
+  // net worth, but FI math needs return-generating, withdrawable balances —
+  // you can't draw 4% from a house you live in.
   const investableNetWorthCents = (accountRows.results ?? [])
     .filter((a) => a.type === "depository" || a.type === "investment")
     .reduce((s, a) => s + a.bal, 0);

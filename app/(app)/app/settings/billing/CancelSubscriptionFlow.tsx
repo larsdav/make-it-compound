@@ -19,6 +19,7 @@ import {
   CANCELLATION_REASON_LABELS,
   type CancellationReason,
 } from "@/lib/billing/cancellation";
+import { useFocusTrap } from "@/lib/hooks/useFocusTrap";
 
 type Step = "reason" | "pause" | "confirm" | "done" | "paused";
 
@@ -39,7 +40,7 @@ export default function CancelSubscriptionFlow({ endsAtFormatted }: Props) {
   const [endsAt, setEndsAt] = useState<string | null>(endsAtFormatted);
   const [resumesAt, setResumesAt] = useState<string | null>(null);
   const openerRef = useRef<HTMLButtonElement>(null);
-  const dialogRef = useRef<HTMLDivElement>(null);
+  const dialogRef = useFocusTrap(open, close);
 
   // Move focus into the dialog on open; restore to the opener on close.
   useEffect(() => {
@@ -48,7 +49,7 @@ export default function CancelSubscriptionFlow({ endsAtFormatted }: Props) {
     } else {
       openerRef.current?.focus();
     }
-  }, [open, step]);
+  }, [open, step, dialogRef]);
 
   function close() {
     setOpen(false);
@@ -116,10 +117,7 @@ export default function CancelSubscriptionFlow({ endsAtFormatted }: Props) {
       </button>
 
       {open && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
-          onKeyDown={(e) => { if (e.key === "Escape") close(); }}
-        >
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
           <div
             ref={dialogRef}
             role="dialog"

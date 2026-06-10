@@ -6,7 +6,14 @@
  * pair suggestions per the rules in lib/transfers/pairing.ts.
  */
 
-import { matchPairs } from "@/lib/transfers/pairing";
+import { matchPairs, findHeuristicPairs } from "@/lib/transfers/pairing";
+import { createMockEnv } from "../../../__mocks__/cfEnvMock";
+
+const env = createMockEnv();
+
+jest.mock("@/lib/db/ledger", () => ({
+  ledgerForUser: jest.fn().mockImplementation(() => env.DB_LEDGER),
+}));
 
 function tx(
   id: string,
@@ -229,5 +236,60 @@ describe("matchPairs", () => {
       tx("b3", "savings",  -300, "2026-05-20"),
     ];
     expect(matchPairs(candidates, 2)).toHaveLength(2);
+  });
+});
+
+describe("findHeuristicPairs — rejection suppression", () => {
+  // Route the two SELECTs findHeuristicPairs issues by SQL content:
+  //   • candidate scan over `transactions`
+  //   • rejected-pair lookup (status = 'rejected')
+  function setupLedger(opts: {
+    candidates: Array<ReturnType<typeof tx>>;
+    rejected: Array<{ outflow_txn_id: string; inflow_txn_id: string }>;
+  }) {
+    env.DB_LEDGER.prepare.mockImplementation((sql: string) => {
+      const isRejected = /status = 'rejected'/.test(sql);
+      const stmt = {
+        bind: jest.fn(),
+        all: jest.fn().mockResolvedValue({
+          success: true,
+          meta: {},
+          results: isRejected ? opts.rejected : opts.candidates,
+        }),
+        first: jest.fn().mockResolvedValue(null),
+      };
+      stmt.bind.mockReturnValue(stmt);
+      return stmt;
+    });
+  }
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it("re-suggests a heuristic pair when nothing was rejected", async () => {
+    setupLedger({
+      candidates: [
+        tx("a", "checking", 1000, "2026-06-06", "CITY OF BLAINE"),
+        tx("b", "savings",  -1000, "2026-06-03", "NATIONAL MARROW"),
+      ],
+      rejected: [],
+    });
+    const out = await findHeuristicPairs("user-1", env as never);
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatchObject({ outflowTxnId: "a", inflowTxnId: "b" });
+  });
+
+  it("does NOT re-suggest a pair the user already rejected (orientation-independent)", async () => {
+    setupLedger({
+      candidates: [
+        tx("a", "checking", 1000, "2026-06-06", "CITY OF BLAINE"),
+        tx("b", "savings",  -1000, "2026-06-03", "NATIONAL MARROW"),
+      ],
+      // Stored with legs in the reverse order to prove orientation-independence.
+      rejected: [{ outflow_txn_id: "b", inflow_txn_id: "a" }],
+    });
+    const out = await findHeuristicPairs("user-1", env as never);
+    expect(out).toEqual([]);
   });
 });

@@ -244,7 +244,9 @@ const consumerWorker = {
     batch: MessageBatch<unknown>,
     env: ConsumerEnv,
   ): Promise<void> {
-    switch (batch.queue) {
+    // Dev queues carry a `-dev` suffix (compound-plaid-queue-dev, …) —
+    // strip it once so every case matches both environments.
+    switch (batch.queue.replace(/-dev$/, "")) {
       case "compound-plaid-queue":
         await handlePlaidBatch(batch as MessageBatch<PlaidQueueMessage>, env);
         return;
@@ -255,12 +257,13 @@ const consumerWorker = {
         await handleEmailBatch(batch as MessageBatch<EmailQueueMessage>, env);
         return;
       case "compound-fanout-queue":
-      case "compound-fanout-queue-dev":
         await handleFanoutBatch(batch as MessageBatch<FanoutQueueMessage>, env);
         return;
       case "compound-sync-trigger-queue":
-      case "compound-sync-trigger-queue-dev":
         await handleSyncTriggerBatch(batch as MessageBatch<SyncTriggerQueueMessage>, env);
+        return;
+      case "compound-dlq":
+        await handleDeadLetterBatch(batch, env);
         return;
       default:
         // Unknown queue name — ack everything so we don't dead-letter
@@ -647,7 +650,14 @@ async function handleEmailBatch(
       await sendQueuedEmail(message.body, env);
       message.ack();
     } catch (err) {
-      log.error("email_message_failed", { err });
+      log.error("email_message_failed", { err, type: message.body?.type, attempts: message.attempts });
+      // Surfaces on the admin dashboard so a message cycling toward the DLQ
+      // is visible BEFORE it drops — `email.send_failed` only covers Resend
+      // rejections, not messages that never reach the API.
+      writeMetric(env, "email.message_failed", {
+        label1: message.body?.type ?? "unknown",
+        label2: String(message.attempts),
+      });
       message.retry();
     }
   }
@@ -1154,11 +1164,65 @@ async function writeAudit(
     await insertAuditRowWithEnv(env.DB_AUDIT, {
       userId,
       action,
-      success: !/(failed|error)/i.test(action),
+      success: !/(failed|error|dead_letter)/i.test(action),
       metadata,
     });
   } catch {
     /* never block on audit */
+  }
+}
+
+// ── Dead-letter queue consumer ───────────────────────────────────────────────
+//
+// Every primary queue sets `dead_letter_queue: compound-dlq[-dev]` in
+// wrangler.consumer.jsonc, so a message that exhausts its max_retries lands
+// here instead of being silently dropped (the pre-2026-06-10 behavior — a
+// lost email/fanout message left no trace at all). The handler:
+//   1. logs at error level (log.error → Sentry via the captureException path)
+//   2. writes a `queue_message_dead_lettered` audit row carrying the full
+//      payload, so the message can be replayed by hand
+//      (`wrangler queues ... send` or re-invoking the relevant lib helper)
+//   3. emits a `queue.dead_letter` metric for the admin dashboard
+// Always acks — a DLQ message has already failed 3 deliveries; retrying the
+// bookkeeping would only re-trip whatever broke it.
+
+/** Best-effort guess at which primary queue a dead-lettered payload came from
+ *  (Cloudflare doesn't stamp the source queue on DLQ messages). */
+function inferDeadLetterSource(body: unknown): string {
+  if (!body || typeof body !== "object") return "unknown";
+  const b = body as Record<string, unknown>;
+  if (typeof b.eventId === "string" && typeof b.rawPayload === "string") return "stripe";
+  if (typeof b.jobId === "string" && typeof b.plaidItemId === "string") return "sync-trigger";
+  if (typeof b.itemId === "string") return "plaid";
+  if (typeof b.type === "string") return "email";
+  if (typeof b.kind === "string") return "fanout";
+  return "unknown";
+}
+
+async function handleDeadLetterBatch(
+  batch: MessageBatch<unknown>,
+  env:   ConsumerEnv,
+): Promise<void> {
+  for (const message of batch.messages) {
+    const source = inferDeadLetterSource(message.body);
+    log.error("queue_message_dead_lettered", {
+      source,
+      messageId: message.id,
+      attempts:  message.attempts,
+      body:      message.body,
+    });
+    writeMetric(env, "queue.dead_letter", { label1: source });
+    const userId =
+      message.body && typeof message.body === "object" && typeof (message.body as Record<string, unknown>).userId === "string"
+        ? ((message.body as Record<string, unknown>).userId as string)
+        : null;
+    await writeAudit(env, userId, "queue_message_dead_lettered", {
+      source,
+      messageId: message.id,
+      attempts:  message.attempts,
+      payload:   message.body,
+    });
+    message.ack();
   }
 }
 

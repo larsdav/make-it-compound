@@ -89,20 +89,15 @@ describe("DebtPayoffCalculator", () => {
 
   it("recalculates when extra payment changes", async () => {
     render(<DebtPayoffCalculator />);
-    // Find extra monthly input by finding number inputs near the extra payment section
-    const allNumberInputs = document.querySelectorAll<HTMLInputElement>("input[type='number']");
-    // Last number input should be the extra monthly payment
-    const extraInput = allNumberInputs[allNumberInputs.length - 1];
-    if (extraInput) {
-      fireEvent.change(extraInput, { target: { value: "500" } });
-      expect(document.body).toBeInTheDocument(); // no crash
-    }
+    const extraInput = screen.getByLabelText(/extra monthly payment/i);
+    fireEvent.change(extraInput, { target: { value: "500" } });
+    expect(document.body).toBeInTheDocument(); // no crash
   });
 
   it("shows 'Already paid!' for zero balances on all debts", () => {
     render(<DebtPayoffCalculator />);
     // Default debts have balances; clearing them should show Already paid!
-    const balanceInputs = document.querySelectorAll<HTMLInputElement>("input[inputmode='decimal'][min='0'][placeholder='0.00']:not([max])");
+    const balanceInputs = screen.getAllByLabelText(/^balance$/i);
     // Zero out balances
     balanceInputs.forEach(input => {
       fireEvent.change(input, { target: { value: "0" } });
@@ -130,10 +125,8 @@ describe("DebtPayoffCalculator", () => {
 
   it("does not crash when APR is changed to 0", async () => {
     render(<DebtPayoffCalculator />);
-    const aprInputs = document.querySelectorAll<HTMLInputElement>("input[max='100']");
-    if (aprInputs.length > 0) {
-      fireEvent.change(aprInputs[0]!, { target: { value: "0" } });
-    }
+    const aprInputs = screen.getAllByLabelText(/APR \(%\)/i);
+    fireEvent.change(aprInputs[0]!, { target: { value: "0" } });
     expect(document.body).toBeInTheDocument();
   });
 });

@@ -1,5 +1,29 @@
 # Gap Implementation Sprint — Decision Record (2026-06-09)
 
+> **Addendum 2026-06-10 — superseded by founder directive.** The sprint rule
+> below (impact ≥ 4 AND effort S/M AND risk ≤ medium) was overridden by an
+> explicit instruction to implement the matrix gaps (mobile excluded). Outcome:
+>
+> - **Gap 3 (holdings/projection)** — IMPLEMENTED. The deliberate pause was
+>   reversed by the directive: `/app/retirement` restored, nav link re-enabled,
+>   `runFundMetricsDrainCron` back in the daily dispatcher.
+> - **Gap 4 (QFX/OFX)** — IMPLEMENTED. `lib/import/ofx.ts` (OFX 1.x SGML +
+>   2.x XML/QFX, FITID in-file dedup, OFX sign convention) wired into the
+>   existing import dialog; jest coverage added.
+> - **Gap 2 residual (property/vehicle)** — IMPLEMENTED minus external
+>   valuation. Migration 0082 adds the subtypes (table-rebuild pattern, same as
+>   0052/0055/0064/0077); `isAssetAccount`/`isLiabilityAccount`
+>   (schemas/domain/account.ts) now classify all net-worth totals; FI math
+>   intentionally excludes illiquid subtypes. Zillow-style valuation needs a
+>   partner API — still post-launch.
+> - **Gap 5 (firm accounts)** — NOT implemented (still fails the risk bar and
+>   blocks on pricing/product calls). Design + decision list:
+>   [firm-accounts-design.md](firm-accounts-design.md).
+> - **Gap 1 (mobile stores)** — excluded by the directive; remains owned by the
+>   CLAUDE.md mobile pre-launch checklist.
+>
+> The matrix rows were refreshed the same day (follow-up #1 below: done).
+
 Working from the **Critical Gaps (Pre-Launch Blockers)** section of
 [competitive-matrix.md](competitive-matrix.md), per the sprint rule: implement
 only gaps scoring **user impact ≥ 4 AND effort S/M AND risk ≤ medium**, and

@@ -10,6 +10,7 @@ import { Sparkline } from "@/components/app/Sparkline";
 import { fmtRelativeTime } from "@/lib/format";
 import { logClientError } from "@/lib/log-client";
 import type { ManagedRemovedAccount } from "@/components/plaid/PlaidLinkButton";
+import { useFocusTrap } from "@/lib/hooks/useFocusTrap";
 
 // react-plaid-link is ~490 KB minified. Keep it out of the /app/accounts
 // initial bundle so LCP isn't paying for a chunk that only fires when the
@@ -60,7 +61,7 @@ type FieldErrors = {
 type GroupBy = "institution" | "type";
 
 const TYPES = ["depository", "credit", "loan", "investment", "other"];
-const SUBTYPES = ["checking", "savings", "credit card", "auto", "mortgage", "student", "money market", "other"];
+const SUBTYPES = ["checking", "savings", "credit card", "auto", "mortgage", "student", "money market", "property", "vehicle", "other"];
 
 // Type-based grouping buckets (the "By type" lens). Order is intentional:
 // liquid cash first, then long-term assets, then liabilities.
@@ -88,6 +89,8 @@ const SUBTYPE_COLOR: Record<string, string> = {
   auto:          "bg-amber-50 text-amber-700",
   mortgage:      "bg-amber-50 text-amber-700",
   student:       "bg-purple-50 text-purple-700",
+  property:      "bg-teal-50 text-teal-700",
+  vehicle:       "bg-sky-50 text-sky-700",
 };
 
 function fmt(cents: number) {
@@ -328,6 +331,9 @@ export default function AccountsManager({
   // these are the accounts that were detached to manual — the popup asks
   // whether to also delete their transactions. null = popup closed.
   const [removedAccounts, setRemovedAccounts] = useState<ManagedRemovedAccount[] | null>(null);
+  // Trap only — no Escape close: the user must explicitly choose to keep or
+  // delete the detached accounts' history.
+  const removedTrapRef = useFocusTrap(Boolean(removedAccounts && removedAccounts.length > 0));
   const [purgingRemoved, setPurgingRemoved] = useState(false);
   // Institution (default) vs type-based grouping lens.
   const [groupBy, setGroupBy] = useState<GroupBy>("institution");
@@ -1015,7 +1021,7 @@ export default function AccountsManager({
           aria-modal="true"
           aria-labelledby="removed-accts-title"
         >
-          <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-xl border border-stone-200 dark:border-gray-800 max-w-md w-full p-6">
+          <div ref={removedTrapRef} className="bg-white dark:bg-gray-900 rounded-2xl shadow-xl border border-stone-200 dark:border-gray-800 max-w-md w-full p-6">
             <p id="removed-accts-title" className="text-base font-semibold text-brand-black dark:text-white mb-1">
               Delete transaction history?
             </p>

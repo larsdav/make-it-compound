@@ -3,6 +3,7 @@
 import { useState, useTransition, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { revokeSessionAction, revokeAllOtherSessionsAction } from "./sessions-actions";
+import { useFocusTrap } from "@/lib/hooks/useFocusTrap";
 
 /**
  * Returns false during SSR + the first client render, true thereafter.
@@ -37,6 +38,7 @@ export default function SessionsPanel({ sessions }: { sessions: SessionRow[] }) 
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [confirmAll, setConfirmAll] = useState(false);
+  const confirmTrapRef = useFocusTrap(confirmAll, () => setConfirmAll(false));
   // Hydration-gated so relative timestamps (which depend on Date.now())
   // only render after hydration. Server-rendered HTML shows the absolute
   // time; the client swaps in "5 min ago" on the next tick.
@@ -154,11 +156,13 @@ export default function SessionsPanel({ sessions }: { sessions: SessionRow[] }) 
       {confirmAll && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <div
+            ref={confirmTrapRef}
             role="dialog"
             aria-modal="true"
+            aria-labelledby="revoke-all-dialog-title"
             className="bg-white dark:bg-gray-900 rounded-2xl p-6 max-w-sm w-full shadow-xl"
           >
-            <h2 className="text-lg font-bold text-brand-black dark:text-white mb-2">
+            <h2 id="revoke-all-dialog-title" className="text-lg font-bold text-brand-black dark:text-white mb-2">
               Sign Out Everywhere Else?
             </h2>
             <p className="text-sm text-gray-500 mb-6">

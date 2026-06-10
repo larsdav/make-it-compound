@@ -48,7 +48,7 @@ const NAV: NavItem[] = [
   { label: "Reports",      href: "/app/reports",      icon: ReportIcon,   section: "planning" },
   { label: "Analytics",    href: "/app/analytics",    icon: ChartIcon,    section: "planning" },
   { label: "Forecast",     href: "/app/forecast",     icon: ForecastIcon, section: "planning" },
-  // { label: "Retirement",   href: "/app/retirement",   icon: ChartIcon,    section: "planning" }, // disabled — holdings/projection feature paused
+  { label: "Retirement",   href: "/app/retirement",   icon: ChartIcon,    section: "planning" },
   { label: "Subscriptions",href: "/app/subscriptions",icon: RepeatIcon,   section: "planning" },
 
   { label: "Tax Summary",  href: "/app/taxes",        icon: TaxIcon,      section: "taxes" },
@@ -205,7 +205,7 @@ function NavLinks({ pathname, isAdmin, isCoach, userEmail, userFullName, avatarK
                 const active = navContext === ctx;
                 const isStaff = ctx !== "client";
                 const cls = isStaff
-                  ? active ? "bg-amber-100 dark:bg-gray-700 text-brand-gold" : "text-gray-500 dark:text-gray-400 hover:bg-amber-50 dark:hover:bg-gray-800 hover:text-brand-gold"
+                  ? active ? "bg-amber-100 dark:bg-gray-700 text-amber-700 dark:text-brand-gold" : "text-gray-500 dark:text-gray-400 hover:bg-amber-50 dark:hover:bg-gray-800 hover:text-amber-700 dark:hover:text-brand-gold"
                   : active ? "bg-stone-200 dark:bg-gray-700 text-brand-black dark:text-white" : "text-gray-500 dark:text-gray-400 hover:bg-stone-100 dark:hover:bg-gray-800";
                 return (
                   <div key={ctx} className="relative group/tip w-full">
@@ -231,9 +231,9 @@ function NavLinks({ pathname, isAdmin, isCoach, userEmail, userFullName, avatarK
                 const isStaff = ctx !== "client";
                 const cls = active
                   ? isStaff
-                    ? "bg-white dark:bg-gray-700 text-brand-gold shadow-sm"
+                    ? "bg-white dark:bg-gray-700 text-amber-700 dark:text-brand-gold shadow-sm"
                     : "bg-white dark:bg-gray-700 text-brand-black dark:text-white shadow-sm"
-                  : "text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300";
+                  : "text-gray-600 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300";
                 return (
                   <Link
                     key={ctx}
@@ -289,7 +289,7 @@ function NavLinks({ pathname, isAdmin, isCoach, userEmail, userFullName, avatarK
 
                   if (collapsed) {
                     const iconColorClass = isStaff
-                      ? active ? "bg-brand-gold/10 text-brand-gold" : "text-gray-500 dark:text-gray-400 hover:bg-amber-50 dark:hover:bg-gray-800 hover:text-brand-gold"
+                      ? active ? "bg-brand-gold/10 text-amber-700 dark:text-brand-gold" : "text-gray-500 dark:text-gray-400 hover:bg-amber-50 dark:hover:bg-gray-800 hover:text-amber-700 dark:hover:text-brand-gold"
                       : active ? "bg-brand-green text-white" : "text-gray-500 dark:text-gray-400 hover:bg-stone-100 dark:hover:bg-gray-800 hover:text-brand-green";
                     return (
                       <div key={href} className="relative group/tip">
@@ -310,10 +310,10 @@ function NavLinks({ pathname, isAdmin, isCoach, userEmail, userFullName, avatarK
 
                   const baseClass = "flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors group";
                   const stateClass = isStaff
-                    ? active ? "bg-brand-gold/10 text-brand-gold" : "text-gray-600 dark:text-gray-300 hover:bg-amber-50 dark:hover:bg-gray-800 hover:text-brand-gold"
+                    ? active ? "bg-brand-gold/10 text-amber-700 dark:text-brand-gold" : "text-gray-600 dark:text-gray-300 hover:bg-amber-50 dark:hover:bg-gray-800 hover:text-amber-700 dark:hover:text-brand-gold"
                     : active ? "bg-brand-green text-white" : "text-gray-600 dark:text-gray-300 hover:bg-stone-50 dark:hover:bg-gray-800 hover:text-brand-black dark:hover:text-white";
                   const iconClass = isStaff
-                    ? "text-brand-gold"
+                    ? "text-amber-700 dark:text-brand-gold"
                     : active ? "text-white" : "text-gray-500 dark:text-gray-400 group-hover:text-brand-green transition-colors";
                   return (
                     <Link

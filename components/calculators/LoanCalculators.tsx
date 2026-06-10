@@ -109,8 +109,6 @@ function AprCalculator() {
           value={rate}
           onChange={setRate}
           placeholder="7.5"
-          step="0.01"
-          max="100"
           tooltip="The nominal annual rate your lender advertises — before fees are factored in. APR will be higher if fees exist."
         />
         <Field
@@ -205,8 +203,6 @@ function ApyCalculator() {
           value={apr}
           onChange={setApr}
           placeholder="4.5"
-          step="0.01"
-          max="100"
           tooltip="The stated annual rate before compounding. Banks often advertise this. APY will always be higher (or equal) because of compounding."
         />
         <Field
@@ -247,7 +243,6 @@ function ApyCalculator() {
             value={years}
             onChange={setYears}
             placeholder="1"
-            step="0.5"
             tooltip="How long the money stays invested or deposited. Compounding's power grows exponentially — 10 years earns far more than 2× what 5 years earns."
           />
           {results && (
@@ -392,8 +387,6 @@ function CostOfDebtCalculator() {
           value={rate}
           onChange={v => { setRate(v); setPreset(null); }}
           placeholder="7.5"
-          step="0.01"
-          max="100"
           tooltip="Use the APR from your loan offer, not just the interest rate, so fees are included in the cost calculation."
         />
         <Field
@@ -504,11 +497,11 @@ function CostOfDebtCalculator() {
 // ── Shared sub-components ─────────────────────────────────────────────────────
 
 function Field({
-  label, prefix, suffix, value, onChange, placeholder, step, max, tooltip,
+  label, prefix, suffix, value, onChange, placeholder, tooltip,
 }: {
   label: string; prefix?: string; suffix?: string; value: string;
   onChange: (v: string) => void; placeholder: string;
-  step?: string; max?: string; tooltip?: string;
+  tooltip?: string;
 }) {
   const labelEl = (
     <span className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1.5 block inline-flex items-center gap-1.5 cursor-default">
@@ -526,11 +519,9 @@ function Field({
           <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm pointer-events-none">{prefix}</span>
         )}
         <input
-          type="number"
+          type="text"
           inputMode="decimal"
-          min="0"
-          max={max}
-          step={step ?? 'any'}
+          aria-label={label}
           placeholder={placeholder}
           value={value}
           onChange={e => onChange(e.target.value)}

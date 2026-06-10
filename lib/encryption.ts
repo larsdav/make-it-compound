@@ -75,14 +75,26 @@ function lookupRawKey(version: number): string | null {
   return null;
 }
 
+// Memoized derived keys. Env vars are immutable for the lifetime of a worker
+// isolate, so caching is sound — and scrypt at N=16384 is milliseconds of
+// pure CPU per call, a real tax on the CPU-bound worker (e.g. a Plaid sync
+// decrypting token + cursor for several items). The raw passphrase is part
+// of the cache key so a changed env var (tests) can never serve a stale key.
+const derivedKeyCache = new Map<string, Buffer>();
+
 /** Derive a domain-specific 256-bit key for the given key version. */
 function deriveKey(domain: Domain, version: number): Buffer | null {
   const raw = lookupRawKey(version);
   if (!raw) return null;
+  const cacheKey = `${domain}:${version}:${raw}`;
+  const cached = derivedKeyCache.get(cacheKey);
+  if (cached) return cached;
   // scrypt with a domain-specific salt — each domain gets a distinct derived key.
   // N=16384 is intentionally low: this is called per-field at request time, not
   // for password hashing. The randomness comes from the env var, not scrypt.
-  return scryptSync(raw, `make-it-compound:${domain}`, 32, { N: 16384 });
+  const key = scryptSync(raw, `make-it-compound:${domain}`, 32, { N: 16384 });
+  derivedKeyCache.set(cacheKey, key);
+  return key;
 }
 
 export function encrypt(plaintext: string, domain: Domain): string {

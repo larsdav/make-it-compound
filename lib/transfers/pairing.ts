@@ -124,6 +124,11 @@ export async function recordPair(opts: {
  * (confirmed OR suggested — don't re-suggest what's pending review) and
  * excluding rows already categorized as transfer (those were handled by
  * the Plaid detection path).
+ *
+ * Rejections are honored: a candidate pair whose exact two legs the user
+ * already rejected is dropped, so "Not a transfer" sticks across syncs.
+ * (A leg rejected against ONE counterparty is still free to pair with a
+ * DIFFERENT counterparty — we suppress the specific pair, not the leg.)
  */
 export async function findHeuristicPairs(
   userId: string,
@@ -164,7 +169,40 @@ export async function findHeuristicPairs(
     .bind(userId, since)
     .all<UnpairedTxn>();
 
-  return matchPairs(rows ?? [], limit);
+  const matches = matchPairs(rows ?? [], limit);
+  if (matches.length === 0) return matches;
+
+  // Suppress any pair the user already rejected. Without this, a rejected
+  // pair's legs (which sit in a 'rejected' row, not 'confirmed'/'suggested')
+  // re-enter the candidate set on the next sync and get re-suggested with a
+  // fresh id — so "Not a transfer" never stuck.
+  const rejected = await loadRejectedPairKeys(userId, env);
+  if (rejected.size === 0) return matches;
+  return matches.filter((m) => !rejected.has(pairKey(m.outflowTxnId, m.inflowTxnId)));
+}
+
+/** Stable key for a pair's two legs (orientation-independent). */
+function pairKey(a: string, b: string): string {
+  return a < b ? `${a}|${b}` : `${b}|${a}`;
+}
+
+/**
+ * Load the set of orientation-independent leg-pair keys the user has
+ * previously rejected, so the heuristic pass won't re-suggest them.
+ */
+async function loadRejectedPairKeys(userId: string, env: CompoundEnv): Promise<Set<string>> {
+  const { results } = await ledgerForUser(userId, env)
+    .prepare(
+      `SELECT outflow_txn_id, inflow_txn_id
+       FROM transfer_pairs
+       WHERE user_id = ? AND status = 'rejected'
+         AND outflow_txn_id IS NOT NULL AND inflow_txn_id IS NOT NULL`,
+    )
+    .bind(userId)
+    .all<{ outflow_txn_id: string; inflow_txn_id: string }>();
+  const set = new Set<string>();
+  for (const r of results ?? []) set.add(pairKey(r.outflow_txn_id, r.inflow_txn_id));
+  return set;
 }
 
 /**

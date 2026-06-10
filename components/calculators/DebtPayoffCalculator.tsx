@@ -162,10 +162,10 @@ const DEFAULT_DEBTS: DebtRow[] = [
 // ── Subcomponents ─────────────────────────────────────────────────────────────
 
 function InputField({
-  label, prefix, suffix, value, placeholder, onChange, step, max,
+  label, prefix, suffix, value, placeholder, onChange,
 }: {
   label: string; prefix?: string; suffix?: string; value: string;
-  placeholder: string; onChange: (v: string) => void; step?: string; max?: string;
+  placeholder: string; onChange: (v: string) => void;
 }) {
   return (
     <div>
@@ -179,11 +179,9 @@ function InputField({
           </span>
         )}
         <input
-          type="number"
+          type="text"
           inputMode="decimal"
-          min="0"
-          max={max}
-          step={step}
+          aria-label={label}
           placeholder={placeholder}
           value={value}
           onChange={e => onChange(e.target.value)}
@@ -325,7 +323,7 @@ export default function DebtPayoffCalculator() {
 
               <div className="grid grid-cols-3 gap-3 md:contents">
                 <InputField label="Balance" prefix="$" value={debt.balance} placeholder="0" onChange={v => updateDebt(debt.id, 'balance', v)} />
-                <InputField label="APR (%)" suffix="%" value={debt.apr} placeholder="0.00" step="0.01" max="100" onChange={v => updateDebt(debt.id, 'apr', v)} />
+                <InputField label="APR (%)" suffix="%" value={debt.apr} placeholder="0.00" onChange={v => updateDebt(debt.id, 'apr', v)} />
                 <InputField label="Min. Payment" prefix="$" value={debt.minPayment} placeholder="0" onChange={v => updateDebt(debt.id, 'minPayment', v)} />
               </div>
 
@@ -368,9 +366,9 @@ export default function DebtPayoffCalculator() {
             <div className="relative w-full sm:w-36 shrink-0">
               <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm pointer-events-none">$</span>
               <input
-                type="number"
+                type="text"
                 inputMode="decimal"
-                min="0"
+                aria-label="Extra monthly payment"
                 placeholder="0"
                 value={extra}
                 onChange={e => setExtra(e.target.value)}

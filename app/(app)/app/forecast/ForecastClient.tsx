@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { createPlannedEvent, deletePlannedEvent } from "./actions";
 import PageShell from "@/components/app/PageShell";
 import PageHeader from "@/components/app/PageHeader";
+import { useFocusTrap } from "@/lib/hooks/useFocusTrap";
 
 export interface BillRow   { key: string; merchant: string; icon: string; color: string; cents: number }
 export interface IncomeRow { key: string; source:   string; icon: string; color: string; cents: number }
@@ -691,6 +692,7 @@ function PlanEventModal({ onClose, existing, onDelete }: {
   const [occursOn, setOccursOn] = useState(() => new Date().toISOString().slice(0, 10));
   const [recurrence, setRecurrence] = useState<"none" | "monthly">("none");
   const [submitting, setSubmitting] = useState(false);
+  const trapRef = useFocusTrap(true, onClose);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -729,6 +731,7 @@ function PlanEventModal({ onClose, existing, onDelete }: {
       aria-labelledby="plan-event-title"
     >
       <div
+        ref={trapRef}
         className="bg-white dark:bg-gray-900 rounded-t-2xl sm:rounded-2xl shadow-xl w-full sm:max-w-md max-h-[90vh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
@@ -779,10 +782,8 @@ function PlanEventModal({ onClose, existing, onDelete }: {
             <label className="block">
               <span className="text-xs font-semibold text-gray-600 dark:text-gray-300">Amount ($)</span>
               <input
-                type="number"
+                type="text"
                 inputMode="decimal"
-                step="0.01"
-                min="0.01"
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
                 placeholder="0.00"

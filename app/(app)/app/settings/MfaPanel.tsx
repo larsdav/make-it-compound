@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import RecoveryCodesDisplay from "@/components/auth/RecoveryCodesDisplay";
 import { regenerateRecoveryCodesAction } from "./recovery-codes-actions";
 import { removeAuthenticatorAction } from "./mfa-actions";
+import { useFocusTrap } from "@/lib/hooks/useFocusTrap";
 
 interface Props {
   enrolled:           boolean;
@@ -21,6 +22,7 @@ export default function MfaPanel({ enrolled, unusedRecoveryCount = 0 }: Props) {
   const [newCodes, setNewCodes] = useState<string[] | null>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const regenTrapRef = useFocusTrap(confirmRegen, () => setConfirmRegen(false));
 
   useEffect(() => {
     if (!confirmReplace) return;
@@ -178,6 +180,7 @@ export default function MfaPanel({ enrolled, unusedRecoveryCount = 0 }: Props) {
       {confirmRegen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <div
+            ref={regenTrapRef}
             role="dialog"
             aria-modal="true"
             aria-labelledby="regen-dialog-title"
@@ -213,7 +216,7 @@ export default function MfaPanel({ enrolled, unusedRecoveryCount = 0 }: Props) {
 
       {/* Replace confirmation */}
       {confirmReplace && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" aria-hidden="true">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <div
             ref={dialogRef}
             role="dialog"

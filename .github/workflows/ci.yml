@@ -158,6 +158,16 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0   # full history — a secret in any past commit is a finding
+      # Hard grep gate for Stripe secret keys in tracked files (production
+      # audit H-1: a test-mode sk_ key had been committed in the wrangler
+      # configs). Faster + stricter than gitleaks for this one pattern —
+      # fails on the working tree, no allowlist.
+      - name: Grep gate — no Stripe secret keys in tracked files
+        run: |
+          if git grep -nE "(sk|rk)_(test|live)_[0-9a-zA-Z]{20,}" -- ':(exclude).gitleaks.toml'; then
+            echo "::error::Stripe secret key found in a tracked file — move it to 'wrangler secret put' and roll the key."
+            exit 1
+          fi
       - name: Scan for committed secrets (gitleaks)
         uses: gitleaks/gitleaks-action@v2
         env:

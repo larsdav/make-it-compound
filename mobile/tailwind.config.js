@@ -17,7 +17,7 @@ module.exports = {
       colors: {
         brand: {
           green: "#085041",
-          gold: "#EF9F27",
+          gold: "#F2A93C",
           cream: "#FAF8F4",
           black: "#1A1A18",
           "green-light": "#F0F7F4",
@@ -26,7 +26,7 @@ module.exports = {
         background: "#FAF8F4",
         foreground: "#1A1A18",
         primary: "#085041",
-        accent: "#EF9F27",
+        accent: "#F2A93C",
         surface: "#FFFFFF",
         muted: "#F0F7F4",
         "muted-foreground": "#6B7069",

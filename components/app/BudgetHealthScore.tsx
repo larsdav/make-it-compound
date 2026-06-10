@@ -11,6 +11,7 @@
 
 import { useEffect, useState } from "react";
 import { fetchJson } from "@/lib/fetch-json";
+import { useFocusTrap } from "@/lib/hooks/useFocusTrap";
 
 interface Components {
   spendingVsBudget:    number;
@@ -173,16 +174,15 @@ interface ModalProps {
  * full-bleed margins, scroll-y if narrative is long, large tap targets.
  */
 function HealthScoreModal({ score, color, arcPct, delta, narrative, components, onClose }: ModalProps) {
+  const trapRef = useFocusTrap(true, onClose);
+
   useEffect(() => {
-    function onKey(e: KeyboardEvent) { if (e.key === "Escape") onClose(); }
-    document.addEventListener("keydown", onKey);
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => {
-      document.removeEventListener("keydown", onKey);
       document.body.style.overflow = prev;
     };
-  }, [onClose]);
+  }, []);
 
   return (
     <div
@@ -193,6 +193,7 @@ function HealthScoreModal({ score, color, arcPct, delta, narrative, components, 
       onClick={onClose}
     >
       <div
+        ref={trapRef}
         onClick={(e) => e.stopPropagation()}
         className="relative max-w-md w-full bg-white dark:bg-gray-900 rounded-t-3xl sm:rounded-2xl shadow-xl max-h-[90vh] overflow-y-auto"
       >

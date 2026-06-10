@@ -7,7 +7,7 @@
 
 export const brand = {
   green: "#085041",
-  gold: "#EF9F27",
+  gold: "#F2A93C",
   cream: "#FAF8F4",
   black: "#1A1A18",
   greenLight: "#F0F7F4",

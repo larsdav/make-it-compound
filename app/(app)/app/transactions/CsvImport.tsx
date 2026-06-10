@@ -4,6 +4,7 @@ import { useState, useRef, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { importTransactions, type CsvRow } from "@/app/(app)/actions";
+import { looksLikeOfx, parseOfx } from "@/lib/import/ofx";
 import CategoryOptions from "@/components/app/CategoryOptions";
 import { recordRecentCategory } from "@/lib/ui/category-sort";
 
@@ -42,16 +43,32 @@ export default function CsvImport({ categories, accounts, compact }: { categorie
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [open]);
 
-  // Column mapping state
+  // Column mapping state (CSV only — OFX/QFX has fixed fields, no mapping step)
   const [dateCol, setDateCol] = useState("");
   const [nameCol, setNameCol] = useState("");
   const [amountCol, setAmountCol] = useState("");
   const [headers, setHeaders] = useState<string[]>([]);
   const [rawRows, setRawRows] = useState<Record<string, string>[]>([]);
+  const [ofxRows, setOfxRows] = useState<ParsedRow[]>([]);
 
   async function handleFile(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
+    setOfxRows([]);
+    setHeaders([]);
+    setRawRows([]);
+
+    const isOfxExt = /\.(qfx|ofx)$/i.test(file.name);
+    if (isOfxExt || looksLikeOfx(await file.slice(0, 512).text())) {
+      const parsed = parseOfx(await file.text());
+      if (parsed.length === 0) {
+        toast.error("No transactions found in this file — is it a valid OFX/QFX export?");
+        return;
+      }
+      setOfxRows(parsed.map(r => ({ ...r, category_id: "" })));
+      return;
+    }
+
     const Papa = (await import("papaparse")).default;
     Papa.parse(file, {
       header: true,
@@ -99,6 +116,11 @@ export default function CsvImport({ categories, accounts, compact }: { categorie
 
   function handleReview() {
     if (!selectedAccountId) { toast.error("Please select an account"); return; }
+    if (ofxRows.length > 0) {
+      setRows(ofxRows);
+      setStep("review");
+      return;
+    }
     if (!dateCol || !nameCol || !amountCol) { toast.error("Please map all required columns"); return; }
     const parsed = buildRows();
     if (parsed.length === 0) { toast.error("No valid rows found — check column mapping and date format"); return; }
@@ -125,6 +147,7 @@ export default function CsvImport({ categories, accounts, compact }: { categorie
     setRows([]);
     setRawRows([]);
     setHeaders([]);
+    setOfxRows([]);
     if (fileRef.current) fileRef.current.value = "";
     router.refresh();
   }
@@ -141,7 +164,7 @@ export default function CsvImport({ categories, accounts, compact }: { categorie
           <svg className="w-4 h-4 shrink-0" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
           </svg>
-          Import CSV
+          Import CSV / OFX
         </button>
       );
     }
@@ -155,13 +178,13 @@ export default function CsvImport({ categories, accounts, compact }: { categorie
         <svg className="w-3.5 h-3.5" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
         </svg>
-        Import CSV
+        Import CSV / OFX
       </button>
     );
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4" aria-hidden="true">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
       <div
         ref={dialogRef}
         role="dialog"
@@ -171,7 +194,7 @@ export default function CsvImport({ categories, accounts, compact }: { categorie
       >
         <div className="flex items-center justify-between px-6 py-4 border-b border-stone-100 dark:border-gray-800 shrink-0">
           <h2 id="csv-dialog-title" className="text-base font-bold text-brand-black dark:text-white">
-            {step === "upload" ? "Import transactions from CSV" : `Review ${rows.length} transactions`}
+            {step === "upload" ? "Import transactions" : `Review ${rows.length} transactions`}
           </h2>
           <button onClick={() => { setOpen(false); setStep("upload"); triggerRef.current?.focus(); }} aria-label="Close import dialog" className="p-2 rounded-lg text-gray-400 hover:bg-stone-100 dark:hover:bg-gray-800 transition-colors min-w-[44px] min-h-[44px] flex items-center justify-center">
             <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
@@ -194,11 +217,17 @@ export default function CsvImport({ categories, accounts, compact }: { categorie
                 </select>
               </div>
               <div>
-                <label htmlFor="csv-file" className="block text-xs font-semibold text-gray-500 dark:text-gray-400 mb-2">CSV file</label>
-                <input id="csv-file" ref={fileRef} type="file" accept=".csv" onChange={handleFile}
+                <label htmlFor="csv-file" className="block text-xs font-semibold text-gray-500 dark:text-gray-400 mb-2">CSV, QFX, or OFX file</label>
+                <input id="csv-file" ref={fileRef} type="file" accept=".csv,.qfx,.ofx" onChange={handleFile}
                   className="block w-full text-sm text-gray-600 dark:text-gray-300 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border file:border-stone-200 dark:file:border-gray-600 file:text-xs file:font-semibold file:bg-stone-50 dark:file:bg-gray-800 file:text-brand-black dark:file:text-white hover:file:border-brand-green cursor-pointer" />
-                <p className="text-xs text-gray-400 mt-1">Accepts standard bank export CSV files. Negative amounts = income.</p>
+                <p className="text-xs text-gray-400 mt-1">Accepts standard bank export files. For CSV, negative amounts = income; QFX/OFX use the bank&apos;s own signs.</p>
               </div>
+
+              {ofxRows.length > 0 && (
+                <p className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-widest">
+                  {ofxRows.length} transaction{ofxRows.length !== 1 ? "s" : ""} detected — no column mapping needed
+                </p>
+              )}
 
               {headers.length > 0 && (
                 <div className="space-y-3">
@@ -254,9 +283,9 @@ export default function CsvImport({ categories, accounts, compact }: { categorie
             {step === "review" ? "← Back" : "Cancel"}
           </button>
           {step === "upload" ? (
-            <button onClick={handleReview} disabled={!headers.length}
+            <button onClick={handleReview} disabled={!headers.length && !ofxRows.length}
               className="px-5 py-2 bg-brand-green text-white rounded-xl text-sm font-semibold hover:bg-emerald-800 transition-colors disabled:opacity-50">
-              Review {rawRows.length > 0 ? `${rawRows.length} rows` : ""}
+              Review {ofxRows.length > 0 ? `${ofxRows.length} rows` : rawRows.length > 0 ? `${rawRows.length} rows` : ""}
             </button>
           ) : (
             <button onClick={handleImport} disabled={importing || rows.length === 0}

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { coverFromCategory } from "@/app/(app)/actions";
 import { logClientError } from "@/lib/log-client";
+import { useFocusTrap } from "@/lib/hooks/useFocusTrap";
 
 interface BudgetRow {
   id:           string;
@@ -42,6 +43,7 @@ export default function CoverFromCategoryModal({
   const [amount, setAmount]   = useState<string>(((defaultShortCents > 0 ? defaultShortCents : 0) / 100).toFixed(2));
   const [saving, setSaving]   = useState(false);
   const [note, setNote]       = useState("");
+  const trapRef = useFocusTrap(open, onClose);
 
   if (!open) return null;
 
@@ -109,6 +111,7 @@ export default function CoverFromCategoryModal({
       aria-labelledby="cover-modal-title"
     >
       <div
+        ref={trapRef}
         className="bg-white dark:bg-gray-900 w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl shadow-xl p-6"
         onClick={(e) => e.stopPropagation()}
       >

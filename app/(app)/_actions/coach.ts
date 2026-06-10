@@ -10,6 +10,7 @@ import { requireRequestUser } from "@/lib/auth/request-user";
 import { invalidateProfileCache } from "@/lib/subscription";
 import { resolveGoalCurrentCents } from "@/lib/goals";
 import { uuid as uuidSchema } from "@/schemas/primitives";
+import { isAssetAccount, isLiabilityAccount } from "@/schemas/domain/account";
 import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
 import { ledgerForUser } from "@/lib/db/ledger";
 import { getDbs, log } from "./shared";
@@ -74,14 +75,14 @@ export async function sendSummaryEmail(clientId: string) {
       core.prepare(
         // Disconnected banks excluded so the coach overview totals match
         // what the client sees on their dashboard.
-        `SELECT type, current_balance_cents FROM accounts
+        `SELECT type, subtype, current_balance_cents FROM accounts
          WHERE user_id = ?
            AND (plaid_item_id IS NULL
                 OR plaid_item_id NOT IN (
                   SELECT id FROM plaid_items WHERE user_id = ? AND status = 'disconnected'
                 ))`,
       ).bind(clientId, clientId)
-        .all<{ type: string; current_balance_cents: number }>(),
+        .all<{ type: string; subtype: string; current_balance_cents: number }>(),
       ledger
         .prepare(
           `SELECT id, amount_cents, category_id FROM transactions
@@ -133,8 +134,8 @@ export async function sendSummaryEmail(clientId: string) {
 
   const fmt = (c: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(c / 100);
 
-  const totalAssets = accounts.filter((a) => a.type === "depository" || a.type === "investment").reduce((s, a) => s + a.current_balance_cents, 0);
-  const totalDebt   = accounts.filter((a) => a.type === "credit" || a.type === "loan").reduce((s, a) => s + Math.abs(a.current_balance_cents), 0);
+  const totalAssets = accounts.filter((a) => isAssetAccount(a.type, a.subtype)).reduce((s, a) => s + a.current_balance_cents, 0);
+  const totalDebt   = accounts.filter((a) => isLiabilityAccount(a.type)).reduce((s, a) => s + Math.abs(a.current_balance_cents), 0);
   const netWorth    = totalAssets - totalDebt;
   const totalSpent  = spendTxns.reduce((s, t) => s + t.amount_cents, 0);
   const totalIncome = incomeTxns.reduce((s, t) => s + Math.abs(t.amount_cents), 0);

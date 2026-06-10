@@ -463,7 +463,9 @@
 				"STRIPE_COACH_PRO_PRICE_ID":     "price_1TZWtgQzXLZUxSN6NojkU6fn",
 				"STRIPE_MONTHLY_PRICE_ID":       "price_1TZWrtQzXLZUxSN6Wad8ySTC",
 				"STRIPE_ANNUAL_PRICE_ID":        "price_1TZWsVQzXLZUxSN6faD9IJAP",
-				"STRIPE_SECRET_KEY":             "sk_test_51TZWVGQzXLZUxSN6RgPZ0kRA6BDRkvYwKzfxm1AFtPTTl2DFqQUeOqLAEJ4wHBhjFgt1fMZmAczjVPe0j3YXCKu900DjgJd7kO",
+				// STRIPE_SECRET_KEY is a `wrangler secret` (set with
+				// `wrangler secret put STRIPE_SECRET_KEY --env dev`) — never
+				// commit a secret key here, even a test-mode one.
 				"STRIPE_PUBLISHABLE_KEY":        "pk_test_51TZWVGQzXLZUxSN6jPHSZraBXQ66ighozafFTr67BBUxp4zykwwBr5j4mpyeFgLq6I0JAnOTZyOKrnBOmPOA7yug00SViDxGYk",
 				"NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY": "pk_test_51TZWVGQzXLZUxSN6jPHSZraBXQ66ighozafFTr67BBUxp4zykwwBr5j4mpyeFgLq6I0JAnOTZyOKrnBOmPOA7yug00SViDxGYk",
 				"RESEND_FROM_EMAIL": "noreply@makeitcompound.com"

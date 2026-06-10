@@ -36,6 +36,14 @@ score, and coach views.
   `{ completed, newTotal }`. Contributions cannot overshoot the target.
 - **Net-worth snapshot month is computed server-side.** `POST /api/net-worth/
   snapshot` derives the month on the server, never from the client body.
+- **Asset/liability classification has one home.** Every net-worth asset/debt
+  total uses `isAssetAccount(type, subtype)` / `isLiabilityAccount(type)` from
+  [schemas/domain/account.ts](../schemas/domain/account.ts) — never an inline
+  `type === 'depository' || type === 'investment'` check. Assets = depository +
+  investment + the illiquid `property`/`vehicle` subtypes under `type='other'`
+  (migration 0082, manual valuation). Liquid/FI math
+  ([lib/freedom-inputs.ts](../lib/freedom-inputs.ts)) deliberately does NOT use
+  `isAssetAccount` — illiquid assets MUST NOT enter the 4%-rule projection.
 - **Subscription creep is derived from the existing scan, never a new query.**
   The subscriptions page's "recurring costs are up $X/mo vs 3 months ago" banner
   is computed by the pure `computeSubscriptionCreep`

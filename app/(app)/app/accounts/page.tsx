@@ -10,6 +10,7 @@ import PageShell from "@/components/app/PageShell";
 import PageHeader from "@/components/app/PageHeader";
 import { fmtCents, fmtCentsShort, fmtDelta } from "@/lib/format";
 import { Sparkline } from "@/components/app/Sparkline";
+import { isAssetAccount, isLiabilityAccount } from "@/schemas/domain/account";
 
 export const metadata: Metadata = {
   title: "Accounts",
@@ -159,8 +160,8 @@ export default async function AccountsPage() {
     sparkline: balanceSeries(a.id, a.current_balance_cents),
     last_synced_at: a.plaid_item_id ? plaidItemMap.get(a.plaid_item_id)?.last_synced_at ?? null : null,
   }));
-  const totalAssets = list.filter(a => a.type === "depository" || a.type === "investment").reduce((s, a) => s + a.current_balance_cents, 0);
-  const totalDebt   = list.filter(a => a.type === "credit" || a.type === "loan").reduce((s, a) => s + Math.abs(a.current_balance_cents), 0);
+  const totalAssets = list.filter(a => isAssetAccount(a.type, a.subtype)).reduce((s, a) => s + a.current_balance_cents, 0);
+  const totalDebt   = list.filter(a => isLiabilityAccount(a.type)).reduce((s, a) => s + Math.abs(a.current_balance_cents), 0);
   const netWorth    = totalAssets - totalDebt;
 
   // 30-day net-worth series: sum each day's reconstructed per-account balance
@@ -169,8 +170,8 @@ export default async function AccountsPage() {
   const netWorthSeries = dateSeries.map((_, i) =>
     list.reduce((sum, a) => {
       const v = a.sparkline?.[i] ?? a.current_balance_cents;
-      if (a.type === "depository" || a.type === "investment") return sum + v;
-      if (a.type === "credit" || a.type === "loan") return sum - Math.abs(v);
+      if (isAssetAccount(a.type, a.subtype)) return sum + v;
+      if (isLiabilityAccount(a.type)) return sum - Math.abs(v);
       return sum;
     }, 0),
   );

@@ -3,6 +3,7 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { ledgerForUser } from "@/lib/db/ledger";
 import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
 import { loadSplitsInRange } from "@/lib/transactions/splits";
+import { isAssetAccount, isLiabilityAccount } from "@/schemas/domain/account";
 import ClientSnapshotPdfButton from "./ClientSnapshotPdfButton";
 import ClientTransactions from "./ClientTransactions";
 
@@ -324,10 +325,10 @@ export default async function ClientView({ customerId, backHref, backLabel, isAd
   const hasTrend = trend.some((t) => t.income > 0 || t.expense > 0);
 
   const totalAssets = accounts
-    .filter((a) => a.type === "depository" || a.type === "investment")
+    .filter((a) => isAssetAccount(a.type, a.subtype))
     .reduce((s, a) => s + a.current_balance_cents, 0);
   const totalDebt = accounts
-    .filter((a) => a.type === "credit" || a.type === "loan")
+    .filter((a) => isLiabilityAccount(a.type))
     .reduce((s, a) => s + Math.abs(a.current_balance_cents), 0);
   const totalBudgeted = budgetTotals.reduce((s, b) => s + b.amount_cents, 0);
 

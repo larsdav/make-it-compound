@@ -12,6 +12,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { fetchJson } from "@/lib/fetch-json";
+import { useFocusTrap } from "@/lib/hooks/useFocusTrap";
 
 type InsightType = "spending" | "savings" | "debt" | "wins" | "general";
 
@@ -176,16 +177,15 @@ function InsightModal({
   insightType: InsightType;
   onClose:     () => void;
 }) {
+  const trapRef = useFocusTrap(true, onClose);
+
   useEffect(() => {
-    function onKey(e: KeyboardEvent) { if (e.key === "Escape") onClose(); }
-    document.addEventListener("keydown", onKey);
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => {
-      document.removeEventListener("keydown", onKey);
       document.body.style.overflow = prev;
     };
-  }, [onClose]);
+  }, []);
 
   return (
     <div
@@ -196,6 +196,7 @@ function InsightModal({
       onClick={onClose}
     >
       <div
+        ref={trapRef}
         onClick={(e) => e.stopPropagation()}
         className={`relative max-w-md w-full p-6 rounded-2xl shadow-xl ${ACCENT[insightType]} dark:bg-gray-900 dark:border dark:border-gray-700 dark:text-gray-200`}
       >

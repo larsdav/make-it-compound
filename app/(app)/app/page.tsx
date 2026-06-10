@@ -13,6 +13,7 @@ import { getWealthBuildingTotals } from "@/lib/wealth-building";
 import { getDashboardCashflowAgg, getDashboardPrevAgg } from "@/lib/dashboard-agg-cache";
 import { computeEarmarked } from "@/lib/budget/earmarked";
 import { upsertNetWorthSnapshot } from "@/app/(app)/actions";
+import { isAssetAccount, isLiabilityAccount } from "@/schemas/domain/account";
 import { WinOfWeekBanner } from "@/components/app/WinOfWeekBanner";
 import { NetWorthMilestoneBanner } from "@/components/app/NetWorthMilestoneBanner";
 import { detectNetWorthMilestone } from "@/lib/milestones/net-worth";
@@ -89,13 +90,13 @@ export default async function AppDashboard() {
   // browser real numbers + lets it start fetching client chunks while the
   // server finishes rendering the rest.
   const accountsResP = env.DB_CORE.prepare(
-    `SELECT type, current_balance_cents FROM accounts
+    `SELECT type, subtype, current_balance_cents FROM accounts
      WHERE ${acctSc.whereClause}
        AND (plaid_item_id IS NULL
             OR plaid_item_id NOT IN (
               SELECT id FROM plaid_items WHERE ${piSc.whereClause} AND status = 'disconnected'
             ))`,
-  ).bind(...acctSc.binds, ...piSc.binds).all<{ type: string; current_balance_cents: number }>();
+  ).bind(...acctSc.binds, ...piSc.binds).all<{ type: string; subtype: string; current_balance_cents: number }>();
 
   const currentMonthTxnsP = ledgerForUser(userId, env).prepare(
     `SELECT amount_cents, category_id FROM transactions
@@ -210,10 +211,10 @@ export default async function AppDashboard() {
   const hasData = accounts.length > 0;
 
   const totalAssets = accounts
-    .filter((a) => a.type === "depository" || a.type === "investment")
+    .filter((a) => isAssetAccount(a.type, a.subtype))
     .reduce((s, a) => s + a.current_balance_cents, 0);
   const totalDebt = accounts
-    .filter((a) => a.type === "credit" || a.type === "loan")
+    .filter((a) => isLiabilityAccount(a.type))
     .reduce((s, a) => s + Math.abs(a.current_balance_cents), 0);
   const netWorth = totalAssets - totalDebt;
 

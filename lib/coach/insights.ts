@@ -15,6 +15,7 @@
 import { getEnvAsync } from "@/lib/cf-context";
 import { ledgerForUser } from "@/lib/db/ledger";
 import { getCashflowExcludedCategoryIdsForUsers, transferExclusionClause } from "@/lib/categories/system";
+import { isAssetAccount, isLiabilityAccount } from "@/schemas/domain/account";
 
 const CACHE_TTL_SECONDS = 15 * 60;
 const MAX_CLIENT_SAMPLE = 100;
@@ -187,14 +188,14 @@ async function computeCoachInsights(coachId: string): Promise<CoachInsights> {
   ] = await Promise.all([
     // Net worth pieces — split assets vs debts via type classification.
     env.DB_CORE.prepare(
-      `SELECT type, COALESCE(SUM(current_balance_cents),0) AS sum_cents
+      `SELECT type, subtype, COALESCE(SUM(current_balance_cents),0) AS sum_cents
        FROM accounts
        WHERE user_id IN (${placeholders})
          AND (plaid_item_id IS NULL OR plaid_item_id NOT IN (
            SELECT id FROM plaid_items WHERE user_id IN (${placeholders}) AND status = 'disconnected'
          ))
-       GROUP BY type`,
-    ).bind(...clientIds, ...clientIds).all<{ type: string; sum_cents: number }>(),
+       GROUP BY type, subtype`,
+    ).bind(...clientIds, ...clientIds).all<{ type: string; subtype: string; sum_cents: number }>(),
 
     // Current month cash flow combined.
     // CROSS-TENANT roster read (user_id IN clientIds). Route via the first
@@ -252,8 +253,8 @@ async function computeCoachInsights(coachId: string): Promise<CoachInsights> {
   let assetsCents = 0;
   let debtsCents  = 0;
   for (const r of accountsAgg.results ?? []) {
-    if (r.type === "depository" || r.type === "investment") assetsCents += r.sum_cents;
-    else if (r.type === "credit" || r.type === "loan")      debtsCents  += Math.abs(r.sum_cents);
+    if (isAssetAccount(r.type, r.subtype))  assetsCents += r.sum_cents;
+    else if (isLiabilityAccount(r.type))    debtsCents  += Math.abs(r.sum_cents);
   }
 
   const income  = cashFlowAgg?.income  ?? 0;

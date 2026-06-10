@@ -244,12 +244,18 @@ see [workflows.md](workflows.md)). Per-item: re-authenticate (when Plaid flags
 `ITEM_LOGIN_REQUIRED` — surfaced by `ReauthBanner`), refresh balances
 (`RefreshBalanceButton`, costs a Plaid call), and remove an item. Balances are
 cached; item health + cost model in [plaid-integration.md](../specs/plaid-integration.md).
+Manual accounts cover non-Plaid assets, including **property/vehicle subtypes**
+(migration 0082) — illiquid assets that count toward net worth via
+`isAssetAccount` ([schemas/domain/account.ts](../schemas/domain/account.ts)) but
+are deliberately excluded from liquid/FI math (`lib/freedom-inputs.ts`).
 
 ### 6.3 Transactions — `/app/transactions` ([TransactionList.tsx](../app/(app)/app/transactions/TransactionList.tsx))
 
 The ledger. List with filters/search; per-row you can **recategorize**, **split**
 (splits stored in core, parent nulled in ledger — [splits memory]), add notes, and
-mark/confirm transfers. Categorization rules + the `kind`/`flow_role` axes are the
+mark/confirm transfers. **Import CSV / OFX** (`CsvImport.tsx`) brings in history
+from any bank export — CSV with column mapping, QFX/OFX parsed automatically
+(`lib/import/ofx.ts`). Categorization rules + the `kind`/`flow_role` axes are the
 heart of every aggregate — read
 [transactions-and-categorization.md](../specs/transactions-and-categorization.md)
 before touching anything here, and note the **`kind='transfer'` vs `flow_role`**
@@ -290,7 +296,7 @@ dashboard banner. Spec: [budgets-goals-debts.md](../specs/budgets-goals-debts.md
 | **Forecast** | `/app/forecast` | Cash-flow projection forward; CTAs into Budget/Subscriptions/Accounts to improve it. |
 | **Tax Summary** | `/app/taxes` | Tax-relevant category rollups. |
 | **Interest paid** | `/app/interest` | Interest paid across debts; links to taxes/goals. |
-| **Retirement** | `/app/retirement` | **Disabled** in nav (holdings/projection feature paused) — route exists but is not linked. |
+| **Retirement** | `/app/retirement` | Holdings per investment account (Plaid-synced or manual) + projection from each fund's 10y CAGR/volatility (fund-metrics drain, FMP). Re-enabled 2026-06-10. |
 
 ### 6.8 Coach connection (consumer side)
 

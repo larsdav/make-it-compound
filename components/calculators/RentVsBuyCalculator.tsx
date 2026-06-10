@@ -21,6 +21,11 @@ function fmt(n: number): string {
   return n.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 }
 
+function parseNum(s: string): number {
+  const n = parseFloat(s.replace(/,/g, ""));
+  return Number.isFinite(n) ? n : 0;
+}
+
 function monthlyMortgage(principal: number, annualRate: number, years: number): number {
   if (principal <= 0) return 0;
   const r = annualRate / 12;
@@ -112,28 +117,38 @@ function project(input: {
 }
 
 export default function RentVsBuyCalculator() {
-  const [monthlyRent,       setMonthlyRent]       = useState(2200);
-  const [rentInflationPct,  setRentInflationPct]  = useState(3);
-  const [homePrice,         setHomePrice]         = useState(450000);
-  const [downPaymentPct,    setDownPaymentPct]    = useState(10);
-  const [mortgageRatePct,   setMortgageRatePct]   = useState(6.5);
-  const [mortgageYears,     setMortgageYears]     = useState(30);
-  const [propertyTaxPct,    setPropertyTaxPct]    = useState(1.1);
-  const [maintenancePct,    setMaintenancePct]    = useState(1.0);
-  const [insuranceMonthly,  setInsuranceMonthly]  = useState(150);
-  const [hoaMonthly,        setHoaMonthly]        = useState(0);
-  const [closingCostsPct,   setClosingCostsPct]   = useState(3);
-  const [appreciationPct,   setAppreciationPct]   = useState(3);
-  const [investReturnPct,   setInvestReturnPct]   = useState(7);
-  const [sellingCostsPct,   setSellingCostsPct]   = useState(6);
-  const [horizonYears,      setHorizonYears]      = useState(30);
+  const [monthlyRent,       setMonthlyRent]       = useState("2200");
+  const [rentInflationPct,  setRentInflationPct]  = useState("3");
+  const [homePrice,         setHomePrice]         = useState("450000");
+  const [downPaymentPct,    setDownPaymentPct]    = useState("10");
+  const [mortgageRatePct,   setMortgageRatePct]   = useState("6.5");
+  const [mortgageYears,     setMortgageYears]     = useState("30");
+  const [propertyTaxPct,    setPropertyTaxPct]    = useState("1.1");
+  const [maintenancePct,    setMaintenancePct]    = useState("1.0");
+  const [insuranceMonthly,  setInsuranceMonthly]  = useState("150");
+  const [hoaMonthly,        setHoaMonthly]        = useState("0");
+  const [closingCostsPct,   setClosingCostsPct]   = useState("3");
+  const [appreciationPct,   setAppreciationPct]   = useState("3");
+  const [investReturnPct,   setInvestReturnPct]   = useState("7");
+  const [sellingCostsPct,   setSellingCostsPct]   = useState("6");
+  const [horizonYears,      setHorizonYears]      = useState("30");
 
   const results = useMemo(() => project({
-    monthlyRent, rentInflationPct,
-    homePrice, downPaymentPct, mortgageRatePct, mortgageYears,
-    propertyTaxPct, maintenancePct, insuranceMonthly, hoaMonthly, closingCostsPct,
-    appreciationPct, investReturnPct, sellingCostsPct,
-    horizonYears,
+    monthlyRent:      parseNum(monthlyRent),
+    rentInflationPct: parseNum(rentInflationPct),
+    homePrice:        parseNum(homePrice),
+    downPaymentPct:   parseNum(downPaymentPct),
+    mortgageRatePct:  parseNum(mortgageRatePct),
+    mortgageYears:    parseNum(mortgageYears),
+    propertyTaxPct:   parseNum(propertyTaxPct),
+    maintenancePct:   parseNum(maintenancePct),
+    insuranceMonthly: parseNum(insuranceMonthly),
+    hoaMonthly:       parseNum(hoaMonthly),
+    closingCostsPct:  parseNum(closingCostsPct),
+    appreciationPct:  parseNum(appreciationPct),
+    investReturnPct:  parseNum(investReturnPct),
+    sellingCostsPct:  parseNum(sellingCostsPct),
+    horizonYears:     parseNum(horizonYears),
   }), [monthlyRent, rentInflationPct, homePrice, downPaymentPct, mortgageRatePct, mortgageYears,
        propertyTaxPct, maintenancePct, insuranceMonthly, hoaMonthly, closingCostsPct,
        appreciationPct, investReturnPct, sellingCostsPct, horizonYears]);
@@ -149,23 +164,23 @@ export default function RentVsBuyCalculator() {
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         <Group title="Renting">
           <NumberField label="Monthly rent" value={monthlyRent} onChange={setMonthlyRent} prefix="$" />
-          <NumberField label="Annual rent increase" value={rentInflationPct} onChange={setRentInflationPct} suffix="%" step={0.1} />
+          <NumberField label="Annual rent increase" value={rentInflationPct} onChange={setRentInflationPct} suffix="%" />
         </Group>
         <Group title="Buying">
           <NumberField label="Home price" value={homePrice} onChange={setHomePrice} prefix="$" />
           <div className="grid grid-cols-2 gap-3">
             <NumberField label="Down payment" value={downPaymentPct} onChange={setDownPaymentPct} suffix="%" />
-            <NumberField label="Mortgage rate" value={mortgageRatePct} onChange={setMortgageRatePct} suffix="%" step={0.05} />
+            <NumberField label="Mortgage rate" value={mortgageRatePct} onChange={setMortgageRatePct} suffix="%" />
           </div>
           <div className="grid grid-cols-2 gap-3">
             <NumberField label="Loan term" value={mortgageYears} onChange={setMortgageYears} suffix="yr" />
-            <NumberField label="Closing costs" value={closingCostsPct} onChange={setClosingCostsPct} suffix="%" step={0.1} />
+            <NumberField label="Closing costs" value={closingCostsPct} onChange={setClosingCostsPct} suffix="%" />
           </div>
         </Group>
         <Group title="Ongoing home costs">
           <div className="grid grid-cols-2 gap-3">
-            <NumberField label="Property tax" value={propertyTaxPct} onChange={setPropertyTaxPct} suffix="%" step={0.1} />
-            <NumberField label="Maintenance" value={maintenancePct} onChange={setMaintenancePct} suffix="%" step={0.1} />
+            <NumberField label="Property tax" value={propertyTaxPct} onChange={setPropertyTaxPct} suffix="%" />
+            <NumberField label="Maintenance" value={maintenancePct} onChange={setMaintenancePct} suffix="%" />
           </div>
           <div className="grid grid-cols-2 gap-3">
             <NumberField label="Insurance / mo" value={insuranceMonthly} onChange={setInsuranceMonthly} prefix="$" />
@@ -174,11 +189,11 @@ export default function RentVsBuyCalculator() {
         </Group>
         <Group title="Market assumptions">
           <div className="grid grid-cols-2 gap-3">
-            <NumberField label="Home appreciation" value={appreciationPct} onChange={setAppreciationPct} suffix="%" step={0.1} />
-            <NumberField label="Investment return" value={investReturnPct} onChange={setInvestReturnPct} suffix="%" step={0.1} />
+            <NumberField label="Home appreciation" value={appreciationPct} onChange={setAppreciationPct} suffix="%" />
+            <NumberField label="Investment return" value={investReturnPct} onChange={setInvestReturnPct} suffix="%" />
           </div>
           <div className="grid grid-cols-2 gap-3">
-            <NumberField label="Selling costs" value={sellingCostsPct} onChange={setSellingCostsPct} suffix="%" step={0.1} />
+            <NumberField label="Selling costs" value={sellingCostsPct} onChange={setSellingCostsPct} suffix="%" />
             <NumberField label="Time horizon" value={horizonYears} onChange={setHorizonYears} suffix="yr" />
           </div>
         </Group>
@@ -246,14 +261,13 @@ function Group({ title, children }: { title: string; children: React.ReactNode }
 }
 
 function NumberField({
-  label, value, onChange, prefix, suffix, step,
+  label, value, onChange, prefix, suffix,
 }: {
   label:    string;
-  value:    number;
-  onChange: (n: number) => void;
+  value:    string;
+  onChange: (v: string) => void;
   prefix?:  string;
   suffix?:  string;
-  step?:    number;
 }) {
   return (
     <label className="block">
@@ -261,11 +275,10 @@ function NumberField({
       <div className="relative">
         {prefix && <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-gray-400">{prefix}</span>}
         <input
-          type="number"
+          type="text"
           inputMode="decimal"
-          step={step ?? 1}
-          value={Number.isFinite(value) ? value : 0}
-          onChange={(e) => onChange(Number(e.target.value))}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
           className={`w-full ${prefix ? "pl-7" : "pl-3"} ${suffix ? "pr-9" : "pr-3"} py-2 border border-stone-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand-green`}
         />
         {suffix && <span className="absolute right-3 top-1/2 -translate-y-1/2 text-sm text-gray-400">{suffix}</span>}

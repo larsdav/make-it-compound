@@ -71,21 +71,14 @@ describe("APR Calculator", () => {
 
   it("recalculates when loan amount changes", () => {
     renderAPR();
-    const inputs = document.querySelectorAll<HTMLInputElement>("input[type='number']");
-    if (inputs[0]) {
-      fireEvent.change(inputs[0], { target: { value: "20000" } });
-    }
+    fireEvent.change(screen.getByLabelText(/^loan amount$/i), { target: { value: "20000" } });
     // DOM should still be intact with no crash
     expect(screen.getByText(/true apr/i)).toBeInTheDocument();
   });
 
   it("handles zero fees gracefully (no fee impact row)", () => {
     render(<LoanCalculators />);
-    const inputs = document.querySelectorAll<HTMLInputElement>("input[type='number']");
-    // fees is second input
-    if (inputs[1]) {
-      fireEvent.change(inputs[1], { target: { value: "0" } });
-    }
+    fireEvent.change(screen.getByLabelText(/upfront fees/i), { target: { value: "0" } });
     expect(document.body).toBeInTheDocument();
   });
 });
@@ -217,10 +210,7 @@ describe("Cost of Debt Calculator", () => {
 
   it("does not crash when amount is cleared", async () => {
     await renderCOD();
-    const inputs = document.querySelectorAll<HTMLInputElement>("input[type='number']");
-    if (inputs[0]) {
-      fireEvent.change(inputs[0], { target: { value: "0" } });
-    }
+    fireEvent.change(screen.getByLabelText(/^loan amount$/i), { target: { value: "0" } });
     expect(document.body).toBeInTheDocument();
   });
 });

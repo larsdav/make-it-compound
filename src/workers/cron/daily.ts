@@ -25,13 +25,10 @@ import { checkAuditChainIntegrity } from "./audit-integrity";
 import { runEnrichDrainCron } from "./enrich-drain";
 import type { AuditAction } from "@/lib/audit";
 import { allLedgerShards, ledgerForUser } from "@/lib/db/ledger";
+import { runFundMetricsDrainCron } from "./fund-metrics-drain";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "cron.daily" });
-// Holdings & projection feature is paused — fund metrics drain disabled so
-// we stop pulling Yahoo/FMP data in the background. Restore the import +
-// the Promise.allSettled entry below when the feature is brought back.
-// import { runFundMetricsDrainCron } from "./fund-metrics-drain";
 
 interface DailyCronEnv {
   DB_CORE: D1Database;
@@ -155,7 +152,7 @@ export async function runDailyCron(env: DailyCronEnv): Promise<void> {
     retryTransferPairing(env),
     runEnrichDrainCron(env as unknown as import("@/lib/db/env").CompoundEnv),
     refreshD1QueryPlanner(env),
-    // runFundMetricsDrainCron(env as unknown as import("@/lib/db/env").CompoundEnv), // paused with holdings feature
+    runFundMetricsDrainCron(env as unknown as import("@/lib/db/env").CompoundEnv),
   ]);
 
   const fulfilled = results.filter((r) => r.status === "fulfilled").length;

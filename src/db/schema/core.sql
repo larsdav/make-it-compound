@@ -258,8 +258,11 @@ CREATE TABLE IF NOT EXISTS accounts (
   type                     TEXT NOT NULL
                              CHECK (type IN ('depository','credit','loan','investment','other')),
   subtype                  TEXT NOT NULL
+                             -- 'property'/'vehicle' (migration 0082) are manual illiquid assets
+                             -- under type='other' — see isAssetAccount in schemas/domain/account.ts.
                              CHECK (subtype IN ('checking','savings','credit card','auto','mortgage',
-                                                'student','home equity','money market','cd','other')),
+                                                'student','home equity','money market','cd',
+                                                'property','vehicle','other')),
   institution_name         TEXT,
   institution_id           TEXT,
   current_balance_cents    INTEGER NOT NULL DEFAULT 0,

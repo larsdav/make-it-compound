@@ -15,6 +15,7 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { buildShareSummary, savingsRatePct } from "@/lib/reports/share-summary";
+import { useFocusTrap } from "@/lib/hooks/useFocusTrap";
 
 interface Props {
   label:            string;
@@ -119,13 +120,13 @@ function ShareModal({
   onShare:  () => void;
   onClose:  () => void;
 }) {
+  const trapRef = useFocusTrap(true, onClose);
+
   useEffect(() => {
-    function onKey(e: KeyboardEvent) { if (e.key === "Escape") onClose(); }
-    document.addEventListener("keydown", onKey);
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    return () => { document.removeEventListener("keydown", onKey); document.body.style.overflow = prev; };
-  }, [onClose]);
+    return () => { document.body.style.overflow = prev; };
+  }, []);
 
   return (
     <div
@@ -135,7 +136,7 @@ function ShareModal({
       className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
       onClick={onClose}
     >
-      <div onClick={(e) => e.stopPropagation()} className="relative w-full max-w-sm">
+      <div ref={trapRef} onClick={(e) => e.stopPropagation()} className="relative w-full max-w-sm">
         {children}
         <div className="mt-4 flex gap-2">
           <button

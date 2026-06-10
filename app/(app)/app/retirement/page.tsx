@@ -1,13 +1,3 @@
-// Retirement holdings & projection feature is paused. Route redirects to
-// the accounts page so any stale bookmarks don't 404. Restore the file
-// from git history when the feature is brought back.
-import { redirect } from "next/navigation";
-
-export default function RetirementPage(): never {
-  redirect("/app/accounts");
-}
-
-/*
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { getRequestUser } from "@/lib/auth/request-user";
@@ -110,4 +100,3 @@ export default async function RetirementPage() {
 
   return <RetirementClient accounts={data} />;
 }
-*/

@@ -23,14 +23,14 @@ are from training knowledge — uncertain items are marked **[verify]**.
 |---------|----------|------|---------------|-------|
 | Bank connection (read-only) | ✅ | ✅ | ✅ | Plaid Link with webhook-driven sync, item-health tracking, re-auth banner (`ITEM_LOGIN_REQUIRED`), balance refresh, durable initial-sync workflow (`PlaidOnboardingWorkflow`). Plaid only — no MX/Finicity fallback aggregator (Monarch uses multiple aggregators). |
 | Automatic transaction import | ✅ | ✅ | ✅ | `/transactions/sync` cursor-based, queue-driven, with a 30-min reconcile cron as the dropped-webhook safety net. |
-| Manual transaction entry | ✅ | ✅ | ✅ | `dbCreateTransaction` in `lib/mutations/transactions.ts`, exposed via Server Action + `/api/transactions` REST mirror. No manual *accounts* (cash/property) — see gaps. |
+| Manual transaction entry | ✅ | ✅ | ✅ | `dbCreateTransaction` in `lib/mutations/transactions.ts`, exposed via Server Action + `/api/transactions` REST mirror. Manual accounts exist too, incl. property/vehicle subtypes (migration 0082). |
 | Budget categories | ✅ | ✅ | ✅ | Custom categories with `kind` (expense/income/transfer/reward/interest) + `flow_role` axes, household-scoped, auto-categorization rules with amount bounds, default-rule seeding + tombstones. |
 | Budget vs actual tracking | ✅ | ✅ | ✅ | Envelope budgeting with rollover (`amount_cents + rollover_cents`), budgets against *expected* income (recurring + planned) not just landed transactions, overspend "cover" moves between categories, ready-to-assign, proactive threshold push alerts, copy-last-month. Functionally YNAB-style envelopes. |
 | Spending trends / charts | ✅ | ✅ | ✅ | `/app/analytics` (category breakdowns), dashboard cash-flow Sankey + 6-month trend, `/app/reports` monthly report with PDF, `/app/forecast` cash-flow projection. |
-| Net worth tracking | 🟡 | 🟡 | ✅ | Net-worth snapshots + milestone banners are built (`/api/net-worth/snapshot`, `/api/milestones/net-worth`). Investment accounts surface *balance only* — Plaid Holdings sync is enabled but the holdings/projection UI is paused (`/app/retirement` route exists but is unlinked). No manual assets (home value, vehicles) — Monarch has Zillow integration. |
+| Net worth tracking | ✅ | 🟡 | ✅ | Net-worth snapshots + milestone banners (`/api/net-worth/snapshot`, `/api/milestones/net-worth`). Holdings + projection UI re-enabled 2026-06-10 (`/app/retirement`, fund-metrics drain back in the daily cron). Manual property/vehicle subtypes (migration 0082) count toward net worth via `isAssetAccount`. Residual vs Monarch: external valuation (Zillow) — manual valuation only. |
 | Goal setting | ✅ | ✅ | ✅ | Goals with targets, contributions, starting balances, round-up contributions (`RoundupCard`), and coach-proposed goals the client accepts/declines. |
 | Shared household access | ✅ | ✅ | ✅ | Household bundle: one subscription covers the household; invites, member management, household-scoped budgets/categories/transactions; coverage-ended handling. YNAB Together is comparable. |
-| Mobile app (native) | 🟡 | ✅ | ✅ | Expo/React Native app (`apps/mobile/`) is the active workstream with a complete REST mirror surface, shared response schemas, native push (FCM HTTP v1, `device_tokens`), universal links scaffolding — but it is **not shipped to either app store** (mobile pre-launch checklist is unticked). |
+| Mobile app (native) | 🟡 | ✅ | ✅ | Expo/React Native app (`mobile/`, greenfield rebuild 2026-06-09) is the active workstream with a complete REST mirror surface, shared response schemas, native push (FCM HTTP v1, `device_tokens`), universal links scaffolding — but it is **not shipped to either app store** (mobile pre-launch checklist is unticked). |
 | Mobile app (web) | ✅ | ✅ | ✅ | Responsive web app + web push notifications (VAPID). |
 | Debt payoff tools | ✅ | 🟡 | 🟡 | Debts with balances/rates, payoff treatment/strategy (migration 0074), payment logging (`/api/debts/[id]/pay`), interest-paid rollup (`/app/interest`), public debt-payoff calculator. YNAB has a loan planner; Monarch tracks debt accounts but has no dedicated payoff planner [verify]. |
 | Subscription tracking | ✅ | ❌ | ✅ | `/app/subscriptions` reads Plaid-detected `recurring_streams` (webhook-driven + recurring sync). YNAB has no dedicated subscription-detection surface [verify]. |
@@ -80,15 +80,15 @@ All verified in the codebase; none offered by YNAB, Monarch, Monarch for Profess
 Features competitors have that a beta coach (or their clients) would notice immediately:
 
 1. **No native mobile app in the stores.** The #1 client-facing gap. YNAB and Monarch clients live in the mobile app; Compound clients get responsive web + web push. The RN app exists but the entire mobile pre-launch checklist is open (migration 0018 to envs, FCM secret, universal-link IDs, store submission).
-2. ~~No manual / non-Plaid accounts.~~ **Corrected 2026-06-09 — stale.** Manual accounts exist end-to-end (`accounts.is_manual`, `createAccount` action + `POST /api/accounts` mirror, manual balances; the `other` type/subtype covers property/vehicles). Residual gap vs Monarch is only dedicated property/vehicle types with external valuation (Zillow) — post-launch.
-3. **Investment detail is balance-only.** Holdings sync is on, but the holdings/projection UI (`/app/retirement`) is paused and unlinked. Monarch shows holdings, allocation, and performance.
-4. ~~No CSV/QFX/OFX import.~~ **Corrected 2026-06-09 — partially stale.** CSV import ships (`app/(app)/app/transactions/CsvImport.tsx`); switchers can bring history via CSV. QFX/OFX remain unsupported — post-launch.
-5. **Single-coach accounts only.** No firm/team/multi-advisor seat model — `coach_profiles` is one person. Monarch for Professionals and eMoney both serve firms.
+2. ~~No manual / non-Plaid accounts.~~ **Closed 2026-06-10.** Manual accounts already existed; dedicated `property`/`vehicle` subtypes added (migration 0082) and counted as net-worth assets via `isAssetAccount`. Residual vs Monarch: external valuation (Zillow needs a partner API) — manual valuation only.
+3. ~~Investment detail is balance-only.~~ **Closed 2026-06-10.** The holdings/projection UI (`/app/retirement`) is restored and linked in nav; the fund-metrics drain is back in the daily cron.
+4. ~~No CSV/QFX/OFX import.~~ **Closed 2026-06-10.** CSV import shipped earlier; QFX/OFX import added (`lib/import/ofx.ts`, wired into the same import dialog).
+5. **Single-coach accounts only.** No firm/team/multi-advisor seat model — `coach_profiles` is one person. Monarch for Professionals and eMoney both serve firms. Design proposal + open product decisions: [firm-accounts-design.md](firm-accounts-design.md) (seat pricing, owner visibility, beta sequencing are founder calls).
 
 ## Non-Blockers (Post-Launch Roadmap)
 Acceptable to launch the coach beta without:
 
-- **Retirement/holdings projection UI** — data is syncing; the surface can ship later.
+- ~~Retirement/holdings projection UI~~ — shipped 2026-06-10 (`/app/retirement`).
 - **Multi-aggregator fallback** (MX/Finicity) — Plaid coverage is adequate for US beta.
 - **Credit score monitoring** — Monarch doesn't have it either; Credit Karma territory.
 - **Built-in scheduling** — Calendly embed covers coach booking (intentional: external embeds for courses/booking/video).
@@ -126,11 +126,14 @@ directory that sends coaches clients, and flat-rate pricing have no direct
 equivalent in Monarch for Professionals, and eMoney is a different (10×-priced,
 planning-centric) category.
 
-**Where the gaps are:** everything client-visible-on-a-phone. No shipped native
-app, no manual accounts, balance-only investments, and no import path for
-switchers. These are consumer-polish gaps, not coach-workflow gaps — which is
-exactly why the coach-first beta sequencing works: coaches evaluate the coaching
-workflow (complete) while the client-side mobile app ships during the beta.
+**Where the gaps are (updated 2026-06-10):** the shipped-native-app gap and the
+firm/multi-advisor model. The other critical gaps closed: manual property/vehicle
+assets, the holdings/projection surface, and QFX/OFX import are in. What remains
+is mobile store submission (ops, owned by the CLAUDE.md mobile pre-launch
+checklist) and the firm seat model (design + founder decisions in
+[firm-accounts-design.md](firm-accounts-design.md)) — which is exactly why the
+coach-first beta sequencing works: coaches evaluate the coaching workflow
+(complete) while the client-side mobile app ships during the beta.
 
 **The one-line pitch this matrix supports:** *"Everything Monarch for
 Professionals does for $49-plus-$9-a-client, Compound does flat-rate — and adds

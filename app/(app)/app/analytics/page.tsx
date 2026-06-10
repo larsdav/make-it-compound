@@ -9,6 +9,7 @@ import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
 import { loadSplitsInRange } from "@/lib/transactions/splits";
 import { normalizeMerchant } from "@/lib/merchants/normalize";
+import { isAssetAccount, isLiabilityAccount } from "@/schemas/domain/account";
 import { resolveGrossSavings } from "@/lib/savings/rate";
 import { suggestPretaxAccounts } from "@/lib/savings/detect-pretax";
 import RealSavingsRateCard from "@/components/app/RealSavingsRateCard";
@@ -168,7 +169,7 @@ export default async function AnalyticsPage({
       .prepare(
         // Exclude accounts whose Plaid Item is disconnected so trend
         // lines don't carry a removed bank's last-known balance forward.
-        `SELECT type, current_balance_cents FROM accounts
+        `SELECT type, subtype, current_balance_cents FROM accounts
          WHERE ${sc5.whereClause}
            AND (plaid_item_id IS NULL
                 OR plaid_item_id NOT IN (
@@ -176,7 +177,7 @@ export default async function AnalyticsPage({
                 ))`,
       )
       .bind(...sc5.binds, ...sc5b.binds)
-      .all<{ type: string; current_balance_cents: number }>(),
+      .all<{ type: string; subtype: string; current_balance_cents: number }>(),
     getCategoriesForScope(scope.userIds, env),
     // Top-merchant aggregation. Group key prefers the Enrich `entity_id`
     // (stable across description jitter) and falls back to the raw
@@ -429,8 +430,8 @@ export default async function AnalyticsPage({
   const topMerchantsTotal = topMerchants.reduce((s, m) => s + m.cents, 0);
 
   // ── Net worth for PDF report ──────────────────────────────────
-  const totalAssets = (accounts ?? []).filter(a => a.type === "depository" || a.type === "investment").reduce((s, a) => s + a.current_balance_cents, 0);
-  const totalDebt   = (accounts ?? []).filter(a => a.type === "credit" || a.type === "loan").reduce((s, a) => s + Math.abs(a.current_balance_cents), 0);
+  const totalAssets = (accounts ?? []).filter(a => isAssetAccount(a.type, a.subtype)).reduce((s, a) => s + a.current_balance_cents, 0);
+  const totalDebt   = (accounts ?? []).filter(a => isLiabilityAccount(a.type)).reduce((s, a) => s + Math.abs(a.current_balance_cents), 0);
   const currentMonth = months[months.length - 1]!;
   const currentCashFlow = cashFlow[cashFlow.length - 1];
 

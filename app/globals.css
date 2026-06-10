@@ -7,7 +7,10 @@
 @theme inline {
   --font-sans: var(--font-inter);
   --color-brand-green: #085041;
-  --color-brand-gold: #EF9F27;
+  /* 2026-06-10 a11y: lightened from #EF9F27 so gold text on brand-green
+     meets WCAG AA (4.70:1 vs 4.32:1). Mirror any change to
+     mobile/tailwind.config.js. */
+  --color-brand-gold: #F2A93C;
   --color-brand-cream: #FAF8F4;
   --color-brand-black: #1A1A18;
   --color-brand-green-light: #F0F7F4;

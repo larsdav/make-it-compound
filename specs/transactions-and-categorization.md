@@ -23,6 +23,15 @@ be confused.
 - **Aggregates exclude only `kind='transfer'`.** Transfer-like categories seeded
   as `expense` silently inflate spending. New transfer categories MUST be
   `kind='transfer'`.
+- **A rejected transfer pair must stay rejected.** The heuristic pairing pass
+  (`findHeuristicPairs`, run every Plaid sync + daily cron via `runPairingForUser`)
+  excludes legs already in a `confirmed`/`suggested` pair, but a `rejected` pair's
+  legs are otherwise free to re-match. So after `matchPairs` it MUST drop any
+  candidate whose two legs (orientation-independent) already sit in a `rejected`
+  `transfer_pairs` row — otherwise "Not a transfer" never sticks and the same false
+  pair re-appears every sync (the 2026-06-10 repeating-suggestion bug). Suppression
+  is per-pair, not per-leg: a leg rejected against one counterparty may still pair
+  with a different one.
 - **Category cache invalidation is mandatory.** After any create/update/delete/
   archive of a category, call `invalidateCategoriesForUser(userId, env)`
   (KV `categories:<userId>:v3`). Active contract in CLAUDE.md.
@@ -98,6 +107,16 @@ be confused.
 ### Search
 - Text search via FTS5; **semantic** search via `bge-base-en-v1.5` + Vectorize
   (user-isolated filter mandatory — see [ai-features.md](ai-features.md)).
+
+### Import (CSV / QFX / OFX)
+- `app/(app)/app/transactions/CsvImport.tsx` accepts CSV (papaparse, manual
+  column mapping, "negative = income" heuristic) and OFX/QFX (`lib/import/ofx.ts`,
+  pure parser, no mapping step). OFX uses the bank's sign convention —
+  TRNAMT > 0 = income — the OPPOSITE of the CSV heuristic; never re-apply the
+  CSV sign flip to OFX rows. In-file dedup by FITID; no dedup against existing
+  rows (same as CSV). Both feed `importTransactions` → `lib/mutations/transactions.ts`
+  with rule auto-categorization + Enrich placeholder queueing. Web-only — no
+  REST mirror (deferred, see mobile/docs/session-handoff.md).
 
 ### Export
 - `/api/transactions/export` (CSV, cap 5,000) and `/api/transactions/export-pdf`
