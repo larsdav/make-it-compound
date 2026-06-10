@@ -101,8 +101,8 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     "coverage/**",
     "migrations-out/**",      // Generated SQL dumps
-    "apps/mobile/android/**", // Android build artifacts and generated bundles
-    "apps/mobile/ios/**",     // iOS build artifacts
+    "mobile/**",              // Expo app — linted via `cd mobile && npx expo lint`
+    "packages/shared/**",     // Shared TS package — typechecked by its own tsc
     // Supabase Edge Functions are Deno code, not Node — checked by `deno
     // check` at deploy time. Skip in the Node ESLint pipeline.
     "supabase/functions/**",

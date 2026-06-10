@@ -12,7 +12,7 @@ import { resolveGoalCurrentCents } from "@/lib/goals";
 import { uuid as uuidSchema } from "@/schemas/primitives";
 import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
 import { ledgerForUser } from "@/lib/db/ledger";
-import { getDbs } from "./shared";
+import { getDbs, log } from "./shared";
 
 // ── Coaching Notes (admin only) ───────────────────────────────────────────────
 
@@ -216,7 +216,9 @@ export async function sendSummaryEmail(clientId: string) {
 
   if (!response.ok) {
     const err = await response.text();
-    return { error: `Email send failed: ${err}` };
+    log.error("summary_email_send_failed", { clientId, status: response.status, err });
+    const { APP_ERRORS } = await import("@/lib/errors/messages");
+    return { error: APP_ERRORS.emailSendFailed };
   }
 
   const { audit } = await getDbs();

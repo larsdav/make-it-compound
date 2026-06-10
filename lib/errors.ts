@@ -1,29 +1,32 @@
+import { GENERIC_ERRORS } from "@/lib/errors/messages";
+
 /**
  * Converts a raw database/API error into a user-safe message.
  * Never leaks schema details, constraint names, or stack traces.
+ * Copy lives in lib/errors/messages.ts.
  */
-export function toUserMessage(error: unknown, fallback = "Something went wrong. Please try again."): string {
+export function toUserMessage(error: unknown, fallback: string = GENERIC_ERRORS.fallback): string {
   if (error === null || (!(error instanceof Error) && typeof error !== "object")) return fallback;
 
   const msg = (error instanceof Error ? error.message : String((error as { message?: unknown }).message ?? "")).toLowerCase();
 
   if (msg.includes("unique") || msg.includes("duplicate")) {
-    return "That value already exists. Please use a different one.";
+    return GENERIC_ERRORS.duplicate;
   }
   if (msg.includes("foreign key") || msg.includes("violates")) {
-    return "This item is referenced elsewhere and cannot be changed.";
+    return GENERIC_ERRORS.referenced;
   }
   if (msg.includes("not found") || msg.includes("no rows")) {
-    return "The requested item could not be found.";
+    return GENERIC_ERRORS.notFound;
   }
   if (msg.includes("permission") || msg.includes("policy") || msg.includes("rls") || msg.includes("unauthorized")) {
-    return "You don't have permission to do that.";
+    return GENERIC_ERRORS.noPermission;
   }
   if (msg.includes("jwt") || msg.includes("token") || msg.includes("session")) {
-    return "Your session has expired. Please sign in again.";
+    return GENERIC_ERRORS.sessionExpired;
   }
   if (msg.includes("network") || msg.includes("fetch") || msg.includes("timeout")) {
-    return "Network error. Please check your connection and try again.";
+    return GENERIC_ERRORS.network;
   }
 
   return fallback;

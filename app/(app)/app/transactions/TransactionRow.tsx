@@ -666,7 +666,7 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
                     <div className="relative w-24 shrink-0">
                       <span className="absolute left-2 top-1/2 -translate-y-1/2 text-gray-400 text-xs">$</span>
                       <input
-                        type="number" min="0" step="0.01"
+                        type="text" inputMode="decimal"
                         value={s.amount}
                         onChange={e => updateSplit(i, "amount", e.target.value)}
                         className="w-full pl-5 pr-2 py-2 border border-stone-200 dark:border-gray-600 rounded-lg text-xs text-right text-brand-black dark:text-white dark:bg-gray-800 focus:outline-none focus:ring-1 focus:ring-brand-green"

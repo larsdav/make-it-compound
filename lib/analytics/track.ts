@@ -15,27 +15,57 @@
 import type { AnalyticsEngineDataset } from "@cloudflare/workers-types";
 
 export type CompoundEvent =
+  // Onboarding / activation funnel
   | "onboarding_started"
+  | "onboarding_step_completed"
   | "onboarding_plaid_connected"
+  | "onboarding_budget_created"
   | "onboarding_completed"
   | "onboarding_skipped"
+  // Core app
   | "plaid_connected"
+  | "plaid_reconnected"
   | "plaid_connection_failed"
+  | "plaid_item_removed"
   | "budget_viewed"
+  | "budget_category_edited"
+  | "transaction_categorized"
+  | "transaction_categorized_ai"
   | "goal_created"
   | "goal_completed"
+  // Coach platform
   | "coach_directory_viewed"
   | "coach_intro_booked"
   | "coach_connected"
   | "coach_applied"
+  | "coach_approved"
+  | "coach_client_invited"
+  | "coach_client_invitation_accepted"
+  | "coach_session_note_created"
+  | "coach_client_dashboard_viewed"
+  // Sharing / engagement
   | "share_link_created"
   | "share_link_viewed"
   | "health_score_viewed"
   | "win_banner_dismissed"
   | "insight_dismissed"
+  // Billing
+  | "trial_started"
+  | "subscription_started"
+  | "subscription_upgraded"
+  | "subscription_downgraded"
+  | "subscription_cancelled"
+  | "subscription_cancel_requested"
+  | "subscription_paused"
+  | "subscription_resumed"
+  | "subscription_payment_failed"
   | "annual_plan_selected"
   | "monthly_plan_selected"
-  | "subscription_cancelled"
+  // Auth
+  | "magic_link_sent"
+  | "login_completed"
+  | "logout"
+  // Reports / email
   | "report_viewed"
   | "nudge_email_opened"
   | "nudge_unsubscribed";
@@ -49,6 +79,12 @@ export interface TrackOptions {
   metadata?: Record<string, string>;
   /** Numeric value (cents, count, score, etc.). Defaults to 1. */
   value?:    number;
+  /**
+   * Billing plan tier for subscription events ("monthly" | "annual" |
+   * "starter" | "growth" | "pro"). Written as blob5 — APPENDED after the
+   * metadata blob so existing dashboard queries on blob1–blob4 keep working.
+   */
+  planTier?: string;
 }
 
 /**
@@ -69,6 +105,7 @@ export function track(
         opts.userId  ?? "anonymous",
         opts.coachId ?? "",
         JSON.stringify(opts.metadata ?? {}),
+        opts.planTier ?? "",
       ],
       doubles: [opts.value ?? 1],
       indexes: [opts.userId ?? "anonymous"],

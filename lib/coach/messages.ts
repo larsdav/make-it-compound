@@ -120,7 +120,10 @@ async function sendInternal(
       .bind(id, input.coachId, input.clientId, input.senderRole, body)
       .run();
   } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : "insert_failed" };
+    const { logger } = await import("@/lib/log");
+    logger.error("coach_message_insert_failed", { module: "coach.messages", coachId: input.coachId, err });
+    const { COACH_ERRORS } = await import("@/lib/errors/messages");
+    return { ok: false, error: COACH_ERRORS.messageSendFailed };
   }
   return { ok: true, id };
 }

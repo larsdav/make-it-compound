@@ -225,10 +225,8 @@ function AccountForm({
           <input
             id={`${formId}-current-balance`}
             name="current_balance"
-            type="number"
-            step="0.01"
-            min="-999999999"
-            max="999999999"
+            type="text"
+            inputMode="decimal"
             defaultValue={initial?.current_balance_cents != null ? (initial.current_balance_cents / 100).toFixed(2) : ""}
             placeholder="0.00"
             form={formId}
@@ -249,10 +247,8 @@ function AccountForm({
           <input
             id={`${formId}-available-balance`}
             name="available_balance"
-            type="number"
-            step="0.01"
-            min="0"
-            max="999999999"
+            type="text"
+            inputMode="decimal"
             defaultValue={initial?.available_balance_cents != null ? (initial.available_balance_cents / 100).toFixed(2) : ""}
             placeholder="Optional"
             form={formId}

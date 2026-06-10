@@ -31,6 +31,7 @@ import type { SubscriptionStatus } from "@/lib/types/db";
 import { notify } from "@/lib/notifications";
 import { logger } from "@/lib/log";
 import { writeMetric } from "@/lib/analytics/metric";
+import { track } from "@/lib/analytics/track";
 
 const log = logger.child({ module: "api.webhooks.stripe" });
 
@@ -118,27 +119,32 @@ async function userIdForCustomer(stripeCustomerId: string): Promise<string | nul
 
 // â”€â”€ Event handlers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
-async function handleSubscriptionUpsert(sub: Stripe.Subscription) {
+async function handleSubscriptionUpsert(sub: Stripe.Subscription, isCreated: boolean) {
   const customerId = typeof sub.customer === "string" ? sub.customer : sub.customer.id;
   const priceId    = primaryPriceId(sub);
   const kind       = subscriptionKindForPriceId(priceId);
 
   // Compound for Coaches branch — separate table + lifecycle.
   if (kind === "coach") {
-    await upsertCoachSubscription(sub, customerId, priceId);
+    await upsertCoachSubscription(sub, customerId, priceId, isCreated);
     return;
   }
 
   const plan   = planForPriceId(priceId) ?? "monthly";
-  const status = statusFromStripe(sub.status);
+  // A set `pause_collection` (the cancel-flow's pause offer — see
+  // /api/stripe/pause) keeps Stripe status `active` while invoicing is
+  // voided. Map it to our local `paused` so gateForApp suspends access for
+  // the unpaid window; Stripe clears the field at resumes_at (or via
+  // /api/stripe/resume) and the next webhook flips this back.
+  const status = sub.pause_collection ? "paused" : statusFromStripe(sub.status);
 
   const env = await getEnvAsync();
   // Resolve the user + prior cancel state in one read so we can both upsert by
   // user_id and detect a fresh cancel-at-period-end (no→yes) for the admin alert.
   const existingRow = await env.DB_CORE
-    .prepare("SELECT user_id, cancel_at_period_end FROM subscriptions WHERE stripe_customer_id = ? LIMIT 1")
+    .prepare("SELECT user_id, plan, cancel_at_period_end FROM subscriptions WHERE stripe_customer_id = ? LIMIT 1")
     .bind(customerId)
-    .first<{ user_id: string; cancel_at_period_end: number | null }>();
+    .first<{ user_id: string; plan: string | null; cancel_at_period_end: number | null }>();
   const metaUserId = (sub.metadata?.mic_user_id as string | undefined) ?? null;
   const userId     = existingRow?.user_id ?? metaUserId;
   if (!userId) {
@@ -197,6 +203,20 @@ async function handleSubscriptionUpsert(sub: Stripe.Subscription) {
     throw err;
   }
   writeMetric(env, "stripe.subscription.upserted", { label1: plan, label2: status });
+
+  // Product analytics — fire-and-forget, never awaited.
+  if (isCreated) {
+    track(env, "subscription_started", { userId, planTier: plan });
+    track(env, plan === "annual" ? "annual_plan_selected" : "monthly_plan_selected", { userId, planTier: plan });
+    if (status === "trialing") track(env, "trial_started", { userId, planTier: plan });
+  } else if (existingRow?.plan && existingRow.plan !== plan) {
+    // monthly → annual = upgrade; annual → monthly = downgrade.
+    track(
+      env,
+      plan === "annual" ? "subscription_upgraded" : "subscription_downgraded",
+      { userId, planTier: plan, metadata: { from: existingRow.plan } },
+    );
+  }
 
   // Fan out to household members — they ride on this (owner's) consumer sub.
   const { invalidateHouseholdGateCaches } = await import("@/lib/subscription");
@@ -303,6 +323,7 @@ async function handleInvoicePaymentFailed(invoice: Stripe.Invoice) {
 
   await invalidateCacheByStripeSubId(env, stripeSubId);
   writeMetric(env, "stripe.payment.failed", {});
+  if (subRow?.user_id) track(env, "subscription_payment_failed", { userId: subRow.user_id });
 
   if (subRow?.user_id) {
     const { data: userRes } = await admin.auth.admin.getUserById(subRow.user_id);
@@ -328,6 +349,18 @@ async function handleSubscriptionDeleted(sub: Stripe.Subscription) {
       .bind(new Date().toISOString(), sub.id)
       .run();
     await invalidateCacheByStripeSubId(env, sub.id);
+    const coachRow = await env.DB_CORE
+      .prepare("SELECT coach_id, plan FROM coach_subscriptions WHERE stripe_subscription_id = ? LIMIT 1")
+      .bind(sub.id)
+      .first<{ coach_id: string; plan: string | null }>();
+    if (coachRow?.coach_id) {
+      track(env, "subscription_cancelled", {
+        userId:   coachRow.coach_id,
+        coachId:  coachRow.coach_id,
+        planTier: coachRow.plan ?? "",
+      });
+      await endCoachClientRelationships(coachRow.coach_id);
+    }
     return;
   }
 
@@ -349,6 +382,8 @@ async function handleSubscriptionDeleted(sub: Stripe.Subscription) {
     .first<{ user_id: string }>();
 
   if (subRow?.user_id) {
+    track(env, "subscription_cancelled", { userId: subRow.user_id });
+
     // Revoke all Plaid Items — stop paying Plaid per-Item for a cancelled
     // customer. Local rows stay; only the bank connection is severed.
     const { revokeAllUserPlaidItems } = await import("@/lib/plaid/revoke");
@@ -361,6 +396,90 @@ async function handleSubscriptionDeleted(sub: Stripe.Subscription) {
     const email = userRes?.user?.email;
     if (email) void sendSubscriptionCancelledEmail(email).catch((err) => log.error("cancelled_email_failed", { err }));
   }
+}
+
+/**
+ * Coach subscription actually ended (period end reached) — sever the
+ * coaching relationships and notify the affected clients.
+ *
+ *   • coach_connections (pending + active) → 'removed'. This is what revokes
+ *     the coach's read access to client data AND the clients' access to the
+ *     coaching surfaces — every coach query path requires an active row.
+ *   • Pending client_invitations → 'revoked' so an in-flight invite link
+ *     can't mint a connection to a cancelled coach.
+ *   • One notification email per active client via EMAIL_QUEUE (never sent
+ *     inline; never includes the coach's cancellation reason).
+ *
+ * Session notes are intentionally untouched here — they're retained for 90
+ * days post-cancellation and then archived to R2 by the daily cron (see
+ * archiveCancelledCoachSessionNotes in src/workers/cron/daily.ts), so a
+ * coach who resubscribes inside that window picks up where they left off.
+ *
+ * Idempotent: a webhook replay finds no pending/active connections and
+ * queues nothing.
+ */
+async function endCoachClientRelationships(coachId: string): Promise<void> {
+  const env = await getEnvAsync();
+
+  const { results: clients } = await env.DB_CORE
+    .prepare(
+      `SELECT customer_id, status FROM coach_connections
+       WHERE coach_id = ? AND status IN ('pending','active')`,
+    )
+    .bind(coachId)
+    .all<{ customer_id: string; status: string }>();
+
+  await env.DB_CORE
+    .prepare(
+      `UPDATE coach_connections
+       SET status = 'removed', removed_at = strftime('%Y-%m-%dT%H:%M:%fZ','now'),
+           updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+       WHERE coach_id = ? AND status IN ('pending','active')`,
+    )
+    .bind(coachId)
+    .run();
+
+  await env.DB_SESSIONS
+    .prepare(
+      `UPDATE client_invitations SET status = 'revoked'
+       WHERE coach_id = ? AND status = 'pending'`,
+    )
+    .bind(coachId)
+    .run();
+
+  const activeClients = (clients ?? []).filter((c) => c.status === "active");
+  if (activeClients.length === 0) return;
+
+  const nameRow = await env.DB_CORE
+    .prepare(
+      `SELECT cp.display_name, p.full_name
+       FROM coach_profiles cp JOIN profiles p ON p.id = cp.id
+       WHERE cp.id = ? LIMIT 1`,
+    )
+    .bind(coachId)
+    .first<{ display_name: string | null; full_name: string | null }>();
+  const coachName = nameRow?.display_name ?? nameRow?.full_name ?? "Your coach";
+
+  for (const c of activeClients) {
+    try {
+      await env.EMAIL_QUEUE.send({
+        type:      "coach_cancelled_client_notice",
+        userId:    c.customer_id,
+        coachName,
+      });
+    } catch (err) {
+      log.error("client_notice_enqueue_failed", { coachId, clientId: c.customer_id, err });
+    }
+  }
+
+  void writeAuditLog(null, {
+    userId:       coachId,
+    action:       "coach.subscription.cancelled",
+    resourceType: "subscription",
+    resourceId:   coachId,
+    success:      true,
+    metadata:     { clientsNotified: activeClients.length },
+  });
 }
 
 async function handleTrialWillEnd(sub: Stripe.Subscription) {
@@ -389,6 +508,7 @@ async function upsertCoachSubscription(
   sub: Stripe.Subscription,
   customerId: string,
   priceId: string | null,
+  isCreated: boolean,
 ): Promise<void> {
   const env = await getEnvAsync();
   const coachPlan = coachPlanForPriceId(priceId);
@@ -400,9 +520,9 @@ async function upsertCoachSubscription(
   // Resolve coach user id + prior cancel state: existing row by customer,
   // else metadata.coach_id.
   const existing = await env.DB_CORE
-    .prepare("SELECT coach_id, cancel_at_period_end FROM coach_subscriptions WHERE stripe_customer_id = ? LIMIT 1")
+    .prepare("SELECT coach_id, plan, cancel_at_period_end FROM coach_subscriptions WHERE stripe_customer_id = ? LIMIT 1")
     .bind(customerId)
-    .first<{ coach_id: string; cancel_at_period_end: number | null }>();
+    .first<{ coach_id: string; plan: string | null; cancel_at_period_end: number | null }>();
 
   let coachId: string | null = existing?.coach_id ?? null;
   if (!coachId) {
@@ -462,6 +582,18 @@ async function upsertCoachSubscription(
     .run();
   const { invalidateGateCache } = await import("@/lib/subscription");
   await invalidateGateCache(env.KV_CACHE, coachId);
+
+  if (isCreated) {
+    track(env, "subscription_started", { userId: coachId, coachId, planTier: coachPlan });
+    if (status === "trialing") track(env, "trial_started", { userId: coachId, coachId, planTier: coachPlan });
+  } else if (existing?.plan && existing.plan !== coachPlan) {
+    const rank: Record<string, number> = { starter: 1, growth: 2, pro: 3 };
+    track(
+      env,
+      (rank[coachPlan] ?? 0) > (rank[existing.plan] ?? 0) ? "subscription_upgraded" : "subscription_downgraded",
+      { userId: coachId, coachId, planTier: coachPlan, metadata: { from: existing.plan } },
+    );
+  }
 
   if (newlyScheduledCancel) {
     await notifyAdminOfScheduledCancel({
@@ -552,7 +684,10 @@ export async function POST(req: NextRequest) {
     switch (event.type) {
       case "customer.subscription.created":
       case "customer.subscription.updated":
-        await handleSubscriptionUpsert(event.data.object as Stripe.Subscription);
+        await handleSubscriptionUpsert(
+          event.data.object as Stripe.Subscription,
+          event.type === "customer.subscription.created",
+        );
         break;
       case "customer.subscription.deleted":
         await handleSubscriptionDeleted(event.data.object as Stripe.Subscription);

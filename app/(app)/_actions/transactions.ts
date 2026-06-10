@@ -14,6 +14,7 @@ import { isPaymentNetwork } from "@/lib/merchants/variable-spend";
 import { uuid as uuidSchema } from "@/schemas/primitives";
 import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
 import { ledgerForUser } from "@/lib/db/ledger";
+import { track } from "@/lib/analytics/track";
 import { getDbs } from "./shared";
 
 // ── Transactions ─────────────────────────────────────────────────────────────
@@ -254,6 +255,7 @@ export async function updateTransactionCategory(
   // can change the icon/color shown alongside a recurring entry. Cheap
   // to bust here so the dashboard reflects the change on next render.
   await invalidateRecurringCaches(user.id, env);
+  track(env, "transaction_categorized", { userId: user.id, metadata: { surface: "web" } });
   await flushBookmark(core, ledger);
   revalidatePath("/app/transactions");
   revalidatePath("/app/budget");

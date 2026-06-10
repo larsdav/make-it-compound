@@ -137,7 +137,7 @@ export default function PayPeriodCard({ initialSchedule, monthlyExpectedCents, t
           <label className="block">
             <span className="block text-xs text-gray-500 dark:text-gray-400 mb-1">Per check (optional)</span>
             <input
-              type="number"
+              type="text"
               inputMode="decimal"
               placeholder="2,000"
               value={amountStr}

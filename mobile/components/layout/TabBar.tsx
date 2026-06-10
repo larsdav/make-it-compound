@@ -1,0 +1,88 @@
+import { Pressable, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import type { BottomTabBarProps } from "@react-navigation/bottom-tabs";
+import * as Haptics from "expo-haptics";
+import { colors } from "../../constants/colors";
+import { MIN_TOUCH_TARGET } from "../../constants/spacing";
+
+export type TabBarVariant = "consumer" | "coach";
+
+interface TabConfig {
+  icon: string;
+  label: string;
+}
+
+/** route name → glyph + label. Emoji glyphs for Session 1; Session 2 swaps
+ *  in the icon set without touching the layout. */
+const CONSUMER_TABS: Record<string, TabConfig> = {
+  index: { icon: "🏠", label: "Home" },
+  budget: { icon: "💰", label: "Budget" },
+  transactions: { icon: "🧾", label: "Transactions" },
+  accounts: { icon: "🏦", label: "Accounts" },
+  coach: { icon: "🤝", label: "Coach" },
+};
+
+const COACH_TABS: Record<string, TabConfig> = {
+  index: { icon: "📊", label: "Dashboard" },
+  clients: { icon: "👥", label: "Clients" },
+  settings: { icon: "⚙️", label: "Settings" },
+};
+
+export function TabBar({ state, navigation, variant }: BottomTabBarProps & { variant: TabBarVariant }) {
+  const insets = useSafeAreaInsets();
+  const tabs = variant === "consumer" ? CONSUMER_TABS : COACH_TABS;
+
+  // Hide the bar when the focused tab has navigated into a nested screen
+  // (e.g. transactions/[id]) — detail screens get the full viewport.
+  const focusedRoute = state.routes[state.index];
+  const nestedIndex = focusedRoute?.state?.index;
+  if (typeof nestedIndex === "number" && nestedIndex > 0) return null;
+
+  return (
+    <View
+      className="flex-row border-t border-border bg-surface"
+      style={{ paddingBottom: insets.bottom }}
+    >
+      {state.routes.map((route, index) => {
+        const config = tabs[route.name];
+        if (!config) return null; // hidden/nested routes don't get a tab
+        const focused = state.index === index;
+
+        return (
+          <Pressable
+            key={route.key}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: focused }}
+            accessibilityLabel={config.label}
+            className="flex-1 items-center justify-center py-2"
+            style={{ minHeight: MIN_TOUCH_TARGET + 6 }}
+            onPress={() => {
+              void Haptics.selectionAsync();
+              const event = navigation.emit({
+                type: "tabPress",
+                target: route.key,
+                canPreventDefault: true,
+              });
+              if (!focused && !event.defaultPrevented) {
+                navigation.navigate(route.name);
+              }
+            }}
+          >
+            <Text className="text-lg" style={{ opacity: focused ? 1 : 0.45 }}>
+              {config.icon}
+            </Text>
+            <Text
+              className="font-sans text-[10px]"
+              style={{
+                color: focused ? colors.primary : colors.mutedForeground,
+                fontWeight: focused ? "600" : "400",
+              }}
+            >
+              {config.label}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}

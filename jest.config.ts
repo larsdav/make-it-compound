@@ -64,7 +64,7 @@ const config: Config = {
   testPathIgnorePatterns: [
     "/node_modules/",
     "/e2e/",
-    "/apps/mobile/",
+    "/mobile/",
     "/\\.claude/",
   ],
   modulePathIgnorePatterns: ["/\\.claude/"],

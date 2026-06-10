@@ -84,6 +84,10 @@ export async function POST(req: NextRequest) {
     plaidItemId = data.item_id;
   } catch (err) {
     const info = classifyPlaidError(err);
+    track(env, "plaid_connection_failed", {
+      userId:   user.id,
+      metadata: { stage: "exchange", code: info.errorCode ?? "" },
+    });
     return apiError(502, info.userMessage, { code: info.errorCode });
   }
 
@@ -113,6 +117,7 @@ export async function POST(req: NextRequest) {
     // PlaidOnboardingWorkflow (default), falling back to PLAID_QUEUE if the
     // binding isn't deployed in this env. The consumer drains either path.
     await triggerInitialSync(env, plaidItemId, user.id);
+    track(env, "plaid_reconnected", { userId: user.id });
     return NextResponse.json({ itemId: existing.id, reLinked: true });
   }
 
@@ -259,7 +264,12 @@ export async function POST(req: NextRequest) {
     // Persisting the Item failed — release it at Plaid so it doesn't orphan.
     await releaseOrphanedItem("persist_batch");
     log.error("exchange_persist_failed", { plaidItemId, err });
-    return apiError(500, "We connected your bank but couldn't save it. Please try again.");
+    track(env, "plaid_connection_failed", {
+      userId:   user.id,
+      metadata: { stage: "persist" },
+    });
+    const { APP_ERRORS } = await import("@/lib/errors/messages");
+    return apiError(500, APP_ERRORS.bankSaveFailed);
   }
   if (repointed > 0) {
     log.info("relink_repointed_accounts", { repointed, itemRowId });
@@ -289,6 +299,18 @@ export async function POST(req: NextRequest) {
       institution_name: institutionName ?? "",
     },
   });
+
+  // Activation funnel: a first bank link that lands while onboarding is still
+  // open counts as the funnel's "plaid connected" step. One indexed read.
+  try {
+    const ob = await env.DB_CORE
+      .prepare("SELECT onboarding_completed_at FROM profiles WHERE id = ? LIMIT 1")
+      .bind(user.id)
+      .first<{ onboarding_completed_at: string | null }>();
+    if (ob && !ob.onboarding_completed_at) {
+      track(env, "onboarding_plaid_connected", { userId: user.id });
+    }
+  } catch { /* funnel event is best-effort */ }
 
   // Confirmation email — fire-and-forget so a Resend outage doesn't block
   // the user's return to the accounts page.

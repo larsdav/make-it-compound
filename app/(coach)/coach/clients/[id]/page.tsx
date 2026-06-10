@@ -53,6 +53,11 @@ export default async function CoachClientPage({
     metadata:   { connection_id: access.connectionId, route: "coach/clients" },
   });
 
+  if (!access.isAdminBypass) {
+    const { track } = await import("@/lib/analytics/track");
+    track(await getEnvAsync(), "coach_client_dashboard_viewed", { userId: user.id, coachId: user.id });
+  }
+
   // Session notes only exist for true coaches viewing their own client.
   // Admin bypass viewers don't see notes — that's a privacy boundary the
   // session-notes spec specifically calls out.

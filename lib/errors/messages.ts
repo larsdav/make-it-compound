@@ -1,0 +1,82 @@
+/**
+ * User-facing error message constants.
+ *
+ * Every message follows the same formula:
+ *   1. What happened (plain English, no jargon, no raw codes)
+ *   2. What it means for the user (data? access?)
+ *   3. What to do next (one actionable step, or "no action needed")
+ *
+ * Rules:
+ *  - Display sites import from here instead of hardcoding strings, so copy
+ *    is reviewable in one place and never drifts per-surface.
+ *  - NEVER put a raw provider error (Plaid/Stripe/Supabase/D1) in any of
+ *    these. Raw detail goes to logs/Sentry via lib/log — the user gets the
+ *    constant. (Plaid-specific copy lives in the USER_MESSAGES map in
+ *    lib/plaid.ts, keyed by Plaid error code — same rules apply there.)
+ *  - Keep these `as const` so call sites stay typed as string literals.
+ */
+
+/** Generic fallbacks — used by toUserMessage() in lib/errors.ts. */
+export const GENERIC_ERRORS = {
+  fallback:        "Something went wrong. Please try again.",
+  duplicate:       "That value already exists. Please use a different one.",
+  referenced:      "This item is referenced elsewhere and cannot be changed.",
+  notFound:        "The requested item could not be found.",
+  noPermission:    "You don't have permission to do that.",
+  sessionExpired:  "Your session has expired. Please sign in again.",
+  network:         "Network error. Please check your connection and try again.",
+  /** Client-side catch when a Server Action throws (dropped connection). */
+  unreachable:     "Couldn't reach the server. Check your connection and try again.",
+} as const;
+
+/** Magic-link sign-in failures — rendered on /login from the error code. */
+export const AUTH_LINK_ERRORS: Record<string, string> = {
+  link_invalid:       "That sign-in link couldn't be verified. Request a new one below.",
+  link_expired:       "That sign-in link expired. Links are valid for 1 hour — request a new one below.",
+  link_already_used:  "That sign-in link has already been used. Request a fresh one below.",
+  link_cross_browser: "Open the email in the same browser where you requested the link. If your mail app previews links, open it in a real browser tab and request a new one below.",
+  link_state_lost:    "Your browser dropped the secure session for that link. Open this page in a normal (non-incognito) tab in the same browser, then request a new one.",
+  missing_code:       "The sign-in link was incomplete. Please request a new one.",
+};
+
+export const AUTH_ERRORS = {
+  linkFallback:  "Something went wrong. Please try signing in again.",
+  codeInvalid:   "Code is invalid or has expired. Request a new one.",
+  tooManyTries:  "Too many attempts. Please wait a few minutes.",
+  tooManySends:  "Too many requests. Please wait a few minutes and try again.",
+} as const;
+
+/** Coach workspace — notes, action items, messages, proposals. */
+export const COACH_ERRORS = {
+  noteEmpty:        "The note is empty — write something before saving.",
+  noteTooLong:      "This note is too long to save. Shorten it to under 20,000 characters.",
+  noteSaveFailed:   "Your note couldn't be saved. Check your connection and try again — your draft is still here.",
+  noteUpdateFailed: "Your changes couldn't be saved. Check your connection and try again — your edits are still here.",
+  noteDeleteFailed: "The note couldn't be deleted. Try again in a moment — nothing was changed.",
+  actionItemSaveFailed:   "The action item couldn't be saved. Check your connection and try again.",
+  actionItemUpdateFailed: "The change couldn't be saved. Check your connection and try again.",
+  messageSendFailed:      "Your message couldn't be sent. Check your connection and try again — your draft is still here.",
+  proposalSaveFailed:     "The goal proposal couldn't be saved. Check your connection and try again.",
+  goalCreateFailed:       "The goal couldn't be created. Try again — nothing was saved.",
+  inviteCreateFailed:     "The invitation couldn't be created. Try again in a moment.",
+  inviteEmailFailed:      "The invitation was created, but the email didn't send. Copy the invite link from your invitations list and share it directly.",
+  inviteAlreadyAccepted:  "This client has already accepted your invitation and is connected to your account.",
+  applySaveFailed:        "Your application couldn't be submitted. Nothing was lost — please try again, and contact support if it keeps failing.",
+  approveFailed:          "The approval didn't go through. No changes were made — try again.",
+  rejectFailed:           "The rejection didn't go through. No changes were made — try again.",
+} as const;
+
+/** Consumer app surfaces. */
+export const APP_ERRORS = {
+  billSaveFailed:    "The bill couldn't be saved. Check your connection and try again.",
+  emailSendFailed:   "The email couldn't be sent. Your data is unchanged — try again in a few minutes.",
+  bankSaveFailed:    "We connected your bank but couldn't save it. Please try again.",
+} as const;
+
+/** Stripe / billing surfaces. */
+export const BILLING_ERRORS = {
+  paymentFailed:
+    "Your payment didn't go through. Check that your card details are current — your access continues until the end of the period already paid for.",
+  checkoutFailed:
+    "We couldn't start the checkout. Nothing was charged — try again in a moment.",
+} as const;

@@ -74,6 +74,14 @@ action has a parallel REST mirror backed by the same shared SQL helper.
 | `sendClientMessage` / `markClientThreadRead` (client→coach chat) | `GET` / `POST` / `PATCH /api/coach/messages` — coach id resolved server-side from the active connection; shapes `coachMessagesResponseSchema` / `coachMessageSendResponseSchema`. Mobile screen: `apps/mobile/app/(app)/coach-messages.tsx`. |
 | `sendCoachMessage` / `markCoachThreadRead` (coach→client chat) | `GET` / `POST` / `PATCH /api/coach/clients/[clientId]/messages` — `assertCoachAccess` gate; admin bypass can read but not send. (Coach-facing; no mobile coach client yet.) |
 
+**Billing cancellation flow** is API-first (no Server Action — the web UI
+calls the same routes mobile would): `POST /api/stripe/cancel` (`{reason,
+details?}`), `POST /api/stripe/pause` (`{months:1|2|3}`), `POST
+/api/stripe/resume`, `POST /api/coach/stripe/cancel` (`{reason, details?,
+acknowledgeClients?}`, 409 `acknowledge_required` carries `activeClients`).
+A native cancel/pause screen is **deferred** — mobile users manage billing on
+the web settings page for now.
+
 **Read-only card mirrors** (server-rendered web cards exposed as GET for the
 mobile dashboard, no Server Action behind them):
 

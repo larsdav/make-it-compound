@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import SignInForm from "@/app/(auth)/auth/sign-in/SignInForm";
+import { AUTH_LINK_ERRORS, AUTH_ERRORS } from "@/lib/errors/messages";
 
 export const metadata: Metadata = {
   title: "Log in",
@@ -19,16 +20,10 @@ export default async function LoginPage({
 }) {
   const { next, error: errorCode, eid } = await searchParams;
 
-  const ERROR_MESSAGES: Record<string, string> = {
-    link_invalid:       "That sign-in link couldn't be verified. Request a new one below.",
-    link_expired:       "That sign-in link expired. Links are valid for 1 hour — request a new one below.",
-    link_already_used:  "That sign-in link has already been used. Request a fresh one below.",
-    link_cross_browser: "Open the email in the same browser where you requested the link. If your mail app previews links, open it in a real browser tab and request a new one below.",
-    link_state_lost:    "Your browser dropped the secure session for that link. Open this page in a normal (non-incognito) tab in the same browser, then request a new one.",
-    missing_code:       "The sign-in link was incomplete. Please request a new one.",
-  };
+  // Copy lives in lib/errors/messages.ts so every auth surface shows the
+  // same words for the same failure.
   const baseMessage = errorCode
-    ? (ERROR_MESSAGES[errorCode] ?? "Something went wrong. Please try signing in again.")
+    ? (AUTH_LINK_ERRORS[errorCode] ?? AUTH_ERRORS.linkFallback)
     : undefined;
   const initialError = baseMessage && eid ? `${baseMessage} (Ref: ${eid})` : baseMessage;
 

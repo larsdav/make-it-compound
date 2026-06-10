@@ -4,11 +4,12 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { updateProfile } from "@/app/(app)/actions";
-import { setOnboardingStep, completeOnboarding, saveOnboardingAnswers, acceptOnboardingTerms } from "./actions";
+import { setOnboardingStep, completeOnboarding, saveOnboardingAnswers, acceptOnboardingTerms, skipOnboardingPlaid } from "./actions";
 import type { BiggestStress, EmergencyFund } from "@/schemas/domain/lifecycle";
 import { validateRequired, validateHouseholdSize, validateAmount, hasErrors } from "@/lib/form-validation";
 import { PlaidLinkButton } from "@/components/plaid/PlaidLinkButton";
 import { logClientError } from "@/lib/log-client";
+import { GENERIC_ERRORS } from "@/lib/errors/messages";
 
 interface Props {
   email: string;
@@ -81,7 +82,7 @@ export default function OnboardingWizard({ email, profile, hasAccounts, initialS
       // Server action threw (dropped connection / aborted RPC) — reset out of
       // the saving state so the wizard isn't stuck on a disabled button.
       logClientError("onboarding.save_profile_failed", e, { module: "onboarding.wizard" });
-      setServerError("Couldn't reach the server. Check your connection and try again.");
+      setServerError(GENERIC_ERRORS.unreachable);
       setSaving(false);
       return;
     }
@@ -112,7 +113,7 @@ export default function OnboardingWizard({ email, profile, hasAccounts, initialS
       // Success is a framework-handled server redirect (not a catchable throw),
       // so landing here is a genuine failure — reset out of the saving state.
       logClientError("onboarding.complete_failed", e, { module: "onboarding.wizard" });
-      setServerError("Couldn't reach the server. Check your connection and try again.");
+      setServerError(GENERIC_ERRORS.unreachable);
       setSaving(false);
       return;
     }
@@ -209,7 +210,7 @@ export default function OnboardingWizard({ email, profile, hasAccounts, initialS
                   res = await acceptOnboardingTerms({ accepted: true, ua: navigator.userAgent });
                 } catch (e) {
                   logClientError("onboarding.accept_terms_failed", e, { module: "onboarding.wizard" });
-                  setServerError("Couldn't reach the server. Check your connection and try again.");
+                  setServerError(GENERIC_ERRORS.unreachable);
                   setSaving(false);
                   return;
                 }
@@ -274,13 +275,11 @@ export default function OnboardingWizard({ email, profile, hasAccounts, initialS
                 <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-gray-400" aria-hidden="true">$</span>
                 <input
                   id="ob-income"
-                  type="number"
+                  type="text"
+                  inputMode="decimal"
                   value={monthlyIncome}
                   onChange={e => { setMonthlyIncome(e.target.value); setFieldErrors(f => ({ ...f, monthly_income: null })); }}
                   placeholder="5000"
-                  min="0"
-                  max="999999999"
-                  step="0.01"
                   aria-describedby={fieldErrors.monthly_income ? "ob-income-err" : "ob-income-hint"}
                   aria-invalid={!!fieldErrors.monthly_income}
                   className={`${fieldErrors.monthly_income ? inputErrCls : inputCls} pl-7`}
@@ -464,7 +463,12 @@ export default function OnboardingWizard({ email, profile, hasAccounts, initialS
                     onLinked={() => goToStep(3)}
                   />
                   <button
-                    onClick={() => goToStep(3)}
+                    onClick={() => {
+                      // Record the skip server-side (audit + funnel event);
+                      // non-blocking — the wizard advances immediately.
+                      void skipOnboardingPlaid();
+                      goToStep(3);
+                    }}
                     className="w-full py-2.5 border border-stone-200 dark:border-gray-700 rounded-xl text-sm font-medium text-gray-500 dark:text-gray-400 hover:border-stone-300 dark:hover:border-gray-600 transition-colors"
                   >
                     Skip for now

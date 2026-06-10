@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<!-- Android adaptive icon foreground. Background is provided by app.json
-     (#085041). Centered, generous padding for the system mask. -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
-  <path d="M 700 380 a 200 200 0 1 0 0 264"
-        stroke="#FAF8F4" stroke-width="72" stroke-linecap="round" fill="none"/>
-  <path d="M 400 620 L 480 540 L 540 600 L 670 470"
-        stroke="#EF9F27" stroke-width="36" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
-</svg>

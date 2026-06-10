@@ -10,6 +10,7 @@ import { uuid as uuidSchema } from "@/schemas/primitives";
 import { flushBookmark } from "@/lib/db/server-session";
 import { ledgerForUser } from "@/lib/db/ledger";
 import { dbCoverFromCategory } from "@/lib/mutations";
+import { track } from "@/lib/analytics/track";
 import { getDbs, log } from "./shared";
 
 // ── Budget ───────────────────────────────────────────────────────────────────
@@ -39,6 +40,18 @@ export async function upsertBudgets(
   const user = await requireRequestUser();
   const { core, env } = await getDbs();
   const { householdId } = await getHouseholdKey(user.id, env);
+
+  // Activation funnel: detect the user's first-ever budget row BEFORE the
+  // upsert so we can fire onboarding_budget_created exactly once. Cheap
+  // indexed count; budget saves are infrequent.
+  let hadBudgets = true;
+  try {
+    const n = await core
+      .prepare("SELECT COUNT(*) AS n FROM budgets WHERE user_id = ?")
+      .bind(user.id)
+      .first<{ n: number }>();
+    hadBudgets = (n?.n ?? 0) > 0;
+  } catch { /* funnel detection is best-effort */ }
 
   try {
     // Pre-compute the list of every household member id so we can find
@@ -102,6 +115,8 @@ export async function upsertBudgets(
   } catch (err) {
     return { error: toUserMessage(err) };
   }
+  track(env, "budget_category_edited", { userId: user.id, value: items.length });
+  if (!hadBudgets) track(env, "onboarding_budget_created", { userId: user.id });
   await flushBookmark(core);
   revalidatePath("/app/budget");
   return {};

@@ -17,6 +17,7 @@ import { createPlaidClient, callPlaid, classifyPlaidError } from "@/lib/plaid";
 import { decryptPlaidAccessToken, decryptAccountMask } from "@/lib/encryption";
 import { ledgerForUser } from "@/lib/db/ledger";
 import { auditAction } from "@/lib/audit";
+import { track } from "@/lib/analytics/track";
 
 export async function POST(
   _req: NextRequest,
@@ -74,6 +75,11 @@ export async function POST(
     )
     .bind(user.id, itemId)
     .run();
+
+  track(env, "plaid_item_removed", {
+    userId:   user.id,
+    metadata: { reason: "user_initiated" },
+  });
 
   void auditAction({
     userId:       user.id,

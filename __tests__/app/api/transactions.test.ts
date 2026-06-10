@@ -74,6 +74,77 @@ describe("GET /api/transactions", () => {
   });
 });
 
+describe("GET /api/transactions — cursor pagination", () => {
+  const row = (date: string, id: string) => ({
+    id, date, merchant_name: null, name: "x", amount_cents: 100,
+    category_id: null, account_id: "acc1", notes: null, pending: 0,
+    merchant_logo_url: null, created_at: `${date}T00:00:00Z`, excluded_from_rate: 0,
+  });
+
+  it("emits nextCursor from the LAST RETURNED row when limit+1 rows come back", async () => {
+    // limit=2, DB returns 3 rows (the route queries limit+1 to detect a next page).
+    env.DB_LEDGER._stmt.all.mockResolvedValue({
+      success: true, meta: {},
+      results: [row("2026-05-15", "t3"), row("2026-05-14", "t2"), row("2026-05-13", "t1")],
+    });
+    const { GET } = await import("@/app/api/transactions/route");
+    const res = await GET(new NextRequest("http://localhost/api/transactions?limit=2"));
+    const body = await res.json() as { transactions: Array<{ id: string }>; nextCursor: string | null };
+
+    expect(body.transactions.map((t) => t.id)).toEqual(["t3", "t2"]);
+    // Cursor is "<date>|<id>" of the last row the CLIENT received — not the peeked row.
+    expect(body.nextCursor).toBe("2026-05-14|t2");
+  });
+
+  it("returns nextCursor:null when exactly limit rows exist (no phantom page)", async () => {
+    env.DB_LEDGER._stmt.all.mockResolvedValue({
+      success: true, meta: {},
+      results: [row("2026-05-15", "t2"), row("2026-05-14", "t1")],
+    });
+    const { GET } = await import("@/app/api/transactions/route");
+    const res = await GET(new NextRequest("http://localhost/api/transactions?limit=2"));
+    const body = await res.json() as { transactions: unknown[]; nextCursor: string | null };
+    expect(body.transactions).toHaveLength(2);
+    expect(body.nextCursor).toBeNull();
+  });
+
+  it("translates the cursor into a keyset WHERE on (date, id) — never OFFSET", async () => {
+    env.DB_LEDGER._stmt.all.mockResolvedValue({ success: true, meta: {}, results: [] });
+    const { GET } = await import("@/app/api/transactions/route");
+    await GET(new NextRequest("http://localhost/api/transactions?limit=10&cursor=2026-05-14%7Ct2"));
+
+    const sql = env.DB_LEDGER.prepare.mock.calls.at(-1)![0] as string;
+    expect(sql).toContain("(date < ? OR (date = ? AND id < ?))");
+    expect(sql).not.toMatch(/OFFSET/i);
+    expect(sql).toContain("ORDER BY date DESC, id DESC");
+
+    const binds = env.DB_LEDGER._stmt.bind.mock.calls.at(-1)!;
+    // user_id leads (composite index), then the keyset triple, then limit+1.
+    expect(binds[0]).toBe(USER_A);
+    expect(binds.slice(1, 4)).toEqual(["2026-05-14", "2026-05-14", "t2"]);
+    expect(binds.at(-1)).toBe(11);
+  });
+
+  it("400 for a malformed cursor (missing the id half)", async () => {
+    const { GET } = await import("@/app/api/transactions/route");
+    const res = await GET(new NextRequest("http://localhost/api/transactions?cursor=2026-05-14"));
+    expect(res.status).toBe(400);
+  });
+
+  it("always scopes the query to the session user_id, even with every filter set", async () => {
+    env.DB_LEDGER._stmt.all.mockResolvedValue({ success: true, meta: {}, results: [] });
+    const { GET } = await import("@/app/api/transactions/route");
+    const ACC = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+    await GET(new NextRequest(
+      `http://localhost/api/transactions?from=2026-01-01&to=2026-06-01&account_id=${ACC}&category_id=uncategorized`,
+    ));
+    const sql = env.DB_LEDGER.prepare.mock.calls.at(-1)![0] as string;
+    expect(sql).toContain("user_id = ?");
+    const binds = env.DB_LEDGER._stmt.bind.mock.calls.at(-1)!;
+    expect(binds[0]).toBe(USER_A);
+  });
+});
+
 describe("PATCH /api/transactions/[id]", () => {
   it("404 when no row matches user_id (cross-user attempt)", async () => {
     // Simulate "row belongs to another user" — UPDATE affects 0 rows.

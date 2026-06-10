@@ -41,8 +41,9 @@ reverted/deleted/regressed.
 | Home/pricing/blog/resources, Sanity, legal acceptance, naming | [specs/marketing-content-legal.md](specs/marketing-content-legal.md) |
 
 Operational/architectural references also live under `docs/` (ai-usage, api,
-background-jobs, cold-start-and-worker-split, data-retention, db-split-plan,
-health-check, infrastructure, ledger-sharding-runbook, production-audit,
+background-jobs, cold-start-and-worker-split, competitive-matrix, data-retention,
+db-split-plan, health-check, infrastructure, ledger-sharding-runbook,
+production-audit, runbook (disaster recovery — root `RUNBOOK.md` is routine ops),
 scale-roadmap, test-coverage-analysis, workflows), plus `README.md`, `RUNBOOK.md`,
 `SECURITY.md`. **New devs start with [docs/app-overview.md](docs/app-overview.md)**
 — the whole-app front door (zones, every UI surface, flows) that links into the
@@ -50,11 +51,46 @@ specs.
 
 ---
 
+## Mobile app (rebuilt 2026-06-09 — Session 1 of 3)
+
+The previous client at `apps/mobile/` was **deleted and replaced** by a
+greenfield rebuild at **`mobile/`** (Expo SDK 54) plus **`packages/shared`**
+(types/schemas/utils shared web↔mobile). The old app is recoverable from git
+history before the 2026-06-09 working tree if ever needed. Build state, API
+inventory, and binding architecture decisions:
+[mobile/docs/session-handoff.md](mobile/docs/session-handoff.md) — read it
+before any mobile work. Sessions 2/3 fill in the product screens.
+
+**Stack:** Expo SDK 54 · expo-router v6 (typed routes) · NativeWind v4
+(Tailwind **3** config mirroring the `app/globals.css` brand tokens) ·
+Reanimated v4 · TanStack Query 5 · Zustand 5 · supabase-js on
+expo-secure-store. Auth = magic link via `signInWithOtp` + deep link
+`compound://auth/verify` + TOTP MFA; every API call sends
+`Authorization: Bearer <access token>` (resolved by `lib/auth/api-user.ts`).
+
+**Install/build gotchas (hard-won, do not regress):**
+- `mobile/` is **NOT an npm workspace** — own `node_modules` + lockfile
+  (`cd mobile && npm install`), shared package linked via
+  `file:../packages/shared`. Workspace hoisting resolves NativeWind against
+  the web app's Tailwind v4 and breaks (NativeWind requires v3).
+- `babel-preset-expo` is an explicit devDependency pinned to the SDK line
+  (`~54.0.11`); newer majors drop transforms this Hermes still needs
+  (symptom: `hermesc` "private properties are not supported").
+- Metro config is `metro.config.cjs`; debug config errors with
+  `node -e "require('./metro.config.cjs')"` — Metro's `import()` fallback
+  masks the real error on Windows.
+- Root `tsconfig.json` / `eslint.config.mjs` / `jest.config.ts` exclude
+  `mobile/` + `packages/` — keep it that way. Shared-utils tests run in root
+  jest (`npx jest packages/shared`); mobile verification is
+  `cd mobile && npx tsc --noEmit && npx expo export --platform ios`.
+
 ## Web ↔ Mobile parity (enforce on every change)
 
-**The web app and the mobile app (`apps/mobile/`) must stay in sync.** Any change
+**The web app and the mobile app (`mobile/`) must stay in sync.** Any change
 to web behavior MUST be made mobile-friendly and mirrored to the mobile app so the
-two clients never diverge.
+two clients never diverge. *(Transitional note: until Sessions 2/3 land, most
+product screens are placeholders — parity for those means updating the
+endpoint/types layer and noting the screen work in the handoff doc.)*
 
 - **New/changed consumer behavior needs its REST mirror.** Web uses Server Actions;
   mobile can't call those. Every consumer-facing Server Action has a parallel
@@ -69,8 +105,8 @@ two clients never diverge.
   mobile depends on them.
 - **Mirror the UI/flow, not just the endpoint.** A new screen, field, or flow on
   web should have a corresponding implementation (or a tracked follow-up) in
-  `apps/mobile/`. If you intentionally defer the mobile side, say so explicitly and
-  note it in `apps/mobile/README.md` — don't let it silently drift.
+  `mobile/`. If you intentionally defer the mobile side, say so explicitly and
+  note it in `mobile/docs/session-handoff.md` — don't let it silently drift.
 - **A web change is not "done" until the mobile impact is handled** (mirrored, or
   explicitly deferred with a note). Treat this like the docs/spec rule: same change,
   not later.
@@ -150,8 +186,8 @@ with an error — add the comment before running. Files already recorded in
     all six DBs for the given env in one run.
   - The script is idempotent — running it twice is safe. The `schema_migrations`
     table records each applied filename; already-applied files are skipped.
-  - New migration files must have a `-- Apply to: compound-<db>` comment on
-    line 1 or 2. The script errors if the comment is missing.
+  - New migration files must have a `-- Apply to: compound-<db>` comment in
+    the first 5 lines. The script errors if the comment is missing.
   - **Per-env DB names:** prod uses the plain name (`compound-core`, etc.);
     dev appends `-dev`. The `--env dev` flag (used by `migrate:dev`) handles
     this automatically.
@@ -173,13 +209,13 @@ spec; these are the short enforce-in-review versions kept in always-on context.
 
 **Active contracts (enforce in review):**
 - **Profile-cache invalidation.** The middleware serves the per-request profile
-  row from KV (`profile:<userId>`, 30s, in [lib/subscription.ts](lib/subscription.ts)).
+  row from KV (`profile:<userId>`, 300s, in [lib/subscription.ts](lib/subscription.ts)).
   Any new code path that writes a cached profile column — `role`,
   `onboarding_completed_at`, `deletion_scheduled_at`, `full_name`,
   `preferred_timezone`, `avatar_r2_key`, `household_id` — MUST call
   `invalidateProfileCache(env.KV_CACHE, userId)`. Gate columns (`role`,
   onboarding/deletion) are correctness-critical; cosmetic columns tolerate the
-  30s TTL but should still bust. (Detail: [specs/auth-and-sessions.md](specs/auth-and-sessions.md).)
+  5-min TTL but should still bust. (Detail: [specs/auth-and-sessions.md](specs/auth-and-sessions.md).)
 - **Category-cache invalidation.** After any create/update/delete/archive of a
   category, call `invalidateCategoriesForUser(userId, env)` (KV `categories:<userId>:v3`,
   in [lib/categories-cache.ts](lib/categories-cache.ts)).
@@ -207,8 +243,21 @@ spec; these are the short enforce-in-review versions kept in always-on context.
   Call `invalidateCoachDirectoryCache(env)` after any change to directory
   eligibility — application approval + `is_accepting_clients` toggle already do.
 - **API error shape.** All NEW `/api/*` routes MUST return `{ error, code?, issues? }`
-  via the `apiError()` helper in `lib/api-error.ts`. Migration of the ~22 legacy
-  routes is incremental — convert as you touch them.
+  via the `apiError()` helper in `lib/api-error.ts`. Migration of the legacy
+  routes is incremental — convert as you touch them (14 remain as of 2026-06-09;
+  see docs/codebase-audit-2026-06-09.md §1.4 — webhooks/beacons stay bespoke).
+- **User-facing error copy lives in [lib/errors/messages.ts](lib/errors/messages.ts).**
+  Never return a raw provider/D1 error (`err.message`) or a code slug
+  (`insert_failed`) to a user — log the detail, return a constant. Messages
+  follow *what happened → what it means → what to do*. Inventory:
+  docs/error-inventory-2026-06-09.md. (Plaid-code-specific copy stays in the
+  `USER_MESSAGES` map in `lib/plaid.ts`.)
+- **Product analytics via `track()` ([lib/analytics/track.ts](lib/analytics/track.ts)).**
+  New meaningful user actions get a `CompoundEvent` + a `track()` call at the
+  shared seam (lib helper where both web action + REST mirror pass through).
+  Never await it; never include PII (email/name/IP/merchant). Blob slots
+  blob1–blob4 are position-frozen (dashboards query them); new dimensions are
+  APPENDED (planTier = blob5). Event→call-site map: docs/product-analytics.md.
 - **`category.kind` vs `flow_role`.** `kind` ('expense'|'income'|'transfer'|'reward'|'interest')
   is the cash-flow axis every savings-rate / safe-to-spend / cash-flow aggregate
   keys off via `transferExclusionClause`. `flow_role` ('saving'|'investing'|'debt_paydown'|null)
@@ -284,6 +333,7 @@ JOBS_TRIGGER_SECRET=                # Bearer token for /api/jobs/reconcile + /ap
 MAINTENANCE_BYPASS_TOKEN=           # Token to bypass maintenance mode via ?mic-bypass=<token>. Sets a 24h HttpOnly cookie. `openssl rand -hex 32`.
 ADMIN_EMAIL=                        # Email of the single platform admin. /admin/* is gated by this AND role='admin'.
 TURNSTILE_SECRET_KEY=               # Cloudflare Turnstile secret. Verification fails CLOSED if missing/misnamed (incl. deployed dev). Required in prod by schemas/env.ts.
+NEXT_PUBLIC_TURNSTILE_SITE_KEY=     # Matching client widget key. Empty/unset disables the widget (dev); the client then sends the sentinel captchaToken="dev", which the server rejects in prod.
 SESSION_TIMEOUT_SECRET=             # HMAC key for the `mic-activity` idle/absolute session-timeout cookie (lib/session-timeout.ts). If UNSET the timeout check is BYPASSED — must be set in prod. `openssl rand -hex 32`.
 STEP_UP_SECRET=                     # HMAC key for the `mic-mfa-step` step-up cookie (lib/mfa/step-up.ts) gating destructive actions (account delete, MFA/recovery changes, session revoke, data export). Falls back to SESSION_TIMEOUT_SECRET; if BOTH unset the step-up gate is a no-op — set in prod. `openssl rand -hex 32`. (Behavior: specs/auth-and-sessions.md.)
 
@@ -294,14 +344,20 @@ RESEND_WEBHOOK_SECRET=              # Svix signing secret (whsec_...) for /api/w
 
 # Marketing
 NEXT_PUBLIC_CALENDLY_URL=
-NEXT_PUBLIC_TEACHABLE_URL=
 NEXT_PUBLIC_YOUTUBE_CHANNEL_ID=
+
+# ConvertKit (newsletter — lib/convertkit.ts, /api/subscribe; all optional, sync is best-effort)
+CONVERTKIT_API_KEY=
+CONVERTKIT_TAG_ID_AUDIENCE_COACH=    # Numeric tag ID — coaches segment
+CONVERTKIT_TAG_ID_AUDIENCE_CONSUMER= # Numeric tag ID — consumers segment
+CONVERTKIT_TAG_ID_PRODUCT_UPDATES=   # Optional tag for product-update broadcasts; unset = toggle persists locally with no CK side-effect
 
 # Stripe billing
 STRIPE_SECRET_KEY=                  # sk_live_... (sk_test_... in dev)
 STRIPE_PUBLISHABLE_KEY=              # pk_live_... — server-side reference
 NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=  # Set only if loading Stripe.js client-side
 STRIPE_WEBHOOK_SECRET=               # whsec_... — verifies /api/webhooks/stripe
+STRIPE_WEBHOOK_SECRET_PREVIOUS=      # Set only during a webhook-secret rotation window — either secret may verify (lib/stripe.ts)
 STRIPE_MONTHLY_PRICE_ID=             # price_... created in Stripe Dashboard
 STRIPE_ANNUAL_PRICE_ID=              # price_... created in Stripe Dashboard
 
@@ -325,9 +381,9 @@ SENTRY_AUTH_TOKEN=
 ```
 
 **Rules:**
-- All secrets validated on startup via Zod (`schemas/env.ts`) — app will not start if any required are missing.
+- Env validated on startup via Zod (`schemas/env.ts`). Hard-required: the Supabase trio, `DATA_ENCRYPTION_KEY`, `RESEND_API_KEY` (plus `TURNSTILE_SECRET_KEY` when `ENVIRONMENT=production`) — the app will not start without them. Everything else in the schema is optional/feature-gated, and some secrets (`SESSION_TIMEOUT_SECRET`, `STEP_UP_SECRET`, `MAINTENANCE_BYPASS_TOKEN`, `FCM_SERVICE_ACCOUNT_JSON`, `CLOUDFLARE_API_TOKEN`, `FMP_API_KEY`) are read directly and NOT schema-validated — a typo there fails silently at the feature, not at boot.
 - `SUPABASE_SERVICE_ROLE_KEY` and `DATA_ENCRYPTION_KEY` are server-side only — never prefixed with `NEXT_PUBLIC_`.
-- Separate values for development, staging, and production.
+- Separate values for development and production (no staging env).
 - Secrets the consumer worker needs (Resend, encryption, Plaid, `JOBS_TRIGGER_SECRET`, D1/KV/Queue bindings) must be set on the consumer worker too — see [specs/background-jobs-and-workers.md](specs/background-jobs-and-workers.md).
 - `HEALTH_CHECK_SECRET` must also be configured as a GitHub Actions repository secret so the post-deploy smoke test can call `/api/health`. Same value in CF, GitHub Actions, and the uptime monitor.
 
@@ -342,8 +398,10 @@ SENTRY_AUTH_TOKEN=
   API/validation/error rules and [specs/00-architecture.md](specs/00-architecture.md)
   for stack conventions.)
 - Run `npm audit` before every production deployment — resolve all high/critical.
-- Tests are **jest** (not vitest); `e2e/` is Playwright; mobile tests run from
-  inside `apps/mobile/`.
+- Tests are **jest** (not vitest); `e2e/` is Playwright. Shared-package utils
+  tests run in root jest (`npx jest packages/shared`); mobile verification is
+  `cd mobile && npx tsc --noEmit && npx expo export --platform ios` (no mobile
+  test suite yet — Session 2 adds one).
 - **Documentation & specs must never lag the code.** A change ships with its doc
   and spec updates in the SAME change — a change that leaves any doc/spec
   describing old behavior is incomplete. On every change, sweep:
@@ -375,12 +433,14 @@ SENTRY_AUTH_TOKEN=
 - [ ] Privacy Policy and Terms of Service live and linked from footer and login page
 - [ ] All `[PLACEHOLDER]` markers resolved — `grep -rn "\[PLACEHOLDER" app/ components/ public/`
 - [ ] Pricing constants in `app/(main)/_home/pricing-constants.ts` + `lib/coach/plans.ts` match the Stripe Dashboard products
-- [ ] **Mobile parity confirmed** — any new/changed web behavior is mirrored in the REST surface + `apps/mobile/` (or explicitly deferred in `apps/mobile/README.md`)
+- [ ] **Mobile parity confirmed** — any new/changed web behavior is mirrored in the REST surface + `mobile/` (or explicitly deferred in `mobile/docs/session-handoff.md`)
 - [x] Better Stack uptime monitors configured (health probe prod + dev; functional monitors homepage/login/pricing)
 - [x] Better Stack status page live at https://status.makeitcompound.com
 
 ### Mobile pre-launch checklist
 
+- [ ] Sessions 2 + 3 of the mobile rebuild complete (product screens — see [mobile/docs/session-handoff.md](mobile/docs/session-handoff.md))
+- [ ] `mobile/.env` values set per env + `compound://auth/verify` added to the Supabase auth redirect allowlist
 - [ ] Apply migration 0018 (`device_tokens`) to all D1 envs
 - [ ] `wrangler secret put FCM_SERVICE_ACCOUNT_JSON` on the main worker
 - [ ] Fill in iOS team ID + Android SHA-256 in `public/.well-known/*`
@@ -398,4 +458,4 @@ SENTRY_AUTH_TOKEN=
 - On-site payment processing
 - Custom course platform
 - SMS-based MFA (TOTP only if MFA added)
-- Native mobile app *client* is the active workstream; the REST-mirror surface is complete (see [specs/mobile-and-api.md](specs/mobile-and-api.md))
+- Native mobile app *client* is the active workstream (greenfield rebuild at `mobile/`, Session 1 of 3 done 2026-06-09); the REST-mirror surface is largely complete — gaps listed in [mobile/docs/session-handoff.md](mobile/docs/session-handoff.md)

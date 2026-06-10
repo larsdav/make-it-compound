@@ -9,6 +9,7 @@ import { detectFailedLoginBurst } from "@/lib/anomaly";
 import { AUTH_RATE_LIMIT_WINDOW_MS } from "@/lib/constants";
 import { requestMagicLinkSchema } from "@/schemas/api";
 import { verifyTurnstileToken } from "@/lib/turnstile";
+import { track } from "@/lib/analytics/track";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "auth.sign-in.actions" });
@@ -103,6 +104,8 @@ export async function requestSignupMagicLink(input: { email: string; redirectTo:
     return { error: "Something went wrong. Please try again." };
   }
   log.info("signup_otp_accepted");
+  // Anonymous by design — we don't know the userId yet and the email is PII.
+  track(env, "magic_link_sent", { metadata: { surface: "signup" } });
   return {};
 }
 
@@ -234,6 +237,7 @@ export async function requestMagicLink(input: { email: string; redirectTo: strin
     return { error: "Something went wrong. Please try again." };
   }
   log.info("signin_otp_accepted");
+  track(env, "magic_link_sent", { metadata: { surface: "signin" } });
   return {};
 }
 

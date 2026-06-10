@@ -51,6 +51,11 @@ export default async function BudgetPage({
 
   const env = await getEnvAsync();
 
+  {
+    const { track } = await import("@/lib/analytics/track");
+    track(env, "budget_viewed", { userId: user.id });
+  }
+
   type RawBudget = { id: string; user_id: string; amount_cents: number; category_id: string; rollover: number; rollover_cents: number };
   type SpendRow = { category_id: string | null; amount_cents: number };
 

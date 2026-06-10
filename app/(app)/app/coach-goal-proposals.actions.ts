@@ -62,7 +62,8 @@ export async function acceptGoalProposal(input: { proposalId: string }): Promise
     // proposal as accepted with a stale goal link, which is far less bad
     // than two real goals.
     log.error("goal_proposal.accept_insert_failed", { goalId, err });
-    return { ok: false, error: err instanceof Error ? err.message : "Could not create goal" };
+    const { COACH_ERRORS } = await import("@/lib/errors/messages");
+    return { ok: false, error: COACH_ERRORS.goalCreateFailed };
   }
 
   void auditAction({

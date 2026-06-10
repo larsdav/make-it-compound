@@ -9,6 +9,7 @@ import { BULK_INVITE_MAX } from "@/lib/coach/invite-constants";
 import { sendClientInvitationEmail } from "@/lib/email";
 import { SITE_URL } from "@/lib/constants";
 import { auditAction } from "@/lib/audit";
+import { COACH_ERRORS } from "@/lib/errors/messages";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "coach.invite.actions" });
@@ -61,7 +62,7 @@ export async function sendCoachInvite(formData: FormData): Promise<InviteResult>
     if (result.reason === "no_active_coach_subscription") {
       return { ok: false, error: "Choose a plan first to invite clients.", reason: result.reason };
     }
-    return { ok: false, error: "Could not create invitation." };
+    return { ok: false, error: COACH_ERRORS.inviteCreateFailed };
   }
 
   const inviteUrl = `${SITE_URL}/signup?invite=${result.token}`;
@@ -98,7 +99,7 @@ export async function sendCoachInvite(formData: FormData): Promise<InviteResult>
   // sign up via the link if someone shares it manually. But surface the
   // email failure so the coach knows to send the URL themselves.
   if (emailError) {
-    return { ok: false, error: `Invitation created but email failed: ${emailError}`, reason: "email_failed" };
+    return { ok: false, error: COACH_ERRORS.inviteEmailFailed, reason: "email_failed" };
   }
   return { ok: true };
 }
@@ -262,6 +263,6 @@ export async function resendCoachInvite(formData: FormData): Promise<InviteResul
   });
 
   revalidatePath("/coach/invite");
-  if (emailError) return { ok: false, error: `Resend failed: ${emailError}`, reason: "email_failed" };
+  if (emailError) return { ok: false, error: COACH_ERRORS.inviteEmailFailed, reason: "email_failed" };
   return { ok: true };
 }

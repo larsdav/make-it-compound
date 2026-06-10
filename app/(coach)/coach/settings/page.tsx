@@ -10,6 +10,7 @@ import CoachAvatarUpload from "@/components/coach/CoachAvatarUpload";
 import PublicSlugCard from "@/components/coach/PublicSlugCard";
 import BrandingCard from "@/components/coach/BrandingCard";
 import BillingActions from "./billing/BillingActions";
+import CancelCoachPlanFlow from "./billing/CancelCoachPlanFlow";
 import { getSlugForCoach } from "@/lib/coach/slug";
 import { getBrandingForCoach } from "@/lib/coach/branding";
 import PageShell from "@/components/app/PageShell";
@@ -44,7 +45,7 @@ export default async function CoachSettingsPage({
   const env = await getEnvAsync();
   const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "https://makeitcompound.com";
 
-  const [rawProfile, sub, publicSlug, branding] = await Promise.all([
+  const [rawProfile, sub, publicSlug, branding, cancelState, clientCountRow] = await Promise.all([
     env.DB_CORE
       .prepare(
         // connection_code lives on profiles, not coach_profiles — migration 0070
@@ -73,7 +74,27 @@ export default async function CoachSettingsPage({
     getCoachSubscriptionState(user.id),
     getSlugForCoach(user.id).catch(() => null),
     getBrandingForCoach(user.id).catch(() => null),
+    env.DB_CORE
+      .prepare(
+        `SELECT cancel_at_period_end, cancel_at, stripe_subscription_id
+         FROM coach_subscriptions WHERE coach_id = ? LIMIT 1`,
+      )
+      .bind(user.id)
+      .first<{ cancel_at_period_end: number; cancel_at: string | null; stripe_subscription_id: string | null }>()
+      .catch(() => null),
+    env.DB_CORE
+      .prepare("SELECT COUNT(*) AS n FROM coach_connections WHERE coach_id = ? AND status = 'active'")
+      .bind(user.id)
+      .first<{ n: number }>()
+      .catch(() => null),
   ]);
+
+  const isPendingCancel = (cancelState?.cancel_at_period_end ?? 0) === 1;
+  const cancelEndsAt = cancelState?.cancel_at ?? sub.currentPeriodEndsAt;
+  const cancelEndsAtFormatted = cancelEndsAt
+    ? new Date(cancelEndsAt).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" })
+    : null;
+  const activeClients = clientCountRow?.n ?? 0;
 
   const profile = rawProfile && {
     display_name: rawProfile.display_name,
@@ -199,7 +220,25 @@ export default async function CoachSettingsPage({
             )}
           </section>
 
+          {isPendingCancel && (
+            <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 text-sm text-amber-800">
+              Your coaching plan is set to cancel
+              {cancelEndsAtFormatted ? ` on ${cancelEndsAtFormatted}` : " at the end of the billing period"} and
+              won&apos;t renew. You keep full access until then, and your clients will be
+              notified when it ends. Changed your mind? Resume from the Stripe billing portal below.
+            </div>
+          )}
+
           <BillingActions hasActiveSub={sub.hasActive} currentPlan={sub.plan} />
+
+          {sub.hasActive && !isPendingCancel && cancelState?.stripe_subscription_id && (
+            <div className="pt-2 border-t border-stone-100 dark:border-gray-800">
+              <CancelCoachPlanFlow
+                activeClients={activeClients}
+                endsAtFormatted={cancelEndsAtFormatted}
+              />
+            </div>
+          )}
 
           <p className="text-xs text-gray-500">
             Your clients&apos; consumer subscriptions are billed separately through their own accounts.

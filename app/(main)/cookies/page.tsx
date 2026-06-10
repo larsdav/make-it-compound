@@ -8,27 +8,27 @@ export const metadata: Metadata = {
     "How Make It Compound uses cookies and similar technologies on its website.",
 };
 
-const LAST_UPDATED = "May 27, 2026";
+const LAST_UPDATED = "June 9, 2026";
 const CONTACT_EMAIL = "hello@makeitcompound.com";
 
 const cookieRows = [
   {
-    name: "_ga",
-    provider: "Google Analytics",
-    purpose: "Distinguishes unique visitors and tracks usage across sessions",
-    duration: "2 years",
+    name: "sb-*-auth-token",
+    provider: "Supabase (Make It Compound)",
+    purpose: "Authentication session for the client portal — strictly necessary",
+    duration: "Session / refresh",
   },
   {
-    name: "_gid",
-    provider: "Google Analytics",
-    purpose: "Distinguishes users and tracks session activity",
-    duration: "24 hours",
+    name: "mic-activity",
+    provider: "Make It Compound",
+    purpose: "Signed idle/absolute session-timeout marker for the client portal — strictly necessary",
+    duration: "Session",
   },
   {
-    name: "_ga_*",
-    provider: "Google Analytics",
-    purpose: "Maintains session state for GA4 measurement ID",
-    duration: "2 years",
+    name: "mic-mfa-step",
+    provider: "Make It Compound",
+    purpose: "Signed step-up verification marker gating sensitive account actions — strictly necessary",
+    duration: "Short-lived",
   },
   {
     name: "__cf_bm",
@@ -137,22 +137,10 @@ export default function Cookies() {
 
             <h3>Analytics Cookies</h3>
             <p>
-              We use <strong>Google Analytics</strong> to understand how visitors find
-              and use our Site. These cookies collect aggregate, anonymous information
-              about page views, time on site, traffic sources, and user journeys. This
-              helps us improve our content and user experience.
-            </p>
-            <p>
-              Google Analytics data is processed by Google LLC. You can opt out of
-              Google Analytics tracking by installing the{" "}
-              <a
-                href="https://tools.google.com/dlpage/gaoptout"
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                Google Analytics Opt-out Browser Add-on
-              </a>
-              .
+              We do <strong>not</strong> currently set any analytics or advertising
+              cookies. Site traffic measurement uses Cloudflare Web Analytics, which
+              is cookieless (see Section 5), and product analytics inside the app is
+              collected server-side without cookies.
             </p>
 
             <h3>Third-Party Cookies</h3>
@@ -245,7 +233,7 @@ export default function Cookies() {
             {/* 5. Cloudflare Web Analytics Note */}
             <h2>5. Cloudflare Web Analytics</h2>
             <p>
-              In addition to Google Analytics, we use{" "}
+              We use{" "}
               <strong>Cloudflare Web Analytics</strong> to measure site traffic and
               performance. Cloudflare Web Analytics is designed with privacy in mind:
             </p>

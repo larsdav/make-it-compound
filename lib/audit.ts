@@ -100,6 +100,7 @@ export type AuditAction =
   | "onboarding.step_advanced"
   | "onboarding.completed"
   | "onboarding.answers_saved"
+  | "onboarding.plaid_skipped"
   // Legal acceptance (versioned). The corresponding profiles row carries
   // the durable {kind}_accepted_at + {kind}_version columns; this audit
   // entry is the tamper-evident proof of when/what was accepted.
@@ -124,6 +125,9 @@ export type AuditAction =
   | "subscription.created"
   | "subscription.updated"
   | "subscription.cancelled"
+  | "subscription.cancel_requested"
+  | "subscription.paused"
+  | "subscription.resumed"
   | "subscription.payment_failed"
   // Coach connections
   | "coach.connected"
@@ -161,6 +165,7 @@ export type AuditAction =
   | "coach.subscription.checkout_started"
   | "coach.subscription.activated"
   | "coach.subscription.cancelled"
+  | "coach.subscription.cancel_requested"
   | "coach.accepting_clients_toggled"
   | "coach.avatar.update"
   | "coach.avatar.delete"

@@ -346,6 +346,199 @@ describe("POST /api/webhooks/stripe", () => {
     expect(notify).not.toHaveBeenCalled();
   });
 
+  it("flips trialing → active on invoice.payment_succeeded without resurrecting cancelled rows", async () => {
+    const coreLog = instrumentCore();
+    instrumentAudit();
+    verifyStripeSignature.mockReturnValue({
+      id: "evt_inv_ok",
+      type: "invoice.payment_succeeded",
+      data: {
+        object: {
+          id: "in_1",
+          subscription: "sub_consumer",
+          period_end: 1_705_000_000,
+          billing_reason: "subscription_create",
+        },
+      },
+    });
+
+    const { POST } = await import("@/app/api/webhooks/stripe/route");
+    const res = await POST(buildRequest({}));
+
+    expect(res.status).toBe(200);
+    // Both tables get the status flip — and BOTH must exclude cancelled rows
+    // (a late catchup invoice must never resurrect a hard-cancelled sub).
+    const consumerFlip = coreLog.find((r) => r.sql.includes("UPDATE subscriptions") && r.sql.includes("'active'"));
+    const coachFlip    = coreLog.find((r) => r.sql.includes("UPDATE coach_subscriptions") && r.sql.includes("'active'"));
+    expect(consumerFlip).toBeDefined();
+    expect(coachFlip).toBeDefined();
+    expect(consumerFlip!.sql).toContain("status != 'cancelled'");
+    expect(coachFlip!.sql).toContain("status != 'cancelled'");
+    // Not a renewal cycle — no renewal email.
+    await new Promise((r) => setTimeout(r, 0));
+    expect(sendSubscriptionRenewedEmail).not.toHaveBeenCalled();
+  });
+
+  it("sends the renewal email only for billing_reason=subscription_cycle", async () => {
+    instrumentCore();
+    instrumentAudit();
+    verifyStripeSignature.mockReturnValue({
+      id: "evt_inv_cycle",
+      type: "invoice.payment_succeeded",
+      data: {
+        object: {
+          id: "in_2",
+          subscription: "sub_consumer",
+          period_end: 1_705_000_000,
+          billing_reason: "subscription_cycle",
+        },
+      },
+    });
+
+    const { POST } = await import("@/app/api/webhooks/stripe/route");
+    const res = await POST(buildRequest({}));
+
+    expect(res.status).toBe(200);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(sendSubscriptionRenewedEmail).toHaveBeenCalledWith("user@example.com");
+  });
+
+  it("marks the sub past_due and emails the user on invoice.payment_failed", async () => {
+    const coreLog = instrumentCore();
+    instrumentAudit();
+    const { sendPaymentFailedEmail } = jest.requireMock("@/lib/email") as {
+      sendPaymentFailedEmail: jest.Mock;
+    };
+    verifyStripeSignature.mockReturnValue({
+      id: "evt_inv_fail",
+      type: "invoice.payment_failed",
+      data: { object: { id: "in_3", subscription: "sub_consumer" } },
+    });
+
+    const { POST } = await import("@/app/api/webhooks/stripe/route");
+    const res = await POST(buildRequest({}));
+
+    expect(res.status).toBe(200);
+    const pastDue = coreLog.find((r) => r.sql.includes("'past_due'"));
+    expect(pastDue).toBeDefined();
+    expect(pastDue!.binds).toContain("sub_consumer");
+    await new Promise((r) => setTimeout(r, 0));
+    expect(sendPaymentFailedEmail).toHaveBeenCalledWith("user@example.com");
+  });
+
+  it("emails the user on customer.subscription.trial_will_end", async () => {
+    instrumentCore();
+    instrumentAudit();
+    const { sendTrialEndingEmail } = jest.requireMock("@/lib/email") as {
+      sendTrialEndingEmail: jest.Mock;
+    };
+    verifyStripeSignature.mockReturnValue({
+      id: "evt_trial_end",
+      type: "customer.subscription.trial_will_end",
+      data: {
+        object: {
+          id: "sub_consumer",
+          customer: "cus_consumer",
+          status: "trialing",
+          trial_end: 1_700_000_000,
+          items: { data: [] },
+        },
+      },
+    });
+
+    const { POST } = await import("@/app/api/webhooks/stripe/route");
+    const res = await POST(buildRequest({}));
+
+    expect(res.status).toBe(200);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(sendTrialEndingEmail).toHaveBeenCalledWith(
+      "user@example.com",
+      expect.any(String),
+      expect.any(String),
+    );
+  });
+
+  it("returns 500 and does NOT mark the event processed when a handler throws", async () => {
+    instrumentCore();
+    instrumentAudit();
+    const auditStmt = env.DB_AUDIT._stmt;
+    // The subscription upsert write fails — the whole envelope must fail so
+    // Stripe retries it. Marking it processed anyway would silently drop state.
+    env.DB_CORE._stmt.run.mockRejectedValue(new Error("D1 write failed"));
+    verifyStripeSignature.mockReturnValue({
+      id: "evt_handler_err",
+      type: "customer.subscription.created",
+      data: {
+        object: {
+          id: "sub_x", customer: "cus_x", status: "active", trial_end: null,
+          canceled_at: null,
+          items: { data: [{ price: { id: "price_consumer_m" }, current_period_end: 1_705_000_000 }] },
+        },
+      },
+    });
+
+    const { POST } = await import("@/app/api/webhooks/stripe/route");
+    const res = await POST(buildRequest({}));
+
+    expect(res.status).toBe(500);
+    // recordProcessed (the INSERT INTO webhook_events) must not have run.
+    expect(auditStmt.run).not.toHaveBeenCalled();
+    // The queue mirror must not have fired either — it observes processed events.
+    expect(env.STRIPE_QUEUE.send).not.toHaveBeenCalled();
+  });
+
+  it("returns 500 when recordProcessed itself fails (renewal email has no dedup — Stripe must retry)", async () => {
+    instrumentCore();
+    const auditStmt = env.DB_AUDIT._stmt;
+    env.DB_AUDIT.prepare.mockImplementation(() => auditStmt);
+    auditStmt.bind.mockReturnValue(auditStmt);
+    auditStmt.first.mockResolvedValue(null);      // not a duplicate
+    auditStmt.run.mockRejectedValue(new Error("audit D1 down")); // recordProcessed fails
+    verifyStripeSignature.mockReturnValue({
+      id: "evt_record_fail",
+      type: "charge.captured",
+      data: { object: {} },
+    });
+
+    const { POST } = await import("@/app/api/webhooks/stripe/route");
+    const res = await POST(buildRequest({}));
+    expect(res.status).toBe(500);
+  });
+
+  it("still returns 200 when the queue mirror fails — canonical state already committed", async () => {
+    instrumentCore();
+    instrumentAudit();
+    env.STRIPE_QUEUE.send = jest.fn().mockRejectedValue(new Error("queue down"));
+    verifyStripeSignature.mockReturnValue({
+      id: "evt_mirror_fail",
+      type: "charge.captured",
+      data: { object: {} },
+    });
+
+    const { POST } = await import("@/app/api/webhooks/stripe/route");
+    const res = await POST(buildRequest({}));
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ received: true });
+    env.STRIPE_QUEUE.send = jest.fn().mockResolvedValue(undefined);
+  });
+
+  it("duplicate events do not re-enqueue to the mirror queue", async () => {
+    instrumentCore();
+    instrumentAudit({ alreadySeen: true });
+    verifyStripeSignature.mockReturnValue({
+      id: "evt_dup2",
+      type: "customer.subscription.created",
+      data: { object: { id: "sub_x", customer: "cus_x", status: "active", items: { data: [] } } },
+    });
+
+    const { POST } = await import("@/app/api/webhooks/stripe/route");
+    const res = await POST(buildRequest({}));
+
+    expect(res.status).toBe(200);
+    expect(env.STRIPE_QUEUE.send).not.toHaveBeenCalled();
+  });
+
   it("ignores unknown event types but still records them as processed", async () => {
     const coreLog = instrumentCore();
     const auditStmt = env.DB_AUDIT._stmt;

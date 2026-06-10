@@ -2,6 +2,11 @@ import { createAdminClient } from "@/lib/auth/admin";
 import { getEnvAsync } from "@/lib/cf-context";
 import { invalidateProfileCache } from "@/lib/subscription";
 import { invalidateCoachDirectoryCache } from "@/lib/coach/directory-cache";
+import { track } from "@/lib/analytics/track";
+import { COACH_ERRORS } from "@/lib/errors/messages";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "coach.applications" });
 
 export interface CoachApplicationInput {
   email:    string;
@@ -76,7 +81,8 @@ export async function submitCoachApplication(
       if (msg.includes("already") && (msg.includes("registered") || msg.includes("exists"))) {
         return { ok: false, error: "An account already exists for that email. Sign in to continue." };
       }
-      return { ok: false, error: `Could not create account: ${createErr.message}` };
+      log.error("apply_create_user_failed", { err: createErr.message });
+      return { ok: false, error: COACH_ERRORS.applySaveFailed };
     }
     userId = created.user?.id ?? null;
   }
@@ -171,8 +177,10 @@ export async function submitCoachApplication(
       )
       .run();
   } catch (err) {
-    return { ok: false, error: `Account insert failed: ${err instanceof Error ? err.message : String(err)}` };
+    log.error("apply_profile_insert_failed", { userId, err });
+    return { ok: false, error: COACH_ERRORS.applySaveFailed };
   }
+  track(env, "coach_applied", { userId, coachId: userId });
   return { ok: true, userId, alreadyExists };
 }
 
@@ -249,7 +257,8 @@ export async function approveCoachApplication(
         .bind(code, applicantId),
     ]);
   } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : "approve failed" };
+    log.error("approve_batch_failed", { applicantId, err });
+    return { ok: false, error: COACH_ERRORS.approveFailed };
   }
 
   // role just flipped to 'coach' — bust the cached profile so the middleware
@@ -271,6 +280,8 @@ export async function approveCoachApplication(
     )
     .bind(crypto.randomUUID(), applicantId, trialEndsAt)
     .run();
+
+  track(env, "coach_approved", { userId: applicantId, coachId: applicantId });
 
   return { ok: true, connectionCode: code };
 }
@@ -299,7 +310,8 @@ export async function rejectCoachApplication(
       .bind(now, reason, reason, applicantId)
       .run();
   } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : "reject failed" };
+    log.error("reject_update_failed", { applicantId, err });
+    return { ok: false, error: COACH_ERRORS.rejectFailed };
   }
 
   // profiles.role stays 'customer' — no KV bust needed, no role change occurred.

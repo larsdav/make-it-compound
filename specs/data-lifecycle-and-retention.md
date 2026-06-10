@@ -70,6 +70,7 @@ Runs nightly at **02:00 UTC** inside `runDailyCron` (`src/workers/cron/daily.ts`
 | Flag for review | `webhook_events` (failed/dead_letter/received) | set `flagged_for_review_at` | > 90 days — NEVER deleted |
 | Archive + delete | `email_events` (bounces + complaints) | R2 NDJSON | > 1 year (sender-reputation evidence) |
 | Archive + delete | `email_events` (other types) | R2 NDJSON | > 90 days |
+| Archive + delete | `session_notes` (compound-sessions) of **cancelled coaches** | R2 NDJSON `archives/session-notes/<coachId>/` (ciphertext as stored — unreadable without `DATA_ENCRYPTION_KEY`) | coach `cancelled_at` > 90 days; active/trialing coaches never touched (`archiveCancelledCoachSessionNotes`) |
 
 ## Archive job behavior (`archiveOldTransactions`)
 

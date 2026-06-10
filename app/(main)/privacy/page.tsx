@@ -8,7 +8,7 @@ export const metadata: Metadata = {
     "How Make It Compound collects, uses, and protects your personal information — including financial data in the client portal.",
 };
 
-const LAST_UPDATED = "June 5, 2026";
+const LAST_UPDATED = "June 9, 2026";
 const CONTACT_EMAIL = "hello@makeitcompound.com";
 
 export default function Privacy() {
@@ -128,22 +128,31 @@ export default function Privacy() {
               <li>Device type and operating system</li>
             </ul>
             <p>
-              This information is collected via <strong>Google Analytics</strong> and{" "}
-              <strong>Cloudflare Web Analytics</strong>. Cloudflare Web Analytics is
-              privacy-friendly and does not use cookies or track individuals across
-              sites. Google Analytics may use cookies — see the Cookies section below.
-              Analytics tracking is limited to the public marketing site and does not
-              apply inside the client portal.
+              This information appears in standard server request logs processed by{" "}
+              <strong>Cloudflare</strong>, our hosting provider. We do not run
+              third-party advertising or cross-site tracking scripts on the site.
+            </p>
+            <p>
+              <strong>Product analytics inside the app.</strong> When you use the
+              Compound app or coach platform, we record server-side usage events
+              (for example: &ldquo;budget viewed,&rdquo; &ldquo;subscription
+              started,&rdquo; &ldquo;bank connected&rdquo;) in Cloudflare&apos;s
+              analytics platform, tagged with your account identifier and plan tier
+              so we can understand feature usage and improve the product. These
+              events describe <em>what feature was used</em> — they never include
+              transaction amounts, merchant names, balances, or any other contents
+              of your financial data.
             </p>
 
             <h3>Cookies</h3>
             <p>
-              We use a small number of cookies to make the site work properly and to
-              understand how visitors use it. Google Analytics sets cookies to
-              distinguish users and track sessions. The client portal uses cookies
-              managed by Supabase solely for authentication and session management —
-              these are strictly necessary and contain no financial data. You can
-              control cookies through your browser settings. For a full list, see our{" "}
+              We use a small number of cookies to make the site work properly. The
+              client portal uses cookies managed by Supabase solely for
+              authentication and session management, plus our own cookies for
+              session-timeout and security step-up checks — these are strictly
+              necessary and contain no financial data. We do not currently set
+              third-party analytics or advertising cookies. You can control cookies
+              through your browser settings. For a full list, see our{" "}
               <Link href="/cookies">Cookie Policy</Link>.
             </p>
 
@@ -162,6 +171,20 @@ export default function Privacy() {
               <li>
                 <strong>Client portal only:</strong> Allow your coach to view and
                 annotate your financial picture to provide personalized coaching guidance.
+              </li>
+              <li>
+                <strong>Client portal only — AI features:</strong> Process your
+                transaction data with artificial-intelligence models to power
+                in-app features: automatic transaction categorization, spending
+                observations and summaries, anomaly alerts, natural-language
+                search over your transactions, and (for coaches) pre-session
+                briefs. These models run on <strong>Cloudflare Workers AI</strong>{" "}
+                — Cloudflare&apos;s AI infrastructure — which means the model
+                processing your transaction descriptions, amounts, and merchant
+                names runs inside the same Cloudflare environment that already
+                hosts your data. We do not use your data to train AI models, and
+                we do not send your financial data to any AI provider outside
+                Cloudflare.
               </li>
             </ul>
             <p>
@@ -421,12 +444,16 @@ export default function Privacy() {
             </p>
             <ul>
               <li>
-                <strong>Active client portal data</strong> — Accounts,
-                transactions, budgets, goals, and debts are retained for as
-                long as your subscription is active. Transaction history older
-                than 24 months is moved from our hot database to Cloudflare R2
-                object storage and remains accessible to you via the export
-                feature.
+                <strong>Client portal data</strong> — Accounts, transactions,
+                budgets, goals, and debts are retained for as long as your
+                account exists. <strong>Cancelling your subscription does not
+                delete your data</strong> — your bank connections are
+                disconnected at the end of the paid period, but your budget and
+                history are kept so you can resubscribe and pick up where you
+                left off. Data is permanently erased only when you delete your
+                account. Transaction history older than 24 months is moved from
+                our hot database to Cloudflare R2 object storage and remains
+                accessible to you via the export feature.
               </li>
               <li>
                 <strong>Account deletion</strong> — When you initiate
@@ -754,10 +781,15 @@ export default function Privacy() {
               Stripe&apos;s own privacy policy applies to their handling of that data.
             </p>
 
-            <p><strong>If the coach&apos;s subscription lapses.</strong> The coach loses
-              access to the coach dashboard, but the connection record is preserved
-              and the client&apos;s data is untouched. The coach can resubscribe at any
-              time and regain access without re-inviting the client.
+            <p><strong>If the coach&apos;s subscription ends.</strong> When a coach&apos;s
+              subscription ends (cancellation or non-payment), the coaching connection
+              is closed: the coach immediately loses access to the client&apos;s data,
+              and each affected client is notified by email that the relationship has
+              ended. The client&apos;s own data is untouched. A coach who resubscribes
+              can re-invite previous clients, and each client chooses whether to
+              reconnect. The coach&apos;s private session notes are retained for 90
+              days after cancellation and then moved off the platform into encrypted
+              cold storage.
             </p>
 
             <h2>12. Security Incidents and Breach Notification</h2>

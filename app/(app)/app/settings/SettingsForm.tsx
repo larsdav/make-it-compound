@@ -290,12 +290,10 @@ function MoneyInput({
         <input
           id={id}
           name={name}
-          type="number"
+          type="text"
+          inputMode="decimal"
           value={value}
           onChange={e => onChange(e.target.value)}
-          min="0"
-          max="999999999"
-          step="0.01"
           placeholder={placeholder}
           aria-describedby={error ? `${id}-err` : hintId}
           aria-invalid={!!error}

@@ -11,6 +11,7 @@ import { createAdminClient } from "@/lib/auth/admin";
 import { getEnvAsync } from "@/lib/cf-context";
 import { sha256Hex } from "@/lib/crypto";
 import { enforceClientLimit } from "@/lib/coach/limits";
+import { track } from "@/lib/analytics/track";
 import type { ClientInvitation } from "@/lib/types/db";
 
 const INVITATION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -58,6 +59,7 @@ export async function createCoachInvitation(
     return { ok: false, reason: "insert_failed" };
   }
 
+  track(env, "coach_client_invited", { userId: coachId, coachId });
   return { ok: true, token, expiresAt, invitationId: id };
 }
 
@@ -164,6 +166,10 @@ export async function redeemInvitation(
     .bind(now, acceptingUserId, invitation.id)
     .run();
 
+  track(env, "coach_client_invitation_accepted", {
+    userId:  acceptingUserId,
+    coachId: invitation.coach_id,
+  });
   return { ok: true, coachId: invitation.coach_id };
 }
 

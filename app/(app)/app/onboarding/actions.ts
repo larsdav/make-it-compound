@@ -6,6 +6,7 @@ import { cookies, headers } from "next/headers";
 import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
 import { auditAction } from "@/lib/audit";
+import { track } from "@/lib/analytics/track";
 import { toUserMessage } from "@/lib/errors";
 import { validateInput } from "@/lib/validate";
 import {
@@ -75,8 +76,43 @@ export async function setOnboardingStep(input: { step: number }) {
       success: true,
       metadata: { from: existing?.onboarding_step ?? 0, to: step },
     });
+    try {
+      const env = await getEnvAsync();
+      // First forward move out of step 0 marks the funnel entry; every
+      // forward move emits a step-completed event with the step number.
+      if ((existing?.onboarding_step ?? 0) === 0 && !existing?.onboarding_completed_at) {
+        track(env, "onboarding_started", { userId: user.id });
+      }
+      track(env, "onboarding_step_completed", {
+        userId:   user.id,
+        metadata: { step: String(step) },
+      });
+    } catch { /* analytics is best-effort */ }
   }
 
+  return {};
+}
+
+/**
+ * Record that the user chose "Skip for now" on the bank-connection step.
+ * Durable record lands in audit_log (D1) + the analytics funnel — there is
+ * deliberately no profiles column for this; "has accounts" is derivable.
+ */
+export async function skipOnboardingPlaid() {
+  const { user } = await requireUser();
+  void auditAction({
+    userId:       user.id,
+    action:       "onboarding.plaid_skipped",
+    resourceType: "profile",
+    resourceId:   user.id,
+    success:      true,
+  });
+  try {
+    track(await getEnvAsync(), "onboarding_skipped", {
+      userId:   user.id,
+      metadata: { step: "plaid" },
+    });
+  } catch { /* analytics is best-effort */ }
   return {};
 }
 
@@ -250,6 +286,9 @@ export async function completeOnboarding() {
     success: true,
     metadata: { completed_at: completedAt },
   });
+  try {
+    track(await getEnvAsync(), "onboarding_completed", { userId: user.id });
+  } catch { /* analytics is best-effort */ }
   // Versioned legal-acceptance audit entries. Always written on the
   // completion path — even if the profiles row already had a prior
   // acceptance stamp, this records the user re-affirmed by completing

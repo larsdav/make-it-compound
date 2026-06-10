@@ -1,0 +1,26 @@
+{
+  "name": "@compound/shared",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Types, schemas, and pure utilities shared between the web app and the mobile app.",
+  "type": "module",
+  "main": "./index.ts",
+  "types": "./index.ts",
+  "exports": {
+    ".": "./index.ts",
+    "./types": "./types/index.ts",
+    "./schemas": "./schemas/index.ts",
+    "./utils/currency": "./utils/currency.ts",
+    "./utils/dates": "./utils/dates.ts",
+    "./utils/budget": "./utils/budget.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.2"
+  }
+}

@@ -57,7 +57,7 @@ second factor. A short-lived KV profile cache backs the per-request gate.
 - `active_sessions` (migration 0008) — server-side session tracking for
   revocation on logout / account deletion.
 - `mfa_recovery_codes` (migration 0007) — hashed TOTP recovery codes.
-- KV `profile:<userId>` (30s TTL, `lib/subscription.ts`) — cached profile row the
+- KV `profile:<userId>` (300s TTL, `lib/subscription.ts`) — cached profile row the
   middleware reads each request. Cached columns: `role`,
   `onboarding_completed_at`, `deletion_scheduled_at`, `full_name`,
   `preferred_timezone`, `avatar_r2_key`, `household_id`.
@@ -71,7 +71,11 @@ second factor. A short-lived KV profile cache backs the per-request gate.
 3. Supabase sends the magic link. Rate limit: 5 per email per 15 min; auth
    endpoints 10 per IP per 15 min (Cloudflare-level).
 4. Link click → `/auth/callback` → session established.
-5. New user → `/app/onboarding`; returning user → `/app/dashboard`.
+5. New user → `/app/onboarding`; returning user → `/app/dashboard`. The wizard
+   emits the activation-funnel analytics events (`onboarding_started`,
+   `onboarding_step_completed`, `onboarding_skipped`, `onboarding_completed`);
+   `magic_link_sent` / `login_completed` / `logout` fire on the corresponding
+   auth paths. Event→call-site map: docs/product-analytics.md.
 6. If an invite cookie is present, `/auth/callback` consumes it and redeems the
    coach/household invitation (see [coach-platform.md](coach-platform.md)).
 
@@ -101,7 +105,7 @@ second factor. A short-lived KV profile cache backs the per-request gate.
 - **Profile-cache invalidation is correctness-critical.** Any code path that
   writes a cached profile column MUST call
   `invalidateProfileCache(env.KV_CACHE, userId)`. Gate columns (`role`,
-  `onboarding_completed_at`, `deletion_scheduled_at`) cannot tolerate the 30s TTL;
+  `onboarding_completed_at`, `deletion_scheduled_at`) cannot tolerate the 5-min TTL;
   cosmetic columns should still bust. This is an active contract in CLAUDE.md.
 - **Accept-invite Turnstile gap** was closed 2026-06-04 — the accept-invite path
   now also enforces app-side verification. Mobile has no Turnstile (bearer path).

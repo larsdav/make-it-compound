@@ -128,6 +128,22 @@ but the guard prevents any future code path from silently re-introducing it.
    (re-checks limit) → creates active `coach_connections` row.
 6. Coach is notified the client connected.
 
+### Coach cancellation
+1. `/coach/settings?tab=billing` → `CancelCoachPlanFlow`: impact warning with
+   the active-client count + required acknowledgement checkbox → reason capture
+   → confirm. `POST /api/coach/stripe/cancel` re-enforces the acknowledgement
+   (409 `acknowledge_required`), stores the reason in compound-audit **before**
+   the Stripe call, then schedules cancel-at-period-end.
+2. Coach keeps full access until period end (gate honors `active` status).
+3. On `customer.subscription.deleted`, the webhook ends all pending/active
+   `coach_connections` (`removed`), revokes pending `client_invitations`, and
+   queues one notification email per active client via EMAIL_QUEUE
+   (`coach_cancelled_client_notice`) — clients are told their own data is
+   unaffected; the coach's reason is **never** exposed to them.
+4. Session notes are retained 90 days post-cancellation, then archived to R2
+   (see data-lifecycle-and-retention.md). A resubscribed coach re-invites
+   previous clients through the normal invitation flow.
+
 ### Coach client view
 - `/coach/clients/[id]` asserts an active connection on every render and writes to
   `coach_access_log`. Full notes editor at `/coach/clients/[id]/notes`.

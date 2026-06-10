@@ -195,10 +195,8 @@ function GoalFormCard({
               id={`${formId}-target`}
               name="target_amount"
               form={formId}
-              type="number"
-              min="0.01"
-              max="999999999"
-              step="0.01"
+              type="text"
+              inputMode="decimal"
               defaultValue={initial?.target_amount_cents != null ? (initial.target_amount_cents / 100).toFixed(2) : ""}
               placeholder="10000.00"
               aria-required="true"
@@ -218,10 +216,8 @@ function GoalFormCard({
               id={`${formId}-current`}
               name="current_amount"
               form={formId}
-              type="number"
-              min="0"
-              max="999999999"
-              step="0.01"
+              type="text"
+              inputMode="decimal"
               defaultValue={initial?.current_amount_cents != null ? (initial.current_amount_cents / 100).toFixed(2) : "0"}
               placeholder="0.00"
               aria-describedby={fieldErrors.current_amount ? `${formId}-current-err` : undefined}
@@ -341,10 +337,8 @@ function DebtFormCard({
               id={`${formId}-balance`}
               name="balance"
               form={formId}
-              type="number"
-              min="0"
-              max="999999999"
-              step="0.01"
+              type="text"
+              inputMode="decimal"
               defaultValue={initial?.balance_cents != null ? (initial.balance_cents / 100).toFixed(2) : ""}
               placeholder="5000.00"
               aria-required="true"
@@ -364,10 +358,8 @@ function DebtFormCard({
               id={`${formId}-original`}
               name="original_balance"
               form={formId}
-              type="number"
-              min="0"
-              max="999999999"
-              step="0.01"
+              type="text"
+              inputMode="decimal"
               defaultValue={initial?.original_balance_cents != null ? (initial.original_balance_cents / 100).toFixed(2) : ""}
               placeholder="5000.00"
               aria-describedby={fieldErrors.original_balance ? `${formId}-original-err` : undefined}
@@ -406,10 +398,8 @@ function DebtFormCard({
               id={`${formId}-payment`}
               name="min_payment"
               form={formId}
-              type="number"
-              min="0"
-              max="999999999"
-              step="0.01"
+              type="text"
+              inputMode="decimal"
               defaultValue={initial?.min_payment_cents != null ? (initial.min_payment_cents / 100).toFixed(2) : ""}
               placeholder="35.00"
               aria-describedby={fieldErrors.min_payment ? `${formId}-payment-err` : undefined}
@@ -888,10 +878,8 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
                       <div className="relative flex-1">
                         <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm" aria-hidden="true">$</span>
                         <input
-                          type="number"
-                          min="0.01"
-                          max="999999999"
-                          step="0.01"
+                          type="text"
+                          inputMode="decimal"
                           placeholder="Add money"
                           value={contribAmounts[g.id] ?? ""}
                           onChange={e => setContribAmounts(prev => ({ ...prev, [g.id]: e.target.value }))}
@@ -1097,10 +1085,8 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
                       <div className="relative flex-1">
                         <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm" aria-hidden="true">$</span>
                         <input
-                          type="number"
-                          min="0.01"
-                          max="999999999"
-                          step="0.01"
+                          type="text"
+                          inputMode="decimal"
                           placeholder="Log a payment"
                           value={payAmounts[d.id] ?? ""}
                           onChange={e => setPayAmounts(prev => ({ ...prev, [d.id]: e.target.value }))}

@@ -27,9 +27,10 @@ query rules that keep plans flat at scale.
   environment** (prod + dev). Hand-running DDL against one env caused the
   2026-05-23 `no such column` drift. After applying, audit other envs with
   `SELECT sql FROM sqlite_master WHERE type='table' AND name=...` for parity.
-- **Every migration file declares its target DB.** Line 1 or 2 must carry
-  `-- Apply to: compound-<db>`. The migrate script routes on this comment and
-  ERRORS if it's missing.
+- **Every migration file declares its target DB.** One of the first 5 lines must
+  carry `-- Apply to: compound-<db>` (the migrate script scans lines 1–5 — see
+  `scripts/migrate.mjs`). The script routes on this comment and ERRORS if it's
+  missing.
 - **Migrations are applied via `npm run migrate[:dev]`** (idempotent — tracked in a
   `schema_migrations` table per DB; already-applied files are skipped). This is
   step 0 of every deploy, to BOTH envs for a full deploy. See CLAUDE.md "Deploy
@@ -92,7 +93,7 @@ flow) would use the transaction-mode pooler; DDL would use the direct connection
 
 ## Implemented by
 
-- `src/db/schema/{core,ledger,audit,sessions}.sql` — base schema
+- `src/db/schema/{core,ledger,audit,sessions,cache,notifs}.sql` — base schema
 - `src/db/migrations/NNNN_*.sql` — incremental migrations
 - `scripts/` migrate script (reads `-- Apply to:` comment; `schema_migrations`)
 - `lib/db/` — `server-session` (`openWriteSession`, `flushBookmark`, `D1Queryable`),

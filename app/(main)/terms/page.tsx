@@ -10,7 +10,7 @@ export const metadata: Metadata = {
 
 import { TERMS_VERSION, COACH_AGREEMENT_VERSION } from "@/lib/legal/versions";
 
-const LAST_UPDATED = "June 5, 2026";
+const LAST_UPDATED = "June 9, 2026";
 const CONTACT_EMAIL = "hello@makeitcompound.com";
 
 export default function Terms() {
@@ -181,7 +181,10 @@ export default function Terms() {
               <li>Sell your bank data to any third party</li>
               <li>Use your bank data for advertising targeting or profiling</li>
               <li>Share your bank data with your coach beyond what is displayed in the portal</li>
-              <li>Retain your bank data after you disconnect your accounts or your portal access ends</li>
+              <li>Retrieve any new bank data after you disconnect your accounts — disconnection
+                  revokes the access token immediately. Transactions already synced into your
+                  portal remain part of your account history until you delete them or delete
+                  your account (see the Privacy Policy, Section 8)</li>
             </ul>
 
             <h3>Disconnecting</h3>
@@ -392,11 +395,11 @@ export default function Terms() {
                 <strong>By you — subscription cancellation.</strong> Cancelling
                 your subscription (Settings &rarr; Billing) ends access at the
                 close of the current paid period. Your Plaid bank connections are
-                revoked at that point to stop further data retrieval; your cached
-                transaction history is deleted within 30 days of access ending.
-                This is separate from account deletion — cancelled subscribers can
-                resubscribe and reconnect their banks without losing access to
-                historical data that has not yet been purged.
+                revoked at that point to stop further data retrieval. Your data
+                is <strong>not</strong> deleted on cancellation — your budget,
+                categories, and transaction history are retained so you can
+                resubscribe at any time and pick up exactly where you left off.
+                Data is permanently erased only through account deletion (above).
               </li>
               <li>
                 If you violate these Terms — including misuse of the portal,
@@ -857,14 +860,18 @@ export default function Terms() {
 
             <h3>13.5 Effect of cancellation, suspension, and termination</h3>
             <p>
-              If a coach cancels or fails to pay their subscription, the coach
-              loses access to the coach dashboard but their connected
-              clients&apos; accounts are not affected — clients retain their
-              own data and may connect to a different coach. Coach-private
-              session notes are retained for a minimum of 90 days after
-              cancellation (so a returning coach can resume their work) and
-              are then permanently deleted unless we have a legal obligation
-              to retain them longer. If a <strong>client</strong> disconnects
+              If a coach cancels or fails to pay their subscription, then when
+              the subscription ends the coach loses access to the coach
+              dashboard, all coach&harr;client connections are closed, and each
+              affected client is notified by email. Connected clients&apos;
+              accounts are not otherwise affected — clients retain their own
+              data and may connect to a different coach. A returning coach may
+              re-invite previous clients; each client chooses whether to
+              reconnect. Coach-private session notes are retained on the
+              platform for 90 days after cancellation (so a returning coach can
+              resume their work) and are then removed from the platform and
+              moved to encrypted cold storage, retained there only for legal
+              and compliance purposes. If a <strong>client</strong> disconnects
               from a coach, the coach&apos;s private session notes about that
               client are not automatically deleted — they are the coach&apos;s
               own professional records. The coach retains those notes subject

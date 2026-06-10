@@ -1,0 +1,17 @@
+/**
+ * Transaction + category wire types.
+ *
+ * These are re-exports from the repo-root `schemas/api/responses.ts` —
+ * the single source of truth the server routes `satisfies`. Do NOT
+ * hand-write transaction shapes here; if a route changes, change the
+ * root schema and both clients pick it up.
+ */
+
+export type {
+  TransactionResponse as Transaction,
+  TransactionsResponse,
+  CategoryResponse as Category,
+  CategoriesResponse,
+  RecurringMerchantResponse,
+  RecurringResponse,
+} from "../../../schemas/api/responses";

@@ -8,6 +8,11 @@
 
 import { getEnvAsync } from "@/lib/cf-context";
 import { encryptSessionNote, decryptSessionNote } from "@/lib/encryption";
+import { track } from "@/lib/analytics/track";
+import { COACH_ERRORS } from "@/lib/errors/messages";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "coach.session-notes" });
 
 export interface SessionNoteRow {
   id: string;
@@ -84,8 +89,8 @@ export async function createSessionNote(input: {
   sessionDate: string; // YYYY-MM-DD
 }): Promise<{ ok: boolean; id?: string; error?: string }> {
   const trimmed = input.note.trim();
-  if (!trimmed) return { ok: false, error: "Note is empty" };
-  if (trimmed.length > 20_000) return { ok: false, error: "Note exceeds 20,000 chars" };
+  if (!trimmed) return { ok: false, error: COACH_ERRORS.noteEmpty };
+  if (trimmed.length > 20_000) return { ok: false, error: COACH_ERRORS.noteTooLong };
 
   const env = await getEnvAsync();
   const id = crypto.randomUUID();
@@ -98,8 +103,10 @@ export async function createSessionNote(input: {
       .bind(id, input.coachId, input.clientId, encryptSessionNote(trimmed), input.sessionDate)
       .run();
   } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : "insert_failed" };
+    log.error("note_insert_failed", { coachId: input.coachId, err });
+    return { ok: false, error: COACH_ERRORS.noteSaveFailed };
   }
+  track(env, "coach_session_note_created", { userId: input.coachId, coachId: input.coachId });
   return { ok: true, id };
 }
 
@@ -113,7 +120,7 @@ export async function updateSessionNote(
 
   if (patch.note !== undefined) {
     const trimmed = patch.note.trim();
-    if (!trimmed) return { ok: false, error: "Note is empty" };
+    if (!trimmed) return { ok: false, error: COACH_ERRORS.noteEmpty };
     sets.push("note = ?");
     params.push(encryptSessionNote(trimmed));
   }
@@ -131,7 +138,8 @@ export async function updateSessionNote(
       .bind(...params, coachId, noteId)
       .run();
   } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : "update_failed" };
+    log.error("note_update_failed", { coachId, noteId, err });
+    return { ok: false, error: COACH_ERRORS.noteUpdateFailed };
   }
   return { ok: true };
 }
@@ -147,7 +155,8 @@ export async function deleteSessionNote(
       .bind(coachId, noteId)
       .run();
   } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : "delete_failed" };
+    log.error("note_delete_failed", { coachId, noteId, err });
+    return { ok: false, error: COACH_ERRORS.noteDeleteFailed };
   }
   return { ok: true };
 }

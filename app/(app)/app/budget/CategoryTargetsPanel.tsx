@@ -184,7 +184,7 @@ export default function CategoryTargetsPanel({ items, availableCategories }: Pro
               <div className="relative">
                 <label htmlFor="target-amt" className="block text-[11px] font-medium text-gray-500 dark:text-gray-400 mb-1">Goal</label>
                 <span className="absolute left-2.5 top-[30px] text-gray-400 text-sm" aria-hidden="true">$</span>
-                <input id="target-amt" type="number" min="0" step="1" placeholder="1200" value={amount}
+                <input id="target-amt" type="text" inputMode="decimal" placeholder="1200" value={amount}
                   onChange={(e) => setAmount(e.target.value)}
                   className="w-full sm:w-28 pl-6 pr-2 py-2 border border-stone-200 dark:border-gray-600 rounded-xl text-sm text-brand-black dark:text-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-brand-green" />
               </div>

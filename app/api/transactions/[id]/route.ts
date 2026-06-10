@@ -165,6 +165,11 @@ export async function PATCH(
   // a mobile edit left those caches stale until their TTL — a web↔mobile parity gap.
   await invalidateRecurringCaches(user.id, env);
 
+  if (categoryId !== undefined && categoryId !== null) {
+    const { track } = await import("@/lib/analytics/track");
+    track(env, "transaction_categorized", { userId: user.id, metadata: { surface: "api" } });
+  }
+
   // Return the updated row so the client doesn't need a follow-up GET.
   const fresh = await ledgerForUser(user.id, env)
     .prepare(

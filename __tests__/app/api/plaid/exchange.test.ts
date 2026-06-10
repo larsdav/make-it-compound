@@ -1,0 +1,263 @@
+/**
+ * Tests for POST /api/plaid/exchange — the public-token → access-token
+ * exchange that closes the Plaid Link loop.
+ *
+ * Security/cost invariants under test:
+ *   - The Plaid access token is persisted ENCRYPTED (enc:v1:) — the
+ *     plaintext token must never appear in any D1 bind.
+ *   - A live-but-unpersisted Item is released at Plaid (/item/remove) when
+ *     accountsGet or the persist batch fails — otherwise it's an orphan we
+ *     keep paying for and whose webhooks can only dead-letter.
+ *   - Re-linking the same item_id is idempotent: surface the existing row,
+ *     re-trigger sync, write nothing.
+ *   - Re-linking the same real-world bank (new item_id, same institution +
+ *     mask) repoints existing account rows instead of duplicating them.
+ *
+ * Encryption is REAL here (DATA_ENCRYPTION_KEY set in beforeEach) so the
+ * "token is encrypted at rest" assertion tests the actual write path.
+ */
+
+import { NextRequest } from "next/server";
+import { createMockEnv } from "../../../../__mocks__/cfEnvMock";
+import { encryptAccountMask } from "@/lib/encryption";
+
+const env = createMockEnv();
+
+jest.mock("@/lib/cf-context", () => ({
+  getEnv:      () => env,
+  getEnvAsync: () => Promise.resolve(env),
+}));
+
+const mockGetApiUser = jest.fn();
+jest.mock("@/lib/auth/api-user", () => ({
+  getApiUser: (...a: unknown[]) => mockGetApiUser(...a),
+}));
+
+// Plaid client — per-method controllable mocks; callPlaid just invokes.
+const itemPublicTokenExchange = jest.fn();
+const accountsGet             = jest.fn();
+const institutionsGetById     = jest.fn();
+const itemRemove              = jest.fn();
+jest.mock("@/lib/plaid", () => ({
+  createPlaidClient: () => ({ itemPublicTokenExchange, accountsGet, institutionsGetById, itemRemove }),
+  callPlaid:         (fn: () => unknown) => fn(),
+  classifyPlaidError: () => ({ userMessage: "Bank connection failed.", errorCode: "PLAID_ERROR" }),
+}));
+
+const triggerInitialSync = jest.fn().mockResolvedValue(undefined);
+jest.mock("@/lib/plaid/trigger-initial-sync", () => ({
+  triggerInitialSync: (...a: unknown[]) => triggerInitialSync(...a),
+}));
+
+jest.mock("@/lib/audit", () => ({ auditAction: jest.fn().mockResolvedValue(undefined) }));
+jest.mock("@/lib/analytics/track", () => ({ track: jest.fn() }));
+const sendBankConnectionSuccessEmail = jest.fn().mockResolvedValue(undefined);
+jest.mock("@/lib/email", () => ({
+  sendBankConnectionSuccessEmail: (...a: unknown[]) => sendBankConnectionSuccessEmail(...a),
+}));
+
+// ── fixtures ──────────────────────────────────────────────────────────────────
+
+const USER = { id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", email: "u@test.com" };
+const PLAINTEXT_TOKEN = "access-production-11111111-2222-3333-4444-555555555555";
+
+const plaidAccounts = [
+  {
+    account_id: "plaid-acc-1",
+    name:       "Everyday Checking",
+    mask:       "1234",
+    type:       "depository",
+    subtype:    "checking",
+    balances:   { current: 1523.45, available: 1500.0 },
+  },
+  {
+    account_id: "plaid-acc-2",
+    name:       "Rewards Card",
+    mask:       "9876",
+    type:       "credit",
+    subtype:    "credit card",
+    balances:   { current: 250.1, available: null },
+  },
+];
+
+function post(body: unknown) {
+  return import("@/app/api/plaid/exchange/route").then(({ POST }) =>
+    POST(
+      new NextRequest("http://localhost/api/plaid/exchange", {
+        method: "POST",
+        body: JSON.stringify(body),
+        headers: { "Content-Type": "application/json" },
+      }),
+    ),
+  );
+}
+
+const validBody = {
+  publicToken:     "public-production-token-abc",
+  institutionId:   "ins_1",
+  institutionName: "Test Bank",
+};
+
+/** Every value bound to any DB_CORE statement, flattened. */
+function allBinds(): unknown[] {
+  return env.DB_CORE._stmt.bind.mock.calls.flat();
+}
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  process.env.DATA_ENCRYPTION_KEY = "test-encryption-passphrase-32-chars!!";
+
+  mockGetApiUser.mockResolvedValue(USER);
+  itemPublicTokenExchange.mockResolvedValue({
+    data: { access_token: PLAINTEXT_TOKEN, item_id: "plaid-item-1" },
+  });
+  accountsGet.mockResolvedValue({
+    data: { accounts: plaidAccounts, item: { institution_id: "ins_1" } },
+  });
+  itemRemove.mockResolvedValue({ data: {} });
+
+  env.DB_CORE._stmt.first.mockResolvedValue(null);                       // no existing item
+  env.DB_CORE._stmt.all.mockResolvedValue({ results: [], success: true, meta: {} }); // no mask matches
+  env.DB_CORE.batch.mockResolvedValue([]);
+});
+
+afterEach(() => {
+  delete process.env.DATA_ENCRYPTION_KEY;
+});
+
+// ── auth + validation ─────────────────────────────────────────────────────────
+
+describe("auth and validation", () => {
+  it("401 when unauthenticated — and never calls Plaid", async () => {
+    mockGetApiUser.mockResolvedValue(null);
+    const res = await post(validBody);
+    expect(res.status).toBe(401);
+    expect(itemPublicTokenExchange).not.toHaveBeenCalled();
+  });
+
+  it("400 for a missing/too-short publicToken", async () => {
+    const res = await post({ publicToken: "short" });
+    expect(res.status).toBe(400);
+    expect(itemPublicTokenExchange).not.toHaveBeenCalled();
+  });
+
+  it("502 with a classified code when the token exchange fails — nothing persisted", async () => {
+    itemPublicTokenExchange.mockRejectedValue(new Error("INVALID_PUBLIC_TOKEN"));
+    const res = await post(validBody);
+    expect(res.status).toBe(502);
+    expect((await res.json() as { code: string }).code).toBe("PLAID_ERROR");
+    expect(env.DB_CORE.batch).not.toHaveBeenCalled();
+    // No access token exists yet — nothing to release.
+    expect(itemRemove).not.toHaveBeenCalled();
+  });
+});
+
+// ── happy path ────────────────────────────────────────────────────────────────
+
+describe("happy path", () => {
+  it("persists the item + accounts in one atomic batch and triggers the initial sync", async () => {
+    const res = await post(validBody);
+    expect(res.status).toBe(200);
+    const body = await res.json() as { itemId: string; accountCount: number; institutionName: string };
+    expect(body.accountCount).toBe(2);
+    expect(body.institutionName).toBe("Test Bank");
+
+    // One batch containing the plaid_items insert + one statement per account.
+    expect(env.DB_CORE.batch).toHaveBeenCalledTimes(1);
+    expect((env.DB_CORE.batch.mock.calls[0]![0] as unknown[]).length).toBe(3);
+    expect(triggerInitialSync).toHaveBeenCalledWith(env, "plaid-item-1", USER.id);
+  });
+
+  it("stores the access token encrypted — the plaintext never reaches a bind", async () => {
+    await post(validBody);
+    const binds = allBinds();
+    expect(binds).not.toContain(PLAINTEXT_TOKEN);
+    const encrypted = binds.find((b) => typeof b === "string" && b.startsWith("enc:v"));
+    expect(encrypted).toBeDefined();
+  });
+
+  it("converts dollar balances to integer cents", async () => {
+    await post(validBody);
+    const binds = allBinds();
+    expect(binds).toContain(152345); // 1523.45 current
+    expect(binds).toContain(150000); // 1500.00 available
+    expect(binds).toContain(25010);  // 250.10 credit balance
+  });
+
+  it("sends the connection-success email fire-and-forget", async () => {
+    await post(validBody);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(sendBankConnectionSuccessEmail).toHaveBeenCalledWith({
+      email:           USER.email,
+      institutionName: "Test Bank",
+      accountCount:    2,
+    });
+  });
+});
+
+// ── idempotent re-link (same item_id) ─────────────────────────────────────────
+
+describe("re-link of an already-linked item", () => {
+  it("returns the existing row, re-triggers sync, and writes nothing", async () => {
+    env.DB_CORE._stmt.first.mockResolvedValue({ id: "existing-row-id" });
+    const res = await post(validBody);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ itemId: "existing-row-id", reLinked: true });
+    expect(env.DB_CORE.batch).not.toHaveBeenCalled();
+    expect(triggerInitialSync).toHaveBeenCalledWith(env, "plaid-item-1", USER.id);
+  });
+});
+
+// ── orphaned-Item release ─────────────────────────────────────────────────────
+
+describe("orphaned Item release", () => {
+  it("releases the Item at Plaid and returns 502 when accountsGet fails", async () => {
+    accountsGet.mockRejectedValue(new Error("INSTITUTION_DOWN"));
+    const res = await post(validBody);
+    expect(res.status).toBe(502);
+    expect(itemRemove).toHaveBeenCalledWith({ access_token: PLAINTEXT_TOKEN });
+    expect(env.DB_CORE.batch).not.toHaveBeenCalled();
+  });
+
+  it("releases the Item and returns 500 when the persist batch fails", async () => {
+    env.DB_CORE.batch.mockRejectedValue(new Error("D1 batch failed"));
+    const res = await post(validBody);
+    expect(res.status).toBe(500);
+    expect(itemRemove).toHaveBeenCalledWith({ access_token: PLAINTEXT_TOKEN });
+    expect(triggerInitialSync).not.toHaveBeenCalled();
+  });
+
+  it("still returns the original error when the release itself also fails", async () => {
+    accountsGet.mockRejectedValue(new Error("INSTITUTION_DOWN"));
+    itemRemove.mockRejectedValue(new Error("remove failed too"));
+    const res = await post(validBody);
+    expect(res.status).toBe(502);
+  });
+});
+
+// ── same-bank re-link (new item_id, matching mask) ────────────────────────────
+
+describe("mask-based account repointing", () => {
+  it("repoints the existing account row (UPDATE) instead of inserting a duplicate", async () => {
+    // An account at the same institution whose stored (encrypted) mask
+    // decrypts to the checking account's mask "1234".
+    env.DB_CORE._stmt.all.mockResolvedValue({
+      success: true, meta: {},
+      results: [{ id: "old-acc-row", mask: encryptAccountMask("1234"), plaid_account_id: "old-plaid-acc" }],
+    });
+
+    const res = await post(validBody);
+    expect(res.status).toBe(200);
+
+    const sqls = env.DB_CORE.prepare.mock.calls.map(([sql]: [string]) => sql);
+    const updates = sqls.filter((s) => s.includes("UPDATE accounts SET"));
+    const inserts = sqls.filter((s) => s.includes("INSERT INTO accounts"));
+    expect(updates).toHaveLength(1); // checking repointed
+    expect(inserts).toHaveLength(1); // credit card is new
+    // The repoint targets the existing row, scoped to the session user.
+    const binds = allBinds();
+    expect(binds).toContain("old-acc-row");
+    // is_manual is cleared in SQL so a previously-detached account resumes syncing.
+    expect(updates[0]).toContain("is_manual               = 0");
+  });
+});

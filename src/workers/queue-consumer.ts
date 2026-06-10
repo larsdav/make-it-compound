@@ -36,6 +36,8 @@ import { runNudgeCron } from "./cron/nudge";
 import { runWinsCron } from "./cron/wins";
 import { runMonthlyReportCron } from "./cron/monthly-report";
 import { runTrialEmailSequence } from "./cron/trial-emails";
+import { runWinbackCron } from "./cron/winback";
+import { runRenewalReminderCron } from "./cron/renewal-reminder";
 import { handleFanoutBatch } from "./fanout";
 import type { FanoutQueueMessage } from "@/schemas/domain/fanout-queue";
 import { withSentry } from "@sentry/cloudflare";
@@ -157,7 +159,15 @@ type EmailQueueMessage =
   | { type: "mid_month_nudge"; userId: string; subject: string; body: string; unsubToken: string }
   | { type: "win_of_week"; userId: string; firstName: string; subject: string; winTitle: string; winNarrative: string; unsubToken: string }
   | { type: "monthly_report"; userId: string; firstName: string; subject: string; report: unknown; month: string; unsubToken: string }
-  | { type: "trial_email"; userId: string; firstName: string; subject: string; stage: "day_4" | "day_6" | "day_7" };
+  | { type: "trial_email"; userId: string; firstName: string; subject: string; stage: "day_4" | "day_6" | "day_7" }
+  // Post-cancellation win-back sequence (src/workers/cron/winback.ts):
+  | { type: "winback"; userId: string; firstName: string; subject: string; stage: "day_7" | "day_30" }
+  // Sent by the Stripe webhook when a coach's subscription actually ends —
+  // one per active client. Deliberately reason-free.
+  | { type: "coach_cancelled_client_notice"; userId: string; coachName: string }
+  // Annual-renewal reminder (Terms §10b ARL compliance) — transactional, no
+  // unsubscribe header by design.
+  | { type: "renewal_reminder"; userId: string; firstName: string; renewsAt: string; amountUsd: number };
 
 // Wake-signal payload emitted by lib/queue/sync-queue.enqueueSync. The
 // handler doesn't actually need to read the fields — one call to
@@ -299,6 +309,8 @@ const consumerWorker = {
 
         const jobs: Promise<unknown>[] = [
           runTrialEmailSequence(env),                  // every day
+          runWinbackCron(env),                         // every day — 7d/30d post-cancel
+          runRenewalReminderCron(env),                 // every day — annual renewal T-30d (Terms §10b)
         ];
         if (dayOfMonth === 1) {
           jobs.push(runMonthlyReportCron(env));
@@ -674,7 +686,7 @@ async function sendQueuedEmail(msg: EmailQueueMessage, env: ConsumerEnv): Promis
   // unsubscribe button) and populate the reengage footer. Transactional
   // types (bank warnings, trial emails) skip this — CAN-SPAM prohibits
   // List-Unsubscribe on required transactional mail.
-  const MARKETING_TYPES = new Set(["reengage", "mid_month_nudge", "win_of_week", "monthly_report"]);
+  const MARKETING_TYPES = new Set(["reengage", "mid_month_nudge", "win_of_week", "monthly_report", "winback"]);
   let unsubToken: string | null = null;
   if (MARKETING_TYPES.has(msg.type) && "userId" in msg && msg.userId) {
     try {
@@ -872,6 +884,36 @@ ${footerHtml}
         html: wrap(
           `<p>Hey ${escapeHtml(msg.firstName)} — your monthly report is ready in the dashboard.</p><p><a href="${siteUrl}/app/reports" style="display:inline-block;padding:12px 20px;background:#085041;color:#fff;text-decoration:none;border-radius:12px;font-weight:600">Open your report</a></p><p style="font-size:13px"><a href="${siteUrl}/api/reports/monthly/${encodeURIComponent(msg.month)}/pdf" style="color:#085041;font-weight:600">⬇ Download PDF</a></p>`,
           unsubFooter(msg.unsubToken, "monthly_report", siteUrl),
+        ),
+      };
+    case "winback": {
+      const body = msg.stage === "day_7"
+        ? `You cancelled your Compound subscription last week — no hard feelings. Just so you know: your budget, categories, goals, and transaction history are all exactly where you left them. Resubscribe any time at the same price and pick up where you left off.`
+        : `It's been a month since you left Compound. Your budget and history are still safe and waiting — one click and you're back in, at the same price as before.`;
+      return {
+        subject: msg.subject,
+        html: wrap(
+          `<p>Hey ${escapeHtml(msg.firstName)},</p><p>${body}</p><p><a href="${siteUrl}/app/settings/billing" style="display:inline-block;padding:12px 20px;background:#085041;color:#fff;text-decoration:none;border-radius:12px;font-weight:600">Reactivate my account</a></p>`,
+          unsubToken ? unsubFooterDb(unsubToken, "product_updates", siteUrl) : "",
+        ),
+      };
+    }
+    case "renewal_reminder": {
+      const renewDate = new Date(msg.renewsAt).toLocaleDateString("en-US", {
+        month: "long", day: "numeric", year: "numeric", timeZone: "UTC",
+      });
+      return {
+        subject: `Your Compound annual plan renews on ${renewDate}`,
+        html: wrap(
+          `<p>Hey ${escapeHtml(msg.firstName)},</p><p>A heads-up as promised: your <strong>Compound annual subscription</strong> automatically renews on <strong>${renewDate}</strong> for <strong>$${msg.amountUsd}</strong> (plus any applicable tax), charged to your payment method on file.</p><p>Nothing to do if you want to keep going. If not, you can cancel in one click — you'll keep access through ${renewDate} and won't be charged again.</p><p><a href="${siteUrl}/app/settings/billing" style="display:inline-block;padding:12px 20px;background:#085041;color:#fff;text-decoration:none;border-radius:12px;font-weight:600">Manage or cancel my subscription</a></p>`,
+        ),
+      };
+    }
+    case "coach_cancelled_client_notice":
+      return {
+        subject: "An update about your coaching connection",
+        html: wrap(
+          `<p>${escapeHtml(msg.coachName)} has ended their Compound coaching subscription, so your coaching connection has been closed and they no longer have access to your financial data.</p><p><strong>Your personal budgeting data is unaffected</strong> — your Compound account, budget, and history are exactly as they were.</p><p><a href="${siteUrl}/app" style="display:inline-block;padding:12px 20px;background:#085041;color:#fff;text-decoration:none;border-radius:12px;font-weight:600">Open your dashboard</a></p>`,
         ),
       };
     case "trial_email": {

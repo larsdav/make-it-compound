@@ -182,8 +182,8 @@ export default function LedgerHistory({
                         <div className="relative">
                           <span className="absolute left-2 top-1/2 -translate-y-1/2 text-gray-400" aria-hidden="true">$</span>
                           <input
-                            type="number"
-                            step="0.01"
+                            type="text"
+                            inputMode="decimal"
                             value={editVal}
                             onChange={(ev) => setEditVal(ev.target.value)}
                             aria-label={`Edit ${verb} amount`}

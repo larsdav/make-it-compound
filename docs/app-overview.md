@@ -22,7 +22,7 @@ invariants, edge cases), this doc points you at the spec rather than restating i
    pitch                           coach sub        + approved +     ADMIN_EMAIL
                                                      coach sub
         └───────────────┴───────────────┬───────────────┴────────────────┘
-                                         │  middleware.ts = session + zone gating (KV profile cache, 30s)
+                                         │  middleware.ts = session + zone gating (KV profile cache, 300s)
                                          ▼
    ┌─────────────────────────────── MAIN WORKER (wrangler.jsonc) ───────────────────────────────┐
    │  RSC pages · Server Actions · /api/* (mobile mirrors) → lib/<domain> → D1 (filter by user_id)│
@@ -79,7 +79,7 @@ zone, and [`middleware.ts`](../middleware.ts) enforces access on every request.
 
 **How gating works under the hood:** `middleware.ts` reads the verified user from
 the Supabase session cookie, then loads a **KV-cached profile row**
-(`profile:<userId>`, 30s TTL, [lib/subscription.ts](../lib/subscription.ts)) to
+(`profile:<userId>`, 300s TTL, [lib/subscription.ts](../lib/subscription.ts)) to
 check `role`, subscription state, onboarding/deletion flags. Any code path that
 writes a cached profile column **must** call `invalidateProfileCache` — see the
 contract list in [CLAUDE.md](../CLAUDE.md). Deep dive:

@@ -9,6 +9,10 @@
  */
 
 import { getEnvAsync } from "@/lib/cf-context";
+import { COACH_ERRORS } from "@/lib/errors/messages";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "coach.action-items" });
 
 export type ActionItemStatus = "open" | "done" | "dismissed";
 
@@ -165,7 +169,8 @@ export async function create(input: CreateInput): Promise<{ ok: true; id: string
       .bind(id, input.coachId, input.clientId, title, detail, dueDate)
       .run();
   } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : "insert_failed" };
+    log.error("action_item_insert_failed", { coachId: input.coachId, err });
+    return { ok: false, error: COACH_ERRORS.actionItemSaveFailed };
   }
   return { ok: true, id };
 }
@@ -212,7 +217,8 @@ export async function updateByCoach(input: UpdateInput): Promise<{ ok: boolean; 
       .bind(...params, input.coachId, input.itemId)
       .run();
   } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : "update_failed" };
+    log.error("action_item_update_failed", { coachId: input.coachId, itemId: input.itemId, err });
+    return { ok: false, error: COACH_ERRORS.actionItemUpdateFailed };
   }
   return { ok: true };
 }

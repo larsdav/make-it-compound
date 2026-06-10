@@ -144,6 +144,7 @@ export async function runDailyCron(env: DailyCronEnv): Promise<void> {
   const results = await Promise.allSettled([
     archiveOldAuditLogs(env),
     archiveOldCoachAccessLog(env),
+    archiveCancelledCoachSessionNotes(env),
     archiveOldTransactions(env),
     cleanupNotifications(env),
     checkCostThresholds(env),
@@ -684,6 +685,73 @@ async function archiveOldCoachAccessLog(env: DailyCronEnv): Promise<void> {
     await deleteByIdsChunked(env.DB_CORE, "coach_access_log", results.map((r) => r.id as string));
 
     if (results.length < 1000) break;
+  }
+}
+
+// ── Session notes of cancelled coaches (90 days post-cancel → R2) ──────────
+//
+// When a coach's subscription ends, their session notes are retained in
+// compound-sessions for 90 days (a resubscribing coach inside that window
+// picks up where they left off), then archived to R2 and deleted from D1.
+// The rows are archived AS STORED — `note` is AES-256-GCM ciphertext, so the
+// archive is unreadable without DATA_ENCRYPTION_KEY (same posture as D1).
+// Coaches with a currently active/trialing subscription are never touched;
+// a coach who resubscribes after 90 days starts with an empty notes panel
+// (the archive is retrievable manually from R2 if ever needed).
+
+async function archiveCancelledCoachSessionNotes(env: DailyCronEnv): Promise<void> {
+  const cutoff = new Date();
+  cutoff.setUTCDate(cutoff.getUTCDate() - AUDIT_RETENTION_DAYS);
+  const cutoffISO = cutoff.toISOString();
+
+  try {
+    // Coaches cancelled 90+ days ago who still have notes in D1.
+    const { results: coaches } = await env.DB_CORE
+      .prepare(
+        `SELECT coach_id FROM coach_subscriptions
+         WHERE status = 'cancelled'
+           AND cancelled_at IS NOT NULL
+           AND cancelled_at < ?
+         LIMIT 200`,
+      )
+      .bind(cutoffISO)
+      .all<{ coach_id: string }>();
+    if (!coaches?.length) return;
+
+    let archivedTotal = 0;
+    for (const { coach_id } of coaches) {
+      for (let i = 0; i < 20; i++) {
+        const { results } = await env.DB_SESSIONS
+          .prepare(
+            `SELECT id, coach_id, client_id, note, session_date, created_at, updated_at
+             FROM session_notes
+             WHERE coach_id = ?
+             ORDER BY created_at ASC
+             LIMIT 1000`,
+          )
+          .bind(coach_id)
+          .all<Record<string, unknown>>();
+        if (!results || results.length === 0) break;
+
+        const ndjson = results.map((r) => JSON.stringify(r)).join("\n");
+        const key = `archives/session-notes/${coach_id}/notes-${Date.now()}-${i}.ndjson.gz`;
+        await putGzippedNdjson(env.R2, key, ndjson, {
+          coachId:    coach_id,
+          rowCount:   String(results.length),
+          archivedAt: new Date().toISOString(),
+        });
+
+        await deleteByIdsChunked(env.DB_SESSIONS, "session_notes", results.map((r) => r.id as string));
+        archivedTotal += results.length;
+
+        if (results.length < 1000) break;
+      }
+    }
+    if (archivedTotal > 0) {
+      log.info("session_notes_archived", { coaches: coaches.length, rows: archivedTotal });
+    }
+  } catch (err) {
+    log.error("session_notes_archive_failed", { err });
   }
 }
 

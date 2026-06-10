@@ -441,6 +441,10 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
   writeMetric(env, "plaid.categorize.pfc",    { value: pfcHits.size });
   writeMetric(env, "plaid.categorize.ai",     { value: aiCategorized.size });
   writeMetric(env, "plaid.categorize.total",  { value: usable.length });
+  if (aiCategorized.size > 0) {
+    const { track } = await import("@/lib/analytics/track");
+    track(env, "transaction_categorized_ai", { userId, value: aiCategorized.size });
+  }
 
   // ── Re-link dedup ──────────────────────────────────────────────────────────
   // When a user removes a bank and re-links the SAME real-world bank, Plaid

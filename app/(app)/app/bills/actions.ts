@@ -10,6 +10,8 @@ import {
   type FrequencyValue,
 } from "@/lib/recurring-overrides";
 import { invalidateRecurringCaches } from "@/lib/recurring";
+import { toUserMessage } from "@/lib/errors";
+import { APP_ERRORS } from "@/lib/errors/messages";
 
 export async function markBillNotRecurring(
   merchantKey: string,
@@ -24,7 +26,7 @@ export async function markBillNotRecurring(
     await setRecurringOverride(user.id, merchantKey, "exclude", env);
     await invalidateRecurringCaches(user.id, env);
   } catch (err) {
-    return { error: err instanceof Error ? err.message : "Failed" };
+    return { error: toUserMessage(err, APP_ERRORS.billSaveFailed) };
   }
   revalidatePath("/app/bills");
   revalidatePath("/app");
@@ -44,7 +46,7 @@ export async function undoMarkNotRecurring(
     await clearRecurringOverride(user.id, merchantKey, env);
     await invalidateRecurringCaches(user.id, env);
   } catch (err) {
-    return { error: err instanceof Error ? err.message : "Failed" };
+    return { error: toUserMessage(err, APP_ERRORS.billSaveFailed) };
   }
   revalidatePath("/app/bills");
   revalidatePath("/app");
@@ -84,7 +86,7 @@ export async function setBillFrequency(
     await setRecurringFrequency(user.id, merchantKey, parsed.value, env);
     await invalidateRecurringCaches(user.id, env);
   } catch (err) {
-    return { error: err instanceof Error ? err.message : "Failed" };
+    return { error: toUserMessage(err, APP_ERRORS.billSaveFailed) };
   }
   revalidatePath("/app/bills");
   revalidatePath("/app");

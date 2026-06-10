@@ -6,6 +6,7 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { getAppBundlingState } from "@/lib/coach/bundling";
 import BillingPortalButton from "./BillingPortalButton";
 import CheckoutButtons from "./CheckoutButtons";
+import CancelSubscriptionFlow, { ResumeSubscriptionButton } from "./CancelSubscriptionFlow";
 import { AnnualUpsellBanner } from "@/components/app/AnnualUpsellBanner";
 import { getUserHousehold, getHouseholdMembers } from "@/lib/household";
 
@@ -43,7 +44,7 @@ export default async function BillingPage({
     env.DB_CORE
       .prepare(
         `SELECT plan, status, trial_ends_at, current_period_ends_at, stripe_customer_id,
-                cancel_at_period_end, cancel_at
+                stripe_subscription_id, cancel_at_period_end, cancel_at
          FROM subscriptions WHERE user_id = ? LIMIT 1`,
       )
       .bind(user.id)
@@ -53,6 +54,7 @@ export default async function BillingPage({
         trial_ends_at: string | null;
         current_period_ends_at: string | null;
         stripe_customer_id: string | null;
+        stripe_subscription_id: string | null;
         cancel_at_period_end: number | null;
         cancel_at: string | null;
       }>(),
@@ -280,6 +282,16 @@ export default async function BillingPage({
         </div>
       )}
 
+      {sub?.status === "paused" && (
+        <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 text-sm text-amber-800 space-y-3">
+          <p>
+            Your subscription is <strong>paused</strong> — you&apos;re not being billed, and
+            your data is kept safe. Resume any time to get back in.
+          </p>
+          <ResumeSubscriptionButton />
+        </div>
+      )}
+
       {isPendingCancellation && (
         <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 text-sm text-amber-800">
           Your subscription is set to cancel{endsAtFormatted ? ` on ${endsAtFormatted}` : " at the end of the billing period"} and
@@ -356,9 +368,14 @@ export default async function BillingPage({
           <>
             <h2 className="text-sm font-bold text-brand-black dark:text-white mb-3">Manage Billing</h2>
             <p className="text-sm text-gray-500 dark:text-gray-400 mb-5 leading-relaxed">
-              Open Stripe&apos;s billing portal to update your payment method, change plan, view invoices, or cancel.
+              Open Stripe&apos;s billing portal to update your payment method, change plan, or view invoices.
             </p>
             <BillingPortalButton />
+            {!isPendingCancellation && sub?.status !== "paused" && sub?.stripe_subscription_id && (
+              <div className="mt-4 pt-4 border-t border-stone-100 dark:border-gray-800">
+                <CancelSubscriptionFlow endsAtFormatted={endsAtFormatted ?? (sub?.current_period_ends_at ? new Date(sub.current_period_ends_at).toLocaleDateString("en-US", { timeZone: tz }) : null)} />
+              </div>
+            )}
           </>
         )}
       </div>

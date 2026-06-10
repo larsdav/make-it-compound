@@ -1,0 +1,339 @@
+"use client";
+
+/**
+ * In-app cancellation flow (consumer).
+ *
+ *   Step 1 — reason capture (required before anything is sent to Stripe;
+ *            the API stores it in compound-audit BEFORE the Stripe call).
+ *   Step 2 — pause offer (1–3 months via /api/stripe/pause).
+ *   Step 3 — confirmation of the end date + what happens to data.
+ *
+ * Cancelling via Stripe's portal is still possible (no reason captured
+ * there) — this flow is the primary path surfaced on the billing page.
+ */
+
+import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import {
+  CANCELLATION_REASONS,
+  CANCELLATION_REASON_LABELS,
+  type CancellationReason,
+} from "@/lib/billing/cancellation";
+
+type Step = "reason" | "pause" | "confirm" | "done" | "paused";
+
+interface Props {
+  /** Pre-formatted end-of-period date for display, if known. */
+  endsAtFormatted: string | null;
+}
+
+export default function CancelSubscriptionFlow({ endsAtFormatted }: Props) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [step, setStep] = useState<Step>("reason");
+  const [reason, setReason] = useState<CancellationReason | null>(null);
+  const [details, setDetails] = useState("");
+  const [pauseMonths, setPauseMonths] = useState<1 | 2 | 3>(3);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [endsAt, setEndsAt] = useState<string | null>(endsAtFormatted);
+  const [resumesAt, setResumesAt] = useState<string | null>(null);
+  const openerRef = useRef<HTMLButtonElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+
+  // Move focus into the dialog on open; restore to the opener on close.
+  useEffect(() => {
+    if (open) {
+      dialogRef.current?.focus();
+    } else {
+      openerRef.current?.focus();
+    }
+  }, [open, step]);
+
+  function close() {
+    setOpen(false);
+    setStep("reason");
+    setError("");
+    if (step === "done" || step === "paused") router.refresh();
+  }
+
+  async function submitPause() {
+    setBusy(true);
+    setError("");
+    try {
+      const res = await fetch("/api/stripe/pause", {
+        method:  "POST",
+        headers: { "Content-Type": "application/json" },
+        body:    JSON.stringify({ months: pauseMonths }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { resumesAt?: string; error?: string };
+      if (!res.ok) throw new Error(data.error ?? "Could not pause your subscription.");
+      setResumesAt(data.resumesAt ?? null);
+      setStep("paused");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not pause your subscription.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function submitCancel() {
+    if (!reason) return;
+    setBusy(true);
+    setError("");
+    try {
+      const res = await fetch("/api/stripe/cancel", {
+        method:  "POST",
+        headers: { "Content-Type": "application/json" },
+        body:    JSON.stringify({ reason, details: details.trim() || undefined }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { endsAt?: string | null; error?: string };
+      if (!res.ok) throw new Error(data.error ?? "Could not cancel your subscription.");
+      if (data.endsAt) {
+        setEndsAt(new Date(data.endsAt).toLocaleDateString("en-US", {
+          month: "long", day: "numeric", year: "numeric",
+        }));
+      }
+      setStep("done");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not cancel your subscription.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const endDateText = endsAt ?? "the end of your billing period";
+
+  return (
+    <>
+      <button
+        ref={openerRef}
+        type="button"
+        onClick={() => setOpen(true)}
+        className="text-sm text-gray-500 dark:text-gray-400 underline underline-offset-2 hover:text-rose-700 dark:hover:text-rose-400 min-h-11 px-2"
+      >
+        Cancel subscription
+      </button>
+
+      {open && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+          onKeyDown={(e) => { if (e.key === "Escape") close(); }}
+        >
+          <div
+            ref={dialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="cancel-flow-title"
+            tabIndex={-1}
+            className="w-full max-w-md bg-white dark:bg-gray-900 rounded-2xl border border-stone-200 dark:border-gray-800 shadow-xl p-6 space-y-4 outline-none"
+          >
+            {step === "reason" && (
+              <>
+                <h2 id="cancel-flow-title" className="text-base font-bold text-brand-black dark:text-white">
+                  Why are you leaving?
+                </h2>
+                <fieldset className="space-y-1">
+                  <legend className="sr-only">Cancellation reason</legend>
+                  {CANCELLATION_REASONS.map((r) => (
+                    <label key={r} className="flex items-center gap-3 py-2 px-2 rounded-lg cursor-pointer hover:bg-stone-50 dark:hover:bg-gray-800 min-h-11">
+                      <input
+                        type="radio"
+                        name="cancel-reason"
+                        value={r}
+                        checked={reason === r}
+                        onChange={() => setReason(r)}
+                        className="h-4 w-4 accent-brand-green"
+                      />
+                      <span className="text-sm text-brand-black dark:text-white">
+                        {CANCELLATION_REASON_LABELS[r]}
+                      </span>
+                    </label>
+                  ))}
+                </fieldset>
+                <div>
+                  <label htmlFor="cancel-details" className="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">
+                    Anything else we should know? (optional)
+                  </label>
+                  <textarea
+                    id="cancel-details"
+                    value={details}
+                    onChange={(e) => setDetails(e.target.value)}
+                    maxLength={1000}
+                    rows={3}
+                    className="w-full rounded-lg border border-stone-200 dark:border-gray-700 bg-white dark:bg-gray-800 px-3 py-2 text-sm text-brand-black dark:text-white"
+                  />
+                </div>
+                <div className="flex justify-end gap-2">
+                  <button type="button" onClick={close} className="px-4 py-2 min-h-11 rounded-lg text-sm font-medium text-gray-600 dark:text-gray-300 hover:bg-stone-100 dark:hover:bg-gray-800">
+                    Never mind
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!reason}
+                    onClick={() => setStep("pause")}
+                    className="px-4 py-2 min-h-11 rounded-lg bg-brand-green text-white text-sm font-semibold hover:bg-brand-green/85 disabled:opacity-50"
+                  >
+                    Continue
+                  </button>
+                </div>
+              </>
+            )}
+
+            {step === "pause" && (
+              <>
+                <h2 id="cancel-flow-title" className="text-base font-bold text-brand-black dark:text-white">
+                  Before you go — want to pause instead?
+                </h2>
+                <p className="text-sm text-gray-600 dark:text-gray-300 leading-relaxed">
+                  Pause for up to 3 months and keep your data. You won&apos;t be billed while
+                  paused, and everything picks up exactly where you left off.
+                </p>
+                <div>
+                  <label htmlFor="pause-months" className="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">
+                    Pause for
+                  </label>
+                  <select
+                    id="pause-months"
+                    value={pauseMonths}
+                    onChange={(e) => setPauseMonths(Number(e.target.value) as 1 | 2 | 3)}
+                    className="rounded-lg border border-stone-200 dark:border-gray-700 bg-white dark:bg-gray-800 px-3 py-2 min-h-11 text-sm text-brand-black dark:text-white"
+                  >
+                    <option value={1}>1 month</option>
+                    <option value={2}>2 months</option>
+                    <option value={3}>3 months</option>
+                  </select>
+                </div>
+                {error && <p className="text-sm text-rose-700" role="alert">{error}</p>}
+                <div className="flex flex-col sm:flex-row justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setStep("confirm")}
+                    disabled={busy}
+                    className="px-4 py-2 min-h-11 rounded-lg text-sm font-medium text-gray-600 dark:text-gray-300 hover:bg-stone-100 dark:hover:bg-gray-800 disabled:opacity-50"
+                  >
+                    No thanks, continue cancelling
+                  </button>
+                  <button
+                    type="button"
+                    onClick={submitPause}
+                    disabled={busy}
+                    className="px-4 py-2 min-h-11 rounded-lg bg-brand-green text-white text-sm font-semibold hover:bg-brand-green/85 disabled:opacity-50"
+                  >
+                    {busy ? "Pausing…" : "Pause my subscription"}
+                  </button>
+                </div>
+              </>
+            )}
+
+            {step === "confirm" && (
+              <>
+                <h2 id="cancel-flow-title" className="text-base font-bold text-brand-black dark:text-white">
+                  Confirm cancellation
+                </h2>
+                <p className="text-sm text-gray-600 dark:text-gray-300 leading-relaxed">
+                  Your subscription ends on <strong>{endDateText}</strong>. You keep full
+                  access and your data is available until then.
+                </p>
+                <p className="text-sm text-gray-600 dark:text-gray-300 leading-relaxed">
+                  After that date your bank connections are disconnected and your account is
+                  locked, but your budget, categories, and history are <strong>kept — not
+                  deleted</strong>. Data is only removed if you delete your account.
+                </p>
+                <p className="text-sm text-gray-600 dark:text-gray-300 leading-relaxed">
+                  Changed your mind? Resubscribe anytime at the same price.
+                </p>
+                {error && <p className="text-sm text-rose-700" role="alert">{error}</p>}
+                <div className="flex justify-end gap-2">
+                  <button type="button" onClick={close} disabled={busy} className="px-4 py-2 min-h-11 rounded-lg text-sm font-medium text-gray-600 dark:text-gray-300 hover:bg-stone-100 dark:hover:bg-gray-800 disabled:opacity-50">
+                    Keep my subscription
+                  </button>
+                  <button
+                    type="button"
+                    onClick={submitCancel}
+                    disabled={busy}
+                    className="px-4 py-2 min-h-11 rounded-lg bg-rose-600 text-white text-sm font-semibold hover:bg-rose-700 disabled:opacity-50"
+                  >
+                    {busy ? "Cancelling…" : "Cancel subscription"}
+                  </button>
+                </div>
+              </>
+            )}
+
+            {step === "done" && (
+              <>
+                <h2 id="cancel-flow-title" className="text-base font-bold text-brand-black dark:text-white">
+                  Your subscription is set to cancel
+                </h2>
+                <p className="text-sm text-gray-600 dark:text-gray-300 leading-relaxed">
+                  It ends on <strong>{endDateText}</strong> and won&apos;t renew. Your data
+                  stays safe — resubscribe anytime to pick up where you left off.
+                </p>
+                <div className="flex justify-end">
+                  <button type="button" onClick={close} className="px-4 py-2 min-h-11 rounded-lg bg-brand-green text-white text-sm font-semibold hover:bg-brand-green/85">
+                    Done
+                  </button>
+                </div>
+              </>
+            )}
+
+            {step === "paused" && (
+              <>
+                <h2 id="cancel-flow-title" className="text-base font-bold text-brand-black dark:text-white">
+                  Your subscription is paused
+                </h2>
+                <p className="text-sm text-gray-600 dark:text-gray-300 leading-relaxed">
+                  You won&apos;t be billed while paused
+                  {resumesAt
+                    ? <> — billing resumes on <strong>{new Date(resumesAt).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })}</strong></>
+                    : ""}
+                  . Your data is kept, and you can resume early any time from this page.
+                </p>
+                <div className="flex justify-end">
+                  <button type="button" onClick={close} className="px-4 py-2 min-h-11 rounded-lg bg-brand-green text-white text-sm font-semibold hover:bg-brand-green/85">
+                    Done
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+/** Resume button shown on the billing page while the subscription is paused. */
+export function ResumeSubscriptionButton() {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function resume() {
+    setBusy(true);
+    setError("");
+    try {
+      const res = await fetch("/api/stripe/resume", { method: "POST" });
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) throw new Error(data.error ?? "Could not resume your subscription.");
+      router.refresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not resume your subscription.");
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div>
+      <button
+        type="button"
+        onClick={resume}
+        disabled={busy}
+        className="px-4 py-2 min-h-11 rounded-lg bg-brand-green text-white text-sm font-semibold hover:bg-brand-green/85 disabled:opacity-60"
+      >
+        {busy ? "Resuming…" : "Resume subscription"}
+      </button>
+      {error && <p className="mt-2 text-sm text-rose-700" role="alert">{error}</p>}
+    </div>
+  );
+}

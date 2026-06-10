@@ -324,3 +324,158 @@ describe("unknown webhook types", () => {
     expect(res.status).toBe(200);
   });
 });
+
+// ── HOLDINGS + RECURRING_TRANSACTIONS routing ─────────────────────────────────
+
+describe("HOLDINGS webhook routing", () => {
+  for (const code of ["DEFAULT_UPDATE", "HISTORICAL_UPDATE"] as const) {
+    it(`enqueues to PLAID_QUEUE for HOLDINGS:${code}`, async () => {
+      const payload = JSON.stringify({
+        webhook_type: "HOLDINGS",
+        webhook_code: code,
+        item_id: "item-inv",
+      });
+      const res = await post(payload, { "plaid-verification": "any.token.here" });
+      expect(res.status).toBe(200);
+      expect(env.PLAID_QUEUE.send).toHaveBeenCalledWith(
+        expect.objectContaining({ kind: "webhook", webhookType: "HOLDINGS", webhookCode: code, itemId: "item-inv" })
+      );
+    });
+  }
+});
+
+describe("RECURRING_TRANSACTIONS webhook routing", () => {
+  for (const code of ["DEFAULT_UPDATE", "HISTORICAL_UPDATE"] as const) {
+    it(`enqueues to PLAID_QUEUE for RECURRING_TRANSACTIONS:${code}`, async () => {
+      const payload = JSON.stringify({
+        webhook_type: "RECURRING_TRANSACTIONS",
+        webhook_code: code,
+        item_id: "item-rec",
+      });
+      const res = await post(payload, { "plaid-verification": "any.token.here" });
+      expect(res.status).toBe(200);
+      expect(env.PLAID_QUEUE.send).toHaveBeenCalledWith(
+        expect.objectContaining({ webhookType: "RECURRING_TRANSACTIONS", webhookCode: code, itemId: "item-rec" })
+      );
+    });
+  }
+});
+
+// ── Full signature verification (Plaid client configured) ────────────────────
+//
+// With createPlaidClient succeeding, the route fetches the JWK for the
+// token's kid, verifies the JWT with maxTokenAge (the replay window), and
+// compares the signed request_body_sha256 against the actual body hash.
+
+function tokenWithKid(kid = "key-1"): string {
+  const header = Buffer.from(JSON.stringify({ alg: "ES256", kid })).toString("base64url");
+  return [header, "payload", "sig"].join(".");
+}
+
+function configureFullVerification(opts: { claimedHash?: string } = {}) {
+  mockCreatePlaid.mockReturnValue({
+    webhookVerificationKeyGet: jest.fn(),
+  });
+  mockCallPlaid.mockImplementation(async () => ({
+    data: { key: { alg: "ES256", kty: "EC" } },
+  }));
+  mockValidateResponse.mockImplementation((data: unknown) => data);
+  mockImportJWK.mockResolvedValue("imported-public-key");
+  mockJwtVerify.mockResolvedValue({
+    // sha256Hex is mocked to "abc123hash", so this matches by default.
+    payload: { request_body_sha256: opts.claimedHash ?? "abc123hash" },
+  });
+}
+
+describe("full signature verification path", () => {
+  const validBody = JSON.stringify({
+    webhook_type: "TRANSACTIONS",
+    webhook_code: "SYNC_UPDATES_AVAILABLE",
+    item_id: "item-verified",
+  });
+
+  it("accepts a verified JWT whose signed body hash matches and enqueues", async () => {
+    configureFullVerification();
+    const res = await post(validBody, { "plaid-verification": tokenWithKid() });
+    expect(res.status).toBe(200);
+    expect(env.PLAID_QUEUE.send).toHaveBeenCalled();
+    // Replay window: tokens older than 5 minutes must be rejected by jose.
+    expect(mockJwtVerify).toHaveBeenCalledWith(
+      tokenWithKid(),
+      "imported-public-key",
+      { maxTokenAge: "5 minutes" },
+    );
+  });
+
+  it("rejects (400) when the signed body hash does not match the payload — tamper", async () => {
+    configureFullVerification({ claimedHash: "hash-of-a-different-body" });
+    const res = await post(validBody, { "plaid-verification": tokenWithKid() });
+    expect(res.status).toBe(400);
+    expect(env.PLAID_QUEUE.send).not.toHaveBeenCalled();
+  });
+
+  it("rejects (400) a stale token — jose maxTokenAge failure (replay attack)", async () => {
+    configureFullVerification();
+    mockJwtVerify.mockRejectedValue(new Error('"iat" claim timestamp check failed (too far in the past)'));
+    const res = await post(validBody, { "plaid-verification": tokenWithKid() });
+    expect(res.status).toBe(400);
+    expect(env.PLAID_QUEUE.send).not.toHaveBeenCalled();
+  });
+
+  it("rejects (400) when the JWK fetch for the kid fails", async () => {
+    configureFullVerification();
+    mockCallPlaid.mockRejectedValue(new Error("plaid 500"));
+    const res = await post(validBody, { "plaid-verification": tokenWithKid() });
+    expect(res.status).toBe(400);
+  });
+});
+
+// ── Production fail-closed ────────────────────────────────────────────────────
+
+describe("production fail-closed when Plaid client is unavailable", () => {
+  const procEnv = process.env as Record<string, string | undefined>;
+  const ORIGINAL_NODE_ENV = procEnv.NODE_ENV;
+
+  afterEach(() => {
+    procEnv.NODE_ENV = ORIGINAL_NODE_ENV;
+  });
+
+  it("rejects (400) instead of bypassing verification in production", async () => {
+    procEnv.NODE_ENV = "production";
+    // createPlaidClient throws (default beforeEach state) — in prod this
+    // must fail closed: an unverified webhook can flip plaid_items state.
+    const res = await post(
+      JSON.stringify({ webhook_type: "TRANSACTIONS", webhook_code: "SYNC_UPDATES_AVAILABLE", item_id: "item-x" }),
+      { "plaid-verification": "any.token.here" },
+    );
+    expect(res.status).toBe(400);
+    expect(env.PLAID_QUEUE.send).not.toHaveBeenCalled();
+  });
+});
+
+// ── Storage failure ───────────────────────────────────────────────────────────
+
+describe("webhook_events storage failure", () => {
+  it("returns 500 (not 200) so Plaid redelivers when the event can't be recorded", async () => {
+    recordWebhookEvent.mockRejectedValue(new Error("D1 unavailable"));
+    const res = await post(
+      JSON.stringify({ webhook_type: "TRANSACTIONS", webhook_code: "SYNC_UPDATES_AVAILABLE", item_id: "item-x" }),
+      { "plaid-verification": "any.token.here" },
+    );
+    expect(res.status).toBe(500);
+    expect(env.PLAID_QUEUE.send).not.toHaveBeenCalled();
+  });
+});
+
+// ── Queue resilience ──────────────────────────────────────────────────────────
+
+describe("queue send failure", () => {
+  it("still returns 200 — the event is recorded and reconcilable, never re-signalled as failure to Plaid", async () => {
+    env.PLAID_QUEUE.send = jest.fn().mockRejectedValue(new Error("queue down"));
+    const res = await post(
+      JSON.stringify({ webhook_type: "TRANSACTIONS", webhook_code: "SYNC_UPDATES_AVAILABLE", item_id: "item-q" }),
+      { "plaid-verification": "any.token.here" },
+    );
+    expect(res.status).toBe(200);
+  });
+});

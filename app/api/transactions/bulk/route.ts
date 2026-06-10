@@ -78,6 +78,14 @@ export async function POST(req: NextRequest) {
         metadata:     { count: data.ids.length, categoryId: data.categoryId },
       });
       await invalidateRecurringCaches(user.id, env);
+      if (data.categoryId !== null) {
+        const { track } = await import("@/lib/analytics/track");
+        track(env, "transaction_categorized", {
+          userId:   user.id,
+          value:    data.ids.length,
+          metadata: { surface: "api", bulk: "true" },
+        });
+      }
     } else {
       await dbBulkDelete(ledger, user.id, data.ids);
       void auditAction({

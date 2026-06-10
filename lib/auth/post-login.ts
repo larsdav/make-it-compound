@@ -6,6 +6,7 @@ import { ensureSubscription } from "@/lib/subscription";
 import { redeemInvitation } from "@/lib/coach/invitations";
 import { redeemHouseholdInvitation } from "@/lib/household";
 import { getEnvAsync } from "@/lib/cf-context";
+import { track } from "@/lib/analytics/track";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "auth.post-login" });
@@ -36,6 +37,9 @@ export async function completePostAuth(
 
   if (user) {
     void writeAuditLog(request, { userId: user.id, action: "auth.login", success: true });
+    try {
+      track(await getEnvAsync(), "login_completed", { userId: user.id });
+    } catch { /* analytics is best-effort */ }
 
     // Bootstrap a profiles row for first-time sign-ins. The old Supabase
     // setup had a Postgres trigger that did this on auth.users insert;

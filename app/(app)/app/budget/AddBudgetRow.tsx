@@ -88,7 +88,7 @@ export default function AddBudgetRow({
           <div className="flex-1 sm:w-32 relative">
             <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm" aria-hidden="true">$</span>
             <label htmlFor={amountId} className="sr-only">{amountLabel}</label>
-            <input id={amountId} type="number" min="0" max="999999999" step="1" placeholder="0" value={amount}
+            <input id={amountId} type="text" inputMode="decimal" placeholder="0" value={amount}
               onChange={e => { setAmount(e.target.value); setError(null); }}
               aria-describedby={error ? errId : undefined}
               className="w-full pl-7 pr-3 py-2 border border-stone-200 dark:border-gray-600 rounded-xl text-sm text-brand-black dark:text-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-brand-green" />

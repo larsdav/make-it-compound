@@ -141,9 +141,8 @@ function AmountEditor({
         <div className="flex items-center">
           <span className="text-sm text-gray-500 dark:text-gray-400 mr-1">$</span>
           <input
-            type="number"
-            min="0.01"
-            step="0.01"
+            type="text"
+            inputMode="decimal"
             value={dollars}
             onChange={(e) => setDollars(e.target.value)}
             disabled={busy}

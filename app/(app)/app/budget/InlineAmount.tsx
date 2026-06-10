@@ -70,7 +70,7 @@ export default function InlineAmount({ valueCents, ariaLabel, onSave }: Props) {
         <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 text-xs" aria-hidden="true">$</span>
         <input
           ref={inputRef}
-          type="number" min="0" max="999999999" step="1"
+          type="text" inputMode="decimal"
           value={draft}
           onChange={e => setDraft(e.target.value)}
           onBlur={commit}

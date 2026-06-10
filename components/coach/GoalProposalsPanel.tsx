@@ -133,14 +133,13 @@ export default function GoalProposalsPanel({ customerId, initialProposals, readO
           />
           <div className="flex gap-2">
             <input
-              type="number"
+              type="text"
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
               placeholder="$ target"
-              min="1"
-              step="0.01"
               required
               inputMode="decimal"
+              aria-label="Goal target amount in dollars"
               className="flex-1 rounded-lg border border-stone-200 dark:border-gray-700 px-3 py-2 text-sm bg-white dark:bg-gray-950 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green"
             />
             <input

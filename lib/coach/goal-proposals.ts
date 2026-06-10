@@ -144,7 +144,10 @@ export async function create(input: CreateInput): Promise<{ ok: true; id: string
       .bind(id, input.coachId, input.clientId, title, rationale, input.targetCents, targetDate, input.emoji ?? null)
       .run();
   } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : "insert_failed" };
+    const { logger } = await import("@/lib/log");
+    logger.error("goal_proposal_insert_failed", { module: "coach.goal-proposals", coachId: input.coachId, err });
+    const { COACH_ERRORS } = await import("@/lib/errors/messages");
+    return { ok: false, error: COACH_ERRORS.proposalSaveFailed };
   }
   return { ok: true, id };
 }
