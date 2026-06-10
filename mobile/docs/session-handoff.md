@@ -1,4 +1,4 @@
-# Mobile Session 1/2 → 3 Handoff
+# Mobile Sessions 1–3 Handoff (build complete)
 
 > Session 2 (2026-06-10) is documented in the **Session 2** section at the
 > bottom; the Session-1 material below is preserved as written (still accurate
@@ -330,14 +330,138 @@ API used for CSV export + expo-sharing).
 
 ## Session 3 backlog (beyond the original Session-3 brief)
 
-1. Coach-zone screens (all `(coach)/*` placeholders) + the two missing
-   coach REST mirrors from the Session-1 list (client list/detail, session
-   notes CRUD).
+1. ~~Coach-zone screens + coach REST mirrors~~ — DONE in Session 3.
 2. App-lock layer enforcing the biometric setting
    (`hooks/useBiometricLock.ts` stores the flag; nothing enforces it yet).
-3. Mobile eslint config; mobile test suite (none yet).
-4. Fold `MobileDashboardResponse` / `CoachMineResponse` re-exports +
-   budget month-key fix into `packages/shared`.
+3. ~~Mobile eslint config~~ — added 2026-06-10 (`mobile/eslint.config.js`,
+   flat config wrapping `eslint-config-expo/flat`; `npm run lint` works now);
+   ~~mobile test suite~~ — vitest suite added in Session 3.
+4. ~~Fold re-exports + budget month-key fix into `packages/shared`~~ — DONE.
 5. Client-visible "last session summary" (needs new endpoint) if product
    wants it.
 6. Mobile step-up auth for destructive actions (account delete).
+
+---
+
+# Session 3 (2026-06-10) — Coach zone · Gap features · Tests · Store docs
+
+The mobile build is COMPLETE: no placeholders remain anywhere. Verified at
+exit: mobile `npx tsc --noEmit` 0 errors, `npx vitest run` 46/46,
+`npx expo export --platform ios` full Hermes bundle, `packages/shared` tsc
+clean, root web tsc + jest + eslint on changed files green.
+
+## Backend added this session (web repo)
+
+All new routes use `apiError()`, log to `coach_access_log` where coach data
+is read, and have shapes in root `schemas/api/responses.ts` (now re-exported
+through `packages/shared` — the Session-2 direct-import workaround in
+`lib/api.ts` was removed).
+
+| Endpoint | Notes |
+|---|---|
+| `GET /api/coach/clients` | Roster + health via `lib/coach/roster.ts` (mirrors the web coach dashboard math; D1-param-safe chunking at 10 clients/query group). Adds coach-private `lastSessionAt` per client + `sessionsThisWeek`. `nextCursor` reserved (always null — single page). |
+| `GET /api/coach/clients/[clientId]` | Roster row + latest-note preview. REAL connection only — admin bypass 404s (would otherwise leak note previews). |
+| `GET /api/coach/clients/[clientId]/budget` | Read-only; same `lib/budget/envelopes.ts` math/shape as `GET /api/budget`, scoped through the CLIENT's household. |
+| `GET /api/coach/clients/[clientId]/transactions` | Read-only; same params/cursor/FTS as `GET /api/transactions` with subject = client. |
+| `GET /api/coach/clients/[clientId]/categories` | The CLIENT's categories (client-household-scoped, active only; shape = `/api/categories`). Added in the post-build audit: category ids are PER-USER, so the coach screens' original `api.categories.list` lookups could never resolve client names — budget rows/transactions would all have shown "Category"/"Uncategorized", and the transaction filter chips filtered by coach-owned ids that match nothing. All three coach client screens now use this mirror. |
+| `GET/POST .../notes`, `PATCH/DELETE .../notes/[noteId]` | Session-notes CRUD via the same `lib/coach/session-notes` helpers as the web actions (encryption, audit, 20k limit). Admin bypass refused for read AND write. |
+| `POST /api/coach/invites` | Single email invite; same `createCoachInvitation` + email as the web action. Stable codes: `client_limit_reached` / `no_active_coach_subscription` / `invite_email_failed`. |
+| `GET /api/insights/spending` | Deterministic anomaly cards (category ±30% & ≥$50 vs 3-mo avg; merchant charge ≥3× avg), max 5, household-scoped, 6h KV cache (TTL-only). |
+| `GET /api/net-worth/snapshot` | Latest two monthly snapshots for the dashboard trend (POST already existed). |
+| `GET /api/budget` (extended) | Rows now also carry `previousMonthSpentCents`; envelope math extracted to `lib/budget/envelopes.ts` (shared with the coach mirror). Jest test updated. |
+
+## Coach screens built
+
+`(coach)/index` (roster dashboard: 3 stat cards, alert banner, search,
+invite FAB+sheet), `clients/index` (expanded cards), `clients/[id]/index`
+(header + this-month summary + top categories + recent txns + quick actions
++ last-note preview + message sheet), `clients/[id]/budget` (read-only +
+local 🔖 discussion flags), `clients/[id]/transactions` (read-only, detail
+bottom sheet + local "Add to discussion"), `clients/[id]/notes` (list,
+templates, composer sheet, optimistic create/edit/delete), `settings/*`
+(display name, shared notifications screen, web link for practice mgmt).
+New components: `ClientCard`, `NoteCard`, `InsightCard`, `TrendChip`;
+`components/NotificationPreferencesScreen.tsx` extracted so consumer + coach
+routes share it.
+
+## Gap features
+
+- **Dashboard:** spending-insights rail (hidden when empty), net-worth quick
+  stat (assets − credit/loan balances from the dashboard accounts) with
+  vs-last-month trend; a snapshot is POSTed once per app launch.
+- **Budget:** `TrendChip` MoM indicator on every full `CategoryCard`
+  (red up / green down / muted ≈same; hidden without prior-month data).
+- Verified done from Session 2: txn search + date range, CSV export via
+  share sheet, coach directory.
+
+## Deliberate deviations from the Session-3 brief
+
+- **Session-note "type" + "AI summary":** the server schema has no `type`
+  column and generates no note summaries (running-code precedence). Type
+  badge = leading markdown heading convention (`constants/noteTemplates.ts`);
+  no "AI summarized" badge. Adding real columns is a future product call.
+- **No client email on coach screens:** the platform never exposes client
+  emails over the API (same reason `/api/household` returns empty emails) —
+  "Message" opens the in-app coach↔client thread instead of email/SMS.
+- **Client-list pagination:** server returns the whole roster (plan-capped);
+  `useInfiniteQuery` wiring is pointless until `nextCursor` is real.
+- **Insights endpoint is `/api/insights/spending`** (not the brief's
+  `/api/app/insights`) — consistent with the existing `/api/insights/*`
+  namespace; deterministic, not AI (the AI card stays `/api/insights/latest`).
+- **Budget drag-to-reorder: still deferred** (no `sort_order` REST surface;
+  mobile sorts over-budget-first by design) — tracked in web-parity-gaps.
+- **Tests are vitest** per the brief, scoped to `mobile/` only (root stays
+  jest); `@testing-library/react-native` NOT installed until component tests
+  begin. The brief's `isQuietHours` test is replaced by `routeForPushData`
+  (quiet hours are server-side).
+- **PrivacyInfo.xcprivacy:** authoritative copy lives in `app.json >
+  ios.privacyManifests` (CNG: `expo prebuild` regenerates `ios/`); the file
+  at `ios/PrivacyInfo.xcprivacy` is the human-readable reference. Keep both
+  in lockstep. The lone file does not flip workflow detection (no
+  xcodeproj/Podfile) — `expo export` verified green with it present.
+
+## Still open after Session 3
+
+See `docs/web-parity-gaps.md` for the full prioritized inventory. Top items:
+mobile step-up auth, budget cover sheet, goals/debts screens, session-brief
+card on the coach client dashboard, notification center, component/E2E tests.
+(Mobile eslint config: closed 2026-06-10 — `mobile/eslint.config.js`.)
+
+---
+
+# Post-audit hardening pass (2026-06-10, same day)
+
+A production-readiness audit after Session 3 found one functional defect and
+three launch blockers; all four are now fixed:
+
+1. **Client-categories defect** — coach screens resolved category names from
+   the COACH's own `/api/categories`, but category ids are per-user, so every
+   client budget row showed "Category" and transactions "Uncategorized" (and
+   the filter chips filtered by ids that match nothing). Fixed with
+   `GET /api/coach/clients/[clientId]/categories` (client-household-scoped,
+   access-gated/logged, admin bypass 404) wired into all three coach client
+   screens.
+2. **Legal re-acceptance** (compliance) — the bearer path never re-prompted
+   on a Terms/Privacy version bump. Boot now returns `staleLegalDocs`
+   (same `getStaleLegalDocs` rule as the web middleware); the durable write
+   was extracted to `lib/legal/reaccept-write.ts` (web action + new
+   `POST /api/legal/reaccept` both call it); mobile blocks with
+   `components/LegalReacceptScreen.tsx` in BOTH the (app) and (coach)
+   layouts. Jest route test: `__tests__/app/api/legal-reaccept.test.ts`.
+3. **Min-version kill switch** — `components/UpdateGate.tsx` in the root
+   layout calls `GET /api/mobile/version?platform=&version=` on launch +
+   foreground (throttled 15 min), renders a blocking update screen on
+   `blocked` and an outage screen on `maintenance`. FAIL-OPEN: a failed
+   check never blocks. (The stale `MobileVersionResponse` shared type was
+   also fixed to match what the route actually returns.)
+4. **Biometric app-lock** — `components/AppLock.tsx` (root layout) enforces
+   the Face ID toggle: opaque cover before the flag resolves (no data
+   flash), auto-prompt on cold start, re-lock on background→foreground,
+   sign-out fallback so a dead sensor can't brick the account. Same
+   SecureStore key as `useBiometricLock`.
+
+Also added: `mobile/eas.json` (development/preview/production build profiles,
+remote app-version source, per-profile `EXPO_PUBLIC_API_URL`/`ENV`; Supabase
+EXPO_PUBLIC_* values are expected as EAS project env vars). Gate order in the
+root layout: `UpdateGate > AppLock > Stack` — the kill switch wins over
+everything; the lock covers product data.

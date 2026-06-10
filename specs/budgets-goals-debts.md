@@ -167,6 +167,11 @@ score, and coach views.
 - **Budget setup** at `/app/budget`. `PUT /api/budget` (`upsertBudgets`),
   `POST /api/budget/copy-last-month` (`copyLastMonthBudget`),
   `POST /api/budget/cover` (`coverFromCategory`), `DELETE /api/budget/[id]`.
+  `GET /api/budget` rows carry server-computed `spentCents` AND
+  `previousMonthSpentCents` (same envelope math, prior-month window — feeds
+  the mobile MoM trend chip); the math lives in `lib/budget/envelopes.ts`,
+  shared with the coach read-only mirror
+  `GET /api/coach/clients/[clientId]/budget`.
 - **Goals** at `/app/goals`: create/update, contribute, roundup. Contribution +
   roundup clamp to target.
 - **Debts** at `/app/bills` / debt UI: record payments via `/api/debts/[id]/pay`.

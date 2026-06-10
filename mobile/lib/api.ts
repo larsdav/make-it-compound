@@ -18,21 +18,29 @@ import type {
   BudgetsResponse,
   BudgetPutBody,
   CategoriesResponse,
+  CoachClientsResponse,
+  CoachClientDetailResponse,
   CoachDirectoryResponse,
   CoachMessagesResponse,
   CoachMessageSendResponse,
+  CoachMineResponse,
   DebtsResponse,
   DebtDetailResponse,
   GoalsResponse,
   GoalDetailResponse,
   HouseholdResponse,
   MobileBootResponse,
+  MobileDashboardResponse,
   MobileVersionResponse,
   MonthlyReportResponse,
   MonthlyReportsListResponse,
+  NetWorthSnapshotsResponse,
   NotificationsResponse,
   PlaidLinkTokenResponse,
   RecurringResponse,
+  SessionNoteCreateResponse,
+  SessionNotesResponse,
+  SpendingInsightsResponse,
   Transaction,
   TransactionsResponse,
   TransactionPatch,
@@ -40,13 +48,6 @@ import type {
   NotificationPreferences,
   NotificationPreferencesPatch,
 } from "@compound/shared";
-// New Session-2 wire types come straight from the repo-root contract file
-// (`import type` — zod is erased). packages/shared is frozen from Session 1;
-// fold these re-exports into it when it next opens for changes.
-import type {
-  MobileDashboardResponse,
-  CoachMineResponse,
-} from "../../schemas/api/responses";
 import { getAccessToken } from "./supabase";
 
 const BASE_URL = process.env.EXPO_PUBLIC_API_URL ?? "https://makeitcompound.com";
@@ -108,9 +109,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
 /** Build a query string, skipping undefined/empty values. */
 function q(params: object): string {
   const qs = new URLSearchParams();
-  for (const [key, value] of Object.entries(params) as Array<
-    [string, string | number | boolean | undefined]
-  >) {
+  for (const [key, value] of Object.entries(params) as [string, string | number | boolean | undefined][]) {
     if (value !== undefined && value !== "") qs.set(key, String(value));
   }
   const s = qs.toString();
@@ -165,8 +164,11 @@ export const api = {
   mobile: {
     /** App-launch snapshot: user, profile, subscription gate, unread count. */
     boot: () => request<MobileBootResponse>("/api/mobile/boot"),
-    /** Minimum-supported-version gate. */
-    version: () => request<MobileVersionResponse>("/api/mobile/version"),
+    /** Minimum-supported-version gate. Public — works pre-login (the token
+     *  header is simply ignored). Pass the running app version so the
+     *  server computes `blocked` / `updateAvailable`. */
+    version: (platform: "ios" | "android", version: string) =>
+      request<MobileVersionResponse>(`/api/mobile/version${q({ platform, version })}`),
     /** One-round-trip home-screen aggregate (month totals, top categories,
      *  recent transactions, account health, hasCoach). */
     dashboard: () => request<MobileDashboardResponse>("/api/mobile/dashboard"),
@@ -246,6 +248,17 @@ export const api = {
   insights: {
     recurring: () => request<RecurringResponse>("/api/insights/recurring"),
     wealthBuilding: () => request<WealthBuildingResponse>("/api/wealth-building"),
+    /** Deterministic current-vs-3-month-average anomaly cards (max 5). */
+    spending: () => request<SpendingInsightsResponse>("/api/insights/spending"),
+  },
+
+  netWorth: {
+    /** Latest two monthly snapshots — drives the "vs last month" trend. */
+    snapshots: () => request<NetWorthSnapshotsResponse>("/api/net-worth/snapshot"),
+    /** Record this month's snapshot (mobile calls once per launch +
+     *  on dashboard pull-to-refresh; idempotent upsert per month). */
+    recordSnapshot: (body: { netWorthCents: number; assetsCents: number; debtsCents: number }) =>
+      request<{ month: string }>("/api/net-worth/snapshot", { method: "POST", body: body as unknown as Json }),
   },
 
   reports: {
@@ -309,6 +322,17 @@ export const api = {
       request<Json>("/api/account/delete", { method: "POST", body: {} }),
   },
 
+  legal: {
+    /** Re-accept every stale legal doc (boot's `staleLegalDocs`). The server
+     *  requires the literal `accepted: true` — same checkbox enforcement as
+     *  the web re-accept form. Idempotent when nothing is stale. */
+    reaccept: () =>
+      request<{ ok: boolean; reaccepted: string[] }>("/api/legal/reaccept", {
+        method: "POST",
+        body: { accepted: true },
+      }),
+  },
+
   coach: {
     /** The caller's connected coach (null when none). */
     mine: () => request<CoachMineResponse>("/api/coach/mine"),
@@ -330,6 +354,48 @@ export const api = {
       request<CoachMessageSendResponse>(`/api/coach/clients/${clientId}/messages`, {
         method: "POST",
         body: { body },
+      }),
+
+    // ── Coach zone (Session 3 mirrors — coach role required) ──────────────
+    /** Connected-client roster with health enrichment (single page;
+     *  nextCursor is reserved for future pagination). */
+    getClients: () => request<CoachClientsResponse>("/api/coach/clients"),
+    /** One client's roster row + latest session-note preview. */
+    getClient: (clientId: string) =>
+      request<CoachClientDetailResponse>(`/api/coach/clients/${clientId}`),
+    /** Read-only client budget — same shape/math as the client's own
+     *  GET /api/budget. month is YYYY-MM-01. */
+    getClientBudget: (clientId: string, month: string) =>
+      request<BudgetsResponse>(`/api/coach/clients/${clientId}/budget${q({ month })}`),
+    /** The CLIENT's categories (ids are per-user — the coach's own
+     *  /api/categories can never resolve a client's names/icons). */
+    getClientCategories: (clientId: string) =>
+      request<CategoriesResponse>(`/api/coach/clients/${clientId}/categories`),
+    /** Read-only client transactions — same params/shape as GET /api/transactions. */
+    getClientTransactions: (clientId: string, params: TransactionListParams = {}) =>
+      request<TransactionsResponse>(`/api/coach/clients/${clientId}/transactions${q(params)}`),
+    /** Coach-private session notes, newest first. */
+    getNotes: (clientId: string) =>
+      request<SessionNotesResponse>(`/api/coach/clients/${clientId}/notes`),
+    createNote: (clientId: string, body: { note: string; sessionDate?: string }) =>
+      request<SessionNoteCreateResponse>(`/api/coach/clients/${clientId}/notes`, {
+        method: "POST",
+        body: body as Json,
+      }),
+    updateNote: (clientId: string, noteId: string, body: { note?: string; sessionDate?: string }) =>
+      request<SessionNoteCreateResponse>(`/api/coach/clients/${clientId}/notes/${noteId}`, {
+        method: "PATCH",
+        body: body as Json,
+      }),
+    deleteNote: (clientId: string, noteId: string) =>
+      request<void>(`/api/coach/clients/${clientId}/notes/${noteId}`, { method: "DELETE" }),
+    /** Email a client invitation (plan-limit enforced server-side; stable
+     *  error codes: client_limit_reached | no_active_coach_subscription |
+     *  invite_email_failed). */
+    inviteClient: (email: string, personalMessage?: string) =>
+      request<{ ok: boolean }>("/api/coach/invites", {
+        method: "POST",
+        body: { email, ...(personalMessage ? { personalMessage } : {}) },
       }),
   },
 };

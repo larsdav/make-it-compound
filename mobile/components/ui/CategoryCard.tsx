@@ -3,6 +3,7 @@ import { formatCurrency, calcPercentUsed } from "@compound/shared";
 import { Card } from "./Card";
 import { BudgetProgressBar } from "./BudgetProgressBar";
 import { CurrencyDisplay } from "./CurrencyDisplay";
+import { TrendChip } from "./TrendChip";
 import { colors } from "../../constants/colors";
 import { MIN_TOUCH_TARGET } from "../../constants/spacing";
 
@@ -16,6 +17,9 @@ export interface BudgetCategoryView {
   spentCents: number;
   /** Full envelope: amount + rollover. */
   budgetedCents: number;
+  /** Last month's net spend — drives the MoM trend chip on the full
+   *  variant. Omit/null hides the chip (no prior-month data). */
+  previousMonthSpentCents?: number | null;
 }
 
 export interface CategoryCardProps {
@@ -91,7 +95,10 @@ export function CategoryCard({
         <BudgetProgressBar spentCents={spentCents} budgetedCents={budgetedCents} />
       </View>
       <View className="mt-1.5 flex-row items-center justify-between">
-        <Text className="font-sans text-xs text-muted-foreground">{pct}% used</Text>
+        <View className="flex-row items-center gap-2">
+          <Text className="font-sans text-xs text-muted-foreground">{pct}% used</Text>
+          <TrendChip currentCents={spentCents} previousCents={category.previousMonthSpentCents} />
+        </View>
         <View className="flex-row items-center gap-1">
           <Text className="font-sans text-xs text-muted-foreground">
             {remaining >= 0 ? "remaining" : "over"}

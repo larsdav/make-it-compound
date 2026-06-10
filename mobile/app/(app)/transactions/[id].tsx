@@ -83,8 +83,10 @@ export default function TransactionDetailScreen() {
     queryFn: api.categories.list,
     staleTime: 10 * 60 * 1000,
   });
-  const categories = categoriesQuery.data?.categories ?? [];
-  const catById = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
+  const catById = useMemo(
+    () => new Map((categoriesQuery.data?.categories ?? []).map((c) => [c.id, c])),
+    [categoriesQuery.data],
+  );
 
   const accountsQuery = useQuery({
     queryKey: queryKeys.accounts,

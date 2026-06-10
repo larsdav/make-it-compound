@@ -21,7 +21,7 @@ const LOCKOUT_S = 30;
 export default function MfaScreen() {
   const router = useRouter();
   const toast = useToast();
-  const inputs = useRef<Array<TextInput | null>>([]);
+  const inputs = useRef<(TextInput | null)[]>([]);
   const [digits, setDigits] = useState<string[]>(Array(CODE_LENGTH).fill(""));
   const [verifying, setVerifying] = useState(false);
   const [failures, setFailures] = useState(0);

@@ -25,6 +25,11 @@ export type {
   MonthlyReportListItem,
   MonthlyReportsListResponse,
   NetWorthMilestoneResponse,
+  NetWorthSnapshotsResponse,
+  SpendingInsightResponse as SpendingInsight,
+  SpendingInsightsResponse,
+  MobileDashboardAccount,
+  MobileDashboardResponse,
 } from "../../../schemas/api/responses";
 
 /** Budget envelope status used by BudgetProgressBar + getBudgetStatus().

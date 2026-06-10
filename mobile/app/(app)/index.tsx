@@ -19,6 +19,7 @@ import {
   CurrencyDisplay,
   EmptyState,
   ErrorState,
+  InsightCard,
   ProgressArc,
   Skeleton,
   SkeletonRow,
@@ -32,6 +33,14 @@ import { MIN_TOUCH_TARGET } from "@/constants/spacing";
 const COACH_NUDGE_KEY = "coach_nudge_dismissed_at";
 const NUDGE_COOLDOWN_MS = 7 * 24 * 60 * 60 * 1000;
 const DASHBOARD_STALE_MS = 5 * 60 * 1000;
+
+/** Account types whose balance counts against net worth. */
+const LIABILITY_TYPES = new Set(["credit", "loan"]);
+
+// Record this month's net-worth snapshot at most once per app launch
+// (the server upserts per month, so duplicates are harmless — this just
+// avoids a write on every dashboard render).
+let snapshotRecordedThisLaunch = false;
 
 const STATUS_COLOR = {
   under: colors.primary,
@@ -113,10 +122,46 @@ export default function DashboardScreen() {
     queryFn: api.categories.list,
     staleTime: DASHBOARD_STALE_MS,
   });
+  const insightsQuery = useQuery({
+    queryKey: queryKeys.spendingInsights,
+    queryFn: api.insights.spending,
+    staleTime: 30 * 60 * 1000,
+  });
+  const netWorthQuery = useQuery({
+    queryKey: queryKeys.netWorth,
+    queryFn: api.netWorth.snapshots,
+    staleTime: 30 * 60 * 1000,
+  });
 
   useEffect(() => {
     if (dashboard.dataUpdatedAt) lastFetchedAt.current = dashboard.dataUpdatedAt;
   }, [dashboard.dataUpdatedAt]);
+
+  // Live net worth from the dashboard's account balances (assets minus
+  // credit/loan balances), persisted once per launch so next month has a
+  // "vs last month" baseline.
+  const accounts = dashboard.data?.accounts ?? [];
+  const assetsCents = accounts
+    .filter((a) => !LIABILITY_TYPES.has(a.type))
+    .reduce((s, a) => s + a.currentBalanceCents, 0);
+  const debtsCents = accounts
+    .filter((a) => LIABILITY_TYPES.has(a.type))
+    .reduce((s, a) => s + Math.abs(a.currentBalanceCents), 0);
+  const netWorthCents = assetsCents - debtsCents;
+
+  useEffect(() => {
+    if (!dashboard.data || dashboard.data.accounts.length === 0) return;
+    if (snapshotRecordedThisLaunch) return;
+    snapshotRecordedThisLaunch = true;
+    api.netWorth
+      .recordSnapshot({ netWorthCents, assetsCents, debtsCents })
+      .then(() => queryClient.invalidateQueries({ queryKey: queryKeys.netWorth }))
+      .catch(() => {
+        // Best-effort — a failed snapshot only delays the trend baseline.
+      });
+    // Intentionally keyed on data presence only — one write per launch.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dashboard.data]);
 
   // Background-refetch when the app foregrounds with stale data.
   useEffect(() => {
@@ -190,7 +235,11 @@ export default function DashboardScreen() {
         refreshControl={
           <RefreshControl
             refreshing={dashboard.isRefetching}
-            onRefresh={() => void dashboard.refetch()}
+            onRefresh={() => {
+              void dashboard.refetch();
+              void insightsQuery.refetch();
+              void netWorthQuery.refetch();
+            }}
             tintColor={colors.primary}
           />
         }
@@ -233,24 +282,50 @@ export default function DashboardScreen() {
           </Card>
         </View>
 
-        {/* Quick stats */}
-        <View className="mt-4 flex-row gap-3 px-4">
-          <Card style={{ flex: 1 }}>
-            <Text className="font-sans text-xs text-muted-foreground">Income</Text>
-            <CurrencyDisplay amountCents={d.totalIncomeCents} size="md" style={{ color: colors.success }} />
-          </Card>
-          <Card style={{ flex: 1 }}>
-            <Text className="font-sans text-xs text-muted-foreground">Expenses</Text>
-            <CurrencyDisplay amountCents={d.totalSpentCents} size="md" style={{ color: colors.danger }} />
-          </Card>
-          <Card style={{ flex: 1 }}>
-            <Text className="font-sans text-xs text-muted-foreground">Saved</Text>
-            <CurrencyDisplay
-              amountCents={d.savedCents}
-              size="md"
-              style={{ color: d.savedCents >= 0 ? colors.success : colors.danger }}
-            />
-          </Card>
+        {/* Quick stats (2×2: income / expenses / saved / net worth) */}
+        <View className="mt-4 gap-3 px-4">
+          <View className="flex-row gap-3">
+            <Card style={{ flex: 1 }}>
+              <Text className="font-sans text-xs text-muted-foreground">Income</Text>
+              <CurrencyDisplay amountCents={d.totalIncomeCents} size="md" style={{ color: colors.success }} />
+            </Card>
+            <Card style={{ flex: 1 }}>
+              <Text className="font-sans text-xs text-muted-foreground">Expenses</Text>
+              <CurrencyDisplay amountCents={d.totalSpentCents} size="md" style={{ color: colors.danger }} />
+            </Card>
+          </View>
+          <View className="flex-row gap-3">
+            <Card style={{ flex: 1 }}>
+              <Text className="font-sans text-xs text-muted-foreground">Saved</Text>
+              <CurrencyDisplay
+                amountCents={d.savedCents}
+                size="md"
+                style={{ color: d.savedCents >= 0 ? colors.success : colors.danger }}
+              />
+            </Card>
+            <Card style={{ flex: 1 }}>
+              <Text className="font-sans text-xs text-muted-foreground">Net worth</Text>
+              <CurrencyDisplay
+                amountCents={netWorthCents}
+                size="md"
+                style={{ color: netWorthCents >= 0 ? colors.foreground : colors.danger }}
+              />
+              {(() => {
+                const prev = netWorthQuery.data?.previous?.netWorthCents;
+                if (prev === undefined || prev === null) return null;
+                const delta = netWorthCents - prev;
+                if (delta === 0) return null;
+                return (
+                  <Text
+                    className="mt-0.5 font-sans text-xs font-medium"
+                    style={{ color: delta > 0 ? colors.success : colors.danger }}
+                  >
+                    {delta > 0 ? "↑" : "↓"} {formatCurrency(Math.abs(delta), { compact: true })} this month
+                  </Text>
+                );
+              })()}
+            </Card>
+          </View>
         </View>
 
         {/* Top categories */}
@@ -337,6 +412,24 @@ export default function DashboardScreen() {
             )}
           </Card>
         </View>
+
+        {/* Spending insights — only when the server found something to say */}
+        {(insightsQuery.data?.insights.length ?? 0) > 0 ? (
+          <View className="mt-5">
+            <Text className="mb-2 px-4 font-sans text-base font-semibold text-foreground">
+              Insights
+            </Text>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{ paddingHorizontal: 16 }}
+            >
+              {insightsQuery.data?.insights.map((ins) => (
+                <InsightCard key={ins.id} insight={ins} />
+              ))}
+            </ScrollView>
+          </View>
+        ) : null}
 
         {/* Accounts */}
         <View className="mt-5 px-4">

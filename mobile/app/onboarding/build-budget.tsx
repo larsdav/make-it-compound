@@ -16,7 +16,7 @@ import { Button, CurrencyInput, ErrorState, SkeletonRow, useToast } from "@/comp
 
 /** Fallback set when the account has no usable categories yet, with the
  *  same suggested targets used for pre-population. */
-const DEFAULT_CATEGORIES: Array<{ name: string; icon: string; suggestedCents: number }> = [
+const DEFAULT_CATEGORIES: { name: string; icon: string; suggestedCents: number }[] = [
   { name: "Housing", icon: "🏠", suggestedCents: 1500_00 },
   { name: "Food", icon: "🍽️", suggestedCents: 600_00 },
   { name: "Transport", icon: "🚗", suggestedCents: 300_00 },
@@ -92,7 +92,7 @@ export default function BuildBudgetScreen() {
   const save = useMutation({
     mutationFn: async (draft: BudgetDraftRow[]) => {
       const month = `${currentMonthKey()}-01`;
-      const items: Array<{ categoryId: string; month: string; amountCents: number }> = [];
+      const items: { categoryId: string; month: string; amountCents: number }[] = [];
       for (const row of draft) {
         if (row.cents === null || row.cents <= 0) continue;
         let categoryId = row.categoryId;

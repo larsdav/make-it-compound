@@ -246,7 +246,14 @@ export default function BudgetScreen() {
               )
             : [
                 ...old.budgets,
-                { categoryId, month: monthParam, amountCents: cents, rolloverCents: 0, spentCents: 0 },
+                {
+                  categoryId,
+                  month: monthParam,
+                  amountCents: cents,
+                  rolloverCents: 0,
+                  spentCents: 0,
+                  previousMonthSpentCents: 0,
+                },
               ],
         };
       });
@@ -295,10 +302,9 @@ export default function BudgetScreen() {
     onError: (err) => toast.show({ message: messageForError(err), variant: "error" }),
   });
 
-  const categories = categoriesQuery.data?.categories ?? [];
   const catById = useMemo(
-    () => new Map<string, Category>(categories.map((c) => [c.id, c])),
-    [categories],
+    () => new Map<string, Category>((categoriesQuery.data?.categories ?? []).map((c) => [c.id, c])),
+    [categoriesQuery.data],
   );
 
   const rows: BudgetCategoryView[] = useMemo(() => {
@@ -311,6 +317,7 @@ export default function BudgetScreen() {
         icon: cat.icon,
         spentCents: b.spentCents,
         budgetedCents: b.amountCents + b.rolloverCents,
+        previousMonthSpentCents: b.previousMonthSpentCents,
       }];
     });
     // Over-budget first, then by % spent descending.

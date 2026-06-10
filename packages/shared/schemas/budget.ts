@@ -5,8 +5,10 @@
 
 import { z } from "zod";
 
-/** YYYY-MM month key used across budget endpoints. */
-export const monthSchema = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
+/** Month key used across budget endpoints. The server's key is the FULL
+ *  first-of-month date "YYYY-MM-01" (app/api/budget/route.ts) — clients
+ *  building it from a "YYYY-MM" UI key must append "-01". */
+export const monthSchema = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])-01$/);
 
 /** One upsert item for PUT /api/budget (upserts by category+month). */
 export const budgetPutItemSchema = z.object({

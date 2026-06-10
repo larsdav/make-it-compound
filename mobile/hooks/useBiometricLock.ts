@@ -7,9 +7,10 @@ const BIOMETRIC_LOCK_KEY = "biometric_lock_enabled";
 
 /**
  * The biometric-unlock SETTING (stored flag + enrollment prompt). The
- * app-lock layer that actually enforces it on cold start ships in Session 3
- * (per the Session-1 handoff: a local biometric can't satisfy a Supabase
- * TOTP challenge, so this is an app-lock, not an auth factor).
+ * enforcement layer is components/AppLock.tsx (mounted in the root layout),
+ * which reads the same key on cold start + foreground return. This is an
+ * app-lock, not an auth factor — a local biometric can't satisfy a Supabase
+ * TOTP challenge (Session-1 decision).
  */
 export function useBiometricLock() {
   const { isAvailable, label, authenticate } = useBiometrics();

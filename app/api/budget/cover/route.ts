@@ -96,7 +96,16 @@ export async function POST(req: NextRequest) {
     if ("insufficient" in moved) {
       return apiError(400, "Source category doesn't have enough budgeted.", { code: "insufficient" });
     }
-    await core
+  } catch (err) {
+    log.error("batch_failed", { err });
+    return serverError();
+  }
+
+  // Best-effort audit write to compound-audit (budget_reallocations moved
+  // there in migration 0021 — same home the web Server Action writes to).
+  // If it fails, the budget move already succeeded; log + move on.
+  try {
+    await env.DB_AUDIT
       .prepare(
         `INSERT INTO budget_reallocations
            (id, user_id, household_id, month, from_category_id, to_category_id, amount_cents, note)
@@ -109,8 +118,7 @@ export async function POST(req: NextRequest) {
       )
       .run();
   } catch (err) {
-    log.error("batch_failed", { err });
-    return serverError();
+    log.warn("cover.audit_insert_failed", { userId: user.id, month: input.month, err });
   }
 
   void auditAction({

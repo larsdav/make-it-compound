@@ -21,7 +21,14 @@ consumer app but runs separate billing, RLS surfaces, and role logic.
   `decryptSessionNote`). RLS: owning coach CRUD + admin SELECT, **no client policy
   at all**. Admins browsing `/coach/clients/[id]` do NOT see the notes panel and
   `/coach/clients/[id]/notes` 404s for them — admin bypass does not cross this
-  boundary.
+  boundary. The mobile REST mirrors (`/api/coach/clients/[clientId]/notes`
+  GET/POST + `/notes/[noteId]` PATCH/DELETE, plus the latest-note preview in
+  `GET /api/coach/clients/[clientId]`) enforce the SAME rule: admin bypass is
+  refused for read AND write (404), and they call the same
+  `lib/coach/session-notes` helpers. Mobile renders a session-type badge by
+  deriving it from the note's leading markdown heading — there is no `type`
+  column; do not add per-type fields to the wire without updating
+  `mobile/constants/noteTemplates.ts`.
 - **Client limit is enforced server-side at TWO points.**
   `lib/coach/limits.enforceClientLimit(coachId)` is the single source of truth and
   is called in `createCoachInvitation` (pre-flight) AND `redeemInvitation`

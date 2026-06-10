@@ -1,0 +1,151 @@
+/**
+ * Coach client roster — the REST-mirror twin of the enrichment the web coach
+ * dashboard does inline (app/(coach)/coach/page.tsx). Keep the health math in
+ * lockstep with that page: plaidStatus from plaid_items.status, budgetHealth
+ * over-budget at spent > budgeted * 1.1, needs_attention on Plaid re-auth.
+ *
+ * Used by GET /api/coach/clients and GET /api/coach/clients/[clientId]
+ * (mobile coach screens). Session-note fields are coach-private — callers
+ * must pass `includeNotes: false` for admin-bypass viewers.
+ */
+
+import { getEnvAsync } from "@/lib/cf-context";
+import { listConnectedCustomers } from "@/lib/coach/access";
+import { ledgerForUser } from "@/lib/db/ledger";
+import {
+  getCashflowExcludedCategoryIdsForUsers,
+  transferExclusionClause,
+} from "@/lib/categories/system";
+import type { CoachClientResponse } from "@/schemas/api/responses";
+
+/** D1 caps bound params at 100 — keep each IN(...) chunk small enough that
+ *  user ids + per-chunk excluded category ids stay well under it. */
+const CHUNK = 10;
+
+function chunk<T>(items: T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
+  return out;
+}
+
+export interface CoachRoster {
+  clients:          CoachClientResponse[];
+  sessionsThisWeek: number;
+}
+
+export async function buildCoachRoster(coachId: string): Promise<CoachRoster> {
+  const env = await getEnvAsync();
+  const customers = await listConnectedCustomers(coachId);
+  const customerIds = customers.map((c) => c.customerId);
+
+  const now = new Date();
+  const monthStart = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}-01`;
+  const weekAgoIso = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+
+  const plaidByUser    = new Map<string, "active" | "needs_reauth" | "disconnected">();
+  const budgetedByUser = new Map<string, number>();
+  const spentByUser    = new Map<string, number>();
+  const activityByUser = new Map<string, string | null>();
+  const planByUser     = new Map<string, string>();
+  const lastNoteByUser = new Map<string, string>();
+
+  for (const ids of chunk(customerIds, CHUNK)) {
+    const ph = ids.map(() => "?").join(",");
+    const excludedCatIds = await getCashflowExcludedCategoryIdsForUsers(ids, env);
+    const cashExcl = transferExclusionClause(excludedCatIds);
+
+    const [plaid, budgets, spend, activity, plans, notes] = await Promise.all([
+      env.DB_CORE
+        .prepare(`SELECT user_id, status FROM plaid_items WHERE user_id IN (${ph})`)
+        .bind(...ids)
+        .all<{ user_id: string; status: "active" | "needs_reauth" | "disconnected" }>(),
+      env.DB_CORE
+        .prepare(
+          `SELECT user_id, COALESCE(SUM(amount_cents),0) AS budgeted FROM budgets
+           WHERE user_id IN (${ph}) AND month = ? GROUP BY user_id`,
+        )
+        .bind(...ids, monthStart)
+        .all<{ user_id: string; budgeted: number }>(),
+      // Cross-tenant roster read routed via the chunk's first client's store —
+      // same routing the web coach dashboard uses (correct under Postgres
+      // co-location; per-user D1 sharding would need per-client fan-out).
+      ledgerForUser(ids[0]!, env)
+        .prepare(
+          `SELECT user_id, COALESCE(SUM(amount_cents),0) AS spent FROM transactions
+           WHERE user_id IN (${ph}) AND date >= ? AND amount_cents > 0${cashExcl.sql}
+           GROUP BY user_id`,
+        )
+        .bind(...ids, monthStart, ...cashExcl.binds)
+        .all<{ user_id: string; spent: number }>(),
+      env.DB_CORE
+        .prepare(`SELECT id, last_active_at FROM profiles WHERE id IN (${ph})`)
+        .bind(...ids)
+        .all<{ id: string; last_active_at: string | null }>(),
+      env.DB_CORE
+        .prepare(`SELECT user_id, plan FROM subscriptions WHERE user_id IN (${ph})`)
+        .bind(...ids)
+        .all<{ user_id: string; plan: string }>(),
+      env.DB_SESSIONS
+        .prepare(
+          `SELECT client_id, MAX(session_date) AS last_session FROM session_notes
+           WHERE coach_id = ? AND client_id IN (${ph}) GROUP BY client_id`,
+        )
+        .bind(coachId, ...ids)
+        .all<{ client_id: string; last_session: string }>()
+        .catch(() => ({ results: [] as Array<{ client_id: string; last_session: string }> })),
+    ]);
+
+    for (const r of plaid.results ?? []) plaidByUser.set(r.user_id, r.status);
+    for (const r of budgets.results ?? []) budgetedByUser.set(r.user_id, r.budgeted);
+    for (const r of spend.results ?? []) spentByUser.set(r.user_id, r.spent);
+    for (const r of activity.results ?? []) activityByUser.set(r.id, r.last_active_at);
+    for (const r of plans.results ?? []) planByUser.set(r.user_id, r.plan);
+    for (const r of notes.results ?? []) lastNoteByUser.set(r.client_id, r.last_session);
+  }
+
+  const weekRow = await env.DB_SESSIONS
+    .prepare(
+      "SELECT COUNT(*) AS n FROM session_notes WHERE coach_id = ? AND created_at >= ?",
+    )
+    .bind(coachId, weekAgoIso)
+    .first<{ n: number }>()
+    .catch(() => null);
+
+  const clients: CoachClientResponse[] = customers.map((c) => {
+    const plaid = plaidByUser.get(c.customerId) ?? null;
+    const plaidStatus =
+      plaid === "active"       ? ("healthy" as const)
+      : plaid === "needs_reauth" ? ("needs_reauth" as const)
+      :                            ("no_connection" as const);
+    const budgeted  = budgetedByUser.get(c.customerId) ?? 0;
+    const spent     = spentByUser.get(c.customerId) ?? 0;
+    const hasBudget = budgeted > 0;
+
+    // Same derivation as the web coach dashboard — keep in lockstep.
+    let budgetHealth: CoachClientResponse["budgetHealth"];
+    if (plaidStatus === "needs_reauth") {
+      budgetHealth = "needs_attention";
+    } else if (!hasBudget || plaidStatus === "no_connection") {
+      budgetHealth = "no_data";
+    } else if (spent > budgeted * 1.1) {
+      budgetHealth = "over_budget";
+    } else {
+      budgetHealth = "on_track";
+    }
+
+    return {
+      clientId:      c.customerId,
+      fullName:      c.fullName,
+      connectedAt:   c.connectedAt,
+      lastActiveAt:  activityByUser.get(c.customerId) ?? null,
+      plaidStatus,
+      budgetHealth,
+      budgetedCents: budgeted,
+      spentCents:    spent,
+      planTier:      planByUser.get(c.customerId) ?? null,
+      lastSessionAt: lastNoteByUser.get(c.customerId) ?? null,
+    };
+  });
+
+  return { clients, sessionsThisWeek: weekRow?.n ?? 0 };
+}

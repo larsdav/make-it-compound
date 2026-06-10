@@ -29,6 +29,8 @@ export const queryKeys = {
   },
   recurring: ["recurring"] as const,
   wealthBuilding: ["wealth-building"] as const,
+  spendingInsights: ["insights", "spending"] as const,
+  netWorth: ["net-worth"] as const,
   reports: {
     all: ["reports"] as const,
     month: (month: string) => ["reports", month] as const,
@@ -43,5 +45,15 @@ export const queryKeys = {
     directory: (specialty?: string) => ["coach", "directory", specialty ?? "all"] as const,
     messages: ["coach", "messages"] as const,
     clientMessages: (clientId: string) => ["coach", "clients", clientId, "messages"] as const,
+    clients: {
+      all: ["coach", "clients"] as const,
+      detail: (clientId: string) => ["coach", "clients", clientId, "detail"] as const,
+      budget: (clientId: string, month: string) =>
+        ["coach", "clients", clientId, "budget", month] as const,
+      categories: (clientId: string) => ["coach", "clients", clientId, "categories"] as const,
+      transactions: (clientId: string, filters: Record<string, string | number | undefined>) =>
+        ["coach", "clients", clientId, "transactions", filters] as const,
+      notes: (clientId: string) => ["coach", "clients", clientId, "notes"] as const,
+    },
   },
 } as const;

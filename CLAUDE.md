@@ -51,7 +51,7 @@ specs.
 
 ---
 
-## Mobile app (rebuilt 2026-06-09 — Session 1 of 3)
+## Mobile app (rebuilt 2026-06-09/10 — Sessions 1–3 COMPLETE)
 
 The previous client at `apps/mobile/` was **deleted and replaced** by a
 greenfield rebuild at **`mobile/`** (Expo SDK 54) plus **`packages/shared`**
@@ -59,7 +59,11 @@ greenfield rebuild at **`mobile/`** (Expo SDK 54) plus **`packages/shared`**
 history before the 2026-06-09 working tree if ever needed. Build state, API
 inventory, and binding architecture decisions:
 [mobile/docs/session-handoff.md](mobile/docs/session-handoff.md) — read it
-before any mobile work. Sessions 2/3 fill in the product screens.
+before any mobile work. All three build sessions are done: Session 1 =
+foundation/auth, Session 2 = consumer screens + push, Session 3 (2026-06-10)
+= coach zone + gap features + vitest suite + App Store docs. Remaining
+feature gaps are inventoried with priorities in
+[mobile/docs/web-parity-gaps.md](mobile/docs/web-parity-gaps.md).
 
 **Stack:** Expo SDK 54 · expo-router v6 (typed routes) · NativeWind v4
 (Tailwind **3** config mirroring the `app/globals.css` brand tokens) ·
@@ -82,15 +86,54 @@ expo-secure-store. Auth = magic link via `signInWithOtp` + deep link
 - Root `tsconfig.json` / `eslint.config.mjs` / `jest.config.ts` exclude
   `mobile/` + `packages/` — keep it that way. Shared-utils tests run in root
   jest (`npx jest packages/shared`); mobile verification is
-  `cd mobile && npx tsc --noEmit && npx expo export --platform ios`.
+  `cd mobile && npx tsc --noEmit && npx vitest run && npx expo export --platform ios`.
+
+## Mobile Development (rules for any work in `mobile/`)
+
+**Stack:** Expo SDK 54 (managed/CNG workflow) · expo-router v6 (typed routes)
+· NativeWind v4 on a Tailwind-3 config · Reanimated v4 · TanStack Query 5 ·
+Zustand 5 · React Hook Form + Zod · @sentry/react-native.
+
+**Location:** `mobile/` — sibling to the Next.js `app/` and `packages/shared`.
+NOT an npm workspace (own `node_modules` + lockfile; see gotchas above).
+
+- **Shared types:** wire types live in root `schemas/api/responses.ts` and are
+  re-exported through `packages/shared` — import from `@compound/shared`;
+  never hand-write a response shape in `mobile/`.
+- **Auth tokens:** always `expo-secure-store` (adapter in `mobile/lib/supabase.ts`)
+  — never AsyncStorage for anything sensitive.
+- **API calls:** always through `mobile/lib/api.ts` — never raw `fetch()` in a
+  screen. New endpoints get a method there + a key in `constants/queryKeys.ts`.
+- **Lists:** `FlashList` from `@shopify/flash-list` — never `FlatList`.
+- **Currency:** integer cents end-to-end; inputs use `CurrencyInput`
+  (`inputMode="decimal"`) — never `keyboardType="numeric"` free-text.
+- **Loading states:** skeletons (`Skeleton`/`SkeletonRow`) — never full-screen
+  spinners (an `ActivityIndicator` is allowed only as a list-footer pagination
+  affordance).
+- **Touch targets:** ≥ 44pt (`MIN_TOUCH_TARGET`) on every interactive element.
+- **Errors:** user copy via `messageForError()` in `mobile/lib/errors/messages.ts`
+  — never show raw `ApiError.message`/code slugs. Branch on `ApiError.code`.
+- **Analytics:** `trackEvent()` in `mobile/lib/analytics.ts` (fire-and-forget,
+  no PII, event must be in the server's CLIENT_EVENTS allowlist) — never call
+  `/api/analytics/event` directly from a screen.
+- **Sentry:** `@sentry/react-native` only; 401s are never reported (routine
+  expiry — handled in `lib/api.ts`).
+- **Coach zone is read-only on client data.** `(coach)` screens may mutate
+  only coach-owned resources (session notes, invites, messages); there is no
+  client-data write path on the coach REST mirrors — don't add one.
+
+**New screen checklist:** import types from `@compound/shared` → use
+`queryKeys` + `api.*` → wrap in `<Screen>` → implement loading (skeleton) /
+error (`ErrorState`) / empty (`EmptyState`) / content states → pull-to-refresh
+on data screens → 44pt targets → `trackEvent` at meaningful actions.
 
 ## Web ↔ Mobile parity (enforce on every change)
 
 **The web app and the mobile app (`mobile/`) must stay in sync.** Any change
 to web behavior MUST be made mobile-friendly and mirrored to the mobile app so the
-two clients never diverge. *(Transitional note: until Sessions 2/3 land, most
-product screens are placeholders — parity for those means updating the
-endpoint/types layer and noting the screen work in the handoff doc.)*
+two clients never diverge. Known accepted gaps live in
+[mobile/docs/web-parity-gaps.md](mobile/docs/web-parity-gaps.md) — deferring a
+new one means adding it there with a priority.
 
 - **New/changed consumer behavior needs its REST mirror.** Web uses Server Actions;
   mobile can't call those. Every consumer-facing Server Action has a parallel
@@ -439,12 +482,14 @@ SENTRY_AUTH_TOKEN=
 
 ### Mobile pre-launch checklist
 
-- [ ] Sessions 2 + 3 of the mobile rebuild complete (product screens — see [mobile/docs/session-handoff.md](mobile/docs/session-handoff.md))
+- [x] Sessions 2 + 3 of the mobile rebuild complete (all product + coach screens — see [mobile/docs/session-handoff.md](mobile/docs/session-handoff.md))
+- [ ] App Store listing assets from [mobile/docs/app-store-metadata.md](mobile/docs/app-store-metadata.md) (copy + 10 screenshots)
 - [ ] `mobile/.env` values set per env + `compound://auth/verify` added to the Supabase auth redirect allowlist
 - [ ] Apply migration 0018 (`device_tokens`) to all D1 envs
 - [ ] `wrangler secret put FCM_SERVICE_ACCOUNT_JSON` on the main worker
 - [ ] Fill in iOS team ID + Android SHA-256 in `public/.well-known/*`
-- [ ] Set `mobile:version:ios` + `mobile:version:android` in KV with real values
+- [ ] Set `mobile:version:ios` + `mobile:version:android` in KV with real values (the in-app `UpdateGate` kill switch reads these; unset = fail-open, nobody is ever blocked)
+- [ ] Set EAS project env vars (`EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_ANON_KEY`, `EXPO_PUBLIC_SENTRY_DSN`) — `mobile/eas.json` carries only API URL + ENV per profile
 - [ ] Verify Universal Links via Apple's CDN validator
 - [ ] Send a test push to a real device to confirm the FCM path
 - [ ] App Store Reader-exemption form filed (or StoreKit fallback ready)
@@ -458,4 +503,4 @@ SENTRY_AUTH_TOKEN=
 - On-site payment processing
 - Custom course platform
 - SMS-based MFA (TOTP only if MFA added)
-- Native mobile app *client* is the active workstream (greenfield rebuild at `mobile/`, Session 1 of 3 done 2026-06-09); the REST-mirror surface is largely complete — gaps listed in [mobile/docs/session-handoff.md](mobile/docs/session-handoff.md)
+- Native mobile app *client* build is feature-complete for launch (Sessions 1–3 done 2026-06-09/10); remaining parity gaps + priorities in [mobile/docs/web-parity-gaps.md](mobile/docs/web-parity-gaps.md); store submission items in the Mobile pre-launch checklist above

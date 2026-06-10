@@ -1,0 +1,100 @@
+# Mobile Testing Strategy
+
+## Unit Tests (Vitest)
+
+- **Location:** `mobile/__tests__/`
+- **Run:** `cd mobile && npx vitest run` (or `npm test`)
+- **Config:** `mobile/vitest.config.ts` — node environment; native modules
+  (`react-native`, `expo-*`, `@sentry/react-native`, `lib/supabase`) are
+  `vi.mock`'d per test file, never loaded.
+
+Coverage (46 tests at Session-3 exit):
+
+- `__tests__/utils/*` — shared currency/budget/date utils (integer-cents
+  API: `formatCurrency(123456) → "$1,234.56"`; budget status values are
+  `under | warning | over`).
+- `__tests__/constants/noteTemplates.test.ts` — session-note type derivation
+  from the leading markdown heading (the server has no `type` column).
+- `__tests__/stores/auth.test.ts` — auth store transitions + coach-role
+  derivation from the JWT `role` claim.
+- `__tests__/lib/api.test.ts` — ApiError shape, `{ error, code }` error
+  contract, 204 handling, Sentry's 401 exemption, bearer header.
+- `__tests__/lib/push.test.ts` — push deep-link routing table. (The brief's
+  `isQuietHours` doesn't exist client-side — quiet hours are enforced
+  SERVER-side in `lib/notifications/push.ts`, so the routing table is the
+  testable client logic.)
+
+Note: the repo root stays on **jest** (`npx jest` — 2,4xx web tests;
+`npx jest packages/shared` for the shared-utils jest suite). Vitest is
+scoped to `mobile/` only, which has its own `node_modules` — the two never
+interact. Root jest/eslint configs already exclude `mobile/**`.
+
+## Component Tests (React Native Testing Library)
+
+- **Location (when added):** `mobile/__tests__/components/`
+- Not implemented in the initial build — prioritize for the first
+  post-launch sprint (`npm i -D @testing-library/react-native` then; it is
+  deliberately not installed while unused).
+
+Key flows to test when implemented:
+
+- Login → Verify → MFA → Dashboard navigation
+- Plaid link success → accounts list update
+- Transaction recategorization optimistic update + rollback on error
+- Budget target inline edit optimistic update + rollback on error
+- Session note create → appears in list (and rollback path reopens the sheet
+  with the draft intact)
+- Onboarding steps complete flow
+- Coach invite send → toast + roster invalidation
+
+## E2E (Detox)
+
+Configuration: `mobile/.detoxrc.js` (below) — test authoring deferred
+post-launch. Note the project uses Expo CNG (no committed `ios/` Xcode
+project or `android/` dir) — run `npx expo prebuild` before the Detox build
+commands work.
+
+```javascript
+// .detoxrc.js
+module.exports = {
+  testRunner: { args: { config: 'e2e/jest.config.js' }, jest: { setupTimeout: 120000 } },
+  apps: {
+    'ios.debug': {
+      type: 'ios.app',
+      binaryPath: 'ios/build/Build/Products/Debug-iphonesimulator/Compound.app',
+      build: 'xcodebuild -workspace ios/Compound.xcworkspace -scheme Compound -configuration Debug -sdk iphonesimulator -derivedDataPath ios/build'
+    },
+    'android.debug': {
+      type: 'android.apk',
+      binaryPath: 'android/app/build/outputs/apk/debug/app-debug.apk',
+      build: 'cd android && ./gradlew assembleDebug assembleAndroidTest -DtestBuildType=debug'
+    }
+  },
+  devices: {
+    simulator: { type: 'ios.simulator', device: { type: 'iPhone 15 Pro' } },
+    emulator: { type: 'android.emulator', device: { id: 'Pixel_6_API_34' } }
+  },
+  configurations: {
+    'ios.sim.debug': { device: 'simulator', app: 'ios.debug' },
+    'android.emu.debug': { device: 'emulator', app: 'android.debug' }
+  }
+};
+```
+
+Priority E2E flows when implemented:
+
+1. Full auth flow (magic link → MFA → dashboard)
+2. Bank connection (Plaid Link sandbox)
+3. Budget category edit
+4. Transaction recategorization
+5. Coach session note creation
+
+## Static gates (run before calling any change done)
+
+```
+cd mobile && npx tsc --noEmit         # strict, zero errors
+cd mobile && npx vitest run           # unit tests
+cd mobile && npx expo export --platform ios   # Metro+Hermes bundle canary
+cd packages/shared && npx tsc --noEmit
+npx jest packages/shared              # from repo root (jest suite for shared utils)
+```

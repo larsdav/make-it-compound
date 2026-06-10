@@ -57,8 +57,8 @@ export default function SecuritySettingsScreen() {
         <Card>
           <Text className="font-sans text-base font-semibold text-foreground">Active sessions</Text>
           <Text className="mt-1 font-sans text-sm text-muted-foreground">
-            Signed in as {user?.email ?? "—"} on this device. If you've signed in anywhere you
-            don't recognize, sign out all other devices below.
+            Signed in as {user?.email ?? "—"} on this device. If you&apos;ve signed in anywhere you
+            don&apos;t recognize, sign out all other devices below.
           </Text>
           <View className="mt-4">
             <Button variant="secondary" loading={signingOutOthers} onPress={() => void signOutOthers()}>

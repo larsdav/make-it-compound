@@ -1,5 +1,176 @@
-import { Placeholder } from "@/components/layout/Placeholder";
+import { useState } from "react";
+import { Pressable, ScrollView, Text, View } from "react-native";
+import { useRouter } from "expo-router";
+import Constants from "expo-constants";
+import * as WebBrowser from "expo-web-browser";
+import * as Haptics from "expo-haptics";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { api } from "@/lib/api";
+import { queryKeys } from "@/constants/queryKeys";
+import { useAuthStore } from "@/stores/auth";
+import { messageForError } from "@/lib/errors/messages";
+import { Screen } from "@/components/layout/Screen";
+import { ActionSheet, BottomSheet, Button, Input, useToast } from "@/components/ui";
+import { colors } from "@/constants/colors";
+import { MIN_TOUCH_TARGET } from "@/constants/spacing";
 
+function Row({
+  label,
+  value,
+  onPress,
+  danger = false,
+}: {
+  label: string;
+  value?: string | null;
+  onPress?: () => void;
+  danger?: boolean;
+}) {
+  return (
+    <Pressable
+      accessibilityRole={onPress ? "button" : undefined}
+      onPress={onPress}
+      disabled={!onPress}
+      className={`flex-row items-center justify-between border-b border-border px-4 ${onPress ? "active:bg-muted" : ""}`}
+      style={{ minHeight: MIN_TOUCH_TARGET + 6, backgroundColor: colors.surface }}
+    >
+      <Text
+        className="flex-1 font-sans text-base"
+        style={{ color: danger ? colors.danger : colors.foreground }}
+      >
+        {label}
+      </Text>
+      {value !== undefined ? (
+        <Text className="font-sans text-sm text-muted-foreground" numberOfLines={1}>
+          {value ?? "—"}
+        </Text>
+      ) : (
+        <Text className="font-sans text-lg text-muted-foreground">›</Text>
+      )}
+    </Pressable>
+  );
+}
+
+function SectionTitle({ children }: { children: string }) {
+  return (
+    <Text className="mb-1 mt-5 px-4 font-sans text-xs font-semibold uppercase text-muted-foreground">
+      {children}
+    </Text>
+  );
+}
+
+/**
+ * Coach settings — deliberately thin: full practice management (directory
+ * profile, billing, branding, slug) stays on the web coach settings page,
+ * opened in an in-app browser.
+ */
 export default function CoachSettingsScreen() {
-  return <Placeholder title="Coach settings" session={3} />;
+  const router = useRouter();
+  const toast = useToast();
+  const signOut = useAuthStore((s) => s.signOut);
+  const [signOutOpen, setSignOutOpen] = useState(false);
+  const [nameOpen, setNameOpen] = useState(false);
+  const [nameDraft, setNameDraft] = useState("");
+
+  const profile = useQuery({
+    queryKey: queryKeys.profile,
+    queryFn: api.profile.get,
+    staleTime: 10 * 60 * 1000,
+  });
+
+  const saveName = useMutation({
+    mutationFn: (fullName: string) => api.profile.update({ fullName }),
+    onSuccess: () => {
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      setNameOpen(false);
+      void profile.refetch();
+    },
+    onError: (err) => toast.show({ message: messageForError(err), variant: "error" }),
+  });
+
+  const version = Constants.expoConfig?.version ?? "1.0.0";
+
+  return (
+    <Screen>
+      <Text className="px-4 py-2 font-sans text-xl font-bold text-foreground">Settings</Text>
+      <ScrollView contentContainerStyle={{ paddingBottom: 40 }}>
+        <SectionTitle>Account</SectionTitle>
+        <Row
+          label="Display name"
+          value={profile.data?.fullName ?? (profile.isLoading ? "…" : null)}
+          onPress={() => {
+            setNameDraft(profile.data?.fullName ?? "");
+            setNameOpen(true);
+          }}
+        />
+        <Row label="Email" value={profile.data?.email ?? (profile.isLoading ? "…" : "—")} />
+        <Row label="Sign out" danger onPress={() => setSignOutOpen(true)} />
+
+        <SectionTitle>Notifications</SectionTitle>
+        <Row
+          label="Notification preferences"
+          onPress={() => router.push("/(coach)/settings/notifications")}
+        />
+
+        <SectionTitle>My Practice</SectionTitle>
+        <Row
+          label="Manage your coach profile"
+          onPress={() =>
+            void WebBrowser.openBrowserAsync("https://makeitcompound.com/coach/settings")
+          }
+        />
+
+        <SectionTitle>Legal</SectionTitle>
+        <Row
+          label="Privacy Policy"
+          onPress={() => void WebBrowser.openBrowserAsync("https://makeitcompound.com/privacy")}
+        />
+        <Row
+          label="Terms of Service"
+          onPress={() => void WebBrowser.openBrowserAsync("https://makeitcompound.com/terms")}
+        />
+
+        <SectionTitle>About</SectionTitle>
+        <Row label="Version" value={version} />
+      </ScrollView>
+
+      {/* Display-name editor */}
+      <BottomSheet isOpen={nameOpen} onClose={() => setNameOpen(false)} snapPoints={[0.35, 0.6]}>
+        <View className="px-4">
+          <Text className="mb-3 font-sans text-lg font-semibold text-foreground">Display name</Text>
+          <Input
+            value={nameDraft}
+            onChangeText={setNameDraft}
+            placeholder="Your name"
+            maxLength={120}
+            autoCapitalize="words"
+          />
+          <View className="mt-4 pb-6">
+            <Button
+              onPress={() => saveName.mutate(nameDraft.trim())}
+              loading={saveName.isPending}
+              disabled={nameDraft.trim().length === 0}
+            >
+              Save
+            </Button>
+          </View>
+        </View>
+      </BottomSheet>
+
+      <ActionSheet
+        isOpen={signOutOpen}
+        onClose={() => setSignOutOpen(false)}
+        title="Sign out of Compound on this device?"
+        actions={[
+          {
+            label: "Sign out",
+            variant: "danger",
+            onPress: () => {
+              void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+              void signOut();
+            },
+          },
+        ]}
+      />
+    </Screen>
+  );
 }

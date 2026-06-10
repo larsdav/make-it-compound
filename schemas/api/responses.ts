@@ -107,6 +107,9 @@ export const budgetRowSchema = z.object({
    *  floored at 0, income categories always 0 — the same envelope math as the
    *  web budget page and lib/budget/threshold-alerts.ts. */
   spentCents:  z.number(),
+  /** Same envelope math for the month before `month` — drives the mobile
+   *  month-over-month trend chip. 0 when the prior month had no spend. */
+  previousMonthSpentCents: z.number(),
 });
 export const budgetsResponseSchema = z.object({
   month:   z.string(),
@@ -408,6 +411,95 @@ export const coachMineResponseSchema = z.object({
   }).nullable(),
 });
 
+// ── Coach: client roster (GET /api/coach/clients) ──────────────────────────
+
+/** One connected client, enriched with the same health signals the web coach
+ *  dashboard derives (app/(coach)/coach/page.tsx) — keep the math in lockstep. */
+export const coachClientSchema = z.object({
+  clientId:      z.string(),
+  fullName:      z.string().nullable(),
+  connectedAt:   z.string(),
+  lastActiveAt:  z.string().nullable(),
+  /** Worst Plaid item state across the client's connections. */
+  plaidStatus:   z.enum(["healthy", "needs_reauth", "no_connection"]),
+  /** Same enum + thresholds as the web ClientsTable (over budget = spent >
+   *  110% of budgeted; needs_attention = Plaid re-auth required). */
+  budgetHealth:  z.enum(["on_track", "over_budget", "needs_attention", "no_data"]),
+  budgetedCents: z.number(),
+  spentCents:    z.number(),
+  /** Consumer subscription plan slug (free_trial|monthly|annual|legacy_free)
+   *  or null when the client has no subscription row. */
+  planTier:      z.string().nullable(),
+  /** session_date of the coach's most recent session note for this client. */
+  lastSessionAt: z.string().nullable(),
+});
+export const coachClientsResponseSchema = z.object({
+  clients:          z.array(coachClientSchema),
+  /** Count of the coach's session notes created in the trailing 7 days. */
+  sessionsThisWeek: z.number(),
+  /** Reserved for future pagination — rosters are returned whole today. */
+  nextCursor:       z.string().nullable(),
+});
+
+/** GET /api/coach/clients/[clientId] — header card + latest-note preview.
+ *  `latestNote` is null for admin-bypass viewers (session-note privacy
+ *  boundary) and when no notes exist. */
+export const coachClientDetailResponseSchema = z.object({
+  client: coachClientSchema,
+  latestNote: z.object({
+    id:          z.string(),
+    sessionDate: z.string(),
+    /** First ~240 chars of the decrypted note body. */
+    preview:     z.string(),
+    createdAt:   z.string(),
+  }).nullable(),
+});
+
+// ── Coach: session notes (GET/POST .../notes, PATCH/DELETE .../notes/[id]) ──
+
+/** Coach-private session note (decrypted server-side; stored encrypted in
+ *  compound-sessions). There is no `type` column — mobile derives the badge
+ *  from the note's leading markdown heading by convention. */
+export const sessionNoteSchema = z.object({
+  id:          z.string(),
+  clientId:    z.string(),
+  note:        z.string(),
+  sessionDate: z.string(), // YYYY-MM-DD
+  createdAt:   z.string(),
+  updatedAt:   z.string(),
+});
+export const sessionNotesResponseSchema = z.object({
+  notes: z.array(sessionNoteSchema),
+});
+export const sessionNoteCreateResponseSchema = z.object({
+  note: sessionNoteSchema,
+});
+
+// ── Spending insights (GET /api/insights/spending) ─────────────────────────
+
+/** Deterministic anomaly/trend card for the mobile dashboard rail — current
+ *  month vs the trailing 3-month average, computed server-side. Max 5. */
+export const spendingInsightSchema = z.object({
+  /** Stable per-month id for dismissal/dedup (e.g. "cat-up-<categoryId>"). */
+  id:       z.string(),
+  kind:     z.enum(["category_up", "category_down", "merchant_spike", "budget_pace"]),
+  icon:     z.string(),
+  headline: z.string(),
+  body:     z.string(),
+});
+export const spendingInsightsResponseSchema = z.object({
+  insights: z.array(spendingInsightSchema),
+});
+
+// ── Net-worth snapshots (GET /api/net-worth/snapshot) ──────────────────────
+
+/** Latest two monthly snapshots so clients can render a vs-last-month trend.
+ *  `current` is this calendar month's row (null until one is recorded). */
+export const netWorthSnapshotsResponseSchema = z.object({
+  current:  z.object({ month: z.string(), netWorthCents: z.number() }).nullable(),
+  previous: z.object({ month: z.string(), netWorthCents: z.number() }).nullable(),
+});
+
 // ── Inferred types (what the mobile client imports via `import type`) ──────────
 
 export type AccountResponse        = z.infer<typeof accountSchema>;
@@ -467,3 +559,13 @@ export type CoachMineResponse          = z.infer<typeof coachMineResponseSchema>
 export type CoachMessageResponse         = z.infer<typeof coachMessageSchema>;
 export type CoachMessagesResponse        = z.infer<typeof coachMessagesResponseSchema>;
 export type CoachMessageSendResponse     = z.infer<typeof coachMessageSendResponseSchema>;
+
+export type CoachClientResponse          = z.infer<typeof coachClientSchema>;
+export type CoachClientsResponse         = z.infer<typeof coachClientsResponseSchema>;
+export type CoachClientDetailResponse    = z.infer<typeof coachClientDetailResponseSchema>;
+export type SessionNoteResponse          = z.infer<typeof sessionNoteSchema>;
+export type SessionNotesResponse         = z.infer<typeof sessionNotesResponseSchema>;
+export type SessionNoteCreateResponse    = z.infer<typeof sessionNoteCreateResponseSchema>;
+export type SpendingInsightResponse      = z.infer<typeof spendingInsightSchema>;
+export type SpendingInsightsResponse     = z.infer<typeof spendingInsightsResponseSchema>;
+export type NetWorthSnapshotsResponse    = z.infer<typeof netWorthSnapshotsResponseSchema>;

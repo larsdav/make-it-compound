@@ -32,6 +32,9 @@ export interface BootProfile {
 
 import type { BootSubscription } from "./subscription";
 
+/** Versioned legal document keys (lib/legal/reaccept.ts on the server). */
+export type LegalDocKey = "terms" | "privacy" | "coachAgreement";
+
 /** GET /api/mobile/boot — the app-launch snapshot. */
 export interface MobileBootResponse {
   user:         BootUser;
@@ -42,6 +45,11 @@ export interface MobileBootResponse {
   gate:         "allow" | "redirect" | "block";
   gateReason:   string | null;
   gateRedirect: string | null;
+  /** Legal documents the user accepted on a now-superseded version — same
+   *  staleness rule as the web middleware's /app/legal/reaccept gate. Non-
+   *  empty means the client MUST block and re-accept via
+   *  POST /api/legal/reaccept before showing product data. */
+  staleLegalDocs: LegalDocKey[];
   unreadCount:  number;
   server: {
     /** ISO timestamp for clock-drift detection. */
@@ -49,8 +57,16 @@ export interface MobileBootResponse {
   };
 }
 
-/** GET /api/mobile/version — minimum-supported-version gate. */
+/** GET /api/mobile/version?platform=&version= — soft + hard upgrade gate.
+ *  Public (works pre-login); KV-backed so values flip without a deploy. */
 export interface MobileVersionResponse {
-  ios:     { minimum: string; latest: string } | null;
-  android: { minimum: string; latest: string } | null;
+  minimum:         string;
+  latest:          string;
+  storeUrl:        string;
+  /** True when the caller's ?version= is below `minimum` — hard block. */
+  blocked:         boolean;
+  /** True when below `latest` — soft nudge only. */
+  updateAvailable: boolean;
+  message?:        string;
+  maintenance?:    true;
 }

@@ -1,17 +1,23 @@
 /**
  * Coach-platform wire types.
  *
- * Messages re-export from the root responses schema. The coach directory
- * shape is derived from GET /api/coaches/directory. The coach client
- * list/detail REST mirrors do not exist yet (web renders them via Server
- * Components) — those are Session 2/3 backend work; see
- * mobile/docs/session-handoff.md.
+ * Messages, the client roster, and session notes re-export from the root
+ * responses schema (single source of truth — Session 3 added the coach
+ * client list/detail + notes CRUD REST mirrors). The coach directory shape
+ * is derived from GET /api/coaches/directory.
  */
 
 export type {
   CoachMessageResponse as CoachMessage,
   CoachMessagesResponse,
   CoachMessageSendResponse,
+  CoachMineResponse,
+  CoachClientResponse as CoachClient,
+  CoachClientsResponse,
+  CoachClientDetailResponse,
+  SessionNoteResponse as SessionNote,
+  SessionNotesResponse,
+  SessionNoteCreateResponse,
   HouseholdMemberResponse,
   HouseholdResponse,
   NotificationResponse as AppNotification,

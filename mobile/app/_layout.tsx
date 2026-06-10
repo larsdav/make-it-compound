@@ -13,6 +13,8 @@ import { queryClient } from "../lib/queryClient";
 import { useAuthStore } from "../stores/auth";
 import { ToastProvider } from "../components/ui/Toast";
 import { OfflineBanner } from "../components/ui/OfflineBanner";
+import { UpdateGate } from "../components/UpdateGate";
+import { AppLock } from "../components/AppLock";
 
 initSentry();
 
@@ -54,8 +56,14 @@ export default function RootLayout() {
         <QueryClientProvider client={queryClient}>
           <ToastProvider>
             <StatusBar style="dark" />
-            <Stack screenOptions={{ headerShown: false }} />
-            <OfflineBanner />
+            {/* UpdateGate (kill switch / maintenance) wraps everything;
+                AppLock covers the signed-in session behind Face ID. */}
+            <UpdateGate>
+              <AppLock>
+                <Stack screenOptions={{ headerShown: false }} />
+                <OfflineBanner />
+              </AppLock>
+            </UpdateGate>
           </ToastProvider>
         </QueryClientProvider>
       </SafeAreaProvider>

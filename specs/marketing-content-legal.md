@@ -65,7 +65,14 @@ Legal/trust pages: `/terms`, `/privacy`, `/cookies`, `/disclaimer`, `/dpa`,
    `legal_acceptance` audit (migrations 0037, 0068 IP, 0071 UA + hash).
 2. Each acceptance pins the document **version + content hash**.
 3. On a version bump, the user is re-prompted at `/app/legal/reaccept` (and coaches
-   for the Coach Agreement) before continuing.
+   for the Coach Agreement) before continuing. **Mobile mirror:** the bearer
+   path can't be middleware-redirected, so `GET /api/mobile/boot` returns
+   `staleLegalDocs` (same `getStaleLegalDocs` rule) and the app blocks with a
+   re-accept screen in both zones; acceptance posts to
+   `POST /api/legal/reaccept`. The durable write (version + hash stamp,
+   profile-cache bust, audit) is shared by web action + REST route in
+   [lib/legal/reaccept-write.ts](../lib/legal/reaccept-write.ts) — change it
+   there, never in one surface only.
 
 ## Legal document update procedure (MUST follow on every edit)
 

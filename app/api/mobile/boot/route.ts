@@ -34,6 +34,7 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { getSubscription } from "@/lib/subscription";
 import { gateForApp } from "@/schemas/domain/subscription";
 import { countUnread } from "@/lib/notifications";
+import { getStaleLegalDocs } from "@/lib/legal/reaccept";
 import { unauthorized, serverError } from "@/lib/api-error";
 import { logger } from "@/lib/log";
 
@@ -50,6 +51,9 @@ interface ProfileRow {
   onboarding_completed_at:  string | null;
   household_size:           number | null;
   monthly_income_cents:     number | null;
+  terms_version:            string | null;
+  privacy_version:          string | null;
+  coach_agreement_version:  string | null;
 }
 
 export async function GET() {
@@ -69,7 +73,8 @@ export async function GET() {
       env.DB_CORE
         .prepare(
           `SELECT full_name, avatar_r2_key, onboarding_completed_at,
-                  household_size, monthly_income_cents
+                  household_size, monthly_income_cents,
+                  terms_version, privacy_version, coach_agreement_version
            FROM profiles WHERE id = ? LIMIT 1`,
         )
         .bind(user.id)
@@ -126,6 +131,15 @@ export async function GET() {
     gate:         gateKind,
     gateReason:   gate.allow ? null : gate.reason,
     gateRedirect: gate.allow ? null : gate.redirectTo,
+    // Same staleness rule the web middleware's /app/legal/reaccept gate uses;
+    // mobile blocks on this and accepts via POST /api/legal/reaccept.
+    staleLegalDocs: profile
+      ? getStaleLegalDocs({
+          terms_version:           profile.terms_version,
+          privacy_version:         profile.privacy_version,
+          coach_agreement_version: profile.coach_agreement_version,
+        })
+      : [],
     unreadCount: unread,
     server: {
       time: new Date().toISOString(),

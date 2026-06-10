@@ -104,12 +104,15 @@ describe("GET /api/budget", () => {
     expect(res.status).toBe(200);
     const body = await res.json() as {
       month: string;
-      budgets: Array<{ categoryId: string; amountCents: number; rolloverCents: number; spentCents: number }>;
+      budgets: Array<{ categoryId: string; amountCents: number; rolloverCents: number; spentCents: number; previousMonthSpentCents: number }>;
     };
     expect(body.month).toBe("2026-05-01");
     expect(body.budgets[0]!.categoryId).toBe(CAT_1);
     expect(body.budgets[0]!.rolloverCents).toBe(1_000);
     expect(body.budgets[0]!.spentCents).toBe(10_000);
+    // The mocked stmt returns the same transaction rows for the current AND
+    // previous-month spend windows, so the prev-month figure nets the same.
+    expect(body.budgets[0]!.previousMonthSpentCents).toBe(10_000);
   });
 
   it("400 on bad month format", async () => {

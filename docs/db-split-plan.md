@@ -1,69 +1,65 @@
 # DB split plan
 
-Current D1 inventory + planned moves. Setup landed in commit `TBD`
-(infra commit on 2026-05-26). The actual data cutovers are staged out
-to avoid coordination risk.
+Current D1 inventory + staged moves. Infra setup landed 2026-05-26; the
+staged cutovers below are now **complete** (refreshed 2026-06-10 — the
+previous version of this file still listed the notifications and
+budget_reallocations cutovers as TODO).
 
 ## Today
 
 | DB | Holds |
 |---|---|
-| `compound-core` | per-user state: accounts, plaid_items, categories, category_rules, budgets, goals, debts, recurring_overrides, coach_profiles, coach_subscriptions, coach_connections, session_notes, household_invitations, savings_goal_contributions, **notifications** (staged to move), **budget_reallocations** (staged to move), profiles, households, feature_flags, ... |
-| `compound-ledger` | transactions + transaction_splits + transaction_monthly_summary. 24-month hot window with R2 archive (audit doc). |
-| `compound-audit` | audit_log, webhook_events, email_events, email_send_counters, cost_alert_history. R2-archive lifecycle for audit_log + webhook_events processed entries. |
-| `compound-sessions` | active_sessions, rate-limit buckets (in-process actually). |
-| **`compound-cache` (new, 2026-05-26)** | `merchant_intelligence` — Plaid Enrich cache, global cross-user. Empty until enrich is enabled. |
-| **`compound-notifs` (new, 2026-05-26)** | mirror of `compound-core.notifications` for the planned cutover. Empty today. |
+| `compound-core` | per-user app state: profiles, households, household_invitations/share_links, accounts, plaid_items, plaid_orphaned_items, categories, category_rules, budgets, goals, savings_goal_contributions, debts, debt_payments, net_worth_snapshots, transaction_links/splits, subscriptions, coach_profiles, coach_subscriptions, coach_connections, coach_access_log, notification_preferences/log, pay_schedules, mfa_recovery_codes, active_sessions, … (see `src/db/schema/core.sql`; the `notifications` + `budget_reallocations` CREATE blocks there are historical baseline — both tables were dropped from core by migrations 0020/0021b) |
+| `compound-ledger` | transactions, transaction_monthly_summary, transfer_pairs, account_holdings. 24-month hot window with R2 archive (audit doc). |
+| `compound-audit` | audit_log, webhook_events, plaid_item_errors, email_events, email_send_counters, cost_alert_history, failed_webhooks, **budget_reallocations** (moved here by 0021). R2-archive lifecycle for audit_log + processed webhook_events. |
+| `compound-sessions` | coach↔client interaction data: session_notes (encrypted), client_invitations, coach_messages, coach_action_items, coach_goal_proposals, coach_meeting_cadences. |
+| `compound-cache` | merchant_intelligence (+_audit) — Plaid Enrich cache, global cross-user; fund_metrics (+_audit) — investment projection data. Wipeable. |
+| `compound-notifs` | **notifications** — canonical since the 2026-05-26 cutover (migration 0020 dropped the core copy). NOT wipeable. |
 
-## Already done
+## Completed cutovers
 
-- ✅ `compound-cache` D1 created (prod `c03bd0a5-60a3-4fcd-84fc-9a610bb410a9`, dev `f97bdcd3-cc0e-4fa4-b189-dfec58853155`)
-- ✅ `compound-notifs` D1 created (prod `3a0852ec-3435-4d77-86f2-007e82f7fb7d`, dev `55062663-80ea-4a12-ab6c-643e3062c3a8`)
-- ✅ Schemas applied to all four
-- ✅ `DB_CACHE` + `DB_NOTIFS` bindings on main worker + consumer worker, prod + dev
-- ✅ `CompoundEnv` extended in `lib/db/env.d.ts`
-- ✅ `lib/plaid/enrich.ts` — Plaid Enrich client (live in prod; sandbox URL in dev)
-- ✅ `lib/merchants/intelligence.ts` — cache lookup + queue placeholder
-- ✅ `src/workers/cron/enrich-drain.ts` — drain pending rows (capped at `DAILY_ENRICH_BUDGET = 250/day`)
+### Plaid Enrich (`compound-cache`)
+- ✅ DBs created (cache prod `c03bd0a5-60a3-4fcd-84fc-9a610bb410a9`, dev `f97bdcd3-cc0e-4fa4-b189-dfec58853155`), bindings on both workers, `CompoundEnv` extended
+- ✅ `lib/plaid/enrich.ts` (live in prod), `lib/merchants/intelligence.ts`, `src/workers/cron/enrich-drain.ts` (`DAILY_ENRICH_BUDGET = 250/day`)
 - ✅ Plaid sync consults the cache + prefers cached `logoUrl`
+- ✅ Admin dashboard tile ("Merchant Enrichment Cache" on `/admin`; `lib/admin/metrics.ts fetchEnrichMetrics()`)
 
-## Still TODO
+### `notifications` → `compound-notifs`
+- ✅ DBs created (prod `3a0852ec-3435-4d77-86f2-007e82f7fb7d`, dev `55062663-80ea-4a12-ab6c-643e3062c3a8`); backfilled via wrangler export/execute
+- ✅ All reads + writes target `DB_NOTIFS` exclusively (`lib/notifications.ts`, workers)
+- ✅ Migration `0020_notifs_split.sql` dropped the table from compound-core
+- **Retention is delete-based, not R2-archived** (deliberate deviation from the
+  original plan): `cleanupNotifications` in `src/workers/cron/daily.ts` deletes
+  dismissed rows after 30 days and stale-unread after 180. Notifications are
+  low-value ephemera — revisit R2 archival only if a compliance need appears.
 
-### Plaid Enrich follow-ups
-1. ✅ Admin dashboard tile: `merchant_intelligence` counts by status, cache
-   hit-rate, and last-7-days enrich audit (calls + cost). Lives in the
-   "Merchant Enrichment Cache" section of `/admin`; metric in
-   `lib/admin/metrics.ts fetchEnrichMetrics()`.
+### `budget_reallocations` → `compound-audit`
+- ✅ Migration `0021_budget_reallocations_to_audit.sql` (create on audit) +
+  `0021b_drop_budget_reallocations_from_core.sql` (drop from core)
+- ✅ Web Server Action (`app/(app)/_actions/budget.ts coverFromCategory`) writes
+  `DB_AUDIT`, best-effort (move succeeds even if the history insert fails)
+- ✅ REST mirror `POST /api/budget/cover` writes `DB_AUDIT` — **fixed
+  2026-06-10**; it had kept writing the dropped core table, which made the
+  mobile cover flow 500 *after* the money had already moved. Pinned by
+  `__tests__/app/api/budget-cover.test.ts`.
 
-### `notifications` cutover (compound-core → compound-notifs)
-Goal: shrink compound-core's growth and put notifications next to R2-archive lifecycle infra.
+## Possible future moves (not planned)
 
-1. **Add dual-write** in every notification insert path (search `INSERT INTO notifications`). Pattern:
-   ```ts
-   await Promise.allSettled([
-     env.DB_CORE   .prepare("INSERT INTO notifications ...").bind(...).run(),
-     env.DB_NOTIFS .prepare("INSERT INTO notifications ...").bind(...).run(),
-   ]);
-   ```
-2. Backfill historical rows in one wrangler exec:
-   ```sql
-   -- export from core, import to notifs (via wrangler d1 export + execute)
-   ```
-3. Run for 7 days of dual-write to catch any missed insert path
-4. Flip read path: change `notifications` SELECTs to read from `DB_NOTIFS`
-5. Drop reads from `DB_CORE.notifications` after a week of stability
-6. Add a 30-day R2-archive lifecycle (mirror `audit_log` pattern in `src/workers/cron/daily.ts`)
-7. Drop the table from compound-core via migration after a month with no reads
-
-### `budget_reallocations` move (compound-core → compound-audit)
-Same dual-write/read-flip pattern, smaller surface area (~3 insert paths). Lower priority — table is small and slow-growing.
-
-### `session_notes` (potential — not yet planned)
-Encrypted coach-private notes. Eligible to move if Compound for Coaches scales fast. Hold for now.
+- **`session_notes` and the other coach tables already live in
+  `compound-sessions`** (see memory `coach-tables-in-sessions`) — no further
+  move needed; new coach↔client interaction tables belong there too, to
+  preserve compound-core's 10 GB runway.
+- Nothing else is staged. Next candidates would follow the same pattern:
+  create on target → backfill → flip code → smoke-test → drop from source via
+  a paired migration (see 0020/0021 for the template).
 
 ## Operating notes
 
-- New tables in any database MUST go through `src/db/migrations/NNNN_*.sql` files. No ad-hoc DDL.
-- Migrations apply per-database via `npx wrangler d1 execute <db-name> --remote --file=...` — repeat for dev + prod.
+- New tables in any database MUST go through `src/db/migrations/NNNN_*.sql`
+  files with a `-- Apply to: compound-<db>` comment. No ad-hoc DDL.
+- `npm run migrate[:dev]` applies pending files to all six DBs for the env;
+  split-DDL migrations (like 0021/0021b) carry per-DB `Apply to:` comments so
+  the runner routes each file correctly.
 - `compound-cache` is wipeable; the worst case is paying to re-enrich.
-- `compound-notifs` is NOT wipeable once it carries live data; once cutover is complete, treat it like `compound-core` for backup/care.
+- `compound-notifs` carries live data — treat it like `compound-core` for
+  backup/care.

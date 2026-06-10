@@ -10,6 +10,7 @@ import { messageForError } from "../../lib/errors/messages";
 import { api } from "../../lib/api";
 import { TabBar } from "../../components/layout/TabBar";
 import { Screen } from "../../components/layout/Screen";
+import { LegalReacceptScreen } from "../../components/LegalReacceptScreen";
 import { Button, Skeleton, useToast } from "../../components/ui";
 
 /** Subscription gate wall — boot's `gate` is the same server-side answer the
@@ -65,7 +66,7 @@ function BootSkeleton() {
 
 export default function AppLayout() {
   const { session, isInitialized } = useSession();
-  const { profile, gate, isLoading } = useCurrentUser();
+  const { profile, gate, staleLegalDocs, isLoading } = useCurrentUser();
   const [pushRegistered, setPushRegistered] = useState(false);
 
   // Register the native push token once per signed-in launch.
@@ -81,6 +82,13 @@ export default function AppLayout() {
 
   // Wait for the boot snapshot before gating decisions (skeleton, no spinner).
   if (isLoading) return <BootSkeleton />;
+
+  // Updated Terms/Privacy block everything — the mobile mirror of the web
+  // middleware's /app/legal/reaccept gate (accepting refetches boot, which
+  // clears staleLegalDocs and drops this screen).
+  if (staleLegalDocs.length > 0) {
+    return <LegalReacceptScreen staleDocs={staleLegalDocs} />;
+  }
 
   // New users finish onboarding before anything else.
   if (profile && profile.onboardingCompletedAt === null) {

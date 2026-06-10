@@ -45,10 +45,12 @@ const TO     = "11111111-1111-4111-8111-111111111111";
 
 type Call = { sql: string; bindings: unknown[] };
 const calls: Call[] = [];
+const auditDbCalls: Call[] = [];
 
 beforeEach(() => {
   jest.clearAllMocks();
   calls.length = 0;
+  auditDbCalls.length = 0;
   mockGetUser.mockResolvedValue({ data: { user: { id: USER_A, email: "a@test.com" } } });
   householdMock.mockResolvedValue({ householdId: null });
 
@@ -63,6 +65,22 @@ beforeEach(() => {
     calls.push(lastCall);
     return stmt;
   });
+
+  // budget_reallocations lives in compound-audit (migration 0021) — capture
+  // the audit DB's statements separately so tests can pin which DB gets the
+  // reallocation INSERT.
+  const auditStmt = env.DB_AUDIT._stmt;
+  let lastAuditCall: Call = { sql: "", bindings: [] };
+  env.DB_AUDIT.prepare.mockImplementation((sql: string) => {
+    lastAuditCall = { sql, bindings: [] };
+    return auditStmt;
+  });
+  auditStmt.bind.mockImplementation((...args: unknown[]) => {
+    lastAuditCall.bindings = args;
+    auditDbCalls.push(lastAuditCall);
+    return auditStmt;
+  });
+  auditStmt.run.mockResolvedValue({ success: true, meta: { changes: 1 } });
   // Default: both budget lookups return rows
   stmt.first
     .mockResolvedValueOnce({ id: "from-row", amount_cents: 50000 })
@@ -136,7 +154,7 @@ describe("POST /api/budget/cover", () => {
     expect((await res.json() as Record<string, unknown>).code).toBe("insufficient");
     // Pre-check short-circuits before any write — only the two lookups ran.
     expect(calls.some((c) => /UPDATE budgets/.test(c.sql))).toBe(false);
-    expect(calls.some((c) => /INSERT INTO budget_reallocations/.test(c.sql))).toBe(false);
+    expect(auditDbCalls.some((c) => /INSERT INTO budget_reallocations/.test(c.sql))).toBe(false);
   });
 
   // Regression: the source has enough at pre-check time, but a concurrent
@@ -152,7 +170,7 @@ describe("POST /api/budget/cover", () => {
     expect(res.status).toBe(400);
     expect((await res.json() as Record<string, unknown>).code).toBe("insufficient");
     // The reallocation row must NOT be written when the move did not happen.
-    expect(calls.some((c) => /INSERT INTO budget_reallocations/.test(c.sql))).toBe(false);
+    expect(auditDbCalls.some((c) => /INSERT INTO budget_reallocations/.test(c.sql))).toBe(false);
     expect(auditMock).not.toHaveBeenCalled();
   });
 
@@ -162,12 +180,26 @@ describe("POST /api/budget/cover", () => {
     expect(res.status).toBe(200);
     const json = await res.json() as Record<string, unknown>;
     expect(typeof json.id).toBe("string");
-    // One atomic debit+credit UPDATE, then the reallocation INSERT.
+    // One atomic debit+credit UPDATE on core, then the reallocation INSERT
+    // on compound-audit (parity with the web Server Action — migration 0021
+    // moved budget_reallocations out of core).
     expect(calls.some((c) => /UPDATE budgets[\s\S]*CASE/.test(c.sql))).toBe(true);
-    expect(calls.some((c) => /INSERT INTO budget_reallocations/.test(c.sql))).toBe(true);
+    expect(calls.some((c) => /INSERT INTO budget_reallocations/.test(c.sql))).toBe(false);
+    expect(auditDbCalls.some((c) => /INSERT INTO budget_reallocations/.test(c.sql))).toBe(true);
     expect(auditMock).toHaveBeenCalledWith(expect.objectContaining({
       action: "budget.cover", success: true,
     }));
+  });
+
+  // The reallocation row is best-effort history: if compound-audit is down,
+  // the budget move (which already committed) must still return 200 — never
+  // surface a 500 for a succeeded move.
+  it("returns 200 even when the audit-DB reallocation INSERT fails", async () => {
+    env.DB_AUDIT._stmt.run.mockRejectedValue(new Error("no such table: budget_reallocations"));
+    const { POST } = await import("@/app/api/budget/cover/route");
+    const res = await POST(makeReq(validBody));
+    expect(res.status).toBe(200);
+    expect(typeof ((await res.json()) as Record<string, unknown>).id).toBe("string");
   });
 
   it("household-scoped: WHERE binds household_id when user has one", async () => {

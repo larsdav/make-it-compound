@@ -1,5 +1,451 @@
-import { Placeholder } from "@/components/layout/Placeholder";
+import { useMemo, useState } from "react";
+import { Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
+import { useLocalSearchParams, useRouter } from "expo-router";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import {
+  calcPercentUsed,
+  currentMonthKey,
+  formatCurrency,
+  formatDate,
+  monthLabel,
+} from "@compound/shared";
+import { api } from "@/lib/api";
+import { queryKeys } from "@/constants/queryKeys";
+import { queryClient } from "@/lib/queryClient";
+import { messageForError } from "@/lib/errors/messages";
+import { clientInitials } from "@/components/ui/ClientCard";
+import { Screen } from "@/components/layout/Screen";
+import { Header } from "@/components/layout/Header";
+import {
+  Badge,
+  BottomSheet,
+  Button,
+  Card,
+  CategoryCard,
+  ErrorState,
+  Input,
+  Skeleton,
+  SkeletonRow,
+  TransactionRow,
+  useToast,
+} from "@/components/ui";
+import { colors } from "@/constants/colors";
+import { MIN_TOUCH_TARGET } from "@/constants/spacing";
+
+const HEALTH_BADGE: Record<
+  string,
+  { label: string; variant: "success" | "warning" | "danger" | "default" }
+> = {
+  on_track:        { label: "On track", variant: "success" },
+  over_budget:     { label: "Over budget", variant: "danger" },
+  needs_attention: { label: "Needs attention", variant: "warning" },
+  no_data:         { label: "No budget data", variant: "default" },
+};
+
+function DetailSkeleton() {
+  return (
+    <View className="gap-4 px-4">
+      <Skeleton width="100%" height={120} borderRadius={16} />
+      <Skeleton width="100%" height={100} borderRadius={16} />
+      <View className="flex-row gap-3">
+        {[0, 1, 2].map((i) => (
+          <Skeleton key={i} width={140} height={110} borderRadius={16} />
+        ))}
+      </View>
+      <Skeleton width="100%" height={200} borderRadius={16} />
+    </View>
+  );
+}
 
 export default function ClientDetailScreen() {
-  return <Placeholder title="Client overview" session={3} />;
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const clientId = id ?? "";
+  const router = useRouter();
+  const toast = useToast();
+  const month = currentMonthKey();
+  const monthParam = `${month}-01`;
+  const [messagesOpen, setMessagesOpen] = useState(false);
+  const [messageDraft, setMessageDraft] = useState("");
+
+  const detail = useQuery({
+    queryKey: queryKeys.coach.clients.detail(clientId),
+    queryFn: () => api.coach.getClient(clientId),
+    enabled: clientId.length > 0,
+    staleTime: 5 * 60 * 1000,
+  });
+  const budget = useQuery({
+    queryKey: queryKeys.coach.clients.budget(clientId, month),
+    queryFn: () => api.coach.getClientBudget(clientId, monthParam),
+    enabled: clientId.length > 0,
+    staleTime: 5 * 60 * 1000,
+  });
+  const categoriesQuery = useQuery({
+    queryKey: queryKeys.coach.clients.categories(clientId),
+    queryFn: () => api.coach.getClientCategories(clientId),
+    enabled: clientId.length > 0,
+    staleTime: 10 * 60 * 1000,
+  });
+  const recentTxns = useQuery({
+    queryKey: queryKeys.coach.clients.transactions(clientId, { recent: 5 }),
+    queryFn: () => api.coach.getClientTransactions(clientId, { limit: 5 }),
+    enabled: clientId.length > 0,
+    staleTime: 2 * 60 * 1000,
+  });
+  const messages = useQuery({
+    queryKey: queryKeys.coach.clientMessages(clientId),
+    queryFn: () => api.coach.clientMessages(clientId),
+    enabled: clientId.length > 0 && messagesOpen,
+    staleTime: 60 * 1000,
+  });
+
+  const sendMessage = useMutation({
+    mutationFn: (body: string) => api.coach.sendClientMessage(clientId, body),
+    onSuccess: () => {
+      setMessageDraft("");
+      void queryClient.invalidateQueries({ queryKey: queryKeys.coach.clientMessages(clientId) });
+    },
+    onError: (err) => toast.show({ message: messageForError(err), variant: "error" }),
+  });
+
+  // The CLIENT's categories (per-user ids — the coach's own list can never
+  // resolve them; see /api/coach/clients/[clientId]/categories).
+  const catById = useMemo(
+    () => new Map((categoriesQuery.data?.categories ?? []).map((c) => [c.id, c])),
+    [categoriesQuery.data],
+  );
+
+  const topCategories = useMemo(() => {
+    const rows = budget.data?.budgets ?? [];
+    return [...rows]
+      .sort((a, b) => b.spentCents - a.spentCents)
+      .slice(0, 5)
+      .map((b) => ({
+        categoryId: b.categoryId,
+        name: catById.get(b.categoryId)?.name ?? "Category",
+        icon: catById.get(b.categoryId)?.icon ?? null,
+        spentCents: b.spentCents,
+        budgetedCents: b.amountCents + b.rolloverCents,
+        previousMonthSpentCents: b.previousMonthSpentCents,
+      }));
+  }, [budget.data, catById]);
+
+  const totalSpent = (budget.data?.budgets ?? []).reduce((s, b) => s + b.spentCents, 0);
+  const totalBudgeted = (budget.data?.budgets ?? []).reduce(
+    (s, b) => s + b.amountCents + b.rolloverCents,
+    0,
+  );
+
+  const client = detail.data?.client ?? null;
+  const latestNote = detail.data?.latestNote ?? null;
+
+  return (
+    <Screen>
+      <Header title={client?.fullName ?? "Client"} />
+      {detail.isLoading ? (
+        <DetailSkeleton />
+      ) : detail.isError || !client ? (
+        <ErrorState onRetry={() => void detail.refetch()} />
+      ) : (
+        <ScrollView
+          contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 32 }}
+          refreshControl={
+            <RefreshControl
+              refreshing={detail.isRefetching}
+              onRefresh={() => {
+                void detail.refetch();
+                void budget.refetch();
+                void recentTxns.refetch();
+              }}
+              tintColor={colors.primary}
+            />
+          }
+        >
+          {/* Client header */}
+          <Card style={{ marginBottom: 12 }}>
+            <View className="flex-row items-center gap-3">
+              <View
+                className="items-center justify-center rounded-full"
+                style={{ width: 56, height: 56, backgroundColor: colors.primary }}
+              >
+                <Text className="font-sans text-lg font-semibold text-white">
+                  {clientInitials(client.fullName)}
+                </Text>
+              </View>
+              <View className="flex-1">
+                <Text className="font-sans text-lg font-semibold text-foreground" numberOfLines={1}>
+                  {client.fullName ?? "Client"}
+                </Text>
+                <Text className="mt-0.5 font-sans text-xs text-muted-foreground">
+                  Coaching since {formatDate(client.connectedAt)}
+                </Text>
+                <View className="mt-1.5">
+                  <Badge
+                    label={HEALTH_BADGE[client.budgetHealth]?.label ?? client.budgetHealth}
+                    variant={HEALTH_BADGE[client.budgetHealth]?.variant ?? "default"}
+                  />
+                </View>
+              </View>
+            </View>
+            {client.plaidStatus === "needs_reauth" ? (
+              <View className="mt-3 rounded-xl px-3 py-2" style={{ backgroundColor: "#FEF3C7" }}>
+                <Text className="font-sans text-xs" style={{ color: colors.warning }}>
+                  ⚠️ Client&apos;s bank connection needs attention — remind them to reconnect.
+                </Text>
+              </View>
+            ) : null}
+          </Card>
+
+          {/* This month summary (read-only) */}
+          <Card style={{ marginBottom: 12 }}>
+            <Text className="font-sans text-xs font-semibold uppercase text-muted-foreground">
+              Client&apos;s budget this month · {monthLabel(month)}
+            </Text>
+            {budget.isLoading ? (
+              <View className="mt-3 gap-2">
+                <Skeleton width="60%" height={22} />
+                <Skeleton width="40%" height={12} />
+              </View>
+            ) : budget.isError ? (
+              <Text className="mt-2 font-sans text-sm text-muted-foreground">
+                Couldn&apos;t load this client&apos;s budget. Pull to retry.
+              </Text>
+            ) : (
+              <>
+                <Text className="mt-2 font-sans text-2xl font-bold text-foreground">
+                  {formatCurrency(totalSpent)}
+                  <Text className="font-sans text-sm font-normal text-muted-foreground">
+                    {"  "}of {formatCurrency(totalBudgeted)} budgeted
+                  </Text>
+                </Text>
+                <Text
+                  className="mt-1 font-sans text-sm font-semibold"
+                  style={{
+                    color: totalSpent <= totalBudgeted ? colors.primary : colors.danger,
+                  }}
+                >
+                  {Math.round(calcPercentUsed(totalSpent, totalBudgeted))}% of budget used
+                </Text>
+              </>
+            )}
+          </Card>
+
+          {/* Top categories */}
+          <View className="mb-3">
+            <View className="mb-2 flex-row items-center justify-between">
+              <Text className="font-sans text-base font-semibold text-foreground">
+                Top budget categories
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => router.push(`/(coach)/clients/${clientId}/budget`)}
+                className="items-center justify-center active:opacity-70"
+                style={{ minHeight: MIN_TOUCH_TARGET }}
+              >
+                <Text className="font-sans text-sm font-semibold text-primary">
+                  View full budget →
+                </Text>
+              </Pressable>
+            </View>
+            {budget.isLoading ? (
+              <View className="flex-row gap-3">
+                {[0, 1].map((i) => (
+                  <Skeleton key={i} width={140} height={110} borderRadius={16} />
+                ))}
+              </View>
+            ) : topCategories.length === 0 ? (
+              <Card>
+                <Text className="font-sans text-sm text-muted-foreground">
+                  This client hasn&apos;t set up a budget yet.
+                </Text>
+              </Card>
+            ) : (
+              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                {topCategories.map((c) => (
+                  <CategoryCard
+                    key={c.categoryId}
+                    variant="compact"
+                    category={c}
+                    readOnly
+                    onPress={() => router.push(`/(coach)/clients/${clientId}/budget`)}
+                  />
+                ))}
+              </ScrollView>
+            )}
+          </View>
+
+          {/* Recent transactions (read-only) */}
+          <View className="mb-3">
+            <View className="mb-2 flex-row items-center justify-between">
+              <Text className="font-sans text-base font-semibold text-foreground">
+                Recent transactions
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => router.push(`/(coach)/clients/${clientId}/transactions`)}
+                className="items-center justify-center active:opacity-70"
+                style={{ minHeight: MIN_TOUCH_TARGET }}
+              >
+                <Text className="font-sans text-sm font-semibold text-primary">View all →</Text>
+              </Pressable>
+            </View>
+            <Card style={{ paddingHorizontal: 0, paddingVertical: 4 }}>
+              {recentTxns.isLoading ? (
+                <>
+                  <SkeletonRow />
+                  <SkeletonRow />
+                  <SkeletonRow />
+                </>
+              ) : (recentTxns.data?.transactions.length ?? 0) === 0 ? (
+                <Text className="px-4 py-4 font-sans text-sm text-muted-foreground">
+                  No transactions yet.
+                </Text>
+              ) : (
+                recentTxns.data?.transactions.map((t) => (
+                  <TransactionRow
+                    key={t.id}
+                    transaction={t}
+                    categoryName={t.categoryId ? (catById.get(t.categoryId)?.name ?? null) : null}
+                    categoryIcon={t.categoryId ? (catById.get(t.categoryId)?.icon ?? null) : null}
+                  />
+                ))
+              )}
+            </Card>
+          </View>
+
+          {/* Quick actions */}
+          <View className="mb-3 flex-row gap-2">
+            {(
+              [
+                {
+                  icon: "📝",
+                  label: "Add note",
+                  onPress: () =>
+                    router.push({
+                      pathname: "/(coach)/clients/[id]/notes",
+                      params: { id: clientId, newNote: "1" },
+                    }),
+                },
+                {
+                  icon: "💰",
+                  label: "Full budget",
+                  onPress: () => router.push(`/(coach)/clients/${clientId}/budget`),
+                },
+                {
+                  icon: "🧾",
+                  label: "Transactions",
+                  onPress: () => router.push(`/(coach)/clients/${clientId}/transactions`),
+                },
+                { icon: "💬", label: "Message", onPress: () => setMessagesOpen(true) },
+              ] as const
+            ).map((a) => (
+              <Card key={a.label} onPress={a.onPress} style={{ flex: 1, paddingHorizontal: 6 }}>
+                <View className="items-center" style={{ minHeight: MIN_TOUCH_TARGET }}>
+                  <Text className="text-xl">{a.icon}</Text>
+                  <Text
+                    className="mt-1 text-center font-sans text-[11px] font-medium text-foreground"
+                    numberOfLines={1}
+                  >
+                    {a.label}
+                  </Text>
+                </View>
+              </Card>
+            ))}
+          </View>
+
+          {/* Last session note preview */}
+          <Card>
+            <View className="flex-row items-center justify-between">
+              <Text className="font-sans text-base font-semibold text-foreground">
+                Last session note
+              </Text>
+              {latestNote ? (
+                <Badge label={formatDate(latestNote.sessionDate)} variant="info" />
+              ) : null}
+            </View>
+            {latestNote ? (
+              <Text className="mt-2 font-sans text-sm text-muted-foreground" numberOfLines={3}>
+                {latestNote.preview}
+              </Text>
+            ) : (
+              <Text className="mt-2 font-sans text-sm text-muted-foreground">
+                No session notes yet — add one after your first session.
+              </Text>
+            )}
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => router.push(`/(coach)/clients/${clientId}/notes`)}
+              className="mt-2 active:opacity-70"
+              style={{ minHeight: MIN_TOUCH_TARGET, justifyContent: "center" }}
+            >
+              <Text className="font-sans text-sm font-semibold text-primary">
+                View all notes →
+              </Text>
+            </Pressable>
+          </Card>
+        </ScrollView>
+      )}
+
+      {/* Message thread sheet — in-app coach<->client messaging (the platform
+          has first-class messaging; client emails are never exposed to the
+          API, so there is no mailto path — same Session-2 deviation). */}
+      <BottomSheet
+        isOpen={messagesOpen}
+        onClose={() => setMessagesOpen(false)}
+        snapPoints={[0.7, 0.95]}
+      >
+        <View className="flex-1 px-4">
+          <Text className="mb-2 font-sans text-lg font-semibold text-foreground">
+            {messages.data?.counterpartyName ?? client?.fullName ?? "Client"}
+          </Text>
+          <ScrollView className="flex-1">
+            {messages.isLoading ? (
+              <>
+                <SkeletonRow />
+                <SkeletonRow />
+              </>
+            ) : (messages.data?.messages.length ?? 0) === 0 ? (
+              <Text className="py-6 text-center font-sans text-sm text-muted-foreground">
+                No messages yet — say hello!
+              </Text>
+            ) : (
+              messages.data?.messages.map((m) => (
+                <View
+                  key={m.id}
+                  className={`mb-2 max-w-[80%] rounded-2xl px-3 py-2 ${m.senderRole === "coach" ? "self-end" : "self-start"}`}
+                  style={{
+                    backgroundColor: m.senderRole === "coach" ? colors.primary : colors.muted,
+                  }}
+                >
+                  <Text
+                    className="font-sans text-sm"
+                    style={{ color: m.senderRole === "coach" ? "#FFFFFF" : colors.foreground }}
+                  >
+                    {m.body}
+                  </Text>
+                </View>
+              ))
+            )}
+          </ScrollView>
+          <View className="flex-row items-end gap-2 pb-4 pt-2">
+            <View className="flex-1">
+              <Input
+                value={messageDraft}
+                onChangeText={setMessageDraft}
+                placeholder="Write a message..."
+                multiline
+              />
+            </View>
+            <Button
+              size="md"
+              loading={sendMessage.isPending}
+              disabled={messageDraft.trim().length === 0}
+              onPress={() => sendMessage.mutate(messageDraft.trim())}
+            >
+              Send
+            </Button>
+          </View>
+        </View>
+      </BottomSheet>
+    </Screen>
+  );
 }
