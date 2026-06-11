@@ -4,16 +4,13 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { toUserMessage } from "@/lib/errors";
 import { requireRequestUser } from "@/lib/auth/request-user";
-import { getHouseholdKey, getHouseholdReadScope, householdScopeSql } from "@/lib/household";
+import { getHouseholdKey } from "@/lib/household";
 import { invalidateCategoriesForUser, invalidateCategoriesForHousehold } from "@/lib/categories-cache";
-import { invalidateRecurringCaches } from "@/lib/recurring";
-import { normalizeMerchant, isUsableRuleKey } from "@/lib/merchants/normalize";
-import { isPaymentNetwork } from "@/lib/merchants/variable-spend";
-import { loadRulesForScope, matchRule } from "@/lib/categories/match-rule";
 import { FLOW_ROLES, transferKindForFlowRole, type FlowRole } from "@/lib/categories/flow-role";
+import { applyCategorizationRulesForUser } from "@/lib/categories/apply-rules";
+import { prepareRuleInput, dbCreateCategoryRule, dbDeleteCategoryRule } from "@/lib/mutations/category-rules";
 import { uuid as uuidSchema } from "@/schemas/primitives";
-import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
-import { ledgerForUser } from "@/lib/db/ledger";
+import { flushBookmark } from "@/lib/db/server-session";
 import { getDbs } from "./shared";
 
 // ── Categories ────────────────────────────────────────────────────────────────
@@ -196,43 +193,18 @@ export async function createCategoryRule(input: RuleInput) {
   const user = await requireRequestUser();
   const { core, env } = await getDbs();
 
-  const normalized = normalizeMerchant(input.pattern);
-  if (!isUsableRuleKey(normalized)) {
-    return { error: "Pattern is too short or too long after normalization." };
-  }
-
-  // Payment-network merchants (Venmo, Zelle, Cash App, PayPal, Apple Cash)
-  // carry many kinds of charges under one name, so the matcher skips
-  // any-amount rules for them (match-rule Pass 4). A wildcard rule here would
-  // be silently dead — reject it up front with an actionable message.
   const amountCents = input.amount_cents ?? null;
-  if (isPaymentNetwork(normalized) && amountCents == null) {
-    return { error: "Venmo, Zelle, and similar payment apps need an exact amount — an any-amount rule never matches." };
-  }
+  const prepared = prepareRuleInput(input.pattern, amountCents);
+  if (!prepared.ok) return { error: prepared.message };
 
   try {
     const { householdId } = await getHouseholdKey(user.id, env);
-    // ON CONFLICT target MUST list all three columns of the unique index
-    // idx_category_rules_scope_pattern_amount (migration 0019):
-    // (COALESCE(household_id, user_id), pattern_normalized, COALESCE(amount_cents, -1)).
-    // A two-column target raises "ON CONFLICT clause does not match any
-    // PRIMARY KEY or UNIQUE constraint" — which previously made this entire
-    // server action throw on every call.
-    await core
-      .prepare(
-        `INSERT INTO category_rules
-           (id, user_id, household_id, pattern, pattern_normalized, match_type, category_id, amount_cents)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT (COALESCE(household_id, user_id), pattern_normalized, COALESCE(amount_cents, -1)) DO UPDATE SET
-           pattern     = excluded.pattern,
-           match_type  = excluded.match_type,
-           category_id = excluded.category_id`,
-      )
-      .bind(
-        crypto.randomUUID(), user.id, householdId,
-        input.pattern, normalized, input.match_type, input.category_id, amountCents,
-      )
-      .run();
+    await dbCreateCategoryRule(core, user.id, householdId, {
+      pattern:     input.pattern,
+      matchType:   input.match_type,
+      categoryId:  input.category_id,
+      amountCents,
+    }, prepared.normalized);
   } catch (err) {
     return { error: toUserMessage(err) };
   }
@@ -246,55 +218,12 @@ export async function deleteCategoryRule(id: string) {
   const user = await requireRequestUser();
   const { core, env } = await getDbs();
   try {
-    // Members can delete rules belonging to their household OR rules
-    // they themselves wrote pre-household. The composite scope mirrors
-    // sharedResourceWhere().
+    // Members can delete rules belonging to their household OR rules they
+    // themselves wrote pre-household; seeded defaults get tombstoned so the
+    // every-login re-seed doesn't resurrect them (migration 0075). Shared
+    // implementation with DELETE /api/category-rules/[ruleId].
     const { householdId } = await getHouseholdKey(user.id, env);
-
-    // Capture the pattern before deleting so we can tombstone it if it's a
-    // seeded default — otherwise seedDefaultCategoryRules re-inserts it on the
-    // user's next login (it runs every login). Scope mirrors the DELETE below.
-    let deletedPattern: string | null = null;
-    if (householdId) {
-      const row = await core
-        .prepare(
-          `SELECT pattern FROM category_rules
-           WHERE id = ? AND (household_id = ? OR (household_id IS NULL AND user_id = ?))`,
-        )
-        .bind(id, householdId, user.id)
-        .first<{ pattern: string }>();
-      deletedPattern = row?.pattern ?? null;
-      await core
-        .prepare(
-          `DELETE FROM category_rules
-           WHERE id = ? AND (household_id = ? OR (household_id IS NULL AND user_id = ?))`,
-        )
-        .bind(id, householdId, user.id)
-        .run();
-    } else {
-      const row = await core
-        .prepare("SELECT pattern FROM category_rules WHERE id = ? AND user_id = ? AND household_id IS NULL")
-        .bind(id, user.id)
-        .first<{ pattern: string }>();
-      deletedPattern = row?.pattern ?? null;
-      await core
-        .prepare("DELETE FROM category_rules WHERE id = ? AND user_id = ? AND household_id IS NULL")
-        .bind(id, user.id)
-        .run();
-    }
-
-    // Tombstone deleted defaults so they don't re-seed (migration 0075).
-    if (deletedPattern) {
-      const { DEFAULT_RULE_PATTERNS } = await import("@/lib/onboarding/default-category-rules");
-      if (DEFAULT_RULE_PATTERNS.has(deletedPattern)) {
-        await core
-          .prepare(
-            "INSERT OR IGNORE INTO dismissed_default_rules (user_id, pattern) VALUES (?, ?)",
-          )
-          .bind(user.id, deletedPattern)
-          .run();
-      }
-    }
+    await dbDeleteCategoryRule(core, user.id, householdId, id);
   } catch (err) {
     return { error: toUserMessage(err) };
   }
@@ -306,84 +235,21 @@ export async function deleteCategoryRule(id: string) {
 export async function applyCategorizationRules() {
   const user = await requireRequestUser();
   const { env } = await getDbs();
-  const ledger = openWriteSession(ledgerForUser(user.id, env));
 
-  const { householdId } = await getHouseholdKey(user.id, env);
-  const scope = await getHouseholdReadScope(user.id, env);
-  const sc = householdScopeSql(scope, "user_id");
-
-  // Uses the SAME shared matchRule logic that Plaid sync uses (entity-keyed
-  // passes first, then pattern-keyed). The previous implementation was a
-  // divergent fork that ignored pattern_normalized, ignored amount_cents,
-  // and used `'startsWith'` as the match-type literal — none of which
-  // matched what sync writes. That meant a user clicking "Apply rules"
-  // got fundamentally different results from a sync, and a stale legacy
-  // `(VENMO → Daycare)` rule could blanket every Venmo charge here even
-  // though sync correctly skipped it. Single source of truth now.
-  // Read-only call — use the raw binding (not the session) so external
-  // helpers that expect D1Database receive the correct type.
-  const rules = await loadRulesForScope(env.DB_CORE, user.id, householdId);
-
-  const uncatRes = await ledger
-    .prepare(
-      `SELECT id, name, merchant_name, amount_cents,
-              merchant_entity_id, counterparty_entity_id
-       FROM transactions
-       WHERE ${sc.whereClause} AND category_id IS NULL`,
-    )
-    .bind(...sc.binds)
-    .all<{
-      id: string; name: string; merchant_name: string | null; amount_cents: number;
-      merchant_entity_id: string | null; counterparty_entity_id: string | null;
-    }>();
-
-  const uncategorized = uncatRes.results ?? [];
-
-  if (!rules.length || !uncategorized.length) return { applied: 0 };
-
-  const updates: { id: string; category_id: string }[] = [];
-  for (const txn of uncategorized) {
-    const hit = matchRule(
-      {
-        rawMerchant:          txn.merchant_name ?? txn.name ?? "",
-        amountCents:          txn.amount_cents,
-        entityId:             txn.merchant_entity_id,
-        counterpartyEntityId: txn.counterparty_entity_id,
-      },
-      rules,
-    );
-    if (hit) updates.push({ id: txn.id, category_id: hit.categoryId });
-  }
-
-  // Batch updates: one UPDATE per distinct category, scoped to the
-  // household so a member's "apply rules" run can update shared rows.
-  const byCat = new Map<string, string[]>();
-  for (const u of updates) {
-    const ids = byCat.get(u.category_id) ?? [];
-    ids.push(u.id);
-    byCat.set(u.category_id, ids);
-  }
+  // Shared engine (also behind POST /api/category-rules/apply) — uses the
+  // SAME matchRule logic that Plaid sync uses, so "Apply rules" and sync
+  // can't diverge. Cache busting lives inside the helper.
+  let applied: number;
   try {
-    for (const [category_id, ids] of byCat) {
-      const ph = ids.map(() => "?").join(",");
-      await ledger
-        .prepare(
-          `UPDATE transactions SET category_id = ?, ai_confidence = 'high', category_source = 'user'
-           WHERE id IN (${ph}) AND ${sc.whereClause}`,
-        )
-        .bind(category_id, ...ids, ...sc.binds)
-        .run();
-    }
+    ({ applied } = await applyCategorizationRulesForUser(user.id, env));
   } catch (err) {
     return { error: toUserMessage(err), applied: 0 };
   }
 
-  if (updates.length > 0) {
-    await invalidateRecurringCaches(user.id, env);
-    await flushBookmark(ledger);
+  if (applied > 0) {
     revalidatePath("/app/transactions");
     revalidatePath("/app/budget");
     revalidatePath("/app");
   }
-  return { applied: updates.length };
+  return { applied };
 }

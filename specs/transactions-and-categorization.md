@@ -79,7 +79,14 @@ be confused.
 - On Plaid sync (queue consumer), uncategorized transactions are categorized by
   `llama-3.2-3b-instruct` (Workers AI). See [ai-features.md](ai-features.md).
 - Deterministic `category_rules` (merchant/amount-bound) apply first/alongside;
-  AI is the fallback. Rules are managed at `/app/settings/rules`.
+  AI is the fallback. Rules are managed at `/app/settings/rules` (web) and the
+  mobile rules screen via the `/api/category-rules` REST mirror (GET list +
+  conflict analysis, POST, DELETE, POST `/apply`).
+- Rule create/delete SQL + validation are shared in
+  `lib/mutations/category-rules.ts`; the "apply to uncategorized" engine is
+  `lib/categories/apply-rules.ts` — Server Action and REST mirror both call it,
+  and it uses the SAME `matchRule` logic as Plaid sync (a previous divergent
+  fork made "Apply rules" disagree with sync — don't re-fork it).
 
 ### Default category rules (re-seed behavior)
 - The default-rule seed runs on **every login**, not just first login. Without a

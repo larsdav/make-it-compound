@@ -29,6 +29,7 @@ const API_DIR = join(process.cwd(), "app", "api");
  */
 const AUTH_MARKERS: RegExp[] = [
   /\bgetApiUser\b/,            // session/bearer user auth (lib/auth/api-user)
+  /\bverifyAccessTokenString\b/, // direct JWKS bearer verification (lib/auth/jwt-fast) — used by routes that need raw token claims (e.g. /api/auth/step-up reads `amr`); this is the same verifier getApiUser wraps
   /\brequireAdmin\b/,          // admin gate (role + ADMIN_EMAIL)
   /@\/lib\/auth\/server/,      // Supabase server client (createClient → getUser)
   /\bverifyCfAccessJwt\b/,     // Cloudflare Access JWT (admin signin)

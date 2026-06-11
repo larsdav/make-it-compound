@@ -12,6 +12,9 @@ export type {
   TransactionsResponse,
   CategoryResponse as Category,
   CategoriesResponse,
+  CategoryRuleIssue,
+  CategoryRuleResponse as CategoryRule,
+  CategoryRulesResponse,
   RecurringMerchantResponse,
   RecurringResponse,
 } from "../../../schemas/api/responses";

@@ -70,6 +70,9 @@ export const categorySchema = z.object({
   id:         z.string(),
   name:       z.string(),
   icon:       z.string().nullable(),
+  /** Hex display color ("#3b82f6") — set by the web/mobile category managers;
+   *  null for rows that predate the picker. */
+  color:      z.string().nullable(),
   isIncome:   z.boolean(),
   kind:       z.string(),
   /** Wealth-building reporting tag: 'saving' | 'investing' | 'debt_paydown' | null.
@@ -80,6 +83,38 @@ export const categorySchema = z.object({
   createdAt:  z.string(),
 });
 export const categoriesResponseSchema = z.object({ categories: z.array(categorySchema) });
+
+// ── Category rules (auto-categorization) ────────────────────────────────────
+
+/** One analyzed issue from lib/categories/rule-conflicts — surfaced verbatim
+ *  so mobile renders the same warnings as /app/settings/rules. */
+export const categoryRuleIssueSchema = z.object({
+  level:   z.enum(["error", "warning", "info"]),
+  code:    z.string(),
+  message: z.string(),
+});
+
+/** GET /api/category-rules (list item) — a rule plus its conflict analysis. */
+export const categoryRuleSchema = z.object({
+  id:          z.string(),
+  /** Verbatim merchant pattern as the user typed it. */
+  pattern:     z.string(),
+  matchType:   z.string(),
+  /** null = matches any amount; non-null = exact-cents trigger. */
+  amountCents: z.number().nullable(),
+  categoryId:  z.string(),
+  /** Entity-keyed auto-learned rule (matches by Plaid entity, not pattern). */
+  smart:       z.boolean(),
+  /** false = dead rule (never categorizes anything) — see issues for why. */
+  fires:       z.boolean(),
+  issues:      z.array(categoryRuleIssueSchema),
+  createdAt:   z.string().nullable(),
+});
+export const categoryRulesResponseSchema = z.object({
+  rules:        z.array(categoryRuleSchema),
+  errorCount:   z.number(),
+  warningCount: z.number(),
+});
 
 // ── Wealth-building rollup ──────────────────────────────────────────────────
 
@@ -97,9 +132,14 @@ export const wealthBuildingSchema = z.object({
 // ── Budgets ─────────────────────────────────────────────────────────────────
 
 export const budgetRowSchema = z.object({
+  /** budgets row id — the key the rollover toggle PATCHes. */
+  id:          z.string(),
   categoryId:  z.string(),
   month:       z.string(),
   amountCents: z.number(),
+  /** Whether unspent budget carries into next month (budgets.rollover).
+   *  Toggled via PATCH /api/budget/[id] — the toggleBudgetRollover mirror. */
+  rollover:    z.boolean(),
   /** Persisted envelope carry from last month (may be 0 until the web budget
    *  page backfills it for the new month — same caveat as threshold alerts). */
   rolloverCents: z.number(),
@@ -574,6 +614,9 @@ export type TransactionResponse    = z.infer<typeof transactionSchema>;
 export type TransactionsResponse   = z.infer<typeof transactionsResponseSchema>;
 export type CategoryResponse       = z.infer<typeof categorySchema>;
 export type CategoriesResponse     = z.infer<typeof categoriesResponseSchema>;
+export type CategoryRuleIssue      = z.infer<typeof categoryRuleIssueSchema>;
+export type CategoryRuleResponse   = z.infer<typeof categoryRuleSchema>;
+export type CategoryRulesResponse  = z.infer<typeof categoryRulesResponseSchema>;
 export type WealthBuildingResponse = z.infer<typeof wealthBuildingSchema>;
 export type BudgetRowResponse      = z.infer<typeof budgetRowSchema>;
 export type BudgetsResponse        = z.infer<typeof budgetsResponseSchema>;

@@ -27,6 +27,13 @@ export {
 } from "./categories";
 
 export {
+  prepareRuleInput,
+  dbCreateCategoryRule,
+  dbDeleteCategoryRule,
+} from "./category-rules";
+export type { CategoryRuleData, PrepareRuleResult } from "./category-rules";
+
+export {
   dbUpsertBudget,
   dbUpsertBudgets,
   dbCopyLastMonthBudget,

@@ -19,6 +19,7 @@ import type {
   BudgetsResponse,
   BudgetPutBody,
   CategoriesResponse,
+  CategoryRulesResponse,
   CoachClientsResponse,
   CoachClientDetailResponse,
   CoachDirectoryResponse,
@@ -224,9 +225,26 @@ export const api = {
 
   accounts: {
     list: () => request<AccountsResponse>("/api/accounts"),
-    /** Rename / archive a single account. */
+    /** Create a manual account. Balances are decimal STRINGS ("1234.56",
+     *  negative allowed for credit/loan owed) — matches the web
+     *  createAccount action's contract. */
+    create: (body: {
+      name: string;
+      institutionName?: string;
+      mask?: string;
+      type: string;
+      subtype: string;
+      currentBalance: string;
+      availableBalance?: string;
+    }) => request<{ id: string }>("/api/accounts", { method: "POST", body: body as Json }),
+    /** PATCH — `{ name }` alone is a rename (works on Plaid rows too);
+     *  the full shape edits a manual account. */
     update: (id: string, body: Json) =>
       request<Json>(`/api/accounts/${id}`, { method: "PATCH", body }),
+    /** Delete a manual account AND its transactions (mirrors the web
+     *  deleteAccount action). */
+    delete: (id: string) =>
+      request<Json>(`/api/accounts/${id}`, { method: "DELETE" }),
   },
 
   plaid: {
@@ -273,12 +291,50 @@ export const api = {
 
   categories: {
     list: () => request<CategoriesResponse>("/api/categories"),
-    create: (body: { name: string; icon?: string; isIncome?: boolean }) =>
-      request<{ id: string }>("/api/categories", { method: "POST", body: body as Json }),
+    /** Active + archived — the settings/categories manager needs both. */
+    listAll: () => request<CategoriesResponse>("/api/categories?includeArchived=1"),
+    create: (body: {
+      name: string;
+      icon?: string;
+      color?: string;
+      isIncome?: boolean;
+      kind?: "expense" | "income" | "transfer" | "interest";
+      flowRole?: "saving" | "investing" | "debt_paydown" | null;
+    }) => request<{ id: string }>("/api/categories", { method: "POST", body: body as Json }),
     /** Partial update; `archived: true` archives (full deletes aren't exposed —
-     *  matches the web action; transaction/budget references are preserved). */
-    update: (id: string, body: { name?: string; icon?: string | null; archived?: boolean }) =>
-      request<Json>(`/api/categories/${id}`, { method: "PATCH", body: body as Json }),
+     *  matches the web action; transaction/budget references are preserved).
+     *  A non-null flowRole forces kind='transfer' server-side (the savings-rate
+     *  contract) — send both like the web form does. */
+    update: (
+      id: string,
+      body: {
+        name?: string;
+        icon?: string | null;
+        color?: string | null;
+        archived?: boolean;
+        kind?: "expense" | "income" | "transfer" | "interest" | "reward";
+        flowRole?: "saving" | "investing" | "debt_paydown" | null;
+      },
+    ) => request<Json>(`/api/categories/${id}`, { method: "PATCH", body: body as Json }),
+  },
+
+  categoryRules: {
+    /** Rules + the same conflict analysis the web rules page renders. */
+    list: () => request<CategoryRulesResponse>("/api/category-rules"),
+    /** `amountCents` null/omitted = any amount; payment-network merchants
+     *  (Venmo, Zelle, …) REQUIRE an amount — the server rejects wildcards
+     *  with code "wire_needs_amount". */
+    create: (body: {
+      pattern: string;
+      matchType: "contains" | "startsWith" | "exact";
+      categoryId: string;
+      amountCents?: number | null;
+    }) => request<Json>("/api/category-rules", { method: "POST", body: body as Json }),
+    delete: (id: string) =>
+      request<Json>(`/api/category-rules/${id}`, { method: "DELETE" }),
+    /** Run all rules over uncategorized transactions. */
+    apply: () =>
+      request<{ applied: number }>("/api/category-rules/apply", { method: "POST", body: {} }),
   },
 
   budget: {
@@ -289,6 +345,13 @@ export const api = {
       request<Json>("/api/budget", { method: "PUT", body: body as unknown as Json }),
     copyLastMonth: (month: string) =>
       request<Json>("/api/budget/copy-last-month", { method: "POST", body: { month } }),
+    /** Enable/disable month-to-month rollover for one envelope (budgets row
+     *  id from the GET response) — mirror of web's toggleBudgetRollover. */
+    setRollover: (budgetId: string, rollover: boolean) =>
+      request<{ ok: boolean }>(`/api/budget/${budgetId}`, {
+        method: "PATCH",
+        body: { rollover },
+      }),
     /** Move budget between two envelopes for a month (YYYY-MM-01). Stable
      *  error codes: same_category | missing_from | missing_to | insufficient. */
     cover: (body: {

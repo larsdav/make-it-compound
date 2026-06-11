@@ -1,10 +1,9 @@
-import { useCallback, useState } from "react";
-import { RefreshControl, Text, View } from "react-native";
-import { FlashList } from "@shopify/flash-list";
+import { useCallback, useMemo, useState } from "react";
+import { Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
-import type { MobileDashboardResponse } from "../../../schemas/api/responses";
+import { formatCurrency, type Account } from "@compound/shared";
 import { api } from "@/lib/api";
 import { queryKeys } from "@/constants/queryKeys";
 import { queryClient } from "@/lib/queryClient";
@@ -12,27 +11,133 @@ import { usePlaidLink } from "@/hooks/usePlaidLink";
 import { messageForError } from "@/lib/errors/messages";
 import { Screen } from "@/components/layout/Screen";
 import {
-  AccountCard,
   ActionSheet,
+  BottomSheet,
   Button,
   Card,
+  CurrencyDisplay,
+  CurrencyInput,
   EmptyState,
   ErrorState,
+  Input,
   Skeleton,
   useToast,
-  type AccountView,
+  type AccountHealth,
 } from "@/components/ui";
 import { colors } from "@/constants/colors";
+import { MIN_TOUCH_TARGET } from "@/constants/spacing";
 
 /** Plaid institution IDs that refuse third-party aggregation by policy.
  *  ins_12 = Fidelity. Surfaced as an explainer, not an error. */
 const POLICY_BLOCKED_INSTITUTIONS = new Set(["ins_12"]);
 
+const MANUAL_GROUP = "Manual accounts";
+
+/** Same pick lists as the web AccountsManager. */
+const TYPES = ["depository", "credit", "loan", "investment", "other"] as const;
+const SUBTYPES = [
+  "checking", "savings", "credit card", "auto", "mortgage",
+  "student", "money market", "property", "vehicle", "other",
+] as const;
+
+const TYPE_LABEL: Record<string, string> = {
+  depository: "Checking / Savings",
+  credit:     "Credit",
+  loan:       "Loan",
+  investment: "Investment",
+  other:      "Other",
+};
+
+const DOT_COLOR: Record<AccountHealth, string> = {
+  healthy: colors.success,
+  stale:   colors.warning,
+  reauth:  colors.danger,
+};
+
+/** Liabilities subtract from the per-bank balance, mirroring the web group math. */
+const LIABILITY_TYPES = new Set(["credit", "loan"]);
+
+function timeAgo(iso: string | null): string {
+  if (!iso) return "never synced";
+  const ms = Date.now() - new Date(iso).getTime();
+  if (!Number.isFinite(ms) || ms < 0) return "just now";
+  const mins = Math.floor(ms / 60_000);
+  if (mins < 1) return "just now";
+  if (mins < 60) return `${mins}m ago`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours}h ago`;
+  return `${Math.floor(hours / 24)}d ago`;
+}
+
+interface AccountFormState {
+  name: string;
+  institutionName: string;
+  mask: string;
+  type: string;
+  subtype: string;
+  /** Magnitude in cents — `owed` carries the sign. */
+  balanceCents: number | null;
+  /** Negative balance (amount owed) — the web form's "use negative" hint. */
+  owed: boolean;
+  availableCents: number | null;
+}
+
+const DEFAULT_FORM: AccountFormState = {
+  name: "",
+  institutionName: "",
+  mask: "",
+  type: "depository",
+  subtype: "checking",
+  balanceCents: null,
+  owed: false,
+  availableCents: null,
+};
+
+function formFromAccount(a: Account): AccountFormState {
+  return {
+    name: a.name,
+    institutionName: a.institutionName ?? "",
+    mask: a.mask ?? "",
+    type: a.type,
+    subtype: a.subtype ?? "other",
+    balanceCents: Math.abs(a.currentBalanceCents),
+    owed: a.currentBalanceCents < 0,
+    availableCents: a.availableBalanceCents,
+  };
+}
+
+/** Decimal-string form the accounts API expects ("-123.45"). */
+function centsToWire(cents: number, owed: boolean): string {
+  const signed = owed ? -Math.abs(cents) : Math.abs(cents);
+  return (signed / 100).toFixed(2);
+}
+
+function SelectChip({ label, active, onPress }: { label: string; active: boolean; onPress: () => void }) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ selected: active }}
+      onPress={onPress}
+      className="items-center justify-center rounded-full px-3"
+      style={{
+        minHeight: MIN_TOUCH_TARGET - 10,
+        backgroundColor: active ? colors.primary : colors.surface,
+        borderWidth: 1,
+        borderColor: active ? colors.primary : colors.border,
+      }}
+    >
+      <Text className="font-sans text-xs font-medium" style={{ color: active ? "#FFFFFF" : colors.foreground }}>
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
 function AccountsSkeleton() {
   return (
     <View className="gap-3 px-4 pt-2">
       {[0, 1, 2].map((i) => (
-        <Skeleton key={i} width="100%" height={84} borderRadius={16} />
+        <Skeleton key={i} width="100%" height={120} borderRadius={16} />
       ))}
       <Skeleton width="100%" height={48} borderRadius={12} />
     </View>
@@ -43,49 +148,61 @@ export default function AccountsScreen() {
   const toast = useToast();
   const { highlight } = useLocalSearchParams<{ highlight?: string }>();
   const { openPlaidLink, isOpening } = usePlaidLink();
-  const [disconnectTarget, setDisconnectTarget] = useState<AccountView | null>(null);
   const [showFidelityNote, setShowFidelityNote] = useState(false);
+  const [disconnectTarget, setDisconnectTarget] = useState<{ itemId: string; name: string } | null>(null);
 
-  // The dashboard aggregate carries the server-computed health state the
-  // status dots need (plain /api/accounts has no Plaid item status).
+  // Add / edit sheet state
+  const [formOpen, setFormOpen] = useState(false);
+  const [editTarget, setEditTarget] = useState<Account | null>(null);
+  const [form, setForm] = useState<AccountFormState>(DEFAULT_FORM);
+  const [deleteTarget, setDeleteTarget] = useState<Account | null>(null);
+
+  // Full rows (mask, subtype, is_manual, available balance) come from
+  // /api/accounts; the dashboard aggregate supplies the server-computed
+  // per-account health the status dots + reauth banner need.
+  const accounts = useQuery({
+    queryKey: queryKeys.accounts,
+    queryFn: api.accounts.list,
+    staleTime: 15 * 60 * 1000,
+  });
   const dashboard = useQuery({
     queryKey: queryKeys.dashboard,
     queryFn: api.mobile.dashboard,
     staleTime: 15 * 60 * 1000,
   });
-  const accounts: AccountView[] = (dashboard.data?.accounts ?? []) as
-    MobileDashboardResponse["accounts"];
+  const healthById = useMemo(
+    () => new Map((dashboard.data?.accounts ?? []).map((a) => [a.id, a.health])),
+    [dashboard.data],
+  );
+
+  const rows = accounts.data?.accounts ?? [];
+
+  // ── Group by bank (institution), manual accounts last — like web's "Bank" lens.
+  const groups = useMemo(() => {
+    const byKey = new Map<string, Account[]>();
+    for (const a of rows) {
+      const key = a.institutionName ?? MANUAL_GROUP;
+      const arr = byKey.get(key) ?? [];
+      arr.push(a);
+      byKey.set(key, arr);
+    }
+    const entries = [...byKey.entries()];
+    entries.sort(([a], [b]) =>
+      a === MANUAL_GROUP ? 1 : b === MANUAL_GROUP ? -1 : a.localeCompare(b),
+    );
+    return entries;
+  }, [rows]);
 
   const invalidateAll = useCallback(async () => {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: queryKeys.accounts }),
       queryClient.invalidateQueries({ queryKey: queryKeys.dashboard }),
       queryClient.invalidateQueries({ queryKey: queryKeys.transactions.all }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.netWorth }),
     ]);
   }, []);
 
-  const disconnect = useMutation({
-    mutationFn: (itemId: string) => api.plaid.disconnectItem(itemId),
-    onMutate: async (itemId) => {
-      await queryClient.cancelQueries({ queryKey: queryKeys.dashboard });
-      const previous = queryClient.getQueryData<MobileDashboardResponse>(queryKeys.dashboard);
-      queryClient.setQueryData<MobileDashboardResponse>(queryKeys.dashboard, (old) =>
-        old
-          ? { ...old, accounts: old.accounts.filter((a) => a.plaidItemId !== itemId) }
-          : old,
-      );
-      return { previous };
-    },
-    onError: (err, _vars, ctx) => {
-      if (ctx?.previous) queryClient.setQueryData(queryKeys.dashboard, ctx.previous);
-      toast.show({ message: messageForError(err), variant: "error" });
-    },
-    onSuccess: () => {
-      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      void invalidateAll();
-    },
-  });
-
+  // ── Plaid connect / reconnect / disconnect ────────────────────────────────
   const handlePlaidError = useCallback(
     (err: unknown) => {
       const code =
@@ -120,11 +237,10 @@ export default function AccountsScreen() {
   }, [openPlaidLink, invalidateAll, toast, handlePlaidError]);
 
   const reconnect = useCallback(
-    (account: AccountView) => {
-      if (!account.plaidItemId) return;
+    (itemId: string) => {
       void openPlaidLink({
         mode: "reauth",
-        itemId: account.plaidItemId,
+        itemId,
         onSuccess: async () => {
           void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
           await invalidateAll();
@@ -135,7 +251,85 @@ export default function AccountsScreen() {
     [openPlaidLink, invalidateAll, handlePlaidError],
   );
 
-  if (dashboard.isLoading) {
+  const disconnect = useMutation({
+    mutationFn: (itemId: string) => api.plaid.disconnectItem(itemId),
+    onSuccess: () => {
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      void invalidateAll();
+    },
+    onError: (err) => toast.show({ message: messageForError(err), variant: "error" }),
+  });
+
+  // ── Manual-account CRUD ──────────────────────────────────────────────────
+  const saveAccount = useMutation({
+    mutationFn: async () => {
+      const body = {
+        name: form.name.trim(),
+        institutionName: form.institutionName.trim(),
+        mask: form.mask.trim(),
+        type: form.type,
+        subtype: form.subtype,
+        currentBalance: centsToWire(form.balanceCents ?? 0, form.owed),
+        availableBalance:
+          form.availableCents !== null ? centsToWire(form.availableCents, false) : "",
+      };
+      if (editTarget) {
+        await api.accounts.update(editTarget.id, body);
+      } else {
+        await api.accounts.create(body);
+      }
+    },
+    onSuccess: () => {
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      toast.show({ message: editTarget ? "Account updated" : "Account added", variant: "success" });
+      setFormOpen(false);
+      setEditTarget(null);
+      void invalidateAll();
+    },
+    onError: (err) => toast.show({ message: messageForError(err), variant: "error" }),
+  });
+
+  // Plaid rows: rename only — a full edit would just be overwritten by the
+  // next sync (same rule as web).
+  const rename = useMutation({
+    mutationFn: ({ id, name }: { id: string; name: string }) =>
+      api.accounts.update(id, { name }),
+    onSuccess: () => {
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      toast.show({ message: "Account renamed", variant: "success" });
+      setFormOpen(false);
+      setEditTarget(null);
+      void invalidateAll();
+    },
+    onError: (err) => toast.show({ message: messageForError(err), variant: "error" }),
+  });
+
+  const deleteAccount = useMutation({
+    mutationFn: (id: string) => api.accounts.delete(id),
+    onSuccess: () => {
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      toast.show({ message: "Account deleted", variant: "success" });
+      setFormOpen(false);
+      setEditTarget(null);
+      void invalidateAll();
+    },
+    onError: (err) => toast.show({ message: messageForError(err), variant: "error" }),
+  });
+
+  const startAdd = () => {
+    setEditTarget(null);
+    setForm(DEFAULT_FORM);
+    setFormOpen(true);
+  };
+  const startEdit = (a: Account) => {
+    setEditTarget(a);
+    setForm(formFromAccount(a));
+    setFormOpen(true);
+  };
+
+  const isLoading = accounts.isLoading || dashboard.isLoading;
+
+  if (isLoading) {
     return (
       <Screen>
         <Text className="px-4 py-2 font-sans text-xl font-bold text-foreground">Accounts</Text>
@@ -143,73 +337,371 @@ export default function AccountsScreen() {
       </Screen>
     );
   }
-  if (dashboard.isError) {
+  if (accounts.isError) {
     return (
       <Screen>
         <Text className="px-4 py-2 font-sans text-xl font-bold text-foreground">Accounts</Text>
-        <ErrorState onRetry={() => void dashboard.refetch()} />
+        <ErrorState onRetry={() => void accounts.refetch()} />
       </Screen>
     );
   }
 
+  const editingPlaidRow = editTarget !== null && !editTarget.isManual;
+
   return (
     <Screen>
       <Text className="px-4 py-2 font-sans text-xl font-bold text-foreground">Accounts</Text>
-      <FlashList
-        data={accounts}
-        keyExtractor={(a) => a.id}
-        contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 96 }}
+      <ScrollView
+        contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 110 }}
         refreshControl={
           <RefreshControl
-            refreshing={dashboard.isRefetching}
-            onRefresh={() => void dashboard.refetch()}
+            refreshing={accounts.isRefetching}
+            onRefresh={() => {
+              void accounts.refetch();
+              void dashboard.refetch();
+            }}
             tintColor={colors.primary}
           />
         }
-        ListHeaderComponent={
-          showFidelityNote ? (
-            <Card style={{ marginBottom: 12, backgroundColor: colors.muted }}>
-              <Text className="font-sans text-sm text-foreground">
-                Fidelity doesn&apos;t support third-party connections by policy — this isn&apos;t
-                a bug. You can track your Fidelity accounts by entering balances manually.
-              </Text>
-              <View className="mt-2 self-start">
-                <Button variant="ghost" size="sm" onPress={() => setShowFidelityNote(false)}>
-                  Got it
-                </Button>
-              </View>
-            </Card>
-          ) : null
-        }
-        ListEmptyComponent={
+      >
+        {showFidelityNote ? (
+          <Card style={{ marginBottom: 12, backgroundColor: colors.muted }}>
+            <Text className="font-sans text-sm text-foreground">
+              Fidelity doesn&apos;t support third-party connections by policy — this isn&apos;t
+              a bug. You can track your Fidelity accounts by entering balances manually.
+            </Text>
+            <View className="mt-2 self-start">
+              <Button variant="ghost" size="sm" onPress={() => setShowFidelityNote(false)}>
+                Got it
+              </Button>
+            </View>
+          </Card>
+        ) : null}
+
+        {rows.length === 0 ? (
           <EmptyState
             icon="🏦"
-            title="No accounts connected"
-            body="Connect your bank and Compound pulls balances and transactions automatically — read-only, always."
+            title="No accounts yet"
+            body="Connect your bank and Compound pulls balances and transactions automatically — read-only, always. Or add accounts manually."
             action={{ label: "Connect your bank", onPress: connectBank }}
           />
-        }
-        renderItem={({ item }) => (
-          <AccountCard
-            account={item}
-            highlighted={highlight === item.id}
-            onReconnect={() => reconnect(item)}
-            onDisconnect={item.plaidItemId ? () => setDisconnectTarget(item) : undefined}
-          />
+        ) : (
+          groups.map(([groupName, accts]) => {
+            const groupBalance = accts.reduce(
+              (s, a) =>
+                LIABILITY_TYPES.has(a.type)
+                  ? s - Math.abs(a.currentBalanceCents)
+                  : s + a.currentBalanceCents,
+              0,
+            );
+            const itemIds = [...new Set(accts.map((a) => a.plaidItemId).filter((v): v is string => !!v))];
+            const needsReauth = accts.some((a) => healthById.get(a.id) === "reauth");
+            const lastSynced = accts
+              .map((a) => a.balanceUpdatedAt)
+              .filter((v): v is string => !!v)
+              .sort()
+              .pop() ?? null;
+            const isManualGroup = groupName === MANUAL_GROUP;
+
+            return (
+              <Card key={groupName} style={{ marginBottom: 12, paddingHorizontal: 0, paddingVertical: 0 }}>
+                {/* Group header */}
+                <View className="flex-row items-center gap-3 border-b border-border px-4 py-3">
+                  <View
+                    className="items-center justify-center rounded-xl"
+                    style={{ width: 36, height: 36, backgroundColor: `${colors.primary}1A` }}
+                  >
+                    <Text className="font-sans text-xs font-bold" style={{ color: colors.primary }}>
+                      {isManualGroup ? "✍️" : groupName.slice(0, 2).toUpperCase()}
+                    </Text>
+                  </View>
+                  <View className="flex-1">
+                    <Text className="font-sans text-base font-semibold text-foreground" numberOfLines={1}>
+                      {groupName}
+                    </Text>
+                    {!isManualGroup ? (
+                      needsReauth ? (
+                        <Text className="font-sans text-xs font-medium" style={{ color: colors.danger }}>
+                          Needs reconnection
+                        </Text>
+                      ) : (
+                        <Text className="font-sans text-xs text-muted-foreground">
+                          Synced {timeAgo(lastSynced)}
+                        </Text>
+                      )
+                    ) : null}
+                  </View>
+                  <Text
+                    className="font-sans text-sm font-semibold tabular-nums"
+                    style={{ color: groupBalance >= 0 ? colors.foreground : colors.danger }}
+                  >
+                    {groupBalance < 0 ? "-" : ""}
+                    {formatCurrency(Math.abs(groupBalance))}
+                  </Text>
+                </View>
+
+                {/* Reauth call-to-action for the whole connection */}
+                {needsReauth && itemIds.length > 0 ? (
+                  <View
+                    className="mx-4 mt-3 flex-row items-center justify-between rounded-xl px-3 py-2"
+                    style={{ backgroundColor: "#B3261E14" }}
+                  >
+                    <Text className="flex-1 font-sans text-sm font-medium" style={{ color: colors.danger }}>
+                      Reconnect needed — syncing is paused
+                    </Text>
+                    <Button variant="danger" size="sm" onPress={() => reconnect(itemIds[0]!)}>
+                      Reconnect
+                    </Button>
+                  </View>
+                ) : null}
+
+                {/* Account rows */}
+                {accts.map((a) => {
+                  const health = healthById.get(a.id) ?? "healthy";
+                  const highlighted = highlight === a.id;
+                  return (
+                    <Pressable
+                      key={a.id}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Edit ${a.name}`}
+                      onPress={() => startEdit(a)}
+                      className="flex-row items-center gap-3 px-4 py-2.5 active:bg-muted"
+                      style={{
+                        minHeight: MIN_TOUCH_TARGET + 8,
+                        borderWidth: highlighted ? 2 : 0,
+                        borderColor: colors.danger,
+                        borderRadius: highlighted ? 12 : 0,
+                      }}
+                    >
+                      <View className="flex-1">
+                        <Text className="font-sans text-sm font-medium text-foreground" numberOfLines={1}>
+                          {a.name}
+                          {a.mask ? <Text className="text-muted-foreground">  ····{a.mask}</Text> : null}
+                        </Text>
+                        <Text className="font-sans text-xs capitalize text-muted-foreground">
+                          {a.subtype ?? TYPE_LABEL[a.type] ?? a.type}
+                          {a.isManual ? " · manual" : ""}
+                        </Text>
+                      </View>
+                      <View className="items-end gap-0.5">
+                        <CurrencyDisplay amountCents={a.currentBalanceCents} size="sm" />
+                        {a.availableBalanceCents != null &&
+                        a.availableBalanceCents !== a.currentBalanceCents ? (
+                          <Text className="font-sans text-[10px] text-muted-foreground">
+                            {formatCurrency(a.availableBalanceCents)} available
+                          </Text>
+                        ) : null}
+                      </View>
+                      {!a.isManual ? (
+                        <View
+                          accessibilityLabel={`Connection ${health}`}
+                          style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: DOT_COLOR[health] }}
+                        />
+                      ) : null}
+                    </Pressable>
+                  );
+                })}
+
+                {/* Disconnect — one per Plaid connection in this bank group */}
+                {itemIds.map((itemId) => (
+                  <Pressable
+                    key={itemId}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Disconnect ${groupName}`}
+                    onPress={() => setDisconnectTarget({ itemId, name: groupName })}
+                    className="items-center justify-center border-t border-border active:opacity-70"
+                    style={{ minHeight: MIN_TOUCH_TARGET }}
+                  >
+                    <Text className="font-sans text-sm font-semibold" style={{ color: colors.danger }}>
+                      Disconnect {itemIds.length > 1 ? "connection" : groupName}
+                    </Text>
+                  </Pressable>
+                ))}
+              </Card>
+            );
+          })
         )}
-      />
-      <View className="absolute bottom-3 left-4 right-4">
-        <Button onPress={connectBank} loading={isOpening}>
-          Connect another bank
-        </Button>
+      </ScrollView>
+
+      {/* Sticky actions */}
+      <View className="absolute bottom-3 left-4 right-4 flex-row gap-3">
+        <View className="flex-1">
+          <Button onPress={connectBank} loading={isOpening}>
+            Connect a bank
+          </Button>
+        </View>
+        <View className="flex-1">
+          <Button variant="secondary" onPress={startAdd}>
+            Add manually
+          </Button>
+        </View>
       </View>
 
+      {/* Add / edit sheet */}
+      <BottomSheet
+        isOpen={formOpen}
+        onClose={() => {
+          setFormOpen(false);
+          setEditTarget(null);
+        }}
+        snapPoints={[0.8, 0.95]}
+      >
+        <ScrollView className="px-4" keyboardShouldPersistTaps="handled">
+          <Text className="mb-3 font-sans text-lg font-semibold text-foreground">
+            {editTarget ? (editingPlaidRow ? "Rename account" : "Edit account") : "Add manual account"}
+          </Text>
+
+          <Input
+            label="Account name"
+            value={form.name}
+            onChangeText={(name) => setForm((f) => ({ ...f, name }))}
+            placeholder="Chase Checking"
+            maxLength={100}
+          />
+
+          {editingPlaidRow ? (
+            <Text className="mt-2 font-sans text-xs text-muted-foreground">
+              This account syncs from {editTarget?.institutionName ?? "your bank"} — balance and
+              type update automatically, so only the display name is editable.
+            </Text>
+          ) : (
+            <>
+              <View className="mt-3">
+                <Input
+                  label="Institution (optional)"
+                  value={form.institutionName}
+                  onChangeText={(institutionName) => setForm((f) => ({ ...f, institutionName }))}
+                  placeholder="Chase"
+                  maxLength={100}
+                />
+              </View>
+              <View className="mt-3">
+                <Input
+                  label="Last 4 digits (optional)"
+                  value={form.mask}
+                  onChangeText={(mask) => setForm((f) => ({ ...f, mask: mask.replace(/\D/g, "").slice(0, 4) }))}
+                  placeholder="4821"
+                  inputMode="numeric"
+                  maxLength={4}
+                />
+              </View>
+
+              <Text className="mb-1 mt-4 font-sans text-sm font-medium text-foreground">Account type</Text>
+              <View className="flex-row flex-wrap gap-2">
+                {TYPES.map((t) => (
+                  <SelectChip
+                    key={t}
+                    label={TYPE_LABEL[t] ?? t}
+                    active={form.type === t}
+                    onPress={() =>
+                      setForm((f) => ({ ...f, type: t, owed: LIABILITY_TYPES.has(t) ? f.owed : false }))
+                    }
+                  />
+                ))}
+              </View>
+
+              <Text className="mb-1 mt-4 font-sans text-sm font-medium text-foreground">Subtype</Text>
+              <View className="flex-row flex-wrap gap-2">
+                {SUBTYPES.map((s) => (
+                  <SelectChip
+                    key={s}
+                    label={s}
+                    active={form.subtype === s}
+                    onPress={() => setForm((f) => ({ ...f, subtype: s }))}
+                  />
+                ))}
+              </View>
+
+              <Text className="mb-1 mt-4 font-sans text-sm font-medium text-foreground">Current balance</Text>
+              <CurrencyInput
+                valueCents={form.balanceCents}
+                onChangeCents={(balanceCents) => setForm((f) => ({ ...f, balanceCents }))}
+              />
+              <View className="mt-2 flex-row gap-2">
+                <SelectChip
+                  label="I own this (positive)"
+                  active={!form.owed}
+                  onPress={() => setForm((f) => ({ ...f, owed: false }))}
+                />
+                <SelectChip
+                  label="I owe this (negative)"
+                  active={form.owed}
+                  onPress={() => setForm((f) => ({ ...f, owed: true }))}
+                />
+              </View>
+              <Text className="mt-1 font-sans text-xs text-muted-foreground">
+                Pick &quot;I owe this&quot; for credit cards and loans so net worth subtracts it.
+              </Text>
+
+              <Text className="mb-1 mt-4 font-sans text-sm font-medium text-foreground">
+                Available balance (optional)
+              </Text>
+              <CurrencyInput
+                valueCents={form.availableCents}
+                onChangeCents={(availableCents) => setForm((f) => ({ ...f, availableCents }))}
+                placeholder="Optional"
+              />
+            </>
+          )}
+
+          <View className="mt-5 gap-3 pb-8">
+            <Button
+              onPress={() => {
+                if (editingPlaidRow && editTarget) {
+                  rename.mutate({ id: editTarget.id, name: form.name.trim() });
+                } else {
+                  saveAccount.mutate();
+                }
+              }}
+              loading={saveAccount.isPending || rename.isPending}
+              disabled={
+                form.name.trim().length === 0 ||
+                (!editingPlaidRow && (form.balanceCents === null || form.balanceCents < 0))
+              }
+            >
+              {editTarget ? "Save changes" : "Add account"}
+            </Button>
+            {editTarget?.isManual ? (
+              <Button
+                variant="danger"
+                onPress={() => setDeleteTarget(editTarget)}
+                loading={deleteAccount.isPending}
+              >
+                Delete account
+              </Button>
+            ) : null}
+          </View>
+        </ScrollView>
+      </BottomSheet>
+
+      {/* Delete manual account confirmation */}
+      <ActionSheet
+        isOpen={deleteTarget !== null}
+        onClose={() => setDeleteTarget(null)}
+        title={
+          deleteTarget
+            ? `Delete "${deleteTarget.name}"? This also removes all of its transactions.`
+            : undefined
+        }
+        actions={[
+          {
+            label: "Delete account and transactions",
+            variant: "danger",
+            onPress: () => {
+              if (deleteTarget) deleteAccount.mutate(deleteTarget.id);
+              setDeleteTarget(null);
+            },
+          },
+        ]}
+      />
+
+      {/* Disconnect bank confirmation */}
       <ActionSheet
         isOpen={disconnectTarget !== null}
         onClose={() => setDisconnectTarget(null)}
         title={
           disconnectTarget
-            ? `Disconnect ${disconnectTarget.institutionName ?? disconnectTarget.name}? Past transactions stay in your history.`
+            ? `Disconnect ${disconnectTarget.name}? New transactions and balances stop syncing; past transactions stay in your history.`
             : undefined
         }
         actions={[
@@ -217,9 +709,7 @@ export default function AccountsScreen() {
             label: "Disconnect",
             variant: "danger",
             onPress: () => {
-              if (disconnectTarget?.plaidItemId) {
-                disconnect.mutate(disconnectTarget.plaidItemId);
-              }
+              if (disconnectTarget) disconnect.mutate(disconnectTarget.itemId);
               setDisconnectTarget(null);
             },
           },

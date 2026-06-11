@@ -1,4 +1,8 @@
 /**
+ * PATCH  /api/budget/[id] — `{ rollover: boolean }`: enable/disable
+ *         month-to-month carry for one envelope. Mobile parity for
+ *         `toggleBudgetRollover` in app/(app)/_actions/budget.ts (same
+ *         household-scoped UPDATE).
  * DELETE /api/budget/[id]
  *
  * Mobile parity for `deleteBudget` in app/(app)/actions.ts.
@@ -21,6 +25,44 @@ import { logger } from "@/lib/log";
 const log = logger.child({ module: "api.budget.id" });
 
 const idSchema = z.string().uuid();
+
+const patchSchema = z.object({ rollover: z.boolean() });
+
+export async function PATCH(
+  req: NextRequest,
+  { params }: { params: Promise<{ id: string }> },
+) {
+  const user = await getApiUser();
+  if (!user) return unauthorized();
+
+  const { id } = await params;
+  if (!idSchema.safeParse(id).success) return badRequest("Invalid id");
+
+  let body: unknown;
+  try { body = await req.json(); } catch { return badRequest("Invalid JSON"); }
+  const parsed = patchSchema.safeParse(body);
+  if (!parsed.success) return badRequest("Invalid body", parsed.error.flatten());
+
+  const env = await getEnvAsync();
+  const { householdId } = await getHouseholdKey(user.id, env);
+  const scope = sharedResourceWhere(householdId, user.id);
+
+  let res;
+  try {
+    res = await env.DB_CORE
+      .prepare(`UPDATE budgets SET rollover = ? WHERE id = ? AND ${scope.sql}`)
+      .bind(parsed.data.rollover ? 1 : 0, id, ...scope.binds)
+      .run();
+  } catch (err) {
+    log.error("patch_failed", { err });
+    return serverError();
+  }
+  if ((res.meta?.changes ?? 0) === 0) {
+    void detectUnauthorizedAccess({ requestingUserId: user.id, targetResourceId: id, resourceType: "budget" });
+    return notFound("Budget not found");
+  }
+  return NextResponse.json({ ok: true });
+}
 
 export async function DELETE(
   _req: NextRequest,

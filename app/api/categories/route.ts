@@ -29,6 +29,7 @@ interface CategoryRow {
   id:           string;
   name:         string;
   icon:         string | null;
+  color:        string | null;
   is_income:    number;
   kind:         string;
   flow_role:    string | null;
@@ -42,6 +43,7 @@ function serialize(c: CategoryRow): CategoryResponse {
     id:         c.id,
     name:       c.name,
     icon:       c.icon,
+    color:      c.color,
     isIncome:   c.is_income === 1,
     kind:       c.kind,
     flowRole:   c.flow_role,
@@ -67,7 +69,7 @@ export async function GET(req: NextRequest) {
   try {
     const res = await env.DB_CORE
       .prepare(
-        `SELECT id, name, icon, is_income, kind, flow_role, tax_line, is_archived, created_at
+        `SELECT id, name, icon, color, is_income, kind, flow_role, tax_line, is_archived, created_at
          FROM categories WHERE user_id = ?${archivedFilter}
          ORDER BY name`,
       )
@@ -83,6 +85,7 @@ export async function GET(req: NextRequest) {
 const createSchema = z.object({
   name:     z.string().min(1).max(80),
   icon:     z.string().max(40).optional(),
+  color:    z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
   isIncome: z.boolean().optional(),
   kind:     z.enum(["expense", "income", "transfer", "interest"]).optional(),
   flowRole: z.enum(FLOW_ROLES).nullable().optional(),
@@ -115,11 +118,11 @@ export async function POST(req: NextRequest) {
   try {
     await env.DB_CORE
       .prepare(
-        `INSERT INTO categories (id, user_id, household_id, name, icon, is_income, kind, flow_role)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO categories (id, user_id, household_id, name, icon, color, is_income, kind, flow_role)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
-        id, user.id, householdId, c.name, c.icon ?? null,
+        id, user.id, householdId, c.name, c.icon ?? null, c.color ?? null,
         c.isIncome ? 1 : 0,
         kind,
         c.flowRole ?? null,

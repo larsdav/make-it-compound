@@ -209,6 +209,7 @@ export type ResourceType =
   | "profile"
   | "user"
   | "category"
+  | "category_rule"
   | "net_worth_snapshot"
   | "webhook_event"
   | "sync_job"

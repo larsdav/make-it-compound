@@ -230,6 +230,7 @@ export default function ClientTransactionsScreen() {
                 transaction={item.txn}
                 categoryName={item.txn.categoryId ? (catById.get(item.txn.categoryId)?.name ?? null) : null}
                 categoryIcon={item.txn.categoryId ? (catById.get(item.txn.categoryId)?.icon ?? null) : null}
+                categoryColor={item.txn.categoryId ? (catById.get(item.txn.categoryId)?.color ?? null) : null}
                 onPress={() => setDetailTxn(item.txn)}
               />
             )

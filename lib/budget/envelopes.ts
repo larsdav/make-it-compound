@@ -25,9 +25,11 @@ import { getCategoriesForScope } from "@/lib/categories-cache";
 import type { BudgetsResponse } from "@/schemas/api/responses";
 
 interface BudgetRow {
+  id:             string;
   category_id:    string;
   month:          string;
   amount_cents:   number;
+  rollover:       number;
   rollover_cents: number | null;
 }
 
@@ -85,7 +87,7 @@ export async function getBudgetEnvelopes(
   const [res, spendRes, prevSpendRes, categories] = await Promise.all([
     env.DB_CORE
       .prepare(
-        `SELECT category_id, month, amount_cents, rollover_cents
+        `SELECT id, category_id, month, amount_cents, rollover, rollover_cents
          FROM budgets WHERE ${scope.sql} AND month = ?`,
       )
       .bind(...scope.binds, monthStart)
@@ -108,9 +110,11 @@ export async function getBudgetEnvelopes(
   return {
     month: monthStart,
     budgets: (res.results ?? []).map((r) => ({
+      id:            r.id,
       categoryId:    r.category_id,
       month:         r.month,
       amountCents:   r.amount_cents,
+      rollover:      r.rollover === 1,
       rolloverCents: r.rollover_cents ?? 0,
       spentCents:    Math.max(spendByCat.get(r.category_id) ?? 0, 0),
       previousMonthSpentCents: Math.max(prevSpendByCat.get(r.category_id) ?? 0, 0),

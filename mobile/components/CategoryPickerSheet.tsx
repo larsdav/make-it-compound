@@ -61,7 +61,16 @@ export function CategoryPickerSheet({ isOpen, onClose, onSelect, selectedId }: C
                 className="flex-row items-center gap-3 border-b border-border active:bg-muted"
                 style={{ minHeight: MIN_TOUCH_TARGET + 4 }}
               >
-                <Text className="text-xl">{item.icon ?? "📊"}</Text>
+                <View
+                  className="items-center justify-center rounded-lg"
+                  style={{
+                    width: 32,
+                    height: 32,
+                    backgroundColor: item.color ? `${item.color}18` : "transparent",
+                  }}
+                >
+                  <Text className="text-xl">{item.icon ?? "📊"}</Text>
+                </View>
                 <Text className="flex-1 font-sans text-base text-foreground">{item.name}</Text>
                 {selectedId === item.id ? (
                   <Text style={{ color: colors.primary }}>✓</Text>

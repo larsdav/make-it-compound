@@ -12,6 +12,9 @@ export interface TransactionRowProps {
    *  carries categoryId). */
   categoryName?: string | null;
   categoryIcon?: string | null;
+  /** Category hex color — tints the glyph circle so rows are scannable by
+   *  category at a glance (mirrors the web transactions table). */
+  categoryColor?: string | null;
   onPress?: () => void;
   showCategory?: boolean;
   /** When set, swiping left reveals a "Categorize" action. */
@@ -41,12 +44,15 @@ export function TransactionRow({
   transaction,
   categoryName,
   categoryIcon,
+  categoryColor,
   onPress,
   showCategory = true,
   onCategorize,
 }: TransactionRowProps) {
   const t = transaction;
   const title = t.merchantName ?? t.name;
+  // "18" ≈ 9% alpha — same wash the web category manager uses for glyph tiles.
+  const glyphBg = categoryColor ? `${categoryColor}18` : colors.muted;
 
   const row = (
     <Pressable
@@ -58,7 +64,7 @@ export function TransactionRow({
     >
       <View
         className="items-center justify-center rounded-full"
-        style={{ width: 40, height: 40, backgroundColor: colors.muted }}
+        style={{ width: 40, height: 40, backgroundColor: glyphBg }}
       >
         <Text className="text-lg">{categoryIcon ?? "💳"}</Text>
       </View>

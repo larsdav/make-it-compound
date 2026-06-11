@@ -630,3 +630,14 @@ step-up, sessions, recovery-codes, account/export, action-items,
 goal-proposals, cadence, boot coachSubscription, avatar bearer auth,
 net-worth history, recurring frequencyDays) need a deploy before the
 corresponding mobile screens work against dev/prod.
+
+### Session-5 addendum: budget rollover toggle (2026-06-10)
+
+The web's `toggleBudgetRollover` had no mobile path. Closed by: (1)
+`lib/budget/envelopes.ts` now SELECTs + returns the budgets row `id` and
+`rollover` flag (`budgetRowSchema` gained both — the optimistic upsert row in
+mobile budget.tsx uses a `pending-` placeholder id, and the toggle is hidden
+until the real id lands); (2) NEW `PATCH /api/budget/[id]` `{rollover}` —
+the same household-scoped UPDATE as the web action; (3) the mobile category
+sheet gained a "Roll over unspent budget" switch (optimistic, toast on
+flip). Needs the server deploy like the rest of Session 5.

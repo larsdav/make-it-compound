@@ -31,6 +31,7 @@ interface CategoryRow {
   id:          string;
   name:        string;
   icon:        string | null;
+  color:       string | null;
   is_income:   number;
   kind:        string;
   flow_role:   string | null;
@@ -56,7 +57,7 @@ export async function GET(
     const sc = householdScopeSql(scope, "user_id");
     const res = await env.DB_CORE
       .prepare(
-        `SELECT id, name, icon, is_income, kind, flow_role, tax_line, is_archived, created_at
+        `SELECT id, name, icon, color, is_income, kind, flow_role, tax_line, is_archived, created_at
          FROM categories WHERE ${sc.whereClause} AND is_archived = 0
          ORDER BY name`,
       )
@@ -75,6 +76,7 @@ export async function GET(
         id:         c.id,
         name:       c.name,
         icon:       c.icon,
+        color:      c.color,
         isIncome:   c.is_income === 1,
         kind:       c.kind,
         flowRole:   c.flow_role,

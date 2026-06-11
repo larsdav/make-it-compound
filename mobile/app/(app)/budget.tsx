@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
+import { Pressable, RefreshControl, ScrollView, Switch, Text, View } from "react-native";
 import { FlashList } from "@shopify/flash-list";
 import { useRouter } from "expo-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -74,10 +74,13 @@ interface CategorySheetProps {
   onSaveTarget: (categoryId: string, cents: number) => void;
   /** Open the cover flow with this category as the destination. */
   onCover: () => void;
+  /** Flip budgets.rollover for this envelope (absent when the row has no
+   *  persisted budget yet — set a target first). */
+  onToggleRollover?: (rollover: boolean) => void;
 }
 
 /** Per-category detail sheet: recent transactions, target edit, 6-month trend. */
-function CategorySheet({ category, month, onClose, onSaveTarget, onCover }: CategorySheetProps) {
+function CategorySheet({ category, month, onClose, onSaveTarget, onCover, onToggleRollover }: CategorySheetProps) {
   const router = useRouter();
   const [draftCents, setDraftCents] = useState<number | null>(category.budgetedCents);
 
@@ -144,6 +147,23 @@ function CategorySheet({ category, month, onClose, onSaveTarget, onCover }: Cate
               ? `↻ Envelope this month is ${formatCurrency(category.budgetedCents)} — target plus ${formatCurrency(category.rolloverCents)} carried over from last month.`
               : `↻ Envelope this month is ${formatCurrency(category.budgetedCents)} — target minus ${formatCurrency(Math.abs(category.rolloverCents))} of overspend carried from last month.`}
           </Text>
+        ) : null}
+        {onToggleRollover ? (
+          <View className="mt-3 flex-row items-center justify-between">
+            <View className="flex-1 pr-3">
+              <Text className="font-sans text-sm font-medium text-foreground">
+                Roll over unspent budget
+              </Text>
+              <Text className="font-sans text-xs text-muted-foreground">
+                Leftovers carry into next month&apos;s envelope.
+              </Text>
+            </View>
+            <Switch
+              value={category.rolloverEnabled ?? false}
+              onValueChange={(v) => onToggleRollover(v)}
+              trackColor={{ true: colors.primary }}
+            />
+          </View>
         ) : null}
         <View className="mt-3">
           <Button variant="ghost" size="sm" onPress={onCover}>
@@ -264,9 +284,14 @@ export default function BudgetScreen() {
             : [
                 ...old.budgets,
                 {
+                  // Placeholder id until the refetch lands the real row —
+                  // the rollover toggle is hidden for rows without a
+                  // server id, so this is never PATCHed.
+                  id: `pending-${categoryId}`,
                   categoryId,
                   month: monthParam,
                   amountCents: cents,
+                  rollover: false,
                   rolloverCents: 0,
                   spentCents: 0,
                   previousMonthSpentCents: 0,
@@ -319,6 +344,30 @@ export default function BudgetScreen() {
     onError: (err) => toast.show({ message: messageForError(err), variant: "error" }),
   });
 
+  const setRollover = useMutation({
+    mutationFn: ({ budgetId, rollover }: { budgetId: string; rollover: boolean }) =>
+      api.budget.setRollover(budgetId, rollover),
+    onMutate: async ({ budgetId, rollover }) => {
+      await queryClient.cancelQueries({ queryKey: budgetKey });
+      const previous = queryClient.getQueryData<BudgetsResponse>(budgetKey);
+      queryClient.setQueryData<BudgetsResponse>(budgetKey, (old) =>
+        old
+          ? { ...old, budgets: old.budgets.map((b) => (b.id === budgetId ? { ...b, rollover } : b)) }
+          : old,
+      );
+      return { previous };
+    },
+    onError: (err, _vars, ctx) => {
+      if (ctx?.previous) queryClient.setQueryData(budgetKey, ctx.previous);
+      toast.show({ message: messageForError(err), variant: "error" });
+    },
+    onSuccess: (_data, { rollover }) => {
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      toast.show({ message: rollover ? "Rollover enabled." : "Rollover disabled.", variant: "success" });
+    },
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: budgetKey }),
+  });
+
   const cover = useMutation({
     mutationFn: (vars: { fromCategoryId: string; toCategoryId: string; amountCents: number }) =>
       api.budget.cover({ month: monthParam, ...vars }),
@@ -346,9 +395,12 @@ export default function BudgetScreen() {
         categoryId: b.categoryId,
         name: cat.name,
         icon: cat.icon,
+        color: cat.color,
         spentCents: b.spentCents,
         budgetedCents: b.amountCents + b.rolloverCents,
         rolloverCents: b.rolloverCents,
+        budgetId: b.id,
+        rolloverEnabled: b.rollover,
         previousMonthSpentCents: b.previousMonthSpentCents,
       }];
     });
@@ -576,6 +628,12 @@ export default function BudgetScreen() {
               setCoverTargetId(openCategory.categoryId);
               setOpenCategoryId(null);
             }}
+            onToggleRollover={
+              openCategory.budgetId
+                ? (rollover) =>
+                    setRollover.mutate({ budgetId: openCategory.budgetId!, rollover })
+                : undefined
+            }
           />
         ) : null}
       </BottomSheet>

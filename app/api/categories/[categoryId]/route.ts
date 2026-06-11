@@ -41,6 +41,10 @@ const patchSchema = z.object({
   color:    z.string().regex(/^#[0-9a-fA-F]{6}$/).nullable().optional(),
   isIncome: z.boolean().optional(),
   archived: z.boolean().optional(),
+  /** Cash-flow axis — mirrors the web updateCategory action. 'interest'/'reward'
+   *  are accepted as passthrough so editing a system category doesn't
+   *  reclassify it. */
+  kind:     z.enum(["expense", "income", "transfer", "interest", "reward"]).optional(),
   flowRole: z.enum(FLOW_ROLES).nullable().optional(),
 }).refine(
   (v) => Object.values(v).some((x) => x !== undefined),
@@ -71,13 +75,18 @@ export async function PATCH(
   if (data.color    !== undefined) { sets.push("color = ?");       bindings.push(data.color); }
   if (data.isIncome !== undefined) { sets.push("is_income = ?");   bindings.push(data.isIncome ? 1 : 0); }
   if (data.archived !== undefined) { sets.push("is_archived = ?"); bindings.push(data.archived ? 1 : 0); }
-  if (data.flowRole !== undefined) {
-    sets.push("flow_role = ?"); bindings.push(data.flowRole);
-    // CONTRACT (lib/categories/flow-role): a wealth-building flow_role is an
-    // internal move, so force kind='transfer' or savings-rate double-counts it
-    // as spending. Clearing the role (null) leaves kind alone.
-    const impliedKind = transferKindForFlowRole(data.flowRole);
-    if (impliedKind) { sets.push("kind = ?"); bindings.push(impliedKind); }
+  // CONTRACT (lib/categories/flow-role): a wealth-building flow_role is an
+  // internal move, so force kind='transfer' or savings-rate double-counts it
+  // as spending (migration 0060). A flow_role takes precedence over any
+  // requested kind; clearing the role (null) leaves kind to the request.
+  const impliedKind = transferKindForFlowRole(data.flowRole);
+  const kind = impliedKind ?? data.kind;
+  if (data.flowRole !== undefined) { sets.push("flow_role = ?"); bindings.push(data.flowRole); }
+  if (kind !== undefined) {
+    sets.push("kind = ?"); bindings.push(kind);
+    // Keep the legacy is_income flag in lockstep — mirrors the web action's
+    // resolveCategoryKind — unless the caller set it explicitly.
+    if (data.isIncome === undefined) { sets.push("is_income = ?"); bindings.push(kind === "income" ? 1 : 0); }
   }
 
   const env = await getEnvAsync();

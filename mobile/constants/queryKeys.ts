@@ -9,6 +9,9 @@ export const queryKeys = {
   profile: ["profile"] as const,
   accounts: ["accounts"] as const,
   categories: ["categories"] as const,
+  /** Active + archived — the settings/categories manager. */
+  categoriesAll: ["categories", "all"] as const,
+  categoryRules: ["category-rules"] as const,
   budget: {
     all: ["budget"] as const,
     month: (month: string) => ["budget", month] as const,

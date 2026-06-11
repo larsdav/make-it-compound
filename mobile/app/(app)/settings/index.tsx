@@ -190,6 +190,8 @@ export default function SettingsScreen() {
         />
 
         <SectionTitle>Money</SectionTitle>
+        <Row label="Categories" onPress={() => router.push("/(app)/settings/categories")} />
+        <Row label="Auto-categorization rules" onPress={() => router.push("/(app)/settings/rules")} />
         <Row label="Pay schedule" onPress={() => router.push("/(app)/settings/pay-schedule")} />
         <Row label="Tax summary" onPress={() => router.push("/(app)/taxes")} />
         <Row label="Compound calculator" onPress={() => router.push("/(app)/calculator")} />

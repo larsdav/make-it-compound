@@ -10,10 +10,17 @@ only if its rationale stops being true.
 
 **Consumer:** dashboard (insights rail, weekly AI insight + win, coach action
 items/goal proposals, net-worth stat, notification bell with unread badge,
-quick-links rail), budget (MoM trends, rollover/carryover callouts, cover/
+quick-links rail; accounts moved off the dashboard 2026-06-10 — only a
+reconnect-needed banner surfaces there), budget (MoM trends, rollover
+enable/disable per envelope, rollover/carryover callouts, cover/
 move-money sheet, category CRUD), transactions (search/filters/date range,
-swipe-categorize, manual create, splits shown read-only), accounts + Plaid
-Link incl. re-auth, goals (list/detail/create/edit/delete, contribute/
+swipe-categorize, manual create, splits shown read-only, per-category
+colors), accounts (grouped by bank like web's "Bank" lens, manual account
+add/edit/delete, Plaid rename, per-bank disconnect) + Plaid Link incl.
+re-auth, categories manager (settings: name/icon/color/kind/flow-role edit,
+archive/restore — 2026-06-10), auto-categorization rules (settings:
+create/delete/apply with the web page's conflict analysis — 2026-06-10),
+goals (list/detail/create/edit/delete, contribute/
 withdraw, merchant auto-apply rules), debts (list/detail/create/edit/delete,
 log payment, auto-apply rules), bills (recurring bills + income, cadence
 labels matching web incl. weekly/biweekly), 12-week cash-flow forecast (same
@@ -46,7 +53,6 @@ socket, native push, kill switch, biometric lock.
 | Stripe checkout / annual upsell | App Store IAP rules — mobile manages billing via the Stripe Portal in a browser tab only; Reader-exemption is a store-submission item |
 | Budget category drag-to-reorder | No REST surface writes `sort_order`, and the mobile list intentionally sorts over-budget-first (triage); a manual order would fight it |
 | Transaction split *editing* | Dense multi-row editor; mobile renders split data flat. Revisit on product demand |
-| Category rules engine + merge | Bulk pattern-matching UI is a desktop workflow; mobile has category create/rename/archive |
 | Client-side coach sharing controls (granular) | Mobile has connect/disconnect; the granular sharing matrix is a rare, deliberate decision better made on a big screen |
 | Settings → Data import surface | Pairs with CSV import (above) |
 | Household coverage-ended flow | Edge billing state; web handles the resolution flow, mobile shows the standard paywall |

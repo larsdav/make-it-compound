@@ -14,12 +14,19 @@ export interface BudgetCategoryView {
   name: string;
   /** Emoji glyph (categories.icon) — nullable in the wire shape. */
   icon: string | null;
+  /** Category hex color — tints the glyph tile (mirrors the web budget page).
+   *  Omit/null falls back to the plain glyph. */
+  color?: string | null;
   spentCents: number;
   /** Full envelope: amount + rollover. */
   budgetedCents: number;
   /** Carryover from last month folded into `budgetedCents`. Omit/0 hides
    *  the callout on the full variant. */
   rolloverCents?: number;
+  /** budgets row id — needed for the rollover toggle PATCH. */
+  budgetId?: string;
+  /** Whether unspent budget carries to next month (budgets.rollover). */
+  rolloverEnabled?: boolean;
   /** Last month's net spend — drives the MoM trend chip on the full
    *  variant. Omit/null hides the chip (no prior-month data). */
   previousMonthSpentCents?: number | null;
@@ -46,14 +53,20 @@ export function CategoryCard({
   onEditTarget,
   readOnly = false,
 }: CategoryCardProps) {
-  const { name, icon, spentCents, budgetedCents } = category;
+  const { name, icon, color, spentCents, budgetedCents } = category;
   const remaining = budgetedCents - spentCents;
   const pct = Math.round(calcPercentUsed(spentCents, budgetedCents));
+  // "18" ≈ 9% alpha — same wash the web category manager uses for glyph tiles.
+  const glyphTile = color
+    ? { backgroundColor: `${color}18`, borderRadius: 10, paddingHorizontal: 4, paddingVertical: 2 }
+    : undefined;
 
   if (variant === "compact") {
     return (
       <Card onPress={onPress} style={{ width: 140, marginRight: 12 }}>
-        <Text className="text-2xl">{icon ?? "📊"}</Text>
+        <View className="self-start" style={glyphTile}>
+          <Text className="text-2xl">{icon ?? "📊"}</Text>
+        </View>
         <Text className="mt-1 font-sans text-sm font-semibold text-foreground" numberOfLines={1}>
           {name}
         </Text>
@@ -71,7 +84,9 @@ export function CategoryCard({
     <Card onPress={onPress} style={{ marginBottom: 10 }}>
       <View className="flex-row items-center justify-between">
         <View className="flex-1 flex-row items-center gap-2 pr-2">
-          <Text className="text-xl">{icon ?? "📊"}</Text>
+          <View style={glyphTile}>
+            <Text className="text-xl">{icon ?? "📊"}</Text>
+          </View>
           <Text className="flex-1 font-sans text-base font-semibold text-foreground" numberOfLines={1}>
             {name}
           </Text>

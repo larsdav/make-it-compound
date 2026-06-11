@@ -329,6 +329,7 @@ export default function ClientDetailScreen() {
                     transaction={t}
                     categoryName={t.categoryId ? (catById.get(t.categoryId)?.name ?? null) : null}
                     categoryIcon={t.categoryId ? (catById.get(t.categoryId)?.icon ?? null) : null}
+                    categoryColor={t.categoryId ? (catById.get(t.categoryId)?.color ?? null) : null}
                   />
                 ))
               )}

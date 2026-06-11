@@ -341,6 +341,7 @@ export default function TransactionsScreen() {
                 transaction={item.txn}
                 categoryName={item.txn.categoryId ? (catById.get(item.txn.categoryId)?.name ?? null) : null}
                 categoryIcon={item.txn.categoryId ? (catById.get(item.txn.categoryId)?.icon ?? null) : null}
+                categoryColor={item.txn.categoryId ? (catById.get(item.txn.categoryId)?.color ?? null) : null}
                 onPress={() => router.push(`/(app)/transactions/${item.txn.id}`)}
                 onCategorize={() => setCategorizeTarget(item.txn)}
               />

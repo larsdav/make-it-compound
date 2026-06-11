@@ -26,7 +26,6 @@ import {
   Skeleton,
   SkeletonRow,
   TransactionRow,
-  AccountCard,
   useToast,
 } from "@/components/ui";
 import { colors } from "@/constants/colors";
@@ -418,6 +417,7 @@ export default function DashboardScreen() {
                     categoryId: c.categoryId,
                     name: c.name,
                     icon: c.icon,
+                    color: c.color,
                     spentCents: c.spentCents,
                     budgetedCents: c.budgetedCents,
                   }}
@@ -457,6 +457,7 @@ export default function DashboardScreen() {
                     transaction={t}
                     categoryName={t.categoryId ? (catById.get(t.categoryId)?.name ?? null) : null}
                     categoryIcon={t.categoryId ? (catById.get(t.categoryId)?.icon ?? null) : null}
+                    categoryColor={t.categoryId ? (catById.get(t.categoryId)?.color ?? null) : null}
                     onPress={() => router.push(`/(app)/transactions/${t.id}`)}
                   />
                 ))}
@@ -497,32 +498,28 @@ export default function DashboardScreen() {
           </View>
         ) : null}
 
-        {/* Accounts */}
-        <View className="mt-5 px-4">
-          <Text className="mb-2 font-sans text-base font-semibold text-foreground">Accounts</Text>
-          {d.accounts.length === 0 ? (
-            <Card>
-              <Text className="mb-3 font-sans text-sm text-muted-foreground">
-                Connect your bank to pull balances and transactions automatically.
+        {/* Accounts live on their own tab — the dashboard only surfaces a
+            connection problem that needs fixing (reauth), not the full list. */}
+        {d.accounts.some((a) => a.health === "reauth") ? (
+          <View className="mt-5 px-4">
+            <Card
+              style={{ borderWidth: 1, borderColor: colors.danger }}
+              onPress={() =>
+                router.push({
+                  pathname: "/(app)/accounts",
+                  params: { highlight: d.accounts.find((a) => a.health === "reauth")?.id ?? "" },
+                })
+              }
+            >
+              <Text className="font-sans text-base font-semibold" style={{ color: colors.danger }}>
+                A bank needs to be reconnected
               </Text>
-              <Button onPress={connectBank}>Connect your bank</Button>
+              <Text className="mt-1 font-sans text-sm text-muted-foreground">
+                New transactions and balances won&apos;t sync until you reconnect. Tap to fix it.
+              </Text>
             </Card>
-          ) : (
-            d.accounts.map((a) => (
-              <Pressable
-                key={a.id}
-                accessibilityRole="button"
-                onPress={() =>
-                  a.health === "reauth"
-                    ? router.push({ pathname: "/(app)/accounts", params: { highlight: a.id } })
-                    : router.push("/(app)/accounts")
-                }
-              >
-                <AccountCard account={a} />
-              </Pressable>
-            ))
-          )}
-        </View>
+          </View>
+        ) : null}
 
         {/* Coach nudge */}
         {showNudge ? (
