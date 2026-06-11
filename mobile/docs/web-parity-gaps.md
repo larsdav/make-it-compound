@@ -63,6 +63,7 @@ socket, native push, kill switch, biometric lock.
 | Retirement holdings + projection | Web-only per the 2026-06-10 deferral note — `app/api/funds/*` shapes unverified; revisit when verified |
 | Email change | Verification round-trip handled by the web flow (noted in the profile screen) |
 | Coach insights dashboard / outreach / bulk invites / onboarding checklist / profile-branding-billing / application flow | Desktop practice-management workflows; mobile links out where relevant |
+| Subscriptions attention cards (creep / price-hike / possibly-cancelled rollups) + their month-scoped dismissal | Mobile surfaces the same signals as per-row badges on each merchant row; the summary rollup cards are a wide-screen presentation layer (2026-06-11 one-row dismissable-cards change) |
 | Admin panel, blog/resources, Sanity Studio | Not product surfaces |
 
 ## Notes for future changes

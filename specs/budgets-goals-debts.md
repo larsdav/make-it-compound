@@ -52,8 +52,16 @@ score, and coach views.
   the baseline is each non-stale subscription's charge in the month ~3 months
   back, re-priced through the same `monthlyEquivalentCents` cadence math, with
   no-baseline subscriptions counted as new spend. It only renders on a positive
-  delta. Display-only (not a REST contract); mobile parity deferred per
-  `apps/mobile/README.md`.
+  delta. The creep card shares one adaptive attention row with the price-hike +
+  possibly-cancelled rollup cards (1 card = full width, 2 = halves, 3 = thirds
+  on lg), and each card is dismissable for the remainder of the calendar month,
+  cross-device: dismissals are month-scoped rows in `user_hint_dismissals`
+  (key `subscriptions.alert_<creep|price_hikes|stale>.<YYYY_MM>` via
+  `subscriptionAlertHintKey` in [lib/hints.ts](../lib/hints.ts), written
+  through the existing `dismissHint` action) — a new month is a fresh key, so
+  anything still true resurfaces. Display-only (not a REST contract); mobile
+  shows the same signals as per-row badges instead — see
+  [mobile/docs/web-parity-gaps.md](../mobile/docs/web-parity-gaps.md).
 - **Single-debt payoff math has one home.** The per-debt payoff projection AND
   the extra-payment "what if" simulator on the goals/debts page both call
   `calcDebtPayoff(balanceCents, aprBasisPoints, monthlyPaymentCents)` in

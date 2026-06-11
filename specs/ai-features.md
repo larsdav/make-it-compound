@@ -108,6 +108,17 @@ them safe and cheap.
   nothing persists to D1. The deleted `financial-qa.ts` / `/api/chat/financial`
   names stay dead — the rebuild lives in `lib/ai/ask.ts` + `lib/ai/ask-data.ts`
   behind `POST /api/ask`.
+- **Reasoning models: `max_tokens` covers thinking + answer.** Qwen3 and
+  gpt-oss emit their chain-of-thought into `reasoning_content` (separate from
+  `message.content`), and BOTH channels count against `max_tokens`. A cap the
+  model can exhaust mid-reasoning returns `content: null` with
+  `finish_reason:"length"` — the caller's empty-text path then serves the
+  fallback. This silently broke ALL of Ask (classify at 150 failed on every
+  question; the answer step at 250 failed whenever reasoning ran long) until
+  2026-06-11. Caps on `AI_MODELS.classify`/`AI_MODELS.reasoning` calls MUST
+  leave reasoning headroom (current: 800 classify, 1024 ask answer / session
+  brief — observed reasoning alone can exceed 150 tokens on trivial prompts).
+  The llama/gemma callers are non-reasoning and keep their tight caps.
 - **Cost.** ~$10–20/mo at 1k MAU; ~$80–150/mo at 10k MAU. The lazy-narrative
   pattern is the main lever against cron AI cost.
 

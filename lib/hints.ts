@@ -27,6 +27,19 @@ export const HINT_KEYS = {
 export type HintKey = typeof HINT_KEYS[keyof typeof HINT_KEYS];
 
 /**
+ * Month-scoped dismissal keys for the subscriptions page's attention cards
+ * (creep / price-hike / possibly-cancelled rollups). Unlike one-shot hints,
+ * these resurface each calendar month — the data windows behind them shift
+ * monthly — so the key embeds the month and a fresh month means a fresh
+ * (undismissed) key. Old rows accumulate at ≤3/month per user; harmless.
+ */
+export type SubscriptionAlert = "creep" | "price_hikes" | "stale";
+
+export function subscriptionAlertHintKey(alert: SubscriptionAlert, month: string /* YYYY-MM */): string {
+  return `subscriptions.alert_${alert}.${month.replace("-", "_")}`;
+}
+
+/**
  * Fetch the set of hint keys this user has already dismissed. One cheap
  * query — under 10 rows in steady state, so no caching needed. Returns
  * a Set for O(1) `has()` checks at the call site.

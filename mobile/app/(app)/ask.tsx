@@ -35,13 +35,14 @@ export default function AskScreen() {
   const toast = useToast();
   const scrollRef = useRef<ScrollView>(null);
   const [draft, setDraft] = useState("");
-  const [pending, setPending] = useState(false);
+  const [pendingQuestion, setPendingQuestion] = useState<string | null>(null);
   const [exchanges, setExchanges] = useState<Exchange[]>([]);
+  const pending = pendingQuestion !== null;
 
   const ask = async (question: string) => {
     const trimmed = question.trim();
     if (!trimmed || pending) return;
-    setPending(true);
+    setPendingQuestion(trimmed);
     setDraft("");
     requestAnimationFrame(() => scrollRef.current?.scrollToEnd({ animated: true }));
     try {
@@ -54,7 +55,7 @@ export default function AskScreen() {
     } catch (err) {
       toast.show({ message: messageForError(err), variant: "error" });
     } finally {
-      setPending(false);
+      setPendingQuestion(null);
     }
   };
 
@@ -109,13 +110,23 @@ export default function AskScreen() {
                   </View>
                 </View>
               ))}
-              {pending && (
-                <View
-                  className="max-w-[85%] gap-2 self-start rounded-2xl px-3 py-3"
-                  style={{ backgroundColor: colors.surface, width: "70%" }}
-                >
-                  <Skeleton height={12} width="100%" />
-                  <Skeleton height={12} width="75%" />
+              {pendingQuestion !== null && (
+                <View className="mb-3">
+                  <View
+                    className="mb-1.5 max-w-[85%] self-end rounded-2xl px-3 py-2"
+                    style={{ backgroundColor: colors.primary }}
+                  >
+                    <Text className="font-sans text-sm" style={{ color: colors.onPrimary }}>
+                      {pendingQuestion}
+                    </Text>
+                  </View>
+                  <View
+                    className="max-w-[85%] gap-2 self-start rounded-2xl px-3 py-3"
+                    style={{ backgroundColor: colors.surface, width: "70%" }}
+                  >
+                    <Skeleton height={12} width="100%" />
+                    <Skeleton height={12} width="75%" />
+                  </View>
                 </View>
               )}
             </>

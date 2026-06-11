@@ -166,8 +166,12 @@ async function classifyQuestion(
       "ask_classify",
       userId,
       () => env.AI.run(AI_MODELS.classify, {
+        // Qwen3 is a reasoning model: max_tokens covers its thinking
+        // (reasoning_content) PLUS the JSON. At 150 the thinking alone
+        // exhausted the cap on every question — content came back null and
+        // every ask fell back to FALLBACK_CLASSIFICATION (2026-06-11).
         messages:        [{ role: "user", content: classifyPrompt(question, categoryNames) }],
-        max_tokens:      150,
+        max_tokens:      800,
         response_format: CLASSIFY_RESPONSE_FORMAT,
       }, aiRunGatewayOpts("ask_classify", CLASSIFY_CACHE_TTL_SECONDS)) as Promise<ModelOutput | null>,
       () => null,
@@ -226,7 +230,11 @@ export async function answerQuestion(
           { role: "system", content: SYSTEM_MESSAGE },
           { role: "user",   content: userTurn },
         ],
-        max_tokens: 250,
+        // gpt-oss reasoning tokens count against max_tokens; when the cap is
+        // hit mid-reasoning, content is null and the user sees the fallback.
+        // 1024 leaves room for long arithmetic reasoning + a 2-4 sentence
+        // answer (typical total observed: ~150-400 tokens).
+        max_tokens: 1024,
       }, aiRunGatewayOpts("ask_answer", 0)) as Promise<ModelOutput | null>,
       () => null,
     );

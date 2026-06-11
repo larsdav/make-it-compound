@@ -4,7 +4,8 @@ import { useMemo, useOptimistic, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { setRecurringOverride, clearRecurringOverride, setRecurringFrequency, setRecurringExpectedAmount, snoozeStaleSubscription } from "@/app/(app)/actions";
+import { setRecurringOverride, clearRecurringOverride, setRecurringFrequency, setRecurringExpectedAmount, snoozeStaleSubscription, dismissHint } from "@/app/(app)/actions";
+import { subscriptionAlertHintKey, type SubscriptionAlert } from "@/lib/hints";
 
 interface PriceChange {
   prevCents:   number;
@@ -98,6 +99,40 @@ function monthlyEquivalent(sub: Subscription): number {
 /** Per-charge amount the user sees — pinned override wins over computed. */
 function chargeCents(sub: Subscription): number {
   return sub.expectedCents ?? sub.avgCents;
+}
+
+/**
+ * The attention cards (creep / price hikes / possibly cancelled) dismiss for
+ * the remainder of the calendar month — the data windows behind them shift
+ * monthly (creep compares vs ~3 months ago), so a fresh month resurfaces
+ * anything still true. Persisted server-side via the hint-dismissal table
+ * (month-scoped keys, see subscriptionAlertHintKey in lib/hints), so a
+ * dismiss follows the user across devices.
+ */
+type DismissableAlert = "creep" | "priceHikes" | "stale";
+
+const ALERT_HINT_SLUG: Record<DismissableAlert, SubscriptionAlert> = {
+  creep:      "creep",
+  priceHikes: "price_hikes",
+  stale:      "stale",
+};
+
+function AlertDismissButton({ onDismiss, label, className }: {
+  onDismiss: () => void;
+  label:     string;
+  className: string;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onDismiss}
+      aria-label={label}
+      title="Dismiss for this month"
+      className={`absolute top-2 right-2 w-7 h-7 flex items-center justify-center rounded-full text-base leading-none transition-colors ${className}`}
+    >
+      ×
+    </button>
+  );
 }
 
 interface Candidate {
@@ -206,6 +241,7 @@ function AmountEditor({
 
 export default function SubscriptionsClient({
   subscriptions, totalMonthly, candidates, excludedMerchants, forceIncludedMerchants, creep,
+  dismissedAlerts, alertMonth,
 }: {
   subscriptions:           Subscription[];
   totalMonthly:            number;
@@ -220,6 +256,12 @@ export default function SubscriptionsClient({
     newCount:       number;
     increasedCount: number;
   } | null;
+  /** Which attention cards the user already dismissed this month (server-read
+   *  from the hint-dismissal table). */
+  dismissedAlerts: Record<DismissableAlert, boolean>;
+  /** YYYY-MM the server evaluated `dismissedAlerts` against — reused when
+   *  writing a dismissal so the read and write can't straddle a month flip. */
+  alertMonth: string;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -229,6 +271,25 @@ export default function SubscriptionsClient({
   // Which row's amount editor is open. null = none. Closing on save is
   // handled by router.refresh re-render replacing the array.
   const [editingAmount, setEditingAmount] = useState<string | null>(null);
+
+  // Optimistic layer over the server-read `dismissedAlerts` prop: the card
+  // hides instantly, the dismissal persists via dismissHint, and a server
+  // failure rolls the card back (failure is loud, not silent — matches
+  // ProactiveHint).
+  const [locallyDismissed, setLocallyDismissed] = useState<DismissableAlert[]>([]);
+  function dismissAlert(key: DismissableAlert) {
+    setLocallyDismissed((prev) => (prev.includes(key) ? prev : [...prev, key]));
+    startTransition(async () => {
+      try {
+        await dismissHint(subscriptionAlertHintKey(ALERT_HINT_SLUG[key], alertMonth));
+      } catch {
+        setLocallyDismissed((prev) => prev.filter((k) => k !== key));
+        toast.error("Couldn't save the dismissal. Please try again.");
+      }
+    });
+  }
+  const isAlertDismissed = (key: DismissableAlert) =>
+    dismissedAlerts[key] || locallyDismissed.includes(key);
 
   // Optimistic removal: "Not a sub" / exclude drops the row the instant it's
   // clicked instead of waiting on the server round-trip + refresh. useOptimistic
@@ -368,6 +429,19 @@ export default function SubscriptionsClient({
     0,
   );
 
+  // Attention cards share ONE adaptive row: a lone card spans full width (no
+  // empty hole), two split it, three go thirds on large screens. Creep only
+  // shows when costs CREPT UP — a flat or falling total isn't a nag-worthy
+  // moment. Each card is dismissable for the rest of the month.
+  const showCreepCard   = !!creep && creep.deltaCents > 0 && !isAlertDismissed("creep");
+  const showPriceUpCard = priceUpSubs.length > 0 && !isAlertDismissed("priceHikes");
+  const showStaleCard   = staleSubs.length > 0 && !isAlertDismissed("stale");
+  const alertCount = [showCreepCard, showPriceUpCard, showStaleCard].filter(Boolean).length;
+  const alertGridCols =
+    alertCount >= 3 ? "sm:grid-cols-2 lg:grid-cols-3"
+    : alertCount === 2 ? "sm:grid-cols-2"
+    : "";
+
   return (
     <>
       {/* Summary */}
@@ -386,34 +460,40 @@ export default function SubscriptionsClient({
         </div>
       )}
 
-      {/* Subscription creep: total recurring cost vs ~3 months ago. Only shows
-          a banner when costs CREPT UP (positive delta) — a flat or falling
-          total isn't a nag-worthy moment. */}
-      {creep && creep.deltaCents > 0 && (
-        <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/40 rounded-2xl p-4">
-          <p className="text-xs font-bold uppercase tracking-widest text-amber-600 dark:text-amber-400 mb-1">📈 Subscription creep</p>
-          <p className="text-sm font-semibold text-brand-black dark:text-ink-50">
-            Your recurring costs are up {fmt(creep.deltaCents)}/mo
-            {creep.pctChange !== null && Number.isFinite(creep.pctChange) ? <> ({creep.pctChange > 0 ? "+" : ""}{Math.round(creep.pctChange)}%)</> : null}
-            {" "}vs 3 months ago
-          </p>
-          <p className="text-xs text-gray-500 dark:text-ink-50/65 mt-1">
-            {[
-              creep.newCount > 0 ? `${creep.newCount} new subscription${creep.newCount === 1 ? "" : "s"}` : null,
-              creep.increasedCount > 0 ? `${creep.increasedCount} price increase${creep.increasedCount === 1 ? "" : "s"}` : null,
-            ].filter(Boolean).join(" · ") || "Small charges add up — a quick review usually finds something to trim."}
-          </p>
-        </div>
-      )}
-
-      {/* Action items: price hikes + likely-cancelled subs the user can
-          confirm. Surfaces "found money" moments at the top so reviewing
-          subs always pays off. */}
-      {(priceUpSubs.length > 0 || staleSubs.length > 0) && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          {priceUpSubs.length > 0 && (
-            <div className="bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/40 rounded-2xl p-4">
-              <p className="text-xs font-bold uppercase tracking-widest text-rose-600 dark:text-rose-400 mb-1">▲ Price hikes detected</p>
+      {/* Attention cards: subscription creep + price hikes + likely-cancelled
+          subs the user can confirm. Surfaces "found money" moments at the top
+          so reviewing subs always pays off. */}
+      {alertCount > 0 && (
+        <div className={`grid grid-cols-1 ${alertGridCols} gap-4`}>
+          {showCreepCard && creep && (
+            <div className="relative bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/40 rounded-2xl p-4">
+              <AlertDismissButton
+                onDismiss={() => dismissAlert("creep")}
+                label="Dismiss subscription creep alert for this month"
+                className="text-amber-600/70 hover:text-amber-700 hover:bg-amber-100 dark:text-amber-400/70 dark:hover:text-amber-300 dark:hover:bg-amber-900/40"
+              />
+              <p className="text-xs font-bold uppercase tracking-widest text-amber-600 dark:text-amber-400 mb-1 pr-7">📈 Subscription creep</p>
+              <p className="text-sm font-semibold text-brand-black dark:text-ink-50">
+                Your recurring costs are up {fmt(creep.deltaCents)}/mo
+                {creep.pctChange !== null && Number.isFinite(creep.pctChange) ? <> ({creep.pctChange > 0 ? "+" : ""}{Math.round(creep.pctChange)}%)</> : null}
+                {" "}vs 3 months ago
+              </p>
+              <p className="text-xs text-gray-500 dark:text-ink-50/65 mt-1">
+                {[
+                  creep.newCount > 0 ? `${creep.newCount} new subscription${creep.newCount === 1 ? "" : "s"}` : null,
+                  creep.increasedCount > 0 ? `${creep.increasedCount} price increase${creep.increasedCount === 1 ? "" : "s"}` : null,
+                ].filter(Boolean).join(" · ") || "Small charges add up — a quick review usually finds something to trim."}
+              </p>
+            </div>
+          )}
+          {showPriceUpCard && (
+            <div className="relative bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/40 rounded-2xl p-4">
+              <AlertDismissButton
+                onDismiss={() => dismissAlert("priceHikes")}
+                label="Dismiss price hikes alert for this month"
+                className="text-rose-600/70 hover:text-rose-700 hover:bg-rose-100 dark:text-rose-400/70 dark:hover:text-rose-300 dark:hover:bg-rose-900/40"
+              />
+              <p className="text-xs font-bold uppercase tracking-widest text-rose-600 dark:text-rose-400 mb-1 pr-7">▲ Price hikes detected</p>
               <p className="text-sm font-semibold text-brand-black dark:text-ink-50">
                 {priceUpSubs.length} subscription{priceUpSubs.length === 1 ? "" : "s"} went up — {fmt(priceUpDelta)}/mo more
               </p>
@@ -437,9 +517,14 @@ export default function SubscriptionsClient({
               </p>
             </div>
           )}
-          {staleSubs.length > 0 && (
-            <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/40 rounded-2xl p-4">
-              <p className="text-xs font-bold uppercase tracking-widest text-amber-700 dark:text-amber-400 mb-1">💸 Possibly cancelled</p>
+          {showStaleCard && (
+            <div className="relative bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/40 rounded-2xl p-4">
+              <AlertDismissButton
+                onDismiss={() => dismissAlert("stale")}
+                label="Dismiss possibly-cancelled alert for this month"
+                className="text-amber-600/70 hover:text-amber-700 hover:bg-amber-100 dark:text-amber-400/70 dark:hover:text-amber-300 dark:hover:bg-amber-900/40"
+              />
+              <p className="text-xs font-bold uppercase tracking-widest text-amber-700 dark:text-amber-400 mb-1 pr-7">💸 Possibly cancelled</p>
               <p className="text-sm font-semibold text-brand-black dark:text-ink-50">
                 {staleSubs.length} subscription{staleSubs.length === 1 ? "" : "s"} haven&apos;t charged recently — {fmt(staleMonthlyOpp)}/mo
               </p>

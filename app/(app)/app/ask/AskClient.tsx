@@ -31,15 +31,17 @@ const MAX_EXCHANGES = 5;
 
 export default function AskClient() {
   const [draft, setDraft] = useState("");
-  const [pending, setPending] = useState(false);
+  const [pendingQuestion, setPendingQuestion] = useState<string | null>(null);
   const [exchanges, setExchanges] = useState<Exchange[]>([]);
   const endRef = useRef<HTMLDivElement>(null);
+  const pending = pendingQuestion !== null;
 
   const ask = async (question: string) => {
     const trimmed = question.trim();
     if (!trimmed || pending) return;
-    setPending(true);
+    setPendingQuestion(trimmed);
     setDraft("");
+    requestAnimationFrame(() => endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" }));
     let answer = REQUEST_FAILED;
     try {
       const res = await fetch("/api/ask", {
@@ -57,7 +59,7 @@ export default function AskClient() {
       /* keep REQUEST_FAILED */
     }
     setExchanges((xs) => [...xs, { id: Date.now(), question: trimmed, answer }].slice(-MAX_EXCHANGES));
-    setPending(false);
+    setPendingQuestion(null);
     requestAnimationFrame(() => endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" }));
   };
 
@@ -94,10 +96,15 @@ export default function AskClient() {
               </div>
             </div>
           ))}
-          {pending && (
-            <div className="max-w-[85%] w-2/3 rounded-2xl bg-white dark:bg-ink-800 border border-stone-200/70 dark:border-white/8 px-3.5 py-3">
-              <SkeletonText className="w-full mb-2" />
-              <SkeletonText className="w-3/4" tone="subtle" />
+          {pendingQuestion !== null && (
+            <div className="space-y-1.5">
+              <div className="max-w-[85%] ml-auto w-fit rounded-2xl bg-brand-green dark:bg-pine-deep px-3.5 py-2">
+                <p className="text-sm text-white">{pendingQuestion}</p>
+              </div>
+              <div className="max-w-[85%] w-2/3 rounded-2xl bg-white dark:bg-ink-800 border border-stone-200/70 dark:border-white/8 px-3.5 py-3">
+                <SkeletonText className="w-full mb-2" />
+                <SkeletonText className="w-3/4" tone="subtle" />
+              </div>
             </div>
           )}
           <div ref={endRef} />

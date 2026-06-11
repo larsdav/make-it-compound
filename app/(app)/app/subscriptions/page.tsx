@@ -14,7 +14,7 @@ import { computeSubscriptionCreep } from "@/lib/subscriptions/creep";
 import SubscriptionsClient from "./SubscriptionsClient";
 import HelpHint from "@/components/ui/HelpHint";
 import ProactiveHint from "@/components/app/ProactiveHint";
-import { getDismissedHints, HINT_KEYS } from "@/lib/hints";
+import { getDismissedHints, HINT_KEYS, subscriptionAlertHintKey } from "@/lib/hints";
 import PageShell from "@/components/app/PageShell";
 import PageHeader from "@/components/app/PageHeader";
 
@@ -215,6 +215,15 @@ export default async function SubscriptionsPage() {
   const showStaleHint    = staleCount > 0 && !dismissedHints.has(HINT_KEYS.staleSubscription);
   const showPriceHikeHint = !showStaleHint && priceHikeCount > 0 && !dismissedHints.has(HINT_KEYS.priceHikeDetected);
 
+  // Attention-card dismissals are month-scoped hint rows (a fresh month
+  // resurfaces anything still true). UTC month, matching baselineMonthKey.
+  const alertMonth = new Date().toISOString().slice(0, 7);
+  const dismissedAlerts = {
+    creep:      dismissedHints.has(subscriptionAlertHintKey("creep", alertMonth)),
+    priceHikes: dismissedHints.has(subscriptionAlertHintKey("price_hikes", alertMonth)),
+    stale:      dismissedHints.has(subscriptionAlertHintKey("stale", alertMonth)),
+  };
+
   return (
     <PageShell width="standard" className="space-y-6">
       <PageHeader
@@ -279,6 +288,8 @@ export default async function SubscriptionsPage() {
         excludedMerchants={excludedMerchants}
         forceIncludedMerchants={Array.from(overrides.forceIncludeSet)}
         creep={creep}
+        dismissedAlerts={dismissedAlerts}
+        alertMonth={alertMonth}
       />
     </PageShell>
   );

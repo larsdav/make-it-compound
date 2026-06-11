@@ -64,8 +64,12 @@ Write exactly 3 specific, open-ended coaching questions the coach should ask thi
       env,
       "session_brief",
       () => env.AI.run(MODEL, {
+        // gpt-oss reasoning tokens count against max_tokens — a cap the
+        // model can exhaust mid-reasoning returns null content and the
+        // brief silently loses its suggested topics (same failure as Ask,
+        // 2026-06-11). 1024 covers reasoning + the 3-question JSON array.
         messages:   [{ role: "user", content: prompt }],
-        max_tokens: 300,
+        max_tokens: 1024,
       }, aiRunGatewayOpts("session_brief", 60 * 60 * 4)) as Promise<ReasoningModelOutput>,
       () => ({ choices: [] }),
     );
