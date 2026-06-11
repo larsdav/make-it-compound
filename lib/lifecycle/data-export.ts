@@ -94,7 +94,7 @@ const TABLES: TableSpec[] = [
     columns: "id, win_type, win_title, win_narrative, week_start, email_sent_at" },
 ];
 
-// â”€â”€ requestDataExport â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── requestDataExport ────────────────────────────────────────────────────────
 
 const DAILY_EXPORT_CAP = 3;
 
@@ -169,7 +169,7 @@ export async function requestDataExport(
   return { ok: true, exportId: id };
 }
 
-// â”€â”€ generateExport â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── generateExport ───────────────────────────────────────────────────────────
 
 export interface GeneratedExport {
   bytes: Uint8Array;
@@ -309,7 +309,7 @@ function csvCell(value: unknown): string {
   return s;
 }
 
-// â”€â”€ processNextExport â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── processNextExport ────────────────────────────────────────────────────────
 
 export interface ExportWorkerResult {
   drained: number;

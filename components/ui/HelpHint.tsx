@@ -22,7 +22,7 @@ interface Props {
  *   - Supports rich content + an optional "Learn more" link
  *   - Closes on outside click + Escape
  *
- * Use sparingly â€” every (?) icon is visual noise. If the same explanation is
+ * Use sparingly — every (?) icon is visual noise. If the same explanation is
  * needed in three+ places, move the concept into an /help article and link
  * to it from each HelpHint.
  */
@@ -79,7 +79,7 @@ export default function HelpHint({ children, learnMoreHref, label = "More info",
               className="block mt-2 text-brand-gold underline hover:text-amber-300"
               onClick={() => setOpen(false)}
             >
-              Learn more â†’
+              Learn more →
             </Link>
           )}
         </span>

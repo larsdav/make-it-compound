@@ -87,9 +87,9 @@ function isActiveRoute(pathname: string, href: string): boolean {
  * `/admin*` is fronted by Cloudflare Access. Next's RSC prefetch of these Links
  * gets 302'd to the Access login host on a lapsed session, which fires a
  * connect-src CSP report (the blockedUri is masked to the same-origin
- * `/admin?_rsc=â€¦`). Prefetch is wasted on an Access-gated route anyway, so we
+ * `/admin?_rsc=…`). Prefetch is wasted on an Access-gated route anyway, so we
  * disable it at the source rather than allowlisting Access redirect hosts in
- * the CSP (lib/csp.ts) â€” that was whack-a-mole. (2026-06-08)
+ * the CSP (lib/csp.ts) — that was whack-a-mole. (2026-06-08)
  */
 function isAccessGated(href: string): boolean {
   return href === "/admin" || href.startsWith("/admin/");
@@ -191,7 +191,7 @@ function NavLinks({ pathname, isAdmin, isCoach, userEmail, userFullName, avatarK
     <>
       <nav aria-label="Portal navigation" className="flex-1 py-4 overflow-y-auto overflow-x-hidden">
 
-        {/* â”€â”€ Context switcher (coaches + admins only) â”€â”€ */}
+        {/* ── Context switcher (coaches + admins only) ── */}
         {showSwitcher && (() => {
           const tabs: { ctx: NavContext; href: string; label: string; icon: () => React.ReactElement }[] = [
             { ctx: "client", href: "/app",    label: "My Finances", icon: HomeIcon   },
@@ -252,7 +252,7 @@ function NavLinks({ pathname, isAdmin, isCoach, userEmail, userFullName, avatarK
           );
         })()}
 
-        {/* â”€â”€ Nav sections â”€â”€ */}
+        {/* ── Nav sections ── */}
         {grouped.map(({ section, items: sectionItems }, idx) => {
           const isStaff = section === "staff";
           const label = (isStaff && showSwitcher) ? "" : isStaff ? (isAdmin ? "Admin" : "Coach") : SECTION_LABELS[section];
@@ -264,7 +264,7 @@ function NavLinks({ pathname, isAdmin, isCoach, userEmail, userFullName, avatarK
               key={section}
               className={`${idx > 0 ? "mt-3 pt-3 border-t border-stone-100 dark:border-dark-300" : ""} ${collapsed ? "px-2" : "px-3"}`}
             >
-              {/* Section label â€” toggle button when expanded, hidden when collapsed */}
+              {/* Section label — toggle button when expanded, hidden when collapsed */}
               {label && !collapsed && (
                 <button
                   type="button"
@@ -335,7 +335,7 @@ function NavLinks({ pathname, isAdmin, isCoach, userEmail, userFullName, avatarK
         })}
       </nav>
 
-      {/* â”€â”€ User footer â”€â”€ */}
+      {/* ── User footer ── */}
       {collapsed ? (
         <div className="border-t border-stone-100 dark:border-dark-300 py-4 flex flex-col items-center gap-3">
           <div className="relative group/tip">
@@ -425,7 +425,7 @@ export default function PortalSidebar({
   const moreButtonRef = useRef<HTMLButtonElement>(null);
 
   // Restore collapsed state from localStorage after mount. The cascading re-render
-  // is intentional â€” we can't read localStorage during SSR without a hydration
+  // is intentional — we can't read localStorage during SSR without a hydration
   // mismatch, and a cookie round-trip just for sidebar width isn't worth it.
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -722,7 +722,7 @@ export default function PortalSidebar({
   );
 }
 
-// â”€â”€ Icons â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Icons ────────────────────────────────────────────────────────────────────
 
 function HamburgerIcon() {
   return (

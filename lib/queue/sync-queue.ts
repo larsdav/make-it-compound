@@ -132,7 +132,7 @@ export async function enqueueSync(input: EnqueueSyncInput): Promise<{
   return { enqueued: true, jobId: id };
 }
 
-// â”€â”€ Claim â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Claim ────────────────────────────────────────────────────────────────────
 
 /**
  * Atomic claim via SELECT-then-conditional-UPDATE (D1/SQLite has no
@@ -185,7 +185,7 @@ export async function claimNextJob(depth = 0): Promise<TransactionsSyncJob | nul
   return row ? hydrate(row) : null;
 }
 
-// â”€â”€ Completion / failure â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Completion / failure ─────────────────────────────────────────────────────
 
 export async function completeJob(
   jobId: string,
@@ -271,7 +271,7 @@ export async function markJobDeadLetter(jobId: string): Promise<void> {
     .run();
 }
 
-// â”€â”€ Status getters â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Status getters ────────────────────────────────────────────────────────────
 
 export async function getJob(jobId: string): Promise<TransactionsSyncJob | null> {
   const env = await getEnvAsync();

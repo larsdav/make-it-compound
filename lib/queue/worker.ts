@@ -202,7 +202,7 @@ async function processOneJob(job: TransactionsSyncJob): Promise<JobOutcome> {
   }
 }
 
-// â”€â”€ Plaid sync â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Plaid sync ───────────────────────────────────────────────────────────────
 
 /**
  * Execute the right sync flavour for the job's Plaid item.

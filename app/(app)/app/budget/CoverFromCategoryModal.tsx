@@ -18,14 +18,14 @@ interface Props {
   open:           boolean;
   onClose:        () => void;
   toRow:          BudgetRow;
-  /** Same-month budgets for every OTHER expense category â€” the source
+  /** Same-month budgets for every OTHER expense category — the source
    *  candidates the user can pull from. Filtered by the caller. */
   fromCandidates: BudgetRow[];
   /** Amount the user is short by (default suggested amount). */
   defaultShortCents: number;
   /** How much has already been spent in the destination category this
    *  month. Surfaced in the success toast so users understand a "cover"
-   *  is a budget rebalance â€” it does NOT magically restore the dollars
+   *  is a budget rebalance — it does NOT magically restore the dollars
    *  they already spent. */
   toSpentCents?:  number;
   month:          string; // YYYY-MM-01
@@ -76,8 +76,8 @@ export default function CoverFromCategoryModal({
         note:             note.trim() || undefined,
       });
     } catch (e) {
-      // Server action threw (dropped connection / aborted RPC) â€” clear saving
-      // so the button isn't stuck on "Movingâ€¦".
+      // Server action threw (dropped connection / aborted RPC) — clear saving
+      // so the button isn't stuck on "Moving…".
       logClientError("budget.cover_failed", e, { module: "budget.cover" });
       setSaving(false);
       toast.error("Couldn't reach the server. Check your connection and try again.");
@@ -96,7 +96,7 @@ export default function CoverFromCategoryModal({
     const spent = toSpentCents ?? 0;
     const remaining = Math.max(0, newBudget - spent);
     toast.success(
-      `${toName} budget now ${fmt(newBudget)} â€” ${fmt(spent)} spent, ${fmt(remaining)} left to use this month`,
+      `${toName} budget now ${fmt(newBudget)} — ${fmt(spent)} spent, ${fmt(remaining)} left to use this month`,
     );
     onClose();
     router.refresh();
@@ -123,7 +123,7 @@ export default function CoverFromCategoryModal({
             </h2>
             <p className="text-xs text-gray-500 dark:text-paper/70 mt-1">
               Shifts budget dollars from one category to another. It doesn&apos;t
-              move real money â€” your account balances and spent totals stay
+              move real money — your account balances and spent totals stay
               the same.
             </p>
           </div>
@@ -157,7 +157,7 @@ export default function CoverFromCategoryModal({
               >
                 {sortedCandidates.map((c) => (
                   <option key={c.category_id} value={c.category_id}>
-                    {c.categories?.icon} {c.categories?.name} â€” {fmt(c.amount_cents)} budgeted
+                    {c.categories?.icon} {c.categories?.name} — {fmt(c.amount_cents)} budgeted
                   </option>
                 ))}
               </select>
@@ -210,7 +210,7 @@ export default function CoverFromCategoryModal({
                 disabled={saving || overshoot || amountCents <= 0}
                 className="flex-1 px-4 py-2.5 bg-brand-green text-white rounded-xl text-sm font-semibold hover:bg-emerald-800 disabled:opacity-50"
               >
-                {saving ? "Movingâ€¦" : `Move ${fmt(amountCents || 0)}`}
+                {saving ? "Moving…" : `Move ${fmt(amountCents || 0)}`}
               </button>
             </div>
           </form>

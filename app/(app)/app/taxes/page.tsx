@@ -51,7 +51,7 @@ export default async function TaxesPage({
   const env = await getEnvAsync();
   const sp = await searchParams;
 
-  // Year selection â€” default to prior year during Jan 1â€“Apr 15 filing window.
+  // Year selection — default to prior year during Jan 1–Apr 15 filing window.
   const parsedYear = sp.year ? parseInt(sp.year, 10) : NaN;
   const taxYear = Number.isFinite(parsedYear) && parsedYear >= 2000 && parsedYear <= 2100
     ? parsedYear
@@ -72,7 +72,7 @@ export default async function TaxesPage({
   const catSc = householdScopeSql(scope, "user_id");
   const txnSc = householdScopeSql(scope, "user_id");
 
-  // Pull everything in parallel â€” categories + per-category spend + tax inputs
+  // Pull everything in parallel — categories + per-category spend + tax inputs
   // + interest-paid breakdown by account subtype (for mortgage / student loan
   // hints) + top transactions per tax line (drill-down).
   const { interestId } = await ensureSystemCategories(user.id, env);
@@ -111,7 +111,7 @@ export default async function TaxesPage({
   const spendByCategory = new Map((spendRes.results ?? []).map((r) => [r.category_id, r.total]));
 
   // Household scope returns each member's personal copy of seeded
-  // defaults â€” so "Charity" can appear twice (one row per member) and
+  // defaults — so "Charity" can appear twice (one row per member) and
   // duplicate in the "Tag categories as deductible" list. Dedupe by
   // case-insensitive name, keeping any tax_line that was set on any
   // copy, summing per-id spend across all copies for the totals later.
@@ -142,7 +142,7 @@ export default async function TaxesPage({
   }
 
   // Estimate mortgage / student-loan interest from the interest category split
-  // by account subtype â€” used as a fallback hint when the user hasn't entered
+  // by account subtype — used as a fallback hint when the user hasn't entered
   // 1098 / 1098-E amounts yet.
   const interestAccountIds = (interestByAcctRes.results ?? [])
     .map(r => r.account_id).filter(Boolean) as string[];
@@ -185,7 +185,7 @@ export default async function TaxesPage({
     byTaxLine[cat.tax_line]!.categories.push({ id: cat.id, name: cat.name, icon: cat.icon, cents: spent });
   }
 
-  // â”€â”€ Build Schedule A itemized total with proper caps + floors â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // ── Build Schedule A itemized total with proper caps + floors ──────────────
   const fs = inputs.filingStatus;
 
   const charitableAuto    = byTaxLine.charitable?.totalCents ?? 0;
@@ -215,7 +215,7 @@ export default async function TaxesPage({
   const itemizedWins  = stdDeduction !== null && itemizedTotal > stdDeduction;
 
   // Drill-down: top 5 transactions per tax line, computed only for lines that
-  // have spend. Single query per active line â€” could be batched but at â‰¤ 6
+  // have spend. Single query per active line — could be batched but at ≤ 6
   // active lines the round-trip cost is fine (D1 is co-located).
   const activeLineCategoryIds = Object.values(byTaxLine).flatMap((g) => g.categories.map(c => c.id));
   const drillByLine: Record<string, { date: string; merchant: string; cents: number }[]> = {};
@@ -250,8 +250,8 @@ export default async function TaxesPage({
     <PageShell width="standard" className="space-y-6">
       <PageHeader
         eyebrow="Taxes"
-        title={`Tax Summary â€” ${taxYear}`}
-        description="Enter your filing status + 1098s for accurate totals. This is a planning tool â€” always verify with a tax pro."
+        title={`Tax Summary — ${taxYear}`}
+        description="Enter your filing status + 1098s for accurate totals. This is a planning tool — always verify with a tax pro."
         action={<YearPicker current={taxYear} years={years} />}
       />
 
@@ -267,7 +267,7 @@ export default async function TaxesPage({
         charitableExtraCents={inputs.charitableExtraCents}
       />
 
-      {/* Standard vs itemized â€” the most important call */}
+      {/* Standard vs itemized — the most important call */}
       {fs && stdDeduction !== null ? (
         <div className={`rounded-2xl shadow-sm overflow-hidden ${itemizedWins ? "bg-emerald-50 dark:bg-emerald-950/30" : "bg-amber-50 dark:bg-amber-950/30"}`}>
           <div className="px-4 sm:px-5 py-4 border-b border-stone-100/60 dark:border-dark-300">
@@ -280,7 +280,7 @@ export default async function TaxesPage({
                 : "Standard deduction is higher, based on amounts entered"}
             </h2>
             <p className="text-xs text-gray-600 dark:text-paper/70 mt-1">
-              {FILING_STATUS_LABELS[fs]} Â· {taxYear} Â· Verify with a tax professional before filing
+              {FILING_STATUS_LABELS[fs]} · {taxYear} · Verify with a tax professional before filing
             </p>
           </div>
           <div className="grid grid-cols-2 divide-x divide-stone-100 dark:divide-dark-300">
@@ -307,7 +307,7 @@ export default async function TaxesPage({
       {/* Schedule A breakdown */}
       {hasItemizedData && (
         <div className="space-y-3">
-          <h2 className="text-lg font-bold text-brand-black dark:text-paper px-1">Schedule A Itemized â€” {taxYear}</h2>
+          <h2 className="text-lg font-bold text-brand-black dark:text-paper px-1">Schedule A Itemized — {taxYear}</h2>
 
           {/* Mortgage interest */}
           {mortgageInterest > 0 && (
@@ -315,7 +315,7 @@ export default async function TaxesPage({
               title="Mortgage Interest"
               note={mortgageFromForm
                 ? "From your 1098 Box 1"
-                : `Estimated from mortgage account interest charges â€” enter the 1098 Box 1 amount above for accuracy`}
+                : `Estimated from mortgage account interest charges — enter the 1098 Box 1 amount above for accuracy`}
               cents={mortgageInterest}
               warning={!mortgageFromForm && mortgageInterest > 0}
             />
@@ -326,7 +326,7 @@ export default async function TaxesPage({
             <DeductionCard
               title="State & local taxes (SALT)"
               note={saltGross > saltCap
-                ? `${fmt(saltGross)} paid Â· capped at ${fmt(saltCap)}`
+                ? `${fmt(saltGross)} paid · capped at ${fmt(saltCap)}`
                 : "Within the SALT cap"}
               cents={saltApplied}
               cappedFrom={saltGross > saltCap ? saltGross : undefined}
@@ -357,7 +357,7 @@ export default async function TaxesPage({
             <DeductionCard
               title="Medical Expenses"
               note={inputs.agiCents
-                ? `${fmt(medicalGross)} gross Â· 7.5%-of-AGI floor: ${fmt(medicalFloor)}`
+                ? `${fmt(medicalGross)} gross · 7.5%-of-AGI floor: ${fmt(medicalFloor)}`
                 : "Enter AGI above to apply the 7.5% floor"}
               cents={medicalDeductible}
               cappedFrom={medicalDeductible < medicalGross ? medicalGross : undefined}
@@ -381,7 +381,7 @@ export default async function TaxesPage({
           <p className="text-xs font-bold text-sky-700 dark:text-sky-300 uppercase tracking-wider mb-1">Above-the-line adjustment</p>
           <h3 className="text-sm font-bold text-brand-black dark:text-paper">Student Loan Interest (1098-E)</h3>
           <p className="text-xs text-gray-500 dark:text-paper/70 mt-0.5">
-            {studentLoanFromForm ? "From your 1098-E" : "Estimated from student loan account interest charges"} Â·
+            {studentLoanFromForm ? "From your 1098-E" : "Estimated from student loan account interest charges"} ·
             capped at {fmt0(studentLoanCap)}
           </p>
           <div className="mt-3 flex items-baseline justify-between">
@@ -426,7 +426,7 @@ export default async function TaxesPage({
         taxLineLabels={TAX_LINE_LABELS}
       />
 
-      {/* Empty state â€” no inputs AND no tagged categories */}
+      {/* Empty state — no inputs AND no tagged categories */}
       {!hasItemizedData && !inputs.filingStatus && Object.keys(byTaxLine).length === 0 && (
         <div className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm p-6 sm:p-8 text-center space-y-3">
           <div className="text-3xl">ðŸ“‹</div>
@@ -456,13 +456,13 @@ export default async function TaxesPage({
       </div>
 
       <p className="text-xs text-gray-400 text-center px-4">
-        Totals reflect {taxYear} spending in tagged categories + manual inputs. <strong>Not tax advice</strong> â€” confirm with a tax professional before filing.
+        Totals reflect {taxYear} spending in tagged categories + manual inputs. <strong>Not tax advice</strong> — confirm with a tax professional before filing.
       </p>
     </PageShell>
   );
 }
 
-// â”€â”€ Subcomponents â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Subcomponents ─────────────────────────────────────────────────────────
 
 function DeductionCard({
   title, note, cents, cappedFrom, warning, children,
@@ -481,7 +481,7 @@ function DeductionCard({
           <h3 className="text-sm font-semibold text-brand-black dark:text-paper truncate">{title}</h3>
           {note && (
             <p className={`text-[11px] mt-0.5 ${warning ? "text-amber-700 dark:text-amber-300" : "text-gray-500 dark:text-paper/70"}`}>
-              {warning && "âš  "}{note}
+              {warning && "⚠ "}{note}
             </p>
           )}
         </div>
@@ -501,7 +501,7 @@ function DrillDown({ rows }: { rows: { date: string; merchant: string; cents: nu
   return (
     <details className="bg-stone-50 dark:bg-dark-800/40">
       <summary className="px-4 sm:px-5 py-2 text-[11px] font-semibold text-gray-500 dark:text-paper/70 cursor-pointer hover:text-brand-black dark:hover:text-paper">
-        Top {rows.length} transactions â†’
+        Top {rows.length} transactions →
       </summary>
       <div className="divide-y divide-stone-100 dark:divide-dark-300">
         {rows.map((r, i) => (

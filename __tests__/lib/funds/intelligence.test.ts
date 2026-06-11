@@ -1,12 +1,12 @@
 ﻿/**
  * Tests for lib/funds/intelligence.ts
  *
- *   1. projectFromMetrics â€” pure compounding math, low/expected/high bands
- *   2. lookupSymbol â€” cache hit + uppercase normalization
- *   3. lookupMany â€” dedupes symbols + maps results by symbol
- *   4. ensurePlaceholder â€” initial status depends on FMP_API_KEY,
+ *   1. projectFromMetrics — pure compounding math, low/expected/high bands
+ *   2. lookupSymbol — cache hit + uppercase normalization
+ *   3. lookupMany — dedupes symbols + maps results by symbol
+ *   4. ensurePlaceholder — initial status depends on FMP_API_KEY,
  *      priority=1 path bumps an existing row
- *   5. searchCachedSymbols â€” symbol-prefix beats name match in ordering
+ *   5. searchCachedSymbols — symbol-prefix beats name match in ordering
  */
 
 import { createMockEnv } from "../../../__mocks__/cfEnvMock";
@@ -60,9 +60,9 @@ describe("projectFromMetrics", () => {
     const p = projectFromMetrics(100, 1000, 1000, 1500, [10]);
     expect(p).toHaveLength(1);
     const [y10] = p;
-    // Expected: 1000 * 1.10^10 â‰ˆ 2593.74 â†’ 259,374 cents
+    // Expected: 1000 * 1.10^10 ≈ 2593.74 → 259,374 cents
     expect(y10!.expected_cents).toBe(Math.round(100_000 * Math.pow(1.10, 10)));
-    // Low: 1000 * (1.10 - 0.15)^10 = 1000 * 0.95^10 â‰ˆ 598.74
+    // Low: 1000 * (1.10 - 0.15)^10 = 1000 * 0.95^10 ≈ 598.74
     expect(y10!.low_cents).toBe(Math.round(100_000 * Math.pow(0.95, 10)));
     // High: 1000 * 1.25^10
     expect(y10!.high_cents).toBe(Math.round(100_000 * Math.pow(1.25, 10)));
@@ -77,7 +77,7 @@ describe("projectFromMetrics", () => {
   });
 
   it("clamps catastrophic-low CAGR so principal can't go below -50% per year", () => {
-    // CAGR -10% (negative 1000 bps), stdev 80% (8000 bps) â†’ cagr-stdev = -90%
+    // CAGR -10% (negative 1000 bps), stdev 80% (8000 bps) → cagr-stdev = -90%
     // Without the clamp, principal would near-zero out at -90% compounded.
     // The clamp at -50% keeps the band visible.
     const [p] = projectFromMetrics(10, 1000, -1000, 8000, [10]);

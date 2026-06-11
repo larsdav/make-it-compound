@@ -72,7 +72,7 @@ export async function recordWebhookEvent(input: RecordWebhookInput): Promise<Rec
   return { eventId: existing.id, isDuplicate: true, existingStatus: existing.status };
 }
 
-// â”€â”€ State transitions â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── State transitions ────────────────────────────────────────────────────────
 
 export async function markEventProcessing(eventId: string): Promise<void> {
   const env = await getEnvAsync();

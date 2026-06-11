@@ -23,14 +23,14 @@ export interface ClientRow {
 type Filter = "all" | "active" | "needs_attention" | "inactive";
 
 function fmtDate(iso: string | null): string {
-  if (!iso) return "â€”";
+  if (!iso) return "—";
   return new Date(iso).toLocaleDateString("en-US", {
     month: "short", day: "numeric", year: "numeric", timeZone: "UTC",
   });
 }
 
 function fmtSessionDate(iso: string | null): string {
-  if (!iso) return "â€”";
+  if (!iso) return "—";
   const d = new Date(iso);
   const now = new Date();
   const diffMs = d.getTime() - now.getTime();
@@ -146,7 +146,7 @@ export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
           <input
             id="coach-clients-search"
             type="search"
-            placeholder="Search by nameâ€¦"
+            placeholder="Search by name…"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             className="w-full sm:w-64 rounded-xl border border-stone-200 dark:border-dark-200 px-3 py-1.5 text-sm bg-white dark:bg-dark-700 text-brand-black dark:text-paper placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-brand-green"
@@ -160,7 +160,7 @@ export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
         </div>
       ) : (
         <>
-          {/* Mobile: card stack â€” the table's min-width forces horizontal
+          {/* Mobile: card stack — the table's min-width forces horizontal
               scrolling on phones, so below md we render the same data as
               tappable cards instead. */}
           <ul className="md:hidden space-y-3">
@@ -178,7 +178,7 @@ export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
                         Last active {c.lastActiveAt ? fmtDate(c.lastActiveAt) : "Never"}
                         {c.nextSessionAt && (
                           <span className={`ml-2 font-semibold ${new Date(c.nextSessionAt) <= new Date() ? "text-rose-600" : "text-brand-green"}`}>
-                            Â· {fmtSessionDate(c.nextSessionAt)}
+                            · {fmtSessionDate(c.nextSessionAt)}
                           </span>
                         )}
                       </p>
@@ -187,7 +187,7 @@ export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
                       href={`/coach/clients/${c.customerId}`}
                       className="shrink-0 text-sm font-semibold text-brand-green dark:text-emerald-400 hover:underline"
                     >
-                      View â†’
+                      View →
                     </Link>
                   </div>
                   <div className="flex flex-wrap items-center gap-2 mt-3">
@@ -201,7 +201,7 @@ export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
                         className="ml-auto text-xs font-semibold text-amber-700 dark:text-brand-gold-light hover:underline disabled:opacity-50 min-h-[32px]"
                         title="Send a check-in email"
                       >
-                        {pendingNudge && nudgingId === c.customerId ? "Sendingâ€¦" : "Nudge"}
+                        {pendingNudge && nudgingId === c.customerId ? "Sending…" : "Nudge"}
                       </button>
                     )}
                   </div>
@@ -242,7 +242,7 @@ export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
                           {fmtSessionDate(c.nextSessionAt)}
                         </span>
                       ) : (
-                        <span className="text-gray-500 dark:text-paper/70">â€”</span>
+                        <span className="text-gray-500 dark:text-paper/70">—</span>
                       )}
                     </td>
                     <td className="px-6 py-4 text-sm"><BudgetBadge health={c.budgetHealth} budgetedCents={c.budgetedCents} spentCents={c.spentCents} /></td>
@@ -256,14 +256,14 @@ export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
                           className="mr-3 text-xs font-semibold text-amber-700 dark:text-brand-gold-light hover:underline disabled:opacity-50"
                           title="Send a check-in email"
                         >
-                          {pendingNudge && nudgingId === c.customerId ? "Sendingâ€¦" : "Nudge"}
+                          {pendingNudge && nudgingId === c.customerId ? "Sending…" : "Nudge"}
                         </button>
                       )}
                       <Link
                         href={`/coach/clients/${c.customerId}`}
                         className="text-sm font-semibold text-brand-green dark:text-emerald-400 hover:underline"
                       >
-                        View â†’
+                        View →
                       </Link>
                     </td>
                   </tr>

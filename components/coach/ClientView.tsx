@@ -9,15 +9,15 @@ import ClientTransactions from "./ClientTransactions";
 
 /**
  * Read-only client view shared by:
- *   â€¢ /coach/clients/[id]            â€” used by coaches with an active connection
- *   â€¢ /admin/clients/[customerId]    â€” used by the platform admin (bypass)
+ *   • /coach/clients/[id]            — used by coaches with an active connection
+ *   • /admin/clients/[customerId]    — used by the platform admin (bypass)
  *
  * Same data, same layout. Caller has already done the access check + access
  * logging; we just render.
  */
 export interface ClientViewProps {
   customerId:    string;
-  /** "/coach" or "/admin/clients" â€” controls the "back" link. */
+  /** "/coach" or "/admin/clients" — controls the "back" link. */
   backHref:      string;
   backLabel:     string;
   /** Banner shown when the viewer is admin without an explicit connection. */
@@ -115,14 +115,14 @@ export default async function ClientView({ customerId, backHref, backLabel, isAd
   const now = new Date();
   const monthStart = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01`;
 
-  // Last 6 calendar months (oldest â†’ newest) for the cash-flow trend.
+  // Last 6 calendar months (oldest → newest) for the cash-flow trend.
   const trendMonths = Array.from({ length: 6 }, (_, i) => {
     const m = new Date(now.getFullYear(), now.getMonth() - (5 - i), 1);
     return `${m.getFullYear()}-${String(m.getMonth() + 1).padStart(2, "0")}`;
   });
   const trendStart = `${trendMonths[0]}-01`;
 
-  // Cashflow exclusion â€” mirrors what analytics + weekly-score use so the
+  // Cashflow exclusion — mirrors what analytics + weekly-score use so the
   // savings rate here matches what the client sees in their own app.
   const transferCatIds = await getTransferCategoryIds(customerId, env).catch(() => [] as string[]);
   const cashExcl = transferExclusionClause(transferCatIds);
@@ -134,7 +134,7 @@ export default async function ClientView({ customerId, backHref, backLabel, isAd
       .first<{ full_name: string | null; created_at: string }>(),
     env.DB_CORE
       .prepare(
-        // Coach view mirrors what the client sees on their accounts page â€”
+        // Coach view mirrors what the client sees on their accounts page —
         // disconnected banks are hidden so net-worth totals match.
         `SELECT id, name, type, subtype, current_balance_cents
          FROM accounts
@@ -220,7 +220,7 @@ export default async function ClientView({ customerId, backHref, backLabel, isAd
     ? Math.round(Math.max(0, (incomeCents - expenseCents) / incomeCents) * 100)
     : null;
 
-  // â”€â”€ Splits â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // ── Splits ──────────────────────────────────────────────────────────────
   // Split parents have a NULL category_id, so without folding splits back in
   // the coach's per-category spend (spendByCat) drops split money into a bare
   // "Uncategorized" bucket and the recent-tx list shows split rows with no
@@ -232,7 +232,7 @@ export default async function ClientView({ customerId, backHref, backLabel, isAd
   // directly by parent id rather than reusing the month-bounded helper.
   const splitsByParent = new Map<string, SplitDisplay[]>();
   const recentTxIds = recentTx.map((t) => t.id);
-  // D1 caps bound parameters at 100 per query â€” chunks must stay under that
+  // D1 caps bound parameters at 100 per query — chunks must stay under that
   // (a 500-id chunk threw D1_ERROR "too many SQL variables" on any client
   // with 100+ recent transactions, 2026-06-10).
   const D1_CHUNK = 90;
@@ -312,12 +312,12 @@ export default async function ClientView({ customerId, backHref, backLabel, isAd
       budgetedCents: budgetByCatId.get(id) ?? 0,
       spentCents: spentByCatId.get(id) ?? 0,
     }))
-    // Only show rows the coach can act on â€” either budgeted or actually spent.
+    // Only show rows the coach can act on — either budgeted or actually spent.
     .filter((r) => r.budgetedCents > 0 || r.spentCents > 0)
     .sort((a, b) => b.spentCents - a.spentCents)
     .slice(0, 10);
 
-  // Cash-flow trend â€” map grouped results onto the fixed 6-month window so
+  // Cash-flow trend — map grouped results onto the fixed 6-month window so
   // months with no activity still render a zero bar.
   const trendByMonth = new Map<string, { income: number; expense: number }>();
   for (const r of trendRes.results ?? []) trendByMonth.set(r.month, { income: r.income, expense: r.expense });
@@ -343,7 +343,7 @@ export default async function ClientView({ customerId, backHref, backLabel, isAd
 
       {isAdminBypass && (
         <div className="mt-4 bg-amber-50 border border-amber-200 rounded-xl px-4 py-2 text-xs text-amber-800 inline-block">
-          Admin access â€” viewing without a coach connection. This is logged with an ADMIN_ prefix in the client&apos;s transparency log.
+          Admin access — viewing without a coach connection. This is logged with an ADMIN_ prefix in the client&apos;s transparency log.
         </div>
       )}
 
@@ -354,7 +354,7 @@ export default async function ClientView({ customerId, backHref, backLabel, isAd
             {profile?.full_name ?? "(no name set)"}
           </h1>
           <p className="text-sm text-gray-500 dark:text-paper/70 mt-1">
-            Client since {profile?.created_at ? new Date(profile.created_at).toLocaleDateString("en-US", { timeZone: "UTC" }) : "â€”"}
+            Client since {profile?.created_at ? new Date(profile.created_at).toLocaleDateString("en-US", { timeZone: "UTC" }) : "—"}
           </p>
         </div>
         <ClientSnapshotPdfButton
@@ -388,13 +388,13 @@ export default async function ClientView({ customerId, backHref, backLabel, isAd
         </div>
         <div className="bg-white dark:bg-dark-700 rounded-2xl p-5 shadow-sm">
           <p className="text-xs font-semibold text-gray-500 dark:text-paper/70 uppercase tracking-wider mb-2">
-            Income Â· {now.toLocaleDateString("en-US", { month: "short" })}
+            Income · {now.toLocaleDateString("en-US", { month: "short" })}
           </p>
           <p className="text-2xl font-bold text-brand-black dark:text-paper tabular-nums">{fmtWhole(incomeCents)}</p>
         </div>
         <div className="bg-white dark:bg-dark-700 rounded-2xl p-5 shadow-sm">
           <p className="text-xs font-semibold text-gray-500 dark:text-paper/70 uppercase tracking-wider mb-2">
-            Spent Â· {now.toLocaleDateString("en-US", { month: "short" })}
+            Spent · {now.toLocaleDateString("en-US", { month: "short" })}
           </p>
           <p className={`text-2xl font-bold tabular-nums ${expenseCents > incomeCents && incomeCents > 0 ? "text-rose-600 dark:text-rose-400" : "text-brand-black dark:text-paper"}`}>
             {fmtWhole(expenseCents)}
@@ -412,18 +412,18 @@ export default async function ClientView({ customerId, backHref, backLabel, isAd
             savingsRatePct >= 20   ? "text-emerald-700 dark:text-emerald-400" :
             savingsRatePct >= 10   ? "text-amber-700 dark:text-amber-400"   : "text-rose-600 dark:text-rose-400"
           }`}>
-            {savingsRatePct === null ? "â€”" : `${savingsRatePct}%`}
+            {savingsRatePct === null ? "—" : `${savingsRatePct}%`}
           </p>
           <p className="text-xs text-gray-500 dark:text-paper/70 mt-1">This Month</p>
         </div>
       </div>
 
-      {/* â”€â”€ Cash-flow trend (6 months) â”€â”€ */}
+      {/* ── Cash-flow trend (6 months) ── */}
       <section className="mb-10" aria-label="Six-month cash flow">
-        <h2 className="text-sm font-bold text-brand-black dark:text-paper mb-3">Cash Flow â€” Last 6 Months</h2>
+        <h2 className="text-sm font-bold text-brand-black dark:text-paper mb-3">Cash Flow — Last 6 Months</h2>
         <div className="bg-white dark:bg-dark-700 rounded-2xl p-6 shadow-sm">
           {!hasTrend ? (
-            <p className="text-sm text-gray-500 dark:text-paper/70 text-center py-4">Not enough history yet â€” check back once a few weeks of transactions have synced.</p>
+            <p className="text-sm text-gray-500 dark:text-paper/70 text-center py-4">Not enough history yet — check back once a few weeks of transactions have synced.</p>
           ) : (
             <>
               <div className="flex items-end gap-3" role="img" aria-label="Monthly income versus spending for the last six months">
@@ -452,10 +452,10 @@ export default async function ClientView({ customerId, backHref, backLabel, isAd
         </div>
       </section>
 
-      {/* â”€â”€ Budget vs. actual (per category, current month) â”€â”€ */}
+      {/* ── Budget vs. actual (per category, current month) ── */}
       <section className="mb-10" aria-label="Budget versus actual">
         <h2 className="text-sm font-bold text-brand-black dark:text-paper mb-3">
-          Budget vs. Actual â€” {now.toLocaleDateString("en-US", { month: "long" })}
+          Budget vs. Actual — {now.toLocaleDateString("en-US", { month: "long" })}
         </h2>
         <div className="bg-white dark:bg-dark-700 rounded-2xl p-6 shadow-sm">
           {budgetVsActual.length === 0 ? (
@@ -474,7 +474,7 @@ export default async function ClientView({ customerId, backHref, backLabel, isAd
                       <span className="font-medium text-brand-black dark:text-paper truncate">{r.name}</span>
                       <span className={`tabular-nums shrink-0 ${over ? "text-rose-600 dark:text-rose-400 font-semibold" : "text-gray-500 dark:text-paper/70"}`}>
                         {fmt(r.spentCents)}
-                        {hasBudget ? <> / {fmt(r.budgetedCents)}</> : <span className="text-gray-500 dark:text-paper/70"> Â· No Budget</span>}
+                        {hasBudget ? <> / {fmt(r.budgetedCents)}</> : <span className="text-gray-500 dark:text-paper/70"> · No Budget</span>}
                         {over && <span className="ml-2 text-xs">Over</span>}
                       </span>
                     </div>
@@ -493,7 +493,7 @@ export default async function ClientView({ customerId, backHref, backLabel, isAd
         </div>
       </section>
 
-      {/* â”€â”€ Goals â€” visible to coach so on-track conversations are data-driven. â”€â”€ */}
+      {/* ── Goals — visible to coach so on-track conversations are data-driven. ── */}
       <section className="mb-10" aria-label="Client savings goals">
         <h2 className="text-sm font-bold text-brand-black dark:text-paper mb-3">Goals</h2>
         <div className="bg-white dark:bg-dark-700 rounded-2xl overflow-hidden shadow-sm">
@@ -546,11 +546,11 @@ export default async function ClientView({ customerId, backHref, backLabel, isAd
                     {g.target_date && g.monthsRemaining !== null && g.pct < 100 && (
                       <p className="text-xs text-gray-500 dark:text-paper/70 mt-2">
                         {g.monthsRemaining === 0
-                          ? `Target date ${new Date(g.target_date + "T00:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })} â€” Overdue`
+                          ? `Target date ${new Date(g.target_date + "T00:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })} — Overdue`
                           : `${g.monthsRemaining} month${g.monthsRemaining === 1 ? "" : "s"} left`}
                         {g.monthlyNeeded !== null && g.pct < 100 && (
                           <span className="ml-2">
-                            Â· Needs {fmt(g.monthlyNeeded)}/mo to finish
+                            · Needs {fmt(g.monthlyNeeded)}/mo to finish
                           </span>
                         )}
                       </p>

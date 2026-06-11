@@ -5,7 +5,7 @@
  * client component because the conic-gradient fill animates on mount and
  * the expand/collapse for the component breakdown is local state.
  *
- * No chart library â€” pure CSS conic-gradient. Color band thresholds match
+ * No chart library — pure CSS conic-gradient. Color band thresholds match
  * narrativeBand() in lib/health-score.ts.
  */
 
@@ -43,7 +43,7 @@ export function BudgetHealthScore({ initialData }: { initialData?: Payload }) {
   const [expanded, setExpanded] = useState(false);
 
   useEffect(() => {
-    // Seeded server-side (score row exists with a persisted narrative) â€”
+    // Seeded server-side (score row exists with a persisted narrative) —
     // skip the client fetch. The fetch path remains for the cold case
     // (no score yet, or narrative not yet generated), which is the only
     // path that may spend the lazy AI narrative call.
@@ -77,7 +77,7 @@ export function BudgetHealthScore({ initialData }: { initialData?: Payload }) {
     );
   }
 
-  // First-time user â€” gentle empty state with an on-demand compute. The
+  // First-time user — gentle empty state with an on-demand compute. The
   // weekly cron runs Mondays at 09:00 UTC; this button lets users who
   // signed up after Monday morning (or whose first eligible week landed
   // mid-week) get a score without waiting until next Monday.
@@ -96,7 +96,7 @@ export function BudgetHealthScore({ initialData }: { initialData?: Payload }) {
           <button
             type="button"
             onClick={() => setExpanded(true)}
-            aria-label={`Health Score ${score} of 100 â€” tap to open breakdown`}
+            aria-label={`Health Score ${score} of 100 — tap to open breakdown`}
             className="relative shrink-0 rounded-full focus:outline-none focus:ring-2 focus:ring-brand-green focus:ring-offset-2 dark:focus:ring-offset-dark-700"
           >
             <div
@@ -125,7 +125,7 @@ export function BudgetHealthScore({ initialData }: { initialData?: Payload }) {
               <h2 className="text-xs sm:text-sm font-bold text-brand-black dark:text-paper uppercase tracking-wider">Health Score</h2>
               {delta !== null && delta !== 0 && (
                 <span className={`text-[11px] sm:text-xs font-semibold ${delta > 0 ? "text-emerald-600" : "text-rose-600"}`}>
-                  {delta > 0 ? "â†‘" : "â†“"} {Math.abs(delta)} vs last week
+                  {delta > 0 ? "↑" : "↓"} {Math.abs(delta)} vs last week
                 </span>
               )}
             </div>
@@ -137,7 +137,7 @@ export function BudgetHealthScore({ initialData }: { initialData?: Payload }) {
               onClick={() => setExpanded(true)}
               className="self-start mt-2 text-xs font-semibold text-brand-green dark:text-brand-gold-light underline underline-offset-2 hover:opacity-100 opacity-80 focus:outline-none focus:opacity-100 focus:ring-2 focus:ring-current rounded transition-opacity"
             >
-              Show more â†’
+              Show more →
             </button>
           </div>
         </div>
@@ -204,14 +204,14 @@ function HealthScoreModal({ score, color, arcPct, delta, narrative, components, 
           aria-label="Close"
           className="absolute top-3 right-3 w-11 h-11 grid place-items-center text-gray-400 hover:text-gray-700 dark:hover:text-paper focus:outline-none focus:ring-2 focus:ring-brand-green rounded-lg z-10"
         >
-          <span aria-hidden="true" className="text-xl">âœ•</span>
+          <span aria-hidden="true" className="text-xl">✕</span>
         </button>
 
         <div className="p-6 sm:p-8">
           <h2 id="health-modal-title" className="text-xs sm:text-sm font-bold text-brand-black dark:text-paper uppercase tracking-wider mb-1">Budget Health Score</h2>
           {delta !== null && delta !== 0 && (
             <p className={`text-xs font-semibold mb-4 ${delta > 0 ? "text-emerald-600" : "text-rose-600"}`}>
-              {delta > 0 ? "â†‘" : "â†“"} {Math.abs(delta)} vs last week
+              {delta > 0 ? "↑" : "↓"} {Math.abs(delta)} vs last week
             </p>
           )}
 
@@ -282,7 +282,7 @@ function EmptyStateWithCompute({ onComputed }: { onComputed: () => void }) {
       }
       onComputed();
     } catch {
-      setError("Network error â€” try again");
+      setError("Network error — try again");
     } finally {
       setBusy(false);
     }
@@ -301,7 +301,7 @@ function EmptyStateWithCompute({ onComputed }: { onComputed: () => void }) {
         aria-busy={busy}
         className="px-4 py-2 rounded-xl bg-brand-green text-white text-sm font-semibold hover:bg-emerald-800 transition-colors disabled:opacity-50 min-h-[44px]"
       >
-        {busy ? "Calculatingâ€¦" : "Calculate now"}
+        {busy ? "Calculating…" : "Calculate now"}
       </button>
       {error && (
         <p className="text-xs text-rose-600 dark:text-rose-400 mt-3" role="alert">{error}</p>

@@ -117,7 +117,7 @@ async function userIdForCustomer(stripeCustomerId: string): Promise<string | nul
   return row?.user_id ?? null;
 }
 
-// â”€â”€ Event handlers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Event handlers ───────────────────────────────────────────────────────────
 
 async function handleSubscriptionUpsert(sub: Stripe.Subscription, isCreated: boolean) {
   const customerId = typeof sub.customer === "string" ? sub.customer : sub.customer.id;
@@ -513,7 +513,7 @@ async function handleTrialWillEnd(sub: Stripe.Subscription) {
   void sendTrialEndingEmail(email, trialEnd, tz).catch((err) => log.error("trial_ending_email_failed", { err }));
 }
 
-// â”€â”€ Coach subscription upsert â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Coach subscription upsert ───────────────────────────────────────────────
 
 async function upsertCoachSubscription(
   sub: Stripe.Subscription,
@@ -625,7 +625,7 @@ async function upsertCoachSubscription(
     .run();
 }
 
-// â”€â”€ Dedupe via webhook_events (compound-audit) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Dedupe via webhook_events (compound-audit) ──────────────────────────────
 
 async function alreadyProcessed(eventId: string): Promise<boolean> {
   const env = await getEnvAsync();
@@ -664,7 +664,7 @@ async function recordProcessed(event: Stripe.Event, rawBody: string): Promise<vo
     .run();
 }
 
-// â”€â”€ Route handler â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Route handler ───────────────────────────────────────────────────────────
 
 export async function POST(req: NextRequest) {
   const rawBody = await req.text();

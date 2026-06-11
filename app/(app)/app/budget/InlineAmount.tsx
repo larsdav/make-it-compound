@@ -17,14 +17,14 @@ interface Props {
  * Tap-to-edit currency amount. Renders the formatted value as a subtle button;
  * clicking turns it into a focused number input that commits on Enter/blur and
  * reverts on Escape. Optimistic: the new value shows immediately and is rolled
- * back if the save fails. Replaces the old global "Edit budget" mode â€” each row
+ * back if the save fails. Replaces the old global "Edit budget" mode — each row
  * is now editable in place.
  */
 export default function InlineAmount({ valueCents, ariaLabel, onSave }: Props) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   // Optimistic override tagged with the server value it was based on. Once the
-  // prop (`valueCents`) changes â€” i.e. the router.refresh lands â€” `base` no
+  // prop (`valueCents`) changes — i.e. the router.refresh lands — `base` no
   // longer matches and the override is ignored without needing an effect to
   // clear it. (Avoids the set-state-in-effect anti-pattern.)
   const [optimistic, setOptimistic] = useState<{ base: number; value: number } | null>(null);
@@ -53,7 +53,7 @@ export default function InlineAmount({ valueCents, ariaLabel, onSave }: Props) {
     try {
       err = await onSave(parsed);
     } catch {
-      // onSave threw (server action / fetch rejected) â€” clear the saving
+      // onSave threw (server action / fetch rejected) — clear the saving
       // state and revert the optimistic value so the row doesn't stay dimmed
       // showing an unsaved amount.
       setSaving(false);
@@ -61,7 +61,7 @@ export default function InlineAmount({ valueCents, ariaLabel, onSave }: Props) {
       return;
     }
     setSaving(false);
-    if (err) setOptimistic(null); // revert â€” parent surfaces the toast
+    if (err) setOptimistic(null); // revert — parent surfaces the toast
   }
 
   if (editing) {
