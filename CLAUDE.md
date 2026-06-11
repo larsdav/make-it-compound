@@ -64,11 +64,22 @@ Off-white `#F4FAF6`.
 - **Token definition sites (keep in sync, they can't import each other):**
   `lib/brand.ts` ↔ `packages/shared/brand.ts` ↔ the `@theme` block in
   `app/globals.css` (Tailwind v4) ↔ `mobile/tailwind.config.js` (NativeWind).
-- **Dark mode is deep evergreen, NOT generic dark gray** — the `dark-900…100`
-  scale in the token files (page `dark-800 #0A3B2B`, cards `dark-700 #0F624A`,
-  borders `dark-300 #2A8F6E`, text = warm `paper`, not pure white). Dark mode
-  exists on the **portal** (`/app`, `/coach`, `/admin`) and the **mobile app**
-  only; the **marketing site is light-only** by design.
+- **Dark mode (two palettes as of 2026-06-11 — divergence is intentional,
+  web adoption of ink is a tracked follow-up):**
+  - **Mobile = near-neutral INK surfaces** — the `ink950…300` scale in
+    `packages/shared/brand.ts` (page `ink900 #0E1512`, cards `ink800 #151F1B`,
+    borders = low-alpha white, text `#F0F2F1` warm near-white). Dark mode is
+    NOT all-green: pine/mint and gold are ACCENTS that pop on the ink
+    surfaces (mint = interactive/active/success, gold = warning/premium).
+    Primary button fill is `pineDeep #1A8560` (flat pine fails 4.5:1 under
+    white labels). The deep-evergreen `dark-900…100` scale remains for
+    decorative brand surfaces (gradients, heroes, featured cards).
+  - **Web portal still uses the deep-evergreen scale** (page `dark-800
+    #0A3B2B`, cards `dark-700 #0F624A`, borders `dark-300 #2A8F6E`) — so
+    `lib/brand.ts`/`app/globals.css` dark values intentionally differ from
+    `packages/shared/brand.ts` `darkTokens` until web adopts ink.
+  - Dark mode exists on the **portal** (`/app`, `/coach`, `/admin`) and the
+    **mobile app** only; the **marketing site is light-only** by design.
 - The Tailwind neutral families (`gray/slate/zinc/neutral/stone-*`) are
   remapped in `app/globals.css` to a warm green-tinted ramp — using them is
   fine, they can no longer render a cold gray.
@@ -185,7 +196,14 @@ NOT an npm workspace (own `node_modules` + lockfile; see gotchas above).
   var()-backed tokens — use a dedicated token (e.g. `warningSurface`).
   Preference (System/Light/Dark) lives in Settings → Appearance, persisted in
   secure-store under `mic-theme-mode`; "System" follows the device theme.
-  Dark surfaces are the deep-evergreen scale, never generic dark gray.
+  Dark surfaces are the near-neutral INK scale (`ink900 #0E1512` page,
+  `ink800 #151F1B` cards — see Brand section); pine/mint/gold are accents on
+  them, never the surface. In dark mode `colors.muted` is `ink700 #1F2C27`
+  (lighter than the card) so skeletons/progress tracks stay visible on
+  cards. Status bar, Android nav-bar button style, and `keyboardAppearance`
+  (Input wrapper + the OTP cells and coach note editor) all follow the
+  resolved theme; the splash carries a `dark.backgroundColor #0E1512`
+  variant via the expo-splash-screen plugin.
 
 **New screen checklist:** import types from `@compound/shared` → use
 `queryKeys` + `api.*` → wrap in `<Screen>` → implement loading (skeleton) /
@@ -254,8 +272,9 @@ mobile auth/boot gate uses `BootSkeleton` (not a spinner).
 
 **Mobile:**
 - Primitives: `mobile/components/ui/Skeleton.tsx` (Reanimated opacity pulse on
-  the UI thread, 1.8s cycle, theme-dynamic `colors.muted` so dark mode shimmers
-  on the deep-evergreen scale; same wrapper names as web).
+  the UI thread, 1.8s cycle, theme-dynamic `colors.muted` — in dark mode that
+  is `ink700 #1F2C27`, a step lighter than the card surface so shimmer stays
+  visible on cards; same wrapper names as web).
 - Shared row/card + screen skeletons: `mobile/components/skeletons/` (+
   `screens/`), exported via its index. `SkeletonRow` is a deprecated alias for
   `TransactionRowSkeleton`.

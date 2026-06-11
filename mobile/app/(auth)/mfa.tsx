@@ -13,6 +13,7 @@ import { supabase } from "../../lib/supabase";
 import { Button, useToast } from "../../components/ui";
 import { Screen, Header } from "../../components/layout";
 import { colors } from "../../constants/colors";
+import { useTheme } from "../../contexts/ThemeContext";
 
 const CODE_LENGTH = 6;
 const MAX_FAILURES = 5;
@@ -21,6 +22,7 @@ const LOCKOUT_S = 30;
 export default function MfaScreen() {
   const router = useRouter();
   const toast = useToast();
+  const { resolved } = useTheme();
   const inputs = useRef<(TextInput | null)[]>([]);
   const [digits, setDigits] = useState<string[]>(Array(CODE_LENGTH).fill(""));
   const [verifying, setVerifying] = useState(false);
@@ -138,6 +140,7 @@ export default function MfaScreen() {
               editable={!locked && !verifying}
               maxLength={CODE_LENGTH} // allow paste; setDigit trims to 1
               keyboardType="number-pad"
+              keyboardAppearance={resolved}
               autoFocus={index === 0}
               onChangeText={(value) => setDigit(index, value)}
               onKeyPress={({ nativeEvent }) => onKeyPress(index, nativeEvent.key)}

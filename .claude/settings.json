@@ -155,7 +155,8 @@
       "mcp__plugin_playwright_playwright__browser_resize",
       "mcp__plugin_playwright_playwright__browser_console_messages",
       "Bash([ -s \"$f\" ])",
-      "Read(//c/Users/micro/AppData/Local/Temp/claude/**)"
+      "Read(//c/Users/micro/AppData/Local/Temp/claude/**)",
+      "mcp__claude_ai_Cloudflare_Developer_Platform__search_cloudflare_documentation"
     ],
     "additionalDirectories": [
       "c:\\make-it-compound\\app\\(admin)\\admin\\clients\\[id]",

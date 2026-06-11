@@ -5,10 +5,18 @@
 //
 // KEEP IN SYNC (update all four together — they cannot import each other):
 //   1. lib/brand.ts (web TS — server code, charts, emails, PDFs)
-//   2. this file (identical mirror of lib/brand.ts — mobile imports it via
+//   2. this file (mirror of lib/brand.ts — mobile imports it via
 //      @compound/shared; mobile/ is not a workspace so it can't reach lib/)
 //   3. app/globals.css `@theme` block (Tailwind v4 CSS config)
 //   4. mobile/tailwind.config.js (NativeWind/Tailwind-3 config)
+//
+// DARK-MODE DIVERGENCE (2026-06-11, intentional): `darkTokens` here use the
+// near-neutral INK surface scale (ink950–ink300 primitives below) — dark
+// surfaces are near-black with a faint green undertone, and the brand
+// greens/gold act as ACCENTS on them. lib/brand.ts + app/globals.css still
+// carry the older deep-evergreen dark surfaces; the web portal's dark-mode
+// adoption of the ink scale is a tracked follow-up. Light tokens and brand
+// primitives remain an exact mirror.
 //
 // Do not modify individual values without updating brand-sheet.html to match.
 // ─────────────────────────────────────────────────────────────────────────────
@@ -56,10 +64,31 @@ export const brand = {
   dark200: "#3BA882", // subtle accent borders
   dark100: "#5FC79B", // mint — focus rings, active states on dark
 
+  // ── Dark mode INK surface scale (2026-06-11 dark pivot) ─────────────────────
+  // Near-neutral ink with a faint green undertone — dark mode is NOT all-green.
+  // Surfaces come from this scale; the brand greens (pine/mint) and gold are
+  // accent colors that pop against them. The deep-evergreen scale above remains
+  // for decorative/brand surfaces (gradients, heroes, marketing dark sections).
+  ink950: "#0A0D0C", // absolute darkest — modal backdrops
+  ink900: "#0E1512", // page background
+  ink850: "#111A16", // alternate section bg
+  ink800: "#151F1B", // card background
+  ink750: "#1A2520", // elevated card / popover / bottom sheet
+  ink700: "#1F2C27", // input background, skeleton base, progress tracks
+  ink650: "#243129", // focused input, skeleton shimmer peak
+  ink600: "#2C3B35", // subtle dividers
+  ink500: "#3D5049", // visible borders, inactive icons
+  ink400: "#536860", // placeholder text, disabled states
+  ink300: "#7A9E94", // muted text (use sparingly)
+  /** Pine darkened one step — dark-mode primary button fill. Flat pine
+   *  (#1C8A64) gives white labels only 4.31:1; this passes 4.5:1 (4.60). */
+  pineDeep: "#1A8560",
+
   // ── Status (independent red scale — never brand greens for errors) ─────────
   danger: "#C0392B",
   dangerSoft: "#FDECEA",
   dangerOnDark: "#EF9A9A",
+  dangerOnInk: "#F28B82", // softer red for text/borders on the ink scale
 } as const;
 
 // ── Gradients (canonical CSS strings) ──────────────────────────────────────
@@ -157,52 +186,54 @@ export const lightTokens = {
 // SEMANTIC TOKENS — dark mode
 // ─────────────────────────────────────────────────────────────────────────────
 export const darkTokens = {
-  // Backgrounds — deep evergreen scale, NOT generic dark grays
-  bgPage: brand.dark800,
-  bgSecondary: brand.dark750,
-  bgCard: brand.dark700,
-  bgCardElevated: brand.dark600,
-  bgInput: brand.dark500,
-  bgInputFocus: brand.dark400,
-  bgBadgeGreen: "rgba(28, 138, 100, 0.2)",
-  bgBadgeGold: "rgba(217, 149, 43, 0.2)",
-  bgOverlay: "rgba(7, 15, 11, 0.75)",
-  bgSkeleton: brand.dark600,
+  // Backgrounds — near-neutral INK scale (faint green undertone). Dark mode
+  // is not all-green: surfaces are near-black ink; pine/mint/gold are the
+  // accents that pop against them.
+  bgPage: brand.ink900,
+  bgSecondary: brand.ink850,
+  bgCard: brand.ink800,
+  bgCardElevated: brand.ink750,
+  bgInput: brand.ink700,
+  bgInputFocus: brand.ink650,
+  bgBadgeGreen: "rgba(95, 199, 155, 0.12)",
+  bgBadgeGold: "rgba(242, 189, 85, 0.12)",
+  bgOverlay: "rgba(10, 13, 12, 0.82)",
+  bgSkeleton: brand.ink700,
 
-  bgHeroDark: brand.dark900,
-  bgSectionDark: brand.dark800,
+  bgHeroDark: brand.ink950,
+  bgSectionDark: brand.ink900,
 
-  // Borders — green-tinted, not gray
-  borderPrimary: brand.dark300,
-  borderSecondary: brand.dark200,
-  borderFocus: brand.mint,
-  borderError: "#E57373",
-  borderDark: brand.dark300,
+  // Borders — low-alpha white; defines structure without adding more green
+  borderPrimary: "rgba(255, 255, 255, 0.08)",
+  borderSecondary: "rgba(255, 255, 255, 0.05)",
+  borderFocus: brand.mint, // green appears only on focus
+  borderError: brand.dangerOnInk,
+  borderDark: "rgba(255, 255, 255, 0.07)",
 
-  // Text — warm off-white family, not pure white
-  textPrimary: brand.paper,
-  textSecondary: "rgba(251, 250, 244, 0.7)",
-  textTertiary: "rgba(251, 250, 244, 0.45)",
-  textDisabled: brand.dark200,
+  // Text — warm near-white family, not pure white
+  textPrimary: "#F0F2F1",
+  textSecondary: "rgba(240, 242, 241, 0.65)",
+  textTertiary: "rgba(240, 242, 241, 0.4)",
+  textDisabled: brand.ink400,
   textLink: brand.mint,
   textLinkHover: brand.goldLight,
-  textOnDark: brand.paper,
-  textOnDarkMuted: "rgba(251, 250, 244, 0.7)",
-  textError: brand.dangerOnDark,
+  textOnDark: "#F0F2F1",
+  textOnDarkMuted: "rgba(240, 242, 241, 0.65)",
+  textError: brand.dangerOnInk,
   textSuccess: brand.mint,
-  textWarning: brand.goldLight,
+  textWarning: brand.goldLight, // gold warning — distinctive, premium
   textOnBrand: brand.white,
 
-  // Brand accents — shifted for legibility on dark surfaces.
-  // Pine (not evergreen) is primary on dark: evergreen on #0A3B2B fails 4.5:1.
+  // Brand accents — mint is primary interactive; gold is its equal partner
+  // on dark (not just a warning color).
   brandPrimary: brand.mint,
   brandSecondary: brand.pine,
   brandAccent: brand.goldLight,
   brandAccentLight: brand.goldLight,
   brandMint: brand.mint,
 
-  // Buttons
-  btnPrimaryBg: brand.pine,
+  // Buttons — pineDeep (not flat pine): white labels need 4.5:1
+  btnPrimaryBg: brand.pineDeep,
   btnPrimaryText: brand.white,
   btnPrimaryHover: brand.evergreen,
   btnSecondaryBorder: brand.mint,
@@ -212,29 +243,30 @@ export const darkTokens = {
   btnGoldText: brand.white,
   btnGoldHover: brand.goldLight,
 
-  // Navigation / tab bar
-  navBg: brand.dark800,
-  navBorder: brand.dark300,
-  navText: brand.paper,
+  // Navigation / tab bar — tab bar matches the page (no floating-shelf
+  // effect); the header sits slightly lifted on the card surface.
+  navBg: brand.ink800,
+  navBorder: "rgba(255, 255, 255, 0.07)",
+  navText: "#F0F2F1",
   navTextHover: brand.mint,
-  tabBarBg: brand.dark800,
-  tabBarBorder: brand.dark300,
+  tabBarBg: brand.ink900,
+  tabBarBorder: "rgba(255, 255, 255, 0.07)",
   tabBarActive: brand.mint,
-  tabBarInactive: "rgba(251, 250, 244, 0.4)",
+  tabBarInactive: "rgba(240, 242, 241, 0.35)",
 
-  // Status / budget
+  // Status / budget — green = safe, gold = warning, soft red = over
   budgetSafe: brand.mint,
   budgetWarning: brand.goldLight,
-  budgetOver: brand.dangerOnDark,
-  budgetSafeBg: "rgba(95, 199, 155, 0.15)",
-  budgetWarningBg: "rgba(242, 189, 85, 0.15)",
-  budgetOverBg: "rgba(239, 154, 154, 0.15)",
+  budgetOver: brand.dangerOnInk,
+  budgetSafeBg: "rgba(95, 199, 155, 0.1)",
+  budgetWarningBg: "rgba(242, 189, 85, 0.12)",
+  budgetOverBg: "rgba(242, 139, 130, 0.1)",
 
   // Footer — blends into the page rather than contrasting
-  footerBg: brand.dark900,
-  footerText: brand.paper,
-  footerTextMuted: "rgba(251, 250, 244, 0.5)",
-  footerBorder: brand.dark300,
+  footerBg: brand.ink950,
+  footerText: "#F0F2F1",
+  footerTextMuted: "rgba(240, 242, 241, 0.5)",
+  footerBorder: "rgba(255, 255, 255, 0.08)",
 } as const;
 
 export type BrandTokens = typeof lightTokens;

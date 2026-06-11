@@ -856,3 +856,45 @@ Loaders" section in root `CLAUDE.md` — that is the convention to follow):
   `SkeletonRow` is a deprecated alias for `TransactionRowSkeleton`.
 - Remaining `ActivityIndicator`s: FlashList pagination footers (sanctioned)
   and `Button`'s in-button spinner only.
+
+---
+
+# Session 8 (2026-06-11) — Dark-mode palette pivot: deep evergreen → near-neutral ink
+
+Dark mode surfaces moved off the all-green deep-evergreen scale onto a
+near-neutral INK scale (faint green undertone). Dark mode is no longer green
+walls: surfaces are ink, and pine/mint/gold pop on them as accents.
+
+- **`packages/shared/brand.ts`** — NEW `ink950…ink300` primitives (page
+  `ink900 #0E1512`, cards `ink800 #151F1B`, sheets `ink750 #1A2520`, inputs/
+  skeleton/tracks `ink700 #1F2C27`, focused `ink650`, disabled `ink400`) +
+  `pineDeep #1A8560` + `dangerOnInk #F28B82`. `darkTokens` rewritten on the
+  ink scale: borders = low-alpha white (8%/7%/5% — structure without more
+  green), text `#F0F2F1` warm near-white family, mint = interactive/links/
+  success/tab-active, gold-light = warning (equal accent partner), tab bar bg
+  = page (no floating shelf), header = card. The deep-evergreen `dark` scale
+  REMAINS for decorative brand surfaces (gradients/heroes). **`darkTokens`
+  now intentionally diverge from `lib/brand.ts` / `app/globals.css`** — the
+  web portal still renders deep-evergreen dark; its ink adoption is a tracked
+  follow-up (divergence documented in the brand.ts header + root CLAUDE.md).
+- **`constants/colors.ts`** — `colorsDark.muted` now maps to
+  `darkTokens.bgSkeleton` (ink700), deliberately LIGHTER than the card so
+  skeletons/ProgressArc tracks/washes stay visible on cards (bgSecondary
+  `#111A16` is darker than the card and would vanish).
+- **Contrast (WCAG, computed):** textPrimary 16.5/15.0 (page/card),
+  textSecondary 7.0, textTertiary 3.5 (captions, ≥3:1), mint-on-card 8.1,
+  gold-on-card 9.8, error-on-card 7.1. Primary button fill is `pineDeep`
+  because white on flat pine is 4.31 (fail) → 4.60 (pass).
+- **System chrome:** NEW `expo-navigation-bar` dep — Android nav-bar button
+  style follows the theme (edge-to-edge: only button style is settable).
+  Splash gains a dark variant (`#0E1512`) via the expo-splash-screen plugin
+  in app.json (light splash unchanged `#FBFAF4`). The Session-7 known gap is
+  closed: the auth OTP cells (verify + mfa) and the coach note editor now
+  pass `keyboardAppearance={resolved}`.
+- **`mobile/tailwind.config.js`** — `ink-950…300` scale added; `dark-*`
+  re-documented as decorative-only. Semantic var()-backed classes unchanged
+  (they flip via ThemeProvider, so every screen picked up the pivot with no
+  per-screen edits — zero hardcoded hexes existed in app/ or components/).
+- NEW `mobile/CLAUDE.md` — dark-mode conventions + verified contrast table.
+- Not visually verified on a device this session — token-level change
+  (Metro reload shows it); give light/dark an emulator pass next session.

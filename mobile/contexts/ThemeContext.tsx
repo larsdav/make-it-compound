@@ -1,6 +1,8 @@
 /**
- * App-wide theming. Dark mode is the brand's deep-evergreen scale (never
- * generic dark gray — see packages/shared/brand.ts darkTokens).
+ * App-wide theming. Dark mode is the near-neutral INK surface scale (faint
+ * green undertone — NOT all-green): surfaces are ink (#0E1512 page, #151F1B
+ * cards) and the brand greens/gold act as accents on them. See
+ * packages/shared/brand.ts darkTokens.
  *
  * Three mechanisms flip together when the theme changes:
  *   1. `setActiveColorTheme()` — repoints the dynamic `colors` object every

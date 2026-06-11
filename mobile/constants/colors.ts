@@ -6,8 +6,8 @@
  * which cannot require TS and carries the same values as literals).
  *
  * THEMING: the exported `colors` object is theme-DYNAMIC — its properties
- * are getters that resolve against the active theme (light or deep-evergreen
- * dark), switched by ThemeProvider (contexts/ThemeContext.tsx). Reading
+ * are getters that resolve against the active theme (light or near-neutral
+ * ink dark), switched by ThemeProvider (contexts/ThemeContext.tsx). Reading
  * `colors.x` at render time therefore returns the current theme's value.
  * Do NOT snapshot `colors.x` into a module-level constant — that freezes the
  * light value; read it inside the component render instead.
@@ -72,9 +72,10 @@ export const colorsLight = {
   categoryFallback: sharedBrand.sage,
 } as const;
 
-/** Dark-mode counterpart — deep evergreen surfaces (never generic dark
- *  gray). Primary interactive shifts to pine/mint for contrast on the dark
- *  surfaces (evergreen fails 4.5:1 on #0A3B2B). */
+/** Dark-mode counterpart — near-neutral INK surfaces (#0E1512 page,
+ *  #151F1B cards; faint green undertone, NOT all-green). Brand greens
+ *  (pine/mint) and gold are ACCENTS that pop against these surfaces;
+ *  primary interactive is pine/mint (evergreen fails 4.5:1 on ink). */
 export const colorsDark: Record<ColorToken, string> = {
   ...brand,
   background: darkTokens.bgPage,
@@ -82,7 +83,9 @@ export const colorsDark: Record<ColorToken, string> = {
   primary: darkTokens.btnPrimaryBg,
   accent: darkTokens.brandAccent,
   surface: darkTokens.bgCard,
-  muted: darkTokens.bgSecondary,
+  /** Skeleton base / progress tracks / muted washes — must sit LIGHTER than
+   *  the card surface (#151F1B) so it stays visible on cards (ink700). */
+  muted: darkTokens.bgSkeleton,
   mutedForeground: darkTokens.textSecondary,
   border: darkTokens.borderPrimary,
   danger: darkTokens.budgetOver,

@@ -15,6 +15,7 @@ import { supabase } from "../../lib/supabase";
 import { Button, useToast } from "../../components/ui";
 import { Screen, Header } from "../../components/layout";
 import { colors } from "../../constants/colors";
+import { useTheme } from "../../contexts/ThemeContext";
 
 const RESEND_COOLDOWN_S = 60;
 const CODE_LENGTH = 6;
@@ -30,6 +31,7 @@ const CODE_LENGTH = 6;
 export default function VerifyScreen() {
   const router = useRouter();
   const toast = useToast();
+  const { resolved } = useTheme();
   const { email } = useLocalSearchParams<{ email?: string }>();
   const [cooldown, setCooldown] = useState(RESEND_COOLDOWN_S);
   const [verifying, setVerifying] = useState(false);
@@ -214,6 +216,7 @@ export default function VerifyScreen() {
                   editable={!verifying}
                   maxLength={CODE_LENGTH} // allow paste; setDigit trims to 1
                   keyboardType="number-pad"
+                  keyboardAppearance={resolved}
                   onChangeText={(value) => setDigit(index, value)}
                   onKeyPress={({ nativeEvent }) => onKeyPress(index, nativeEvent.key)}
                   className="h-14 w-12 rounded-xl bg-surface text-center font-sans text-2xl font-semibold text-foreground"

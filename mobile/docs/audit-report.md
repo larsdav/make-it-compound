@@ -188,3 +188,30 @@ Sentry.
   `schemas/api/responses.ts` and guarded in the UI until both envs deploy.
 - All colors come from `constants/colors.ts` tokens; user-pickable category
   color presets are the one sanctioned hex list.
+
+## Dark Mode Implementation (2026-06-11 ink pivot)
+
+- **Token architecture:** three layers — brand primitives in
+  `packages/shared/brand.ts` (never referenced by components), semantic
+  `lightTokens`/`darkTokens` (same file), and the mobile mapping in
+  `constants/colors.ts` (getter-backed theme-dynamic `colors` object +
+  `useColors()`); NativeWind semantic classes resolve through CSS variables
+  injected by `ThemeProvider` via `vars()`.
+- **Dark palette:** near-neutral ink surfaces (`#0E1512` page, `#151F1B`
+  card, `#1A2520` elevated, `#1F2C27` input/skeleton/track), low-alpha-white
+  borders, warm near-white text (`#F0F2F1`); mint/pine/gold are accents.
+  Primary button fill `pineDeep #1A8560`; error family `#F28B82`.
+- **Persistence:** Settings → Appearance (System/Light/Dark) in secure-store
+  `mic-theme-mode`; "System" follows the OS. Status bar, Android nav-bar
+  button style, keyboard appearance, and splash (dark variant `#0E1512`)
+  follow the resolved theme.
+- **Verified contrast ratios (WCAG):** textPrimary on page 16.5, on card
+  15.0; textSecondary 7.0; textTertiary 3.5 (≥3:1, captions only); mint on
+  card 8.1; gold-light on card 9.8; error on card 7.1; white on pineDeep
+  4.6; tabBarInactive ≈3.0 (icon-only).
+- **Known limitations:** web portal dark mode still renders the older
+  deep-evergreen surfaces (`lib/brand.ts`/`globals.css` divergence is
+  intentional and documented; ink adoption on web is a tracked follow-up);
+  no per-illustration dark raster variants exist (the app has no raster
+  illustrations — empty states are icon-based and token-colored); not yet
+  visually passed on a device/emulator this session.

@@ -22,8 +22,8 @@ export interface SkeletonProps {
  *
  * Opacity pulse runs on the UI thread (Reanimated), 900ms per half-cycle
  * (1.8s full cycle, matching the web's animate-pulse override). Color is the
- * theme-dynamic `colors.muted` token, so dark mode shimmers on the brand
- * deep-evergreen scale — never a generic gray.
+ * theme-dynamic `colors.muted` token — in dark mode that's ink-700 #1F2C27,
+ * which sits lighter than the card surface so shimmer stays visible on cards.
  *
  * Screen-level skeletons live in components/skeletons/screens/ and shared
  * row/card skeletons in components/skeletons/ — compose those rather than

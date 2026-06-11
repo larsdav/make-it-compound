@@ -1,6 +1,8 @@
 import "../global.css";
 import { useEffect } from "react";
+import { Platform } from "react-native";
 import { Stack, router } from "expo-router";
+import * as NavigationBar from "expo-navigation-bar";
 import * as Notifications from "expo-notifications";
 import * as SplashScreen from "expo-splash-screen";
 import { routeForPushData } from "../lib/push";
@@ -74,9 +76,19 @@ export default function RootLayout() {
   );
 }
 
-/** Status-bar icons flip with the theme: light icons on the deep-evergreen
- *  dark surfaces, dark icons on paper. */
+/** System chrome follows the theme: status-bar icons flip (light icons on
+ *  the dark ink surfaces, dark icons on paper), and on Android the system
+ *  navigation-bar buttons flip too. Edge-to-edge (SDK 54 default) means the
+ *  nav-bar background already shows the app surface — only the button style
+ *  is themeable. */
 function ThemedStatusBar() {
   const { resolved } = useTheme();
+
+  useEffect(() => {
+    if (Platform.OS === "android") {
+      void NavigationBar.setButtonStyleAsync(resolved === "dark" ? "light" : "dark");
+    }
+  }, [resolved]);
+
   return <StatusBar style={resolved === "dark" ? "light" : "dark"} />;
 }

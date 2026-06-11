@@ -31,7 +31,8 @@ module.exports = {
         sage: "#5B7567",
         paper: "#FBFAF4",
         offwhite: "#F4FAF6",
-        // Dark-mode surface scale — deep evergreen, never generic dark gray.
+        // Deep-evergreen scale — DECORATIVE brand surfaces only (gradients,
+        // heroes, featured cards). Dark-mode UI surfaces use the ink scale.
         dark: {
           900: "#070F0B",
           800: "#0A3B2B",
@@ -43,6 +44,22 @@ module.exports = {
           300: "#2A8F6E",
           200: "#3BA882",
           100: "#5FC79B",
+        },
+        // Dark-mode INK surface scale (2026-06-11 pivot) — near-neutral with
+        // a faint green undertone; mirrors packages/shared/brand.ts ink*.
+        // Brand greens/gold are accents on these surfaces, not the surfaces.
+        ink: {
+          950: "#0A0D0C",
+          900: "#0E1512",
+          850: "#111A16",
+          800: "#151F1B",
+          750: "#1A2520",
+          700: "#1F2C27",
+          650: "#243129",
+          600: "#2C3B35",
+          500: "#3D5049",
+          400: "#536860",
+          300: "#7A9E94",
         },
         // Legacy brand-* names, remapped to the new palette.
         brand: {
@@ -56,12 +73,13 @@ module.exports = {
         // Semantic aliases — theme-aware. These resolve through CSS variables
         // injected by ThemeProvider (contexts/ThemeContext.tsx) via
         // NativeWind vars(), so bg-background / text-foreground / etc. flip
-        // automatically between light and deep-evergreen dark. Light values:
-        // background #FBFAF4, foreground #11281F, primary #0E5A41,
-        // accent #D9952B, surface #FFFFFF, muted #F4FAF6,
+        // automatically between light and the near-neutral ink dark theme.
+        // Light values: background #FBFAF4, foreground #11281F, primary
+        // #0E5A41, accent #D9952B, surface #FFFFFF, muted #F4FAF6,
         // muted-foreground #5B7567, danger #C0392B, warning #9C6210,
         // success #0E5A41, border #E7E3D6. Dark values come from
-        // packages/shared/brand.ts darkTokens. NOTE: opacity modifiers
+        // packages/shared/brand.ts darkTokens (ink surfaces, mint/gold
+        // accents). NOTE: opacity modifiers
         // (e.g. bg-primary/50) don't work on var()-backed tokens — use a
         // dedicated token instead.
         background: "var(--color-background)",

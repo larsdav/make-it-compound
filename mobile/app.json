@@ -64,6 +64,17 @@
     },
     "plugins": [
       "expo-router",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash.png",
+          "resizeMode": "contain",
+          "backgroundColor": "#FBFAF4",
+          "dark": {
+            "backgroundColor": "#0E1512"
+          }
+        }
+      ],
       "expo-secure-store",
       [
         "expo-local-authentication",

@@ -37,6 +37,7 @@ import {
 } from "@/components/ui";
 import { SessionNotesListSkeleton } from "@/components/skeletons";
 import { colors } from "@/constants/colors";
+import { useTheme } from "@/contexts/ThemeContext";
 import { MIN_TOUCH_TARGET } from "@/constants/spacing";
 
 const SESSION_TYPES: SessionNoteType[] = ["initial", "checkin", "goal-review", "adhoc"];
@@ -70,6 +71,7 @@ function bodyForSave(draft: string, type: SessionNoteType): string {
 
 export default function ClientNotesScreen() {
   const { id, newNote } = useLocalSearchParams<{ id: string; newNote?: string }>();
+  const { resolved } = useTheme();
   const clientId = id ?? "";
   const toast = useToast();
   const notesKey = queryKeys.coach.clients.notes(clientId);
@@ -366,6 +368,7 @@ export default function ClientNotesScreen() {
               onChangeText={setDraftBody}
               placeholder="What happened in this session?"
               placeholderTextColor={colors.mutedForeground}
+              keyboardAppearance={resolved}
               multiline
               autoFocus
               textAlignVertical="top"
