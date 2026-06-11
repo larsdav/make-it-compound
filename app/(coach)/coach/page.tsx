@@ -8,6 +8,7 @@ import { listConnectedCustomers } from "@/lib/coach/access";
 import { getCoachSubscriptionState } from "@/lib/coach/billing";
 import { getClientLimitState } from "@/lib/coach/limits";
 import { getCashflowExcludedCategoryIdsForUsers, transferExclusionClause } from "@/lib/categories/system";
+import { buildClientBudgetSummaries } from "@/lib/budget-methods/coach-summary";
 import ClientsTable, { type ClientRow } from "./ClientsTable";
 import CoachSetupChecklist from "@/components/coach/CoachSetupChecklist";
 import PageShell from "@/components/app/PageShell";
@@ -131,6 +132,10 @@ export default async function CoachDashboardPage() {
     cadenceRows.map((c) => [c.client_id, c.next_session_at]),
   );
 
+  // Budget-method rollups (Plan Ahead three-bucket summary + setup status) —
+  // same helper the REST roster uses so web and mobile can't drift.
+  const budgetSummaries = await buildClientBudgetSummaries(customerIds, env);
+
   const enrichedRows: ClientRow[] = customers.map((c) => {
     const plaid       = plaidByUser.get(c.customerId);
     const plaidStatus = plaid === "active"       ? "healthy"
@@ -167,6 +172,7 @@ export default async function CoachDashboardPage() {
       budgetHealth,
       budgetedCents: budgeted,
       spentCents:    spent,
+      budgetSummary: budgetSummaries.get(c.customerId)?.summary ?? null,
     };
   });
 

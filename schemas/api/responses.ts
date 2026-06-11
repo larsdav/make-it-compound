@@ -503,6 +503,205 @@ export const coachMineResponseSchema = z.object({
   }).nullable(),
 });
 
+// ── Budget methods (Plan Ahead onboarding + coach surfaces) ─────────────────
+
+export const budgetMethodSchema = z.enum(["plan_ahead", "zero_based", "fifty_thirty_twenty", "custom"]);
+export const budgetSetupStatusSchema = z.enum(["not_started", "in_progress", "on_track", "over_budget", "needs_attention"]);
+
+/** GET /api/onboarding/fixed-bills — recurring charges detected from the
+ *  ledger (Plaid streams + heuristic), candidate fixed bills. */
+export const detectedFixedBillSchema = z.object({
+  id:                 z.string(),
+  merchantName:       z.string(),
+  amountCents:        z.number(),
+  inferredDueDay:     z.number().nullable(),
+  sourceAccountLast4: z.string().nullable(),
+  confidence:         z.enum(["high", "medium"]),
+});
+export const detectedFixedBillsResponseSchema = z.object({
+  bills: z.array(detectedFixedBillSchema),
+});
+
+export const fixedBillSchema = z.object({
+  merchantName: z.string(),
+  amountCents:  z.number(),
+  dueDay:       z.number().nullable(),
+});
+
+export const sinkingFundSchema = z.object({
+  name:                     z.string(),
+  monthlyContributionCents: z.number(),
+  annualTargetCents:        z.number(),
+  savedToDateCents:         z.number(),
+});
+
+/** GET /api/onboarding/daytoday-average */
+export const daytodayAverageResponseSchema = z.object({
+  averageCents:   z.number(),
+  /** Oldest → newest of the last 3 full calendar months. */
+  monthBreakdown: z.array(z.object({ month: z.string(), spentCents: z.number() })),
+});
+
+/** GET /api/onboarding/summary */
+export const onboardingSummaryResponseSchema = z.object({
+  monthlyIncomeCents:  z.number().nullable(),
+  fixedTotalCents:     z.number(),
+  daytodayBudgetCents: z.number(),
+  sinkingTotalCents:   z.number(),
+  /** Null when income is unknown — UI shows totals without percentages. */
+  remainderCents: z.number().nullable(),
+  fixedPct:       z.number().nullable(),
+  daytodayPct:    z.number().nullable(),
+  sinkingPct:     z.number().nullable(),
+  remainderPct:   z.number().nullable(),
+  coachConnected: z.boolean(),
+});
+
+/** Zero-based roster rollup — present only when method === 'zero_based'. */
+export const clientZeroBasedSummarySchema = z.object({
+  monthlyIncomeCents:    z.number().nullable(),
+  categoryCount:         z.number(),
+  categoriesOverBudget:  z.number(),
+  largestOverrun:        z.object({ name: z.string(), overCents: z.number() }).nullable(),
+  /** Top-3 groups by budgeted amount — drives the client-card mini-bars. */
+  topGroups:             z.array(z.object({
+    group:       z.string(),
+    budgetCents: z.number(),
+    spentCents:  z.number(),
+  })),
+});
+
+/** Per-client rollup on the coach roster. `planAhead` / `zeroBased` are
+ *  present only for their own method — the shape supports future methods
+ *  without breaking the contract. */
+export const clientBudgetSummarySchema = z.object({
+  method:           budgetMethodSchema.nullable(),
+  setupComplete:    z.boolean(),
+  setupCompletedAt: z.string().nullable(),
+  status:           budgetSetupStatusSchema,
+  planAhead: z.object({
+    fixedTotalCents:     z.number(),
+    daytodayBudgetCents: z.number(),
+    daytodayActualCents: z.number(),
+    sinkingTotalCents:   z.number(),
+    remainderCents:      z.number().nullable(),
+  }).optional(),
+  zeroBased: clientZeroBasedSummarySchema.optional(),
+});
+
+/** GET /api/coach/clients/[clientId]/budget-setup — method-aware detail. */
+export const clientBudgetSetupResponseSchema = z.object({
+  method:             budgetMethodSchema,
+  setupCompletedAt:   z.string().nullable(),
+  monthlyIncomeCents: z.number().nullable(),
+  planAhead: z.object({
+    fixedTotalCents:     z.number(),
+    fixedBills:          z.array(fixedBillSchema),
+    daytodayBudgetCents: z.number(),
+    daytodayActualCents: z.number(),
+    sinkingTotalCents:   z.number(),
+    sinkingFunds:        z.array(sinkingFundSchema),
+    remainderCents:      z.number().nullable(),
+  }).optional(),
+  zeroBased: z.object({
+    incomeAssignedCents: z.number(),
+    categories: z.array(z.object({
+      id:          z.string(),
+      name:        z.string(),
+      group:       z.string(),
+      budgetCents: z.number(),
+      spentCents:  z.number(),
+    })),
+    categoriesOverBudget: z.number(),
+  }).optional(),
+  /** Per-client method override on the coach connection (null = none).
+   *  .optional() per the mobile backward-compat rule. */
+  methodOverride:     budgetMethodSchema.nullable().optional(),
+  recentSessionNotes: z.array(z.object({ date: z.string(), text: z.string() })),
+  lastTransactionAt:  z.string().nullable(),
+});
+
+// ── Budget methods (Sprint 2: coach methodology settings + zero-based) ──────
+
+/** GET/POST /api/coach/settings/methodology */
+export const coachMethodologySettingsResponseSchema = z.object({
+  defaultBudgetMethod: budgetMethodSchema,
+  allowClientChoice:   z.boolean(),
+  /** Methods currently open for new setup (flag-filtered, display order). */
+  availableMethods:    z.array(budgetMethodSchema),
+});
+
+/** POST /api/coach/clients/[clientId]/budget-method */
+export const clientBudgetMethodUpdateResponseSchema = z.object({
+  updated:      z.boolean(),
+  /** True when forceReset cleared the client's existing setup. */
+  setupReset:   z.boolean(),
+  budgetMethod: budgetMethodSchema,
+});
+
+/** GET /api/onboarding/method — the consumer method picker. */
+export const methodPickerResponseSchema = z.object({
+  methods: z.array(z.object({
+    method:      budgetMethodSchema,
+    name:        z.string(),
+    description: z.string(),
+    goodFor:     z.string(),
+    /** False = "coming soon" card (not yet implemented or flag-disabled). */
+    available:   z.boolean(),
+  })),
+  /** The coach's default when connected with client choice on — the picker
+   *  highlights it as "Your coach recommends this". */
+  coachRecommended: budgetMethodSchema.nullable(),
+});
+
+/** GET /api/onboarding/zero-based/categories — resume support. */
+export const zeroBasedSetupStateResponseSchema = z.object({
+  monthlyIncomeCents: z.number().nullable(),
+  categories: z.array(z.object({
+    name:               z.string(),
+    group:              z.string(),
+    monthlyBudgetCents: z.number(),
+    sortOrder:          z.number(),
+  })),
+});
+
+/** GET /api/zero-based/summary — the zero-based dashboard payload. */
+export const zeroBasedSummaryResponseSchema = z.object({
+  monthlyIncomeCents:  z.number().nullable(),
+  incomeReceivedCents: z.number(),
+  incomeAssignedCents: z.number(),
+  categories: z.array(z.object({
+    id:             z.string(),
+    name:           z.string(),
+    group:          z.string(),
+    budgetCents:    z.number(),
+    spentCents:     z.number(),
+    remainingCents: z.number(),
+  })),
+  /** Current-month spend with no category yet (confidence < 0.7 or AI off). */
+  unmapped: z.array(z.object({
+    id:          z.string(),
+    merchant:    z.string(),
+    amountCents: z.number(),
+    date:        z.string(),
+  })),
+});
+
+/** POST /api/coach/clients/[clientId]/nudge — `reason` is a stable code. */
+export const setupNudgeResponseSchema = z.object({
+  sent:   z.boolean(),
+  reason: z.enum(["rate_limited"]).optional(),
+});
+
+/** POST /api/coach/clients/[clientId]/session-prep */
+export const sessionPrepResponseSchema = z.object({
+  headline:           z.string(),
+  talkingPoints:      z.array(z.string()),
+  suggestedQuestions: z.array(z.string()),
+  wins:               z.array(z.string()),
+  fromCache:          z.boolean(),
+});
+
 // ── Coach: client roster (GET /api/coach/clients) ──────────────────────────
 
 /** One connected client, enriched with the same health signals the web coach
@@ -524,6 +723,9 @@ export const coachClientSchema = z.object({
   planTier:      z.string().nullable(),
   /** session_date of the coach's most recent session note for this client. */
   lastSessionAt: z.string().nullable(),
+  /** Budget-method rollup (Sprint 1: Plan Ahead). Optional so app builds
+   *  that shipped before the server deploy degrade instead of breaking. */
+  budgetSummary: clientBudgetSummarySchema.optional(),
 });
 export const coachClientsResponseSchema = z.object({
   clients:          z.array(coachClientSchema),
@@ -707,6 +909,22 @@ export type CoachMessageResponse         = z.infer<typeof coachMessageSchema>;
 export type CoachMessagesResponse        = z.infer<typeof coachMessagesResponseSchema>;
 export type CoachMessageSendResponse     = z.infer<typeof coachMessageSendResponseSchema>;
 
+export type BudgetMethodWire             = z.infer<typeof budgetMethodSchema>;
+export type BudgetSetupStatusWire        = z.infer<typeof budgetSetupStatusSchema>;
+export type DetectedFixedBillResponse    = z.infer<typeof detectedFixedBillSchema>;
+export type DetectedFixedBillsResponse   = z.infer<typeof detectedFixedBillsResponseSchema>;
+export type DaytodayAverageResponse      = z.infer<typeof daytodayAverageResponseSchema>;
+export type OnboardingSummaryResponse    = z.infer<typeof onboardingSummaryResponseSchema>;
+export type ClientBudgetSummaryResponse  = z.infer<typeof clientBudgetSummarySchema>;
+export type ClientZeroBasedSummaryResponse = z.infer<typeof clientZeroBasedSummarySchema>;
+export type ClientBudgetSetupResponse    = z.infer<typeof clientBudgetSetupResponseSchema>;
+export type CoachMethodologySettingsResponse  = z.infer<typeof coachMethodologySettingsResponseSchema>;
+export type ClientBudgetMethodUpdateResponse  = z.infer<typeof clientBudgetMethodUpdateResponseSchema>;
+export type MethodPickerResponse              = z.infer<typeof methodPickerResponseSchema>;
+export type ZeroBasedSetupStateResponse       = z.infer<typeof zeroBasedSetupStateResponseSchema>;
+export type ZeroBasedSummaryResponse          = z.infer<typeof zeroBasedSummaryResponseSchema>;
+export type SetupNudgeResponse           = z.infer<typeof setupNudgeResponseSchema>;
+export type SessionPrepResponse          = z.infer<typeof sessionPrepResponseSchema>;
 export type CoachClientResponse          = z.infer<typeof coachClientSchema>;
 export type CoachClientsResponse         = z.infer<typeof coachClientsResponseSchema>;
 export type CoachClientDetailResponse    = z.infer<typeof coachClientDetailResponseSchema>;

@@ -31,6 +31,7 @@ reverted/deleted/regressed.
 | Coach apply/approve, invites, session notes, limits, gating | [specs/coach-platform.md](specs/coach-platform.md) |
 | Transactions, splits, category `kind`/`flow_role`, rules | [specs/transactions-and-categorization.md](specs/transactions-and-categorization.md) |
 | Budgets, expected income, cover, goals, debts, net worth | [specs/budgets-goals-debts.md](specs/budgets-goals-debts.md) |
+| Budget methods, Plan Ahead setup flow, coach three-bucket card | [specs/budget-methods.md](specs/budget-methods.md) |
 | AI surfaces, models, caching, fallbacks, Vectorize isolation | [specs/ai-features.md](specs/ai-features.md) |
 | In-app + email + push, NotificationHub DO, realtime invalidation | [specs/notifications-and-realtime.md](specs/notifications-and-realtime.md) |
 | Account deletion, archival, retention, R2 cold storage | [specs/data-lifecycle-and-retention.md](specs/data-lifecycle-and-retention.md) |
@@ -449,6 +450,39 @@ spec; these are the short enforce-in-review versions kept in always-on context.
   toward saving/investing MUST be `kind='transfer'` AND may carry a `flow_role` —
   setting `flow_role` without `kind='transfer'` makes savings-rate double-count it
   as spending (the migration-0060 bug). (Detail: [specs/transactions-and-categorization.md](specs/transactions-and-categorization.md).)
+- **Budget methods are first-class.** Never assume the three-bucket method.
+  Method-specific fields go in the `method_data` JSON column on
+  `budget_setup`; queryable shared concepts (sinking funds, fixed bills,
+  zero-based categories) get their own tables. Client-facing copy is
+  methodology-neutral by default (method-internal terms are fine inside that
+  method's own flows), and the trademarked name "Plan Ahead Method"
+  (Financial Coach Academy) NEVER appears in client-facing UI or email —
+  coach outreach materials only. The three-bucket palette (teal = fixed,
+  amber = day-to-day, coral = sinking funds) is that method's own — don't
+  reuse it elsewhere. Sprint 2 rules (detail: [specs/budget-methods.md](specs/budget-methods.md)):
+  - **Method resolution is centralized.** Always use
+    `resolveClientBudgetMethod` ([lib/budget-methods/resolve.ts](lib/budget-methods/resolve.ts)).
+    Never query `budget_setup.budget_method` directly from feature code —
+    the resolved method considers coach overrides
+    (`coach_connections.budget_method` → own setup row → coach default).
+  - **Coach default method change does NOT cascade.** Existing clients keep
+    their assigned method; only new invites (which snapshot
+    `coach_settings` into `client_invitations`) and new direct signups
+    inherit the change.
+  - **Method-aware dashboard components live in
+    `components/dashboard/[method]/`.** New methods add a folder and
+    register where the dashboard branches — no method-specific logic in
+    shared components.
+  - **Workers AI prompts are versioned per method** (zero-based:
+    `lib/budget-methods/zero-based/prompts.ts`). One template file per
+    method — never a mega-prompt that branches inside.
+  - **Zero-based mapping confidence threshold is 0.7** — below it
+    transactions stay uncategorized for manual review; at/above it they're
+    written as `source='ai'` so coaches can spot model-assigned rows.
+  - **Zero-based rollout gate is a KV flag** (no feature_flags table
+    exists): `flag:budget_methodology_zero_based` = `"1"` in `KV_CACHE`;
+    unset = disabled (fail closed). Gates new entry only — existing
+    zero-based users keep working when it's off.
 - **Budget-threshold alerts must match the budget page's envelope math.** The
   proactive alert detector ([lib/budget/threshold-alerts.ts](lib/budget/threshold-alerts.ts),
   called from `incrementalSync`) MUST compute the envelope as `amount_cents +

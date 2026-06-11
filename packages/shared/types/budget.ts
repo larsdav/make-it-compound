@@ -31,6 +31,24 @@ export type {
   SpendingInsightsResponse,
   MobileDashboardAccount,
   MobileDashboardResponse,
+  // Budget methods (Plan Ahead) — Sprint 1, 2026-06-11
+  BudgetMethodWire,
+  BudgetSetupStatusWire,
+  DetectedFixedBillResponse,
+  DetectedFixedBillsResponse,
+  DaytodayAverageResponse,
+  OnboardingSummaryResponse,
+  ClientBudgetSummaryResponse,
+  ClientBudgetSetupResponse,
+  SetupNudgeResponse,
+  SessionPrepResponse,
+  // Budget methods (coach methodology + zero-based) — Sprint 2, 2026-06-11
+  ClientZeroBasedSummaryResponse,
+  CoachMethodologySettingsResponse,
+  ClientBudgetMethodUpdateResponse,
+  MethodPickerResponse,
+  ZeroBasedSetupStateResponse,
+  ZeroBasedSummaryResponse,
 } from "../../../schemas/api/responses";
 
 /** Budget envelope status used by BudgetProgressBar + getBudgetStatus().

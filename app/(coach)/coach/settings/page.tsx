@@ -137,6 +137,13 @@ export default async function CoachSettingsPage({
             {label}
           </Link>
         ))}
+        {/* Dedicated route, not a ?tab= — deep-linkable from client panels. */}
+        <Link
+          href="/coach/settings/methodology"
+          className="px-4 py-2.5 text-sm font-semibold rounded-t-lg -mb-px border-b-2 border-transparent text-gray-500 dark:text-ink-50/65 hover:text-brand-black dark:hover:text-ink-50 transition-colors"
+        >
+          Methodology
+        </Link>
       </nav>
 
       {/* Profile tab */}

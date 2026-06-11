@@ -11,6 +11,7 @@ import { createAdminClient } from "@/lib/auth/admin";
 import { getEnvAsync } from "@/lib/cf-context";
 import { sha256Hex } from "@/lib/crypto";
 import { enforceClientLimit } from "@/lib/coach/limits";
+import { dbGetCoachSettings } from "@/lib/budget-methods/coach-settings";
 import { track } from "@/lib/analytics/track";
 import type { ClientInvitation } from "@/lib/types/db";
 
@@ -46,14 +47,23 @@ export async function createCoachInvitation(
   const expiresAt = new Date(Date.now() + INVITATION_TTL_MS).toISOString();
   const id = crypto.randomUUID();
 
+  // Snapshot the coach's methodology settings at invite time. New clients
+  // inherit what the settings said WHEN INVITED — a later default change
+  // doesn't retro-apply to outstanding invites (CLAUDE.md no-cascade rule).
+  const methodology = await dbGetCoachSettings(env.DB_CORE, coachId);
+
   try {
     await env.DB_SESSIONS
       .prepare(
         `INSERT INTO client_invitations
-           (id, coach_id, invited_email, personal_message, status, token, expires_at)
-         VALUES (?, ?, ?, ?, 'pending', ?, ?)`,
+           (id, coach_id, invited_email, personal_message, status, token, expires_at,
+            budget_method, allow_client_choice)
+         VALUES (?, ?, ?, ?, 'pending', ?, ?, ?, ?)`,
       )
-      .bind(id, coachId, invitedEmail.toLowerCase(), personalMessage, tokenHash, expiresAt)
+      .bind(
+        id, coachId, invitedEmail.toLowerCase(), personalMessage, tokenHash, expiresAt,
+        methodology.defaultBudgetMethod, methodology.allowClientChoice ? 1 : 0,
+      )
       .run();
   } catch {
     return { ok: false, reason: "insert_failed" };
@@ -81,7 +91,8 @@ export async function redeemInvitation(
   const tokenHash = await sha256Hex(token);
   const invitation = await env.DB_SESSIONS
     .prepare(
-      `SELECT id, coach_id, invited_email, status, expires_at
+      `SELECT id, coach_id, invited_email, status, expires_at,
+              budget_method, allow_client_choice
        FROM client_invitations WHERE token = ? LIMIT 1`,
     )
     .bind(tokenHash)
@@ -91,6 +102,8 @@ export async function redeemInvitation(
       invited_email: string;
       status: string;
       expires_at: string;
+      budget_method: string | null;
+      allow_client_choice: number;
     }>();
 
   if (!invitation) return { ok: false, reason: "invalid_token" };
@@ -124,6 +137,13 @@ export async function redeemInvitation(
   // index `uq_coach_conn_active_customer` is on `customer_id WHERE status='active'`,
   // which can't be used as an ON CONFLICT target. So do read-then-update/insert.
   const now = new Date().toISOString();
+  // Pre-configure the client's method from the invite snapshot: when the
+  // coach's method wins (allow_client_choice = 0), stamp the connection
+  // override so resolution locks the client onto it. When the client may
+  // choose, leave the override NULL — the invite's method is only a picker
+  // recommendation (read live from coach_settings).
+  const invitedMethod =
+    invitation.allow_client_choice === 1 ? null : invitation.budget_method;
   try {
     const existing = await env.DB_CORE
       .prepare(
@@ -137,20 +157,20 @@ export async function redeemInvitation(
       await env.DB_CORE
         .prepare(
           `UPDATE coach_connections
-           SET coach_id = ?, accepted_at = ?,
+           SET coach_id = ?, accepted_at = ?, budget_method = ?,
                updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
            WHERE id = ?`,
         )
-        .bind(invitation.coach_id, now, existing.id)
+        .bind(invitation.coach_id, now, invitedMethod, existing.id)
         .run();
     } else {
       await env.DB_CORE
         .prepare(
           `INSERT INTO coach_connections
-             (id, customer_id, coach_id, status, invited_at, accepted_at)
-           VALUES (?, ?, ?, 'active', ?, ?)`,
+             (id, customer_id, coach_id, status, invited_at, accepted_at, budget_method)
+           VALUES (?, ?, ?, 'active', ?, ?, ?)`,
         )
-        .bind(crypto.randomUUID(), acceptingUserId, invitation.coach_id, now, now)
+        .bind(crypto.randomUUID(), acceptingUserId, invitation.coach_id, now, now, invitedMethod)
         .run();
     }
   } catch {

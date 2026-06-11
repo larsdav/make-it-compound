@@ -27,6 +27,7 @@ import PageHeader from "@/components/app/PageHeader";
 import { getDismissedHints } from "@/lib/hints";
 import { getCachedInsight } from "@/lib/ai/insight-cache";
 import { getSeededHealthScore } from "@/lib/health-score-seed";
+import ZeroBasedDashboard from "@/components/dashboard/zero-based/ZeroBasedDashboard";
 import DashboardBelowFold from "./DashboardBelowFold";
 
 export const metadata: Metadata = {
@@ -106,6 +107,15 @@ export default async function AppDashboard() {
   const budgetsRawP = env.DB_CORE.prepare(
     `SELECT amount_cents, category_id FROM budgets WHERE ${budgetSc.whereClause} AND month = ?`,
   ).bind(...budgetSc.binds, monthStart).all<{ amount_cents: number; category_id: string }>();
+
+  // Budget-method check (Sprint 2): one PK-indexed read. When the user is on
+  // a completed zero-based setup, the method's dashboard view renders below
+  // the stat strip. (Display keys off the setup row; the full resolver is
+  // for onboarding routing.)
+  const budgetSetupP = env.DB_CORE
+    .prepare("SELECT budget_method, completed_at FROM budget_setup WHERE user_id = ? LIMIT 1")
+    .bind(userId)
+    .first<{ budget_method: string; completed_at: string | null }>();
 
   const goalsResP = env.DB_CORE.prepare(
     `SELECT g.id, g.name, g.type, g.emoji, g.target_amount_cents, g.current_amount_cents,
@@ -188,12 +198,14 @@ export default async function AppDashboard() {
   const [
     accountsRes, currentMonthTxns, budgetsRaw, goalsRes, snapshotsRes,
     cachedCategories, upcomingRecurring, winRow, winDismissedRaw,
-    seededInsight, seededHealthScore,
+    seededInsight, seededHealthScore, budgetSetupRow,
   ] = await Promise.all([
     accountsResP, currentMonthTxnsP, budgetsRawP, goalsResP, snapshotsResP,
     cachedCategoriesP, upcomingRecurringP, winRowP, winDismissedRawP,
-    seededInsightP, seededHealthScoreP,
+    seededInsightP, seededHealthScoreP, budgetSetupP.catch(() => null),
   ]);
+
+  const showZeroBased = budgetSetupRow?.budget_method === "zero_based" && !!budgetSetupRow.completed_at;
 
   const accounts = accountsRes.results ?? [];
   const goals = goalsRes.results ?? [];
@@ -340,6 +352,9 @@ export default async function AppDashboard() {
         <BudgetHealthScore initialData={seededHealthScore ?? undefined} />
         <SpendingInsightCard initialData={seededInsight ?? undefined} />
       </div>
+
+      {/* ── Zero-based budget view (method-aware; Sprint 2) ── */}
+      {showZeroBased && <ZeroBasedDashboard />}
 
       {/* ── Everything below the fold streams in once its data resolves ── */}
       <Suspense fallback={<BelowFoldSkeleton />}>

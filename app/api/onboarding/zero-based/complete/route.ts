@@ -1,0 +1,111 @@
+/**
+ * POST /api/onboarding/zero-based/complete — zero-based setup, screen 4 finish.
+ *
+ * Stamps budget_setup.completed_at (idempotent) after verifying the
+ * zero-based invariant still holds (categories exist, assigned == income).
+ * Coach notification fires on the FIRST completion only, same contract as
+ * the Plan Ahead complete route.
+ */
+
+import { NextResponse } from "next/server";
+import { getApiUser } from "@/lib/auth/api-user";
+import { getEnvAsync } from "@/lib/cf-context";
+import { createAdminClient } from "@/lib/auth/admin";
+import { apiError, unauthorized, badRequest, serverError } from "@/lib/api-error";
+import { auditAction } from "@/lib/audit";
+import { logger } from "@/lib/log";
+import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
+import { dbGetBudgetSetup } from "@/lib/budget-methods/setup";
+import { dbListZeroBasedCategories } from "@/lib/budget-methods/zero-based/setup";
+import { sendClientSetupCompletedEmail } from "@/lib/email";
+
+const log = logger.child({ module: "api.onboarding.zero-based.complete" });
+
+export async function POST() {
+  const user = await getApiUser();
+  if (!user) return unauthorized();
+
+  const env  = await getEnvAsync();
+  const core = openWriteSession(env.DB_CORE);
+  try {
+    const setup = await dbGetBudgetSetup(core, user.id);
+    if (!setup || setup.budgetMethod !== "zero_based") {
+      return badRequest("Zero-based setup hasn't been started yet");
+    }
+    const categories = await dbListZeroBasedCategories(core, user.id);
+    const assigned = categories.reduce((sum, c) => sum + c.monthlyBudgetCents, 0);
+    if (categories.length === 0 || setup.monthlyIncomeCents === null || assigned !== setup.monthlyIncomeCents) {
+      return apiError(400, "Every dollar of income must be assigned before finishing", { code: "income_mismatch" });
+    }
+
+    const alreadyComplete = !!setup.completedAt;
+    if (!alreadyComplete) {
+      await core
+        .prepare(
+          `UPDATE budget_setup
+           SET completed_at = strftime('%Y-%m-%dT%H:%M:%fZ','now'),
+               updated_at   = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+           WHERE user_id = ?`,
+        )
+        .bind(user.id)
+        .run();
+      void notifyCoach(user.id).catch((err) =>
+        log.error("coach_notify_failed", { userId: user.id, err }),
+      );
+    }
+
+    void auditAction({
+      userId:       user.id,
+      action:       "budget_setup.completed",
+      resourceType: "budget_setup",
+      resourceId:   setup.id,
+      success:      true,
+      metadata:     { method: "zero_based", repeat: alreadyComplete },
+    });
+    await flushBookmark(core);
+    return NextResponse.json({ completed: true });
+  } catch (err) {
+    log.error("complete_failed", { userId: user.id, err });
+    return serverError();
+  }
+}
+
+async function notifyCoach(clientId: string): Promise<void> {
+  const env = await getEnvAsync();
+  const connection = await env.DB_CORE
+    .prepare(
+      `SELECT coach_id FROM coach_connections
+       WHERE customer_id = ? AND status = 'active' LIMIT 1`,
+    )
+    .bind(clientId)
+    .first<{ coach_id: string }>();
+  if (!connection) return;
+
+  const [clientProfile, coachProfile] = await Promise.all([
+    env.DB_CORE
+      .prepare("SELECT full_name FROM profiles WHERE id = ? LIMIT 1")
+      .bind(clientId)
+      .first<{ full_name: string | null }>(),
+    env.DB_CORE
+      .prepare("SELECT email FROM coach_profiles WHERE id = ? LIMIT 1")
+      .bind(connection.coach_id)
+      .first<{ email: string | null }>(),
+  ]);
+
+  let coachEmail = coachProfile?.email ?? null;
+  if (!coachEmail) {
+    const admin = createAdminClient();
+    const authUser = await admin.auth.admin.getUserById(connection.coach_id).catch(() => null);
+    coachEmail = authUser?.data?.user?.email ?? null;
+  }
+  if (!coachEmail) {
+    log.warn("coach_email_unavailable", { coachId: connection.coach_id });
+    return;
+  }
+
+  await sendClientSetupCompletedEmail({
+    coachEmail,
+    clientName: clientProfile?.full_name ?? null,
+    clientId,
+  });
+}

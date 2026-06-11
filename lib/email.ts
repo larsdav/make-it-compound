@@ -497,6 +497,74 @@ export async function sendCoachNudgeEmail(input: {
 }
 
 /**
+ * Coach-initiated setup nudge — sent to a client who connected to a coach but
+ * hasn't finished their budget setup. Methodology-neutral copy by contract
+ * (specs/budget-methods.md); the CTA deep-links into the setup flow.
+ */
+export async function sendClientSetupNudgeEmail(input: {
+  clientEmail: string;
+  clientName:  string | null;
+  coachName:   string;
+}): Promise<void> {
+  const firstName = (input.clientName ?? "there").split(" ")[0];
+  await billingEmail(
+    input.clientEmail,
+    `${input.coachName} invited you to finish your budget setup`,
+    `Hi ${escapeHtml(firstName ?? "there")}`,
+    `<p style="margin:0 0 16px;font-size:15px;color:#5B7567;line-height:1.6">${escapeHtml(input.coachName)} is ready to review your budget together — you just need to finish setting up in Compound. It takes about 5 minutes.</p>`,
+    // Method-aware entry: /app/onboarding/method redirects straight into the
+    // client's resolved method flow (Sprint 2).
+    `${SITE_URL}/app/onboarding/method`,
+    "Finish setup →",
+    `setup-nudge/${input.clientEmail}/${new Date().toISOString().slice(0, 10)}`,
+  );
+}
+
+/**
+ * Sent to a client when their coach changes their budget method with
+ * force-reset — the previous setup is cleared and the new method's setup
+ * flow needs to be run. CTA goes through /app/onboarding/method, which
+ * redirects into the assigned method's flow.
+ */
+export async function sendClientSetupResetEmail(input: {
+  clientEmail: string;
+  clientName:  string | null;
+  coachName:   string;
+}): Promise<void> {
+  const firstName = (input.clientName ?? "there").split(" ")[0];
+  await billingEmail(
+    input.clientEmail,
+    `${input.coachName} updated your budget approach`,
+    `Hi ${escapeHtml(firstName ?? "there")}`,
+    `<p style="margin:0 0 16px;font-size:15px;color:#5B7567;line-height:1.6">${escapeHtml(input.coachName)} switched you to a new budgeting approach in Compound, so your budget setup needs a fresh start. It takes about 5 minutes — your connected accounts and history are untouched.</p>`,
+    `${SITE_URL}/app/onboarding/method`,
+    "Redo my setup →",
+    `setup-reset/${input.clientEmail}/${new Date().toISOString().slice(0, 10)}`,
+  );
+}
+
+/**
+ * Sent to the coach the moment a connected client completes budget setup.
+ * The CTA deep-links to the client's row on the coach dashboard.
+ */
+export async function sendClientSetupCompletedEmail(input: {
+  coachEmail: string;
+  clientName: string | null;
+  clientId:   string;
+}): Promise<void> {
+  const name = input.clientName ?? "A client";
+  await billingEmail(
+    input.coachEmail,
+    `${name} completed their budget setup`,
+    `Plan ready to review`,
+    `<p style="margin:0 0 16px;font-size:15px;color:#5B7567;line-height:1.6">${escapeHtml(name)} just finished their budget setup in Compound. Their plan is ready to review.</p>`,
+    `${SITE_URL}/coach?client=${encodeURIComponent(input.clientId)}`,
+    "View their plan →",
+    `setup-completed/${input.clientId}`,
+  );
+}
+
+/**
  * Sent immediately after a coach signs up. The CTA points at /coach/onboarding
  * where they select a plan.
  */

@@ -16,6 +16,7 @@ import {
   getCashflowExcludedCategoryIdsForUsers,
   transferExclusionClause,
 } from "@/lib/categories/system";
+import { buildClientBudgetSummaries } from "@/lib/budget-methods/coach-summary";
 import type { CoachClientResponse } from "@/schemas/api/responses";
 
 /** D1 caps bound params at 100 — keep each IN(...) chunk small enough that
@@ -103,6 +104,10 @@ export async function buildCoachRoster(coachId: string): Promise<CoachRoster> {
     for (const r of notes.results ?? []) lastNoteByUser.set(r.client_id, r.last_session);
   }
 
+  // Budget-method rollups (Plan Ahead three-bucket summary + setup status) —
+  // shared with the web coach dashboard via lib/budget-methods/coach-summary.
+  const budgetSummaries = await buildClientBudgetSummaries(customerIds, env);
+
   const weekRow = await env.DB_SESSIONS
     .prepare(
       "SELECT COUNT(*) AS n FROM session_notes WHERE coach_id = ? AND created_at >= ?",
@@ -144,6 +149,7 @@ export async function buildCoachRoster(coachId: string): Promise<CoachRoster> {
       spentCents:    spent,
       planTier:      planByUser.get(c.customerId) ?? null,
       lastSessionAt: lastNoteByUser.get(c.customerId) ?? null,
+      budgetSummary: budgetSummaries.get(c.customerId)?.summary,
     };
   });
 

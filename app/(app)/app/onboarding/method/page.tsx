@@ -1,0 +1,67 @@
+import type { Metadata } from "next";
+import { redirect } from "next/navigation";
+import { createClient } from "@/lib/auth/server";
+import { getEnvAsync } from "@/lib/cf-context";
+import { resolveClientBudgetMethodDetailed } from "@/lib/budget-methods/resolve";
+import { getAvailableBudgetMethods } from "@/lib/budget-methods/availability";
+import {
+  BUDGET_METHODS,
+  BUDGET_METHOD_INFO,
+  METHOD_ONBOARDING_PATH,
+  IMPLEMENTED_METHODS,
+} from "@/lib/budget-methods/types";
+import MethodPicker from "./MethodPicker";
+
+export const metadata: Metadata = {
+  title: "Choose Your Budget Method",
+  robots: { index: false, follow: false },
+};
+
+/**
+ * /app/onboarding/method — the consumer budget-method picker. Shown to
+ * direct signups and to coach-invited clients whose coach allows client
+ * choice. Everyone else is redirected straight into their resolved method's
+ * setup flow, which makes this route the universal "start/resume my budget
+ * setup" entry point (emails deep-link here).
+ */
+export default async function MethodPickerPage() {
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) redirect("/login");
+
+  const env = await getEnvAsync();
+  const profile = await env.DB_CORE
+    .prepare("SELECT role FROM profiles WHERE id = ? LIMIT 1")
+    .bind(user.id)
+    .first<{ role: string | null }>();
+  if (profile?.role === "coach" || profile?.role === "admin") redirect("/coach/onboarding");
+
+  const resolved = await resolveClientBudgetMethodDetailed(env, user.id);
+  if (resolved.setupComplete) redirect("/app");
+
+  // A locked or already-chosen method skips the picker entirely.
+  if (resolved.method) {
+    const path = (IMPLEMENTED_METHODS as readonly string[]).includes(resolved.method)
+      ? METHOD_ONBOARDING_PATH[resolved.method as (typeof IMPLEMENTED_METHODS)[number]]
+      : "/app";
+    redirect(path);
+  }
+
+  const available = await getAvailableBudgetMethods(env);
+  const methods = BUDGET_METHODS.map((method) => ({
+    method,
+    name:        BUDGET_METHOD_INFO[method].name,
+    description: BUDGET_METHOD_INFO[method].description,
+    goodFor:     BUDGET_METHOD_INFO[method].goodFor,
+    available:   available.includes(method),
+  }));
+
+  return (
+    <div className="min-h-screen bg-brand-cream dark:bg-ink-900 flex items-start justify-center px-4 py-12">
+      <MethodPicker
+        methods={methods}
+        coachRecommended={resolved.allowClientChoice ? resolved.coachDefault : null}
+      />
+    </div>
+  );
+}

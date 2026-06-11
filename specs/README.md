@@ -80,6 +80,7 @@ Each domain spec uses this skeleton:
 | [coach-platform.md](coach-platform.md) | Apply→approve, invitations, session notes, client limits, coach RLS/gating |
 | [transactions-and-categorization.md](transactions-and-categorization.md) | Transactions, splits, category rules, kind vs flow_role, auto-categorization |
 | [budgets-goals-debts.md](budgets-goals-debts.md) | Budgets, expected income, cover/reallocate, goals, debts, net worth |
+| [budget-methods.md](budget-methods.md) | First-class budget methods, Plan Ahead setup flow, coach three-bucket surfaces |
 | [ai-features.md](ai-features.md) | The wired AI surfaces, models, caching, fallbacks, Vectorize isolation |
 | [notifications-and-realtime.md](notifications-and-realtime.md) | In-app + email + push, NotificationHub DO, WebSocket invalidation |
 | [data-lifecycle-and-retention.md](data-lifecycle-and-retention.md) | Account deletion, archival, retention schedule, R2 cold storage |

@@ -1,0 +1,380 @@
+/**
+ * budget_setup / fixed_bills / sinking_funds data layer (compound-core).
+ *
+ * Shared by the Plan Ahead onboarding API routes and the coach surfaces, the
+ * same way lib/mutations/* is shared by Server Actions + REST mirrors. All
+ * helpers accept a D1Queryable so callers can route through a write session
+ * (openWriteSession + flushBookmark) for read-your-writes.
+ *
+ * Behavioral contract: specs/budget-methods.md.
+ */
+
+import type { D1Queryable } from "@/lib/db/server-session";
+import type { CompoundEnv } from "@/lib/db/env";
+import { ledgerForUser } from "@/lib/db/ledger";
+import { getCashflowExcludedCategoryIdsForUsers, transferExclusionClause } from "@/lib/categories/system";
+import { normalizeMerchant } from "@/lib/merchants/normalize";
+import {
+  planAheadMethodDataSchema,
+  zeroBasedMethodDataSchema,
+  type BudgetMethod,
+  type BudgetSetupStatus,
+  type PlanAheadMethodData,
+  type ZeroBasedMethodData,
+} from "@/lib/budget-methods/types";
+
+// ── budget_setup ─────────────────────────────────────────────────────────────
+
+export interface BudgetSetupRow {
+  id: string;
+  userId: string;
+  budgetMethod: BudgetMethod;
+  setupVersion: number;
+  monthlyIncomeCents: number | null;
+  /** Plan Ahead view of method_data — meaningful only when budgetMethod === 'plan_ahead'. */
+  methodData: PlanAheadMethodData;
+  /** Zero-based view of method_data — meaningful only when budgetMethod === 'zero_based'. */
+  zeroBasedData: ZeroBasedMethodData;
+  completedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+function parseRawMethodData(raw: string | null): Record<string, unknown> {
+  if (!raw) return {};
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+/** Tolerant parse of the stored method_data JSON — bad/missing data reads as
+ *  zeros rather than throwing, so a coach view never 500s on a client row. */
+export function parseMethodData(raw: string | null): PlanAheadMethodData {
+  const result = planAheadMethodDataSchema.safeParse(parseRawMethodData(raw));
+  return result.success
+    ? result.data
+    : { daytoday_budget_cents: 0, fixed_total_cents: 0, sinking_total_cents: 0 };
+}
+
+/** Tolerant zero-based view of method_data — same never-throw contract. */
+export function parseZeroBasedMethodData(raw: string | null): ZeroBasedMethodData {
+  const result = zeroBasedMethodDataSchema.safeParse(parseRawMethodData(raw));
+  return result.success
+    ? result.data
+    : { category_count: 0, income_assigned_cents: 0 };
+}
+
+export async function dbGetBudgetSetup(db: D1Queryable, userId: string): Promise<BudgetSetupRow | null> {
+  const row = await db
+    .prepare(
+      `SELECT id, user_id, budget_method, setup_version, monthly_income_cents,
+              method_data, completed_at, created_at, updated_at
+       FROM budget_setup WHERE user_id = ? LIMIT 1`,
+    )
+    .bind(userId)
+    .first<{
+      id: string;
+      user_id: string;
+      budget_method: BudgetMethod;
+      setup_version: number;
+      monthly_income_cents: number | null;
+      method_data: string | null;
+      completed_at: string | null;
+      created_at: string;
+      updated_at: string;
+    }>();
+  if (!row) return null;
+  return {
+    id:                 row.id,
+    userId:             row.user_id,
+    budgetMethod:       row.budget_method,
+    setupVersion:       row.setup_version,
+    monthlyIncomeCents: row.monthly_income_cents,
+    methodData:         parseMethodData(row.method_data),
+    zeroBasedData:      parseZeroBasedMethodData(row.method_data),
+    completedAt:        row.completed_at,
+    createdAt:          row.created_at,
+    updatedAt:          row.updated_at,
+  };
+}
+
+/**
+ * Upsert the user's single budget_setup row (keyed on UNIQUE user_id),
+ * merging the supplied method_data fields into whatever is already stored so
+ * each onboarding step can write only its own slice.
+ */
+export async function dbUpsertBudgetSetup(
+  db: D1Queryable,
+  userId: string,
+  patch: {
+    budgetMethod: BudgetMethod;
+    monthlyIncomeCents?: number | null;
+    methodData?: Partial<PlanAheadMethodData & ZeroBasedMethodData>;
+    completedAt?: string;
+  },
+): Promise<void> {
+  // Merge over the RAW stored JSON (not a method-coerced view) so writing a
+  // zero_based field never injects Plan Ahead zero-fields into the stored
+  // blob, and vice versa — each method's keys appear only when written.
+  const existing = await db
+    .prepare(`SELECT monthly_income_cents, method_data, completed_at FROM budget_setup WHERE user_id = ? LIMIT 1`)
+    .bind(userId)
+    .first<{ monthly_income_cents: number | null; method_data: string | null; completed_at: string | null }>();
+  const merged: Record<string, unknown> = {
+    ...parseRawMethodData(existing?.method_data ?? null),
+    ...(patch.methodData ?? {}),
+  };
+  const income = patch.monthlyIncomeCents !== undefined
+    ? patch.monthlyIncomeCents
+    : existing?.monthly_income_cents ?? null;
+  const completedAt = patch.completedAt ?? existing?.completed_at ?? null;
+
+  await db
+    .prepare(
+      `INSERT INTO budget_setup (id, user_id, budget_method, monthly_income_cents, method_data, completed_at)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(user_id) DO UPDATE SET
+         budget_method        = excluded.budget_method,
+         monthly_income_cents = excluded.monthly_income_cents,
+         method_data          = excluded.method_data,
+         completed_at         = excluded.completed_at,
+         updated_at           = strftime('%Y-%m-%dT%H:%M:%fZ','now')`,
+    )
+    .bind(crypto.randomUUID(), userId, patch.budgetMethod, income, JSON.stringify(merged), completedAt)
+    .run();
+}
+
+// ── fixed_bills ──────────────────────────────────────────────────────────────
+
+export interface FixedBillRow {
+  id: string;
+  merchantName: string;
+  amountCents: number;
+  dueDay: number | null;
+  sourceAccountId: string | null;
+}
+
+export async function dbListFixedBills(db: D1Queryable, userId: string): Promise<FixedBillRow[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT id, merchant_name, amount_cents, due_day, source_account_id
+       FROM fixed_bills WHERE user_id = ?
+       ORDER BY amount_cents DESC`,
+    )
+    .bind(userId)
+    .all<{ id: string; merchant_name: string; amount_cents: number; due_day: number | null; source_account_id: string | null }>();
+  return (results ?? []).map((r) => ({
+    id:              r.id,
+    merchantName:    r.merchant_name,
+    amountCents:     r.amount_cents,
+    dueDay:          r.due_day,
+    sourceAccountId: r.source_account_id,
+  }));
+}
+
+/** Clean replace of the user's fixed bills in one batch (single transaction
+ *  semantics on D1). Returns the new fixed total in cents. */
+export async function dbReplaceFixedBills(
+  db: D1Queryable,
+  userId: string,
+  bills: Array<{ merchantName: string; amountCents: number; dueDay: number | null; sourceAccountId?: string | null }>,
+): Promise<number> {
+  const stmts = [
+    db.prepare(`DELETE FROM fixed_bills WHERE user_id = ?`).bind(userId),
+    ...bills.map((b) =>
+      db
+        .prepare(
+          `INSERT INTO fixed_bills (id, user_id, merchant_name, amount_cents, due_day, source_account_id)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(crypto.randomUUID(), userId, b.merchantName, b.amountCents, b.dueDay, b.sourceAccountId ?? null),
+    ),
+  ];
+  await db.batch(stmts);
+  return bills.reduce((sum, b) => sum + b.amountCents, 0);
+}
+
+// ── sinking_funds ────────────────────────────────────────────────────────────
+
+export interface SinkingFundRow {
+  id: string;
+  name: string;
+  monthlyContributionCents: number;
+  annualTargetCents: number;
+  savedToDateCents: number;
+  updatedAt: string;
+}
+
+export async function dbListSinkingFunds(db: D1Queryable, userId: string): Promise<SinkingFundRow[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT id, name, monthly_contribution_cents, annual_target_cents, saved_to_date_cents, updated_at
+       FROM sinking_funds WHERE user_id = ?
+       ORDER BY monthly_contribution_cents DESC`,
+    )
+    .bind(userId)
+    .all<{ id: string; name: string; monthly_contribution_cents: number; annual_target_cents: number; saved_to_date_cents: number; updated_at: string }>();
+  return (results ?? []).map((r) => ({
+    id:                       r.id,
+    name:                     r.name,
+    monthlyContributionCents: r.monthly_contribution_cents,
+    annualTargetCents:        r.annual_target_cents,
+    savedToDateCents:         r.saved_to_date_cents,
+    updatedAt:                r.updated_at,
+  }));
+}
+
+/** Clean replace of the user's sinking funds. Returns the new monthly
+ *  contribution total in cents. */
+export async function dbReplaceSinkingFunds(
+  db: D1Queryable,
+  userId: string,
+  funds: Array<{ name: string; monthlyContributionCents: number; annualTargetCents: number }>,
+): Promise<number> {
+  const stmts = [
+    db.prepare(`DELETE FROM sinking_funds WHERE user_id = ?`).bind(userId),
+    ...funds.map((f) =>
+      db
+        .prepare(
+          `INSERT INTO sinking_funds (id, user_id, name, monthly_contribution_cents, annual_target_cents)
+           VALUES (?, ?, ?, ?, ?)`,
+        )
+        .bind(crypto.randomUUID(), userId, f.name, f.monthlyContributionCents, f.annualTargetCents),
+    ),
+  ];
+  await db.batch(stmts);
+  return funds.reduce((sum, f) => sum + f.monthlyContributionCents, 0);
+}
+
+// ── Day-to-day actuals (ledger) ──────────────────────────────────────────────
+
+export interface MonthActuals {
+  /** Current-month cash-flow spend excluding transfers/rewards. */
+  totalSpendCents: number;
+  /** totalSpendCents minus charges whose merchant matches a fixed bill. */
+  daytodayActualCents: number;
+  /** Most recent transaction date (YYYY-MM-DD), unbounded by month. */
+  lastTransactionAt: string | null;
+}
+
+/**
+ * Compute current-month day-to-day actuals for a set of users in two grouped
+ * queries per call (one core read for fixed-bill merchants is the caller's
+ * job — pass the per-user merchant lists in). Spend is grouped by normalized
+ * merchant in the ledger, then fixed-bill merchants are subtracted in JS so
+ * "day-to-day actual" matches what the client's own screens would show.
+ *
+ * Roster reads are cross-tenant: routed via the first user's store, same as
+ * lib/coach/roster.ts. Keep ids per call ≤ 10 (D1 100-bound-param limit).
+ */
+export async function computeMonthActualsForUsers(
+  userIds: string[],
+  fixedMerchantsByUser: Map<string, string[]>,
+  env: CompoundEnv,
+  monthStart: string,
+): Promise<Map<string, MonthActuals>> {
+  const out = new Map<string, MonthActuals>();
+  if (userIds.length === 0) return out;
+
+  const ph = userIds.map(() => "?").join(",");
+  const excludedCatIds = await getCashflowExcludedCategoryIdsForUsers(userIds, env);
+  const cashExcl = transferExclusionClause(excludedCatIds);
+
+  const [spend, lastTxn] = await Promise.all([
+    ledgerForUser(userIds[0]!, env)
+      .prepare(
+        `SELECT user_id, COALESCE(merchant_name, name) AS merchant, COALESCE(SUM(amount_cents),0) AS spent
+         FROM transactions
+         WHERE user_id IN (${ph}) AND date >= ? AND amount_cents > 0${cashExcl.sql}
+         GROUP BY user_id, COALESCE(merchant_name, name)`,
+      )
+      .bind(...userIds, monthStart, ...cashExcl.binds)
+      .all<{ user_id: string; merchant: string | null; spent: number }>(),
+    ledgerForUser(userIds[0]!, env)
+      .prepare(
+        `SELECT user_id, MAX(date) AS last_date FROM transactions
+         WHERE user_id IN (${ph}) GROUP BY user_id`,
+      )
+      .bind(...userIds)
+      .all<{ user_id: string; last_date: string | null }>(),
+  ]);
+
+  const lastByUser = new Map<string, string | null>();
+  for (const r of lastTxn.results ?? []) lastByUser.set(r.user_id, r.last_date);
+
+  const fixedNormByUser = new Map<string, Set<string>>();
+  for (const [uid, merchants] of fixedMerchantsByUser) {
+    fixedNormByUser.set(uid, new Set(merchants.map((m) => normalizeMerchant(m)).filter(Boolean)));
+  }
+
+  for (const uid of userIds) {
+    out.set(uid, { totalSpendCents: 0, daytodayActualCents: 0, lastTransactionAt: lastByUser.get(uid) ?? null });
+  }
+  for (const r of spend.results ?? []) {
+    const entry = out.get(r.user_id);
+    if (!entry) continue;
+    entry.totalSpendCents += r.spent;
+    const isFixed = fixedNormByUser.get(r.user_id)?.has(normalizeMerchant(r.merchant)) ?? false;
+    if (!isFixed) entry.daytodayActualCents += r.spent;
+  }
+  return out;
+}
+
+// ── Status derivation ────────────────────────────────────────────────────────
+
+const OVER_BUDGET_TOLERANCE = 1.05;
+const SINKING_INACTIVE_DAYS = 30;
+const NO_TRANSACTIONS_DAYS  = 14;
+
+function daysSince(iso: string | null): number | null {
+  if (!iso) return null;
+  const ms = Date.now() - new Date(iso).getTime();
+  return Number.isFinite(ms) ? Math.floor(ms / 86_400_000) : null;
+}
+
+/**
+ * Status ladder (specs/budget-methods.md):
+ *   not_started → no budget_setup row
+ *   in_progress → row exists, completed_at IS NULL
+ *   over_budget → Plan Ahead: day-to-day actual > budget × 1.05
+ *   needs_attention → any sinking fund untouched 30+ days, OR no
+ *                     transactions for 14+ days (or none ever)
+ *   on_track → otherwise
+ */
+export function computeBudgetSetupStatus(input: {
+  setup: BudgetSetupRow | null;
+  daytodayActualCents: number;
+  sinkingFundUpdatedAts: string[];
+  lastTransactionAt: string | null;
+  /** Zero-based only: count of categories whose month spend exceeds budget. */
+  zeroBasedCategoriesOverBudget?: number;
+}): BudgetSetupStatus {
+  const { setup } = input;
+  if (!setup) return "not_started";
+  if (!setup.completedAt) return "in_progress";
+
+  if (setup.budgetMethod === "plan_ahead") {
+    const budget = setup.methodData.daytoday_budget_cents;
+    if (budget > 0 && input.daytodayActualCents > budget * OVER_BUDGET_TOLERANCE) {
+      return "over_budget";
+    }
+  }
+  if (setup.budgetMethod === "zero_based" && (input.zeroBasedCategoriesOverBudget ?? 0) > 0) {
+    return "over_budget";
+  }
+
+  const sinkingStale = input.sinkingFundUpdatedAts.some((iso) => {
+    const d = daysSince(iso);
+    return d !== null && d >= SINKING_INACTIVE_DAYS;
+  });
+  const txnDays = daysSince(input.lastTransactionAt);
+  if (sinkingStale || txnDays === null || txnDays >= NO_TRANSACTIONS_DAYS) {
+    return "needs_attention";
+  }
+  return "on_track";
+}

@@ -37,6 +37,19 @@ jest.mock("next/headers", () => ({
 const mockAudit = jest.fn();
 jest.mock("@/lib/audit", () => ({ auditAction: (...args: unknown[]) => mockAudit(...args) }));
 
+// Sprint 2: completeOnboarding's destination is method-aware. Mocked so each
+// test controls the resolved method instead of stubbing three D1 reads.
+let resolvedMethod: {
+  method: string | null;
+  source: string;
+  allowClientChoice: boolean;
+  coachDefault: string | null;
+  setupComplete: boolean;
+} = { method: null, source: "none", allowClientChoice: true, coachDefault: null, setupComplete: false };
+jest.mock("@/lib/budget-methods/resolve", () => ({
+  resolveClientBudgetMethodDetailed: jest.fn(async () => resolvedMethod),
+}));
+
 type ProfileRow = {
   onboarding_step: number;
   onboarding_completed_at: string | null;
@@ -114,17 +127,30 @@ describe("setOnboardingStep", () => {
 });
 
 describe("completeOnboarding", () => {
-  it("stamps onboarding_completed_at, audits completion, and redirects to /app", async () => {
+  it("stamps onboarding_completed_at, audits completion, and redirects to /app when budget setup is done", async () => {
     // terms_accepted_at is set (recorded at step 0) — the completion gate passes.
     profileRow = { onboarding_step: 4, onboarding_completed_at: null, terms_accepted_at: "2026-01-01T00:00:00Z" };
-    // completeOnboarding ends with redirect("/app"); next/navigation's
-    // redirect is mocked to throw "REDIRECT:/app" so we can observe both
-    // the side effects (DB update + audit) AND the redirect.
+    resolvedMethod = { method: "plan_ahead", source: "own_setup", allowClientChoice: true, coachDefault: null, setupComplete: true };
+    // completeOnboarding ends with redirect(...); next/navigation's redirect
+    // is mocked to throw "REDIRECT:<url>" so we can observe both the side
+    // effects (DB update + audit) AND the redirect.
     await expect(completeOnboarding()).rejects.toThrow("REDIRECT:/app");
     const upd = updateCall()!;
     expect(upd.sql).toMatch(/onboarding_completed_at/);
     expect(mockAudit).toHaveBeenCalledWith(expect.objectContaining({ action: "onboarding.completed" }));
     expect(mockRedirect).toHaveBeenCalledWith("/app");
+  });
+
+  it("redirects to the method picker when no budget method resolves (direct signup)", async () => {
+    profileRow = { onboarding_step: 4, onboarding_completed_at: null, terms_accepted_at: "2026-01-01T00:00:00Z" };
+    resolvedMethod = { method: null, source: "none", allowClientChoice: true, coachDefault: null, setupComplete: false };
+    await expect(completeOnboarding()).rejects.toThrow("REDIRECT:/app/onboarding/method");
+  });
+
+  it("redirects straight into the resolved method's setup flow (coach-assigned)", async () => {
+    profileRow = { onboarding_step: 4, onboarding_completed_at: null, terms_accepted_at: "2026-01-01T00:00:00Z" };
+    resolvedMethod = { method: "zero_based", source: "coach_default", allowClientChoice: false, coachDefault: "zero_based", setupComplete: false };
+    await expect(completeOnboarding()).rejects.toThrow("REDIRECT:/app/onboarding/zero-based");
   });
 
   it("refuses to complete when acceptance was never recorded (no terms_accepted_at)", async () => {

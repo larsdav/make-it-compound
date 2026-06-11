@@ -799,6 +799,88 @@ CREATE TABLE IF NOT EXISTS pay_schedules (
   updated_at   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 
+-- ── budget methods (migrations 0083 + 0084) ───────────────────────────────
+-- One budget_setup row per user records WHICH methodology they budget with;
+-- method-specific fields live in the method_data JSON column. Queryable
+-- shared concepts (fixed_bills, sinking_funds for Plan Ahead;
+-- zero_based_categories for zero-based) get real tables.
+-- Behavioral contract: specs/budget-methods.md.
+CREATE TABLE IF NOT EXISTS budget_setup (
+  id                   TEXT PRIMARY KEY,
+  user_id              TEXT NOT NULL UNIQUE REFERENCES profiles(id) ON DELETE CASCADE,
+  budget_method        TEXT NOT NULL
+                         CHECK (budget_method IN ('plan_ahead','zero_based','fifty_thirty_twenty','custom')),
+  setup_version        INTEGER NOT NULL DEFAULT 1,
+  monthly_income_cents INTEGER,
+  method_data          TEXT NOT NULL DEFAULT '{}',
+  completed_at         TEXT,
+  created_at           TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at           TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS idx_budget_setup_method ON budget_setup(budget_method);
+
+CREATE TABLE IF NOT EXISTS sinking_funds (
+  id                          TEXT PRIMARY KEY,
+  user_id                     TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  name                        TEXT NOT NULL,
+  monthly_contribution_cents  INTEGER NOT NULL,
+  annual_target_cents         INTEGER NOT NULL,
+  saved_to_date_cents         INTEGER NOT NULL DEFAULT 0,
+  created_at                  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at                  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS idx_sinking_funds_user ON sinking_funds(user_id);
+
+CREATE TABLE IF NOT EXISTS fixed_bills (
+  id                 TEXT PRIMARY KEY,
+  user_id            TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  merchant_name      TEXT NOT NULL,
+  amount_cents       INTEGER NOT NULL,
+  due_day            INTEGER CHECK (due_day IS NULL OR (due_day >= 1 AND due_day <= 31)),
+  source_account_id  TEXT,
+  created_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS idx_fixed_bills_user ON fixed_bills(user_id);
+
+-- Coach methodology settings (migration 0084). One row per coach.
+CREATE TABLE IF NOT EXISTS coach_settings (
+  id                    TEXT PRIMARY KEY,
+  coach_id              TEXT NOT NULL UNIQUE REFERENCES profiles(id) ON DELETE CASCADE,
+  default_budget_method TEXT NOT NULL DEFAULT 'plan_ahead'
+                          CHECK (default_budget_method IN ('plan_ahead','zero_based','fifty_thirty_twenty','custom')),
+  allow_client_choice   INTEGER NOT NULL DEFAULT 0,
+  created_at            TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at            TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+
+-- Zero-based method tables (migration 0084).
+CREATE TABLE IF NOT EXISTS zero_based_categories (
+  id                    TEXT PRIMARY KEY,
+  user_id               TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  name                  TEXT NOT NULL,
+  category_group        TEXT NOT NULL,
+  monthly_budget_cents  INTEGER NOT NULL,
+  sort_order            INTEGER NOT NULL DEFAULT 0,
+  created_at            TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at            TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS idx_zero_based_categories_user ON zero_based_categories(user_id);
+
+CREATE TABLE IF NOT EXISTS zero_based_transaction_mappings (
+  id              TEXT PRIMARY KEY,
+  user_id         TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  transaction_id  TEXT NOT NULL,  -- ledger transactions.id; cross-DB, app-enforced
+  category_id     TEXT NOT NULL REFERENCES zero_based_categories(id) ON DELETE CASCADE,
+  source          TEXT NOT NULL CHECK (source IN ('manual','ai','rule')),
+  created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_zb_mappings_user_txn ON zero_based_transaction_mappings(user_id, transaction_id);
+
+-- ── coach_connections: per-client budget-method override ──────────────────
+-- Applied via src/db/migrations/0084_coach_methodology_settings.sql.
+-- ALTER TABLE coach_connections ADD COLUMN budget_method TEXT;
+
 -- ── goals: extend with visual + family-share fields ───────────────────────
 -- These columns are applied via src/db/migrations/0017_goals_visual_family_coach_extras.sql.
 -- Listed here so the file describes the live schema for reference.

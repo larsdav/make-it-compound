@@ -54,6 +54,9 @@ CREATE TABLE IF NOT EXISTS client_invitations (
   expires_at          TEXT NOT NULL,
   accepted_at         TEXT,
   accepted_by_user_id TEXT,
+  -- Snapshot of the coach's methodology settings at invite time (mig 0085).
+  budget_method       TEXT,
+  allow_client_choice INTEGER NOT NULL DEFAULT 0,
   created_at          TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 CREATE INDEX IF NOT EXISTS idx_client_invitations_coach

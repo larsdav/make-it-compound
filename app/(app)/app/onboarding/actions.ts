@@ -353,10 +353,28 @@ export async function completeOnboarding() {
     maxAge:   60,
   });
 
+  // Method-aware destination (Sprint 2): a consumer whose budget setup isn't
+  // done yet lands in their resolved method's setup flow — or the method
+  // picker when nothing is resolved (direct signup, or coach allows choice).
+  // Best-effort: any resolution failure falls back to the dashboard.
+  let destination = "/app";
+  try {
+    const env = await getEnvAsync();
+    const { resolveClientBudgetMethodDetailed } = await import("@/lib/budget-methods/resolve");
+    const { IMPLEMENTED_METHODS, METHOD_ONBOARDING_PATH } = await import("@/lib/budget-methods/types");
+    const resolved = await resolveClientBudgetMethodDetailed(env, user.id);
+    if (!resolved.setupComplete) {
+      destination =
+        resolved.method && (IMPLEMENTED_METHODS as readonly string[]).includes(resolved.method)
+          ? METHOD_ONBOARDING_PATH[resolved.method as (typeof IMPLEMENTED_METHODS)[number]]
+          : "/app/onboarding/method";
+    }
+  } catch { /* fall back to /app */ }
+
   // Server-side redirect so the browser follows the redirect before the
   // client code after `await completeOnboarding()` can fire router.refresh()
   // (which would re-render the onboarding page at step 0).
-  redirect("/app");
+  redirect(destination);
 }
 
 /**

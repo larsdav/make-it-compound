@@ -915,3 +915,74 @@ noteId)` is wired (`NoteSummaryResponse` via `@compound/shared`).
 note on the notes page; the matching callout on the mobile coach
 notes screen is a follow-up — render `SkeletonText` while loading and
 nothing when `summary` is null, mirroring the web behavior.
+
+### Budget methods / Plan Ahead — Sprint 1 (2026-06-11)
+
+Budget methods shipped on web + REST (spec: `specs/budget-methods.md`;
+migration 0083: `budget_setup` / `fixed_bills` / `sinking_funds` in core).
+The entire surface is REST-first — no Server Actions — so mobile consumes
+the same routes when built:
+
+- Consumer setup flow: `GET/POST /api/onboarding/fixed-bills`,
+  `GET /api/onboarding/daytoday-average`, `POST /api/onboarding/daytoday-budget`,
+  `POST /api/onboarding/sinking-funds`, `GET/POST /api/onboarding/summary`,
+  `POST /api/onboarding/plan-ahead/complete` (NOT `/api/onboarding/complete`,
+  which is account onboarding).
+- Coach: `GET /api/coach/clients/[clientId]/budget-setup`,
+  `POST .../nudge` (KV 72h limit; `{ sent:false, reason:'rate_limited' }`),
+  `POST .../session-prep` (503 `ai_unavailable` on AI failure → show retry).
+- `GET /api/coach/clients` now carries an OPTIONAL `budgetSummary` per
+  client (`clientBudgetSummarySchema`) — optional by the backward-compat
+  rule, so existing app builds are unaffected.
+- Wire types are all in `schemas/api/responses.ts` (re-exported via
+  `@compound/shared`): `DetectedFixedBillsResponse`,
+  `DaytodayAverageResponse`, `OnboardingSummaryResponse`,
+  `ClientBudgetSummaryResponse`, `ClientBudgetSetupResponse`,
+  `SetupNudgeResponse`, `SessionPrepResponse`.
+
+**Mobile UI deferred (follow-up):** (1) the 5-screen Plan Ahead setup flow
+(mirror `app/(app)/app/onboarding/plan-ahead/PlanAheadFlow.tsx`); (2) coach
+client-card extensions — setup status badge, three-bucket bar (teal fixed /
+amber day-to-day / coral sinking — method-specific palette), inline plan
+detail, setup nudge button, session-prep sheet. UI copy must stay
+methodology-neutral; never render the phrase "Plan Ahead Method".
+
+### Budget methods — Sprint 2: coach methodology + zero-based (2026-06-11)
+
+Sprint 2 shipped on web + REST (spec: `specs/budget-methods.md`; migrations
+0084 core + 0085 sessions). Again REST-first — mobile consumes the same
+routes when built:
+
+- Method picker: `GET/POST /api/onboarding/method`
+  (`MethodPickerResponse`; POST codes: `method_unavailable`,
+  `method_locked`, `already_complete`).
+- Zero-based setup: `POST /api/onboarding/zero-based/income`,
+  `GET/POST /api/onboarding/zero-based/categories` (stable code
+  `income_mismatch` when assigned ≠ income; `income_missing`),
+  `POST /api/onboarding/zero-based/complete`.
+- Zero-based dashboard: `GET /api/zero-based/summary`
+  (`ZeroBasedSummaryResponse`; the GET runs the lazy AI mapping pass —
+  `?map=0` skips it), `POST /api/zero-based/mappings` (manual assign).
+- Coach: `GET/POST /api/coach/settings/methodology`
+  (`CoachMethodologySettingsResponse`),
+  `POST /api/coach/clients/[clientId]/budget-method`
+  (`{ budgetMethod, forceReset? }` → `ClientBudgetMethodUpdateResponse`).
+  Roster `budgetSummary` gains an optional `zeroBased` sub-object
+  (`ClientZeroBasedSummaryResponse`); the budget-setup detail gains
+  `zeroBased` + `methodOverride` (both optional → old builds unaffected).
+- Zero-based availability is the KV flag
+  `flag:budget_methodology_zero_based` (server-side; clients just see the
+  filtered `availableMethods` / `available` booleans — never hardcode the
+  method list).
+
+**Mobile UI deferred (follow-up):** method picker screen, 4-screen
+zero-based setup flow (mirror
+`app/(app)/app/onboarding/zero-based/ZeroBasedFlow.tsx`), zero-based
+dashboard section (mirror
+`components/dashboard/zero-based/ZeroBasedDashboard.tsx` — semantic
+emerald/amber/rose progress colors, NOT the three-bucket palette), coach
+methodology settings screen, and the per-client method editor in the coach
+client panel. Also deferred on BOTH platforms: drag-based reassignment of
+dollars between zero-based categories mid-month (web shows data + manual
+transaction mapping only; category budgets are currently editable only by
+redoing setup).

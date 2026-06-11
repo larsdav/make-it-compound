@@ -1,11 +1,19 @@
 ﻿"use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { Fragment, useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { fmtCentsRound } from "@/lib/format";
 import { nudgeClient } from "./actions";
+import {
+  ClientBudgetDetailPanel,
+  SetupNudgeButton,
+  SetupStatusBadge,
+  ThreeBucketBar,
+  ZeroBasedMiniBars,
+} from "./ClientBudgetPanel";
+import type { ClientBudgetSummaryResponse } from "@/schemas/api/responses";
 
 export interface ClientRow {
   customerId:    string;
@@ -18,6 +26,8 @@ export interface ClientRow {
   budgetHealth:  "on_track" | "over_budget" | "needs_attention" | "no_data";
   budgetedCents: number;
   spentCents:    number;
+  /** Budget-method rollup (null = no budget_setup row yet). */
+  budgetSummary: ClientBudgetSummaryResponse | null;
 }
 
 type Filter = "all" | "active" | "needs_attention" | "inactive";
@@ -61,6 +71,9 @@ export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
   const [query,  setQuery]  = useState("");
   const [pendingNudge, startTransition] = useTransition();
   const [nudgingId, setNudgingId] = useState<string | null>(null);
+  // Inline budget-detail accordion. `?client=<id>` (the deep link in the
+  // setup-completed coach email) opens that client's panel on load.
+  const [expandedId, setExpandedId] = useState<string | null>(() => searchParams.get("client"));
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -191,6 +204,7 @@ export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
                     </Link>
                   </div>
                   <div className="flex flex-wrap items-center gap-2 mt-3">
+                    <SetupStatusBadge summary={c.budgetSummary} />
                     <BudgetBadge health={c.budgetHealth} budgetedCents={c.budgetedCents} spentCents={c.spentCents} />
                     <PlaidBadge status={c.plaidStatus} />
                     {stale && (
@@ -205,6 +219,36 @@ export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
                       </button>
                     )}
                   </div>
+                  {c.budgetSummary &&
+                    ((c.budgetSummary.method === "plan_ahead" && c.budgetSummary.planAhead) ||
+                     (c.budgetSummary.method === "zero_based" && c.budgetSummary.zeroBased)) && (
+                    <div className="flex items-center gap-3 mt-3">
+                      {c.budgetSummary.method === "plan_ahead"
+                        ? <ThreeBucketBar summary={c.budgetSummary} />
+                        : <ZeroBasedMiniBars summary={c.budgetSummary} />}
+                      <button
+                        type="button"
+                        onClick={() => setExpandedId((prev) => (prev === c.customerId ? null : c.customerId))}
+                        aria-expanded={expandedId === c.customerId}
+                        className="ml-auto text-xs font-semibold text-brand-green dark:text-emerald-400 hover:underline min-h-[32px]"
+                      >
+                        {expandedId === c.customerId ? "Hide plan ▴" : "View plan ▾"}
+                      </button>
+                    </div>
+                  )}
+                  {c.budgetSummary && !c.budgetSummary.setupComplete && (
+                    <div className="mt-2">
+                      <SetupNudgeButton clientId={c.customerId} />
+                    </div>
+                  )}
+                  {expandedId === c.customerId &&
+                    (c.budgetSummary?.method === "plan_ahead" || c.budgetSummary?.method === "zero_based") && (
+                    <ClientBudgetDetailPanel
+                      clientId={c.customerId}
+                      clientName={c.fullName}
+                      summary={c.budgetSummary}
+                    />
+                  )}
                 </li>
               );
             })}
@@ -219,6 +263,7 @@ export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
                 <th className="text-left px-6 py-3">Last active</th>
                 <th className="text-left px-6 py-3">Next session</th>
                 <th className="text-left px-6 py-3">Budget health</th>
+                <th className="text-left px-6 py-3">Setup</th>
                 <th className="text-left px-6 py-3">Sync</th>
                 <th className="text-right px-6 py-3"></th>
               </tr>
@@ -228,8 +273,13 @@ export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
                 const d = daysAgo(c.lastActiveAt);
                 const stale = d === null || d > 14;
                 const sessionOverdue = c.nextSessionAt && new Date(c.nextSessionAt) <= new Date();
+                const isPlanAhead = c.budgetSummary?.method === "plan_ahead";
+                const isZeroBased = c.budgetSummary?.method === "zero_based";
+                const hasMethodDetail = isPlanAhead || isZeroBased;
+                const expanded = expandedId === c.customerId;
                 return (
-                  <tr key={c.customerId} className="border-t border-stone-100 dark:border-white/8">
+                  <Fragment key={c.customerId}>
+                  <tr className="border-t border-stone-100 dark:border-white/8">
                     <td className="px-6 py-4 text-sm text-brand-black dark:text-ink-50">
                       {c.fullName ?? <span className="text-gray-500 dark:text-ink-50/65">(no name set)</span>}
                     </td>
@@ -246,6 +296,16 @@ export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
                       )}
                     </td>
                     <td className="px-6 py-4 text-sm"><BudgetBadge health={c.budgetHealth} budgetedCents={c.budgetedCents} spentCents={c.spentCents} /></td>
+                    <td className="px-6 py-4 text-sm">
+                      <div className="flex flex-col gap-1.5">
+                        <SetupStatusBadge summary={c.budgetSummary} />
+                        {isPlanAhead && c.budgetSummary?.planAhead && <ThreeBucketBar summary={c.budgetSummary} />}
+                        {isZeroBased && c.budgetSummary?.zeroBased && <ZeroBasedMiniBars summary={c.budgetSummary} />}
+                        {c.budgetSummary && !c.budgetSummary.setupComplete && (
+                          <SetupNudgeButton clientId={c.customerId} />
+                        )}
+                      </div>
+                    </td>
                     <td className="px-6 py-4 text-sm"><PlaidBadge status={c.plaidStatus} /></td>
                     <td className="px-6 py-4 text-right whitespace-nowrap">
                       {stale && (
@@ -259,6 +319,16 @@ export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
                           {pendingNudge && nudgingId === c.customerId ? "Sending…" : "Nudge"}
                         </button>
                       )}
+                      {hasMethodDetail && (
+                        <button
+                          type="button"
+                          onClick={() => setExpandedId((prev) => (prev === c.customerId ? null : c.customerId))}
+                          aria-expanded={expanded}
+                          className="mr-3 text-sm font-semibold text-brand-green dark:text-emerald-400 hover:underline"
+                        >
+                          {expanded ? "Hide plan ▴" : "Plan ▾"}
+                        </button>
+                      )}
                       <Link
                         href={`/coach/clients/${c.customerId}`}
                         className="text-sm font-semibold text-brand-green dark:text-emerald-400 hover:underline"
@@ -267,6 +337,18 @@ export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
                       </Link>
                     </td>
                   </tr>
+                  {expanded && hasMethodDetail && c.budgetSummary && (
+                    <tr className="border-t border-stone-100 dark:border-white/8">
+                      <td colSpan={7} className="px-4 pb-4">
+                        <ClientBudgetDetailPanel
+                          clientId={c.customerId}
+                          clientName={c.fullName}
+                          summary={c.budgetSummary}
+                        />
+                      </td>
+                    </tr>
+                  )}
+                  </Fragment>
                 );
               })}
             </tbody>

@@ -101,6 +101,18 @@ export type AuditAction =
   | "onboarding.completed"
   | "onboarding.answers_saved"
   | "onboarding.plaid_skipped"
+  // Budget-method setup (Plan Ahead + zero-based onboarding)
+  | "budget_setup.fixed_bills.saved"
+  | "budget_setup.daytoday.saved"
+  | "budget_setup.sinking_funds.saved"
+  | "budget_setup.income.saved"
+  | "budget_setup.completed"
+  | "budget_setup.method.selected"
+  | "budget_setup.zero_based_categories.saved"
+  | "zero_based.mapping.saved"
+  // Coach methodology (Sprint 2)
+  | "coach.settings.methodology.updated"
+  | "coach.client.budget_method.updated"
   // Legal acceptance (versioned). The corresponding profiles row carries
   // the durable {kind}_accepted_at + {kind}_version columns; this audit
   // entry is the tamper-evident proof of when/what was accepted.
@@ -172,6 +184,7 @@ export type AuditAction =
   | "coach.brand_logo.update"
   | "coach.brand_logo.delete"
   | "coach.nudge_sent"
+  | "coach.setup_nudge_sent"
   | "coach.activation_reminder_sent"
   | "coach.action_item.created"
   | "coach.action_item.updated"
@@ -231,7 +244,11 @@ export type ResourceType =
   | "transfer_pair"
   | "coach_action_item"
   | "planned_event"
-  | "cron_run";
+  | "cron_run"
+  | "budget_setup"
+  | "coach_settings"
+  | "coach_connection"
+  | "zero_based_transaction_mapping";
 
 export interface AuditEntry {
   userId: string | null;
