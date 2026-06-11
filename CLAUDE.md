@@ -144,9 +144,10 @@ NOT an npm workspace (own `node_modules` + lockfile; see gotchas above).
 - **Lists:** `FlashList` from `@shopify/flash-list` — never `FlatList`.
 - **Currency:** integer cents end-to-end; inputs use `CurrencyInput`
   (`inputMode="decimal"`) — never `keyboardType="numeric"` free-text.
-- **Loading states:** skeletons (`Skeleton`/`SkeletonRow`) — never full-screen
-  spinners (an `ActivityIndicator` is allowed only as a list-footer pagination
-  affordance).
+- **Loading states:** the screen's named skeleton from
+  `mobile/components/skeletons` — never full-screen spinners (an
+  `ActivityIndicator` is allowed only as a list-footer pagination affordance or
+  inside a `Button`). Full convention: "Skeleton Loaders" section below.
 - **Touch targets:** ≥ 44pt (`MIN_TOUCH_TARGET`) on every interactive element.
 - **Errors:** user copy via `messageForError()` in `mobile/lib/errors/messages.ts`
   — never show raw `ApiError.message`/code slugs. Branch on `ApiError.code`.
@@ -218,6 +219,59 @@ new one means adding it there with a rationale (the list is rationale-only;
 - **A web change is not "done" until the mobile impact is handled** (mirrored, or
   explicitly deferred with a note). Treat this like the docs/spec rule: same change,
   not later.
+
+---
+
+## Skeleton Loaders
+
+Every loading state uses a skeleton — never a spinner, never null, never blank.
+(Established 2026-06-11; both platforms.)
+
+**Rule:** the skeleton is a wireframe of the real screen. Same sections, same
+order, same approximate dimensions, same number of list rows (realistic count —
+5 transactions / 4 budget categories / 7 clients, not 1 or 10). When data lands
+the content should "fill in", not replace a different-looking UI.
+
+**Spinner exceptions (the only ones):** inside a button to show an action in
+progress, and a list-footer pagination `ActivityIndicator` on mobile. The
+mobile auth/boot gate uses `BootSkeleton` (not a spinner).
+
+**Web:**
+- Primitives: `components/ui/skeleton.tsx` (`Skeleton`, `SkeletonText`,
+  `SkeletonHeading`, `SkeletonAmount`, `SkeletonAvatar`, `SkeletonCard`,
+  `SkeletonProgressBar`, `SkeletonBadge`; `tone="subtle"` for secondary lines,
+  `delay` for stagger).
+- Shared row/card skeletons: `components/skeletons/` (transaction row, budget
+  category, account, client, session note, stat card, page header).
+- Screen-level skeletons: `components/skeletons/screens/` — one named component
+  per route, wrapped in `SkeletonScreen` (single `role="status"` +
+  `aria-label`; the shapes themselves are aria-hidden).
+- Every route has a `loading.tsx` that just returns its screen skeleton.
+  Settings detail pages share `SettingsDetailSkeleton`.
+- Shimmer: `animate-pulse`, overridden to 1.8s / 0.4-opacity trough in
+  `app/globals.css`. Colors are the brand neutrals (stone-200 → `#E7E3D6`
+  light, dark-600 → `#145C46` dark) — never a generic gray.
+
+**Mobile:**
+- Primitives: `mobile/components/ui/Skeleton.tsx` (Reanimated opacity pulse on
+  the UI thread, 1.8s cycle, theme-dynamic `colors.muted` so dark mode shimmers
+  on the deep-evergreen scale; same wrapper names as web).
+- Shared row/card + screen skeletons: `mobile/components/skeletons/` (+
+  `screens/`), exported via its index. `SkeletonRow` is a deprecated alias for
+  `TransactionRowSkeleton`.
+- Row skeleton heights match the real list rows (TransactionRow = 60pt
+  minHeight etc.) so the list doesn't reflow.
+
+**Both:** repeated rows are staggered by 80ms per item via the `delay` prop.
+Skeleton vs. empty state: `isLoading` (no cached data) → screen skeleton;
+loaded-but-empty → `EmptyState`; error → `ErrorState` with retry; refetch with
+data on screen → keep the data (RefreshControl/inline affordance). Never show
+"No X yet" while the first fetch is in flight.
+
+**Adding a new screen:** design the loaded layout first → build its skeleton in
+`skeletons/screens/` mirroring it exactly → return it from the `isLoading`
+branch (mobile) and the route's `loading.tsx` (web). Never render a generic
+`<Skeleton className="h-4 w-full" />` strip at the screen level.
 
 ---
 

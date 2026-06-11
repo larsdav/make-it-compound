@@ -3,6 +3,7 @@ import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Button } from "../../components/ui";
 import { colors } from "../../constants/colors";
+import { copy } from "../../constants/copy";
 import { MIN_TOUCH_TARGET } from "../../constants/spacing";
 
 export default function WelcomeScreen() {
@@ -19,7 +20,7 @@ export default function WelcomeScreen() {
           accessibilityLabel="Compound"
         />
         <Text className="mt-8 px-8 text-center font-sans text-4xl font-bold text-white">
-          Money made simple.
+          {copy.tagline}
         </Text>
         {/* Brand cream at ~67% alpha for the on-green subtitle. */}
         <Text className="mt-3 px-8 text-center font-sans text-lg" style={{ color: `${colors.cream}AA` }}>

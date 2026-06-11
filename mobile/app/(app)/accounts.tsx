@@ -20,10 +20,10 @@ import {
   EmptyState,
   ErrorState,
   Input,
-  Skeleton,
   useToast,
   type AccountHealth,
 } from "@/components/ui";
+import { AccountsSkeleton } from "@/components/skeletons";
 import { colors } from "@/constants/colors";
 import { MIN_TOUCH_TARGET } from "@/constants/spacing";
 
@@ -130,17 +130,6 @@ function SelectChip({ label, active, onPress }: { label: string; active: boolean
         {label}
       </Text>
     </Pressable>
-  );
-}
-
-function AccountsSkeleton() {
-  return (
-    <View className="gap-3 px-4 pt-2">
-      {[0, 1, 2].map((i) => (
-        <Skeleton key={i} width="100%" height={120} borderRadius={16} />
-      ))}
-      <Skeleton width="100%" height={48} borderRadius={12} />
-    </View>
   );
 }
 

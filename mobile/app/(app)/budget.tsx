@@ -32,11 +32,11 @@ import {
   ErrorState,
   Input,
   Skeleton,
-  SkeletonRow,
   TransactionRow,
   useToast,
   type BudgetCategoryView,
 } from "@/components/ui";
+import { BudgetSkeleton, TransactionRowSkeleton } from "@/components/skeletons";
 import { colors } from "@/constants/colors";
 import { MIN_TOUCH_TARGET } from "@/constants/spacing";
 
@@ -204,8 +204,8 @@ function CategorySheet({ category, month, onClose, onSaveTarget, onCover, onTogg
         </Text>
         {txns.isLoading ? (
           <>
-            <SkeletonRow />
-            <SkeletonRow />
+            <TransactionRowSkeleton />
+            <TransactionRowSkeleton delay={80} />
           </>
         ) : recent.length === 0 ? (
           <Text className="py-3 font-sans text-sm text-muted-foreground">
@@ -469,18 +469,7 @@ export default function BudgetScreen() {
       </View>
 
       {isLoading ? (
-        <View className="gap-4 px-4">
-          <Card>
-            <Skeleton width="100%" height={12} borderRadius={6} />
-            <View className="mt-3 flex-row justify-between">
-              <Skeleton width={140} height={12} />
-              <Skeleton width={90} height={12} />
-            </View>
-          </Card>
-          {[0, 1, 2, 3, 4].map((i) => (
-            <Skeleton key={i} width="100%" height={92} borderRadius={16} />
-          ))}
-        </View>
+        <BudgetSkeleton />
       ) : isError ? (
         <ErrorState onRetry={() => void budget.refetch()} />
       ) : (

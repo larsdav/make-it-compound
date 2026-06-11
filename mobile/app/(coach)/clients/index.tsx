@@ -11,8 +11,8 @@ import {
   EmptyState,
   ErrorState,
   Input,
-  Skeleton,
 } from "@/components/ui";
+import { ClientListSkeleton } from "@/components/skeletons";
 import { colors } from "@/constants/colors";
 
 /**
@@ -62,11 +62,7 @@ export default function ClientsScreen() {
       </View>
 
       {clients.isLoading ? (
-        <View className="gap-3 px-4">
-          {[0, 1, 2, 3, 4].map((i) => (
-            <Skeleton key={i} width="100%" height={92} borderRadius={16} />
-          ))}
-        </View>
+        <ClientListSkeleton />
       ) : clients.isError ? (
         <ErrorState onRetry={() => void clients.refetch()} />
       ) : (

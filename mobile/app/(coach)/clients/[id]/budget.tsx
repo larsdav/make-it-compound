@@ -19,9 +19,9 @@ import {
   CategoryCard,
   EmptyState,
   ErrorState,
-  Skeleton,
   type BudgetCategoryView,
 } from "@/components/ui";
+import { BudgetSkeleton } from "@/components/skeletons";
 import { colors } from "@/constants/colors";
 import { MIN_TOUCH_TARGET } from "@/constants/spacing";
 
@@ -148,19 +148,8 @@ export default function ClientBudgetScreen() {
       </View>
 
       {budget.isLoading ? (
-        <View className="gap-4 px-4">
-          <Card>
-            <Skeleton width="100%" height={12} borderRadius={6} />
-            <View className="mt-3 flex-row justify-between">
-              <Skeleton width={140} height={12} />
-              <Skeleton width={90} height={12} />
-            </View>
-          </Card>
-          {[0, 1, 2, 3, 4].map((i) => (
-            <Skeleton key={i} width="100%" height={92} borderRadius={16} />
-          ))}
-        </View>
-      ) : budget.isError ? (
+        <BudgetSkeleton />
+      ) :budget.isError ? (
         <ErrorState onRetry={() => void budget.refetch()} />
       ) : (
         <FlashList

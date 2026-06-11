@@ -831,3 +831,28 @@ Mobile changes:
 Verified 2026-06-11: mobile `tsc --noEmit` 0 errors, `vitest run` 48/48,
 `expo export --platform ios` green; web `tsc` 0 errors, jest 2448 passed
 (1 old-palette assertion updated), `next build` green, lint 0 errors.
+
+---
+
+## Skeleton-loader overhaul (2026-06-11)
+
+Loading states were converged on both platforms (see the new "Skeleton
+Loaders" section in root `CLAUDE.md` — that is the convention to follow):
+
+- `mobile/components/ui/Skeleton.tsx` upgraded: 1.8s opacity pulse (matches
+  the web `animate-pulse` override), `delay` prop for the 80ms/row stagger,
+  full a11y hiding, plus `SkeletonText/Heading/Amount/Avatar/ProgressBar/
+  Badge` wrappers mirroring the web primitive names.
+- NEW `mobile/components/skeletons/` — shared row/card skeletons matched to
+  the real components' dimensions (TransactionRow 60pt, ClientCard, NoteCard,
+  AccountCard, CategoryCard full/compact, StatCard) + `screens/` with one
+  named wireframe per screen (Dashboard, Budget, Transactions(+Detail),
+  Accounts, CoachTab, Settings, CoachDashboard, ClientList, ClientDetail,
+  SessionNotesList, and parameterized CardList/ChartReport/ListDetail/Form
+  for the long-tail screens). `SkeletonScreen` carries the single
+  `accessibilityRole="progressbar"` + "Loading" label.
+- Every screen's `isLoading` branch now renders its named skeleton; the old
+  inline per-screen skeleton functions and generic gray blocks were removed.
+  `SkeletonRow` is a deprecated alias for `TransactionRowSkeleton`.
+- Remaining `ActivityIndicator`s: FlashList pagination footers (sanctioned)
+  and `Button`'s in-button spinner only.

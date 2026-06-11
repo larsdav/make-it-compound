@@ -9,7 +9,8 @@ import { queryClient } from "@/lib/queryClient";
 import { routeForPushData } from "@/lib/push";
 import { Screen } from "@/components/layout/Screen";
 import { Header } from "@/components/layout/Header";
-import { EmptyState, ErrorState, SkeletonRow } from "@/components/ui";
+import { EmptyState, ErrorState } from "@/components/ui";
+import { CardListSkeleton } from "@/components/skeletons";
 import { colors } from "@/constants/colors";
 import { MIN_TOUCH_TARGET } from "@/constants/spacing";
 
@@ -74,9 +75,7 @@ export default function NotificationsScreen() {
     return (
       <Screen>
         <Header title="Notifications" />
-        {[...Array(8).keys()].map((i) => (
-          <SkeletonRow key={i} />
-        ))}
+        <CardListSkeleton label="Loading notifications" rows={6} />
       </Screen>
     );
   }

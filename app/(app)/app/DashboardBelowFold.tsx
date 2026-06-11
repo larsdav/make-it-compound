@@ -1,3 +1,4 @@
+import { brand } from "@/lib/brand";
 import { Fragment, type ReactNode } from "react";
 import Link from "next/link";
 import { computeEarmarked } from "@/lib/budget/earmarked";
@@ -501,7 +502,7 @@ export default async function DashboardBelowFold({
                 <div key={t.id} className="flex items-center gap-4 px-6 py-3.5">
                   <div
                     className="w-9 h-9 rounded-xl flex items-center justify-center text-base shrink-0"
-                    style={{ backgroundColor: cat?.color ? `${cat.color}18` : "#F4FAF6" }}
+                    style={{ backgroundColor: cat?.color ? `${cat.color}18` : brand.offwhite }}
                   >
                     {cat?.icon ?? "💳"}
                   </div>

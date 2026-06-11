@@ -14,6 +14,7 @@ import { toast } from "sonner";
 import { fetchJson } from "@/lib/fetch-json";
 import { logClientError } from "@/lib/log-client";
 import ShareReportButton from "@/components/app/ShareReportButton";
+import { Skeleton } from "@/components/ui/skeleton";
 import type { MonthlyReportListItem } from "@/schemas/api/responses";
 
 type ListItem = MonthlyReportListItem;
@@ -138,7 +139,13 @@ function ReportCard({ item }: { item: ListItem }) {
 
       {expanded && (
         <div className="border-t border-stone-100 dark:border-dark-300 px-5 py-5">
-          {loading && <p className="text-sm text-gray-400">Loading…</p>}
+          {loading && (
+            <div role="status" aria-busy="true" aria-label="Loading report" className="space-y-2.5">
+              <Skeleton className="h-4 w-3/4" rounded="sm" tone="subtle" />
+              <Skeleton className="h-4 w-full" rounded="sm" tone="subtle" delay={80} />
+              <Skeleton className="h-4 w-5/6" rounded="sm" tone="subtle" delay={160} />
+            </div>
+          )}
           {!loading && full && <FullReportBody report={full} />}
           {!loading && !full && loadError && (
             <p className="text-sm text-rose-600 dark:text-rose-400">

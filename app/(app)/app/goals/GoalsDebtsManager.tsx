@@ -1,5 +1,6 @@
 ﻿"use client";
 
+import { brand } from "@/lib/brand";
 import { startTransition, useOptimistic, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -18,7 +19,7 @@ import type { TransactionLink } from "@/lib/transaction-links";
 
 function celebrate(name: string) {
   // Lightweight CSS particle burst — no library needed.
-  const colors = ["#0E5A41", "#D9952B", "#ffffff", "#5FC79B"];
+  const colors = [brand.evergreen, brand.gold, brand.white, brand.mint];
   const count = 28;
   for (let i = 0; i < count; i++) {
     const el = document.createElement("span");

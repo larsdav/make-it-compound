@@ -18,9 +18,9 @@ import {
   EmptyState,
   ErrorState,
   Input,
-  SkeletonRow,
   useToast,
 } from "@/components/ui";
+import { TransactionRowSkeleton } from "@/components/skeletons";
 import { colors } from "@/constants/colors";
 import { MIN_TOUCH_TARGET } from "@/constants/spacing";
 
@@ -209,7 +209,7 @@ export default function RulesSettingsScreen() {
       {rulesQuery.isLoading || categoriesQuery.isLoading ? (
         <View>
           {[0, 1, 2, 3, 4].map((i) => (
-            <SkeletonRow key={i} />
+            <TransactionRowSkeleton key={i} delay={i * 80} />
           ))}
         </View>
       ) : rulesQuery.isError ? (

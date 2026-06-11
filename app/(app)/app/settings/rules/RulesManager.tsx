@@ -1,5 +1,6 @@
 "use client";
 
+import { brand } from "@/lib/brand";
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -325,7 +326,7 @@ function RuleRow({
         {category && (
           <div
             className="flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full shrink-0"
-            style={{ backgroundColor: `${category.color ?? "#637A6F"}20`, color: category.color ?? "#637A6F" }}
+            style={{ backgroundColor: `${category.color ?? brand.inkTint60}20`, color: category.color ?? brand.inkTint60 }}
           >
             {category.icon} {category.name}
           </div>

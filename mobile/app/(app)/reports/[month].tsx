@@ -16,9 +16,9 @@ import {
   Button,
   Card,
   ErrorState,
-  Skeleton,
   useToast,
 } from "@/components/ui";
+import { ChartReportSkeleton } from "@/components/skeletons";
 import { colors } from "@/constants/colors";
 
 export default function ReportDetailScreen() {
@@ -60,11 +60,7 @@ export default function ReportDetailScreen() {
     return (
       <Screen>
         <Header title="Report" />
-        <View className="gap-3 px-4 pt-2">
-          <Skeleton width="100%" height={120} borderRadius={16} />
-          <Skeleton width="100%" height={160} borderRadius={16} />
-          <Skeleton width="100%" height={120} borderRadius={16} />
-        </View>
+        <ChartReportSkeleton label="Loading report" chartHeight={160} rows={4} />
       </Screen>
     );
   }

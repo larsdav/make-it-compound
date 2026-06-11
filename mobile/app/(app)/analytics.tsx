@@ -6,7 +6,8 @@ import { api } from "@/lib/api";
 import { queryKeys } from "@/constants/queryKeys";
 import { Screen } from "@/components/layout/Screen";
 import { Header } from "@/components/layout/Header";
-import { Card, EmptyState, ErrorState, Skeleton } from "@/components/ui";
+import { Card, EmptyState, ErrorState } from "@/components/ui";
+import { ChartReportSkeleton } from "@/components/skeletons";
 import { colors } from "@/constants/colors";
 
 /**
@@ -69,10 +70,7 @@ export default function AnalyticsScreen() {
     return (
       <Screen>
         <Header title="Analytics" />
-        <View className="gap-3 px-4 pt-2">
-          <Skeleton width="100%" height={200} borderRadius={16} />
-          <Skeleton width="100%" height={260} borderRadius={16} />
-        </View>
+        <ChartReportSkeleton label="Loading analytics" chartHeight={200} stats={0} rows={5} />
       </Screen>
     );
   }

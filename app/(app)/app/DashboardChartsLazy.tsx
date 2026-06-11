@@ -1,12 +1,12 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import { Skeleton } from "@/components/ui/skeleton";
 
 const DashboardCharts = dynamic(() => import("./DashboardCharts"), {
   ssr: false,
-  loading: () => (
-    <div className="h-64 bg-stone-100 dark:bg-dark-600 rounded-2xl animate-pulse" />
-  ),
+  // Same h-64 as the rendered chart so nothing shifts when the bundle lands.
+  loading: () => <Skeleton className="h-64 rounded-2xl" tone="subtle" />,
 });
 
 export default DashboardCharts;

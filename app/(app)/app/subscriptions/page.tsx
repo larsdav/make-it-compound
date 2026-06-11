@@ -1,3 +1,4 @@
+import { lightTokens } from "@/lib/brand";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import Link from "next/link";
@@ -154,7 +155,7 @@ export default async function SubscriptionsPage() {
       candMap.set(key, {
         merchant:  key,
         icon:      cat?.icon  ?? "💳",
-        color:     cat?.color ?? "#A8B5AF",
+        color:     cat?.color ?? lightTokens.textDisabled,
         lastCents: t.amount_cents,
         lastDate:  t.date,
       });

@@ -26,9 +26,9 @@ import {
   CurrencyDisplay,
   ErrorState,
   Input,
-  Skeleton,
   useToast,
 } from "@/components/ui";
+import { TransactionDetailSkeleton } from "@/components/skeletons";
 import { colors } from "@/constants/colors";
 import { MIN_TOUCH_TARGET } from "@/constants/spacing";
 
@@ -48,21 +48,6 @@ function formatFullDate(t: Transaction): string {
     ? null
     : new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit" }).format(created);
   return timeStr ? `${dateStr} at ${timeStr}` : dateStr;
-}
-
-function DetailSkeleton() {
-  return (
-    <View className="items-center gap-4 px-4 pt-6">
-      <Skeleton width={160} height={40} />
-      <Skeleton width={220} height={22} />
-      <Skeleton width={180} height={14} />
-      <View className="mt-4 w-full gap-3">
-        <Skeleton width="100%" height={72} borderRadius={16} />
-        <Skeleton width="100%" height={72} borderRadius={16} />
-        <Skeleton width="100%" height={120} borderRadius={16} />
-      </View>
-    </View>
-  );
 }
 
 export default function TransactionDetailScreen() {
@@ -140,7 +125,7 @@ export default function TransactionDetailScreen() {
     return (
       <Screen>
         <Header title="Transaction" />
-        <DetailSkeleton />
+        <TransactionDetailSkeleton />
       </Screen>
     );
   }

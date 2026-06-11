@@ -22,9 +22,9 @@ import {
   CurrencyInput,
   ErrorState,
   Input,
-  Skeleton,
   useToast,
 } from "@/components/ui";
+import { ListDetailSkeleton } from "@/components/skeletons";
 import { colors } from "@/constants/colors";
 import { MIN_TOUCH_TARGET } from "@/constants/spacing";
 
@@ -83,10 +83,7 @@ export default function GoalDetailScreen() {
     return (
       <Screen>
         <Header title="Goal" />
-        <View className="gap-3 px-4 pt-2">
-          <Skeleton width="100%" height={160} borderRadius={16} />
-          <Skeleton width="100%" height={220} borderRadius={16} />
-        </View>
+        <ListDetailSkeleton label="Loading goal" />
       </Screen>
     );
   }

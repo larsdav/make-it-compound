@@ -118,6 +118,17 @@
   --color-stone-800: #22352C;
   --color-stone-900: #11281F;
   --color-stone-950: #070F0B;
+
+  /* Skeleton shimmer — 1.8s reads more responsive than the 2s default. */
+  --animate-pulse: pulse 1.8s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+/* Deeper trough than Tailwind's default 0.5 so the shimmer is legible on the
+   low-contrast brand neutrals (declared after the import so it wins). */
+@keyframes pulse {
+  50% {
+    opacity: 0.4;
+  }
 }
 
 /* ── Canonical brand gradients (lib/brand.ts `gradients`) ─────────────────── */

@@ -84,7 +84,7 @@ export default function ResourceTabs({ coachesContent, anyoneContent }: Props) {
 
   return (
     <>
-      <div className="bg-white dark:bg-dark-700 border-b border-stone-200 dark:border-dark-300 sticky top-0 z-30">
+      <div className="bg-white border-b border-stone-200 sticky top-0 z-30">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div
             role="tablist"
@@ -148,8 +148,8 @@ function TabButton({
       onClick={onClick}
       className={`flex-1 sm:flex-none text-left px-5 sm:px-7 py-4 border-b-2 transition-colors min-h-[60px] ${
         active
-          ? "border-brand-green text-brand-black dark:text-paper"
-          : "border-transparent text-gray-500 hover:text-brand-black dark:hover:text-paper"
+          ? "border-brand-green text-brand-black"
+          : "border-transparent text-gray-500 hover:text-brand-black"
       }`}
     >
       <span className="block text-sm font-bold leading-tight">{label}</span>

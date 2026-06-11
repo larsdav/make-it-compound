@@ -1,5 +1,6 @@
 "use client";
 
+import { brand, lightTokens } from "@/lib/brand";
 import { useState } from "react";
 import {
   ComposedChart, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
@@ -34,8 +35,8 @@ function fmtTick(cents: number) {
   return `$${(cents / 100).toFixed(0)}`;
 }
 
-const BRAND_GREEN = "#0E5A41";
-const LINE_COLORS = ["#0E5A41", "#D9952B", "#5FC79B", "#1C8A64", "#F2BD55"];
+const BRAND_GREEN = brand.evergreen;
+const LINE_COLORS = [brand.evergreen, brand.gold, brand.mint, brand.pine, brand.goldLight];
 
 interface TooltipPayloadEntry { name: string; value: number; color?: string; fill?: string; }
 function CustomTooltipCents({ active, payload, label }: { active?: boolean; payload?: TooltipPayloadEntry[]; label?: string }) {
@@ -88,14 +89,14 @@ export default function SpendingCharts({ cashFlow, yoyCashFlow, topCategories, t
         </div>
         <ResponsiveContainer width="100%" height={240}>
           <ComposedChart data={cashFlowWithYoY} barGap={4} barCategoryGap="30%">
-            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F4FAF6" />
-            <XAxis dataKey="month" tick={{ fontSize: 11, fill: "#A8B5AF" }} axisLine={false} tickLine={false} />
-            <YAxis tickFormatter={fmtTick} tick={{ fontSize: 11, fill: "#A8B5AF" }} axisLine={false} tickLine={false} width={48} />
+            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={brand.offwhite} />
+            <XAxis dataKey="month" tick={{ fontSize: 11, fill: lightTokens.textDisabled }} axisLine={false} tickLine={false} />
+            <YAxis tickFormatter={fmtTick} tick={{ fontSize: 11, fill: lightTokens.textDisabled }} axisLine={false} tickLine={false} width={48} />
             <Tooltip content={<CustomTooltipCents />} />
             <Legend wrapperStyle={{ fontSize: 12 }} />
             <Bar dataKey="income"  name="Income"   fill={BRAND_GREEN} radius={[4, 4, 0, 0]} />
-            <Bar dataKey="expense" name="Expenses" fill="#C0392B"     radius={[4, 4, 0, 0]} />
-            {showYoY && <Line dataKey="yoyExpense" name="Expenses (last yr)" stroke="#C0392B" strokeWidth={1.5} strokeDasharray="5 3" dot={false} />}
+            <Bar dataKey="expense" name="Expenses" fill={brand.danger}     radius={[4, 4, 0, 0]} />
+            {showYoY && <Line dataKey="yoyExpense" name="Expenses (last yr)" stroke={brand.danger} strokeWidth={1.5} strokeDasharray="5 3" dot={false} />}
             {showYoY && <Line dataKey="yoyIncome"  name="Income (last yr)"   stroke={BRAND_GREEN} strokeWidth={1.5} strokeDasharray="5 3" dot={false} />}
           </ComposedChart>
         </ResponsiveContainer>
@@ -148,9 +149,9 @@ export default function SpendingCharts({ cashFlow, yoyCashFlow, topCategories, t
           </h2>
           <ResponsiveContainer width="100%" height={240}>
             <LineChart data={trendData}>
-              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F4FAF6" />
-              <XAxis dataKey="month" tick={{ fontSize: 11, fill: "#A8B5AF" }} axisLine={false} tickLine={false} />
-              <YAxis tickFormatter={fmtTick} tick={{ fontSize: 11, fill: "#A8B5AF" }} axisLine={false} tickLine={false} width={48} />
+              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={brand.offwhite} />
+              <XAxis dataKey="month" tick={{ fontSize: 11, fill: lightTokens.textDisabled }} axisLine={false} tickLine={false} />
+              <YAxis tickFormatter={fmtTick} tick={{ fontSize: 11, fill: lightTokens.textDisabled }} axisLine={false} tickLine={false} width={48} />
               <Tooltip content={<CustomTooltipCents />} />
               <Legend wrapperStyle={{ fontSize: 12 }} />
               {top5Cats.map((cat, i) => (
@@ -218,19 +219,19 @@ export default function SpendingCharts({ cashFlow, yoyCashFlow, topCategories, t
         {savingsRate.some(m => m.rate !== null) ? (
           <ResponsiveContainer width="100%" height={200}>
             <LineChart data={savingsRate} margin={{ top: 5, right: 5, bottom: 0, left: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F4FAF6" />
-              <XAxis dataKey="month" tick={{ fontSize: 11, fill: "#A8B5AF" }} axisLine={false} tickLine={false} />
-              <YAxis tickFormatter={v => `${v}%`} tick={{ fontSize: 11, fill: "#A8B5AF" }} axisLine={false} tickLine={false} width={40} />
-              <ReferenceLine y={0} stroke="#E7E3D6" strokeDasharray="4 4" />
-              <ReferenceLine y={20} stroke="#0E5A41" strokeDasharray="3 3" strokeOpacity={0.3} label={{ value: "20% target", position: "insideTopRight", fontSize: 10, fill: "#0E5A41" }} />
+              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={brand.offwhite} />
+              <XAxis dataKey="month" tick={{ fontSize: 11, fill: lightTokens.textDisabled }} axisLine={false} tickLine={false} />
+              <YAxis tickFormatter={v => `${v}%`} tick={{ fontSize: 11, fill: lightTokens.textDisabled }} axisLine={false} tickLine={false} width={40} />
+              <ReferenceLine y={0} stroke={lightTokens.borderPrimary} strokeDasharray="4 4" />
+              <ReferenceLine y={20} stroke={brand.evergreen} strokeDasharray="3 3" strokeOpacity={0.3} label={{ value: "20% target", position: "insideTopRight", fontSize: 10, fill: brand.evergreen }} />
               {trailingRate !== null && (
-                <ReferenceLine y={trailingRate} stroke="#D9952B" strokeWidth={1.5} strokeDasharray="5 3"
-                  label={{ value: `${trailingMonths > 1 ? `${trailingMonths}-mo ` : ""}avg ${trailingRate}%`, position: "insideBottomRight", fontSize: 10, fill: "#D9952B" }} />
+                <ReferenceLine y={trailingRate} stroke={brand.gold} strokeWidth={1.5} strokeDasharray="5 3"
+                  label={{ value: `${trailingMonths > 1 ? `${trailingMonths}-mo ` : ""}avg ${trailingRate}%`, position: "insideBottomRight", fontSize: 10, fill: brand.gold }} />
               )}
               <Tooltip
                 formatter={(val) => [`${val}%`, "Savings Rate"]}
-                labelStyle={{ fontWeight: 600, color: "#11281F" }}
-                contentStyle={{ borderRadius: 12, border: "1px solid #E7E3D6", fontSize: 13 }}
+                labelStyle={{ fontWeight: 600, color: brand.ink }}
+                contentStyle={{ borderRadius: 12, border: `1px solid ${lightTokens.borderPrimary}`, fontSize: 13 }}
               />
               <Line type="monotone" dataKey="rate" name="Savings Rate"
                 stroke={BRAND_GREEN} strokeWidth={2.5}
@@ -259,9 +260,9 @@ export default function SpendingCharts({ cashFlow, yoyCashFlow, topCategories, t
         ) : (
           <ResponsiveContainer width="100%" height={280}>
             <BarChart data={avgCategories} layout="vertical" barCategoryGap="25%">
-              <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#F4FAF6" />
-              <XAxis type="number" tickFormatter={fmtTick} tick={{ fontSize: 11, fill: "#A8B5AF" }} axisLine={false} tickLine={false} />
-              <YAxis type="category" dataKey="name" width={100} tick={{ fontSize: 11, fill: "#637A6F" }} axisLine={false} tickLine={false} />
+              <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke={brand.offwhite} />
+              <XAxis type="number" tickFormatter={fmtTick} tick={{ fontSize: 11, fill: lightTokens.textDisabled }} axisLine={false} tickLine={false} />
+              <YAxis type="category" dataKey="name" width={100} tick={{ fontSize: 11, fill: brand.inkTint60 }} axisLine={false} tickLine={false} />
               <Tooltip content={<CustomTooltipCents />} />
               <Bar dataKey="avg" name="Avg/month" radius={[0, 4, 4, 0]}>
                 {avgCategories.map((c, i) => (

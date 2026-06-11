@@ -17,8 +17,8 @@ import {
   Card,
   EmptyState,
   ErrorState,
-  Skeleton,
 } from "@/components/ui";
+import { CardListSkeleton } from "@/components/skeletons";
 import { colors } from "@/constants/colors";
 
 /** debts.type is free-form server-side; map the known values, title-case the rest. */
@@ -33,16 +33,6 @@ function debtTypeLabel(type: string): string {
     other: "Other",
   };
   return known[type] ?? type.replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase());
-}
-
-function DebtsSkeleton() {
-  return (
-    <View className="gap-3 px-4 pt-2">
-      {[0, 1, 2].map((i) => (
-        <Skeleton key={i} width="100%" height={120} borderRadius={16} />
-      ))}
-    </View>
-  );
 }
 
 function DebtRow({ debt, onPress }: { debt: Debt; onPress: () => void }) {
@@ -96,7 +86,7 @@ export default function DebtsScreen() {
     return (
       <Screen>
         <Header title="Debts" />
-        <DebtsSkeleton />
+        <CardListSkeleton label="Loading debts" progress />
       </Screen>
     );
   }

@@ -9,7 +9,8 @@ import { queryClient } from "@/lib/queryClient";
 import { messageForError } from "@/lib/errors/messages";
 import { Screen } from "@/components/layout/Screen";
 import { Header } from "@/components/layout/Header";
-import { Button, ErrorState, Input, Skeleton, useToast } from "@/components/ui";
+import { Button, ErrorState, Input, useToast } from "@/components/ui";
+import { FormSkeleton } from "@/components/skeletons";
 import { colors } from "@/constants/colors";
 import { MIN_TOUCH_TARGET } from "@/constants/spacing";
 
@@ -103,11 +104,7 @@ export default function ProfileSettingsScreen() {
     return (
       <Screen>
         <Header title="Profile" />
-        <View className="gap-4 px-4 pt-4">
-          <Skeleton width="100%" height={48} borderRadius={12} />
-          <Skeleton width="100%" height={48} borderRadius={12} />
-          <Skeleton width="100%" height={160} borderRadius={12} />
-        </View>
+        <FormSkeleton label="Loading profile" fields={2} trailingBlockHeight={160} />
       </Screen>
     );
   }

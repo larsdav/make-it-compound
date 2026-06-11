@@ -1,5 +1,6 @@
 "use client";
 
+import { brand, lightTokens } from "@/lib/brand";
 import { useState } from "react";
 import {
   AreaChart, Area, BarChart, Bar, XAxis, YAxis, CartesianGrid,
@@ -86,37 +87,37 @@ export default function DashboardCharts({ netWorthHistory, cashFlow }: Props) {
               <AreaChart data={visibleHistory}>
                 <defs>
                   <linearGradient id="assetsGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%"  stopColor="#0E5A41" stopOpacity={0.2} />
-                    <stop offset="95%" stopColor="#0E5A41" stopOpacity={0} />
+                    <stop offset="5%"  stopColor={brand.evergreen} stopOpacity={0.2} />
+                    <stop offset="95%" stopColor={brand.evergreen} stopOpacity={0} />
                   </linearGradient>
                   <linearGradient id="debtsGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%"  stopColor="#C0392B" stopOpacity={0.2} />
-                    <stop offset="95%" stopColor="#C0392B" stopOpacity={0} />
+                    <stop offset="5%"  stopColor={brand.danger} stopOpacity={0.2} />
+                    <stop offset="95%" stopColor={brand.danger} stopOpacity={0} />
                   </linearGradient>
                 </defs>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F4FAF6" />
-                <XAxis dataKey="month" tick={{ fontSize: 10, fill: "#A8B5AF" }} axisLine={false} tickLine={false} />
-                <YAxis tickFormatter={fmt} tick={{ fontSize: 10, fill: "#A8B5AF" }} axisLine={false} tickLine={false} width={44} />
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={brand.offwhite} />
+                <XAxis dataKey="month" tick={{ fontSize: 10, fill: lightTokens.textDisabled }} axisLine={false} tickLine={false} />
+                <YAxis tickFormatter={fmt} tick={{ fontSize: 10, fill: lightTokens.textDisabled }} axisLine={false} tickLine={false} width={44} />
                 <Tooltip content={<CustomTooltip />} />
-                <Area type="monotone" dataKey="assets" name="Assets" stroke="#0E5A41" strokeWidth={2} fill="url(#assetsGrad)" dot={false} />
-                <Area type="monotone" dataKey="debts"  name="Debts"  stroke="#C0392B" strokeWidth={2} fill="url(#debtsGrad)"  dot={false} />
+                <Area type="monotone" dataKey="assets" name="Assets" stroke={brand.evergreen} strokeWidth={2} fill="url(#assetsGrad)" dot={false} />
+                <Area type="monotone" dataKey="debts"  name="Debts"  stroke={brand.danger} strokeWidth={2} fill="url(#debtsGrad)"  dot={false} />
               </AreaChart>
             ) : (
               <AreaChart data={visibleHistory}>
                 <defs>
                   <linearGradient id="nwGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%"  stopColor="#0E5A41" stopOpacity={0.15} />
-                    <stop offset="95%" stopColor="#0E5A41" stopOpacity={0} />
+                    <stop offset="5%"  stopColor={brand.evergreen} stopOpacity={0.15} />
+                    <stop offset="95%" stopColor={brand.evergreen} stopOpacity={0} />
                   </linearGradient>
                 </defs>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F4FAF6" />
-                <XAxis dataKey="month" tick={{ fontSize: 10, fill: "#A8B5AF" }} axisLine={false} tickLine={false} />
-                <YAxis tickFormatter={fmt} tick={{ fontSize: 10, fill: "#A8B5AF" }} axisLine={false} tickLine={false} width={44} />
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={brand.offwhite} />
+                <XAxis dataKey="month" tick={{ fontSize: 10, fill: lightTokens.textDisabled }} axisLine={false} tickLine={false} />
+                <YAxis tickFormatter={fmt} tick={{ fontSize: 10, fill: lightTokens.textDisabled }} axisLine={false} tickLine={false} width={44} />
                 <Tooltip content={<CustomTooltip />} />
                 <Area
                   type="monotone" dataKey="netWorth" name="Net Worth"
-                  stroke="#0E5A41" strokeWidth={2}
-                  fill="url(#nwGrad)" dot={{ r: 3, fill: "#0E5A41" }}
+                  stroke={brand.evergreen} strokeWidth={2}
+                  fill="url(#nwGrad)" dot={{ r: 3, fill: brand.evergreen }}
                 />
               </AreaChart>
             )}
@@ -129,12 +130,12 @@ export default function DashboardCharts({ netWorthHistory, cashFlow }: Props) {
         <p className="font-semibold text-brand-black dark:text-paper mb-4">Cash Flow · Last 6 Months</p>
         <ResponsiveContainer width="100%" height={160}>
           <BarChart data={cashFlow} barGap={2} barCategoryGap="30%">
-            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F4FAF6" />
-            <XAxis dataKey="month" tick={{ fontSize: 10, fill: "#A8B5AF" }} axisLine={false} tickLine={false} />
-            <YAxis tickFormatter={fmt} tick={{ fontSize: 10, fill: "#A8B5AF" }} axisLine={false} tickLine={false} width={44} />
+            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={brand.offwhite} />
+            <XAxis dataKey="month" tick={{ fontSize: 10, fill: lightTokens.textDisabled }} axisLine={false} tickLine={false} />
+            <YAxis tickFormatter={fmt} tick={{ fontSize: 10, fill: lightTokens.textDisabled }} axisLine={false} tickLine={false} width={44} />
             <Tooltip content={<CustomTooltip />} />
-            <Bar dataKey="income"  name="Income"   fill="#0E5A41" radius={[3, 3, 0, 0]} />
-            <Bar dataKey="expense" name="Expenses" fill="#C0392B" radius={[3, 3, 0, 0]} />
+            <Bar dataKey="income"  name="Income"   fill={brand.evergreen} radius={[3, 3, 0, 0]} />
+            <Bar dataKey="expense" name="Expenses" fill={brand.danger} radius={[3, 3, 0, 0]} />
           </BarChart>
         </ResponsiveContainer>
       </div>

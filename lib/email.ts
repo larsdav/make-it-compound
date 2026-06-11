@@ -211,6 +211,7 @@ export async function sendInviteEmail(
       </p>
     </div>
     <div style="background:#F4FAF6;padding:20px 32px;text-align:center;border-top:1px solid #E8F2EE">
+      <p style="margin:0 0 6px;font-size:12px;font-style:italic;color:#5B7567">Every dollar, building on the last.</p>
       <p style="margin:0;font-size:12px;color:#A8B5AF">
         © ${new Date().getFullYear()} ${SITE_NAME} · <a href="${SITE_URL}" style="color:#0E5A41;text-decoration:none">${SITE_URL.replace(/^https?:\/\//, "")}</a>
       </p>
@@ -276,6 +277,7 @@ export async function sendDeletionScheduledEmail(
       </p>
     </div>
     <div style="background:#F4FAF6;padding:20px 32px;text-align:center;border-top:1px solid #E8F2EE">
+      <p style="margin:0 0 6px;font-size:12px;font-style:italic;color:#5B7567">Every dollar, building on the last.</p>
       <p style="margin:0;font-size:12px;color:#A8B5AF">
         © ${new Date().getFullYear()} ${SITE_NAME}
       </p>
@@ -317,6 +319,7 @@ export async function sendDeletionCompletedEmail(email: string): Promise<void> {
       </p>
     </div>
     <div style="background:#F4FAF6;padding:20px 32px;text-align:center;border-top:1px solid #E8F2EE">
+      <p style="margin:0 0 6px;font-size:12px;font-style:italic;color:#5B7567">Every dollar, building on the last.</p>
       <p style="margin:0;font-size:12px;color:#A8B5AF">
         © ${new Date().getFullYear()} ${SITE_NAME}
       </p>
@@ -356,6 +359,7 @@ function billingEmail(
       </div>
     </div>
     <div style="background:#F4FAF6;padding:20px 32px;text-align:center;border-top:1px solid #E8F2EE">
+      <p style="margin:0 0 6px;font-size:12px;font-style:italic;color:#5B7567">Every dollar, building on the last.</p>
       <p style="margin:0;font-size:12px;color:#A8B5AF">© ${new Date().getFullYear()} ${SITE_NAME}</p>
     </div>
   </div>
@@ -611,6 +615,7 @@ export async function sendAdminCoachApplicationEmail(input: {
       </div>
     </div>
     <div style="background:#F4FAF6;padding:20px 32px;text-align:center;border-top:1px solid #E8F2EE">
+      <p style="margin:0 0 6px;font-size:12px;font-style:italic;color:#5B7567">Every dollar, building on the last.</p>
       <p style="margin:0;font-size:12px;color:#A8B5AF">© ${new Date().getFullYear()} ${SITE_NAME}</p>
     </div>
   </div>
@@ -856,6 +861,7 @@ export async function sendDataExportEmail(
       </p>
     </div>
     <div style="background:#F4FAF6;padding:20px 32px;text-align:center;border-top:1px solid #E8F2EE">
+      <p style="margin:0 0 6px;font-size:12px;font-style:italic;color:#5B7567">Every dollar, building on the last.</p>
       <p style="margin:0;font-size:12px;color:#A8B5AF">
         © ${new Date().getFullYear()} ${SITE_NAME}
       </p>

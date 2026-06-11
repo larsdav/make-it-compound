@@ -1,5 +1,6 @@
 "use client";
 
+import { brand } from "@/lib/brand";
 import { startTransition, useEffect, useOptimistic, useState } from "react";
 import { useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
@@ -940,8 +941,8 @@ export default function AccountsManager({
                               values={a.sparkline}
                               width={72}
                               height={22}
-                              stroke={positiveTrend ? "#1C8A64" : "#C0392B"}
-                              fill={positiveTrend ? "#1C8A64" : "#C0392B"}
+                              stroke={positiveTrend ? brand.pine : brand.danger}
+                              fill={positiveTrend ? brand.pine : brand.danger}
                               ariaLabel={`30-day balance trend — ${direction} ${fmt(Math.abs(deltaCents))}`}
                             />
                           </div>

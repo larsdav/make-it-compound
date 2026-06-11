@@ -1,16 +1,11 @@
-import { View } from "react-native";
-import { Skeleton } from "./Skeleton";
+import { TransactionRowSkeleton } from "../skeletons/TransactionRowSkeleton";
 
-/** Pre-shaped to match a transaction list row: icon, two text lines, amount. */
-export function SkeletonRow() {
-  return (
-    <View className="w-full flex-row items-center gap-3 px-4 py-3">
-      <Skeleton width={40} height={40} borderRadius={20} />
-      <View className="flex-1 gap-2">
-        <Skeleton width="70%" height={14} />
-        <Skeleton width="40%" height={12} />
-      </View>
-      <Skeleton width={64} height={16} />
-    </View>
-  );
+/**
+ * @deprecated Use TransactionRowSkeleton from components/skeletons (same
+ * shape, now matched to the real TransactionRow's exact dimensions and
+ * supporting the 80ms stagger `delay`). Kept as an alias so older imports
+ * keep rendering correctly.
+ */
+export function SkeletonRow({ delay }: { delay?: number }) {
+  return <TransactionRowSkeleton delay={delay} />;
 }

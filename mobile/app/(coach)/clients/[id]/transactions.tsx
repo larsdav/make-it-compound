@@ -24,10 +24,10 @@ import {
   EmptyState,
   ErrorState,
   Input,
-  SkeletonRow,
   TransactionRow,
   useToast,
 } from "@/components/ui";
+import { TransactionsSkeleton } from "@/components/skeletons";
 import { colors } from "@/constants/colors";
 import { MIN_TOUCH_TARGET } from "@/constants/spacing";
 
@@ -178,12 +178,8 @@ export default function ClientTransactionsScreen() {
       </View>
 
       {txns.isLoading ? (
-        <View>
-          {[...Array(10).keys()].map((i) => (
-            <SkeletonRow key={i} />
-          ))}
-        </View>
-      ) : txns.isError ? (
+        <TransactionsSkeleton />
+      ) :txns.isError ? (
         <ErrorState onRetry={() => void txns.refetch()} />
       ) : items.length === 0 ? (
         hasFilters ? (

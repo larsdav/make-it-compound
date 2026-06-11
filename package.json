@@ -2,6 +2,7 @@
   "name": "make-it-compound",
   "version": "0.1.0",
   "private": true,
+  "description": "Every dollar, building on the last. The budgeting app from Make It Compound.",
   "scripts": {
     "build": "cross-env NODE_OPTIONS=\"--max-old-space-size=6144 --openssl-legacy-provider\" next build --webpack",
     "dev": "next dev --webpack",

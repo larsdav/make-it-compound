@@ -9,6 +9,7 @@
  * narrativeBand() in lib/health-score.ts.
  */
 
+import { brand, lightTokens } from "@/lib/brand";
 import { useEffect, useState } from "react";
 import { fetchJson } from "@/lib/fetch-json";
 import { useFocusTrap } from "@/lib/hooks/useFocusTrap";
@@ -30,10 +31,10 @@ interface Payload {
 }
 
 function colorForScore(score: number): string {
-  if (score >= 80) return "#1C8A64";  // emerald-500
-  if (score >= 60) return "#D9952B";  // yellow-500
-  if (score >= 40) return "#9C6210";  // orange-500
-  return "#C0392B";                    // rose-600
+  if (score >= 80) return brand.pine;  // emerald-500
+  if (score >= 60) return brand.gold;  // yellow-500
+  if (score >= 40) return brand.goldDeep;  // orange-500
+  return brand.danger;                    // rose-600
 }
 
 export function BudgetHealthScore({ initialData }: { initialData?: Payload }) {
@@ -101,7 +102,7 @@ export function BudgetHealthScore({ initialData }: { initialData?: Payload }) {
             <div
               className="h-24 w-24 sm:h-28 sm:w-28 rounded-full grid place-items-center transition-all duration-500"
               style={{
-                background: `conic-gradient(${color} ${arcPct}deg, #E7E3D6 ${arcPct}deg)`,
+                background: `conic-gradient(${color} ${arcPct}deg, ${lightTokens.borderPrimary} ${arcPct}deg)`,
               }}
               role="progressbar"
               aria-label="Budget Health Score"
@@ -218,7 +219,7 @@ function HealthScoreModal({ score, color, arcPct, delta, narrative, components, 
           <div className="flex justify-center mb-6">
             <div
               className="h-32 w-32 rounded-full grid place-items-center"
-              style={{ background: `conic-gradient(${color} ${arcPct}deg, #E7E3D6 ${arcPct}deg)` }}
+              style={{ background: `conic-gradient(${color} ${arcPct}deg, ${lightTokens.borderPrimary} ${arcPct}deg)` }}
               role="img"
               aria-label={`${score} out of 100`}
             >

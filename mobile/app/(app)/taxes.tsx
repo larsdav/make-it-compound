@@ -6,7 +6,8 @@ import { api } from "@/lib/api";
 import { queryKeys } from "@/constants/queryKeys";
 import { Screen } from "@/components/layout/Screen";
 import { Header } from "@/components/layout/Header";
-import { Card, EmptyState, ErrorState, Skeleton } from "@/components/ui";
+import { Card, EmptyState, ErrorState } from "@/components/ui";
+import { ChartReportSkeleton } from "@/components/skeletons";
 import { colors } from "@/constants/colors";
 import { MIN_TOUCH_TARGET } from "@/constants/spacing";
 
@@ -49,11 +50,8 @@ export default function TaxesScreen() {
       </View>
 
       {summary.isLoading ? (
-        <View className="gap-3 px-4">
-          <Skeleton width="100%" height={110} borderRadius={16} />
-          <Skeleton width="100%" height={220} borderRadius={16} />
-        </View>
-      ) : summary.isError ? (
+        <ChartReportSkeleton label="Loading tax summary" chartHeight={220} rows={4} />
+      ) :summary.isError ? (
         <ErrorState onRetry={() => void summary.refetch()} />
       ) : (
         <ScrollView

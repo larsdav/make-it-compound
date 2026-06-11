@@ -207,16 +207,16 @@ const individualResources: Resource[] = [
 function ResourceCard({ r, showCoachUse }: { r: Resource; showCoachUse: boolean }) {
   const isPdf = r.href.endsWith(".pdf");
   return (
-    <div className="bg-white dark:bg-dark-700 rounded-2xl shadow-sm p-6 flex flex-col">
+    <div className="bg-white rounded-2xl shadow-sm p-6 flex flex-col">
       <div className="w-12 h-12 rounded-2xl bg-brand-green-light text-brand-green flex items-center justify-center mb-4 shrink-0">
         {r.icon}
       </div>
       <div className="flex items-center justify-between mb-3 gap-2">
         <Badge variant={r.tagVariant}>{r.tag}</Badge>
-        <span className="text-xs text-gray-400 dark:text-paper/50">{r.format}</span>
+        <span className="text-xs text-gray-400">{r.format}</span>
       </div>
-      <h3 className="font-bold text-brand-black dark:text-paper mb-2 leading-snug text-sm">{r.title}</h3>
-      <p className="text-xs text-gray-600 dark:text-paper/70 leading-relaxed flex-1 mb-3">{r.desc}</p>
+      <h3 className="font-bold text-brand-black mb-2 leading-snug text-sm">{r.title}</h3>
+      <p className="text-xs text-gray-600 leading-relaxed flex-1 mb-3">{r.desc}</p>
 
       {showCoachUse && r.coachUse && (
         <p className="text-xs italic text-brand-green/90 border-l-2 border-brand-green/30 pl-3 mb-4 leading-relaxed">
@@ -266,7 +266,7 @@ function CoachesPanel() {
   return (
     <>
       {/* New coach-practice resources */}
-      <section className="py-16 lg:py-20 bg-brand-cream dark:bg-dark-800">
+      <section className="py-16 lg:py-20 bg-brand-cream">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="mb-10">
             <SectionHeading
@@ -285,7 +285,7 @@ function CoachesPanel() {
       </section>
 
       {/* Existing tools framed for coach reuse */}
-      <section className="py-16 lg:py-20 bg-white dark:bg-dark-700">
+      <section className="py-16 lg:py-20 bg-white">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="mb-10">
             <SectionHeading
@@ -310,7 +310,7 @@ function AnyonePanel() {
   return (
     <>
       {/* Tools grid */}
-      <section className="py-20 lg:py-28 bg-brand-cream dark:bg-dark-800">
+      <section className="py-20 lg:py-28 bg-brand-cream">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="mb-12">
             <SectionHeading
@@ -336,7 +336,7 @@ function YouTubeBand() {
     ? `https://youtube.com/channel/${process.env.NEXT_PUBLIC_YOUTUBE_CHANNEL_ID}`
     : "https://youtube.com/@makeitcompound";
   return (
-    <section className="py-20 lg:py-28 bg-white dark:bg-dark-700">
+    <section className="py-20 lg:py-28 bg-white">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="mb-12">
           <SectionHeading

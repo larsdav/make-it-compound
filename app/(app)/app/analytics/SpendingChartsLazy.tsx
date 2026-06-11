@@ -1,13 +1,15 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import { Skeleton } from "@/components/ui/skeleton";
 
 const SpendingCharts = dynamic(() => import("./SpendingCharts"), {
   ssr: false,
+  // Same heights as the rendered charts so nothing shifts when the bundle lands.
   loading: () => (
     <div className="space-y-4">
-      <div className="h-72 bg-stone-100 dark:bg-dark-600 rounded-2xl animate-pulse" />
-      <div className="h-56 bg-stone-100 dark:bg-dark-600 rounded-2xl animate-pulse" />
+      <Skeleton className="h-72 rounded-2xl" tone="subtle" />
+      <Skeleton className="h-56 rounded-2xl" tone="subtle" />
     </div>
   ),
 });

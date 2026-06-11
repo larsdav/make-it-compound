@@ -16,7 +16,8 @@ import { messageForError } from "@/lib/errors/messages";
 import { Screen } from "@/components/layout/Screen";
 import { Header } from "@/components/layout/Header";
 import { RecurringOverrideSheet } from "@/components/RecurringOverrideSheet";
-import { Badge, Button, Card, EmptyState, ErrorState, Skeleton, useToast } from "@/components/ui";
+import { Badge, Button, Card, EmptyState, ErrorState, useToast } from "@/components/ui";
+import { CardListSkeleton } from "@/components/skeletons";
 import { colors } from "@/constants/colors";
 
 /** Cadence label matching the web bills page: frequencyDays wins when set
@@ -93,11 +94,7 @@ export default function BillsScreen() {
     return (
       <Screen>
         <Header title="Bills" />
-        <View className="gap-3 px-4 pt-2">
-          {[0, 1, 2, 3].map((i) => (
-            <Skeleton key={i} width="100%" height={72} borderRadius={16} />
-          ))}
-        </View>
+        <CardListSkeleton label="Loading bills" rows={4} headerLine />
       </Screen>
     );
   }

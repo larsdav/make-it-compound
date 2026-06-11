@@ -1,3 +1,4 @@
+import { brand } from "@/lib/brand";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { getRequestUser } from "@/lib/auth/request-user";
@@ -177,7 +178,7 @@ export default async function AccountsPage() {
   );
   const nwDelta   = (netWorthSeries[netWorthSeries.length - 1] ?? netWorth) - (netWorthSeries[0] ?? netWorth);
   const nwHasTrend = netWorthSeries.length > 1 && Math.min(...netWorthSeries) !== Math.max(...netWorthSeries);
-  const nwColor   = nwDelta >= 0 ? "#1C8A64" : "#C0392B";
+  const nwColor   = nwDelta >= 0 ? brand.pine : brand.danger;
 
   return (
     <PageShell width="standard" className="space-y-6">

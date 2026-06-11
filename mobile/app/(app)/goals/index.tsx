@@ -17,8 +17,8 @@ import {
   Card,
   EmptyState,
   ErrorState,
-  Skeleton,
 } from "@/components/ui";
+import { CardListSkeleton } from "@/components/skeletons";
 import { colors } from "@/constants/colors";
 
 const GOAL_TYPE_LABEL: Record<Goal["type"], string> = {
@@ -28,15 +28,6 @@ const GOAL_TYPE_LABEL: Record<Goal["type"], string> = {
   debt_payoff: "Debt payoff",
 };
 
-function GoalsSkeleton() {
-  return (
-    <View className="gap-3 px-4 pt-2">
-      {[0, 1, 2].map((i) => (
-        <Skeleton key={i} width="100%" height={120} borderRadius={16} />
-      ))}
-    </View>
-  );
-}
 
 function GoalRow({ goal, onPress }: { goal: Goal; onPress: () => void }) {
   const done = goal.status === "completed";
@@ -101,7 +92,7 @@ export default function GoalsScreen() {
     return (
       <Screen>
         <Header title="Goals" />
-        <GoalsSkeleton />
+        <CardListSkeleton label="Loading goals" progress />
       </Screen>
     );
   }

@@ -13,6 +13,8 @@
  * ribbon thicknesses line up on both ends.
  */
 
+import { brand, lightTokens } from "@/lib/brand";
+
 interface CategorySlice {
   name: string;
   color: string;
@@ -67,6 +69,7 @@ function deCollide(centers: number[], top: number, bottom: number): number[] {
   return y;
 }
 
+
 export default function CashflowSankey({
   incomeCents,
   expenseCents,
@@ -92,16 +95,16 @@ export default function CashflowSankey({
 
   // Left = sources of cash, right = where it went. Both sum to `denom`.
   const leftNodes: Node[] = [
-    { label: "Income", color: "#0E5A41", cents: incomeCents, y: 0, h: 0, cursor: 0 },
+    { label: "Income", color: brand.evergreen, cents: incomeCents, y: 0, h: 0, cursor: 0 },
   ];
   if (overspent > 0) {
-    leftNodes.push({ label: "From savings", color: "#C0392B", cents: overspent, y: 0, h: 0, cursor: 0 });
+    leftNodes.push({ label: "From savings", color: brand.danger, cents: overspent, y: 0, h: 0, cursor: 0 });
   }
 
   const rightNodes: Node[] = shown
-    .map((c) => ({ label: c.name, color: c.color || "#637A6F", cents: c.cents, y: 0, h: 0, cursor: 0 }));
-  if (other > 0) rightNodes.push({ label: "Other", color: "#A8B5AF", cents: other, y: 0, h: 0, cursor: 0 });
-  if (saved > 0) rightNodes.push({ label: "Saved", color: "#0E5A41", cents: saved, y: 0, h: 0, cursor: 0 });
+    .map((c) => ({ label: c.name, color: c.color || brand.inkTint60, cents: c.cents, y: 0, h: 0, cursor: 0 }));
+  if (other > 0) rightNodes.push({ label: "Other", color: lightTokens.textDisabled, cents: other, y: 0, h: 0, cursor: 0 });
+  if (saved > 0) rightNodes.push({ label: "Saved", color: brand.evergreen, cents: saved, y: 0, h: 0, cursor: 0 });
 
   const denom = Math.max(
     leftNodes.reduce((s, n) => s + n.cents, 0),

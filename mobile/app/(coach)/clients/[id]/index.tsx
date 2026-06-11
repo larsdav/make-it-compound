@@ -28,10 +28,14 @@ import {
   ErrorState,
   Input,
   Skeleton,
-  SkeletonRow,
   TransactionRow,
   useToast,
 } from "@/components/ui";
+import {
+  BudgetCategoryCardSkeleton,
+  ClientDetailSkeleton,
+  TransactionRowSkeleton,
+} from "@/components/skeletons";
 import { colors } from "@/constants/colors";
 import { MIN_TOUCH_TARGET } from "@/constants/spacing";
 
@@ -44,21 +48,6 @@ const HEALTH_BADGE: Record<
   needs_attention: { label: "Needs attention", variant: "warning" },
   no_data:         { label: "No budget data", variant: "default" },
 };
-
-function DetailSkeleton() {
-  return (
-    <View className="gap-4 px-4">
-      <Skeleton width="100%" height={120} borderRadius={16} />
-      <Skeleton width="100%" height={100} borderRadius={16} />
-      <View className="flex-row gap-3">
-        {[0, 1, 2].map((i) => (
-          <Skeleton key={i} width={140} height={110} borderRadius={16} />
-        ))}
-      </View>
-      <Skeleton width="100%" height={200} borderRadius={16} />
-    </View>
-  );
-}
 
 export default function ClientDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -162,7 +151,7 @@ export default function ClientDetailScreen() {
     <Screen>
       <Header title={client?.fullName ?? "Client"} />
       {detail.isLoading ? (
-        <DetailSkeleton />
+        <ClientDetailSkeleton />
       ) : detail.isError || !client ? (
         <ErrorState onRetry={() => void detail.refetch()} />
       ) : (
@@ -272,7 +261,7 @@ export default function ClientDetailScreen() {
             {budget.isLoading ? (
               <View className="flex-row gap-3">
                 {[0, 1].map((i) => (
-                  <Skeleton key={i} width={140} height={110} borderRadius={16} />
+                  <BudgetCategoryCardSkeleton key={i} variant="compact" delay={i * 80} />
                 ))}
               </View>
             ) : topCategories.length === 0 ? (
@@ -314,9 +303,9 @@ export default function ClientDetailScreen() {
             <Card style={{ paddingHorizontal: 0, paddingVertical: 4 }}>
               {recentTxns.isLoading ? (
                 <>
-                  <SkeletonRow />
-                  <SkeletonRow />
-                  <SkeletonRow />
+                  <TransactionRowSkeleton />
+                  <TransactionRowSkeleton delay={80} />
+                  <TransactionRowSkeleton delay={160} />
                 </>
               ) : (recentTxns.data?.transactions.length ?? 0) === 0 ? (
                 <Text className="px-4 py-4 font-sans text-sm text-muted-foreground">
@@ -452,8 +441,8 @@ export default function ClientDetailScreen() {
           <ScrollView className="flex-1">
             {messages.isLoading ? (
               <>
-                <SkeletonRow />
-                <SkeletonRow />
+                <TransactionRowSkeleton />
+                <TransactionRowSkeleton delay={80} />
               </>
             ) : (messages.data?.messages.length ?? 0) === 0 ? (
               <Text className="py-6 text-center font-sans text-sm text-muted-foreground">

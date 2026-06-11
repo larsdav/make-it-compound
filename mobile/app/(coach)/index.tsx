@@ -18,9 +18,9 @@ import {
   EmptyState,
   ErrorState,
   Input,
-  Skeleton,
   useToast,
 } from "@/components/ui";
+import { CoachDashboardSkeleton } from "@/components/skeletons";
 import { colors } from "@/constants/colors";
 import { MIN_TOUCH_TARGET } from "@/constants/spacing";
 
@@ -29,26 +29,6 @@ function hasAlert(c: CoachClient): boolean {
     c.budgetHealth === "needs_attention" ||
     c.budgetHealth === "over_budget" ||
     c.plaidStatus === "needs_reauth"
-  );
-}
-
-function DashboardSkeleton() {
-  return (
-    <View className="gap-4 px-4">
-      <View className="flex-row gap-3">
-        {[0, 1, 2].map((i) => (
-          <Card key={i} style={{ flex: 1 }}>
-            <Skeleton width="70%" height={12} />
-            <View className="mt-2">
-              <Skeleton width="50%" height={22} />
-            </View>
-          </Card>
-        ))}
-      </View>
-      {[0, 1, 2, 3].map((i) => (
-        <Skeleton key={i} width="100%" height={76} borderRadius={16} />
-      ))}
-    </View>
   );
 }
 
@@ -143,7 +123,7 @@ export default function CoachDashboardScreen() {
       </View>
 
       {clients.isLoading ? (
-        <DashboardSkeleton />
+        <CoachDashboardSkeleton />
       ) : clients.isError ? (
         <ErrorState onRetry={() => void clients.refetch()} />
       ) : (

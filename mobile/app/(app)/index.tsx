@@ -12,6 +12,7 @@ import { usePlaidLink } from "@/hooks/usePlaidLink";
 import { messageForError } from "@/lib/errors/messages";
 import { queryClient } from "@/lib/queryClient";
 import { Screen } from "@/components/layout/Screen";
+import { DashboardSkeleton } from "@/components/skeletons";
 import { WeeklyPulse } from "@/components/WeeklyPulse";
 import { CoachTasksCard } from "@/components/CoachTasksCard";
 import {
@@ -23,8 +24,6 @@ import {
   ErrorState,
   InsightCard,
   ProgressArc,
-  Skeleton,
-  SkeletonRow,
   TransactionRow,
   useToast,
 } from "@/components/ui";
@@ -55,54 +54,6 @@ function greeting(): string {
   if (hour < 12) return "Good morning";
   if (hour < 18) return "Good afternoon";
   return "Good evening";
-}
-
-/** Section-shaped skeletons matching the real layout, not one big block. */
-function DashboardSkeleton() {
-  return (
-    <View className="gap-4 px-4 pb-8">
-      <View className="flex-row items-center justify-between py-2">
-        <Skeleton width={180} height={24} />
-        <Skeleton width={32} height={32} borderRadius={16} />
-      </View>
-      <Card>
-        <View className="items-center gap-3 py-2">
-          <Skeleton width={120} height={14} />
-          <Skeleton width={160} height={36} />
-          <Skeleton width={120} height={120} borderRadius={60} />
-          <Skeleton width={140} height={12} />
-        </View>
-      </Card>
-      <View className="flex-row gap-3">
-        {[0, 1, 2].map((i) => (
-          <Card key={i} style={{ flex: 1 }}>
-            <Skeleton width="60%" height={12} />
-            <View className="mt-2">
-              <Skeleton width="80%" height={18} />
-            </View>
-          </Card>
-        ))}
-      </View>
-      <View className="flex-row gap-3">
-        {[0, 1, 2].map((i) => (
-          <Skeleton key={i} width={140} height={110} borderRadius={16} />
-        ))}
-      </View>
-      <Card style={{ paddingHorizontal: 0 }}>
-        {[0, 1, 2, 3, 4].map((i) => (
-          <SkeletonRow key={i} />
-        ))}
-      </Card>
-      <Card>
-        <Skeleton width={100} height={16} />
-        <View className="mt-3">
-          <SkeletonRow />
-          <SkeletonRow />
-        </View>
-      </Card>
-      <Skeleton width="100%" height={80} borderRadius={16} />
-    </View>
-  );
 }
 
 export default function DashboardScreen() {

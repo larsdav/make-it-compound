@@ -24,6 +24,7 @@
 import { startTransition, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import { Skeleton } from "@/components/ui/skeleton";
 
 type Entry = { id: string; amount_cents: number; note: string | null; at: string };
 
@@ -164,7 +165,14 @@ export default function LedgerHistory({
       {open && (
         <div id={panelId} className="mt-2 rounded-xl border border-stone-200 dark:border-dark-200 overflow-hidden">
           {loading ? (
-            <p className="px-4 py-3 text-xs text-gray-400 dark:text-paper/50">Loading…</p>
+            <div role="status" aria-busy="true" aria-label="Loading history" className="divide-y divide-stone-100 dark:divide-dark-300">
+              {[0, 1].map((i) => (
+                <div key={i} className="px-4 py-2.5 flex items-center justify-between">
+                  <Skeleton className="h-3 w-28" rounded="sm" tone="subtle" delay={i * 80} />
+                  <Skeleton className="h-3 w-14" rounded="sm" tone="subtle" delay={i * 80} />
+                </div>
+              ))}
+            </div>
           ) : entries.length === 0 ? (
             <p className="px-4 py-3 text-xs text-gray-400 dark:text-paper/50">
               No manual {verb}s logged yet.

@@ -1,5 +1,6 @@
 "use client";
 
+import { brand } from "@/lib/brand";
 import { useState } from "react";
 
 interface Props {
@@ -42,7 +43,7 @@ export default function MerchantAvatar({ logoUrl, icon, color, size = "sm" }: Pr
     return (
       <div
         className={`${sizeCls} rounded-xl flex items-center justify-center shrink-0`}
-        style={{ backgroundColor: color ? `${color}18` : "#F4FAF6" }}
+        style={{ backgroundColor: color ? `${color}18` : brand.offwhite }}
         aria-hidden
       >
         {icon}

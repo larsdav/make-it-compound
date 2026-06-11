@@ -33,10 +33,10 @@ import {
   EmptyState,
   ErrorState,
   Input,
-  SkeletonRow,
   TransactionRow,
   useToast,
 } from "@/components/ui";
+import { TransactionRowSkeleton, TransactionsSkeleton } from "@/components/skeletons";
 import { colors } from "@/constants/colors";
 import { MIN_TOUCH_TARGET } from "@/constants/spacing";
 
@@ -360,11 +360,7 @@ export default function TransactionsScreen() {
 
       {/* List */}
       {txns.isLoading ? (
-        <View>
-          {[...Array(10).keys()].map((i) => (
-            <SkeletonRow key={i} />
-          ))}
-        </View>
+        <TransactionsSkeleton />
       ) : txns.isError ? (
         <ErrorState onRetry={() => void txns.refetch()} />
       ) : items.length === 0 ? (
@@ -499,7 +495,7 @@ export default function TransactionsScreen() {
           </View>
           <Text className="mb-1 mt-4 font-sans text-sm font-medium text-foreground">Account</Text>
           {accountsQuery.isLoading ? (
-            <SkeletonRow />
+            <TransactionRowSkeleton />
           ) : (
             <View className="flex-row flex-wrap gap-2">
               {(accountsQuery.data?.accounts ?? []).map((a) => (

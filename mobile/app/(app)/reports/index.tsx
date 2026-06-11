@@ -8,7 +8,8 @@ import { api } from "@/lib/api";
 import { queryKeys } from "@/constants/queryKeys";
 import { Screen } from "@/components/layout/Screen";
 import { Header } from "@/components/layout/Header";
-import { Badge, Card, EmptyState, ErrorState, Skeleton } from "@/components/ui";
+import { Badge, Card, EmptyState, ErrorState } from "@/components/ui";
+import { CardListSkeleton } from "@/components/skeletons";
 import { colors } from "@/constants/colors";
 
 function ReportRow({ report, onPress }: { report: MonthlyReportListItem; onPress: () => void }) {
@@ -67,11 +68,7 @@ export default function ReportsScreen() {
     return (
       <Screen>
         <Header title="Monthly reports" />
-        <View className="gap-3 px-4 pt-2">
-          {[0, 1, 2].map((i) => (
-            <Skeleton key={i} width="100%" height={130} borderRadius={16} />
-          ))}
-        </View>
+        <CardListSkeleton label="Loading reports" rows={3} progress />
       </Screen>
     );
   }

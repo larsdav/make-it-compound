@@ -33,9 +33,9 @@ import {
   EmptyState,
   ErrorState,
   NoteCard,
-  SkeletonRow,
   useToast,
 } from "@/components/ui";
+import { SessionNotesListSkeleton } from "@/components/skeletons";
 import { colors } from "@/constants/colors";
 import { MIN_TOUCH_TARGET } from "@/constants/spacing";
 
@@ -232,12 +232,8 @@ export default function ClientNotesScreen() {
       </Text>
 
       {notes.isLoading ? (
-        <View>
-          {[0, 1, 2, 3].map((i) => (
-            <SkeletonRow key={i} />
-          ))}
-        </View>
-      ) : notes.isError ? (
+        <SessionNotesListSkeleton />
+      ) :notes.isError ? (
         <ErrorState onRetry={() => void notes.refetch()} />
       ) : (
         <FlashList

@@ -6,7 +6,8 @@ import { queryKeys } from "@/constants/queryKeys";
 import { queryClient } from "@/lib/queryClient";
 import { Screen } from "@/components/layout/Screen";
 import { Header } from "@/components/layout/Header";
-import { Card, EmptyState, ErrorState, Skeleton } from "@/components/ui";
+import { Card, EmptyState, ErrorState } from "@/components/ui";
+import { ChartReportSkeleton } from "@/components/skeletons";
 import { colors } from "@/constants/colors";
 import { MIN_TOUCH_TARGET } from "@/constants/spacing";
 
@@ -46,10 +47,7 @@ export default function NetWorthScreen() {
     return (
       <Screen>
         <Header title="Net worth" />
-        <View className="gap-3 px-4 pt-2">
-          <Skeleton width="100%" height={140} borderRadius={16} />
-          <Skeleton width="100%" height={220} borderRadius={16} />
-        </View>
+        <ChartReportSkeleton label="Loading net worth" chartHeight={220} rows={3} />
       </Screen>
     );
   }

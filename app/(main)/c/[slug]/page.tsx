@@ -89,11 +89,11 @@ export default async function PublicCoachLandingPage({
           <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-2">
             Compound Coach
           </p>
-          <h1 className="text-3xl lg:text-4xl font-bold text-brand-black dark:text-paper mb-3 break-words">
+          <h1 className="text-3xl lg:text-4xl font-bold text-brand-black mb-3 break-words">
             {coach.displayName}
           </h1>
           {coach.shortBio && (
-            <p className="text-base text-gray-600 dark:text-paper/80 leading-relaxed">
+            <p className="text-base text-gray-600 leading-relaxed">
               {coach.shortBio}
             </p>
           )}
@@ -107,7 +107,7 @@ export default async function PublicCoachLandingPage({
             {coach.specialties.map((s) => (
               <li
                 key={s}
-                className="text-xs font-semibold px-3 py-1 rounded-full bg-stone-100 dark:bg-dark-600 text-gray-600 dark:text-paper/80"
+                className="text-xs font-semibold px-3 py-1 rounded-full bg-stone-100 text-gray-600"
               >
                 {s}
               </li>
@@ -117,26 +117,26 @@ export default async function PublicCoachLandingPage({
       )}
 
       {coach.bio && (
-        <section className="prose dark:prose-invert max-w-none mb-10">
-          <h2 className="text-sm font-bold text-brand-black dark:text-paper uppercase tracking-widest mb-3">
+        <section className="prose max-w-none mb-10">
+          <h2 className="text-sm font-bold text-brand-black uppercase tracking-widest mb-3">
             About
           </h2>
-          <div className="text-base text-gray-700 dark:text-paper/80 leading-relaxed whitespace-pre-wrap">
+          <div className="text-base text-gray-700 leading-relaxed whitespace-pre-wrap">
             {coach.bio}
           </div>
         </section>
       )}
 
       <section
-        className="bg-white dark:bg-dark-700 rounded-2xl shadow-sm p-6 sm:p-8 mb-6"
+        className="bg-white rounded-2xl shadow-sm p-6 sm:p-8 mb-6"
         aria-label="Get started"
       >
         {coach.acceptingClients ? (
           <>
-            <h2 className="text-xl font-bold text-brand-black dark:text-paper mb-2">
+            <h2 className="text-xl font-bold text-brand-black mb-2">
               Ready to work with {coach.displayName.split(" ")[0]}?
             </h2>
-            <p className="text-sm text-gray-600 dark:text-paper/80 mb-3 leading-relaxed">
+            <p className="text-sm text-gray-600 mb-3 leading-relaxed">
               Sign up for Compound and your coach will be connected automatically — no codes to copy,
               no extra steps. Free 7-day trial, $12/month after.
             </p>
@@ -165,10 +165,10 @@ export default async function PublicCoachLandingPage({
           </>
         ) : (
           <>
-            <h2 className="text-xl font-bold text-brand-black dark:text-paper mb-2">
+            <h2 className="text-xl font-bold text-brand-black mb-2">
               {coach.displayName.split(" ")[0]} isn&apos;t accepting new clients right now
             </h2>
-            <p className="text-sm text-gray-600 dark:text-paper/80 mb-5 leading-relaxed">
+            <p className="text-sm text-gray-600 mb-5 leading-relaxed">
               This coach has paused new connections. You can still start with Compound on your
               own — a free 7-day trial, $12/month after — and connect a coach whenever you&apos;re
               ready{coach.bookingUrl ? ", or reach out to them directly below" : ""}.

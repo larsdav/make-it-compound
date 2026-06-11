@@ -6,7 +6,16 @@ export { CurrencyDisplay, type CurrencyDisplayProps } from "./CurrencyDisplay";
 export { BudgetProgressBar, type BudgetProgressBarProps } from "./BudgetProgressBar";
 export { Card, type CardProps } from "./Card";
 export { Badge, type BadgeProps, type BadgeVariant } from "./Badge";
-export { Skeleton, type SkeletonProps } from "./Skeleton";
+export {
+  Skeleton,
+  SkeletonText,
+  SkeletonHeading,
+  SkeletonAmount,
+  SkeletonAvatar,
+  SkeletonProgressBar,
+  SkeletonBadge,
+  type SkeletonProps,
+} from "./Skeleton";
 export { SkeletonRow } from "./SkeletonRow";
 export { EmptyState, type EmptyStateProps } from "./EmptyState";
 export { ErrorState, type ErrorStateProps } from "./ErrorState";

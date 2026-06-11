@@ -6,7 +6,8 @@ import { api } from "@/lib/api";
 import { queryKeys } from "@/constants/queryKeys";
 import { Screen } from "@/components/layout/Screen";
 import { Header } from "@/components/layout/Header";
-import { Badge, Card, EmptyState, ErrorState, Skeleton } from "@/components/ui";
+import { Badge, Card, EmptyState, ErrorState } from "@/components/ui";
+import { ChartReportSkeleton } from "@/components/skeletons";
 import { colors } from "@/constants/colors";
 
 /**
@@ -44,10 +45,7 @@ export default function ForecastScreen() {
     return (
       <Screen>
         <Header title="Forecast" />
-        <View className="gap-3 px-4 pt-2">
-          <Skeleton width="100%" height={120} borderRadius={16} />
-          <Skeleton width="100%" height={300} borderRadius={16} />
-        </View>
+        <ChartReportSkeleton label="Loading forecast" chartHeight={300} rows={4} />
       </Screen>
     );
   }

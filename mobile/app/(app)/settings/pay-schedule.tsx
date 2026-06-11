@@ -8,7 +8,8 @@ import { queryClient } from "@/lib/queryClient";
 import { messageForError } from "@/lib/errors/messages";
 import { Screen } from "@/components/layout/Screen";
 import { Header } from "@/components/layout/Header";
-import { ActionSheet, Button, Card, CurrencyInput, DateField, ErrorState, Skeleton, useToast } from "@/components/ui";
+import { ActionSheet, Button, Card, CurrencyInput, DateField, ErrorState, useToast } from "@/components/ui";
+import { FormSkeleton } from "@/components/skeletons";
 import { colors } from "@/constants/colors";
 import { MIN_TOUCH_TARGET } from "@/constants/spacing";
 
@@ -83,9 +84,7 @@ export default function PayScheduleScreen() {
     return (
       <Screen>
         <Header title="Pay schedule" />
-        <View className="gap-3 px-4 pt-2">
-          <Skeleton width="100%" height={220} borderRadius={16} />
-        </View>
+        <FormSkeleton label="Loading pay schedule" fields={3} />
       </Screen>
     );
   }

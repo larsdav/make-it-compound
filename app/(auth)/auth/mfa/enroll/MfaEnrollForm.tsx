@@ -4,6 +4,7 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/auth/client";
 import RecoveryCodesDisplay from "@/components/auth/RecoveryCodesDisplay";
+import { Skeleton } from "@/components/ui/skeleton";
 import { issueRecoveryCodesAction } from "./actions";
 import { logClientError } from "@/lib/log-client";
 
@@ -159,12 +160,27 @@ export default function MfaEnrollForm({ next }: { next: string }) {
   }
 
   if (enrolling) {
+    // Wireframe of the enroll form below (step heading + intro lines, the
+    // 180px QR tile, code-input block) so the layout fills in rather than
+    // swapping a spinner for content.
     return (
-      <div className="flex items-center justify-center py-12">
-        <svg className="animate-spin w-8 h-8 text-brand-green" fill="none" viewBox="0 0 24 24">
-          <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-          <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
-        </svg>
+      <div role="status" aria-busy="true" aria-label="Preparing two-factor setup" className="space-y-6">
+        <div>
+          <Skeleton className="h-3 w-64 mb-3" rounded="sm" />
+          <Skeleton className="h-4 w-full mb-1.5" rounded="sm" tone="subtle" />
+          <Skeleton className="h-4 w-3/4 mb-4" rounded="sm" tone="subtle" />
+          <div className="flex flex-col items-center gap-4">
+            <div className="bg-white p-3 rounded-2xl border border-stone-200 shadow-sm inline-block">
+              <Skeleton className="w-[180px] h-[180px]" tone="subtle" />
+            </div>
+            <Skeleton className="h-3 w-48" rounded="sm" tone="subtle" />
+          </div>
+        </div>
+        <div>
+          <Skeleton className="h-3 w-56 mb-3" rounded="sm" />
+          <Skeleton className="h-12 w-full rounded-xl" tone="subtle" />
+        </div>
+        <Skeleton className="h-12 w-full rounded-xl bg-brand-green/20" tone="none" />
       </div>
     );
   }

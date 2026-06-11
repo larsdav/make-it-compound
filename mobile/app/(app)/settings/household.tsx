@@ -18,9 +18,9 @@ import {
   Card,
   ErrorState,
   Input,
-  SkeletonRow,
   useToast,
 } from "@/components/ui";
+import { CardListSkeleton } from "@/components/skeletons";
 import { colors } from "@/constants/colors";
 import { MIN_TOUCH_TARGET } from "@/constants/spacing";
 
@@ -65,10 +65,7 @@ export default function HouseholdSettingsScreen() {
     return (
       <Screen>
         <Header title="Household" />
-        <View className="pt-2">
-          <SkeletonRow />
-          <SkeletonRow />
-        </View>
+        <CardListSkeleton label="Loading household" rows={2} />
       </Screen>
     );
   }

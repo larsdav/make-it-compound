@@ -1,7 +1,7 @@
 {
   "name": "Make It Compound",
   "short_name": "Compound",
-  "description": "Compound is the budgeting app from Make It Compound. Track spending, build a real budget, and (optionally) connect with a financial coach.",
+  "description": "Every dollar, building on the last. Compound is the budgeting app from Make It Compound. Track spending, build a real budget, and (optionally) connect with a financial coach.",
   "start_url": "/app",
   "scope": "/",
   "display": "standalone",

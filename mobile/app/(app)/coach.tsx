@@ -20,24 +20,15 @@ import {
   CoachCard,
   ErrorState,
   Input,
-  Skeleton,
-  SkeletonRow,
   useToast,
 } from "@/components/ui";
+import {
+  ClientCardSkeleton,
+  CoachTabSkeleton,
+  TransactionRowSkeleton,
+} from "@/components/skeletons";
 import { colors } from "@/constants/colors";
 import { MIN_TOUCH_TARGET } from "@/constants/spacing";
-
-function CoachSkeleton() {
-  return (
-    <View className="gap-4 px-4 pt-2">
-      <Skeleton width="100%" height={140} borderRadius={16} />
-      <Skeleton width={160} height={18} />
-      {[0, 1].map((i) => (
-        <Skeleton key={i} width="100%" height={120} borderRadius={16} />
-      ))}
-    </View>
-  );
-}
 
 export default function CoachScreen() {
   const toast = useToast();
@@ -114,7 +105,7 @@ export default function CoachScreen() {
     return (
       <Screen>
         <Text className="px-4 py-2 font-sans text-xl font-bold text-foreground">Coach</Text>
-        <CoachSkeleton />
+        <CoachTabSkeleton />
       </Screen>
     );
   }
@@ -242,9 +233,9 @@ export default function CoachScreen() {
             </Text>
             {directory.isLoading ? (
               <>
-                <SkeletonRow />
-                <SkeletonRow />
-                <SkeletonRow />
+                <ClientCardSkeleton />
+                <ClientCardSkeleton delay={80} />
+                <ClientCardSkeleton delay={160} />
               </>
             ) : directoryGated ? (
               <Card>
@@ -352,8 +343,8 @@ export default function CoachScreen() {
           <ScrollView className="flex-1">
             {messages.isLoading ? (
               <>
-                <SkeletonRow />
-                <SkeletonRow />
+                <TransactionRowSkeleton />
+                <TransactionRowSkeleton delay={80} />
               </>
             ) : (messages.data?.messages.length ?? 0) === 0 ? (
               <Text className="py-6 text-center font-sans text-sm text-muted-foreground">
