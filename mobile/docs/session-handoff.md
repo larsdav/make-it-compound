@@ -641,3 +641,49 @@ until the real id lands); (2) NEW `PATCH /api/budget/[id]` `{rollover}` —
 the same household-scoped UPDATE as the web action; (3) the mobile category
 sheet gained a "Roll over unspent budget" switch (optimistic, toast on
 flip). Needs the server deploy like the rest of Session 5.
+
+### Session-5 addendum: categories/rules/accounts parity pass (2026-06-10, late)
+
+Closed the remaining "where it makes sense" parity gaps:
+
+- **Category colors now reach mobile.** Root cause of "every category looks
+  the same": `GET /api/categories` (and the coach client-categories mirror)
+  never SELECTed `color`. Both now return it; `categorySchema` gained
+  `color: string | null`. Mobile renders it as a tinted glyph tile in
+  `TransactionRow` (new `categoryColor` prop), `CategoryCard` (new optional
+  `color` on `BudgetCategoryView`), and `CategoryPickerSheet` — wired on
+  dashboard, transactions, budget, and both coach screens.
+- **Categories manager** at `mobile/app/(app)/settings/categories.tsx`
+  (settings → Money → Categories): list active/archived, add/edit
+  (name/type/flow-role/icon/color — same presets + system-kind passthrough
+  rules as the web manager), archive/restore. `POST /api/categories` now
+  accepts `color`; `PATCH /api/categories/[categoryId]` now accepts `kind`
+  (flow-role still forces transfer; `is_income` kept in lockstep) and
+  `?includeArchived=1` on GET feeds the manager (`api.categories.listAll`).
+- **Rules screen** at `mobile/app/(app)/settings/rules.tsx` backed by NEW
+  REST mirrors `GET/POST /api/category-rules`,
+  `DELETE /api/category-rules/[ruleId]`, `POST /api/category-rules/apply`.
+  Create/delete SQL + validation shared with the Server Actions via
+  `lib/mutations/category-rules.ts`; the apply engine was EXTRACTED to
+  `lib/categories/apply-rules.ts` (same matchRule as sync; now chunks the
+  IN(...) update at ≤90 binds). GET returns each rule annotated with the
+  rule-conflicts analysis (`smart`/`fires`/`issues[]`).
+- **Dashboard accounts section removed** — accounts live on their tab; the
+  dashboard now shows only a tappable "reconnect needed" banner when any
+  account health is `reauth`. (Net-worth math still reads
+  `dashboard.accounts` — the wire shape is unchanged.)
+- **Accounts screen rebuilt** (`mobile/app/(app)/accounts.tsx`): grouped by
+  institution like web's "Bank" lens (manual accounts last) with per-group
+  balance (liabilities subtract), sync stamp, reconnect CTA and per-bank
+  disconnect; rows open an edit sheet — full edit + delete for manual
+  accounts (NEW `api.accounts.create/delete`; balance sign via an
+  "I owe this" toggle since `CurrencyInput` is magnitude-only), rename-only
+  for Plaid rows (next sync would overwrite anything else). `AccountCard` is
+  now unused by app screens (still exported from `components/ui`).
+- **Typed-routes gotcha:** `expo export` did NOT regenerate
+  `.expo/types/router.d.ts` for the new settings screens on Windows — only
+  `expo start` does. If tsc rejects a `router.push` to a brand-new route,
+  briefly start the dev server to regenerate.
+
+Needs a server deploy (categories color/kind, category-rules routes) before
+the new screens work against dev/prod.

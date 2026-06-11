@@ -175,7 +175,7 @@ export default function AccountsScreen() {
     [dashboard.data],
   );
 
-  const rows = accounts.data?.accounts ?? [];
+  const rows = useMemo(() => accounts.data?.accounts ?? [], [accounts.data]);
 
   // ── Group by bank (institution), manual accounts last — like web's "Bank" lens.
   const groups = useMemo(() => {
