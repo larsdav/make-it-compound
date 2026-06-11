@@ -59,10 +59,10 @@ export default function HelpHint({ children, learnMoreHref, label = "More info",
         aria-expanded={open}
         aria-controls={id}
         aria-label={label}
-        className="group/hint inline-flex items-center justify-center w-6 h-6 -my-1 rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-brand-green focus:ring-offset-1 dark:focus:ring-offset-dark-700"
+        className="group/hint inline-flex items-center justify-center w-6 h-6 -my-1 rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-brand-green focus:ring-offset-1 dark:focus:ring-offset-ink-800"
       >
         {/* Visible 16px circle inside a 24px hit target (WCAG 2.5.8). */}
-        <span aria-hidden="true" className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-stone-200 dark:bg-dark-500 text-gray-600 dark:text-paper/80 text-[10px] font-bold leading-none group-hover/hint:bg-stone-300 dark:group-hover/hint:bg-gray-600 transition-colors">
+        <span aria-hidden="true" className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-stone-200 dark:bg-ink-700 text-gray-600 dark:text-ink-50/80 text-[10px] font-bold leading-none group-hover/hint:bg-stone-300 dark:group-hover/hint:bg-gray-600 transition-colors">
           ?
         </span>
       </button>
@@ -70,7 +70,7 @@ export default function HelpHint({ children, learnMoreHref, label = "More info",
         <span
           id={id}
           role="tooltip"
-          className={`absolute ${popoverPos} z-50 w-64 p-3 bg-gray-900 dark:bg-dark-600 text-white text-xs rounded-xl shadow-xl normal-case font-normal leading-relaxed`}
+          className={`absolute ${popoverPos} z-50 w-64 p-3 bg-gray-900 dark:bg-ink-750 text-white text-xs rounded-xl shadow-xl normal-case font-normal leading-relaxed`}
         >
           <span className="block">{children}</span>
           {learnMoreHref && (

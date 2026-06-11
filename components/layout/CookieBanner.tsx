@@ -29,7 +29,7 @@ export default function CookieBanner() {
 
   return (
     <div className="fixed bottom-0 left-0 right-0 z-50 p-4">
-      <div className="max-w-4xl mx-auto bg-brand-green text-white rounded-2xl shadow-xl px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="max-w-4xl mx-auto bg-brand-green dark:bg-pine-deep text-white rounded-2xl shadow-xl px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <p className="text-sm leading-relaxed text-white/90">
           We use cookies to improve your experience and analyze site traffic.{" "}
           <Link

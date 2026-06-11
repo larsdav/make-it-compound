@@ -23,7 +23,7 @@ export default function BudgetMonthPicker({ months, activeMonth }: Props) {
       value={activeMonth}
       onChange={(e) => router.push(`/app/budget?month=${e.target.value}`)}
       onFocus={prefetchAdjacent}
-      className="text-sm border border-stone-200 dark:border-dark-200 rounded-xl px-3 py-2 bg-white dark:bg-dark-600 text-brand-black dark:text-paper focus:outline-none focus:ring-2 focus:ring-brand-green"
+      className="text-sm border border-stone-200 dark:border-white/5 rounded-xl px-3 py-2 bg-white dark:bg-ink-750 text-brand-black dark:text-ink-50 focus:outline-none focus:ring-2 focus:ring-brand-green"
     >
       {months.map(m => (
         <option key={m.value} value={m.value}>{m.label}</option>

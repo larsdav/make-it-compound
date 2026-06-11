@@ -101,7 +101,7 @@ export default function PayPeriodCard({ initialSchedule, monthlyExpectedCents, t
       <button
         type="button"
         onClick={() => setEditing(true)}
-        className="w-full text-left rounded-2xl border border-dashed border-stone-300 dark:border-dark-200 px-5 py-3.5 text-sm text-gray-500 dark:text-paper/70 hover:border-brand-green hover:text-brand-black dark:hover:text-paper transition-colors"
+        className="w-full text-left rounded-2xl border border-dashed border-stone-300 dark:border-white/5 px-5 py-3.5 text-sm text-gray-500 dark:text-ink-50/65 hover:border-brand-green hover:text-brand-black dark:hover:text-ink-50 transition-colors"
       >
         💸 <span className="font-medium">Budget by paycheck?</span> Tell us how often you&apos;re paid to
         see what each check needs to cover.
@@ -112,37 +112,37 @@ export default function PayPeriodCard({ initialSchedule, monthlyExpectedCents, t
   // ── Editor ──
   if (editing) {
     return (
-      <div className="rounded-2xl border border-stone-200/70 dark:border-dark-300 bg-white dark:bg-dark-700 shadow-sm dark:shadow-none px-5 py-4 space-y-3">
-        <p className="text-xs font-bold uppercase tracking-widest text-gray-500 dark:text-paper/70">Paycheck Cadence</p>
+      <div className="rounded-2xl border border-stone-200/70 dark:border-white/8 bg-white dark:bg-ink-800 shadow-sm dark:shadow-none px-5 py-4 space-y-3">
+        <p className="text-xs font-bold uppercase tracking-widest text-gray-500 dark:text-ink-50/65">Paycheck Cadence</p>
         <div className="grid gap-3 sm:grid-cols-3">
           <label className="block">
-            <span className="block text-xs text-gray-500 dark:text-paper/70 mb-1">How often</span>
+            <span className="block text-xs text-gray-500 dark:text-ink-50/65 mb-1">How often</span>
             <select
               value={frequency}
               onChange={(e) => setFrequency(e.target.value as PayFrequency)}
-              className="w-full rounded-lg border border-stone-200 dark:border-dark-200 bg-white dark:bg-dark-600 text-sm px-2 py-1.5 text-brand-black dark:text-paper focus:ring-2 focus:ring-brand-green focus:outline-none"
+              className="w-full rounded-lg border border-stone-200 dark:border-white/5 bg-white dark:bg-ink-750 text-sm px-2 py-1.5 text-brand-black dark:text-ink-50 focus:ring-2 focus:ring-brand-green focus:outline-none"
             >
               {FREQ_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
             </select>
           </label>
           <label className="block">
-            <span className="block text-xs text-gray-500 dark:text-paper/70 mb-1">A recent payday</span>
+            <span className="block text-xs text-gray-500 dark:text-ink-50/65 mb-1">A recent payday</span>
             <input
               type="date"
               value={anchorDate}
               onChange={(e) => setAnchorDate(e.target.value)}
-              className="w-full rounded-lg border border-stone-200 dark:border-dark-200 bg-white dark:bg-dark-600 text-sm px-2 py-1.5 text-brand-black dark:text-paper focus:ring-2 focus:ring-brand-green focus:outline-none"
+              className="w-full rounded-lg border border-stone-200 dark:border-white/5 bg-white dark:bg-ink-750 text-sm px-2 py-1.5 text-brand-black dark:text-ink-50 focus:ring-2 focus:ring-brand-green focus:outline-none"
             />
           </label>
           <label className="block">
-            <span className="block text-xs text-gray-500 dark:text-paper/70 mb-1">Per check (optional)</span>
+            <span className="block text-xs text-gray-500 dark:text-ink-50/65 mb-1">Per check (optional)</span>
             <input
               type="text"
               inputMode="decimal"
               placeholder="2,000"
               value={amountStr}
               onChange={(e) => setAmountStr(e.target.value)}
-              className="w-full rounded-lg border border-stone-200 dark:border-dark-200 bg-white dark:bg-dark-600 text-sm px-2 py-1.5 text-brand-black dark:text-paper focus:ring-2 focus:ring-brand-green focus:outline-none"
+              className="w-full rounded-lg border border-stone-200 dark:border-white/5 bg-white dark:bg-ink-750 text-sm px-2 py-1.5 text-brand-black dark:text-ink-50 focus:ring-2 focus:ring-brand-green focus:outline-none"
             />
           </label>
         </div>
@@ -151,8 +151,8 @@ export default function PayPeriodCard({ initialSchedule, monthlyExpectedCents, t
             <button type="button" onClick={remove} disabled={isPending} className="text-xs text-rose-500 hover:underline disabled:opacity-50">Remove</button>
           ) : <span />}
           <div className="flex items-center gap-2">
-            <button type="button" onClick={() => setEditing(false)} disabled={isPending} className="text-xs px-3 py-1.5 rounded-lg border border-stone-200 dark:border-dark-200 text-gray-500 dark:text-paper/70 hover:bg-stone-50 dark:hover:bg-dark-600 disabled:opacity-50">Cancel</button>
-            <button type="button" onClick={save} disabled={isPending} className="text-xs px-3 py-1.5 rounded-lg bg-brand-green text-white font-semibold hover:bg-emerald-800 disabled:opacity-50">Save</button>
+            <button type="button" onClick={() => setEditing(false)} disabled={isPending} className="text-xs px-3 py-1.5 rounded-lg border border-stone-200 dark:border-white/5 text-gray-500 dark:text-ink-50/65 hover:bg-stone-50 dark:hover:bg-ink-750 disabled:opacity-50">Cancel</button>
+            <button type="button" onClick={save} disabled={isPending} className="text-xs px-3 py-1.5 rounded-lg bg-brand-green dark:bg-pine-deep text-white font-semibold hover:bg-emerald-800 dark:hover:bg-evergreen disabled:opacity-50">Save</button>
           </div>
         </div>
       </div>
@@ -166,20 +166,20 @@ export default function PayPeriodCard({ initialSchedule, monthlyExpectedCents, t
   const daysLeft = daysLeftInPeriod(schedule!, todayIso);
 
   return (
-    <div className="rounded-2xl border border-stone-200/70 dark:border-dark-300 bg-white dark:bg-dark-700 shadow-sm dark:shadow-none px-5 py-4">
+    <div className="rounded-2xl border border-stone-200/70 dark:border-white/8 bg-white dark:bg-ink-800 shadow-sm dark:shadow-none px-5 py-4">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <p className="text-xs font-medium text-gray-500 dark:text-paper/70">This paycheck</p>
-          <p className="text-base font-bold text-brand-black dark:text-paper">
+          <p className="text-xs font-medium text-gray-500 dark:text-ink-50/65">This paycheck</p>
+          <p className="text-base font-bold text-brand-black dark:text-ink-50">
             {fmtDate(period.startIso)} – {fmtDate(period.endIso)}
           </p>
-          <p className="mt-0.5 text-xs text-gray-500 dark:text-paper/70">
+          <p className="mt-0.5 text-xs text-gray-500 dark:text-ink-50/65">
             <span className="font-semibold text-brand-green dark:text-emerald-400">{fmt(perCheck)}</span> expected
             {schedule!.amountCents == null && " (est.)"} · next payday {fmtDate(nextPay)} ·{" "}
             {daysLeft} {daysLeft === 1 ? "day" : "days"} left
           </p>
         </div>
-        <button type="button" onClick={() => setEditing(true)} className="text-xs text-gray-400 hover:text-brand-black dark:hover:text-paper hover:underline shrink-0">Edit</button>
+        <button type="button" onClick={() => setEditing(true)} className="text-xs text-gray-400 hover:text-brand-black dark:hover:text-ink-50 hover:underline shrink-0">Edit</button>
       </div>
     </div>
   );

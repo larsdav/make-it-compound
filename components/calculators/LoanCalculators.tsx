@@ -615,7 +615,7 @@ export default function LoanCalculators() {
             onClick={() => setActiveTab(tab.id)}
             className={`flex-1 px-4 py-3 rounded-xl text-sm font-semibold transition-colors text-center ${
               activeTab === tab.id
-                ? 'bg-brand-green text-white shadow-sm'
+                ? 'bg-brand-green dark:bg-pine-deep text-white shadow-sm'
                 : 'text-gray-500 hover:text-brand-black hover:bg-gray-50'
             }`}
           >

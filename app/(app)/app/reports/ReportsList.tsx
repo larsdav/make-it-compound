@@ -48,10 +48,10 @@ function asciiBar(percent: number): string {
 export default function ReportsList({ items }: { items: ListItem[] }) {
   if (items.length === 0) {
     return (
-      <div className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm p-10 text-center">
+      <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-10 text-center">
         <div className="text-4xl mb-3" aria-hidden="true">📅</div>
-        <h2 className="text-lg font-bold text-brand-black dark:text-paper mb-2">No Reports Yet</h2>
-        <p className="text-sm text-gray-500 dark:text-paper/70">
+        <h2 className="text-lg font-bold text-brand-black dark:text-ink-50 mb-2">No Reports Yet</h2>
+        <p className="text-sm text-gray-500 dark:text-ink-50/65">
           Your first monthly report lands the 1st of next month.
         </p>
       </div>
@@ -110,20 +110,20 @@ function ReportCard({ item }: { item: ListItem }) {
     : "text-gray-400";
 
   return (
-    <li className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm overflow-hidden">
+    <li className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm overflow-hidden">
       <button
         onClick={toggle}
         aria-expanded={expanded}
-        className="w-full text-left p-5 hover:bg-stone-50 dark:hover:bg-dark-600 transition-colors"
+        className="w-full text-left p-5 hover:bg-stone-50 dark:hover:bg-ink-750 transition-colors"
       >
         <div className="flex items-start justify-between gap-4">
           <div className="flex-1 min-w-0">
             <p className="text-xs font-semibold text-brand-green uppercase tracking-wider mb-1">{item.label}</p>
-            <p className="text-sm text-brand-black dark:text-paper font-medium mb-2 leading-snug">{item.headline}</p>
+            <p className="text-sm text-brand-black dark:text-ink-50 font-medium mb-2 leading-snug">{item.headline}</p>
             <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
-              <span className="text-gray-500 dark:text-paper/70">Income <strong className="text-brand-black dark:text-paper">{fmt(item.totalIncomeCents)}</strong></span>
-              <span className="text-gray-500 dark:text-paper/70">Spent <strong className="text-rose-600">{fmt(item.totalSpentCents)}</strong></span>
-              <span className="text-gray-500 dark:text-paper/70">Saved <strong className="text-brand-green">{fmt(item.totalSavedCents)}</strong></span>
+              <span className="text-gray-500 dark:text-ink-50/65">Income <strong className="text-brand-black dark:text-ink-50">{fmt(item.totalIncomeCents)}</strong></span>
+              <span className="text-gray-500 dark:text-ink-50/65">Spent <strong className="text-rose-600">{fmt(item.totalSpentCents)}</strong></span>
+              <span className="text-gray-500 dark:text-ink-50/65">Saved <strong className="text-brand-green">{fmt(item.totalSavedCents)}</strong></span>
             </div>
           </div>
           <div className="shrink-0 text-right">
@@ -138,7 +138,7 @@ function ReportCard({ item }: { item: ListItem }) {
       </button>
 
       {expanded && (
-        <div className="border-t border-stone-100 dark:border-dark-300 px-5 py-5">
+        <div className="border-t border-stone-100 dark:border-white/8 px-5 py-5">
           {loading && (
             <div role="status" aria-busy="true" aria-label="Loading report" className="space-y-2.5">
               <Skeleton className="h-4 w-3/4" rounded="sm" tone="subtle" />
@@ -154,7 +154,7 @@ function ReportCard({ item }: { item: ListItem }) {
           )}
           {!loading && !full && !loadError && <p className="text-sm text-gray-400">Could not load this report.</p>}
           {(item.hasPdf || full) && (
-            <div className="mt-5 pt-4 border-t border-stone-100 dark:border-dark-300 flex flex-wrap items-center gap-x-6 gap-y-3">
+            <div className="mt-5 pt-4 border-t border-stone-100 dark:border-white/8 flex flex-wrap items-center gap-x-6 gap-y-3">
               {item.hasPdf && (
                 <a
                   href={`/api/reports/monthly/${item.month}/pdf`}
@@ -189,17 +189,17 @@ function FullReportBody({ report }: { report: FullReport }) {
     <div className="space-y-5">
       {report.topCategories.length > 0 && (
         <section>
-          <h3 className="text-xs font-bold text-gray-500 dark:text-paper/70 uppercase tracking-wider mb-2">Top Categories</h3>
-          <ul className="divide-y divide-stone-100 dark:divide-dark-300">
+          <h3 className="text-xs font-bold text-gray-500 dark:text-ink-50/65 uppercase tracking-wider mb-2">Top Categories</h3>
+          <ul className="divide-y divide-stone-100 dark:divide-white/8">
             {report.topCategories.map((c) => {
               const delta = c.deltaCents > 0
                 ? `${fmt(c.deltaCents)} over budget`
                 : `${fmt(-c.deltaCents)} under budget`;
               return (
                 <li key={c.name} className="flex items-baseline justify-between py-2">
-                  <span className="text-sm text-brand-black dark:text-paper">{c.name}</span>
+                  <span className="text-sm text-brand-black dark:text-ink-50">{c.name}</span>
                   <span className="text-sm text-right">
-                    <strong className="text-brand-black dark:text-paper">{fmt(c.spentCents)}</strong>
+                    <strong className="text-brand-black dark:text-ink-50">{fmt(c.spentCents)}</strong>
                     <span className="block text-xs text-gray-400">{delta}</span>
                   </span>
                 </li>
@@ -210,7 +210,7 @@ function FullReportBody({ report }: { report: FullReport }) {
       )}
 
       {report.biggestWin && (
-        <section className="rounded-xl bg-brand-green text-white p-4">
+        <section className="rounded-xl bg-brand-green dark:bg-pine-deep text-white p-4">
           <p className="text-xs font-semibold uppercase tracking-wider opacity-85 mb-1">🎉 Win of the Month</p>
           <p className="text-sm font-bold mb-1">{report.biggestWin.title}</p>
           <p className="text-sm opacity-95">{report.biggestWin.narrative}</p>
@@ -219,12 +219,12 @@ function FullReportBody({ report }: { report: FullReport }) {
 
       {report.goalProgress.length > 0 && (
         <section>
-          <h3 className="text-xs font-bold text-gray-500 dark:text-paper/70 uppercase tracking-wider mb-2">Goal Progress</h3>
+          <h3 className="text-xs font-bold text-gray-500 dark:text-ink-50/65 uppercase tracking-wider mb-2">Goal Progress</h3>
           <ul className="space-y-3">
             {report.goalProgress.map((g) => (
               <li key={g.title}>
                 <div className="flex justify-between items-baseline mb-1">
-                  <span className="text-sm font-medium text-brand-black dark:text-paper">{g.title}</span>
+                  <span className="text-sm font-medium text-brand-black dark:text-ink-50">{g.title}</span>
                   <span className="text-sm font-bold text-brand-green">{g.percent}%</span>
                 </div>
                 <p className="font-mono text-brand-green text-sm tracking-widest leading-none">{asciiBar(g.percent)}</p>
@@ -236,18 +236,18 @@ function FullReportBody({ report }: { report: FullReport }) {
       )}
 
       {report.coachInsight && (
-        <section className="rounded-xl border-l-4 border-brand-gold bg-stone-50 dark:bg-dark-600 px-4 py-3">
-          <p className="text-xs font-bold text-gray-500 dark:text-paper/70 uppercase tracking-wider mb-1">Coach Insight</p>
-          <p className="text-sm text-brand-black dark:text-paper">{report.coachInsight}</p>
+        <section className="rounded-xl border-l-4 border-brand-gold bg-stone-50 dark:bg-ink-750 px-4 py-3">
+          <p className="text-xs font-bold text-gray-500 dark:text-ink-50/65 uppercase tracking-wider mb-1">Coach Insight</p>
+          <p className="text-sm text-brand-black dark:text-ink-50">{report.coachInsight}</p>
         </section>
       )}
 
       <section>
-        <h3 className="text-xs font-bold text-gray-500 dark:text-paper/70 uppercase tracking-wider mb-1">Next Month</h3>
-        <p className="text-sm text-brand-black dark:text-paper">{report.nextMonthPreview}</p>
+        <h3 className="text-xs font-bold text-gray-500 dark:text-ink-50/65 uppercase tracking-wider mb-1">Next Month</h3>
+        <p className="text-sm text-brand-black dark:text-ink-50">{report.nextMonthPreview}</p>
       </section>
 
-      <p className="text-xs text-gray-400 dark:text-paper/50 leading-relaxed border-t border-gray-200 dark:border-dark-200 pt-3">
+      <p className="text-xs text-gray-400 dark:text-ink-50/50 leading-relaxed border-t border-gray-200 dark:border-white/5 pt-3">
         The insights and observations in this report are for informational purposes only and are
         not financial, investment, tax, or legal advice. Make It Compound is not a financial
         advisor. Consider consulting a qualified professional before making financial decisions.

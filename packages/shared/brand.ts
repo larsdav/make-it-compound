@@ -1,22 +1,27 @@
 // ─────────────────────────────────────────────────────────────────────────────
 // Make It Compound — Canonical Brand Tokens
-// Single source of truth for all color values across web and mobile.
 // Visual spec: /public/brand/brand-sheet.html (mirrored from /logo).
 //
-// KEEP IN SYNC (update all four together — they cannot import each other):
-//   1. lib/brand.ts (web TS — server code, charts, emails, PDFs)
-//   2. this file (mirror of lib/brand.ts — mobile imports it via
-//      @compound/shared; mobile/ is not a workspace so it can't reach lib/)
-//   3. app/globals.css `@theme` block (Tailwind v4 CSS config)
-//   4. mobile/tailwind.config.js (NativeWind/Tailwind-3 config)
+// Color token sources — keep these in sync:
+//   1. packages/shared/brand.ts  (this file — canonical source of truth)
+//   2. lib/brand.ts              (exact mirror — web server code, charts, emails, PDFs)
+//   3. app/globals.css           (@theme / CSS custom properties — derived from lib/brand.ts)
+//   4. mobile/tailwind.config.js (NativeWind class names — derived from this file)
 //
-// DARK-MODE DIVERGENCE (2026-06-11, intentional): `darkTokens` here use the
-// near-neutral INK surface scale (ink950–ink300 primitives below) — dark
-// surfaces are near-black with a faint green undertone, and the brand
-// greens/gold act as ACCENTS on them. lib/brand.ts + app/globals.css still
-// carry the older deep-evergreen dark surfaces; the web portal's dark-mode
-// adoption of the ink scale is a tracked follow-up. Light tokens and brand
-// primitives remain an exact mirror.
+// SYNC RULE: Edit packages/shared/brand.ts first. Then mirror the change to lib/brand.ts.
+// Then update app/globals.css CSS variables. Then update mobile/tailwind.config.js if
+// class name mappings are affected.
+//
+// DARK MODE NOTE (resolved 2026-06-11): Both web and mobile dark mode use the INK
+// surface scale (ink950–ink300 primitives). Surfaces are near-neutral dark with a faint
+// green undertone. Brand greens (Pine, Mint) and Gold are accent colors on these surfaces —
+// not the surfaces themselves. The deep-evergreen values (deepEvergreen1/2) remain in the
+// brand primitives for use in: marketing hero gradients, footer backgrounds, email headers,
+// and the pricing page highlighted plan card. They are NOT used as dark mode app surfaces.
+//
+// MARKETING SITE: Always light mode. darkTokens do not affect any marketing page.
+// Dark mode is only active in /app/*, /coach/*, /admin/* (web) and the mobile app
+// when the user has enabled it in Settings > Appearance.
 //
 // Do not modify individual values without updating brand-sheet.html to match.
 // ─────────────────────────────────────────────────────────────────────────────
@@ -80,6 +85,7 @@ export const brand = {
   ink500: "#3D5049", // visible borders, inactive icons
   ink400: "#536860", // placeholder text, disabled states
   ink300: "#7A9E94", // muted text (use sparingly)
+  ink50: "#F0F2F1", // warm near-white — dark-mode primary text
   /** Pine darkened one step — dark-mode primary button fill. Flat pine
    *  (#1C8A64) gives white labels only 4.31:1; this passes 4.5:1 (4.60). */
   pineDeep: "#1A8560",
@@ -211,13 +217,13 @@ export const darkTokens = {
   borderDark: "rgba(255, 255, 255, 0.07)",
 
   // Text — warm near-white family, not pure white
-  textPrimary: "#F0F2F1",
+  textPrimary: brand.ink50,
   textSecondary: "rgba(240, 242, 241, 0.65)",
   textTertiary: "rgba(240, 242, 241, 0.4)",
   textDisabled: brand.ink400,
   textLink: brand.mint,
   textLinkHover: brand.goldLight,
-  textOnDark: "#F0F2F1",
+  textOnDark: brand.ink50,
   textOnDarkMuted: "rgba(240, 242, 241, 0.65)",
   textError: brand.dangerOnInk,
   textSuccess: brand.mint,
@@ -247,7 +253,7 @@ export const darkTokens = {
   // effect); the header sits slightly lifted on the card surface.
   navBg: brand.ink800,
   navBorder: "rgba(255, 255, 255, 0.07)",
-  navText: "#F0F2F1",
+  navText: brand.ink50,
   navTextHover: brand.mint,
   tabBarBg: brand.ink900,
   tabBarBorder: "rgba(255, 255, 255, 0.07)",
@@ -264,7 +270,7 @@ export const darkTokens = {
 
   // Footer — blends into the page rather than contrasting
   footerBg: brand.ink950,
-  footerText: "#F0F2F1",
+  footerText: brand.ink50,
   footerTextMuted: "rgba(240, 242, 241, 0.5)",
   footerBorder: "rgba(255, 255, 255, 0.08)",
 } as const;

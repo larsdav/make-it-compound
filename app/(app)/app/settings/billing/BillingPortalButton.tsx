@@ -33,7 +33,7 @@ export default function BillingPortalButton({ disabled }: { disabled?: boolean }
         type="button"
         onClick={open}
         disabled={busy || disabled}
-        className="px-4 py-2 bg-brand-green text-white rounded-xl text-sm font-semibold hover:bg-brand-green/90 transition-colors disabled:opacity-50"
+        className="px-4 py-2 bg-brand-green dark:bg-pine-deep text-white rounded-xl text-sm font-semibold hover:bg-brand-green/90 transition-colors disabled:opacity-50"
       >
         {busy ? "Opening…" : "Manage billing"}
       </button>

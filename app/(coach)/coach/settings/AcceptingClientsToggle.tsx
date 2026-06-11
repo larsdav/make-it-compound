@@ -20,7 +20,7 @@ function SubmitButton({ accepting }: { accepting: boolean }) {
   const { pending } = useFormStatus();
   const cls = accepting
     ? "bg-rose-600 text-white hover:bg-rose-700"
-    : "bg-brand-green text-white hover:bg-brand-green/85";
+    : "bg-brand-green dark:bg-pine-deep text-white hover:bg-brand-green/85";
   const label = accepting ? "Stop accepting new clients" : "Resume accepting clients";
   return (
     <button

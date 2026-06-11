@@ -125,7 +125,7 @@ export default async function ThankYou() {
       </div>
 
       {/* ── Hero ── */}
-      <section className="bg-brand-green text-white pt-16 pb-28 lg:pt-20 lg:pb-36 px-4 text-center">
+      <section className="bg-brand-green dark:bg-pine-deep text-white pt-16 pb-28 lg:pt-20 lg:pb-36 px-4 text-center">
         <div className="max-w-2xl mx-auto">
           {/* Checkmark */}
           <div className="w-16 h-16 rounded-full bg-brand-gold/20 flex items-center justify-center mx-auto mb-6">

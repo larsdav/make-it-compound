@@ -1,6 +1,6 @@
 # AI Usage in Compound
 
-Last updated: 2026-06-01
+Last updated: 2026-06-11
 
 All AI calls route through Cloudflare AI Gateway at `AI_GATEWAY_URL` (see [lib/ai/gateway.ts](../lib/ai/gateway.ts)), which provides semantic caching, rate limiting, model fallback, and per-feature analytics. Workers AI calls use the `env.AI` binding with the gateway opts from `aiRunGatewayOpts(feature, cacheTtlSec)`.
 
@@ -10,11 +10,17 @@ All AI calls route through Cloudflare AI Gateway at `AI_GATEWAY_URL` (see [lib/a
 
 ## Cost guardrails (read this first)
 
-Three layers keep AI spend bounded. All degrade gracefully — every AI feature has a deterministic fallback, so a tripped guard never blanks the UI.
+Four layers keep AI spend bounded. All degrade gracefully — every AI feature has a deterministic fallback, so a tripped guard never blanks the UI.
 
 ### 1. Global daily AI-call circuit breaker — [lib/ai/budget.ts](../lib/ai/budget.ts)
 
 A single KV counter (`ai:calls:<YYYY-MM-DD>`, 25h TTL) tracks model calls per UTC day. At the `AI_DAILY_CALL_CAP` ceiling (default 50,000), `withAiBudget()` returns the feature's deterministic fallback **without** calling the model. This is the AI analogue of the Plaid balance-refresh global breaker — a hard backstop against a runaway loop, retry storm, or prompt-injection-amplified fan-out. Fails OPEN if KV is unavailable (dev). Wired into: insights, health-narrative, anomaly-narration, forecast-narrative, reengage, teen-summary, session-brief, and categorize (which also records its per-batch call count).
+
+### 1b. Per-user daily gate (interactive surfaces) — [lib/ai/budget.ts](../lib/ai/budget.ts)
+
+Interactive per-user surfaces (Ask Compound) additionally check a per-user KV counter (`ai:user:<userId>:<YYYY-MM-DD>`, 25h TTL) capped at `AI_USER_DAILY_CALL_CAP` (default 50) — `userBudgetExhausted()` / `recordUserCall()`, or the combined `withUserBudget()` which enforces the global breaker AND the per-user gate in one call. Stops a single user from consuming a disproportionate share of the global budget. Same semantics as the global breaker: non-atomic soft cap, fails OPEN when KV is unavailable, tripped gates serve the deterministic fallback and emit `ai.user_budget_exhausted` metrics.
+
+The five new Claude-tier features run on open Workers AI models pinned in [lib/ai/models.ts](../lib/ai/models.ts) (`gpt-oss-120b` reasoning / Gemma 4 26B summarize / Qwen3 30B classify) — in-network via `env.AI.run()`, no third-party key. Pre-existing features keep their per-feature `MODEL` constants.
 
 ### 2. Per-sync categorization volume cap — [lib/ai/categorize.ts](../lib/ai/categorize.ts)
 
@@ -40,8 +46,11 @@ Plus the email plan-limit gate ([src/workers/queue-consumer.ts](../src/workers/q
 | 6 | Budget-health narrative | [lib/ai/health-narrative.ts](../lib/ai/health-narrative.ts) | `llama-3.2-3b-instruct` | **Lazy** — first `/api/health-score/latest` read, persisted to row | DB (per user/week) |
 | 7 | Mid-month nudge subject | [src/workers/cron/nudge.ts](../src/workers/cron/nudge.ts) | `llama-3.2-3b-instruct` | Nudge cron → email | None. **Activity-gated** — templated for inactive users. |
 | 8 | Monthly report narrative | [lib/reports/monthly.ts](../lib/reports/monthly.ts) | `llama-3.1-8b-instruct-fast` | Monthly-report cron + `/app/reports` | None. **Activity-gated** in the cron. |
-| 9 | Coach session brief | [lib/coach/session-brief.ts](../lib/coach/session-brief.ts) | `llama-3.1-8b-instruct-fast` | `/coach/clients/[id]` + cadence cron | KV 4h |
-| 10 | Coach bulk outreach personalization | [lib/coach/bulk-email.ts](../lib/coach/bulk-email.ts) | `llama-3.1-8b-instruct-fast` | `/coach/outreach` | None. Hard-capped: 1 send/coach/day, ≤30 recipients. |
+| 9 | Coach session brief | [lib/coach/session-brief.ts](../lib/coach/session-brief.ts) | `gpt-oss-120b` (`AI_MODELS.reasoning`) | `/coach/clients/[id]` + cadence cron | KV 4h |
+| 9b | Session note summary | [lib/ai/note-summary.ts](../lib/ai/note-summary.ts) | `gemma-4-26b-a4b-it` (`AI_MODELS.summarize`) | `GET /api/coach/clients/[clientId]/notes/[noteId]/summary` → notes-page callout | KV 24h per (coach, note) — short paraphrase only, never the note body; never written to D1 |
+| 10 | Coach bulk outreach personalization | [lib/coach/bulk-email.ts](../lib/coach/bulk-email.ts) | `gemma-4-26b-a4b-it` (`AI_MODELS.summarize`) | `/coach/outreach` | None. Hard-capped: 1 send/coach/day, ≤30 recipients. |
+| 10b | Ask Compound — classify | [lib/ai/ask.ts](../lib/ai/ask.ts) | `qwen3-30b-a3b-fp8` (`AI_MODELS.classify`) | `POST /api/ask` step 1 — intent + data-slice routing; doubles as the off-topic gate | KV 1h per sha256(question + sorted category names); Gateway 1h. **Per-user gated** (`withUserBudget`). |
+| 10c | Ask Compound — answer | [lib/ai/ask.ts](../lib/ai/ask.ts) + [lib/ai/ask-data.ts](../lib/ai/ask-data.ts) | `gpt-oss-120b` (`AI_MODELS.reasoning`) | `POST /api/ask` step 2 → `/app/ask` + mobile Ask screen | None (answers are per-user data). **Per-user gated** (`withUserBudget`, `AI_USER_DAILY_CALL_CAP` default 50 — both steps count) + 20/min route rate limit. Off-topic short-circuits before this step. |
 | 11 | Semantic transaction search | [lib/ai/embeddings.ts](../lib/ai/embeddings.ts) | `bge-base-en-v1.5` + Vectorize | Transaction search | Vectorize index |
 | 12 | Sanity content search | [lib/ai/embeddings.ts](../lib/ai/embeddings.ts) | `bge-base-en-v1.5` + Vectorize | `GET /api/search` (public) | Vectorize index. KV-rate-limited per IP. |
 | 13 | Teen budget summary | [lib/ai/teen-summary.ts](../lib/ai/teen-summary.ts) | `llama-3.1-8b-instruct-fast` | `/share/[id]?view=teen` | KV per (share, month) 1mo |

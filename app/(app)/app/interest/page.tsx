@@ -52,7 +52,7 @@ const KIND_META: Record<InterestKind, { label: string; tone: string; barColor: s
   student:     { label: "Student loans",  tone: "text-sky-700 dark:text-sky-300",       barColor: "bg-sky-400",     deductible: "Above-the-line, up to $2,500/yr (1098-E)" },
   credit_card: { label: "Credit cards",   tone: "text-rose-700 dark:text-rose-300",     barColor: "bg-rose-400",    deductible: null },
   auto:        { label: "Auto loans",     tone: "text-amber-700 dark:text-amber-300",   barColor: "bg-amber-400",   deductible: null },
-  other:       { label: "Other interest", tone: "text-gray-700 dark:text-paper/80",   barColor: "bg-gray-400",   deductible: null },
+  other:       { label: "Other interest", tone: "text-gray-700 dark:text-ink-50/80",   barColor: "bg-gray-400",   deductible: null },
 };
 
 // Static thresholds (no live rate feed). Refi only pays for itself well above
@@ -335,7 +335,7 @@ export default async function InterestPage() {
       />
 
       {!hasData ? (
-        <div className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm p-8 text-center">
+        <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-8 text-center">
           <p className="text-gray-400 text-sm mb-1">No interest charges detected yet.</p>
           <p className="text-xs text-gray-400">
             We watch for &ldquo;INTEREST CHARGE&rdquo; and &ldquo;FINANCE CHG&rdquo; line items on your credit and loan accounts.
@@ -358,28 +358,28 @@ export default async function InterestPage() {
                 <p className="text-xs text-rose-600/70 mt-1">vs {fmt(lastYearCents)} in {lastYear}</p>
               )}
             </div>
-            <div className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm p-5">
-              <p className="text-xs text-gray-500 dark:text-paper/70 uppercase tracking-wider mb-1">Projected full year</p>
-              <p className="text-2xl font-bold text-brand-black dark:text-paper">{fmt(projectedYearCents)}</p>
+            <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-5">
+              <p className="text-xs text-gray-500 dark:text-ink-50/65 uppercase tracking-wider mb-1">Projected full year</p>
+              <p className="text-2xl font-bold text-brand-black dark:text-ink-50">{fmt(projectedYearCents)}</p>
               <p className="text-xs text-gray-400 mt-1">At Current Monthly Pace</p>
             </div>
-            <div className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm p-5">
-              <p className="text-xs text-gray-500 dark:text-paper/70 uppercase tracking-wider mb-1">Opportunity Cost</p>
+            <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-5">
+              <p className="text-xs text-gray-500 dark:text-ink-50/65 uppercase tracking-wider mb-1">Opportunity Cost</p>
               <p className="text-2xl font-bold text-brand-green">{fmt(oppCostCents)}</p>
               <p className="text-xs text-gray-400 mt-1">If Invested 10yr @ 7%</p>
             </div>
           </div>
 
           {/* Lifetime + income-share line */}
-          <div className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm p-5 flex flex-wrap gap-x-8 gap-y-2 items-baseline">
+          <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-5 flex flex-wrap gap-x-8 gap-y-2 items-baseline">
             <div>
-              <span className="text-xs text-gray-500 dark:text-paper/70 uppercase tracking-wider mr-2">Lifetime</span>
-              <span className="text-lg font-bold text-brand-black dark:text-paper">{fmt(lifetimeCents)}</span>
+              <span className="text-xs text-gray-500 dark:text-ink-50/65 uppercase tracking-wider mr-2">Lifetime</span>
+              <span className="text-lg font-bold text-brand-black dark:text-ink-50">{fmt(lifetimeCents)}</span>
               <span className="text-xs text-gray-400 ml-2">{joinedPhrase}</span>
             </div>
             {annualIncomeCents > 0 && (
               <div>
-                <span className="text-xs text-gray-500 dark:text-paper/70 uppercase tracking-wider mr-2">% of take-home</span>
+                <span className="text-xs text-gray-500 dark:text-ink-50/65 uppercase tracking-wider mr-2">% of take-home</span>
                 <span className="text-lg font-bold text-rose-700 dark:text-rose-300">{interestIncomePct.toFixed(1)}%</span>
                 <span className="text-xs text-gray-400 ml-2">Going to Interest</span>
               </div>
@@ -390,9 +390,9 @@ export default async function InterestPage() {
           {topAccount && perAccountByDollars.length > 1 && (
             <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 rounded-2xl p-5">
               <p className="text-xs font-bold text-amber-700 dark:text-amber-300 uppercase tracking-wider mb-1">Biggest interest source</p>
-              <p className="text-sm text-brand-black dark:text-paper">
+              <p className="text-sm text-brand-black dark:text-ink-50">
                 <span className="font-semibold">{topAccount.name}</span>
-                {topAccount.institution ? <span className="text-gray-500 dark:text-paper/70"> · {topAccount.institution}</span> : null}
+                {topAccount.institution ? <span className="text-gray-500 dark:text-ink-50/65"> · {topAccount.institution}</span> : null}
                 {" "}is generating <span className="font-bold">{fmt(topAccount.cents)}</span> of your {thisYear} interest
                 {topAccount.aprBps
                   ? <> at <b>{(topAccount.aprBps / 100).toFixed(2)}% APR</b></>
@@ -440,11 +440,11 @@ export default async function InterestPage() {
 
           {/* Per-account breakdown (by dollars) */}
           {perAccountByDollars.length > 0 && (
-            <div className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm overflow-hidden">
-              <h2 className="text-sm font-bold text-brand-black dark:text-paper px-5 py-4 border-b border-stone-100 dark:border-dark-300">
+            <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm overflow-hidden">
+              <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 px-5 py-4 border-b border-stone-100 dark:border-white/8">
                 By Account ({thisYear})
               </h2>
-              <div className="divide-y divide-stone-50 dark:divide-dark-300">
+              <div className="divide-y divide-stone-50 dark:divide-white/8">
                 {perAccountByDollars.map((p) => {
                   const meta = KIND_META[p.kind];
                   const pctOfTotal = ytdCents > 0 ? (p.cents / ytdCents) * 100 : 0;
@@ -453,9 +453,9 @@ export default async function InterestPage() {
                     <div key={p.accountId ?? p.name} className="px-5 py-3">
                       <div className="flex items-center gap-3 mb-1.5">
                         <div className="flex-1 min-w-0">
-                          <p className="text-sm font-medium text-brand-black dark:text-paper truncate">
+                          <p className="text-sm font-medium text-brand-black dark:text-ink-50 truncate">
                             {p.name}
-                            {p.institution ? <span className="text-gray-500 dark:text-paper/70 font-normal"> · {p.institution}</span> : null}
+                            {p.institution ? <span className="text-gray-500 dark:text-ink-50/65 font-normal"> · {p.institution}</span> : null}
                           </p>
                           <div className="flex items-center gap-2 flex-wrap">
                             <p className={`text-xs font-medium ${meta.tone}`}>
@@ -482,7 +482,7 @@ export default async function InterestPage() {
                           <p className="text-[10px] text-gray-400">{pctOfTotal.toFixed(0)}% of total</p>
                         </div>
                       </div>
-                      <div className="h-1 bg-stone-100 dark:bg-dark-600 rounded-full overflow-hidden">
+                      <div className="h-1 bg-stone-100 dark:bg-ink-750 rounded-full overflow-hidden">
                         <div className="h-full bg-rose-400" style={{ width: `${Math.min(100, pctOfTotal)}%` }} />
                       </div>
                     </div>
@@ -494,11 +494,11 @@ export default async function InterestPage() {
 
           {/* APR-weighted ranking — avalanche-method recommendation */}
           {perAccountByApr.length > 0 && (
-            <div className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm overflow-hidden">
-              <h2 className="text-sm font-bold text-brand-black dark:text-paper px-5 py-4 border-b border-stone-100 dark:border-dark-300">
+            <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm overflow-hidden">
+              <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 px-5 py-4 border-b border-stone-100 dark:border-white/8">
                 Pay Off in This Order (Highest APR First)
               </h2>
-              <div className="divide-y divide-stone-50 dark:divide-dark-300">
+              <div className="divide-y divide-stone-50 dark:divide-white/8">
                 {perAccountByApr.slice(0, 5).map((p, idx) => {
                   const bps = p.aprBps ?? p.effectiveAprBps ?? 0;
                   // Marginal payoff value: each $1 of principal you knock off
@@ -507,10 +507,10 @@ export default async function InterestPage() {
                   const annualSavedPer100 = Math.round(100 * 100 * (bps / 10000));
                   return (
                     <div key={`apr-${p.accountId}`} className="px-5 py-3 flex items-center gap-3">
-                      <span className="text-lg font-bold text-gray-300 dark:text-paper/40 w-6 shrink-0">{idx + 1}</span>
+                      <span className="text-lg font-bold text-gray-300 dark:text-ink-50/40 w-6 shrink-0">{idx + 1}</span>
                       <div className="flex-1 min-w-0">
-                        <p className="text-sm font-medium text-brand-black dark:text-paper truncate">{p.name}</p>
-                        <p className="text-xs text-gray-500 dark:text-paper/70">
+                        <p className="text-sm font-medium text-brand-black dark:text-ink-50 truncate">{p.name}</p>
+                        <p className="text-xs text-gray-500 dark:text-ink-50/65">
                           {(bps / 100).toFixed(2)}% APR{p.aprBps ? "" : " (est.)"} · every extra $100/mo saves ~{fmt(annualSavedPer100)}/yr in interest
                         </p>
                       </div>
@@ -524,21 +524,21 @@ export default async function InterestPage() {
 
           {/* Deductibility callout — feeds users back into /app/taxes */}
           {(byKind.mortgage > 0 || byKind.student > 0) && (
-            <div className="bg-brand-cream/50 dark:bg-dark-700/50 border border-stone-200 dark:border-dark-300 rounded-2xl p-5">
-              <h3 className="text-sm font-bold text-brand-black dark:text-paper mb-2">
+            <div className="bg-brand-cream/50 dark:bg-ink-800/50 border border-stone-200 dark:border-white/8 rounded-2xl p-5">
+              <h3 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-2">
                 Some of this is tax-deductible
               </h3>
-              <ul className="text-xs text-gray-600 dark:text-paper/70 space-y-1.5 mb-2">
+              <ul className="text-xs text-gray-600 dark:text-ink-50/65 space-y-1.5 mb-2">
                 {byKind.mortgage > 0 && (
                   <li>
-                    <span className="font-semibold text-brand-black dark:text-paper">{fmt(byKind.mortgage)}</span> mortgage interest —
+                    <span className="font-semibold text-brand-black dark:text-ink-50">{fmt(byKind.mortgage)}</span> mortgage interest —
                     deductible on Schedule A. Use the exact amount from your lender&apos;s <b>1098 Box 1</b> (this estimate
                     can drift from the official figure).
                   </li>
                 )}
                 {byKind.student > 0 && (
                   <li>
-                    <span className="font-semibold text-brand-black dark:text-paper">{fmt(byKind.student)}</span> student loan interest —
+                    <span className="font-semibold text-brand-black dark:text-ink-50">{fmt(byKind.student)}</span> student loan interest —
                     above-the-line adjustment, capped at <b>$2,500/yr</b>. Use your servicer&apos;s <b>1098-E</b> number.
                   </li>
                 )}
@@ -557,13 +557,13 @@ export default async function InterestPage() {
           )}
 
           {/* Stacked monthly bar chart by kind */}
-          <div className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm p-5">
+          <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-5">
             <div className="flex items-center justify-between mb-4">
-              <h2 className="text-sm font-bold text-brand-black dark:text-paper">Last 13 months</h2>
+              <h2 className="text-sm font-bold text-brand-black dark:text-ink-50">Last 13 months</h2>
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px]">
                 {(["credit_card","mortgage","student","auto","other"] as InterestKind[]).map((k) => (
                   byKind[k] > 0 && (
-                    <span key={k} className="flex items-center gap-1 text-gray-500 dark:text-paper/70">
+                    <span key={k} className="flex items-center gap-1 text-gray-500 dark:text-ink-50/65">
                       <span className={`w-2 h-2 rounded-sm ${KIND_META[k].barColor}`} />
                       {KIND_META[k].label}
                     </span>
@@ -599,15 +599,15 @@ export default async function InterestPage() {
 
           {/* Recent charges */}
           {txns.length > 0 && (
-            <div className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm overflow-hidden">
-              <h2 className="text-sm font-bold text-brand-black dark:text-paper px-5 py-4 border-b border-stone-100 dark:border-dark-300">
+            <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm overflow-hidden">
+              <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 px-5 py-4 border-b border-stone-100 dark:border-white/8">
                 Recent interest charges
               </h2>
-              <div className="divide-y divide-stone-50 dark:divide-dark-300">
+              <div className="divide-y divide-stone-50 dark:divide-white/8">
                 {txns.slice(0, 12).map((t, i) => (
                   <div key={`${t.date}-${i}`} className="flex items-center gap-3 px-5 py-3">
                     <div className="flex-1 min-w-0">
-                      <p className="text-sm font-medium text-brand-black dark:text-paper truncate">
+                      <p className="text-sm font-medium text-brand-black dark:text-ink-50 truncate">
                         {t.merchant_name ?? t.name}
                       </p>
                       <p className="text-xs text-gray-400 truncate">
@@ -624,14 +624,14 @@ export default async function InterestPage() {
           {/* Action CTA — turn awareness into action */}
           <div className="bg-brand-green/5 dark:bg-pine/10 border border-brand-green/20 rounded-2xl p-5 flex items-center justify-between gap-4">
             <div className="min-w-0">
-              <p className="text-sm font-bold text-brand-black dark:text-paper">Build a Plan to Eliminate This</p>
-              <p className="text-xs text-gray-600 dark:text-paper/70 mt-0.5">
+              <p className="text-sm font-bold text-brand-black dark:text-ink-50">Build a Plan to Eliminate This</p>
+              <p className="text-xs text-gray-600 dark:text-ink-50/65 mt-0.5">
                 Run avalanche or snowball payoff scenarios against your tracked debts.
               </p>
             </div>
             <Link
               href="/app/goals"
-              className="shrink-0 inline-flex items-center gap-1 bg-brand-green text-white text-xs font-bold px-4 py-2 rounded-xl hover:bg-brand-green/90"
+              className="shrink-0 inline-flex items-center gap-1 bg-brand-green dark:bg-pine-deep text-white text-xs font-bold px-4 py-2 rounded-xl hover:bg-brand-green/90"
             >
               Open payoff plan →
             </Link>
@@ -639,9 +639,9 @@ export default async function InterestPage() {
         </>
       )}
 
-      <div className="bg-brand-cream/50 dark:bg-dark-700/50 border border-stone-200 dark:border-dark-300 rounded-2xl p-5">
-        <h3 className="text-sm font-bold text-brand-black dark:text-paper mb-2">Don&apos;t double-count card payments</h3>
-        <p className="text-xs text-gray-600 dark:text-paper/70">
+      <div className="bg-brand-cream/50 dark:bg-ink-800/50 border border-stone-200 dark:border-white/8 rounded-2xl p-5">
+        <h3 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-2">Don&apos;t double-count card payments</h3>
+        <p className="text-xs text-gray-600 dark:text-ink-50/65">
           When you pay a credit card from checking, Compound treats the transfer as a transfer — not new spending —
           so the original purchases you made on that card stay categorized correctly without being counted twice.
           Only the interest portion shows up here.

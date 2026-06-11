@@ -8,6 +8,7 @@
 
 import { getEnvAsync } from "@/lib/cf-context";
 import { encryptSessionNote, decryptSessionNote } from "@/lib/encryption";
+import { generateNoteSummary } from "@/lib/ai/note-summary";
 import { track } from "@/lib/analytics/track";
 import { COACH_ERRORS } from "@/lib/errors/messages";
 import { logger } from "@/lib/log";
@@ -80,6 +81,22 @@ export async function getSessionNote(
     .first<RawSessionNote>();
   if (!row) return null;
   return { ...row, note: decryptSessionNote(row.note) };
+}
+
+/**
+ * AI recap of one note for its owning coach. Decrypts via getSessionNote
+ * (coach_id-filtered — only the owner ever reaches the plaintext), summarizes
+ * in-network on Workers AI, and does NOT store the result — the route layer
+ * owns caching. null = no note / AI unavailable / budget exhausted.
+ */
+export async function summarizeSessionNote(
+  coachId: string,
+  noteId: string,
+): Promise<string | null> {
+  const row = await getSessionNote(coachId, noteId);
+  if (!row) return null;
+  const env = await getEnvAsync();
+  return generateNoteSummary(row.note, env);
 }
 
 export async function createSessionNote(input: {

@@ -94,7 +94,7 @@ export default function CancelCoachPlanFlow({ activeClients, endsAtFormatted }: 
         ref={openerRef}
         type="button"
         onClick={() => setOpen(true)}
-        className="text-sm text-gray-500 dark:text-paper/70 underline underline-offset-2 hover:text-rose-700 dark:hover:text-rose-400 min-h-11 px-2"
+        className="text-sm text-gray-500 dark:text-ink-50/65 underline underline-offset-2 hover:text-rose-700 dark:hover:text-rose-400 min-h-11 px-2"
       >
         Cancel coaching plan
       </button>
@@ -107,39 +107,39 @@ export default function CancelCoachPlanFlow({ activeClients, endsAtFormatted }: 
             aria-modal="true"
             aria-labelledby="coach-cancel-title"
             tabIndex={-1}
-            className="w-full max-w-md bg-white dark:bg-dark-700 rounded-2xl border border-stone-200 dark:border-dark-300 shadow-xl p-6 space-y-4 outline-none"
+            className="w-full max-w-md bg-white dark:bg-ink-800 rounded-2xl border border-stone-200 dark:border-white/8 shadow-xl p-6 space-y-4 outline-none"
           >
             {step === "impact" && (
               <>
-                <h2 id="coach-cancel-title" className="text-base font-bold text-brand-black dark:text-paper">
+                <h2 id="coach-cancel-title" className="text-base font-bold text-brand-black dark:text-ink-50">
                   This affects your clients
                 </h2>
-                <p className="text-sm text-gray-600 dark:text-paper/80 leading-relaxed">
+                <p className="text-sm text-gray-600 dark:text-ink-50/80 leading-relaxed">
                   You have <strong>{activeClients} active client{activeClients === 1 ? "" : "s"}</strong>.
                   Cancelling will end their access to your coaching dashboard, and your access to
                   their data. They keep their own Compound accounts if they have one — their
                   personal budgeting data is unaffected.
                 </p>
-                <label className="flex items-start gap-3 p-3 rounded-lg border border-stone-200 dark:border-dark-200 cursor-pointer">
+                <label className="flex items-start gap-3 p-3 rounded-lg border border-stone-200 dark:border-white/5 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={acknowledged}
                     onChange={(e) => setAcknowledged(e.target.checked)}
                     className="mt-0.5 h-4 w-4 accent-brand-green"
                   />
-                  <span className="text-sm text-brand-black dark:text-paper">
+                  <span className="text-sm text-brand-black dark:text-ink-50">
                     I understand my clients will lose access to coaching when my plan ends.
                   </span>
                 </label>
                 <div className="flex justify-end gap-2">
-                  <button type="button" onClick={close} className="px-4 py-2 min-h-11 rounded-lg text-sm font-medium text-gray-600 dark:text-paper/80 hover:bg-stone-100 dark:hover:bg-dark-600">
+                  <button type="button" onClick={close} className="px-4 py-2 min-h-11 rounded-lg text-sm font-medium text-gray-600 dark:text-ink-50/80 hover:bg-stone-100 dark:hover:bg-ink-750">
                     Never mind
                   </button>
                   <button
                     type="button"
                     disabled={!acknowledged}
                     onClick={() => setStep("reason")}
-                    className="px-4 py-2 min-h-11 rounded-lg bg-brand-green text-white text-sm font-semibold hover:bg-brand-green/85 disabled:opacity-50"
+                    className="px-4 py-2 min-h-11 rounded-lg bg-brand-green dark:bg-pine-deep text-white text-sm font-semibold hover:bg-brand-green/85 disabled:opacity-50"
                   >
                     Continue
                   </button>
@@ -149,13 +149,13 @@ export default function CancelCoachPlanFlow({ activeClients, endsAtFormatted }: 
 
             {step === "reason" && (
               <>
-                <h2 id="coach-cancel-title" className="text-base font-bold text-brand-black dark:text-paper">
+                <h2 id="coach-cancel-title" className="text-base font-bold text-brand-black dark:text-ink-50">
                   Why are you leaving?
                 </h2>
                 <fieldset className="space-y-1">
                   <legend className="sr-only">Cancellation reason</legend>
                   {CANCELLATION_REASONS.map((r) => (
-                    <label key={r} className="flex items-center gap-3 py-2 px-2 rounded-lg cursor-pointer hover:bg-stone-50 dark:hover:bg-dark-600 min-h-11">
+                    <label key={r} className="flex items-center gap-3 py-2 px-2 rounded-lg cursor-pointer hover:bg-stone-50 dark:hover:bg-ink-750 min-h-11">
                       <input
                         type="radio"
                         name="coach-cancel-reason"
@@ -164,14 +164,14 @@ export default function CancelCoachPlanFlow({ activeClients, endsAtFormatted }: 
                         onChange={() => setReason(r)}
                         className="h-4 w-4 accent-brand-green"
                       />
-                      <span className="text-sm text-brand-black dark:text-paper">
+                      <span className="text-sm text-brand-black dark:text-ink-50">
                         {CANCELLATION_REASON_LABELS[r]}
                       </span>
                     </label>
                   ))}
                 </fieldset>
                 <div>
-                  <label htmlFor="coach-cancel-details" className="block text-xs font-medium text-gray-500 dark:text-paper/70 mb-1">
+                  <label htmlFor="coach-cancel-details" className="block text-xs font-medium text-gray-500 dark:text-ink-50/65 mb-1">
                     Anything else we should know? (optional)
                   </label>
                   <textarea
@@ -180,18 +180,18 @@ export default function CancelCoachPlanFlow({ activeClients, endsAtFormatted }: 
                     onChange={(e) => setDetails(e.target.value)}
                     maxLength={1000}
                     rows={3}
-                    className="w-full rounded-lg border border-stone-200 dark:border-dark-200 bg-white dark:bg-dark-600 px-3 py-2 text-sm text-brand-black dark:text-paper"
+                    className="w-full rounded-lg border border-stone-200 dark:border-white/5 bg-white dark:bg-ink-750 px-3 py-2 text-sm text-brand-black dark:text-ink-50"
                   />
                 </div>
                 <div className="flex justify-end gap-2">
-                  <button type="button" onClick={close} className="px-4 py-2 min-h-11 rounded-lg text-sm font-medium text-gray-600 dark:text-paper/80 hover:bg-stone-100 dark:hover:bg-dark-600">
+                  <button type="button" onClick={close} className="px-4 py-2 min-h-11 rounded-lg text-sm font-medium text-gray-600 dark:text-ink-50/80 hover:bg-stone-100 dark:hover:bg-ink-750">
                     Never mind
                   </button>
                   <button
                     type="button"
                     disabled={!reason}
                     onClick={() => setStep("confirm")}
-                    className="px-4 py-2 min-h-11 rounded-lg bg-brand-green text-white text-sm font-semibold hover:bg-brand-green/85 disabled:opacity-50"
+                    className="px-4 py-2 min-h-11 rounded-lg bg-brand-green dark:bg-pine-deep text-white text-sm font-semibold hover:bg-brand-green/85 disabled:opacity-50"
                   >
                     Continue
                   </button>
@@ -201,21 +201,21 @@ export default function CancelCoachPlanFlow({ activeClients, endsAtFormatted }: 
 
             {step === "confirm" && (
               <>
-                <h2 id="coach-cancel-title" className="text-base font-bold text-brand-black dark:text-paper">
+                <h2 id="coach-cancel-title" className="text-base font-bold text-brand-black dark:text-ink-50">
                   Confirm cancellation
                 </h2>
-                <p className="text-sm text-gray-600 dark:text-paper/80 leading-relaxed">
+                <p className="text-sm text-gray-600 dark:text-ink-50/80 leading-relaxed">
                   Your coaching plan ends on <strong>{endDateText}</strong>. You keep full
                   access until then. When it ends, your client connections close and each
                   active client is notified by email (your reason is never shared with them).
                 </p>
-                <p className="text-sm text-gray-600 dark:text-paper/80 leading-relaxed">
+                <p className="text-sm text-gray-600 dark:text-ink-50/80 leading-relaxed">
                   Your session notes are kept for 90 days after cancellation — resubscribe in
                   that window and you can re-invite your clients and pick up where you left off.
                 </p>
                 {error && <p className="text-sm text-rose-700" role="alert">{error}</p>}
                 <div className="flex justify-end gap-2">
-                  <button type="button" onClick={close} disabled={busy} className="px-4 py-2 min-h-11 rounded-lg text-sm font-medium text-gray-600 dark:text-paper/80 hover:bg-stone-100 dark:hover:bg-dark-600 disabled:opacity-50">
+                  <button type="button" onClick={close} disabled={busy} className="px-4 py-2 min-h-11 rounded-lg text-sm font-medium text-gray-600 dark:text-ink-50/80 hover:bg-stone-100 dark:hover:bg-ink-750 disabled:opacity-50">
                     Keep my plan
                   </button>
                   <button
@@ -232,15 +232,15 @@ export default function CancelCoachPlanFlow({ activeClients, endsAtFormatted }: 
 
             {step === "done" && (
               <>
-                <h2 id="coach-cancel-title" className="text-base font-bold text-brand-black dark:text-paper">
+                <h2 id="coach-cancel-title" className="text-base font-bold text-brand-black dark:text-ink-50">
                   Your plan is set to cancel
                 </h2>
-                <p className="text-sm text-gray-600 dark:text-paper/80 leading-relaxed">
+                <p className="text-sm text-gray-600 dark:text-ink-50/80 leading-relaxed">
                   It ends on <strong>{endDateText}</strong> and won&apos;t renew. Your clients
                   will be notified when it ends.
                 </p>
                 <div className="flex justify-end">
-                  <button type="button" onClick={close} className="px-4 py-2 min-h-11 rounded-lg bg-brand-green text-white text-sm font-semibold hover:bg-brand-green/85">
+                  <button type="button" onClick={close} className="px-4 py-2 min-h-11 rounded-lg bg-brand-green dark:bg-pine-deep text-white text-sm font-semibold hover:bg-brand-green/85">
                     Done
                   </button>
                 </div>

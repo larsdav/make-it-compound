@@ -363,7 +363,7 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
   const isSplit = savedSplits.length > 0 && !categoryId;
 
   return (
-    <div className={`transition-colors ${expanded ? "bg-stone-50 dark:bg-dark-600" : "hover:bg-stone-50 dark:hover:bg-dark-600"}`}>
+    <div className={`transition-colors ${expanded ? "bg-stone-50 dark:bg-ink-750" : "hover:bg-stone-50 dark:hover:bg-ink-750"}`}>
       {/* Main row — a <div role="button"> rather than a real <button>
           because we conditionally render the "✓ Make this a rule" button
           inside it (and previously, nested <button> inside <button> is
@@ -391,7 +391,7 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
         />
 
         <div className="flex-1 min-w-0">
-          <p className="text-sm font-medium text-brand-black dark:text-paper truncate">
+          <p className="text-sm font-medium text-brand-black dark:text-ink-50 truncate">
             {displayName(t)}
           </p>
           <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
@@ -405,7 +405,7 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
             )}
             {isSplit && (
               <span
-                className="text-xs font-medium px-1.5 py-0.5 rounded-md bg-stone-100 dark:bg-dark-600 text-gray-600 dark:text-paper/80"
+                className="text-xs font-medium px-1.5 py-0.5 rounded-md bg-stone-100 dark:bg-ink-750 text-gray-600 dark:text-ink-50/80"
                 title={savedSplits
                   .map((s) => `${s.category_name ?? "Uncategorized"}: ${fmt(Math.abs(s.amount_cents))}`)
                   .join(" · ")}
@@ -414,7 +414,7 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
               </span>
             )}
             {acct && (
-              <span className="text-xs text-gray-500 dark:text-paper/70">
+              <span className="text-xs text-gray-500 dark:text-ink-50/65">
                 {acct.name}{acct.mask ? ` ····${acct.mask}` : ""}
               </span>
             )}
@@ -422,7 +422,7 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
             {isRecurring && <span className="text-xs text-blue-500 font-medium">↻ Recurring</span>}
             {ownerLabel && (
               <span
-                className="text-xs font-medium px-1.5 py-0.5 rounded-md bg-stone-100 dark:bg-dark-600 text-gray-600 dark:text-paper/80"
+                className="text-xs font-medium px-1.5 py-0.5 rounded-md bg-stone-100 dark:bg-ink-750 text-gray-600 dark:text-ink-50/80"
                 title="Shared from another household member — read-only for you"
               >
                 {ownerLabel}
@@ -455,16 +455,16 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
                 âŠ˜ One-off
               </span>
             )}
-            {t.notes && <span className="text-xs text-gray-500 dark:text-paper/70 italic truncate max-w-32">{t.notes}</span>}
+            {t.notes && <span className="text-xs text-gray-500 dark:text-ink-50/65 italic truncate max-w-32">{t.notes}</span>}
           </div>
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          <p className={`text-sm font-semibold ${t.amount_cents < 0 ? "text-brand-green" : "text-brand-black dark:text-paper"}`}>
+          <p className={`text-sm font-semibold ${t.amount_cents < 0 ? "text-brand-green" : "text-brand-black dark:text-ink-50"}`}>
             {t.amount_cents < 0 ? "+" : ""}{fmt(Math.abs(t.amount_cents))}
           </p>
           <svg
-            className={`w-4 h-4 text-gray-300 dark:text-paper/40 transition-transform ${expanded ? "rotate-180" : ""}`}
+            className={`w-4 h-4 text-gray-300 dark:text-ink-50/40 transition-transform ${expanded ? "rotate-180" : ""}`}
             fill="none" stroke="currentColor" viewBox="0 0 24 24"
           >
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
@@ -474,7 +474,7 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
 
       {/* Expanded edit panel */}
       {expanded && (
-        <div className="px-5 pb-4 border-t border-stone-100 dark:border-dark-200 pt-3 space-y-3">
+        <div className="px-5 pb-4 border-t border-stone-100 dark:border-white/5 pt-3 space-y-3">
           {/* Attention details — the full text behind the consolidated
               "needs review" pill, plus the one-tap rule action when the
               AI made a medium-confidence guess. */}
@@ -504,12 +504,12 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
               when this row is split. Read-only summary; use "Edit split" /
               "Remove split" below to change it. */}
           {isSplit && !splitMode && (
-            <div className="rounded-xl border border-stone-200 dark:border-dark-200 bg-white dark:bg-dark-700 divide-y divide-stone-100 dark:divide-dark-300">
+            <div className="rounded-xl border border-stone-200 dark:border-white/5 bg-white dark:bg-ink-800 divide-y divide-stone-100 dark:divide-white/8">
               <div className="px-3.5 py-2 flex items-center justify-between">
-                <span className="text-xs font-semibold text-gray-500 dark:text-paper/70 uppercase tracking-wider">
+                <span className="text-xs font-semibold text-gray-500 dark:text-ink-50/65 uppercase tracking-wider">
                   Split into {savedSplits.length}
                 </span>
-                <span className="text-xs text-gray-500 dark:text-paper/70">{fmt(txnCents)}</span>
+                <span className="text-xs text-gray-500 dark:text-ink-50/65">{fmt(txnCents)}</span>
               </div>
               {savedSplits.map((s, i) => (
                 <div key={i} className="px-3.5 py-2 flex items-center justify-between gap-3">
@@ -520,9 +520,9 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
                     >
                       {s.category_icon ? `${s.category_icon} ` : ""}{s.category_name ?? "Uncategorized"}
                     </span>
-                    {s.note && <span className="text-xs text-gray-400 dark:text-paper/50 italic truncate">{s.note}</span>}
+                    {s.note && <span className="text-xs text-gray-400 dark:text-ink-50/50 italic truncate">{s.note}</span>}
                   </span>
-                  <span className="text-sm font-medium text-brand-black dark:text-paper shrink-0">{fmt(Math.abs(s.amount_cents))}</span>
+                  <span className="text-sm font-medium text-brand-black dark:text-ink-50 shrink-0">{fmt(Math.abs(s.amount_cents))}</span>
                 </div>
               ))}
             </div>
@@ -532,7 +532,7 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
             {/* Category — hidden while split; the breakdown above replaces it. */}
             {!isSplit && (
             <div>
-              <label htmlFor={`txn-${t.id}-category`} className="block text-xs font-semibold text-gray-500 dark:text-paper/70 uppercase tracking-wider mb-1.5">
+              <label htmlFor={`txn-${t.id}-category`} className="block text-xs font-semibold text-gray-500 dark:text-ink-50/65 uppercase tracking-wider mb-1.5">
                 Category
               </label>
               <select
@@ -540,7 +540,7 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
                 value={categoryId}
                 onChange={e => handleCategoryChange(e.target.value)}
                 disabled={saving || readOnly}
-                className="w-full px-3 py-2 border border-stone-200 dark:border-dark-200 rounded-xl text-sm bg-white dark:bg-dark-600 text-brand-black dark:text-paper focus:outline-none focus:ring-2 focus:ring-brand-green disabled:opacity-50"
+                className="w-full px-3 py-2 border border-stone-200 dark:border-white/5 rounded-xl text-sm bg-white dark:bg-ink-750 text-brand-black dark:text-ink-50 focus:outline-none focus:ring-2 focus:ring-brand-green disabled:opacity-50"
               >
                 <option value="">Uncategorized</option>
                 <CategoryOptions categories={allCategories} />
@@ -550,7 +550,7 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
 
             {/* Notes */}
             <div>
-              <label htmlFor={`txn-${t.id}-notes`} className="block text-xs font-semibold text-gray-500 dark:text-paper/70 uppercase tracking-wider mb-1.5">
+              <label htmlFor={`txn-${t.id}-notes`} className="block text-xs font-semibold text-gray-500 dark:text-ink-50/65 uppercase tracking-wider mb-1.5">
                 Notes
               </label>
               <input
@@ -563,11 +563,11 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
                 onKeyDown={e => { if (e.key === "Enter") { e.currentTarget.blur(); } }}
                 disabled={saving || readOnly}
                 placeholder={readOnly ? "Read-only — owned by another household member" : "Add a note…"}
-                className="w-full px-3 py-2 border border-stone-200 dark:border-dark-200 rounded-xl text-sm text-brand-black dark:text-paper dark:bg-dark-600 placeholder:text-gray-400 dark:placeholder:text-paper/50 focus:outline-none focus:ring-2 focus:ring-brand-green disabled:opacity-50"
+                className="w-full px-3 py-2 border border-stone-200 dark:border-white/5 rounded-xl text-sm text-brand-black dark:text-ink-50 dark:bg-ink-750 placeholder:text-gray-400 dark:placeholder:text-ink-50/50 focus:outline-none focus:ring-2 focus:ring-brand-green disabled:opacity-50"
               />
             </div>
           </div>
-          {saving && <p className="text-xs text-gray-500 dark:text-paper/70">Saving…</p>}
+          {saving && <p className="text-xs text-gray-500 dark:text-ink-50/65">Saving…</p>}
 
           {/* Split transaction */}
           {!splitMode ? (
@@ -591,7 +591,7 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
                       );
                       setSplitMode(true);
                     }}
-                    className="flex items-center gap-1.5 text-xs text-gray-500 dark:text-paper/70 hover:text-brand-green transition-colors"
+                    className="flex items-center gap-1.5 text-xs text-gray-500 dark:text-ink-50/65 hover:text-brand-green transition-colors"
                   >
                     <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
@@ -604,7 +604,7 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
                     type="button"
                     onClick={handleUnsplit}
                     disabled={splitSaving}
-                    className="flex items-center gap-1.5 text-xs text-gray-500 dark:text-paper/70 hover:text-rose-500 transition-colors disabled:opacity-50"
+                    className="flex items-center gap-1.5 text-xs text-gray-500 dark:text-ink-50/65 hover:text-rose-500 transition-colors disabled:opacity-50"
                   >
                     {splitSaving ? "Removing…" : "Remove split"}
                   </button>
@@ -616,7 +616,7 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
                     type="button"
                     onClick={handleToggleExcludeFromRate}
                     disabled={saving}
-                    className="flex items-center gap-1.5 text-xs text-gray-500 dark:text-paper/70 hover:text-violet-600 dark:hover:text-violet-400 transition-colors disabled:opacity-50"
+                    className="flex items-center gap-1.5 text-xs text-gray-500 dark:text-ink-50/65 hover:text-violet-600 dark:hover:text-violet-400 transition-colors disabled:opacity-50"
                   >
                     <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M18.364 5.636A9 9 0 105.636 18.364 9 9 0 0018.364 5.636zM5.636 5.636l12.728 12.728" />
@@ -629,7 +629,7 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
                 <button
                   type="button"
                   onClick={() => onDelete(t.id)}
-                  className="text-xs text-gray-500 dark:text-paper/70 hover:text-rose-500 transition-colors"
+                  className="text-xs text-gray-500 dark:text-ink-50/65 hover:text-rose-500 transition-colors"
                 >
                   Delete transaction
                 </button>
@@ -638,15 +638,15 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
             {/* Plain-language explainer for the one-off control — the term
                 "savings rate" alone left users unsure what it does. */}
             {!readOnly && t.amount_cents > 0 && (
-              <p className="text-[11px] leading-relaxed text-gray-400 dark:text-paper/50">
-                A <span className="font-medium text-gray-500 dark:text-paper/70">one-off</span>{" "}is an unusual expense — a car repair, a medical bill, a flight — that isn&apos;t part of your normal monthly spending. Marking it keeps it out of your savings-rate and budget-health score so one rare expense doesn&apos;t make a good month look bad. It still counts in your spending totals.
+              <p className="text-[11px] leading-relaxed text-gray-400 dark:text-ink-50/50">
+                A <span className="font-medium text-gray-500 dark:text-ink-50/65">one-off</span>{" "}is an unusual expense — a car repair, a medical bill, a flight — that isn&apos;t part of your normal monthly spending. Marking it keeps it out of your savings-rate and budget-health score so one rare expense doesn&apos;t make a good month look bad. It still counts in your spending totals.
               </p>
             )}
             </div>
           ) : (
-            <div className="pt-2 border-t border-stone-100 dark:border-dark-200 space-y-2">
+            <div className="pt-2 border-t border-stone-100 dark:border-white/5 space-y-2">
               <div className="flex items-center justify-between mb-1">
-                <p className="text-xs font-semibold text-gray-500 dark:text-paper/70 uppercase tracking-wider">Split {fmt(txnCents)}</p>
+                <p className="text-xs font-semibold text-gray-500 dark:text-ink-50/65 uppercase tracking-wider">Split {fmt(txnCents)}</p>
                 <span className={`text-xs font-semibold ${splitDiff === 0 ? "text-brand-green" : "text-rose-500"}`}>
                   {splitDiff === 0 ? "✓ Balanced" : splitDiff > 0 ? `+${fmt(splitDiff)} over` : `${fmt(Math.abs(splitDiff))} short`}
                 </span>
@@ -659,7 +659,7 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
                       aria-label={`Split ${i + 1} category`}
                       value={s.category_id ?? ""}
                       onChange={e => { updateSplit(i, "category_id", e.target.value); if (e.target.value) recordRecentCategory(e.target.value); }}
-                      className="flex-1 min-w-0 px-2 py-2 border border-stone-200 dark:border-dark-200 rounded-lg text-xs bg-white dark:bg-dark-600 text-brand-black dark:text-paper focus:outline-none focus:ring-1 focus:ring-brand-green"
+                      className="flex-1 min-w-0 px-2 py-2 border border-stone-200 dark:border-white/5 rounded-lg text-xs bg-white dark:bg-ink-750 text-brand-black dark:text-ink-50 focus:outline-none focus:ring-1 focus:ring-brand-green"
                     >
                       <option value="">Uncategorized</option>
                       <CategoryOptions categories={allCategories} />
@@ -670,7 +670,7 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
                         type="text" inputMode="decimal"
                         value={s.amount}
                         onChange={e => updateSplit(i, "amount", e.target.value)}
-                        className="w-full pl-5 pr-2 py-2 border border-stone-200 dark:border-dark-200 rounded-lg text-xs text-right text-brand-black dark:text-paper dark:bg-dark-600 focus:outline-none focus:ring-1 focus:ring-brand-green"
+                        className="w-full pl-5 pr-2 py-2 border border-stone-200 dark:border-white/5 rounded-lg text-xs text-right text-brand-black dark:text-ink-50 dark:bg-ink-750 focus:outline-none focus:ring-1 focus:ring-brand-green"
                       />
                     </div>
                   </div>
@@ -681,14 +681,14 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
                       onChange={e => updateSplit(i, "note", e.target.value)}
                       placeholder="Note (optional)"
                       maxLength={200}
-                      className="flex-1 min-w-0 px-2 py-2 border border-stone-200 dark:border-dark-200 rounded-lg text-xs text-brand-black dark:text-paper dark:bg-dark-600 placeholder:text-gray-400 dark:placeholder:text-paper/50 focus:outline-none focus:ring-1 focus:ring-brand-green"
+                      className="flex-1 min-w-0 px-2 py-2 border border-stone-200 dark:border-white/5 rounded-lg text-xs text-brand-black dark:text-ink-50 dark:bg-ink-750 placeholder:text-gray-400 dark:placeholder:text-ink-50/50 focus:outline-none focus:ring-1 focus:ring-brand-green"
                     />
                     <button
                       type="button"
                       onClick={() => removeSplitRow(i)}
                       disabled={splits.length <= 2}
                       aria-label={`Remove split ${i + 1}`}
-                      className="p-2 text-gray-300 dark:text-paper/40 hover:text-rose-500 disabled:opacity-30 transition-colors shrink-0"
+                      className="p-2 text-gray-300 dark:text-ink-50/40 hover:text-rose-500 disabled:opacity-30 transition-colors shrink-0"
                     >
                       <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
@@ -713,7 +713,7 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
                   <button
                     type="button"
                     onClick={() => setSplitMode(false)}
-                    className="text-xs text-gray-500 dark:text-paper/70 hover:text-brand-black dark:hover:text-paper transition-colors px-3 py-1.5"
+                    className="text-xs text-gray-500 dark:text-ink-50/65 hover:text-brand-black dark:hover:text-ink-50 transition-colors px-3 py-1.5"
                   >
                     Cancel
                   </button>
@@ -721,7 +721,7 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
                     type="button"
                     onClick={handleSaveSplit}
                     disabled={splitSaving || splitDiff !== 0}
-                    className="px-4 py-1.5 bg-brand-green text-white rounded-xl text-xs font-semibold hover:bg-emerald-800 disabled:opacity-50 transition-colors"
+                    className="px-4 py-1.5 bg-brand-green dark:bg-pine-deep text-white rounded-xl text-xs font-semibold hover:bg-emerald-800 dark:hover:bg-evergreen disabled:opacity-50 transition-colors"
                   >
                     {splitSaving ? "Saving…" : "Save split"}
                   </button>

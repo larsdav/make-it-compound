@@ -79,7 +79,7 @@ export default function AddBudgetRow({
           <select id={selectId} value={catId}
             onChange={e => { setCatId(e.target.value); setError(null); if (e.target.value) recordRecentCategory(e.target.value); }}
             aria-describedby={error ? errId : undefined}
-            className="w-full px-3 py-2 border border-stone-200 dark:border-dark-200 rounded-xl text-sm bg-white dark:bg-dark-600 text-brand-black dark:text-paper focus:outline-none focus:ring-2 focus:ring-brand-green">
+            className="w-full px-3 py-2 border border-stone-200 dark:border-white/5 rounded-xl text-sm bg-white dark:bg-ink-750 text-brand-black dark:text-ink-50 focus:outline-none focus:ring-2 focus:ring-brand-green">
             <option value="">{categoryPlaceholder}</option>
             <CategoryOptions categories={categories} />
           </select>
@@ -91,10 +91,10 @@ export default function AddBudgetRow({
             <input id={amountId} type="text" inputMode="decimal" placeholder="0" value={amount}
               onChange={e => { setAmount(e.target.value); setError(null); }}
               aria-describedby={error ? errId : undefined}
-              className="w-full pl-7 pr-3 py-2 border border-stone-200 dark:border-dark-200 rounded-xl text-sm text-brand-black dark:text-paper dark:bg-dark-600 focus:outline-none focus:ring-2 focus:ring-brand-green" />
+              className="w-full pl-7 pr-3 py-2 border border-stone-200 dark:border-white/5 rounded-xl text-sm text-brand-black dark:text-ink-50 dark:bg-ink-750 focus:outline-none focus:ring-2 focus:ring-brand-green" />
           </div>
           <button onClick={handle} disabled={busy || disabled}
-            className="px-4 py-2 text-sm font-semibold bg-brand-green text-white rounded-xl hover:bg-emerald-800 transition-colors disabled:opacity-40">Add</button>
+            className="px-4 py-2 text-sm font-semibold bg-brand-green dark:bg-pine-deep text-white rounded-xl hover:bg-emerald-800 dark:hover:bg-evergreen transition-colors disabled:opacity-40">Add</button>
         </div>
       </div>
       {error && <p id={errId} className="text-xs text-rose-600 mt-1.5" role="alert">{error}</p>}

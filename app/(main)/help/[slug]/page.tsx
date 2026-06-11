@@ -79,7 +79,7 @@ export default async function HelpArticlePage({ params }: PageProps) {
           </section>
         )}
 
-        <div className="mt-8 bg-brand-green text-white rounded-2xl p-6 text-center">
+        <div className="mt-8 bg-brand-green dark:bg-pine-deep text-white rounded-2xl p-6 text-center">
           <p className="text-sm mb-3">Didn&apos;t answer your question?</p>
           <Link
             href="/contact"

@@ -74,6 +74,11 @@ monthly↔annual; coach: starter<growth<pro rank); `subscription_cancelled` on
 `customer.subscription.deleted`; `subscription_payment_failed` on
 `invoice.payment_failed`.
 
+**Ask Compound:** `ask_off_topic` — fired in `lib/ai/ask.ts` when the classify
+step returns `intent:"off_topic"` and the request short-circuits (no answer
+call). Carries userId ONLY — the question text is never included in any event
+(and never logged; the classify cache is keyed by a sha256 hash).
+
 **Pre-existing events** (goal_created, share_link_*, health_score_viewed,
 win/insight dismissals, report/nudge events) are unchanged.
 

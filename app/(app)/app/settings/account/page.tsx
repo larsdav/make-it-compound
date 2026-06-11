@@ -38,19 +38,19 @@ export default async function AccountSettingsPage() {
 
   return (
     <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-0 space-y-6">
-      <div className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm dark:shadow-none p-6">
-        <h2 className="text-sm font-bold text-brand-black dark:text-paper mb-5">Profile</h2>
-        <div className="mb-5 pb-5 border-b border-stone-100 dark:border-dark-300">
-          <p className="text-xs font-semibold text-gray-600 dark:text-paper/70 uppercase tracking-wider mb-2">Picture</p>
+      <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm dark:shadow-none p-6">
+        <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-5">Profile</h2>
+        <div className="mb-5 pb-5 border-b border-stone-100 dark:border-white/8">
+          <p className="text-xs font-semibold text-gray-600 dark:text-ink-50/65 uppercase tracking-wider mb-2">Picture</p>
           <AvatarUpload
             currentAvatarKey={profile?.avatar_r2_key ?? null}
             email={user.email ?? ""}
             fullName={profile?.full_name ?? null}
           />
         </div>
-        <div className="mb-5 pb-5 border-b border-stone-100 dark:border-dark-300">
-          <p className="text-xs font-semibold text-gray-600 dark:text-paper/70 uppercase tracking-wider mb-1">Email</p>
-          <p className="text-sm text-brand-black dark:text-paper">{user.email}</p>
+        <div className="mb-5 pb-5 border-b border-stone-100 dark:border-white/8">
+          <p className="text-xs font-semibold text-gray-600 dark:text-ink-50/65 uppercase tracking-wider mb-1">Email</p>
+          <p className="text-sm text-brand-black dark:text-ink-50">{user.email}</p>
         </div>
         <SettingsForm
           fullName={profile?.full_name ?? null}
@@ -65,10 +65,10 @@ export default async function AccountSettingsPage() {
       </div>
 
       {profile?.role === "customer" && (
-        <div className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm dark:shadow-none p-6 flex items-center justify-between gap-4">
+        <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm dark:shadow-none p-6 flex items-center justify-between gap-4">
           <div>
-            <p className="text-sm font-semibold text-brand-black dark:text-paper">Are You a Financial Coach?</p>
-            <p className="text-xs text-gray-500 dark:text-paper/70 mt-0.5">
+            <p className="text-sm font-semibold text-brand-black dark:text-ink-50">Are You a Financial Coach?</p>
+            <p className="text-xs text-gray-500 dark:text-ink-50/65 mt-0.5">
               Get a read-only dashboard for every client and manage your whole practice in one place.
             </p>
           </div>

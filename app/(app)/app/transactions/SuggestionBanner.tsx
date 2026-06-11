@@ -110,7 +110,7 @@ export default function SuggestionBanner({ merchantLabel, categoryName, category
           onClick={applyAll}
           disabled={pending}
           aria-busy={pending}
-          className="px-3 py-1.5 rounded-lg bg-brand-green text-white text-xs font-semibold hover:bg-emerald-800 transition-colors disabled:opacity-50 min-h-[36px]"
+          className="px-3 py-1.5 rounded-lg bg-brand-green dark:bg-pine-deep text-white text-xs font-semibold hover:bg-emerald-800 dark:hover:bg-evergreen transition-colors disabled:opacity-50 min-h-[36px]"
         >
           {pending ? "Applying…" : "Apply to all"}
         </button>
@@ -118,7 +118,7 @@ export default function SuggestionBanner({ merchantLabel, categoryName, category
           type="button"
           onClick={dismiss}
           aria-label="Dismiss suggestion"
-          className="px-3 py-1.5 rounded-lg bg-white dark:bg-dark-700 border border-stone-200 dark:border-dark-200 text-xs font-medium text-gray-500 hover:bg-stone-50 dark:hover:bg-dark-600 transition-colors min-h-[36px]"
+          className="px-3 py-1.5 rounded-lg bg-white dark:bg-ink-800 border border-stone-200 dark:border-white/5 text-xs font-medium text-gray-500 hover:bg-stone-50 dark:hover:bg-ink-750 transition-colors min-h-[36px]"
         >
           Dismiss
         </button>

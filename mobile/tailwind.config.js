@@ -2,10 +2,10 @@
  * Mobile Tailwind config (NativeWind v4 → Tailwind 3 syntax).
  *
  * Brand tokens are an exact literal mirror of packages/shared/brand.ts
- * (canonical: lib/brand.ts on web; visual spec /logo/brand-sheet.html).
+ * (the canonical source of truth; visual spec /logo/brand-sheet.html).
  * This file is loaded by plain Node so it cannot require the TS token file —
- * update it together with packages/shared/brand.ts, lib/brand.ts, and
- * app/globals.css if the palette ever changes.
+ * sync order on any palette change: packages/shared/brand.ts → lib/brand.ts
+ * → app/globals.css → this file.
  *
  * The legacy semantic aliases (background/foreground/primary/accent/…) map
  * onto the new palette: green→evergreen #0E5A41, gold→#D9952B,
@@ -27,7 +27,6 @@ module.exports = {
         "gold-light": "#F2BD55",
         "gold-deep": "#9C6210",
         mint: "#5FC79B",
-        ink: "#11281F",
         sage: "#5B7567",
         paper: "#FBFAF4",
         offwhite: "#F4FAF6",
@@ -45,10 +44,12 @@ module.exports = {
           200: "#3BA882",
           100: "#5FC79B",
         },
-        // Dark-mode INK surface scale (2026-06-11 pivot) — near-neutral with
+        // Ink: DEFAULT is the brand text primitive; the numbered steps are the
+        // dark-mode INK surface scale (2026-06-11 pivot) — near-neutral with
         // a faint green undertone; mirrors packages/shared/brand.ts ink*.
         // Brand greens/gold are accents on these surfaces, not the surfaces.
         ink: {
+          DEFAULT: "#11281F",
           950: "#0A0D0C",
           900: "#0E1512",
           850: "#111A16",
@@ -60,7 +61,11 @@ module.exports = {
           500: "#3D5049",
           400: "#536860",
           300: "#7A9E94",
+          50: "#F0F2F1", // warm near-white — dark-mode primary text
         },
+        // Pine darkened one step — dark-mode primary button fill (white
+        // labels on flat pine fail 4.5:1).
+        "pine-deep": "#1A8560",
         // Legacy brand-* names, remapped to the new palette.
         brand: {
           green: "#0E5A41",

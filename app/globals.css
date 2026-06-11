@@ -8,9 +8,9 @@
   --font-sans: var(--font-inter);
 
   /* ── Brand palette (2026-06-11 brand sheet — /logo/brand-sheet.html). ──────
-     Canonical values live in lib/brand.ts (mirrored to packages/shared/
-     brand.ts for mobile + mobile/tailwind.config.js). Never hardcode a hex
-     in a component — use these tokens. */
+     Canonical values live in packages/shared/brand.ts (mirrored to
+     lib/brand.ts for web TS + mobile/tailwind.config.js for NativeWind).
+     Never hardcode a hex in a component — use these tokens. */
   --color-evergreen: #0E5A41;
   --color-pine: #1C8A64;
   --color-gold: #D9952B;
@@ -35,17 +35,39 @@
   --color-brand-black: #11281F;       /* ink */
   --color-brand-green-light: #F4FAF6; /* offwhite */
 
-  /* Dark-mode surface scale — deep evergreen, never generic dark gray. */
+  /* Deep-evergreen scale — DECORATIVE brand surfaces only (gradients, heroes,
+     featured cards, the always-dark marketing footer). Dark-mode UI surfaces
+     use the ink-* scale below. */
   --color-dark-900: #070F0B;
-  --color-dark-800: #0A3B2B; /* page background in dark mode */
-  --color-dark-750: #0D4734; /* alternating sections */
-  --color-dark-700: #0F624A; /* cards */
-  --color-dark-600: #145C46; /* elevated cards / inputs / skeletons */
+  --color-dark-800: #0A3B2B; /* deepEvergreen2 */
+  --color-dark-750: #0D4734;
+  --color-dark-700: #0F624A; /* deepEvergreen1 */
+  --color-dark-600: #145C46;
   --color-dark-500: #1A6B52;
   --color-dark-400: #1F7A5D;
-  --color-dark-300: #2A8F6E; /* borders, dividers on dark */
-  --color-dark-200: #3BA882; /* subtle accent borders */
-  --color-dark-100: #5FC79B; /* mint — focus rings, active states on dark */
+  --color-dark-300: #2A8F6E;
+  --color-dark-200: #3BA882;
+  --color-dark-100: #5FC79B; /* mint */
+
+  /* Dark-mode INK surface scale (2026-06-11 pivot) — near-neutral with a
+     faint green undertone; mirrors packages/shared/brand.ts ink*. Brand
+     greens/gold are accents on these surfaces, not the surfaces. Borders on
+     ink are low-alpha white (border-white/8, border-white/5). */
+  --color-ink-950: #0A0D0C; /* absolute darkest — modal backdrops */
+  --color-ink-900: #0E1512; /* page background in dark mode */
+  --color-ink-850: #111A16; /* alternate section bg */
+  --color-ink-800: #151F1B; /* cards */
+  --color-ink-750: #1A2520; /* elevated card / popover / hover fills */
+  --color-ink-700: #1F2C27; /* inputs, skeleton base, progress tracks */
+  --color-ink-650: #243129; /* focused input */
+  --color-ink-600: #2C3B35; /* subtle dividers */
+  --color-ink-500: #3D5049; /* visible borders, inactive icons */
+  --color-ink-400: #536860; /* placeholder text, disabled states */
+  --color-ink-300: #7A9E94; /* muted text (use sparingly) */
+  --color-ink-50: #F0F2F1;  /* warm near-white — dark-mode primary text */
+  /* Pine darkened one step — dark-mode primary button fill (white labels on
+     flat pine fail 4.5:1). */
+  --color-pine-deep: #1A8560;
 
   /* Semantic status tokens — brand-correct values. Positive = evergreen
      (mint on dark via dark: variants), warn = gold family (gold-deep for AA

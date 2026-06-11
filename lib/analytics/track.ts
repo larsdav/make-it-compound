@@ -33,6 +33,8 @@ export type CompoundEvent =
   | "transaction_categorized_ai"
   | "goal_created"
   | "goal_completed"
+  // Ask Compound (never include the question text — userId only)
+  | "ask_off_topic"
   // Coach platform
   | "coach_directory_viewed"
   | "coach_intro_booked"

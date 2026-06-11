@@ -29,7 +29,7 @@ export default function MerchantRangeToggle({ value }: { value: "month" | "90d" 
     <div
       role="tablist"
       aria-label="Top merchants time range"
-      className="inline-flex rounded-lg border border-stone-200 dark:border-dark-200 bg-stone-50 dark:bg-dark-600 p-0.5"
+      className="inline-flex rounded-lg border border-stone-200 dark:border-white/5 bg-stone-50 dark:bg-ink-750 p-0.5"
     >
       {OPTIONS.map((o) => {
         const active = o.value === value;
@@ -43,8 +43,8 @@ export default function MerchantRangeToggle({ value }: { value: "month" | "90d" 
             disabled={isPending}
             className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${
               active
-                ? "bg-white dark:bg-dark-700 text-brand-black dark:text-paper shadow-sm"
-                : "text-gray-500 dark:text-paper/70 hover:text-brand-black dark:hover:text-paper"
+                ? "bg-white dark:bg-ink-800 text-brand-black dark:text-ink-50 shadow-sm"
+                : "text-gray-500 dark:text-ink-50/65 hover:text-brand-black dark:hover:text-ink-50"
             } disabled:opacity-60`}
           >
             {o.label}

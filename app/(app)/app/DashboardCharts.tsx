@@ -25,8 +25,8 @@ interface TooltipPayloadEntry { name: string; value: number; color?: string; fil
 function CustomTooltip({ active, payload, label }: { active?: boolean; payload?: TooltipPayloadEntry[]; label?: string }) {
   if (!active || !payload?.length) return null;
   return (
-    <div className="bg-white dark:bg-dark-600 border border-stone-200 dark:border-dark-200 rounded-xl shadow-lg px-4 py-3 text-sm">
-      <p className="font-semibold text-brand-black dark:text-paper mb-1">{label}</p>
+    <div className="bg-white dark:bg-ink-750 border border-stone-200 dark:border-white/5 rounded-xl shadow-lg px-4 py-3 text-sm">
+      <p className="font-semibold text-brand-black dark:text-ink-50 mb-1">{label}</p>
       {payload.map((p: TooltipPayloadEntry) => (
         <p key={p.name} style={{ color: p.color ?? p.fill ?? p.stroke }}>
           {p.name}: {fmtFull(p.value)}
@@ -55,17 +55,17 @@ export default function DashboardCharts({ netWorthHistory, cashFlow }: Props) {
 
       {/* Net worth over time */}
       {showNetWorth && (
-        <div className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm dark:shadow-none px-6 py-5">
+        <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm dark:shadow-none px-6 py-5">
           <div className="flex items-center justify-between mb-4">
-            <p className="font-semibold text-brand-black dark:text-paper">Net Worth Over Time</p>
+            <p className="font-semibold text-brand-black dark:text-ink-50">Net Worth Over Time</p>
             <div className="flex items-center gap-2">
               {availablePeriods.length > 1 && (
-                <div className="flex rounded-lg overflow-hidden border border-stone-200 dark:border-dark-200 text-[11px] font-semibold">
+                <div className="flex rounded-lg overflow-hidden border border-stone-200 dark:border-white/5 text-[11px] font-semibold">
                   {availablePeriods.map(p => (
                     <button
                       key={p}
                       onClick={() => setPeriod(p)}
-                      className={`px-2 py-1 transition-colors ${period === p ? "bg-brand-green text-white" : "text-gray-500 dark:text-paper/70 hover:bg-stone-50 dark:hover:bg-dark-600"}`}
+                      className={`px-2 py-1 transition-colors ${period === p ? "bg-brand-green dark:bg-pine-deep text-white" : "text-gray-500 dark:text-ink-50/65 hover:bg-stone-50 dark:hover:bg-ink-750"}`}
                     >
                       {p}m
                     </button>
@@ -75,7 +75,7 @@ export default function DashboardCharts({ netWorthHistory, cashFlow }: Props) {
               {hasBreakdown && (
                 <button
                   onClick={() => setBreakdown(b => !b)}
-                  className="text-xs text-gray-500 dark:text-paper/70 hover:text-brand-black dark:hover:text-paper transition-colors px-2 py-1 rounded-lg hover:bg-stone-50 dark:hover:bg-dark-600"
+                  className="text-xs text-gray-500 dark:text-ink-50/65 hover:text-brand-black dark:hover:text-ink-50 transition-colors px-2 py-1 rounded-lg hover:bg-stone-50 dark:hover:bg-ink-750"
                 >
                   {breakdown ? "Net worth" : "Breakdown"}
                 </button>
@@ -126,8 +126,8 @@ export default function DashboardCharts({ netWorthHistory, cashFlow }: Props) {
       )}
 
       {/* Cash flow */}
-      <div className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm dark:shadow-none px-6 py-5">
-        <p className="font-semibold text-brand-black dark:text-paper mb-4">Cash Flow · Last 6 Months</p>
+      <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm dark:shadow-none px-6 py-5">
+        <p className="font-semibold text-brand-black dark:text-ink-50 mb-4">Cash Flow · Last 6 Months</p>
         <ResponsiveContainer width="100%" height={160}>
           <BarChart data={cashFlow} barGap={2} barCategoryGap="30%">
             <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={brand.offwhite} />

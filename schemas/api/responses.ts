@@ -567,6 +567,15 @@ export const sessionNoteCreateResponseSchema = z.object({
   note: sessionNoteSchema,
 });
 
+// ── Coach: note summary (GET .../notes/[noteId]/summary) ───────────────────
+
+/** AI recap of one session note (Workers AI, 24h KV cache per coach+note).
+ *  null = no summary available (missing note / AI failure / budget) — UI
+ *  renders nothing, never an error. */
+export const noteSummaryResponseSchema = z.object({
+  summary: z.string().nullable(),
+});
+
 // ── Spending insights (GET /api/insights/spending) ─────────────────────────
 
 /** Deterministic anomaly/trend card for the mobile dashboard rail — current
@@ -676,6 +685,16 @@ export const netWorthMilestoneResponseSchema = z.object({
 
 export type NetWorthMilestoneResponse = z.infer<typeof netWorthMilestoneResponseSchema>;
 
+// ── Ask Compound ────────────────────────────────────────────────────────────
+
+/** POST /api/ask — always a plain-text answer (fallback/redirect strings on
+ *  every pipeline failure), never markdown. Stateless, nothing persisted. */
+export const askResponseSchema = z.object({
+  answer: z.string(),
+});
+
+export type AskResponse = z.infer<typeof askResponseSchema>;
+
 export type MonthlyReportResponse      = z.infer<typeof monthlyReportResponseSchema>;
 export type MonthlyReportListItem      = z.infer<typeof monthlyReportListItemSchema>;
 export type MonthlyReportsListResponse = z.infer<typeof monthlyReportsListResponseSchema>;
@@ -694,6 +713,7 @@ export type CoachClientDetailResponse    = z.infer<typeof coachClientDetailRespo
 export type SessionNoteResponse          = z.infer<typeof sessionNoteSchema>;
 export type SessionNotesResponse         = z.infer<typeof sessionNotesResponseSchema>;
 export type SessionNoteCreateResponse    = z.infer<typeof sessionNoteCreateResponseSchema>;
+export type NoteSummaryResponse          = z.infer<typeof noteSummaryResponseSchema>;
 export type SpendingInsightResponse      = z.infer<typeof spendingInsightSchema>;
 export type SpendingInsightsResponse     = z.infer<typeof spendingInsightsResponseSchema>;
 export type NetWorthSnapshotsResponse    = z.infer<typeof netWorthSnapshotsResponseSchema>;

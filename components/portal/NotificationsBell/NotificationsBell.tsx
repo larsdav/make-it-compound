@@ -152,7 +152,7 @@ export default function NotificationsBell({ initialNotifications, initialUnread 
         aria-label={`Notifications${unread > 0 ? ` (${unread} unread)` : ""}`}
         aria-haspopup="dialog"
         aria-expanded={open}
-        className="relative p-2 rounded-full hover:bg-stone-100 dark:hover:bg-dark-600 transition-colors text-gray-600 dark:text-paper/80"
+        className="relative p-2 rounded-full hover:bg-stone-100 dark:hover:bg-ink-750 transition-colors text-gray-600 dark:text-ink-50/80"
       >
         <BellIcon />
         {unread > 0 && (
@@ -179,10 +179,10 @@ export default function NotificationsBell({ initialNotifications, initialUnread 
           //   so anchor an absolute dropdown to its right edge — width
           //   clamp(360px, 25vw, 520px), about a quarter page, never too narrow
           //   on a small laptop nor too wide on an ultrawide.
-          className="fixed left-2 right-2 top-14 z-50 lg:absolute lg:left-auto lg:right-0 lg:top-full lg:mt-2 w-auto lg:w-[clamp(360px,25vw,520px)] bg-white dark:bg-dark-700 rounded-2xl shadow-lg border border-stone-100 dark:border-dark-300 overflow-hidden"
+          className="fixed left-2 right-2 top-14 z-50 lg:absolute lg:left-auto lg:right-0 lg:top-full lg:mt-2 w-auto lg:w-[clamp(360px,25vw,520px)] bg-white dark:bg-ink-800 rounded-2xl shadow-lg border border-stone-100 dark:border-white/8 overflow-hidden"
         >
-          <header className="flex items-center justify-between px-4 py-3 border-b border-stone-100 dark:border-dark-300">
-            <h2 className="text-sm font-bold text-brand-black dark:text-paper">Notifications</h2>
+          <header className="flex items-center justify-between px-4 py-3 border-b border-stone-100 dark:border-white/8">
+            <h2 className="text-sm font-bold text-brand-black dark:text-ink-50">Notifications</h2>
             <div className="flex items-center gap-3">
               {unread > 0 && (
                 <button
@@ -206,7 +206,7 @@ export default function NotificationsBell({ initialNotifications, initialUnread 
                 type="button"
                 aria-label="Close notifications"
                 onClick={() => setOpen(false)}
-                className="text-gray-400 hover:text-gray-700 dark:hover:text-paper text-xl leading-none p-1 -mr-1"
+                className="text-gray-400 hover:text-gray-700 dark:hover:text-ink-50 text-xl leading-none p-1 -mr-1"
               >
                 ×
               </button>
@@ -221,7 +221,7 @@ export default function NotificationsBell({ initialNotifications, initialUnread 
                 {items.map((n) => (
                   <li
                     key={n.id}
-                    className={`px-4 py-3 border-b border-stone-100 dark:border-dark-300 last:border-0 ${n.read_at ? "" : "bg-brand-cream/40 dark:bg-amber-950/10"}`}
+                    className={`px-4 py-3 border-b border-stone-100 dark:border-white/8 last:border-0 ${n.read_at ? "" : "bg-brand-cream/40 dark:bg-amber-950/10"}`}
                   >
                     <div className="flex items-start gap-2">
                       <div className="flex-1 min-w-0">
@@ -231,13 +231,13 @@ export default function NotificationsBell({ initialNotifications, initialUnread 
                             onClick={() => handleClick(n.id, n.action_url)}
                             className="block text-left w-full hover:underline"
                           >
-                            <p className="text-sm font-semibold text-brand-black dark:text-paper">{n.title}</p>
-                            {n.body && <p className="text-xs text-gray-600 dark:text-paper/70 mt-0.5">{n.body}</p>}
+                            <p className="text-sm font-semibold text-brand-black dark:text-ink-50">{n.title}</p>
+                            {n.body && <p className="text-xs text-gray-600 dark:text-ink-50/65 mt-0.5">{n.body}</p>}
                           </button>
                         ) : (
                           <>
-                            <p className="text-sm font-semibold text-brand-black dark:text-paper">{n.title}</p>
-                            {n.body && <p className="text-xs text-gray-600 dark:text-paper/70 mt-0.5">{n.body}</p>}
+                            <p className="text-sm font-semibold text-brand-black dark:text-ink-50">{n.title}</p>
+                            {n.body && <p className="text-xs text-gray-600 dark:text-ink-50/65 mt-0.5">{n.body}</p>}
                           </>
                         )}
                         <p className="text-[10px] text-gray-400 mt-1">{formatRelative(n.created_at)}</p>
@@ -246,7 +246,7 @@ export default function NotificationsBell({ initialNotifications, initialUnread 
                         type="button"
                         onClick={() => handleDismiss(n.id)}
                         aria-label={`Dismiss notification: ${n.title}`}
-                        className="text-gray-300 hover:text-gray-600 dark:text-paper/40 dark:hover:text-paper/80 text-lg leading-none"
+                        className="text-gray-300 hover:text-gray-600 dark:text-ink-50/40 dark:hover:text-ink-50/80 text-lg leading-none"
                       >
                         ×
                       </button>
@@ -257,7 +257,7 @@ export default function NotificationsBell({ initialNotifications, initialUnread 
             )}
           </div>
 
-          <footer className="px-4 py-2 border-t border-stone-100 dark:border-dark-300 text-center">
+          <footer className="px-4 py-2 border-t border-stone-100 dark:border-white/8 text-center">
             <Link href="/app/settings" className="text-xs text-gray-500 hover:underline">
               Notification settings
             </Link>

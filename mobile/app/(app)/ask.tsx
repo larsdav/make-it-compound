@@ -5,7 +5,8 @@ import { api } from "@/lib/api";
 import { messageForError } from "@/lib/errors/messages";
 import { Screen } from "@/components/layout/Screen";
 import { Header } from "@/components/layout/Header";
-import { Button, Card, Input, useToast } from "@/components/ui";
+import { Button, Input, Card, useToast } from "@/components/ui";
+import { Skeleton } from "@/components/ui/Skeleton";
 import { colors } from "@/constants/colors";
 import { MIN_TOUCH_TARGET } from "@/constants/spacing";
 
@@ -13,20 +14,22 @@ interface Exchange {
   id: number;
   question: string;
   answer: string;
-  understood: boolean;
 }
 
 const SUGGESTIONS = [
-  "How much did I spend on groceries this month?",
-  "What did I spend at Amazon last month?",
-  "How much did I save this year?",
-  "What's my biggest category this month?",
+  "How much do I have left in my budget this month?",
+  "What are my top spending categories lately?",
+  "How am I doing on my goals?",
+  "What's my savings rate?",
 ];
 
+const MAX_EXCHANGES = 5;
+
 /**
- * "Ask Compound" — deterministic Q&A over your own numbers
- * (POST /api/ask parses intent + runs one scoped aggregate; no AI cost,
- * no data leaves the worker).
+ * "Ask Compound" — AI Q&A over your own numbers. POST /api/ask runs a
+ * Workers-AI classify→answer pipeline server-side (lib/ai/ask.ts); your
+ * data never leaves Compound. Stateless: the last 5 exchanges live in
+ * component state only, and answers render as plain text.
  */
 export default function AskScreen() {
   const toast = useToast();
@@ -37,15 +40,15 @@ export default function AskScreen() {
 
   const ask = async (question: string) => {
     const trimmed = question.trim();
-    if (trimmed.length < 2 || pending) return;
+    if (!trimmed || pending) return;
     setPending(true);
     setDraft("");
+    requestAnimationFrame(() => scrollRef.current?.scrollToEnd({ animated: true }));
     try {
       const res = await api.ask.question(trimmed);
-      setExchanges((xs) => [
-        ...xs,
-        { id: Date.now(), question: trimmed, answer: res.answer, understood: res.understood },
-      ]);
+      setExchanges((xs) =>
+        [...xs, { id: Date.now(), question: trimmed, answer: res.answer }].slice(-MAX_EXCHANGES),
+      );
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
       requestAnimationFrame(() => scrollRef.current?.scrollToEnd({ animated: true }));
     } catch (err) {
@@ -66,11 +69,11 @@ export default function AskScreen() {
           ref={scrollRef}
           contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: 16 }}
         >
-          {exchanges.length === 0 ? (
+          {exchanges.length === 0 && !pending ? (
             <Card>
               <Text className="font-sans text-sm text-muted-foreground">
-                Ask a question about your own money — Compound answers from your transactions,
-                instantly and privately. Try one of these:
+                Ask a question about your own money — Compound answers from your budget,
+                spending, goals, and debts, privately. Try one of these:
               </Text>
               <View className="mt-3 gap-2">
                 {SUGGESTIONS.map((s) => (
@@ -87,43 +90,61 @@ export default function AskScreen() {
               </View>
             </Card>
           ) : (
-            exchanges.map((x) => (
-              <View key={x.id} className="mb-3">
-                <View
-                  className="mb-1.5 max-w-[85%] self-end rounded-2xl px-3 py-2"
-                  style={{ backgroundColor: colors.primary }}
-                >
-                  <Text className="font-sans text-sm text-white">{x.question}</Text>
+            <>
+              {exchanges.map((x) => (
+                <View key={x.id} className="mb-3">
+                  <View
+                    className="mb-1.5 max-w-[85%] self-end rounded-2xl px-3 py-2"
+                    style={{ backgroundColor: colors.primary }}
+                  >
+                    <Text className="font-sans text-sm" style={{ color: colors.onPrimary }}>
+                      {x.question}
+                    </Text>
+                  </View>
+                  <View
+                    className="max-w-[85%] self-start rounded-2xl px-3 py-2"
+                    style={{ backgroundColor: colors.muted }}
+                  >
+                    <Text className="font-sans text-sm text-foreground">{x.answer}</Text>
+                  </View>
                 </View>
+              ))}
+              {pending && (
                 <View
-                  className="max-w-[85%] self-start rounded-2xl px-3 py-2"
-                  style={{ backgroundColor: x.understood ? colors.muted : colors.warningSurface }}
+                  className="max-w-[85%] gap-2 self-start rounded-2xl px-3 py-3"
+                  style={{ backgroundColor: colors.surface, width: "70%" }}
                 >
-                  <Text className="font-sans text-sm text-foreground">{x.answer}</Text>
+                  <Skeleton height={12} width="100%" />
+                  <Skeleton height={12} width="75%" />
                 </View>
-              </View>
-            ))
+              )}
+            </>
           )}
         </ScrollView>
-        <View className="flex-row items-end gap-2 px-4 pb-4 pt-1">
-          <View className="flex-1">
-            <Input
-              value={draft}
-              onChangeText={setDraft}
-              placeholder="Ask about your money..."
-              maxLength={200}
-              returnKeyType="send"
-              onSubmitEditing={() => void ask(draft)}
-            />
+        <View className="px-4 pb-4 pt-1">
+          <View className="flex-row items-end gap-2">
+            <View className="flex-1">
+              <Input
+                value={draft}
+                onChangeText={setDraft}
+                placeholder="Ask about your money..."
+                maxLength={500}
+                returnKeyType="send"
+                onSubmitEditing={() => void ask(draft)}
+              />
+            </View>
+            <Button
+              size="md"
+              loading={pending}
+              disabled={draft.trim().length === 0}
+              onPress={() => void ask(draft)}
+            >
+              Ask
+            </Button>
           </View>
-          <Button
-            size="md"
-            loading={pending}
-            disabled={draft.trim().length < 2}
-            onPress={() => void ask(draft)}
-          >
-            Ask
-          </Button>
+          <Text className="mt-1.5 font-sans text-xs text-muted-foreground">
+            Compound observes your data — not financial advice.
+          </Text>
         </View>
       </KeyboardAvoidingView>
     </Screen>

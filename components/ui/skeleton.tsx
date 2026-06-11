@@ -7,7 +7,7 @@
  * shimmer shapes with raw divs.
  *
  * Shimmer = `animate-pulse` (1.8s, overridden in app/globals.css) on the
- * brand neutral ramp: stone-200 (#E7E3D6) in light mode, dark-600 (#145C46)
+ * brand neutral ramp: stone-200 (#E7E3D6) in light mode, ink-700 (#1F2C27)
  * in dark mode — never a generic gray. The `subtle` tone is one step lighter
  * for secondary lines so two-level text hierarchies read correctly.
  *
@@ -36,8 +36,8 @@ const ROUNDED = {
 } as const;
 
 const TONE = {
-  default: "bg-stone-200 dark:bg-dark-600",
-  subtle: "bg-stone-100 dark:bg-dark-600/60",
+  default: "bg-stone-200 dark:bg-ink-700",
+  subtle: "bg-stone-100 dark:bg-ink-700/60",
   none: "",
 } as const;
 
@@ -91,7 +91,7 @@ export function SkeletonCard({
 }) {
   return (
     <div
-      className={`bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm dark:shadow-none p-4 ${className}`}
+      className={`bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm dark:shadow-none p-4 ${className}`}
       aria-hidden="true"
     >
       {children}

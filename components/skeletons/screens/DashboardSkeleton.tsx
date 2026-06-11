@@ -20,7 +20,7 @@ export function DashboardSkeleton() {
       <PageHeaderSkeleton titleWidth="w-32" />
 
       {/* DashboardStatStrip — 3-col stat row */}
-      <div className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm overflow-hidden grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-stone-100 dark:divide-dark-300">
+      <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm overflow-hidden grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-stone-100 dark:divide-white/8">
         {[0, 1, 2].map((i) => (
           <div key={i} className="px-5 py-4 sm:py-5 space-y-2">
             <Skeleton className="h-2.5 w-16" rounded="sm" tone="subtle" delay={i * STAGGER} />
@@ -52,11 +52,11 @@ export function DashboardSkeleton() {
       </div>
 
       {/* Recent transactions list */}
-      <div className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm dark:shadow-none">
-        <div className="px-6 py-4 border-b border-stone-100 dark:border-dark-300">
+      <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm dark:shadow-none">
+        <div className="px-6 py-4 border-b border-stone-100 dark:border-white/8">
           <Skeleton className="h-4 w-40" rounded="sm" />
         </div>
-        <div className="divide-y divide-stone-100 dark:divide-dark-300">
+        <div className="divide-y divide-stone-100 dark:divide-white/8">
           {[0, 1, 2, 3, 4].map((i) => (
             <TransactionRowSkeleton key={i} className="px-6" delay={i * STAGGER} />
           ))}

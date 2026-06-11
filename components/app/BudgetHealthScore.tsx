@@ -66,12 +66,12 @@ export function BudgetHealthScore({ initialData }: { initialData?: Payload }) {
 
   if (loading) {
     return (
-      <div className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm p-5 sm:p-6 h-full min-h-[200px] animate-pulse flex items-center gap-4 sm:gap-5">
-        <div className="h-24 w-24 sm:h-28 sm:w-28 rounded-full bg-stone-200 dark:bg-dark-500 shrink-0" />
+      <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-5 sm:p-6 h-full min-h-[200px] animate-pulse flex items-center gap-4 sm:gap-5">
+        <div className="h-24 w-24 sm:h-28 sm:w-28 rounded-full bg-stone-200 dark:bg-ink-700 shrink-0" />
         <div className="flex-1 min-w-0 space-y-2">
-          <div className="h-3 w-24 bg-stone-200 dark:bg-dark-500 rounded" />
-          <div className="h-3 w-full bg-stone-200 dark:bg-dark-500 rounded" />
-          <div className="h-3 w-4/5 bg-stone-200 dark:bg-dark-500 rounded" />
+          <div className="h-3 w-24 bg-stone-200 dark:bg-ink-700 rounded" />
+          <div className="h-3 w-full bg-stone-200 dark:bg-ink-700 rounded" />
+          <div className="h-3 w-4/5 bg-stone-200 dark:bg-ink-700 rounded" />
         </div>
       </div>
     );
@@ -91,13 +91,13 @@ export function BudgetHealthScore({ initialData }: { initialData?: Payload }) {
 
   return (
     <>
-      <div className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm p-5 sm:p-6 h-full flex flex-col">
+      <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-5 sm:p-6 h-full flex flex-col">
         <div className="flex items-start gap-4 sm:gap-5 flex-1 min-h-0">
           <button
             type="button"
             onClick={() => setExpanded(true)}
             aria-label={`Health Score ${score} of 100 — tap to open breakdown`}
-            className="relative shrink-0 rounded-full focus:outline-none focus:ring-2 focus:ring-brand-green focus:ring-offset-2 dark:focus:ring-offset-dark-700"
+            className="relative shrink-0 rounded-full focus:outline-none focus:ring-2 focus:ring-brand-green focus:ring-offset-2 dark:focus:ring-offset-ink-800"
           >
             <div
               className="h-24 w-24 sm:h-28 sm:w-28 rounded-full grid place-items-center transition-all duration-500"
@@ -111,9 +111,9 @@ export function BudgetHealthScore({ initialData }: { initialData?: Payload }) {
               aria-valuenow={score}
               aria-valuetext={`${score} out of 100`}
             >
-              <div className="h-[72px] w-[72px] sm:h-20 sm:w-20 rounded-full bg-white dark:bg-dark-700 grid place-items-center">
+              <div className="h-[72px] w-[72px] sm:h-20 sm:w-20 rounded-full bg-white dark:bg-ink-800 grid place-items-center">
                 <div>
-                  <p className="text-2xl sm:text-3xl font-bold text-brand-black dark:text-paper leading-none">{score}</p>
+                  <p className="text-2xl sm:text-3xl font-bold text-brand-black dark:text-ink-50 leading-none">{score}</p>
                   <p className="text-[10px] text-gray-400 text-center uppercase tracking-wider mt-0.5">/ 100</p>
                 </div>
               </div>
@@ -122,7 +122,7 @@ export function BudgetHealthScore({ initialData }: { initialData?: Payload }) {
 
           <div className="flex-1 min-w-0 flex flex-col">
             <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 mb-1.5">
-              <h2 className="text-xs sm:text-sm font-bold text-brand-black dark:text-paper uppercase tracking-wider">Health Score</h2>
+              <h2 className="text-xs sm:text-sm font-bold text-brand-black dark:text-ink-50 uppercase tracking-wider">Health Score</h2>
               {delta !== null && delta !== 0 && (
                 <span className={`text-[11px] sm:text-xs font-semibold ${delta > 0 ? "text-emerald-600" : "text-rose-600"}`}>
                   {delta > 0 ? "↑" : "↓"} {Math.abs(delta)} vs last week
@@ -130,7 +130,7 @@ export function BudgetHealthScore({ initialData }: { initialData?: Payload }) {
               )}
             </div>
             {narrative && (
-              <p className="text-sm text-gray-600 dark:text-paper/80 leading-relaxed line-clamp-3 flex-1">{narrative}</p>
+              <p className="text-sm text-gray-600 dark:text-ink-50/80 leading-relaxed line-clamp-3 flex-1">{narrative}</p>
             )}
             <button
               type="button"
@@ -196,19 +196,19 @@ function HealthScoreModal({ score, color, arcPct, delta, narrative, components, 
       <div
         ref={trapRef}
         onClick={(e) => e.stopPropagation()}
-        className="relative max-w-md w-full bg-white dark:bg-dark-700 rounded-t-3xl sm:rounded-2xl shadow-xl max-h-[90vh] overflow-y-auto"
+        className="relative max-w-md w-full bg-white dark:bg-ink-800 rounded-t-3xl sm:rounded-2xl shadow-xl max-h-[90vh] overflow-y-auto"
       >
         <button
           type="button"
           onClick={onClose}
           aria-label="Close"
-          className="absolute top-3 right-3 w-11 h-11 grid place-items-center text-gray-400 hover:text-gray-700 dark:hover:text-paper focus:outline-none focus:ring-2 focus:ring-brand-green rounded-lg z-10"
+          className="absolute top-3 right-3 w-11 h-11 grid place-items-center text-gray-400 hover:text-gray-700 dark:hover:text-ink-50 focus:outline-none focus:ring-2 focus:ring-brand-green rounded-lg z-10"
         >
           <span aria-hidden="true" className="text-xl">✕</span>
         </button>
 
         <div className="p-6 sm:p-8">
-          <h2 id="health-modal-title" className="text-xs sm:text-sm font-bold text-brand-black dark:text-paper uppercase tracking-wider mb-1">Budget Health Score</h2>
+          <h2 id="health-modal-title" className="text-xs sm:text-sm font-bold text-brand-black dark:text-ink-50 uppercase tracking-wider mb-1">Budget Health Score</h2>
           {delta !== null && delta !== 0 && (
             <p className={`text-xs font-semibold mb-4 ${delta > 0 ? "text-emerald-600" : "text-rose-600"}`}>
               {delta > 0 ? "↑" : "↓"} {Math.abs(delta)} vs last week
@@ -223,9 +223,9 @@ function HealthScoreModal({ score, color, arcPct, delta, narrative, components, 
               role="img"
               aria-label={`${score} out of 100`}
             >
-              <div className="h-24 w-24 rounded-full bg-white dark:bg-dark-700 grid place-items-center">
+              <div className="h-24 w-24 rounded-full bg-white dark:bg-ink-800 grid place-items-center">
                 <div>
-                  <p className="text-4xl font-bold text-brand-black dark:text-paper leading-none text-center">{score}</p>
+                  <p className="text-4xl font-bold text-brand-black dark:text-ink-50 leading-none text-center">{score}</p>
                   <p className="text-[10px] text-gray-400 text-center uppercase tracking-wider mt-1">/ 100</p>
                 </div>
               </div>
@@ -233,12 +233,12 @@ function HealthScoreModal({ score, color, arcPct, delta, narrative, components, 
           </div>
 
           {narrative && (
-            <p className="text-sm text-gray-600 dark:text-paper/80 leading-relaxed mb-6">{narrative}</p>
+            <p className="text-sm text-gray-600 dark:text-ink-50/80 leading-relaxed mb-6">{narrative}</p>
           )}
 
           {components && (
             <>
-              <h3 className="text-xs font-bold text-brand-black dark:text-paper uppercase tracking-wider mb-3">Breakdown</h3>
+              <h3 className="text-xs font-bold text-brand-black dark:text-ink-50 uppercase tracking-wider mb-3">Breakdown</h3>
               <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3 mb-2">
                 {[
                   { label: "Spending vs. budget",   value: components.spendingVsBudget },
@@ -246,9 +246,9 @@ function HealthScoreModal({ score, color, arcPct, delta, narrative, components, 
                   { label: "Category consistency",  value: components.categoryConsistency },
                   { label: "Engagement",            value: components.engagement },
                 ].map((row) => (
-                  <div key={row.label} className="flex items-center justify-between py-1.5 border-b border-stone-100 dark:border-dark-300 last:border-0 sm:border-0">
-                    <dt className="text-xs text-gray-500 dark:text-paper/70">{row.label}</dt>
-                    <dd className="text-sm font-semibold text-brand-black dark:text-paper">{row.value} / 25</dd>
+                  <div key={row.label} className="flex items-center justify-between py-1.5 border-b border-stone-100 dark:border-white/8 last:border-0 sm:border-0">
+                    <dt className="text-xs text-gray-500 dark:text-ink-50/65">{row.label}</dt>
+                    <dd className="text-sm font-semibold text-brand-black dark:text-ink-50">{row.value} / 25</dd>
                   </div>
                 ))}
               </dl>
@@ -289,9 +289,9 @@ function EmptyStateWithCompute({ onComputed }: { onComputed: () => void }) {
   }
 
   return (
-    <div className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm p-5 sm:p-6 h-full min-h-[200px] flex flex-col items-center justify-center text-center">
-      <h2 className="text-sm font-bold text-brand-black dark:text-paper uppercase tracking-wider mb-1">Budget Health Score</h2>
-      <p className="text-sm text-gray-500 dark:text-paper/70 mb-4 max-w-xs">
+    <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-5 sm:p-6 h-full min-h-[200px] flex flex-col items-center justify-center text-center">
+      <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 uppercase tracking-wider mb-1">Budget Health Score</h2>
+      <p className="text-sm text-gray-500 dark:text-ink-50/65 mb-4 max-w-xs">
         Your weekly score lands every Monday morning. Want it now? Calculate the current week on demand.
       </p>
       <button
@@ -299,7 +299,7 @@ function EmptyStateWithCompute({ onComputed }: { onComputed: () => void }) {
         onClick={compute}
         disabled={busy}
         aria-busy={busy}
-        className="px-4 py-2 rounded-xl bg-brand-green text-white text-sm font-semibold hover:bg-emerald-800 transition-colors disabled:opacity-50 min-h-[44px]"
+        className="px-4 py-2 rounded-xl bg-brand-green dark:bg-pine-deep text-white text-sm font-semibold hover:bg-emerald-800 dark:hover:bg-evergreen transition-colors disabled:opacity-50 min-h-[44px]"
       >
         {busy ? "Calculating…" : "Calculate now"}
       </button>

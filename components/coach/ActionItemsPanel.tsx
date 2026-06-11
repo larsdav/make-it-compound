@@ -112,11 +112,11 @@ export default function ActionItemsPanel({ customerId, initialItems }: Props) {
 
   return (
     <section
-      className="bg-white dark:bg-dark-700 rounded-2xl p-5 shadow-sm"
+      className="bg-white dark:bg-ink-800 rounded-2xl p-5 shadow-sm"
       aria-labelledby={`${formId}-heading`}
     >
       <header className="flex items-baseline justify-between mb-1">
-        <h2 id={`${formId}-heading`} className="text-sm font-bold text-brand-black dark:text-paper">
+        <h2 id={`${formId}-heading`} className="text-sm font-bold text-brand-black dark:text-ink-50">
           Action items
           {openCount > 0 && (
             <span
@@ -136,7 +136,7 @@ export default function ActionItemsPanel({ customerId, initialItems }: Props) {
           {showForm ? "Cancel" : "+ Add"}
         </button>
       </header>
-      <p className="text-xs text-gray-500 dark:text-paper/70 mb-4">
+      <p className="text-xs text-gray-500 dark:text-ink-50/65 mb-4">
         Visible to the client in their Compound dashboard.
       </p>
 
@@ -152,7 +152,7 @@ export default function ActionItemsPanel({ customerId, initialItems }: Props) {
               required
               maxLength={140}
               autoFocus
-              className="w-full rounded-lg border border-stone-200 dark:border-dark-200 px-3 py-2 text-sm bg-white dark:bg-dark-800 text-brand-black dark:text-paper focus:outline-none focus:ring-2 focus:ring-brand-green"
+              className="w-full rounded-lg border border-stone-200 dark:border-white/5 px-3 py-2 text-sm bg-white dark:bg-ink-900 text-brand-black dark:text-ink-50 focus:outline-none focus:ring-2 focus:ring-brand-green"
             />
           </label>
           <label className="block">
@@ -163,24 +163,24 @@ export default function ActionItemsPanel({ customerId, initialItems }: Props) {
               onChange={(e) => setDetail(e.target.value)}
               placeholder="Add context (optional)"
               maxLength={2000}
-              className="w-full rounded-lg border border-stone-200 dark:border-dark-200 px-3 py-2 text-sm bg-white dark:bg-dark-800 text-brand-black dark:text-paper focus:outline-none focus:ring-2 focus:ring-brand-green"
+              className="w-full rounded-lg border border-stone-200 dark:border-white/5 px-3 py-2 text-sm bg-white dark:bg-ink-900 text-brand-black dark:text-ink-50 focus:outline-none focus:ring-2 focus:ring-brand-green"
             />
           </label>
-          <label className="flex items-center gap-2 text-xs text-gray-500 dark:text-paper/70">
+          <label className="flex items-center gap-2 text-xs text-gray-500 dark:text-ink-50/65">
             Due
             <input
               type="date"
               value={dueDate}
               onChange={(e) => setDueDate(e.target.value)}
               min={new Date().toISOString().slice(0, 10)}
-              className="rounded-lg border border-stone-200 dark:border-dark-200 px-2 py-1 text-xs bg-white dark:bg-dark-800 text-brand-black dark:text-paper"
+              className="rounded-lg border border-stone-200 dark:border-white/5 px-2 py-1 text-xs bg-white dark:bg-ink-900 text-brand-black dark:text-ink-50"
             />
           </label>
           <div className="text-right">
             <button
               type="submit"
               disabled={pending || !title.trim()}
-              className="min-h-[36px] px-3 py-1.5 rounded-lg bg-brand-green text-white text-xs font-semibold hover:bg-brand-green/85 disabled:opacity-50"
+              className="min-h-[36px] px-3 py-1.5 rounded-lg bg-brand-green dark:bg-pine-deep text-white text-xs font-semibold hover:bg-brand-green/85 disabled:opacity-50"
             >
               {pending ? "Saving…" : "Assign"}
             </button>
@@ -189,7 +189,7 @@ export default function ActionItemsPanel({ customerId, initialItems }: Props) {
       )}
 
       {items.length === 0 ? (
-        <div className="text-sm text-gray-500 dark:text-paper/70 italic py-4" role="status">
+        <div className="text-sm text-gray-500 dark:text-ink-50/65 italic py-4" role="status">
           <p>No action items yet.</p>
           <p className="text-xs mt-1">
             Tasks you assign here show up on the client&apos;s dashboard as a checklist.
@@ -203,7 +203,7 @@ export default function ActionItemsPanel({ customerId, initialItems }: Props) {
             return (
               <li
                 key={item.id}
-                className="flex items-start gap-2 py-2 border-t border-stone-100 dark:border-dark-300 first:border-t-0 group"
+                className="flex items-start gap-2 py-2 border-t border-stone-100 dark:border-white/8 first:border-t-0 group"
               >
                 <button
                   type="button"
@@ -214,23 +214,23 @@ export default function ActionItemsPanel({ customerId, initialItems }: Props) {
                   className={`mt-0.5 flex-shrink-0 w-5 h-5 rounded-full border-2 flex items-center justify-center transition-colors ${
                     isDone
                       ? "bg-brand-green border-brand-green text-white"
-                      : "border-stone-300 dark:border-dark-200 hover:border-brand-green"
+                      : "border-stone-300 dark:border-white/5 hover:border-brand-green"
                   }`}
                 >
                   {isDone && <span aria-hidden="true" className="text-xs leading-none">✓</span>}
                 </button>
                 <div className="flex-1 min-w-0">
-                  <p className={`text-sm ${isDone ? "line-through text-gray-500 dark:text-paper/70" : "text-brand-black dark:text-paper"}`}>
+                  <p className={`text-sm ${isDone ? "line-through text-gray-500 dark:text-ink-50/65" : "text-brand-black dark:text-ink-50"}`}>
                     {item.title}
                   </p>
                   {item.detail && !isDone && (
-                    <p className="text-xs text-gray-500 dark:text-paper/70 mt-0.5 line-clamp-2">{item.detail}</p>
+                    <p className="text-xs text-gray-500 dark:text-ink-50/65 mt-0.5 line-clamp-2">{item.detail}</p>
                   )}
                   {!isDone && (
                     <p className={`text-xs mt-1 ${
                       due.tone === "overdue" ? "text-rose-600 dark:text-rose-400 font-semibold"
                       : due.tone === "soon"  ? "text-amber-600 font-semibold"
-                      : "text-gray-500 dark:text-paper/70"
+                      : "text-gray-500 dark:text-ink-50/65"
                     }`}>
                       {due.label}
                     </p>
@@ -242,7 +242,7 @@ export default function ActionItemsPanel({ customerId, initialItems }: Props) {
                   disabled={item.id.startsWith("tmp-")}
                   aria-label="Remove"
                   title="Remove from client's list"
-                  className="flex-shrink-0 text-gray-300 hover:text-rose-600 dark:text-paper/40 dark:hover:text-rose-400 opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity min-h-[24px] px-1"
+                  className="flex-shrink-0 text-gray-300 hover:text-rose-600 dark:text-ink-50/40 dark:hover:text-rose-400 opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity min-h-[24px] px-1"
                 >
                   <span aria-hidden="true">×</span>
                 </button>

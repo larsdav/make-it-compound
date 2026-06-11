@@ -18,8 +18,10 @@ The brand greens (Pine `#1C8A64`, Mint `#5FC79B`) and gold (`#F2BD55`) are
 accent colors that pop against these neutral surfaces. Green = interactive/
 active/success, gold = warning/premium, low-alpha white = borders/structure.
 The deep-evergreen `dark-900…100` scale still exists for decorative brand
-surfaces (gradients, featured cards) only. (The web portal's dark mode still
-uses deep-evergreen surfaces — its ink adoption is a tracked follow-up.)
+surfaces (gradients, featured cards) only. (The web portal adopted the same
+ink scale on 2026-06-11 — both platforms now share one dark palette, and
+`packages/shared/brand.ts` is the canonical token source for all four
+definition sites.)
 
 **Rules:**
 - Never hardcode a hex value in a screen or component; never reference brand

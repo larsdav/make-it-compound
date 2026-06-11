@@ -297,6 +297,7 @@ dashboard banner. Spec: [budgets-goals-debts.md](../specs/budgets-goals-debts.md
 | **Tax Summary** | `/app/taxes` | Tax-relevant category rollups. |
 | **Interest paid** | `/app/interest` | Interest paid across debts; links to taxes/goals. |
 | **Retirement** | `/app/retirement` | Holdings per investment account (Plaid-synced or manual) + projection from each fund's 10y CAGR/volatility (fund-metrics drain, FMP). Re-enabled 2026-06-10. |
+| **Ask Compound** | `/app/ask` | AI Q&A over your own data (`POST /api/ask` — Workers-AI classify→answer, [specs/ai-features.md](../specs/ai-features.md)). Stateless, plain-text answers, observe-not-advise. |
 
 ### 6.8 Coach connection (consumer side)
 

@@ -86,7 +86,7 @@ export default function ReadyToAssign({
     >
       <div className="flex items-baseline justify-between gap-4">
         <div>
-          <p className="text-xs font-medium text-gray-500 dark:text-paper/70">
+          <p className="text-xs font-medium text-gray-500 dark:text-ink-50/65">
             {tone === "negative" ? "Over-Assigned" : "Ready to Assign"}
           </p>
           <p className={`text-2xl font-bold ${amountColor}`}>
@@ -94,20 +94,20 @@ export default function ReadyToAssign({
             {fmt(leftToAssign)}
           </p>
           {showReconcile && (
-            <p className="mt-0.5 text-xs text-gray-500 dark:text-paper/70">
+            <p className="mt-0.5 text-xs text-gray-500 dark:text-ink-50/65">
               Expecting {fmt(incomeCents)} this month · {fmt(receivedCents!)} received
               so far
             </p>
           )}
           {upcomingCents > 0 && (
-            <p className="mt-0.5 text-xs text-gray-500 dark:text-paper/70">
+            <p className="mt-0.5 text-xs text-gray-500 dark:text-ink-50/65">
               📅 {fmt(upcomingCents)} in bills still due this month
               {upcomingLabels.length > 0 && ` (${fmtList(upcomingLabels)})`} — keep some
               unassigned to cover them.
             </p>
           )}
         </div>
-        <p className="max-w-[55%] text-right text-sm text-gray-600 dark:text-paper/80">
+        <p className="max-w-[55%] text-right text-sm text-gray-600 dark:text-ink-50/80">
           {tone === "positive" &&
             "Give every dollar a job — assign what's left to a category below."}
           {tone === "zero" && "🎯 Every dollar has a job. That's a finished budget."}

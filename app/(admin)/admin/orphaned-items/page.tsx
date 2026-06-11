@@ -65,17 +65,17 @@ export default async function OrphanedItemsPage() {
     <div className="max-w-5xl mx-auto px-6 lg:px-10 py-10 lg:py-14">
       <header className="mb-8">
         <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-2">Admin</p>
-        <h1 className="text-3xl lg:text-4xl font-bold text-brand-black dark:text-paper">Orphaned Plaid items</h1>
-        <p className="text-sm text-gray-600 dark:text-paper/70 mt-2 max-w-2xl">
+        <h1 className="text-3xl lg:text-4xl font-bold text-brand-black dark:text-ink-50">Orphaned Plaid items</h1>
+        <p className="text-sm text-gray-600 dark:text-ink-50/65 mt-2 max-w-2xl">
           Plaid Items whose owning user has a cancelled subscription. We never auto-revoke —
           the user may resubscribe. Confirm revocation here to stop incurring the per-Item cost.
         </p>
       </header>
 
-      <section className="bg-white dark:bg-dark-700 rounded-2xl shadow-sm overflow-hidden">
+      <section className="bg-white dark:bg-ink-800 rounded-2xl shadow-sm overflow-hidden">
         <div className="overflow-x-auto">
         <table className="w-full min-w-[560px] text-sm">
-          <thead className="bg-stone-50 dark:bg-dark-600 text-xs uppercase tracking-wider text-gray-500">
+          <thead className="bg-stone-50 dark:bg-ink-750 text-xs uppercase tracking-wider text-gray-500">
             <tr>
               <th className="text-left px-6 py-3">User</th>
               <th className="text-left px-6 py-3">Items</th>
@@ -86,13 +86,13 @@ export default async function OrphanedItemsPage() {
           </thead>
           <tbody>
             {groupedRows.map((r) => (
-              <tr key={r.user_id} className="border-t border-stone-100 dark:border-dark-300">
+              <tr key={r.user_id} className="border-t border-stone-100 dark:border-white/8">
                 <td className="px-6 py-4">
                   <Link href={`/admin/users/${r.user_id}`} className="font-mono text-xs text-brand-green hover:underline">
                     {r.user_id.slice(0, 8)}…
                   </Link>
                 </td>
-                <td className="px-6 py-4 text-brand-black dark:text-paper font-semibold">{r.items}</td>
+                <td className="px-6 py-4 text-brand-black dark:text-ink-50 font-semibold">{r.items}</td>
                 <td className="px-6 py-4 text-gray-500 text-xs">{formatDate(r.detected_at)}</td>
                 <td className="px-6 py-4 text-gray-500 text-xs">{r.subscription_status ?? "—"}</td>
                 <td className="px-6 py-4 text-right">
@@ -109,7 +109,7 @@ export default async function OrphanedItemsPage() {
                     <input type="hidden" name="userId" value={r.user_id} />
                     <button
                       type="submit"
-                      className="text-xs px-3 py-1.5 rounded-lg bg-stone-200 dark:bg-dark-600 text-gray-700 dark:text-paper/80 hover:bg-stone-300"
+                      className="text-xs px-3 py-1.5 rounded-lg bg-stone-200 dark:bg-ink-750 text-gray-700 dark:text-ink-50/80 hover:bg-stone-300"
                     >
                       Dismiss
                     </button>

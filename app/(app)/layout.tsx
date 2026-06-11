@@ -84,7 +84,7 @@ export default async function AppLayout({
       <TimezoneSync storedTimezone={profile?.preferredTimezone ?? null} />
       <ServiceWorkerRegister />
       <InstallPrompt />
-      <div className="min-h-screen flex bg-brand-cream dark:bg-dark-800">
+      <div className="min-h-screen flex bg-brand-cream dark:bg-ink-900">
         <PortalSidebar
           isAdmin={profile?.role === "admin"}
           isCoach={profile?.role === "coach" || profile?.role === "admin"}
@@ -117,7 +117,7 @@ export default async function AppLayout({
                 `absolute` bell could. The bar stretches full-width inside the
                 flex column and provides its own height, pushing content down
                 cleanly instead of being painted over. */}
-          <div className="fixed top-[10px] right-[104px] z-50 flex items-center gap-1 lg:sticky lg:top-0 lg:right-auto lg:z-30 lg:h-14 lg:px-8 lg:justify-end lg:border-b lg:border-stone-200/70 lg:bg-brand-cream/80 lg:backdrop-blur-sm dark:lg:border-dark-300/60 dark:lg:bg-dark-800/80">
+          <div className="fixed top-[10px] right-[104px] z-50 flex items-center gap-1 lg:sticky lg:top-0 lg:right-auto lg:z-30 lg:h-14 lg:px-8 lg:justify-end lg:border-b lg:border-stone-200/70 lg:bg-brand-cream/80 lg:backdrop-blur-sm dark:lg:border-white/5 dark:lg:bg-ink-900/80">
             <NotificationsBellMount userId={user.id} />
           </div>
           <div className="flex-1">{children}</div>

@@ -63,10 +63,10 @@ export function Inline1098Form(p: Inline1098FormProps) {
           {p.mortgage1098Cents || p.student1098Cents ? "Edit 1098 amounts here" : "Enter 1098 amounts here"}
         </button>
       ) : (
-        <div className="bg-white dark:bg-dark-700 rounded-xl p-3 mt-2 space-y-2 border border-stone-200 dark:border-dark-300">
+        <div className="bg-white dark:bg-ink-800 rounded-xl p-3 mt-2 space-y-2 border border-stone-200 dark:border-white/8">
           {p.mortgageEstCents > 0 && (
             <label className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-2 text-xs">
-              <span className="sm:w-32 text-gray-600 dark:text-paper/70">1098 Box 1 (mortgage)</span>
+              <span className="sm:w-32 text-gray-600 dark:text-ink-50/65">1098 Box 1 (mortgage)</span>
               <div className="flex items-center gap-1 flex-1 min-w-0">
                 <span className="text-gray-400">$</span>
                 <input
@@ -74,14 +74,14 @@ export function Inline1098Form(p: Inline1098FormProps) {
                   aria-label="1098 Box 1 mortgage interest"
                   onChange={(e) => setMort(e.target.value)}
                   placeholder={(p.mortgageEstCents / 100).toFixed(2)}
-                  className="flex-1 min-w-0 px-2 py-1 rounded border border-stone-300 dark:border-dark-200 bg-white dark:bg-dark-800 text-sm"
+                  className="flex-1 min-w-0 px-2 py-1 rounded border border-stone-300 dark:border-white/5 bg-white dark:bg-ink-900 text-sm"
                 />
               </div>
             </label>
           )}
           {p.studentEstCents > 0 && (
             <label className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-2 text-xs">
-              <span className="sm:w-32 text-gray-600 dark:text-paper/70">1098-E (student)</span>
+              <span className="sm:w-32 text-gray-600 dark:text-ink-50/65">1098-E (student)</span>
               <div className="flex items-center gap-1 flex-1 min-w-0">
                 <span className="text-gray-400">$</span>
                 <input
@@ -89,7 +89,7 @@ export function Inline1098Form(p: Inline1098FormProps) {
                   aria-label="1098-E student loan interest"
                   onChange={(e) => setStud(e.target.value)}
                   placeholder={(p.studentEstCents / 100).toFixed(2)}
-                  className="flex-1 min-w-0 px-2 py-1 rounded border border-stone-300 dark:border-dark-200 bg-white dark:bg-dark-800 text-sm"
+                  className="flex-1 min-w-0 px-2 py-1 rounded border border-stone-300 dark:border-white/5 bg-white dark:bg-ink-900 text-sm"
                 />
               </div>
             </label>
@@ -97,11 +97,11 @@ export function Inline1098Form(p: Inline1098FormProps) {
           <div className="flex gap-2 pt-1">
             <button
               onClick={save} disabled={pending}
-              className="text-xs font-bold bg-brand-green text-white px-3 py-1.5 rounded-lg hover:bg-brand-green/90 disabled:opacity-60"
+              className="text-xs font-bold bg-brand-green dark:bg-pine-deep text-white px-3 py-1.5 rounded-lg hover:bg-brand-green/90 disabled:opacity-60"
             >{pending ? "Saving…" : "Save"}</button>
             <button
               onClick={() => setOpen(false)}
-              className="text-xs font-semibold text-gray-500 px-3 py-1.5 rounded-lg hover:bg-stone-100 dark:hover:bg-dark-600"
+              className="text-xs font-semibold text-gray-500 px-3 py-1.5 rounded-lg hover:bg-stone-100 dark:hover:bg-ink-750"
             >Cancel</button>
           </div>
         </div>
@@ -186,7 +186,7 @@ export function ManualAprForm(p: ManualAprFormProps) {
         type="text" inputMode="decimal" value={apr} autoFocus maxLength={6}
         aria-label={`APR for ${p.accountName}`}
         onChange={(e) => setApr(e.target.value)} placeholder="0.00"
-        className="w-16 px-1.5 py-0.5 text-[11px] rounded border border-stone-300 dark:border-dark-200 bg-white dark:bg-dark-800"
+        className="w-16 px-1.5 py-0.5 text-[11px] rounded border border-stone-300 dark:border-white/5 bg-white dark:bg-ink-900"
       />
       <span className="text-[10px] text-gray-400">%</span>
       <button
@@ -264,7 +264,7 @@ export function PayoffSlider(p: PayoffSliderProps) {
             type="text" inputMode="numeric" value={inputVal} maxLength={6}
             aria-label="Extra monthly payment in dollars"
             onChange={(e) => handleInput(e.target.value)}
-            className="w-16 px-1.5 py-0.5 text-xs rounded border border-amber-300 dark:border-amber-800 bg-white dark:bg-dark-800 text-amber-900 dark:text-amber-100 text-right"
+            className="w-16 px-1.5 py-0.5 text-xs rounded border border-amber-300 dark:border-amber-800 bg-white dark:bg-ink-900 text-amber-900 dark:text-amber-100 text-right"
           />
         </div>
       </div>

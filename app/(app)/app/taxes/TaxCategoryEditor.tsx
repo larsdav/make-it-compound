@@ -40,13 +40,13 @@ export default function TaxCategoryEditor({ categories, taxLineLabels }: Props) 
   const untagged = cats.filter((c) => c.taxLine === null);
 
   return (
-    <div className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm overflow-hidden">
+    <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm overflow-hidden">
       <button
         onClick={() => setOpen((v) => !v)}
         className="w-full flex items-center justify-between px-5 py-4 text-left"
       >
         <div>
-          <h2 className="text-sm font-bold text-brand-black dark:text-paper">Tag Categories as Deductible</h2>
+          <h2 className="text-sm font-bold text-brand-black dark:text-ink-50">Tag Categories as Deductible</h2>
           <p className="text-xs text-gray-400 mt-0.5">
             {tagged.length > 0
               ? `${tagged.length} categor${tagged.length === 1 ? "y" : "ies"} tagged`
@@ -62,11 +62,11 @@ export default function TaxCategoryEditor({ categories, taxLineLabels }: Props) 
       </button>
 
       {open && (
-        <div className="border-t border-stone-100 dark:border-dark-300">
+        <div className="border-t border-stone-100 dark:border-white/8">
           {tagged.length > 0 && (
             <>
               <p className="px-5 pt-4 pb-2 text-xs font-bold text-gray-400 uppercase tracking-wider">Tagged</p>
-              <div className="divide-y divide-stone-50 dark:divide-dark-300">
+              <div className="divide-y divide-stone-50 dark:divide-white/8">
                 {tagged.map((c) => (
                   <CategoryRow
                     key={c.id} cat={c}
@@ -80,10 +80,10 @@ export default function TaxCategoryEditor({ categories, taxLineLabels }: Props) 
           )}
           {untagged.length > 0 && (
             <>
-              <p className="px-5 pt-4 pb-2 text-xs font-bold text-gray-400 uppercase tracking-wider border-t border-stone-100 dark:border-dark-300">
+              <p className="px-5 pt-4 pb-2 text-xs font-bold text-gray-400 uppercase tracking-wider border-t border-stone-100 dark:border-white/8">
                 Not tagged
               </p>
-              <div className="divide-y divide-stone-50 dark:divide-dark-300">
+              <div className="divide-y divide-stone-50 dark:divide-white/8">
                 {untagged.map((c) => (
                   <CategoryRow
                     key={c.id} cat={c}
@@ -118,13 +118,13 @@ function CategoryRow({
         {cat.icon}
       </div>
       <div className="flex-1 min-w-0">
-        <p className="text-sm text-brand-black dark:text-paper truncate">{cat.name}</p>
+        <p className="text-sm text-brand-black dark:text-ink-50 truncate">{cat.name}</p>
       </div>
       <select
         value={cat.taxLine ?? ""}
         onChange={(e) => onChange(e.target.value || null)}
         disabled={saving}
-        className="text-xs border border-stone-200 dark:border-dark-200 rounded-lg px-2 py-1.5 bg-white dark:bg-dark-600 text-brand-black dark:text-paper focus:outline-none focus:ring-2 focus:ring-brand-green disabled:opacity-50 max-w-40"
+        className="text-xs border border-stone-200 dark:border-white/5 rounded-lg px-2 py-1.5 bg-white dark:bg-ink-750 text-brand-black dark:text-ink-50 focus:outline-none focus:ring-2 focus:ring-brand-green disabled:opacity-50 max-w-40"
       >
         <option value="">Not deductible</option>
         {Object.entries(taxLineLabels).map(([key, label]) => (

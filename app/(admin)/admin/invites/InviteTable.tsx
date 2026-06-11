@@ -65,25 +65,25 @@ function InviteRow({ inv }: { inv: Invite }) {
 
   return (
     <>
-      <tr className="hover:bg-stone-50 dark:hover:bg-dark-600">
+      <tr className="hover:bg-stone-50 dark:hover:bg-ink-750">
         <td className="px-6 py-4">
           {(inv.first_name || inv.last_name) && (
-            <p className="font-medium text-brand-black dark:text-paper">
+            <p className="font-medium text-brand-black dark:text-ink-50">
               {[inv.first_name, inv.last_name].filter(Boolean).join(" ")}
               {inv.household_size ? (
                 <span className="ml-1.5 text-xs text-gray-400">· {inv.household_size} person{inv.household_size !== 1 ? "s" : ""}</span>
               ) : null}
             </p>
           )}
-          <p className="text-sm text-gray-500 dark:text-paper/70 truncate max-w-[200px]">{inv.email}</p>
+          <p className="text-sm text-gray-500 dark:text-ink-50/65 truncate max-w-[200px]">{inv.email}</p>
         </td>
         <td className="px-6 py-4">
           <span className={`inline-block text-xs font-semibold px-2.5 py-1 rounded-full ${status.cls}`}>
             {status.label}
           </span>
         </td>
-        <td className="px-6 py-4 text-gray-500 dark:text-paper/70">{formatDate(inv.created_at)}</td>
-        <td className="px-6 py-4 text-gray-500 dark:text-paper/70">{formatDate(inv.expires_at)}</td>
+        <td className="px-6 py-4 text-gray-500 dark:text-ink-50/65">{formatDate(inv.created_at)}</td>
+        <td className="px-6 py-4 text-gray-500 dark:text-ink-50/65">{formatDate(inv.expires_at)}</td>
         <td className="px-6 py-4">
           {!redeemed && (
             <button
@@ -107,7 +107,7 @@ function InviteRow({ inv }: { inv: Invite }) {
             )}
             {result && (
               <div className="bg-brand-green-light border border-brand-green/20 rounded-xl px-4 py-3 text-sm">
-                <p className="font-semibold text-brand-black dark:text-paper mb-1">
+                <p className="font-semibold text-brand-black dark:text-ink-50 mb-1">
                   {result.emailSent
                     ? `Email sent to ${inv.email} — expires ${formatDate(result.expires)}`
                     : `Email failed — share this link manually (expires ${formatDate(result.expires)}):`}
@@ -134,7 +134,7 @@ export default function InviteTable({ invites }: { invites: Invite[] }) {
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-sm min-w-[540px]">
-        <thead className="bg-stone-50 dark:bg-dark-600 text-xs font-bold text-gray-500 dark:text-paper/70 uppercase tracking-wider">
+        <thead className="bg-stone-50 dark:bg-ink-750 text-xs font-bold text-gray-500 dark:text-ink-50/65 uppercase tracking-wider">
           <tr>
             <th className="text-left px-6 py-3">Client</th>
             <th className="text-left px-6 py-3">Status</th>
@@ -143,7 +143,7 @@ export default function InviteTable({ invites }: { invites: Invite[] }) {
             <th className="text-left px-6 py-3"></th>
           </tr>
         </thead>
-        <tbody className="divide-y divide-stone-100 dark:divide-dark-300">
+        <tbody className="divide-y divide-stone-100 dark:divide-white/8">
           {invites.map((inv) => <InviteRow key={inv.id} inv={inv} />)}
         </tbody>
       </table>

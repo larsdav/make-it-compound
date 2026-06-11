@@ -27,7 +27,7 @@ export function RulesSkeleton() {
         {Array.from({ length: 4 }, (_, i) => (
           <div
             key={i}
-            className="h-12 bg-white dark:bg-dark-700 rounded-xl border border-stone-200/70 dark:border-dark-300 px-4 flex items-center gap-3"
+            className="h-12 bg-white dark:bg-ink-800 rounded-xl border border-stone-200/70 dark:border-white/8 px-4 flex items-center gap-3"
           >
             <Skeleton className="h-3.5 w-44 flex-1 max-w-[260px]" rounded="sm" delay={i * STAGGER} />
             <Skeleton className="h-5 w-24 rounded-full ml-auto" tone="subtle" delay={i * STAGGER} />

@@ -30,11 +30,11 @@ export function CoachDashboardSkeleton() {
       </div>
 
       {/* Clients table card */}
-      <div className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm overflow-hidden">
-        <div className="px-6 py-3 border-b border-stone-100 dark:border-dark-300">
+      <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm overflow-hidden">
+        <div className="px-6 py-3 border-b border-stone-100 dark:border-white/8">
           <Skeleton className="h-3 w-32" rounded="sm" />
         </div>
-        <div className="divide-y divide-stone-100 dark:divide-dark-300">
+        <div className="divide-y divide-stone-100 dark:divide-white/8">
           {[0, 1, 2, 3, 4].map((i) => (
             <ClientCardSkeleton key={i} delay={i * STAGGER} />
           ))}

@@ -15,6 +15,7 @@
 import * as Sentry from "@sentry/react-native";
 import type {
   AccountsResponse,
+  AskResponse,
   BillsResponse,
   BudgetsResponse,
   BudgetPutBody,
@@ -38,6 +39,7 @@ import type {
   MonthlyReportsListResponse,
   NetWorthMilestoneResponse,
   NetWorthSnapshotsResponse,
+  NoteSummaryResponse,
   NotificationsResponse,
   SessionBriefResponse,
   PlaidLinkTokenResponse,
@@ -432,10 +434,12 @@ export const api = {
   },
 
   ask: {
-    /** Deterministic "ask your money" — parses intent, runs one aggregate.
-     *  Unrecognised questions still 200 with a friendly hint. */
+    /** AI "Ask Compound" — Workers-AI classify→answer pipeline over the
+     *  user's own data slices (lib/ai/ask.ts). Always 200 with a plain-text
+     *  answer once past validation; off-topic/failed turns return canned
+     *  redirect/fallback strings. Stateless — no history sent or stored. */
     question: (question: string) =>
-      request<{ answer: string; understood: boolean; intent: Json | null }>("/api/ask", {
+      request<AskResponse>("/api/ask", {
         method: "POST",
         body: { question },
       }),
@@ -580,6 +584,7 @@ export const api = {
       ),
     markRead: (id: string) =>
       request<Json>(`/api/notifications/${id}`, { method: "PATCH", body: { read: true } }),
+    dismiss: (id: string) => request<Json>(`/api/notifications/${id}`, { method: "DELETE" }),
     getPreferences: () =>
       request<NotificationPreferences>("/api/notifications/preferences"),
     updatePreferences: (patch: NotificationPreferencesPatch) =>
@@ -800,6 +805,12 @@ export const api = {
     /** Coach-private session notes, newest first. */
     getNotes: (clientId: string) =>
       request<SessionNotesResponse>(`/api/coach/clients/${clientId}/notes`),
+    /** AI recap of one note (24h server cache; `summary: null` = no summary
+     *  available — render nothing, never an error). */
+    getNoteSummary: (clientId: string, noteId: string) =>
+      request<NoteSummaryResponse>(
+        `/api/coach/clients/${clientId}/notes/${noteId}/summary`,
+      ),
     createNote: (clientId: string, body: { note: string; sessionDate?: string }) =>
       request<SessionNoteCreateResponse>(`/api/coach/clients/${clientId}/notes`, {
         method: "POST",

@@ -38,14 +38,14 @@ export function ClientDetailSkeleton() {
         </div>
 
         {/* Snapshot detail card */}
-        <div className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm overflow-hidden">
-          <div className="px-6 py-3 border-b border-stone-100 dark:border-dark-300">
+        <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm overflow-hidden">
+          <div className="px-6 py-3 border-b border-stone-100 dark:border-white/8">
             <Skeleton className="h-3 w-32" rounded="sm" />
           </div>
           {[0, 1, 2, 3, 4].map((i) => (
             <div
               key={i}
-              className="px-6 py-4 border-t border-stone-100 dark:border-dark-300 flex items-center gap-4"
+              className="px-6 py-4 border-t border-stone-100 dark:border-white/8 flex items-center gap-4"
             >
               <Skeleton className="h-4 flex-1" rounded="sm" delay={i * STAGGER} />
               <Skeleton className="h-4 w-24" rounded="sm" delay={i * STAGGER} />

@@ -1,7 +1,8 @@
 /**
  * Brand palette — sourced from the canonical brand token file
- * `packages/shared/brand.ts` (mirror of web `lib/brand.ts`; visual spec
- * /logo/brand-sheet.html). Never hardcode a hex in a screen or component —
+ * `packages/shared/brand.ts` (the source of truth, mirrored to web
+ * `lib/brand.ts`; visual spec /logo/brand-sheet.html). Never hardcode a hex
+ * in a screen or component —
  * add a semantic token here (and mirror it in mobile/tailwind.config.js,
  * which cannot require TS and carries the same values as literals).
  *

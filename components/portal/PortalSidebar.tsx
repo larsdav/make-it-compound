@@ -50,6 +50,7 @@ const NAV: NavItem[] = [
   { label: "Forecast",     href: "/app/forecast",     icon: ForecastIcon, section: "planning" },
   { label: "Retirement",   href: "/app/retirement",   icon: ChartIcon,    section: "planning" },
   { label: "Subscriptions",href: "/app/subscriptions",icon: RepeatIcon,   section: "planning" },
+  { label: "Ask Compound", href: "/app/ask",          icon: AskIcon,      section: "planning" },
 
   { label: "Tax Summary",  href: "/app/taxes",        icon: TaxIcon,      section: "taxes" },
   { label: "Interest Paid",href: "/app/interest",     icon: InterestIcon, section: "taxes" },
@@ -111,10 +112,10 @@ function Tooltip({ label }: { label: string }) {
   return (
     <div
       aria-hidden="true"
-      className="pointer-events-none absolute left-full top-1/2 -translate-y-1/2 ml-3 px-2.5 py-1.5 bg-gray-900 dark:bg-dark-500 text-white text-xs font-medium rounded-lg whitespace-nowrap opacity-0 group-hover/tip:opacity-100 transition-opacity z-[200] shadow-lg"
+      className="pointer-events-none absolute left-full top-1/2 -translate-y-1/2 ml-3 px-2.5 py-1.5 bg-gray-900 dark:bg-ink-700 text-white text-xs font-medium rounded-lg whitespace-nowrap opacity-0 group-hover/tip:opacity-100 transition-opacity z-[200] shadow-lg"
     >
       {label}
-      <span className="absolute right-full top-1/2 -translate-y-1/2 border-[5px] border-transparent border-r-gray-900 dark:border-r-dark-200" />
+      <span className="absolute right-full top-1/2 -translate-y-1/2 border-[5px] border-transparent border-r-gray-900 dark:border-r-white/5" />
     </div>
   );
 }
@@ -205,8 +206,8 @@ function NavLinks({ pathname, isAdmin, isCoach, userEmail, userFullName, avatarK
                 const active = navContext === ctx;
                 const isStaff = ctx !== "client";
                 const cls = isStaff
-                  ? active ? "bg-amber-100 dark:bg-dark-500 text-amber-700 dark:text-brand-gold-light" : "text-gray-500 dark:text-paper/70 hover:bg-amber-50 dark:hover:bg-dark-600 hover:text-amber-700 dark:hover:text-brand-gold-light"
-                  : active ? "bg-stone-200 dark:bg-dark-500 text-brand-black dark:text-paper" : "text-gray-500 dark:text-paper/70 hover:bg-stone-100 dark:hover:bg-dark-600";
+                  ? active ? "bg-amber-100 dark:bg-ink-700 text-amber-700 dark:text-brand-gold-light" : "text-gray-500 dark:text-ink-50/65 hover:bg-amber-50 dark:hover:bg-ink-750 hover:text-amber-700 dark:hover:text-brand-gold-light"
+                  : active ? "bg-stone-200 dark:bg-ink-700 text-brand-black dark:text-ink-50" : "text-gray-500 dark:text-ink-50/65 hover:bg-stone-100 dark:hover:bg-ink-750";
                 return (
                   <div key={ctx} className="relative group/tip w-full">
                     <Link
@@ -225,15 +226,15 @@ function NavLinks({ pathname, isAdmin, isCoach, userEmail, userFullName, avatarK
             </div>
           ) : (
             // Full-width pill switcher in expanded mode
-            <div className="flex rounded-xl bg-stone-100 dark:bg-dark-600 p-1 mb-4 mx-3" role="tablist" aria-label="Navigation context">
+            <div className="flex rounded-xl bg-stone-100 dark:bg-ink-750 p-1 mb-4 mx-3" role="tablist" aria-label="Navigation context">
               {tabs.map(({ ctx, href, label }) => {
                 const active = navContext === ctx;
                 const isStaff = ctx !== "client";
                 const cls = active
                   ? isStaff
-                    ? "bg-white dark:bg-dark-500 text-amber-700 dark:text-brand-gold-light shadow-sm"
-                    : "bg-white dark:bg-dark-500 text-brand-black dark:text-paper shadow-sm"
-                  : "text-gray-600 dark:text-paper/70 hover:text-gray-700 dark:hover:text-paper/80";
+                    ? "bg-white dark:bg-ink-700 text-amber-700 dark:text-brand-gold-light shadow-sm"
+                    : "bg-white dark:bg-ink-700 text-brand-black dark:text-ink-50 shadow-sm"
+                  : "text-gray-600 dark:text-ink-50/65 hover:text-gray-700 dark:hover:text-ink-50/80";
                 return (
                   <Link
                     key={ctx}
@@ -262,7 +263,7 @@ function NavLinks({ pathname, isAdmin, isCoach, userEmail, userFullName, avatarK
           return (
             <div
               key={section}
-              className={`${idx > 0 ? "mt-3 pt-3 border-t border-stone-100 dark:border-dark-300" : ""} ${collapsed ? "px-2" : "px-3"}`}
+              className={`${idx > 0 ? "mt-3 pt-3 border-t border-stone-100 dark:border-white/8" : ""} ${collapsed ? "px-2" : "px-3"}`}
             >
               {/* Section label — toggle button when expanded, hidden when collapsed */}
               {label && !collapsed && (
@@ -270,7 +271,7 @@ function NavLinks({ pathname, isAdmin, isCoach, userEmail, userFullName, avatarK
                   type="button"
                   onClick={() => toggleSection(section)}
                   aria-expanded={sectionOpen}
-                  className="w-full flex items-center justify-between px-3 pb-1.5 pt-0.5 text-xs font-bold text-gray-500 dark:text-paper/70 uppercase tracking-widest hover:text-gray-500 dark:hover:text-paper/70 transition-colors group/sec"
+                  className="w-full flex items-center justify-between px-3 pb-1.5 pt-0.5 text-xs font-bold text-gray-500 dark:text-ink-50/65 uppercase tracking-widest hover:text-gray-500 dark:hover:text-ink-50/65 transition-colors group/sec"
                 >
                   {label}
                   <svg
@@ -289,8 +290,8 @@ function NavLinks({ pathname, isAdmin, isCoach, userEmail, userFullName, avatarK
 
                   if (collapsed) {
                     const iconColorClass = isStaff
-                      ? active ? "bg-brand-gold/10 text-amber-700 dark:text-brand-gold-light" : "text-gray-500 dark:text-paper/70 hover:bg-amber-50 dark:hover:bg-dark-600 hover:text-amber-700 dark:hover:text-brand-gold-light"
-                      : active ? "bg-brand-green text-white" : "text-gray-500 dark:text-paper/70 hover:bg-stone-100 dark:hover:bg-dark-600 hover:text-brand-green";
+                      ? active ? "bg-brand-gold/10 text-amber-700 dark:text-brand-gold-light" : "text-gray-500 dark:text-ink-50/65 hover:bg-amber-50 dark:hover:bg-ink-750 hover:text-amber-700 dark:hover:text-brand-gold-light"
+                      : active ? "bg-brand-green dark:bg-pine-deep text-white" : "text-gray-500 dark:text-ink-50/65 hover:bg-stone-100 dark:hover:bg-ink-750 hover:text-brand-green";
                     return (
                       <div key={href} className="relative group/tip">
                         <Link
@@ -310,11 +311,11 @@ function NavLinks({ pathname, isAdmin, isCoach, userEmail, userFullName, avatarK
 
                   const baseClass = "flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors group";
                   const stateClass = isStaff
-                    ? active ? "bg-brand-gold/10 text-amber-700 dark:text-brand-gold-light" : "text-gray-600 dark:text-paper/80 hover:bg-amber-50 dark:hover:bg-dark-600 hover:text-amber-700 dark:hover:text-brand-gold-light"
-                    : active ? "bg-brand-green text-white" : "text-gray-600 dark:text-paper/80 hover:bg-stone-50 dark:hover:bg-dark-600 hover:text-brand-black dark:hover:text-paper";
+                    ? active ? "bg-brand-gold/10 text-amber-700 dark:text-brand-gold-light" : "text-gray-600 dark:text-ink-50/80 hover:bg-amber-50 dark:hover:bg-ink-750 hover:text-amber-700 dark:hover:text-brand-gold-light"
+                    : active ? "bg-brand-green dark:bg-pine-deep text-white" : "text-gray-600 dark:text-ink-50/80 hover:bg-stone-50 dark:hover:bg-ink-750 hover:text-brand-black dark:hover:text-ink-50";
                   const iconClass = isStaff
                     ? "text-amber-700 dark:text-brand-gold-light"
-                    : active ? "text-white" : "text-gray-500 dark:text-paper/70 group-hover:text-brand-green transition-colors";
+                    : active ? "text-white" : "text-gray-500 dark:text-ink-50/65 group-hover:text-brand-green transition-colors";
                   return (
                     <Link
                       key={href}
@@ -337,7 +338,7 @@ function NavLinks({ pathname, isAdmin, isCoach, userEmail, userFullName, avatarK
 
       {/* ── User footer ── */}
       {collapsed ? (
-        <div className="border-t border-stone-100 dark:border-dark-300 py-4 flex flex-col items-center gap-3">
+        <div className="border-t border-stone-100 dark:border-white/8 py-4 flex flex-col items-center gap-3">
           <div className="relative group/tip">
             <div className="cursor-default">
               <UserAvatar avatarKey={avatarKey} email={userEmail} name={userFullName} size={32} />
@@ -349,7 +350,7 @@ function NavLinks({ pathname, isAdmin, isCoach, userEmail, userFullName, avatarK
               type="button"
               onClick={onSignOut}
               aria-label="Sign out"
-              className="flex items-center justify-center w-8 h-8 rounded-lg text-gray-500 dark:text-paper/70 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors"
+              className="flex items-center justify-center w-8 h-8 rounded-lg text-gray-500 dark:text-ink-50/65 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors"
             >
               <SignOutIcon />
             </button>
@@ -358,23 +359,23 @@ function NavLinks({ pathname, isAdmin, isCoach, userEmail, userFullName, avatarK
           <ThemeToggle />
         </div>
       ) : (
-        <div className="border-t border-stone-100 dark:border-dark-300 px-4 py-4">
+        <div className="border-t border-stone-100 dark:border-white/8 px-4 py-4">
           <div className="flex items-center gap-3 mb-3">
             <UserAvatar avatarKey={avatarKey} email={userEmail} name={userFullName} size={32} />
-            <p className="text-xs text-gray-500 dark:text-paper/70 truncate min-w-0">{userEmail}</p>
+            <p className="text-xs text-gray-500 dark:text-ink-50/65 truncate min-w-0">{userEmail}</p>
           </div>
           <div className="flex items-center justify-between">
             <button
               type="button"
               onClick={onSignOut}
-              className="flex items-center gap-2 text-xs text-gray-500 dark:text-paper/70 hover:text-rose-500 transition-colors py-1.5 -my-1.5"
+              className="flex items-center gap-2 text-xs text-gray-500 dark:text-ink-50/65 hover:text-rose-500 transition-colors py-1.5 -my-1.5"
             >
               <SignOutIcon />
               Sign out
             </button>
             <ThemeToggle />
           </div>
-          <p className="mt-3 text-[10px] leading-snug text-gray-500 dark:text-paper/70">
+          <p className="mt-3 text-[10px] leading-snug text-gray-500 dark:text-ink-50/65">
             Compound is a budgeting tool, not financial advice.{" "}
             <Link
               href="/disclaimer"
@@ -471,7 +472,7 @@ export default function PortalSidebar({
   return (
     <>
       {/* Mobile bottom nav */}
-      <nav aria-label="Mobile navigation" className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white dark:bg-dark-700 border-t border-stone-200 dark:border-dark-200 flex items-stretch h-16 safe-area-bottom">
+      <nav aria-label="Mobile navigation" className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white dark:bg-ink-800 border-t border-stone-200 dark:border-white/5 flex items-stretch h-16 safe-area-bottom">
         {NAV.filter((n) => n.mobile === "primary").map(({ label, href, icon: Icon }) => {
           const active = isActiveRoute(pathname, href);
           const shortLabel = ({
@@ -485,7 +486,7 @@ export default function PortalSidebar({
               key={href}
               href={href}
               className={`flex-1 flex flex-col items-center justify-center gap-0.5 text-xs font-medium transition-colors ${
-                active ? "text-brand-green dark:text-emerald-400" : "text-gray-500 dark:text-paper/70 hover:text-gray-600 dark:hover:text-paper/80"
+                active ? "text-brand-green dark:text-emerald-400" : "text-gray-500 dark:text-ink-50/65 hover:text-gray-600 dark:hover:text-ink-50/80"
               }`}
               aria-current={active ? "page" : undefined}
             >
@@ -500,7 +501,7 @@ export default function PortalSidebar({
           onClick={() => setMobileOpen(true)}
           aria-haspopup="dialog"
           aria-expanded={mobileOpen}
-          className="flex-1 flex flex-col items-center justify-center gap-0.5 text-xs font-medium text-gray-500 dark:text-paper/70 hover:text-gray-600 dark:hover:text-paper/80 transition-colors"
+          className="flex-1 flex flex-col items-center justify-center gap-0.5 text-xs font-medium text-gray-500 dark:text-ink-50/65 hover:text-gray-600 dark:hover:text-ink-50/80 transition-colors"
         >
           <span aria-hidden="true"><HamburgerIcon /></span>
           More
@@ -510,12 +511,12 @@ export default function PortalSidebar({
       {/* Desktop sidebar */}
       <aside
         aria-label="Main navigation"
-        className={`hidden lg:flex flex-col shrink-0 bg-white dark:bg-dark-700 border-r border-stone-200 dark:border-dark-200 min-h-screen sticky top-0 h-screen overflow-y-auto transition-[width] duration-200 ease-in-out ${
+        className={`hidden lg:flex flex-col shrink-0 bg-white dark:bg-ink-800 border-r border-stone-200 dark:border-white/5 min-h-screen sticky top-0 h-screen overflow-y-auto transition-[width] duration-200 ease-in-out ${
           collapsed ? "w-[60px]" : "w-60"
         }`}
       >
         {/* Sidebar header */}
-        <div className={`border-b border-stone-100 dark:border-dark-300 flex items-center shrink-0 ${collapsed ? "justify-center py-[18px] px-2" : "px-5 py-5 gap-2"}`}>
+        <div className={`border-b border-stone-100 dark:border-white/8 flex items-center shrink-0 ${collapsed ? "justify-center py-[18px] px-2" : "px-5 py-5 gap-2"}`}>
           {collapsed ? (
             // Collapsed: coach logo (if white-labelled) else the "C" monogram
             <Link href="/" aria-label={branding?.logoUrl ? branding.displayName : "Make It Compound"} className="text-base font-bold text-brand-green dark:text-emerald-400">
@@ -571,7 +572,7 @@ export default function PortalSidebar({
                   />
                 </>
               )}
-              <span className="block text-xs text-gray-500 dark:text-paper/70 mt-0.5">{portalSubtitle}</span>
+              <span className="block text-xs text-gray-500 dark:text-ink-50/65 mt-0.5">{portalSubtitle}</span>
             </Link>
           )}
           {/* Collapse toggle */}
@@ -579,7 +580,7 @@ export default function PortalSidebar({
             type="button"
             onClick={toggleCollapsed}
             aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-            className={`shrink-0 flex items-center justify-center w-6 h-6 rounded-md text-gray-500 dark:text-paper/70 hover:bg-stone-100 dark:hover:bg-dark-600 hover:text-gray-600 dark:hover:text-paper/80 transition-colors ${collapsed ? "mt-1" : ""}`}
+            className={`shrink-0 flex items-center justify-center w-6 h-6 rounded-md text-gray-500 dark:text-ink-50/65 hover:bg-stone-100 dark:hover:bg-ink-750 hover:text-gray-600 dark:hover:text-ink-50/80 transition-colors ${collapsed ? "mt-1" : ""}`}
           >
             {collapsed ? <ChevronRightIcon /> : <ChevronLeftIcon />}
           </button>
@@ -598,11 +599,11 @@ export default function PortalSidebar({
       </aside>
 
       {/* Mobile top bar */}
-      <div className="lg:hidden fixed top-0 left-0 right-0 z-40 bg-white dark:bg-dark-700 border-b border-stone-200 dark:border-dark-200 h-14 flex items-center px-4 gap-3">
+      <div className="lg:hidden fixed top-0 left-0 right-0 z-40 bg-white dark:bg-ink-800 border-b border-stone-200 dark:border-white/5 h-14 flex items-center px-4 gap-3">
         <button
           type="button"
           onClick={() => setMobileOpen(true)}
-          className="p-2 rounded-lg text-gray-500 dark:text-paper/70 hover:bg-stone-100 dark:hover:bg-dark-600 transition-colors min-w-[44px] min-h-[44px] flex items-center justify-center"
+          className="p-2 rounded-lg text-gray-500 dark:text-ink-50/65 hover:bg-stone-100 dark:hover:bg-ink-750 transition-colors min-w-[44px] min-h-[44px] flex items-center justify-center"
           aria-label="Open menu"
         >
           <HamburgerIcon />
@@ -658,12 +659,12 @@ export default function PortalSidebar({
         role="dialog"
         aria-modal="true"
         aria-label="Navigation menu"
-        className={`lg:hidden fixed inset-y-0 left-0 z-50 w-72 bg-white dark:bg-dark-700 flex flex-col transform transition-transform duration-300 ease-in-out ${
+        className={`lg:hidden fixed inset-y-0 left-0 z-50 w-72 bg-white dark:bg-ink-800 flex flex-col transform transition-transform duration-300 ease-in-out ${
           mobileOpen ? "translate-x-0" : "-translate-x-full"
         }`}
         aria-hidden={!mobileOpen}
       >
-        <div className="px-5 py-4 border-b border-stone-100 dark:border-dark-300 flex items-center justify-between shrink-0">
+        <div className="px-5 py-4 border-b border-stone-100 dark:border-white/8 flex items-center justify-between shrink-0">
           <Link href="/" onClick={() => setMobileOpen(false)} className="min-w-0">
             {branding?.logoUrl ? (
               <Image
@@ -694,12 +695,12 @@ export default function PortalSidebar({
                 />
               </>
             )}
-            <span className="block text-xs text-gray-500 dark:text-paper/70 mt-0.5">{portalSubtitle}</span>
+            <span className="block text-xs text-gray-500 dark:text-ink-50/65 mt-0.5">{portalSubtitle}</span>
           </Link>
           <button
             type="button"
             onClick={() => setMobileOpen(false)}
-            className="p-2 rounded-lg text-gray-500 dark:text-paper/70 hover:bg-stone-100 dark:hover:bg-dark-600 transition-colors min-w-[44px] min-h-[44px] flex items-center justify-center"
+            className="p-2 rounded-lg text-gray-500 dark:text-ink-50/65 hover:bg-stone-100 dark:hover:bg-ink-750 transition-colors min-w-[44px] min-h-[44px] flex items-center justify-center"
             aria-label="Close menu"
           >
             <XIcon />
@@ -828,6 +829,14 @@ function TaxIcon() {
   return (
     <svg className="w-[18px] h-[18px]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 7h6m0 10v-3m-3 3h.01M9 17h.01M9 14h.01M12 14h.01M15 11h.01M12 11h.01M9 11h.01M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z" />
+    </svg>
+  );
+}
+function AskIcon() {
+  return (
+    <svg className="w-[18px] h-[18px]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 10h.01M12 10h.01M16 10h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 20l1.5-3.5" />
     </svg>
   );
 }

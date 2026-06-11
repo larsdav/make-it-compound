@@ -33,6 +33,12 @@ const log = logger.child({ module: "ai.budget" });
  *  load at 1k MAU, low enough to cap a regression overnight. */
 const DEFAULT_DAILY_CALL_CAP = 50_000;
 
+/** Default per-user daily ceiling for interactive surfaces (Ask).
+ *  Override with `AI_USER_DAILY_CALL_CAP`. Generous for a human asking
+ *  questions; stops one user (or one stuck client) consuming a
+ *  disproportionate share of the global budget. */
+const DEFAULT_USER_DAILY_CALL_CAP = 50;
+
 function utcDateKey(): string {
   return new Date().toISOString().slice(0, 10);
 }
@@ -41,11 +47,23 @@ function counterKey(): string {
   return `ai:calls:${utcDateKey()}`;
 }
 
-function resolveCap(): number {
-  const raw = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.AI_DAILY_CALL_CAP;
-  if (!raw) return DEFAULT_DAILY_CALL_CAP;
+function userCounterKey(userId: string): string {
+  return `ai:user:${userId}:${utcDateKey()}`;
+}
+
+function readEnvNumber(name: string, fallback: number): number {
+  const raw = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.[name];
+  if (!raw) return fallback;
   const n = Number(raw);
-  return Number.isFinite(n) && n > 0 ? n : DEFAULT_DAILY_CALL_CAP;
+  return Number.isFinite(n) && n > 0 ? n : fallback;
+}
+
+function resolveCap(): number {
+  return readEnvNumber("AI_DAILY_CALL_CAP", DEFAULT_DAILY_CALL_CAP);
+}
+
+function resolveUserCap(): number {
+  return readEnvNumber("AI_USER_DAILY_CALL_CAP", DEFAULT_USER_DAILY_CALL_CAP);
 }
 
 /** Minimal KV surface — accepts the real binding or the dev shim shape. */
@@ -121,5 +139,77 @@ export async function withAiBudget<T>(
   }
   await recordAiCalls(env, calls);
   writeMetric(env as { ANALYTICS?: import("@cloudflare/workers-types").AnalyticsEngineDataset; ENVIRONMENT?: string }, "ai.calls", { value: calls, label1: feature });
+  return run();
+}
+
+/**
+ * Returns true when the per-user daily AI-call ceiling has been reached.
+ * Used by interactive per-user surfaces (Ask) so one user can't consume a
+ * disproportionate share of the global budget. Counter is
+ * `ai:user:<userId>:<YYYY-MM-DD>`, cap `AI_USER_DAILY_CALL_CAP` (default 50).
+ * Same non-atomic soft-cap + FAIL-OPEN semantics as the global breaker.
+ */
+export async function userBudgetExhausted(env: unknown, userId: string): Promise<boolean> {
+  const kv = kvFromEnv(env);
+  if (!kv) return false; // fail-open
+  try {
+    const current = parseInt((await kv.get(userCounterKey(userId))) ?? "0", 10) || 0;
+    const cap = resolveUserCap();
+    const exhausted = current >= cap;
+    if (exhausted) log.info("ai_user_budget_exhausted", { userId, current, cap });
+    return exhausted;
+  } catch (err) {
+    log.warn("user_budget_check_failed", { err });
+    return false; // fail-open
+  }
+}
+
+/**
+ * Increment the user's daily AI-call counter. Call AFTER a real model call
+ * fires. Best-effort — a failed bump never throws into the caller.
+ */
+export async function recordUserCall(env: unknown, userId: string): Promise<void> {
+  const kv = kvFromEnv(env);
+  if (!kv) return;
+  try {
+    const key = userCounterKey(userId);
+    const next = (parseInt((await kv.get(key)) ?? "0", 10) || 0) + 1;
+    await kv.put(key, String(next), { expirationTtl: 25 * 60 * 60 });
+  } catch (err) {
+    log.warn("user_budget_record_failed", { err });
+  }
+}
+
+/**
+ * Run an interactive AI-backed operation under BOTH the global daily budget
+ * and the caller's per-user daily gate.
+ *
+ *   const answer = await withUserBudget(env, "ask", userId, () => callModel(), () => canned());
+ *
+ * - Global cap reached → `fallback()`, metric `ai.budget_exhausted`.
+ * - Per-user cap reached → `fallback()`, metric `ai.user_budget_exhausted`.
+ * - Otherwise: records both counters, then runs. Errors from `run` propagate.
+ */
+export async function withUserBudget<T>(
+  env:      unknown,
+  feature:  string,
+  userId:   string,
+  run:      () => Promise<T>,
+  fallback: () => T,
+): Promise<T> {
+  type MetricEnv = { ANALYTICS?: import("@cloudflare/workers-types").AnalyticsEngineDataset; ENVIRONMENT?: string };
+  if (await aiBudgetExhausted(env)) {
+    log.warn("budget_exhausted_fallback", { feature, cap: resolveCap() });
+    writeMetric(env as MetricEnv, "ai.budget_exhausted", { label1: feature });
+    return fallback();
+  }
+  if (await userBudgetExhausted(env, userId)) {
+    log.warn("user_budget_exhausted_fallback", { feature, cap: resolveUserCap() });
+    writeMetric(env as MetricEnv, "ai.user_budget_exhausted", { label1: feature });
+    return fallback();
+  }
+  await recordAiCalls(env, 1);
+  await recordUserCall(env, userId);
+  writeMetric(env as MetricEnv, "ai.calls", { value: 1, label1: feature });
   return run();
 }

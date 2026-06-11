@@ -27,9 +27,9 @@ export function InterestSkeleton() {
       </div>
       <Skeleton className="h-20 rounded-2xl" tone="subtle" />
       <SkeletonCard className="p-0 overflow-hidden">
-        <div className="h-12 border-b border-stone-100 dark:border-dark-300" />
+        <div className="h-12 border-b border-stone-100 dark:border-white/8" />
         {[0, 1, 2].map((i) => (
-          <div key={i} className="px-5 py-3 border-b border-stone-50 dark:border-dark-300 last:border-0">
+          <div key={i} className="px-5 py-3 border-b border-stone-50 dark:border-white/8 last:border-0">
             <div className="flex items-center gap-3 mb-1.5">
               <div className="flex-1">
                 <Skeleton className="h-3 w-40 mb-1.5" rounded="sm" delay={i * STAGGER} />

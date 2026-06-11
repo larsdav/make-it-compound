@@ -4,9 +4,14 @@
  * Resend through the existing trackedSend helper.
  *
  *   • Hard cap: 30 recipients per send (BULK_SEND_MAX_RECIPIENTS).
- *   • AI is bounded — each personalization is one 8B call capped at
- *     220 tokens. Total worst-case: 30 calls × ~0.5s ≈ 15s, comfortably
- *     under the 30s worker CPU budget.
+ *   • AI is bounded — each personalization is one Gemma 4 26B
+ *     (AI_MODELS.summarize) call capped at 280 tokens, ~1–2s typical,
+ *     8s per-call timeout. Calls run in chunks of 5 in parallel, so the
+ *     worst case (every call hitting the timeout) is 6 chunks × 8s ≈ 48s
+ *     WALL time — but the wait is network I/O, not CPU, so the 30s worker
+ *     CPU budget is untouched; a typical 30-recipient batch finishes in
+ *     ~10–15s wall. Every call also runs under the global daily AI-call
+ *     breaker (withAiBudget) so a 30-way fan-out can't blow past the cap.
  *   • Falls back to the literal template if AI fails for a recipient —
  *     never blocks a send because one personalization call timed out.
  */
@@ -17,10 +22,14 @@ import { createAdminClient } from "@/lib/auth/admin";
 import { escapeHtml } from "@/lib/html";
 import type { CohortMember } from "@/lib/coach/cohorts";
 import { aiRunGatewayOpts } from "@/lib/ai/gateway";
+import { AI_MODELS } from "@/lib/ai/models";
+import { withAiBudget } from "@/lib/ai/budget";
 
 export const BULK_SEND_MAX_RECIPIENTS = 30;
 export const BULK_TEMPLATE_MAX_LENGTH = 2_000;
-const AI_MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
+// This copy goes out under the coach's name — worth the bigger summarize
+// model over the 8B default. Volume is bounded (≤30 recipients, 1 send/day).
+const AI_MODEL = AI_MODELS.summarize;
 
 export interface BulkSendInput {
   coachName:      string;
@@ -30,6 +39,9 @@ export interface BulkSendInput {
   recipients:     CohortMember[];
   ai:             Ai;
   siteUrl:        string;
+  /** Worker env carrying KV_CACHE for the global AI budget breaker
+   *  (withAiBudget). Absent in unit tests — the breaker fails open. */
+  env?:           unknown;
 }
 
 export interface BulkSendResult {
@@ -54,6 +66,7 @@ export async function preparePerRecipient(
   baseTemplate: string,
   ai: Ai,
   personalize: boolean,
+  env?: unknown,
 ): Promise<PreparedBody> {
   const firstName = (member.fullName ?? "there").split(/\s+/)[0] ?? "there";
   const greeting = `Hey ${firstName}`;
@@ -82,21 +95,34 @@ Rewrite the base message as 2-3 short paragraphs that:
 
 Output ONLY the rewritten paragraphs.`;
 
-  // Bound the AI call so one slow request can't blow the worker CPU budget.
+  // Bound the AI call so one slow request can't stall the whole batch.
+  // 8s (was 5s on the 8B model): Gemma 4 26B is heavier and a ~280-token
+  // completion lands in ~1–2s typical but can stretch past 5s under load —
+  // a tighter timeout would dump healthy responses onto the fallback path.
   // Falls back to the literal template on timeout — same fallback path the
-  // catch branch uses for any other failure.
-  const AI_TIMEOUT_MS = 5000;
+  // catch branch uses for any other failure or budget exhaustion.
+  const AI_TIMEOUT_MS = 8000;
   try {
-    const aiCall = ai.run(AI_MODEL, {
-      messages:   [{ role: "user", content: prompt }],
-      max_tokens: 280,
-    }, aiRunGatewayOpts("coach_bulk_email", 0)) as Promise<{ response?: string }>;
-    const out = await Promise.race([
-      aiCall,
-      new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error("ai_timeout")), AI_TIMEOUT_MS),
-      ),
-    ]);
+    // `?? {}`: withAiBudget's metric write dereferences env — a bare
+    // undefined (unit tests) throws instead of failing open.
+    const out = await withAiBudget(
+      env ?? {},
+      "coach_bulk_email",
+      () => {
+        const aiCall = ai.run(AI_MODEL, {
+          messages:   [{ role: "user", content: prompt }],
+          max_tokens: 280,
+        }, aiRunGatewayOpts("coach_bulk_email", 0)) as Promise<{ response?: string }>;
+        return Promise.race([
+          aiCall,
+          new Promise<never>((_, reject) =>
+            setTimeout(() => reject(new Error("ai_timeout")), AI_TIMEOUT_MS),
+          ),
+        ]);
+      },
+      () => null,
+    );
+    if (out === null) return { greeting, body: literal };
     const text = (out.response ?? "").trim();
     if (!text || text.length < 20) return { greeting, body: literal };
     return { greeting, body: text };
@@ -150,10 +176,12 @@ export async function sendBulkCohortEmail(input: BulkSendInput): Promise<BulkSen
   );
 
   // Process recipients in bounded-concurrency chunks. The previous serial
-  // loop did ~800ms of work per recipient (AI personalize + Resend send)
-  // and at 30 recipients was approaching the 30 s worker CPU limit, with
-  // no resume on partial failure. A chunk of 5 keeps per-recipient
-  // ordering loose but predictable and finishes a full batch in ~5 s.
+  // loop did one personalize + Resend send per recipient back-to-back and
+  // at 30 recipients was unacceptably slow, with no resume on partial
+  // failure. A chunk of 5 keeps per-recipient ordering loose but
+  // predictable; on Gemma 4 26B (~1–2s per personalize, 8s timeout) a
+  // full 30-recipient batch is ~10–15s wall typical, ≈48s worst case if
+  // every call times out — all of it network wait, not worker CPU.
   const CHUNK = 5;
   for (let i = 0; i < emails.length; i += CHUNK) {
     const slice = emails.slice(i, i + CHUNK);
@@ -163,7 +191,7 @@ export async function sendBulkCohortEmail(input: BulkSendInput): Promise<BulkSen
       }
       try {
         const prepared = await preparePerRecipient(
-          member, input.coachName, input.baseTemplate, input.ai, input.personalize,
+          member, input.coachName, input.baseTemplate, input.ai, input.personalize, input.env,
         );
         const html = renderHtml({
           greeting:    prepared.greeting,

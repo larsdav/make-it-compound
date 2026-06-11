@@ -24,7 +24,7 @@ const PlaidLinkButton = dynamic(
       <button
         type="button"
         disabled
-        className="px-4 py-2.5 bg-brand-green text-white rounded-xl text-sm font-semibold opacity-50"
+        className="px-4 py-2.5 bg-brand-green dark:bg-pine-deep text-white rounded-xl text-sm font-semibold opacity-50"
       >
         Connect a bank
       </button>
@@ -78,9 +78,9 @@ function capitalize(s: string) {
   return s.replace(/\b\w/g, c => c.toUpperCase());
 }
 
-const inputCls = "w-full px-3 py-2 border border-stone-200 dark:border-dark-200 rounded-xl text-sm text-brand-black dark:text-paper placeholder:text-gray-400 dark:placeholder:text-paper/50 focus:outline-none focus:ring-2 focus:ring-brand-green bg-white dark:bg-dark-600";
-const inputErrCls = "w-full px-3 py-2 border border-rose-400 rounded-xl text-sm text-brand-black dark:text-paper placeholder:text-gray-400 dark:placeholder:text-paper/50 focus:outline-none focus:ring-2 focus:ring-rose-400 bg-white dark:bg-dark-600";
-const labelCls = "block text-xs font-semibold text-gray-500 dark:text-paper/70 mb-1";
+const inputCls = "w-full px-3 py-2 border border-stone-200 dark:border-white/5 rounded-xl text-sm text-brand-black dark:text-ink-50 placeholder:text-gray-400 dark:placeholder:text-ink-50/50 focus:outline-none focus:ring-2 focus:ring-brand-green bg-white dark:bg-ink-750";
+const inputErrCls = "w-full px-3 py-2 border border-rose-400 rounded-xl text-sm text-brand-black dark:text-ink-50 placeholder:text-gray-400 dark:placeholder:text-ink-50/50 focus:outline-none focus:ring-2 focus:ring-rose-400 bg-white dark:bg-ink-750";
+const labelCls = "block text-xs font-semibold text-gray-500 dark:text-ink-50/65 mb-1";
 const errCls = "text-xs text-rose-600 mt-1";
 
 const SUBTYPE_COLOR: Record<string, string> = {
@@ -142,7 +142,7 @@ function AccountForm({
   onChange: (field: keyof FieldErrors) => void;
 }) {
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-4 bg-stone-50 dark:bg-dark-600 rounded-xl border border-stone-200 dark:border-dark-200">
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-4 bg-stone-50 dark:bg-ink-750 rounded-xl border border-stone-200 dark:border-white/5">
       <div className="sm:col-span-2">
         <label htmlFor={`${formId}-name`} className={labelCls}>
           Account name <span className="text-rose-500" aria-hidden="true">*</span>
@@ -268,7 +268,7 @@ function AccountForm({
         <button
           type="button"
           onClick={onCancel}
-          className="px-4 py-2 text-sm text-gray-500 dark:text-paper/70 hover:text-brand-black dark:hover:text-paper rounded-xl hover:bg-stone-100 dark:hover:bg-dark-500 transition-colors"
+          className="px-4 py-2 text-sm text-gray-500 dark:text-ink-50/65 hover:text-brand-black dark:hover:text-ink-50 rounded-xl hover:bg-stone-100 dark:hover:bg-ink-700 transition-colors"
         >
           Cancel
         </button>
@@ -277,7 +277,7 @@ function AccountForm({
           form={formId}
           disabled={saving}
           aria-disabled={saving}
-          className="px-5 py-2 text-sm font-semibold bg-brand-green text-white rounded-xl hover:bg-emerald-800 transition-colors disabled:opacity-50"
+          className="px-5 py-2 text-sm font-semibold bg-brand-green dark:bg-pine-deep text-white rounded-xl hover:bg-emerald-800 dark:hover:bg-evergreen transition-colors disabled:opacity-50"
         >
           {saving ? "Saving…" : "Save account"}
         </button>
@@ -585,20 +585,20 @@ export default function AccountsManager({
 
       {/* Empty state */}
       {accounts.length === 0 && !showAdd && (
-        <div className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm dark:shadow-none p-10 text-center">
+        <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm dark:shadow-none p-10 text-center">
           <div className="w-14 h-14 rounded-2xl bg-brand-green/10 text-brand-green flex items-center justify-center mx-auto mb-4 text-2xl" aria-hidden="true">🏦</div>
-          <p className="text-sm font-semibold text-brand-black dark:text-paper mb-1">No accounts yet</p>
-          <p className="text-xs text-gray-500 dark:text-paper/70 mb-5 max-w-xs mx-auto">
+          <p className="text-sm font-semibold text-brand-black dark:text-ink-50 mb-1">No accounts yet</p>
+          <p className="text-xs text-gray-500 dark:text-ink-50/65 mb-5 max-w-xs mx-auto">
             Connect your bank in seconds with Plaid, or add accounts manually.
           </p>
           <div className="flex flex-col sm:flex-row gap-2 justify-center">
             <PlaidLinkButton
               label="Connect a Bank →"
-              className="inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-brand-green text-white rounded-xl text-sm font-semibold hover:bg-brand-green/90 transition-colors disabled:opacity-50"
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-brand-green dark:bg-pine-deep text-white rounded-xl text-sm font-semibold hover:bg-brand-green/90 transition-colors disabled:opacity-50"
             />
             <button
               onClick={() => setShowAdd(true)}
-              className="inline-flex items-center justify-center gap-1.5 px-4 py-2 border border-stone-200 dark:border-dark-200 text-brand-black dark:text-paper rounded-xl text-sm font-semibold hover:bg-stone-50 dark:hover:bg-dark-600 transition-colors"
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2 border border-stone-200 dark:border-white/5 text-brand-black dark:text-ink-50 rounded-xl text-sm font-semibold hover:bg-stone-50 dark:hover:bg-ink-750 transition-colors"
             >
               <span className="text-lg leading-none" aria-hidden="true">+</span> Add Manually
             </button>
@@ -610,15 +610,15 @@ export default function AccountsManager({
           All three "add" entry points live together, above the account
           list, so the primary actions are immediately discoverable. */}
       {accounts.length > 0 && !formOpen && (
-        <div className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm dark:shadow-none p-4">
+        <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm dark:shadow-none p-4">
           <div className="flex flex-wrap items-center gap-2">
             <PlaidLinkButton
               label="Connect a Bank"
-              className="inline-flex items-center gap-1.5 px-4 py-2 bg-brand-green text-white rounded-xl text-sm font-semibold hover:bg-brand-green/90 transition-colors disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-4 py-2 bg-brand-green dark:bg-pine-deep text-white rounded-xl text-sm font-semibold hover:bg-brand-green/90 transition-colors disabled:opacity-50"
             />
             <button
               onClick={() => { setAddInitial(undefined); setShowInvestPicker(false); setShowAdd(true); }}
-              className="inline-flex items-center gap-1.5 px-4 py-2 border border-stone-200 dark:border-dark-200 text-brand-black dark:text-paper rounded-xl text-sm font-semibold hover:bg-stone-50 dark:hover:bg-dark-600 transition-colors"
+              className="inline-flex items-center gap-1.5 px-4 py-2 border border-stone-200 dark:border-white/5 text-brand-black dark:text-ink-50 rounded-xl text-sm font-semibold hover:bg-stone-50 dark:hover:bg-ink-750 transition-colors"
             >
               <span className="text-lg leading-none" aria-hidden="true">+</span> Add Manually
             </button>
@@ -628,7 +628,7 @@ export default function AccountsManager({
               className={`inline-flex items-center gap-1.5 px-4 py-2 border rounded-xl text-sm font-semibold transition-colors ${
                 showInvestPicker
                   ? "border-brand-green text-brand-green bg-brand-green/5"
-                  : "border-stone-200 dark:border-dark-200 text-brand-black dark:text-paper hover:bg-stone-50 dark:hover:bg-dark-600"
+                  : "border-stone-200 dark:border-white/5 text-brand-black dark:text-ink-50 hover:bg-stone-50 dark:hover:bg-ink-750"
               }`}
             >
               <span className="text-lg leading-none" aria-hidden="true">+</span> Add Investment
@@ -661,8 +661,8 @@ export default function AccountsManager({
               return `${base} #${n}`;
             }
             return (
-              <div className="mt-3 bg-stone-50 dark:bg-dark-600/60 rounded-2xl p-4">
-                <p className="text-xs text-gray-500 dark:text-paper/70 mb-3">
+              <div className="mt-3 bg-stone-50 dark:bg-ink-750/60 rounded-2xl p-4">
+                <p className="text-xs text-gray-500 dark:text-ink-50/65 mb-3">
                   Track 401(k), IRA, brokerage, or HSA accounts so net worth stays complete. Multiple IRAs / HSAs are supported — we&apos;ll suffix the name (#2, #3) so they&apos;re easy to tell apart.
                 </p>
                 <div className="flex flex-wrap gap-2">
@@ -675,7 +675,7 @@ export default function AccountsManager({
                         setShowAdd(true);
                       }}
                       title={tile.hint}
-                      className="px-3 py-1.5 text-xs font-medium bg-white dark:bg-dark-700 border border-stone-200 dark:border-dark-200 rounded-xl text-brand-black dark:text-paper hover:border-brand-green hover:text-brand-green transition-colors"
+                      className="px-3 py-1.5 text-xs font-medium bg-white dark:bg-ink-800 border border-stone-200 dark:border-white/5 rounded-xl text-brand-black dark:text-ink-50 hover:border-brand-green hover:text-brand-green transition-colors"
                     >
                       + {tile.label}
                     </button>
@@ -689,8 +689,8 @@ export default function AccountsManager({
 
       {/* Add form — rendered near the top so the user doesn't scroll. */}
       {showAdd && (
-        <div className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm dark:shadow-none p-4">
-          <p className="text-sm font-semibold text-brand-black dark:text-paper mb-3">
+        <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm dark:shadow-none p-4">
+          <p className="text-sm font-semibold text-brand-black dark:text-ink-50 mb-3">
             {addInitial?.type === "investment" ? "Add Investment Account" : "Add Manual Account"}
           </p>
           <form id="add-acct-form" onSubmit={handleCreate} noValidate aria-label="Add new account" />
@@ -712,8 +712,8 @@ export default function AccountsManager({
       {/* Grouping toggle */}
       {accounts.length > 0 && !formOpen && (
         <div className="flex items-center justify-end gap-2">
-          <span className="text-xs text-gray-500 dark:text-paper/70">Group By</span>
-          <div className="inline-flex rounded-xl border border-stone-200 dark:border-dark-200 p-0.5 bg-white dark:bg-dark-700">
+          <span className="text-xs text-gray-500 dark:text-ink-50/65">Group By</span>
+          <div className="inline-flex rounded-xl border border-stone-200 dark:border-white/5 p-0.5 bg-white dark:bg-ink-800">
             {([["institution", "Bank"], ["type", "Type"]] as const).map(([val, label]) => (
               <button
                 key={val}
@@ -721,8 +721,8 @@ export default function AccountsManager({
                 aria-pressed={groupBy === val}
                 className={`px-3 py-1 text-xs font-semibold rounded-lg transition-colors ${
                   groupBy === val
-                    ? "bg-brand-green text-white"
-                    : "text-gray-500 dark:text-paper/70 hover:text-brand-black dark:hover:text-paper"
+                    ? "bg-brand-green dark:bg-pine-deep text-white"
+                    : "text-gray-500 dark:text-ink-50/65 hover:text-brand-black dark:hover:text-ink-50"
                 }`}
               >
                 {label}
@@ -750,19 +750,19 @@ export default function AccountsManager({
         const typeMeta = groupBy === "type" ? TYPE_GROUPS.find((t) => t.label === groupKey) : undefined;
 
         return (
-          <div key={groupKey} className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm dark:shadow-none overflow-hidden">
-            <div className="flex items-center justify-between px-6 py-4 border-b border-stone-100 dark:border-dark-300 gap-3">
+          <div key={groupKey} className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm dark:shadow-none overflow-hidden">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-stone-100 dark:border-white/8 gap-3">
               <div className="flex items-center gap-3 min-w-0">
                 <div className="w-9 h-9 rounded-xl bg-brand-green/10 text-brand-green flex items-center justify-center font-bold text-sm shrink-0" aria-hidden="true">
                   {typeMeta ? typeMeta.emoji : groupKey.slice(0, 2).toUpperCase()}
                 </div>
                 <div className="min-w-0">
-                  <p className="font-semibold text-brand-black dark:text-paper truncate">
+                  <p className="font-semibold text-brand-black dark:text-ink-50 truncate">
                     {groupKey}
                     {groupBy === "type" && <span className="ml-1.5 text-xs font-normal text-gray-400">({accts.length})</span>}
                   </p>
                   {groupBy === "institution" && groupItems.length > 0 && (
-                    <p className="text-xs text-gray-500 dark:text-paper/70">
+                    <p className="text-xs text-gray-500 dark:text-ink-50/65">
                       {groupNeedsReauth ? (
                         <span className="text-amber-600 font-medium">Needs re-auth</span>
                       ) : lastSynced ? (
@@ -775,7 +775,7 @@ export default function AccountsManager({
                 </div>
               </div>
               <div className="flex items-center gap-3 shrink-0">
-                <p className={`text-sm font-semibold tabular-nums ${groupBalance >= 0 ? "text-brand-black dark:text-paper" : "text-rose-600"}`}>
+                <p className={`text-sm font-semibold tabular-nums ${groupBalance >= 0 ? "text-brand-black dark:text-ink-50" : "text-rose-600"}`}>
                   {fmt(Math.abs(groupBalance))}
                 </p>
                 {/* Manage + Disconnect live in the institution header (Plaid
@@ -809,12 +809,12 @@ export default function AccountsManager({
             {/* Credit-card utilization coaching — only in the Type lens, once
                 per group, where it reads as a tip rather than per-row noise. */}
             {groupBy === "type" && groupKey === "Credit Cards" && (
-              <p className="px-6 py-2 text-xs text-gray-500 dark:text-paper/70 bg-stone-50/60 dark:bg-dark-600/40 border-b border-stone-100 dark:border-dark-300">
+              <p className="px-6 py-2 text-xs text-gray-500 dark:text-ink-50/65 bg-stone-50/60 dark:bg-ink-750/40 border-b border-stone-100 dark:border-white/8">
                 💡 Tip: keeping each card under <strong>30%</strong> of its limit helps your credit score.
               </p>
             )}
 
-            <div className="divide-y divide-stone-50 dark:divide-dark-300">
+            <div className="divide-y divide-stone-50 dark:divide-white/8">
               {accts.map(a => (
                 <div key={a.id}>
                   {editId === a.id ? (
@@ -835,7 +835,7 @@ export default function AccountsManager({
                       />
                     </div>
                   ) : (
-                    <div className="flex items-center gap-4 px-6 py-4 hover:bg-stone-50 dark:hover:bg-dark-600 transition-colors group">
+                    <div className="flex items-center gap-4 px-6 py-4 hover:bg-stone-50 dark:hover:bg-ink-750 transition-colors group">
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2">
                           {renameId === a.id ? (
@@ -853,7 +853,7 @@ export default function AccountsManager({
                                 maxLength={100}
                                 autoFocus
                                 disabled={renaming}
-                                className="text-sm font-medium px-2 py-1 border border-stone-200 dark:border-dark-200 rounded-md bg-white dark:bg-dark-600 text-brand-black dark:text-paper focus:outline-none focus:ring-2 focus:ring-brand-green flex-1 min-w-0"
+                                className="text-sm font-medium px-2 py-1 border border-stone-200 dark:border-white/5 rounded-md bg-white dark:bg-ink-750 text-brand-black dark:text-ink-50 focus:outline-none focus:ring-2 focus:ring-brand-green flex-1 min-w-0"
                                 aria-label={`Rename ${a.name}`}
                               />
                               <button
@@ -874,12 +874,12 @@ export default function AccountsManager({
                             </form>
                           ) : (
                             <>
-                              <p className="text-sm font-medium text-brand-black dark:text-paper">{a.name}</p>
+                              <p className="text-sm font-medium text-brand-black dark:text-ink-50">{a.name}</p>
                               {a.user_id === currentUserId && (
                                 <button
                                   onClick={() => { setRenameId(a.id); setRenameValue(a.name); }}
                                   disabled={deletingId === a.id}
-                                  className="p-1 text-gray-500 dark:text-paper/70 hover:text-brand-green rounded opacity-0 group-hover:opacity-100 focus:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity disabled:opacity-30"
+                                  className="p-1 text-gray-500 dark:text-ink-50/65 hover:text-brand-green rounded opacity-0 group-hover:opacity-100 focus:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity disabled:opacity-30"
                                   aria-label={`Rename ${a.name}`}
                                   title="Rename"
                                 >
@@ -888,7 +888,7 @@ export default function AccountsManager({
                               )}
                             </>
                           )}
-                          {renameId !== a.id && a.mask && <p className="text-xs text-gray-500 dark:text-paper/70">····{a.mask}</p>}
+                          {renameId !== a.id && a.mask && <p className="text-xs text-gray-500 dark:text-ink-50/65">····{a.mask}</p>}
                           {a.name.toLowerCase().includes("hsa") && (
                             <span
                               className="text-xs bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-400 font-medium px-1.5 py-0.5 rounded"
@@ -903,14 +903,14 @@ export default function AccountsManager({
                           {groupBy === "type" && !a.is_manual && <span className="text-xs bg-blue-50 text-blue-600 font-medium px-1.5 py-0.5 rounded">Plaid</span>}
                           {a.user_id !== currentUserId && (
                             <span
-                              className="text-xs bg-stone-100 dark:bg-dark-600 text-gray-600 dark:text-paper/80 font-medium px-1.5 py-0.5 rounded"
+                              className="text-xs bg-stone-100 dark:bg-ink-750 text-gray-600 dark:text-ink-50/80 font-medium px-1.5 py-0.5 rounded"
                               title="Shared from another household member — read-only for you"
                             >
                               {memberNames[a.user_id] ?? "Family member"}
                             </span>
                           )}
                         </div>
-                        <span className={`inline-block text-xs font-medium px-2 py-0.5 rounded-full mt-1 capitalize ${SUBTYPE_COLOR[a.subtype] ?? "bg-stone-100 dark:bg-dark-600 text-gray-600 dark:text-paper/80"}`}>
+                        <span className={`inline-block text-xs font-medium px-2 py-0.5 rounded-full mt-1 capitalize ${SUBTYPE_COLOR[a.subtype] ?? "bg-stone-100 dark:bg-ink-750 text-gray-600 dark:text-ink-50/80"}`}>
                           {a.subtype}
                         </span>
                       </div>
@@ -949,12 +949,12 @@ export default function AccountsManager({
                         );
                       })()}
                       <div className="text-right shrink-0">
-                        <p className={`text-sm font-semibold tabular-nums ${a.current_balance_cents < 0 ? "text-rose-600" : "text-brand-black dark:text-paper"}`}>
+                        <p className={`text-sm font-semibold tabular-nums ${a.current_balance_cents < 0 ? "text-rose-600" : "text-brand-black dark:text-ink-50"}`}>
                           {a.current_balance_cents < 0 ? "-" : ""}{fmt(Math.abs(a.current_balance_cents))}
                         </p>
                         {a.available_balance_cents != null && a.available_balance_cents !== a.current_balance_cents && (
                           <p
-                            className="text-xs text-gray-500 dark:text-paper/70 mt-0.5 tabular-nums cursor-help"
+                            className="text-xs text-gray-500 dark:text-ink-50/65 mt-0.5 tabular-nums cursor-help"
                             title="Available reflects pending transactions and holds. Current is your full balance."
                           >
                             {fmt(a.available_balance_cents)} available
@@ -963,7 +963,7 @@ export default function AccountsManager({
                         {/* Per-row sync stamp only in the Type lens — in the
                             Bank lens the group header already shows it. */}
                         {groupBy === "type" && a.last_synced_at && (
-                          <p className="text-[10px] text-gray-500 dark:text-paper/70 mt-0.5">
+                          <p className="text-[10px] text-gray-500 dark:text-ink-50/65 mt-0.5">
                             <ClientTimestamp iso={a.last_synced_at} mode="relative" prefix="Synced" />
                           </p>
                         )}
@@ -976,7 +976,7 @@ export default function AccountsManager({
                           <button
                             onClick={() => { setEditId(a.id); setEditFieldErrors({ name: null, mask: null, current_balance: null, available_balance: null }); }}
                             disabled={deletingId === a.id}
-                            className="p-2 text-gray-500 dark:text-paper/70 hover:text-brand-green rounded-lg hover:bg-stone-100 dark:hover:bg-dark-600 transition-colors disabled:opacity-30 min-w-[44px] min-h-[44px] flex items-center justify-center"
+                            className="p-2 text-gray-500 dark:text-ink-50/65 hover:text-brand-green rounded-lg hover:bg-stone-100 dark:hover:bg-ink-750 transition-colors disabled:opacity-30 min-w-[44px] min-h-[44px] flex items-center justify-center"
                             aria-label={`Edit ${a.name}`}
                           >
                             <EditIcon />
@@ -984,7 +984,7 @@ export default function AccountsManager({
                           <button
                             onClick={() => handleDelete(a.id, a.name)}
                             disabled={deletingId === a.id}
-                            className="p-2 text-gray-500 dark:text-paper/70 hover:text-rose-500 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors disabled:opacity-30 min-w-[44px] min-h-[44px] flex items-center justify-center"
+                            className="p-2 text-gray-500 dark:text-ink-50/65 hover:text-rose-500 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors disabled:opacity-30 min-w-[44px] min-h-[44px] flex items-center justify-center"
                             aria-label={`Delete ${a.name}`}
                           >
                             {deletingId === a.id
@@ -1022,22 +1022,22 @@ export default function AccountsManager({
           aria-modal="true"
           aria-labelledby="removed-accts-title"
         >
-          <div ref={removedTrapRef} className="bg-white dark:bg-dark-700 rounded-2xl shadow-xl border border-stone-200 dark:border-dark-300 max-w-md w-full p-6">
-            <p id="removed-accts-title" className="text-base font-semibold text-brand-black dark:text-paper mb-1">
+          <div ref={removedTrapRef} className="bg-white dark:bg-ink-800 rounded-2xl shadow-xl border border-stone-200 dark:border-white/8 max-w-md w-full p-6">
+            <p id="removed-accts-title" className="text-base font-semibold text-brand-black dark:text-ink-50 mb-1">
               Delete transaction history?
             </p>
-            <p className="text-sm text-gray-500 dark:text-paper/70 mb-4">
+            <p className="text-sm text-gray-500 dark:text-ink-50/65 mb-4">
               {removedAccounts.length === 1 ? "This account is" : `These ${removedAccounts.length} accounts are`} no
               longer syncing. Do you also want to delete {removedAccounts.length === 1 ? "its" : "their"} transaction
               history? If you keep it, the history stays and you can delete it anytime.
             </p>
             <ul className="space-y-1.5 mb-5 max-h-48 overflow-y-auto">
               {removedAccounts.map((a) => (
-                <li key={a.id} className="flex items-center justify-between text-sm bg-stone-50 dark:bg-dark-600 rounded-lg px-3 py-2">
-                  <span className="font-medium text-brand-black dark:text-paper truncate">
+                <li key={a.id} className="flex items-center justify-between text-sm bg-stone-50 dark:bg-ink-750 rounded-lg px-3 py-2">
+                  <span className="font-medium text-brand-black dark:text-ink-50 truncate">
                     {a.name}{a.mask ? ` ····${a.mask}` : ""}
                   </span>
-                  <span className="text-xs text-gray-500 dark:text-paper/70 shrink-0 ml-2">
+                  <span className="text-xs text-gray-500 dark:text-ink-50/65 shrink-0 ml-2">
                     {a.transactionCount} transaction{a.transactionCount === 1 ? "" : "s"}
                   </span>
                 </li>
@@ -1048,7 +1048,7 @@ export default function AccountsManager({
                 type="button"
                 onClick={() => { setRemovedAccounts(null); toast.success("Kept transaction history."); router.refresh(); }}
                 disabled={purgingRemoved}
-                className="px-4 py-2 text-sm font-semibold text-brand-black dark:text-paper border border-stone-200 dark:border-dark-200 rounded-xl hover:bg-stone-50 dark:hover:bg-dark-600 transition-colors disabled:opacity-50"
+                className="px-4 py-2 text-sm font-semibold text-brand-black dark:text-ink-50 border border-stone-200 dark:border-white/5 rounded-xl hover:bg-stone-50 dark:hover:bg-ink-750 transition-colors disabled:opacity-50"
               >
                 Keep transactions
               </button>

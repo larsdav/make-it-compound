@@ -177,9 +177,9 @@ export default function CashflowSankey({
     // to the viewport width, so on a phone the side labels shrink to ~6px and
     // become unreadable. The same income/category data is shown legibly in the
     // SpendingCharts breakdown right below, so dropping it on mobile loses nothing.
-    <div className="hidden sm:block bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm dark:shadow-none p-5 sm:p-6">
+    <div className="hidden sm:block bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm dark:shadow-none p-5 sm:p-6">
       <p className="text-xs font-bold uppercase tracking-widest text-brand-gold mb-1">Money Flow</p>
-      <h2 className="text-base font-bold text-brand-black dark:text-paper mb-4">
+      <h2 className="text-base font-bold text-brand-black dark:text-ink-50 mb-4">
         Where This Month&apos;s Money Went
       </h2>
       <svg
@@ -206,7 +206,7 @@ export default function CashflowSankey({
                   y1={nodeMid}
                   x2={LEFT_X - 6}
                   y2={ly}
-                  className="stroke-gray-300 dark:stroke-dark-200"
+                  className="stroke-gray-300 dark:stroke-ink-500"
                   strokeWidth={1}
                 />
               )}
@@ -220,7 +220,7 @@ export default function CashflowSankey({
                 <tspan className="fill-brand-black dark:fill-white" fontWeight={600}>
                   {n.label}
                 </tspan>
-                <tspan className="fill-gray-500 dark:fill-dark-300" fontSize={11} dx={6}>
+                <tspan className="fill-gray-500 dark:fill-ink-600" fontSize={11} dx={6}>
                   {fmt(n.cents)}
                 </tspan>
               </text>
@@ -241,7 +241,7 @@ export default function CashflowSankey({
                   y1={nodeMid}
                   x2={RIGHT_X + NODE_W + 6}
                   y2={ly}
-                  className="stroke-gray-300 dark:stroke-dark-200"
+                  className="stroke-gray-300 dark:stroke-ink-500"
                   strokeWidth={1}
                 />
               )}
@@ -255,7 +255,7 @@ export default function CashflowSankey({
                 <tspan className="fill-brand-black dark:fill-white" fontWeight={600}>
                   {n.label}
                 </tspan>
-                <tspan className="fill-gray-500 dark:fill-dark-300" fontSize={11} dx={6}>
+                <tspan className="fill-gray-500 dark:fill-ink-600" fontSize={11} dx={6}>
                   {fmt(n.cents)}
                 </tspan>
               </text>

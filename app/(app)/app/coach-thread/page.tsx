@@ -32,7 +32,7 @@ export default async function ClientCoachThreadPage() {
   if (!connection) {
     return (
       <div className="max-w-2xl mx-auto px-6 py-12">
-        <h1 className="text-2xl font-bold text-brand-black dark:text-paper mb-3">Coach Messages</h1>
+        <h1 className="text-2xl font-bold text-brand-black dark:text-ink-50 mb-3">Coach Messages</h1>
         <p className="text-sm text-gray-500 mb-4">
           You&apos;re not connected to a coach yet.
         </p>
@@ -49,7 +49,7 @@ export default async function ClientCoachThreadPage() {
     <div className="max-w-2xl mx-auto px-4 sm:px-6 py-6 sm:py-10">
       <header className="mb-4">
         <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Coach</p>
-        <h1 className="text-2xl font-bold text-brand-black dark:text-paper">Messages</h1>
+        <h1 className="text-2xl font-bold text-brand-black dark:text-ink-50">Messages</h1>
       </header>
       <MessageThread
         viewer="client"

@@ -37,7 +37,7 @@ export default async function SharePage({
           <p className="text-sm text-gray-500 mb-6">
             Ask the person who shared it to create a new link from their Compound settings.
           </p>
-          <Link href="/" className="inline-block px-5 py-2.5 bg-brand-green text-white rounded-xl text-sm font-semibold hover:bg-brand-green/90 transition-colors">
+          <Link href="/" className="inline-block px-5 py-2.5 bg-brand-green dark:bg-pine-deep text-white rounded-xl text-sm font-semibold hover:bg-brand-green/90 transition-colors">
             Visit makeitcompound.com
           </Link>
         </div>

@@ -86,8 +86,8 @@ export default function OutreachClient({ cohorts }: Props) {
   return (
     <div className="space-y-6">
       {/* Cohort picker */}
-      <section className="bg-white dark:bg-dark-700 rounded-2xl p-5 shadow-sm">
-        <h2 className="text-sm font-bold text-brand-black dark:text-paper mb-3">1. Who to Message</h2>
+      <section className="bg-white dark:bg-ink-800 rounded-2xl p-5 shadow-sm">
+        <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-3">1. Who to Message</h2>
         <div role="radiogroup" aria-label="Cohort" className="space-y-2">
           {cohorts.map((c) => (
             <label
@@ -95,7 +95,7 @@ export default function OutreachClient({ cohorts }: Props) {
               className={`flex items-start gap-3 p-3 rounded-xl cursor-pointer border transition-colors ${
                 cohort === c.key
                   ? "border-brand-green bg-brand-green/5"
-                  : "border-stone-200 dark:border-dark-200 hover:border-stone-300"
+                  : "border-stone-200 dark:border-white/5 hover:border-stone-300"
               }`}
             >
               <input
@@ -107,8 +107,8 @@ export default function OutreachClient({ cohorts }: Props) {
                 className="mt-1 accent-brand-green"
               />
               <div className="flex-1 min-w-0">
-                <p className="text-sm font-semibold text-brand-black dark:text-paper">{c.label}</p>
-                <p className="text-xs text-gray-500 dark:text-paper/70 mt-0.5">{c.description}</p>
+                <p className="text-sm font-semibold text-brand-black dark:text-ink-50">{c.label}</p>
+                <p className="text-xs text-gray-500 dark:text-ink-50/65 mt-0.5">{c.description}</p>
               </div>
             </label>
           ))}
@@ -116,23 +116,23 @@ export default function OutreachClient({ cohorts }: Props) {
       </section>
 
       {/* Template */}
-      <section className="bg-white dark:bg-dark-700 rounded-2xl p-5 shadow-sm">
-        <h2 className="text-sm font-bold text-brand-black dark:text-paper mb-3">2. Draft Your Message</h2>
+      <section className="bg-white dark:bg-ink-800 rounded-2xl p-5 shadow-sm">
+        <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-3">2. Draft Your Message</h2>
         <label htmlFor={subjectId} className="block mb-3">
-          <span className="text-xs font-semibold text-gray-500 dark:text-paper/70 uppercase tracking-wider">Subject</span>
+          <span className="text-xs font-semibold text-gray-500 dark:text-ink-50/65 uppercase tracking-wider">Subject</span>
           <input
             id={subjectId}
             type="text"
             value={subject}
             onChange={(e) => setSubject(e.target.value)}
             maxLength={140}
-            className="mt-1 block w-full rounded-lg border border-stone-200 dark:border-dark-200 px-3 py-2 text-sm bg-white dark:bg-dark-800 text-brand-black dark:text-paper focus:outline-none focus:ring-2 focus:ring-brand-green"
+            className="mt-1 block w-full rounded-lg border border-stone-200 dark:border-white/5 px-3 py-2 text-sm bg-white dark:bg-ink-900 text-brand-black dark:text-ink-50 focus:outline-none focus:ring-2 focus:ring-brand-green"
           />
         </label>
         <label htmlFor={templateId} className="block">
-          <span className="text-xs font-semibold text-gray-500 dark:text-paper/70 uppercase tracking-wider">
+          <span className="text-xs font-semibold text-gray-500 dark:text-ink-50/65 uppercase tracking-wider">
             Template
-            <span className="ml-1 text-gray-500 dark:text-paper/70" title="Use {{name}} as a placeholder for the client's first name">ⓘ</span>
+            <span className="ml-1 text-gray-500 dark:text-ink-50/65" title="Use {{name}} as a placeholder for the client's first name">ⓘ</span>
           </span>
           <textarea
             id={templateId}
@@ -140,14 +140,14 @@ export default function OutreachClient({ cohorts }: Props) {
             onChange={(e) => setTemplate(e.target.value)}
             rows={6}
             maxLength={BULK_TEMPLATE_MAX_LENGTH}
-            className="mt-1 block w-full rounded-lg border border-stone-200 dark:border-dark-200 px-3 py-2 text-sm bg-white dark:bg-dark-800 text-brand-black dark:text-paper focus:outline-none focus:ring-2 focus:ring-brand-green"
+            className="mt-1 block w-full rounded-lg border border-stone-200 dark:border-white/5 px-3 py-2 text-sm bg-white dark:bg-ink-900 text-brand-black dark:text-ink-50 focus:outline-none focus:ring-2 focus:ring-brand-green"
           />
-          <p className="text-xs text-gray-500 dark:text-paper/70 mt-1">
+          <p className="text-xs text-gray-500 dark:text-ink-50/65 mt-1">
             {template.length} / {BULK_TEMPLATE_MAX_LENGTH}
           </p>
         </label>
         <label
-          className="flex items-start gap-2 mt-3 text-sm text-gray-600 dark:text-paper/80 cursor-pointer"
+          className="flex items-start gap-2 mt-3 text-sm text-gray-600 dark:text-ink-50/80 cursor-pointer"
           title="When on, AI rewrites your draft per recipient using their cohort signal (e.g. 'haven't opened the app in 22 days')"
         >
           <input
@@ -158,7 +158,7 @@ export default function OutreachClient({ cohorts }: Props) {
           />
           <span>
             <strong>AI-personalize per recipient.</strong>{" "}
-            <span className="text-gray-500 dark:text-paper/70">
+            <span className="text-gray-500 dark:text-ink-50/65">
               Each client gets a version that references their context. Off = literal template with first-name substitution only.
             </span>
           </span>
@@ -166,9 +166,9 @@ export default function OutreachClient({ cohorts }: Props) {
       </section>
 
       {/* Preview */}
-      <section ref={previewRef} className="bg-white dark:bg-dark-700 rounded-2xl p-5 shadow-sm">
+      <section ref={previewRef} className="bg-white dark:bg-ink-800 rounded-2xl p-5 shadow-sm">
         <div className="flex items-baseline justify-between mb-3">
-          <h2 className="text-sm font-bold text-brand-black dark:text-paper">3. Preview</h2>
+          <h2 className="text-sm font-bold text-brand-black dark:text-ink-50">3. Preview</h2>
           <button
             type="button"
             onClick={runPreview}
@@ -179,17 +179,17 @@ export default function OutreachClient({ cohorts }: Props) {
           </button>
         </div>
         {!preview ? (
-          <p className="text-sm text-gray-500 dark:text-paper/70 italic">
+          <p className="text-sm text-gray-500 dark:text-ink-50/65 italic">
             Click Preview to see your cohort + a sample personalized email.
           </p>
         ) : preview.members.length === 0 ? (
-          <p className="text-sm text-gray-500 dark:text-paper/70">
+          <p className="text-sm text-gray-500 dark:text-ink-50/65">
             <strong>0 recipients</strong> match &ldquo;{cohortMeta.label}&rdquo; right now.
           </p>
         ) : (
           <>
-            <p className="text-sm text-gray-600 dark:text-paper/80 mb-3">
-              <strong className="text-brand-black dark:text-paper">
+            <p className="text-sm text-gray-600 dark:text-ink-50/80 mb-3">
+              <strong className="text-brand-black dark:text-ink-50">
                 {Math.min(preview.members.length, BULK_SEND_MAX_RECIPIENTS)} recipient
                 {Math.min(preview.members.length, BULK_SEND_MAX_RECIPIENTS) === 1 ? "" : "s"}
               </strong>
@@ -200,13 +200,13 @@ export default function OutreachClient({ cohorts }: Props) {
               )}
             </p>
             <details className="text-xs mb-4">
-              <summary className="cursor-pointer text-gray-500 dark:text-paper/70 hover:text-brand-green select-none">
+              <summary className="cursor-pointer text-gray-500 dark:text-ink-50/65 hover:text-brand-green select-none">
                 See full recipient list
               </summary>
-              <ul className="mt-2 space-y-1 text-gray-500 dark:text-paper/70 max-h-32 overflow-y-auto">
+              <ul className="mt-2 space-y-1 text-gray-500 dark:text-ink-50/65 max-h-32 overflow-y-auto">
                 {preview.members.slice(0, BULK_SEND_MAX_RECIPIENTS).map((m) => (
                   <li key={m.clientId}>
-                    <strong className="text-brand-black dark:text-paper">{m.fullName ?? "(no name)"}</strong>
+                    <strong className="text-brand-black dark:text-ink-50">{m.fullName ?? "(no name)"}</strong>
                     {" — "}<span className="italic">{m.signal}</span>
                   </li>
                 ))}
@@ -214,13 +214,13 @@ export default function OutreachClient({ cohorts }: Props) {
             </details>
 
             {preview.sample && (
-              <div className="bg-stone-50 dark:bg-dark-600 rounded-xl p-4 border border-stone-200 dark:border-dark-200">
-                <p className="text-[10px] font-semibold text-gray-500 dark:text-paper/70 uppercase tracking-wider mb-2">
+              <div className="bg-stone-50 dark:bg-ink-750 rounded-xl p-4 border border-stone-200 dark:border-white/5">
+                <p className="text-[10px] font-semibold text-gray-500 dark:text-ink-50/65 uppercase tracking-wider mb-2">
                   Sample for {preview.members[0]?.fullName ?? "first recipient"}
                 </p>
-                <p className="text-sm font-semibold text-brand-black dark:text-paper mb-1">Subject: {subject}</p>
-                <p className="text-sm text-gray-700 dark:text-paper mt-3">{preview.sample.greeting},</p>
-                <p className="text-sm text-gray-700 dark:text-paper mt-2 whitespace-pre-wrap leading-relaxed">
+                <p className="text-sm font-semibold text-brand-black dark:text-ink-50 mb-1">Subject: {subject}</p>
+                <p className="text-sm text-gray-700 dark:text-ink-50 mt-3">{preview.sample.greeting},</p>
+                <p className="text-sm text-gray-700 dark:text-ink-50 mt-2 whitespace-pre-wrap leading-relaxed">
                   {preview.sample.body}
                 </p>
               </div>
@@ -231,18 +231,18 @@ export default function OutreachClient({ cohorts }: Props) {
 
       {/* Send */}
       {preview && preview.members.length > 0 && (
-        <section className="bg-white dark:bg-dark-700 rounded-2xl p-5 shadow-sm">
+        <section className="bg-white dark:bg-ink-800 rounded-2xl p-5 shadow-sm">
           <button
             type="button"
             onClick={runSend}
             disabled={pending}
-            className="w-full min-h-[48px] px-5 py-3 rounded-xl bg-brand-green text-white text-sm sm:text-base font-semibold hover:bg-brand-green/85 disabled:opacity-50"
+            className="w-full min-h-[48px] px-5 py-3 rounded-xl bg-brand-green dark:bg-pine-deep text-white text-sm sm:text-base font-semibold hover:bg-brand-green/85 disabled:opacity-50"
           >
             {pending
               ? "Sending…"
               : `Send to ${Math.min(preview.members.length, BULK_SEND_MAX_RECIPIENTS)} client${Math.min(preview.members.length, BULK_SEND_MAX_RECIPIENTS) === 1 ? "" : "s"} →`}
           </button>
-          <p className="text-xs text-gray-500 dark:text-paper/70 mt-2 text-center">
+          <p className="text-xs text-gray-500 dark:text-ink-50/65 mt-2 text-center">
             One bulk send per day. Per-client nudges are unmetered and live on the dashboard.
           </p>
         </section>

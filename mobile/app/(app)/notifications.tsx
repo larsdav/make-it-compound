@@ -1,5 +1,6 @@
 import { Pressable, RefreshControl, Text, View } from "react-native";
 import { FlashList } from "@shopify/flash-list";
+import ReanimatedSwipeable from "react-native-gesture-handler/ReanimatedSwipeable";
 import { useRouter } from "expo-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import type { AppNotification, NotificationsResponse } from "@compound/shared";
@@ -63,6 +64,33 @@ export default function NotificationsScreen() {
     onSettled: () => void queryClient.invalidateQueries({ queryKey: queryKeys.boot }),
   });
 
+  const dismiss = useMutation({
+    mutationFn: (id: string) => api.notifications.dismiss(id),
+    onMutate: async (id) => {
+      await queryClient.cancelQueries({ queryKey: queryKeys.notifications.list });
+      const previous = queryClient.getQueryData<NotificationsResponse>(
+        queryKeys.notifications.list,
+      );
+      queryClient.setQueryData<NotificationsResponse>(queryKeys.notifications.list, (old) =>
+        old
+          ? {
+              unreadCount: old.notifications.find((n) => n.id === id && !n.readAt)
+                ? Math.max(0, old.unreadCount - 1)
+                : old.unreadCount,
+              notifications: old.notifications.filter((n) => n.id !== id),
+            }
+          : old,
+      );
+      return { previous };
+    },
+    onError: (_err, _id, ctx) => {
+      if (ctx?.previous) {
+        queryClient.setQueryData(queryKeys.notifications.list, ctx.previous);
+      }
+    },
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: queryKeys.boot }),
+  });
+
   const open = (n: AppNotification) => {
     if (!n.readAt) markRead.mutate(n.id);
     const target = routeForPushData({ url: n.actionUrl ?? undefined, type: n.type });
@@ -112,39 +140,56 @@ export default function NotificationsScreen() {
           />
         }
         renderItem={({ item }) => (
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => open(item)}
-            className="flex-row items-start gap-3 border-b border-border px-4 py-3 active:opacity-70"
-            style={{
-              minHeight: MIN_TOUCH_TARGET,
-              backgroundColor: item.readAt ? "transparent" : colors.muted,
-            }}
-          >
-            <View
-              className="mt-2 rounded-full"
-              style={{
-                width: 8,
-                height: 8,
-                backgroundColor: item.readAt ? "transparent" : colors.primary,
-              }}
-            />
-            <View className="flex-1">
-              <Text
-                className={`font-sans text-sm text-foreground ${item.readAt ? "" : "font-semibold"}`}
+          <ReanimatedSwipeable
+            friction={2}
+            rightThreshold={60}
+            overshootRight={false}
+            renderRightActions={() => (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Dismiss notification"
+                onPress={() => dismiss.mutate(item.id)}
+                className="items-center justify-center px-6"
+                style={{ backgroundColor: colors.danger }}
               >
-                {item.title}
-              </Text>
-              {item.body ? (
-                <Text className="mt-0.5 font-sans text-xs text-muted-foreground" numberOfLines={2}>
-                  {item.body}
+                <Text className="font-sans text-sm font-semibold text-white">Dismiss</Text>
+              </Pressable>
+            )}
+          >
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => open(item)}
+              className="flex-row items-start gap-3 border-b border-border px-4 py-3 active:opacity-70"
+              style={{
+                minHeight: MIN_TOUCH_TARGET,
+                backgroundColor: item.readAt ? colors.background : colors.muted,
+              }}
+            >
+              <View
+                className="mt-2 rounded-full"
+                style={{
+                  width: 8,
+                  height: 8,
+                  backgroundColor: item.readAt ? "transparent" : colors.primary,
+                }}
+              />
+              <View className="flex-1">
+                <Text
+                  className={`font-sans text-sm text-foreground ${item.readAt ? "" : "font-semibold"}`}
+                >
+                  {item.title}
                 </Text>
-              ) : null}
-              <Text className="mt-1 font-sans text-[11px] text-muted-foreground">
-                {timeAgo(item.createdAt)}
-              </Text>
-            </View>
-          </Pressable>
+                {item.body ? (
+                  <Text className="mt-0.5 font-sans text-xs text-muted-foreground" numberOfLines={2}>
+                    {item.body}
+                  </Text>
+                ) : null}
+                <Text className="mt-1 font-sans text-[11px] text-muted-foreground">
+                  {timeAgo(item.createdAt)}
+                </Text>
+              </View>
+            </Pressable>
+          </ReanimatedSwipeable>
         )}
       />
     </Screen>

@@ -27,7 +27,7 @@ export function ForecastSkeleton() {
         {Array.from({ length: 6 }, (_, i) => (
           <div
             key={i}
-            className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm h-24 px-5 py-4"
+            className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm h-24 px-5 py-4"
           >
             <div className="flex items-center justify-between">
               <Skeleton className="h-4 w-32" rounded="sm" delay={i * STAGGER} />

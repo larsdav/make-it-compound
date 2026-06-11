@@ -21,21 +21,21 @@ export function TaxesSkeleton() {
         </div>
         <Skeleton className="h-9 w-28 shrink-0" rounded="sm" />
       </div>
-      <div className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm h-16" />
-      <div className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm h-44" />
+      <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm h-16" />
+      <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm h-44" />
       <div className="space-y-3">
         <Skeleton className="h-5 w-56" rounded="sm" />
         {[0, 1, 2].map((i) => (
           <div
             key={i}
-            className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm h-20 px-5 py-4 flex items-center justify-between"
+            className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm h-20 px-5 py-4 flex items-center justify-between"
           >
             <Skeleton className="h-4 w-44" rounded="sm" delay={i * STAGGER} />
             <Skeleton className="h-4 w-20" rounded="sm" delay={i * STAGGER} />
           </div>
         ))}
       </div>
-      <div className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm h-16" />
+      <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm h-16" />
     </SkeletonScreen>
   );
 }

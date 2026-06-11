@@ -356,10 +356,10 @@ export default async function BillsPage() {
       )}
 
       {!hasData ? (
-        <div className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm p-10 text-center">
-          <div className="w-14 h-14 rounded-2xl bg-stone-100 dark:bg-dark-600 flex items-center justify-center mx-auto mb-4 text-2xl">ðŸ“…</div>
-          <p className="text-sm font-semibold text-brand-black dark:text-paper mb-1">No recurring bills yet</p>
-          <p className="text-xs text-gray-500 dark:text-paper/70 max-w-xs mx-auto">
+        <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-10 text-center">
+          <div className="w-14 h-14 rounded-2xl bg-stone-100 dark:bg-ink-750 flex items-center justify-center mx-auto mb-4 text-2xl">ðŸ“…</div>
+          <p className="text-sm font-semibold text-brand-black dark:text-ink-50 mb-1">No recurring bills yet</p>
+          <p className="text-xs text-gray-500 dark:text-ink-50/65 max-w-xs mx-auto">
             We auto-detect bills from 3+ months of transaction history. Once a few subscriptions or utilities show a pattern, they&apos;ll appear here.
           </p>
         </div>
@@ -394,7 +394,7 @@ export default async function BillsPage() {
                 <p className={`text-xs font-bold uppercase tracking-widest ${hasNegativeDay ? "text-rose-700 dark:text-rose-400" : "text-brand-green"}`}>
                   Cash projection
                 </p>
-                <p className="text-sm mt-0.5 text-brand-black dark:text-paper">
+                <p className="text-sm mt-0.5 text-brand-black dark:text-ink-50">
                   {hasNegativeDay ? (
                     <>Heads up — your balance is projected to dip to{" "}
                       <span className="font-bold tabular-nums">{fmtCents(troughDay.balanceCents)}</span> on{" "}
@@ -423,22 +423,22 @@ export default async function BillsPage() {
             return (
               <section>
                 <div className="flex items-baseline justify-between mb-3">
-                  <h2 className="text-lg font-bold text-brand-black dark:text-paper">{monthLabel(ym)}</h2>
+                  <h2 className="text-lg font-bold text-brand-black dark:text-ink-50">{monthLabel(ym)}</h2>
                   <div className="text-right">
-                    <p className="text-sm font-semibold text-brand-black dark:text-paper tabular-nums">
-                      {fmtCents(totalCents)}<span className="text-xs font-normal text-gray-500 dark:text-paper/70"> total</span>
+                    <p className="text-sm font-semibold text-brand-black dark:text-ink-50 tabular-nums">
+                      {fmtCents(totalCents)}<span className="text-xs font-normal text-gray-500 dark:text-ink-50/65"> total</span>
                     </p>
                     {paidCents > 0 && (
-                      <p className="text-xs text-gray-500 dark:text-paper/70 tabular-nums">{fmtCents(remaining)} remaining</p>
+                      <p className="text-xs text-gray-500 dark:text-ink-50/65 tabular-nums">{fmtCents(remaining)} remaining</p>
                     )}
                   </div>
                 </div>
 
-                <div className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm dark:shadow-none p-3 sm:p-4">
+                <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm dark:shadow-none p-3 sm:p-4">
                   {/* Weekday header */}
                   <div className="grid grid-cols-7 gap-1 mb-1">
                     {weekdayLabels.map((w, i) => (
-                      <div key={i} className="text-center text-[10px] font-semibold text-gray-500 dark:text-paper/70 uppercase tracking-wider py-1">
+                      <div key={i} className="text-center text-[10px] font-semibold text-gray-500 dark:text-ink-50/65 uppercase tracking-wider py-1">
                         {w}
                       </div>
                     ))}
@@ -465,7 +465,7 @@ export default async function BillsPage() {
                               : proj?.low
                                 ? "bg-rose-50 dark:bg-rose-950/30 ring-1 ring-rose-200 dark:ring-rose-900/50"
                                 : dayBills.length > 0
-                                  ? "bg-stone-50 dark:bg-dark-600"
+                                  ? "bg-stone-50 dark:bg-ink-750"
                                   : "bg-transparent"
                           }`}
                           title={proj ? `Projected balance ${fmtCents(proj.balanceCents)}` : undefined}
@@ -476,7 +476,7 @@ export default async function BillsPage() {
                                 ? "text-brand-green"
                                 : isPast && dayBills.length > 0 && !allPaid
                                   ? "text-rose-500"
-                                  : "text-gray-500 dark:text-paper/70"
+                                  : "text-gray-500 dark:text-ink-50/65"
                             }`}>
                               {d}
                             </span>
@@ -497,10 +497,10 @@ export default async function BillsPage() {
                                   </span>
                                 ))}
                                 {dayBills.length > 3 && (
-                                  <span className="text-[9px] text-gray-500 dark:text-paper/70 font-semibold">+{dayBills.length - 3}</span>
+                                  <span className="text-[9px] text-gray-500 dark:text-ink-50/65 font-semibold">+{dayBills.length - 3}</span>
                                 )}
                               </div>
-                              <span className={`hidden sm:block text-[9px] font-semibold tabular-nums ${allPaid ? "text-gray-500 dark:text-paper/70 line-through" : "text-gray-600 dark:text-paper/80"}`}>
+                              <span className={`hidden sm:block text-[9px] font-semibold tabular-nums ${allPaid ? "text-gray-500 dark:text-ink-50/65 line-through" : "text-gray-600 dark:text-ink-50/80"}`}>
                                 {fmtCents(dayTotal)}
                               </span>
                             </div>
@@ -518,13 +518,13 @@ export default async function BillsPage() {
 
                   {/* Legend / breakdown — full list under the grid */}
                   <details className="mt-4 group">
-                    <summary className="cursor-pointer text-xs font-semibold text-gray-500 dark:text-paper/70 hover:text-brand-black dark:hover:text-paper inline-flex items-center gap-1">
+                    <summary className="cursor-pointer text-xs font-semibold text-gray-500 dark:text-ink-50/65 hover:text-brand-black dark:hover:text-ink-50 inline-flex items-center gap-1">
                       <span>Show all {byMonth[0]!.entries.length} bill{byMonth[0]!.entries.length === 1 ? "" : "s"}</span>
                       <svg className="w-3 h-3 transition-transform group-open:rotate-180" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
                       </svg>
                     </summary>
-                    <div className="mt-3 divide-y divide-stone-100 dark:divide-dark-300">
+                    <div className="mt-3 divide-y divide-stone-100 dark:divide-white/8">
                       {byMonth[0]!.entries.map((e) => {
                         const bill = bills.find(b => b.merchant === e.merchant);
                         return (
@@ -534,18 +534,18 @@ export default async function BillsPage() {
                                 ? "bg-brand-green/10"
                                 : e.day < today
                                   ? "bg-rose-50 dark:bg-rose-950/30"
-                                  : "bg-stone-50 dark:bg-dark-600"
+                                  : "bg-stone-50 dark:bg-ink-750"
                             }`}>
                               <span className={`text-sm font-bold leading-none tabular-nums ${
-                                e.paid ? "text-brand-green" : e.day < today ? "text-rose-500" : "text-brand-black dark:text-paper"
+                                e.paid ? "text-brand-green" : e.day < today ? "text-rose-500" : "text-brand-black dark:text-ink-50"
                               }`}>{e.day}</span>
                             </div>
                             <span className="text-base shrink-0" aria-hidden="true">{e.icon}</span>
                             <div className="flex-1 min-w-0">
-                              <p className={`text-sm font-medium truncate ${e.paid ? "line-through text-gray-400" : "text-brand-black dark:text-paper"}`}>
+                              <p className={`text-sm font-medium truncate ${e.paid ? "line-through text-gray-400" : "text-brand-black dark:text-ink-50"}`}>
                                 {e.merchant}
                               </p>
-                              <p className="text-xs text-gray-500 dark:text-paper/70 truncate flex items-center gap-1.5">
+                              <p className="text-xs text-gray-500 dark:text-ink-50/65 truncate flex items-center gap-1.5">
                                 <span className="truncate">{e.category}</span>
                                 {e.amountOutOfBand && !e.paid && (
                                   <span
@@ -558,7 +558,7 @@ export default async function BillsPage() {
                               </p>
                             </div>
                             <div className="text-right shrink-0">
-                              <p className="text-sm font-semibold text-brand-black dark:text-paper tabular-nums" title={e.amountPinned ? "Expected amount set by you" : undefined}>
+                              <p className="text-sm font-semibold text-brand-black dark:text-ink-50 tabular-nums" title={e.amountPinned ? "Expected amount set by you" : undefined}>
                                 {fmtCents(e.cents)}{e.amountPinned ? <span className="ml-0.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true">·</span> : null}
                               </p>
                               {e.paid && <p className="text-xs text-brand-green font-medium">Paid ✓</p>}
@@ -585,23 +585,23 @@ export default async function BillsPage() {
           {byMonth.slice(1).map(({ ym, entries, totalCents }) => (
             <section key={ym}>
               <div className="flex items-baseline justify-between mb-2">
-                <h2 className="text-base font-bold text-brand-black dark:text-paper">{monthLabel(ym)}</h2>
-                <p className="text-xs font-semibold text-gray-500 dark:text-paper/70 tabular-nums">
+                <h2 className="text-base font-bold text-brand-black dark:text-ink-50">{monthLabel(ym)}</h2>
+                <p className="text-xs font-semibold text-gray-500 dark:text-ink-50/65 tabular-nums">
                   {fmtCents(totalCents)} <span className="font-normal">total</span>
                 </p>
               </div>
-              <div className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm dark:shadow-none divide-y divide-stone-50 dark:divide-dark-300">
+              <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm dark:shadow-none divide-y divide-stone-50 dark:divide-white/8">
                 {entries.map((e) => {
                   const bill = bills.find(b => b.merchant === e.merchant);
                   return (
                     <div key={e.entryKey} className="flex items-center gap-3 px-4 py-2.5">
-                      <div className="w-9 h-9 rounded-xl bg-stone-50 dark:bg-dark-600 flex items-center justify-center shrink-0">
-                        <span className="text-xs font-bold text-gray-500 dark:text-paper/70 tabular-nums">{e.day}</span>
+                      <div className="w-9 h-9 rounded-xl bg-stone-50 dark:bg-ink-750 flex items-center justify-center shrink-0">
+                        <span className="text-xs font-bold text-gray-500 dark:text-ink-50/65 tabular-nums">{e.day}</span>
                       </div>
                       <span className="text-base shrink-0" aria-hidden="true">{e.icon}</span>
                       <div className="flex-1 min-w-0">
-                        <p className="text-sm font-medium text-brand-black dark:text-paper truncate">{e.merchant}</p>
-                        <p className="text-xs text-gray-500 dark:text-paper/70 truncate flex items-center gap-1.5">
+                        <p className="text-sm font-medium text-brand-black dark:text-ink-50 truncate">{e.merchant}</p>
+                        <p className="text-xs text-gray-500 dark:text-ink-50/65 truncate flex items-center gap-1.5">
                           <span className="truncate">{e.category}</span>
                           {e.amountOutOfBand && (
                             <span
@@ -613,7 +613,7 @@ export default async function BillsPage() {
                           )}
                         </p>
                       </div>
-                      <p className="text-sm font-semibold text-brand-black dark:text-paper shrink-0 tabular-nums" title={e.amountPinned ? "Expected amount set by you" : undefined}>
+                      <p className="text-sm font-semibold text-brand-black dark:text-ink-50 shrink-0 tabular-nums" title={e.amountPinned ? "Expected amount set by you" : undefined}>
                         {fmtCents(e.cents)}{e.amountPinned ? <span className="ml-0.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true">·</span> : null}
                       </p>
                       {bill && (
@@ -630,7 +630,7 @@ export default async function BillsPage() {
             </section>
           ))}
 
-          <p className="text-xs text-gray-500 dark:text-paper/70 text-center">
+          <p className="text-xs text-gray-500 dark:text-ink-50/65 text-center">
             Dates are estimated from your transaction history. Actual charge dates may vary by 1–2 days.
           </p>
         </>

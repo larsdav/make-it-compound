@@ -84,14 +84,14 @@ export default async function BillingPage({
       <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-4 py-8 space-y-6">
         <div>
           <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Settings</p>
-          <h1 className="text-2xl font-bold text-brand-black dark:text-paper">Billing &amp; Subscription</h1>
+          <h1 className="text-2xl font-bold text-brand-black dark:text-ink-50">Billing &amp; Subscription</h1>
         </div>
 
-        <div className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm p-6">
-          <h2 className="text-sm font-bold text-brand-black dark:text-paper mb-2">
+        <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-6">
+          <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-2">
             Included with your Make It Compound coaching plan
           </h2>
-          <p className="text-sm text-gray-600 dark:text-paper/80 leading-relaxed mb-5">
+          <p className="text-sm text-gray-600 dark:text-ink-50/80 leading-relaxed mb-5">
             Your Compound app access is bundled with your
             {bundling.planLabel ? ` ${bundling.planLabel} ` : " "}
             coaching subscription — there&apos;s nothing separate to pay for here.
@@ -99,17 +99,17 @@ export default async function BillingPage({
           </p>
           <Link
             href="/coach/settings/billing"
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-brand-green text-white text-sm font-medium hover:bg-brand-green/90 transition-colors"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-brand-green dark:bg-pine-deep text-white text-sm font-medium hover:bg-brand-green/90 transition-colors"
           >
             Go to coach billing →
           </Link>
         </div>
 
-        <div className="bg-stone-50 dark:bg-dark-600/40 border border-stone-200 dark:border-dark-200 rounded-2xl p-6">
-          <h3 className="text-sm font-semibold text-brand-black dark:text-paper mb-1">
+        <div className="bg-stone-50 dark:bg-ink-750/40 border border-stone-200 dark:border-white/5 rounded-2xl p-6">
+          <h3 className="text-sm font-semibold text-brand-black dark:text-ink-50 mb-1">
             Just need Compound on its own?
           </h3>
-          <p className="text-sm text-gray-600 dark:text-paper/80 leading-relaxed">
+          <p className="text-sm text-gray-600 dark:text-ink-50/80 leading-relaxed">
             If you ever cancel your coaching plan, you can keep using Compound on the
             individual plan.{" "}
             <Link href="/pricing" className="text-brand-green font-medium hover:underline">
@@ -148,12 +148,12 @@ export default async function BillingPage({
       <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-4 py-8 space-y-6">
         <div>
           <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Settings</p>
-          <h1 className="text-2xl font-bold text-brand-black dark:text-paper">Billing &amp; Subscription</h1>
+          <h1 className="text-2xl font-bold text-brand-black dark:text-ink-50">Billing &amp; Subscription</h1>
         </div>
 
-        <div className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm p-6">
+        <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-6">
           <div className="flex items-center justify-between mb-2">
-            <h2 className="text-sm font-bold text-brand-black dark:text-paper">
+            <h2 className="text-sm font-bold text-brand-black dark:text-ink-50">
               Covered by your household
             </h2>
             {/* Members ride on the owner's subscription (read-time bundling),
@@ -164,15 +164,15 @@ export default async function BillingPage({
               Active
             </span>
           </div>
-          <p className="text-sm text-gray-600 dark:text-paper/80 leading-relaxed mb-4">
+          <p className="text-sm text-gray-600 dark:text-ink-50/80 leading-relaxed mb-4">
             Your Compound access is active — it&apos;s included with{" "}
             {ownerName ? `${ownerName}'s` : "your household's"} subscription, so
             there&apos;s nothing separate to pay here.
           </p>
           {subEndsAt && (
-            <p className="text-sm text-gray-500 dark:text-paper/70">
+            <p className="text-sm text-gray-500 dark:text-ink-50/65">
               Your individual subscription is scheduled to end on{" "}
-              <strong className="text-brand-black dark:text-paper">{subEndsAt}</strong> and
+              <strong className="text-brand-black dark:text-ink-50">{subEndsAt}</strong> and
               won&apos;t renew — you won&apos;t be charged after that date.
             </p>
           )}
@@ -183,11 +183,11 @@ export default async function BillingPage({
           )}
         </div>
 
-        <div className="bg-stone-50 dark:bg-dark-600/40 border border-stone-200 dark:border-dark-200 rounded-2xl p-6">
-          <h3 className="text-sm font-semibold text-brand-black dark:text-paper mb-1">
+        <div className="bg-stone-50 dark:bg-ink-750/40 border border-stone-200 dark:border-white/5 rounded-2xl p-6">
+          <h3 className="text-sm font-semibold text-brand-black dark:text-ink-50 mb-1">
             Need to manage billing on your own?
           </h3>
-          <p className="text-sm text-gray-600 dark:text-paper/80 leading-relaxed">
+          <p className="text-sm text-gray-600 dark:text-ink-50/80 leading-relaxed">
             If you leave the household you can start your own individual plan.{" "}
             <Link href="/pricing" className="text-brand-green font-medium hover:underline">
               See pricing
@@ -250,7 +250,7 @@ export default async function BillingPage({
     <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-4 py-8 space-y-6">
       <div>
         <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Settings</p>
-        <h1 className="text-2xl font-bold text-brand-black dark:text-paper">Billing &amp; Subscription</h1>
+        <h1 className="text-2xl font-bold text-brand-black dark:text-ink-50">Billing &amp; Subscription</h1>
       </div>
 
       {showAnnualUpsell && (
@@ -301,16 +301,16 @@ export default async function BillingPage({
       )}
 
       {/* Current plan */}
-      <div className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm p-6">
-        <h2 className="text-sm font-bold text-brand-black dark:text-paper mb-4">Current Plan</h2>
+      <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-6">
+        <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-4">Current Plan</h2>
         {sub ? (
           <dl className="text-sm space-y-2">
             <div className="flex justify-between">
-              <dt className="text-gray-500 dark:text-paper/70">Plan</dt>
-              <dd className="text-brand-black dark:text-paper font-medium">{sub.plan.replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase())}</dd>
+              <dt className="text-gray-500 dark:text-ink-50/65">Plan</dt>
+              <dd className="text-brand-black dark:text-ink-50 font-medium">{sub.plan.replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase())}</dd>
             </div>
             <div className="flex justify-between items-center">
-              <dt className="text-gray-500 dark:text-paper/70">Status</dt>
+              <dt className="text-gray-500 dark:text-ink-50/65">Status</dt>
               <dd>
                 <span className={`text-xs px-2 py-0.5 rounded-full border ${statusMeta ? TONE_CLS[statusMeta.tone] : "bg-stone-100 text-stone-700"}`}>
                   {statusMeta?.label ?? sub.status}
@@ -319,20 +319,20 @@ export default async function BillingPage({
             </div>
             {trialEndsAtFormatted && (
               <div className="flex justify-between">
-                <dt className="text-gray-500 dark:text-paper/70">
+                <dt className="text-gray-500 dark:text-ink-50/65">
                   {isTrialExpired ? "Trial ended" : "Trial ends"}
                 </dt>
-                <dd className={`font-medium ${isTrialExpired ? "text-rose-700 dark:text-rose-400" : "text-brand-black dark:text-paper"}`}>
+                <dd className={`font-medium ${isTrialExpired ? "text-rose-700 dark:text-rose-400" : "text-brand-black dark:text-ink-50"}`}>
                   {trialEndsAtFormatted}
                 </dd>
               </div>
             )}
             {sub.current_period_ends_at && (
               <div className="flex justify-between">
-                <dt className="text-gray-500 dark:text-paper/70">
+                <dt className="text-gray-500 dark:text-ink-50/65">
                   {isPendingCancellation ? "Cancels on" : "Renews"}
                 </dt>
-                <dd className={`font-medium ${isPendingCancellation ? "text-amber-700 dark:text-amber-400" : "text-brand-black dark:text-paper"}`}>
+                <dd className={`font-medium ${isPendingCancellation ? "text-amber-700 dark:text-amber-400" : "text-brand-black dark:text-ink-50"}`}>
                   {(isPendingCancellation && endsAtFormatted)
                     ? endsAtFormatted
                     : new Date(sub.current_period_ends_at).toLocaleDateString("en-US", { timeZone: tz })}
@@ -341,21 +341,21 @@ export default async function BillingPage({
             )}
           </dl>
         ) : (
-          <p className="text-sm text-gray-500 dark:text-paper/70">No subscription on file.</p>
+          <p className="text-sm text-gray-500 dark:text-ink-50/65">No subscription on file.</p>
         )}
       </div>
 
       {/* Action */}
-      <div className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm p-6">
+      <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-6">
         {needsCheckout ? (
           <>
-            <h2 className="text-sm font-bold text-brand-black dark:text-paper mb-3">
+            <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-3">
               {sub?.status === "past_due"   ? "Update Your Payment Method"
                : sub?.status === "cancelled" ? "Welcome Back — Pick Up Where You Left Off"
                : isTrialExpired              ? "Your Free Trial Has Ended"
                :                              "Start Your Subscription"}
             </h2>
-            <p className="text-sm text-gray-500 dark:text-paper/70 mb-5 leading-relaxed">
+            <p className="text-sm text-gray-500 dark:text-ink-50/65 mb-5 leading-relaxed">
               {sub?.status === "cancelled"
                 ? "Your data is still here — everything you set up before is waiting. Reactivate to regain access."
                 : isTrialExpired
@@ -366,13 +366,13 @@ export default async function BillingPage({
           </>
         ) : (
           <>
-            <h2 className="text-sm font-bold text-brand-black dark:text-paper mb-3">Manage Billing</h2>
-            <p className="text-sm text-gray-500 dark:text-paper/70 mb-5 leading-relaxed">
+            <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-3">Manage Billing</h2>
+            <p className="text-sm text-gray-500 dark:text-ink-50/65 mb-5 leading-relaxed">
               Open Stripe&apos;s billing portal to update your payment method, change plan, or view invoices.
             </p>
             <BillingPortalButton />
             {!isPendingCancellation && sub?.status !== "paused" && sub?.stripe_subscription_id && (
-              <div className="mt-4 pt-4 border-t border-stone-100 dark:border-dark-300">
+              <div className="mt-4 pt-4 border-t border-stone-100 dark:border-white/8">
                 <CancelSubscriptionFlow endsAtFormatted={endsAtFormatted ?? (sub?.current_period_ends_at ? new Date(sub.current_period_ends_at).toLocaleDateString("en-US", { timeZone: tz }) : null)} />
               </div>
             )}

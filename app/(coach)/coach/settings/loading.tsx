@@ -1,5 +1,5 @@
-import { SettingsDetailSkeleton } from "@/components/skeletons";
+import { CoachSettingsSkeleton } from "@/components/skeletons";
 
 export default function CoachSettingsLoading() {
-  return <SettingsDetailSkeleton label="Loading coach settings" titleWidth="w-36" cards={3} />;
+  return <CoachSettingsSkeleton />;
 }

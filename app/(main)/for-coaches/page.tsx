@@ -32,7 +32,7 @@ export default function ForCoachesPage() {
           <div className="mt-10 flex flex-col sm:flex-row gap-3 justify-center">
             <Link
               href="/coaches/apply"
-              className="px-8 py-4 rounded-xl bg-brand-green text-white font-bold text-sm hover:bg-brand-green/85"
+              className="px-8 py-4 rounded-xl bg-brand-green dark:bg-pine-deep text-white font-bold text-sm hover:bg-brand-green/85"
             >
               Apply Now
             </Link>
@@ -83,7 +83,7 @@ export default function ForCoachesPage() {
               { n: 4, title: "Walk into Every Session Ready", body: "Start every conversation already knowing where they stand." },
             ].map((step) => (
               <li key={step.n} className="bg-white rounded-2xl p-6">
-                <div className="w-10 h-10 rounded-full bg-brand-green text-white flex items-center justify-center font-bold mb-4">
+                <div className="w-10 h-10 rounded-full bg-brand-green dark:bg-pine-deep text-white flex items-center justify-center font-bold mb-4">
                   {step.n}
                 </div>
                 <h3 className="font-bold text-lg mb-2">{step.title}</h3>
@@ -201,7 +201,7 @@ export default function ForCoachesPage() {
           <h2 className="text-3xl lg:text-4xl font-bold mb-6">Ready to Upgrade Your Coaching Practice?</h2>
           <Link
             href="/coaches/apply"
-            className="inline-block px-10 py-5 rounded-xl bg-brand-green text-white font-bold text-base hover:bg-brand-green/85"
+            className="inline-block px-10 py-5 rounded-xl bg-brand-green dark:bg-pine-deep text-white font-bold text-base hover:bg-brand-green/85"
           >
             Apply to Join
           </Link>

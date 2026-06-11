@@ -25,10 +25,18 @@ consumer app but runs separate billing, RLS surfaces, and role logic.
   GET/POST + `/notes/[noteId]` PATCH/DELETE, plus the latest-note preview in
   `GET /api/coach/clients/[clientId]`) enforce the SAME rule: admin bypass is
   refused for read AND write (404), and they call the same
-  `lib/coach/session-notes` helpers. Mobile renders a session-type badge by
-  deriving it from the note's leading markdown heading — there is no `type`
-  column; do not add per-type fields to the wire without updating
-  `mobile/constants/noteTemplates.ts`.
+  `lib/coach/session-notes` helpers. Both clients render a session-type badge
+  by deriving it from the note's leading markdown heading — there is no `type`
+  column and one must not be added; the wire contract stays plain note + date.
+  The templates and the derivation (`noteTemplates`, `sessionTypeForNote`,
+  `SESSION_TYPE_LABELS`, `noteBodyWithoutHeading`) are shared code in
+  `@compound/shared` (`packages/shared/noteTemplates.ts`;
+  `mobile/constants/noteTemplates.ts` is a re-export). Web: the notes list
+  shows the derived type badge next to each note's date, and the create form
+  offers a template picker (Initial Assessment / Monthly Check-in / Goal
+  Review, blank = Ad-hoc) that pre-fills the editor — a pre-fill only, the
+  save path (`createSessionNote`/`updateSessionNote`) is unchanged. Do not
+  add per-type fields to the wire without updating the shared module.
 - **Client limit is enforced server-side at TWO points.**
   `lib/coach/limits.enforceClientLimit(coachId)` is the single source of truth and
   is called in `createCoachInvitation` (pre-flight) AND `redeemInvitation`

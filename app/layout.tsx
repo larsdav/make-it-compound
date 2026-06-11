@@ -56,7 +56,7 @@ export const viewport: Viewport = {
   viewportFit: "cover",
   themeColor: [
     { media: "(prefers-color-scheme: light)", color: "#FBFAF4" },
-    { media: "(prefers-color-scheme: dark)",  color: "#0A3B2B" },
+    { media: "(prefers-color-scheme: dark)",  color: "#0E1512" },
   ],
 };
 
@@ -107,7 +107,7 @@ export default async function RootLayout({
         <link rel="dns-prefetch" href="https://api.stripe.com" />
         <link rel="dns-prefetch" href="https://gateway.ai.cloudflare.com" />
       </head>
-      <body className="min-h-full flex flex-col antialiased bg-brand-cream dark:bg-dark-800 text-brand-black dark:text-paper">
+      <body className="min-h-full flex flex-col antialiased bg-brand-cream dark:bg-ink-900 text-brand-black dark:text-ink-50">
         <a
           href="#main-content"
           className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[60] focus:px-4 focus:py-2 focus:bg-brand-black focus:text-white focus:rounded-lg focus:shadow-lg"

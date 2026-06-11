@@ -13,7 +13,7 @@ interface CardProps {
  */
 export default function Card({ children, className = "" }: CardProps) {
   return (
-    <div className={`bg-white dark:bg-dark-700 rounded-2xl shadow-sm ${className}`}>
+    <div className={`bg-white dark:bg-ink-800 rounded-2xl shadow-sm ${className}`}>
       {children}
     </div>
   );

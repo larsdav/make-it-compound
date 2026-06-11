@@ -62,22 +62,25 @@ Ink `#11281F` (text), Sage `#5B7567` (muted text), Paper `#FBFAF4` (light bg),
 Off-white `#F4FAF6`.
 
 - **Token definition sites (keep in sync, they can't import each other):**
-  `lib/brand.ts` ↔ `packages/shared/brand.ts` ↔ the `@theme` block in
-  `app/globals.css` (Tailwind v4) ↔ `mobile/tailwind.config.js` (NativeWind).
-- **Dark mode (two palettes as of 2026-06-11 — divergence is intentional,
-  web adoption of ink is a tracked follow-up):**
-  - **Mobile = near-neutral INK surfaces** — the `ink950…300` scale in
-    `packages/shared/brand.ts` (page `ink900 #0E1512`, cards `ink800 #151F1B`,
-    borders = low-alpha white, text `#F0F2F1` warm near-white). Dark mode is
-    NOT all-green: pine/mint and gold are ACCENTS that pop on the ink
-    surfaces (mint = interactive/active/success, gold = warning/premium).
-    Primary button fill is `pineDeep #1A8560` (flat pine fails 4.5:1 under
-    white labels). The deep-evergreen `dark-900…100` scale remains for
-    decorative brand surfaces (gradients, heroes, featured cards).
-  - **Web portal still uses the deep-evergreen scale** (page `dark-800
-    #0A3B2B`, cards `dark-700 #0F624A`, borders `dark-300 #2A8F6E`) — so
-    `lib/brand.ts`/`app/globals.css` dark values intentionally differ from
-    `packages/shared/brand.ts` `darkTokens` until web adopts ink.
+  `packages/shared/brand.ts` (canonical source of truth) → `lib/brand.ts`
+  (exact mirror) → the `@theme` block in `app/globals.css` (Tailwind v4) →
+  `mobile/tailwind.config.js` (NativeWind). Edit shared first, then mirror
+  down. A jest guard (`packages/shared/__tests__/brand-sync.test.ts`, runs in
+  the root suite) fails if the two TS files ever diverge.
+- **Dark mode (one palette — INK — on both platforms; divergence resolved
+  2026-06-11):**
+  - **Both web portal and mobile use near-neutral INK surfaces** — the
+    `ink950…300` scale (page `ink900 #0E1512`, cards `ink800 #151F1B`,
+    elevated/hover `ink750 #1A2520`, inputs/skeletons `ink700 #1F2C27`,
+    borders = low-alpha white `white/8`–`white/5`, text `ink50 #F0F2F1` warm
+    near-white). Dark mode is NOT all-green: pine/mint and gold are ACCENTS
+    that pop on the ink surfaces (mint = interactive/active/success, gold =
+    warning/premium). Primary button fill is `pine-deep #1A8560` (flat pine
+    fails 4.5:1 under white labels) — on web, solid `bg-brand-green
+    text-white` fills carry `dark:bg-pine-deep`. The deep-evergreen
+    `dark-900…100` scale remains for decorative brand surfaces only
+    (gradients, heroes, featured cards, the always-dark marketing footer) —
+    never as a `dark:` UI surface.
   - Dark mode exists on the **portal** (`/app`, `/coach`, `/admin`) and the
     **mobile app** only; the **marketing site is light-only** by design.
 - The Tailwind neutral families (`gray/slate/zinc/neutral/stone-*`) are
@@ -268,7 +271,7 @@ mobile auth/boot gate uses `BootSkeleton` (not a spinner).
   Settings detail pages share `SettingsDetailSkeleton`.
 - Shimmer: `animate-pulse`, overridden to 1.8s / 0.4-opacity trough in
   `app/globals.css`. Colors are the brand neutrals (stone-200 → `#E7E3D6`
-  light, dark-600 → `#145C46` dark) — never a generic gray.
+  light, ink-700 → `#1F2C27` dark) — never a generic gray.
 
 **Mobile:**
 - Primitives: `mobile/components/ui/Skeleton.tsx` (Reanimated opacity pulse on
@@ -513,6 +516,7 @@ HEALTH_CHECK_SECRET=                # Random 32+ char token — uptime monitor a
 JOBS_TRIGGER_SECRET=                # Bearer token for /api/jobs/reconcile + /api/jobs/process. Set as a wrangler secret on BOTH the main worker and the consumer worker (consumer uses it to call the main worker's reconcile route via MAIN_APP service binding). `openssl rand -hex 32`.
 MAINTENANCE_BYPASS_TOKEN=           # Token to bypass maintenance mode via ?mic-bypass=<token>. Sets a 24h HttpOnly cookie. `openssl rand -hex 32`.
 ADMIN_EMAIL=                        # Email of the single platform admin. /admin/* is gated by this AND role='admin'.
+NEXT_SERVER_ACTIONS_ENCRYPTION_KEY= # Stable Server-Action ID/closure-encryption key. Next.js BASE64-DECODES it (atob) and imports as a raw AES-GCM key, so it MUST be base64 of 32 random bytes — `openssl rand -base64 32` (~44 chars). NOT a 64-char hex string: hex base64-decodes to 48 bytes (384 bits) and importKey throws "DataError: Imported AES key length ... provided 384" at render time on any page with a closure-binding Server Action (2026-06-11 /admin/coaches/[coachId] incident). Same value MUST be set at BUILD time (CI secret + local .env.local) AND on the main worker runtime, or action IDs diverge ("Failed to find Server Action"). Rotate only on a security incident.
 TURNSTILE_SECRET_KEY=               # Cloudflare Turnstile secret. Verification fails CLOSED if missing/misnamed (incl. deployed dev). Required in prod by schemas/env.ts.
 NEXT_PUBLIC_TURNSTILE_SITE_KEY=     # Matching client widget key. Empty/unset disables the widget (dev); the client then sends the sentinel captchaToken="dev", which the server rejects in prod.
 SESSION_TIMEOUT_SECRET=             # HMAC key for the `mic-activity` idle/absolute session-timeout cookie (lib/session-timeout.ts). If UNSET the timeout check is BYPASSED — must be set in prod. `openssl rand -hex 32`.

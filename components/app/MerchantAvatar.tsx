@@ -53,7 +53,7 @@ export default function MerchantAvatar({ logoUrl, icon, color, size = "sm" }: Pr
 
   return (
     <div
-      className={`${sizeCls} rounded-xl overflow-hidden shrink-0 bg-white dark:bg-dark-600 ring-1 ring-stone-100 dark:ring-dark-200 flex items-center justify-center`}
+      className={`${sizeCls} rounded-xl overflow-hidden shrink-0 bg-white dark:bg-ink-750 ring-1 ring-stone-100 dark:ring-white/15 flex items-center justify-center`}
       aria-hidden
     >
       {/* eslint-disable-next-line @next/next/no-img-element -- Plaid CDN; bypassing next/image avoids domain-allowlist churn */}

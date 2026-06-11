@@ -139,7 +139,7 @@ export default function SecurityPage() {
             party&apos;s obligations, our security measures, sub-processor list, and breach-notification commitments.
           </p>
           <div className="flex flex-wrap gap-3">
-            <Link href="/dpa" className="inline-block px-5 py-2.5 rounded-xl bg-brand-green text-white text-sm font-bold hover:bg-brand-green/85">
+            <Link href="/dpa" className="inline-block px-5 py-2.5 rounded-xl bg-brand-green dark:bg-pine-deep text-white text-sm font-bold hover:bg-brand-green/85">
               Read the Data Processing Agreement →
             </Link>
             <a href={`mailto:${SECURITY_EMAIL}`} className="inline-block px-5 py-2.5 rounded-xl bg-white text-brand-black text-sm font-bold hover:bg-stone-50">

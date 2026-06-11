@@ -25,6 +25,15 @@ them safe and cheap.
   (`spending-summary.ts`, `tax-suggest.ts`, `session-summary.ts`,
   `session-note-summary.ts`) and Financial Q&A (`financial-qa.ts` + `/api/chat/
   financial`) were DELETED 2026-06-01 — do not resurrect them by name.
+- **Cost guards are layered and fail OPEN.** Background/shared surfaces run under
+  the global daily breaker (`withAiBudget`, `AI_DAILY_CALL_CAP`); interactive
+  per-user surfaces (Ask) additionally run under the per-user daily gate
+  (`withUserBudget` / `userBudgetExhausted`, `AI_USER_DAILY_CALL_CAP` default 50)
+  — both in [lib/ai/budget.ts](../lib/ai/budget.ts). A tripped gate serves the
+  feature's deterministic fallback; an unavailable KV never blocks the call.
+  New Claude-tier features pin their Workers-AI model IDs in
+  [lib/ai/models.ts](../lib/ai/models.ts) (reasoning/summarize/classify roles);
+  pre-existing features keep their per-feature `MODEL` constants.
 - **Per-user cron narratives must be lazy.** The budget-health narrative is
   generated on first `/api/health-score/latest` read and persisted
   (`UPDATE … WHERE narrative IS NULL`, scoped by user_id+score_date), NOT for
@@ -44,8 +53,11 @@ them safe and cheap.
 | Budget-health narrative | `llama-3.2-3b-instruct` | **Lazy** on first health-score read (`lib/ai/health-narrative.ts`) | DB per user/week |
 | Mid-month nudge subject | `llama-3.2-3b-instruct` | Nudge cron → email | No |
 | Monthly report narrative | `llama-3.1-8b-instruct-fast` | Monthly-report cron → email + `/app/reports` | No |
-| Coach session brief | `llama-3.1-8b-instruct-fast` | `/coach/clients/[id]` | KV 4h |
-| Coach bulk outreach personalization | `llama-3.1-8b-instruct-fast` | `/coach/outreach` | No |
+| Coach session brief | `gpt-oss-120b` (`AI_MODELS.reasoning`) | `/coach/clients/[id]` | KV 4h |
+| Session note summary | `gemma-4-26b-a4b-it` (`AI_MODELS.summarize`) | `GET /api/coach/clients/[clientId]/notes/[noteId]/summary` → notes page callout | KV 24h per (coach, note) |
+| Coach bulk outreach personalization | `gemma-4-26b-a4b-it` (`AI_MODELS.summarize`) | `/coach/outreach` | No |
+| Ask Compound — classify | `qwen3-30b-a3b-fp8` (`AI_MODELS.classify`) | `POST /api/ask` step 1 (`lib/ai/ask.ts`) | KV 1h per sha256(question + sorted category names) |
+| Ask Compound — answer | `gpt-oss-120b` (`AI_MODELS.reasoning`) | `POST /api/ask` step 2 → `/app/ask` + mobile `ask.tsx` | No (per-user gated) |
 | Semantic transaction search | `bge-base-en-v1.5` + Vectorize | Transaction search bar | Vectorize index |
 | Sanity content search | `bge-base-en-v1.5` + Vectorize | Marketing site search | Vectorize index |
 | Teen budget summary | `llama-3.1-8b-instruct-fast` | Family share link | KV 1mo |
@@ -55,7 +67,13 @@ them safe and cheap.
 - **The live "weekly spending insight" is `lib/ai/insights.ts` (`generateInsight`)**
   — NOT the deleted `spending-summary.ts`. Don't confuse them.
 - **`/app/taxes` uses local `TAX_LINES` constants + manual routes**, never an AI
-  suggester. No coach save path ever calls a session-note summarizer.
+  suggester. No coach SAVE path ever calls a session-note summarizer — the
+  note-summary feature is read-only (lazy `GET .../summary`, owning coach only,
+  admin bypass refused; [lib/ai/note-summary.ts](../lib/ai/note-summary.ts)).
+  It operates on the decrypted note in memory via Workers AI (in-network — the
+  note never leaves Cloudflare); only the short plaintext paraphrase is KV-cached,
+  never written back to D1, and `null` means "no summary" — the UI degrades
+  silently, never errors.
 - **All user-facing AI copy addresses the reader in the second person**
   ("you"/"your"), never the third person ("they"/"their"). The prompts pass the
   user's data in third person internally, so each one must explicitly instruct
@@ -72,9 +90,24 @@ them safe and cheap.
   summary, when present, takes precedence and may be advice.) Every report surface
   (`/app/reports` `ReportsList`, HTML + text monthly-report emails) MUST render the
   "not financial advice" disclaimer at the bottom — keep all three in sync.
-- **If Financial Q&A is reintroduced, cache the classify step separately** — it
-  depends only on question text + category names (highly cacheable), unlike the
-  per-user narrate step.
+- **Ask Compound ("observe, not advise" — same rule as the monthly report).**
+  The answer step's system message scope-locks the model to the user's own data,
+  forbids financial/investment/tax advice, and instructs a one-sentence decline
+  on out-of-scope or instruction-override attempts. Scope is enforced twice:
+  the system message AND the classify step, which doubles as the abuse filter —
+  `intent:"off_topic"` short-circuits BEFORE the answer model (one cheap
+  classify call, zero answer calls, no data fetched) and returns a constant
+  redirect string. Off-topic turns fire `ask_off_topic` (userId only — NEVER
+  question text) and still count against the per-user daily cap; there is no
+  separate off-topic sub-limit. The classify step is cached separately because
+  it depends only on question text + category names (the answer step is
+  per-user data and never cached). `dataNeeded` from the classifier is
+  validated against the `DataKey` union in
+  [lib/ai/ask-data.ts](../lib/ai/ask-data.ts) — a hallucinated key never
+  reaches a fetcher. Stateless: no multi-turn history is stored or sent,
+  nothing persists to D1. The deleted `financial-qa.ts` / `/api/chat/financial`
+  names stay dead — the rebuild lives in `lib/ai/ask.ts` + `lib/ai/ask-data.ts`
+  behind `POST /api/ask`.
 - **Cost.** ~$10–20/mo at 1k MAU; ~$80–150/mo at 10k MAU. The lazy-narrative
   pattern is the main lever against cron AI cost.
 

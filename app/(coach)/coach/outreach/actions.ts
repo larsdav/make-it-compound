@@ -96,7 +96,7 @@ export async function previewCohort(input: {
   if (members.length > 0 && input.template.trim()) {
     const env = await getEnvAsync();
     sample = await preparePerRecipient(
-      members[0]!, auth.coachName, input.template, env.AI, input.personalize,
+      members[0]!, auth.coachName, input.template, env.AI, input.personalize, env,
     );
   }
   return {
@@ -154,6 +154,7 @@ export async function sendBulkOutreach(input: {
     personalize:  input.personalize,
     recipients:   members,
     ai:           env.AI,
+    env,
     siteUrl:      process.env.NEXT_PUBLIC_SITE_URL ?? "https://makeitcompound.com",
   });
 

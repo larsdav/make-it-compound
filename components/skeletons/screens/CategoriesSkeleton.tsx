@@ -28,7 +28,7 @@ export function CategoriesSkeleton() {
         {Array.from({ length: 6 }, (_, i) => (
           <div
             key={i}
-            className="h-12 bg-white dark:bg-dark-700 rounded-xl border border-stone-200/70 dark:border-dark-300 px-4 flex items-center gap-3"
+            className="h-12 bg-white dark:bg-ink-800 rounded-xl border border-stone-200/70 dark:border-white/8 px-4 flex items-center gap-3"
           >
             <Skeleton className="w-6 h-6 rounded-lg shrink-0" delay={i * STAGGER} />
             <Skeleton className="h-3.5 w-32 flex-1 max-w-[180px]" rounded="sm" delay={i * STAGGER} />

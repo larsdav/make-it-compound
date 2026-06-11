@@ -27,7 +27,7 @@ export function BillsSkeleton() {
           <Skeleton className="h-5 w-32" rounded="sm" />
           <Skeleton className="h-5 w-24" rounded="sm" tone="subtle" />
         </div>
-        <div className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm p-3 sm:p-4">
+        <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-3 sm:p-4">
           <div className="grid grid-cols-7 gap-1 mb-1">
             {Array.from({ length: 7 }, (_, i) => (
               <Skeleton key={i} className="h-4 mx-1.5" rounded="sm" tone="subtle" />
@@ -48,7 +48,7 @@ export function BillsSkeleton() {
             <Skeleton className="h-4 w-28" rounded="sm" />
             <Skeleton className="h-4 w-20" rounded="sm" tone="subtle" />
           </div>
-          <div className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm divide-y divide-stone-50 dark:divide-dark-300 overflow-hidden">
+          <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm divide-y divide-stone-50 dark:divide-white/8 overflow-hidden">
             {[0, 1, 2].map((i) => (
               <div key={i} className="flex items-center gap-3 px-4 py-2.5">
                 <Skeleton className="w-9 h-9 rounded-xl shrink-0" tone="subtle" delay={i * STAGGER} />

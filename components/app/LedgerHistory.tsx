@@ -151,7 +151,7 @@ export default function LedgerHistory({
         onClick={toggle}
         aria-expanded={open}
         aria-controls={panelId}
-        className="flex items-center gap-1 text-xs font-semibold text-gray-500 dark:text-paper/70 hover:text-brand-green transition-colors"
+        className="flex items-center gap-1 text-xs font-semibold text-gray-500 dark:text-ink-50/65 hover:text-brand-green transition-colors"
       >
         <svg
           className={`w-3 h-3 transition-transform ${open ? "rotate-90" : ""}`}
@@ -163,9 +163,9 @@ export default function LedgerHistory({
       </button>
 
       {open && (
-        <div id={panelId} className="mt-2 rounded-xl border border-stone-200 dark:border-dark-200 overflow-hidden">
+        <div id={panelId} className="mt-2 rounded-xl border border-stone-200 dark:border-white/5 overflow-hidden">
           {loading ? (
-            <div role="status" aria-busy="true" aria-label="Loading history" className="divide-y divide-stone-100 dark:divide-dark-300">
+            <div role="status" aria-busy="true" aria-label="Loading history" className="divide-y divide-stone-100 dark:divide-white/8">
               {[0, 1].map((i) => (
                 <div key={i} className="px-4 py-2.5 flex items-center justify-between">
                   <Skeleton className="h-3 w-28" rounded="sm" tone="subtle" delay={i * 80} />
@@ -174,11 +174,11 @@ export default function LedgerHistory({
               ))}
             </div>
           ) : entries.length === 0 ? (
-            <p className="px-4 py-3 text-xs text-gray-400 dark:text-paper/50">
+            <p className="px-4 py-3 text-xs text-gray-400 dark:text-ink-50/50">
               No manual {verb}s logged yet.
             </p>
           ) : (
-            <ul className="divide-y divide-stone-100 dark:divide-dark-300">
+            <ul className="divide-y divide-stone-100 dark:divide-white/8">
               {entries.map((e) => {
                 const isPositive = e.amount_cents >= 0;
                 // For goals a positive amount is money in; for debts a positive
@@ -195,7 +195,7 @@ export default function LedgerHistory({
                             value={editVal}
                             onChange={(ev) => setEditVal(ev.target.value)}
                             aria-label={`Edit ${verb} amount`}
-                            className="w-28 pl-5 pr-2 py-1 border border-stone-200 dark:border-dark-200 rounded-lg text-brand-black dark:text-paper bg-white dark:bg-dark-600 focus:outline-none focus:ring-2 focus:ring-brand-green"
+                            className="w-28 pl-5 pr-2 py-1 border border-stone-200 dark:border-white/5 rounded-lg text-brand-black dark:text-ink-50 bg-white dark:bg-ink-750 focus:outline-none focus:ring-2 focus:ring-brand-green"
                           />
                         </div>
                         <input
@@ -205,20 +205,20 @@ export default function LedgerHistory({
                           placeholder="Note (optional)"
                           onChange={(ev) => setEditNote(ev.target.value)}
                           aria-label={`Edit ${verb} note`}
-                          className="flex-1 min-w-[120px] px-2 py-1 border border-stone-200 dark:border-dark-200 rounded-lg text-brand-black dark:text-paper bg-white dark:bg-dark-600 focus:outline-none focus:ring-2 focus:ring-brand-green"
+                          className="flex-1 min-w-[120px] px-2 py-1 border border-stone-200 dark:border-white/5 rounded-lg text-brand-black dark:text-ink-50 bg-white dark:bg-ink-750 focus:outline-none focus:ring-2 focus:ring-brand-green"
                         />
                         <button
                           type="button"
                           onClick={() => saveEdit(e.id)}
                           disabled={busyId === e.id}
-                          className="px-2.5 py-1 font-semibold bg-brand-green text-white rounded-lg hover:bg-emerald-800 transition-colors disabled:opacity-50"
+                          className="px-2.5 py-1 font-semibold bg-brand-green dark:bg-pine-deep text-white rounded-lg hover:bg-emerald-800 dark:hover:bg-evergreen transition-colors disabled:opacity-50"
                         >
                           {busyId === e.id ? "Saving…" : "Save"}
                         </button>
                         <button
                           type="button"
                           onClick={() => setEditId(null)}
-                          className="px-2 py-1 text-gray-500 dark:text-paper/70 hover:text-brand-black dark:hover:text-paper rounded-lg"
+                          className="px-2 py-1 text-gray-500 dark:text-ink-50/65 hover:text-brand-black dark:hover:text-ink-50 rounded-lg"
                         >
                           Cancel
                         </button>
@@ -229,8 +229,8 @@ export default function LedgerHistory({
                           <span className={`font-semibold ${isPositive ? "text-brand-green" : "text-rose-500"}`}>
                             {isPositive ? "+" : "−"}{fmt(Math.abs(e.amount_cents))}
                           </span>
-                          <span className="text-gray-400 dark:text-paper/50 ml-2">{fmtDate(e.at)}</span>
-                          {e.note && <span className="text-gray-500 dark:text-paper/70 ml-2 truncate">· {e.note}</span>}
+                          <span className="text-gray-400 dark:text-ink-50/50 ml-2">{fmtDate(e.at)}</span>
+                          {e.note && <span className="text-gray-500 dark:text-ink-50/65 ml-2 truncate">· {e.note}</span>}
                         </div>
                         <div className="flex items-center gap-0.5 shrink-0">
                           <button
@@ -238,7 +238,7 @@ export default function LedgerHistory({
                             onClick={() => startEdit(e)}
                             disabled={busyId === e.id}
                             aria-label={`Edit ${verb} of ${fmt(Math.abs(e.amount_cents))}`}
-                            className="p-1.5 text-gray-300 dark:text-paper/40 hover:text-brand-green rounded-lg hover:bg-stone-100 dark:hover:bg-dark-600 transition-colors disabled:opacity-30"
+                            className="p-1.5 text-gray-300 dark:text-ink-50/40 hover:text-brand-green rounded-lg hover:bg-stone-100 dark:hover:bg-ink-750 transition-colors disabled:opacity-30"
                           >
                             <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" /></svg>
                           </button>
@@ -247,7 +247,7 @@ export default function LedgerHistory({
                             onClick={() => remove(e.id)}
                             disabled={busyId === e.id}
                             aria-label={`Delete ${verb} of ${fmt(Math.abs(e.amount_cents))}`}
-                            className="p-1.5 text-gray-300 dark:text-paper/40 hover:text-rose-500 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors disabled:opacity-30"
+                            className="p-1.5 text-gray-300 dark:text-ink-50/40 hover:text-rose-500 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors disabled:opacity-30"
                           >
                             {busyId === e.id
                               ? <span className="w-3.5 h-3.5 border-2 border-rose-300 border-t-rose-500 rounded-full animate-spin inline-block" aria-hidden="true" />

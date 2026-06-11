@@ -400,9 +400,12 @@ routes share it.
 ## Deliberate deviations from the Session-3 brief
 
 - **Session-note "type" + "AI summary":** the server schema has no `type`
-  column and generates no note summaries (running-code precedence). Type
-  badge = leading markdown heading convention (`constants/noteTemplates.ts`);
-  no "AI summarized" badge. Adding real columns is a future product call.
+  column. Type badge = leading markdown heading convention (shared in
+  `@compound/shared` `noteTemplates.ts` since 2026-06-11, used by web too;
+  `constants/noteTemplates.ts` re-exports it); no "AI summarized" badge. Adding real
+  columns is a future product call. (2026-06-11 update: a lazy read-only
+  note summary endpoint now exists — see the note-summary entry at the
+  bottom of this doc — but still no stored column.)
 - **No client email on coach screens:** the platform never exposes client
   emails over the API (same reason `/api/household` returns empty emails) —
   "Message" opens the in-app coach↔client thread instead of email/SMS.
@@ -569,7 +572,8 @@ computation moved to `lib/forecast-build.ts`, shared by page + route),
 `(app)/analytics.tsx` (cash-flow trend from reports list + category
 breakdown from budget rows), `(app)/taxes.tsx` (`/api/tax-summary` with year
 pager), `(app)/calculator.tsx` (pure client compound-interest projector),
-`(app)/ask.tsx` (deterministic `/api/ask` chat), `(app)/settings/
+`(app)/ask.tsx` (AI `/api/ask` chat — Workers-AI classify→answer pipeline
+since 2026-06-11, response is `{ answer: string }` only), `(app)/settings/
 pay-schedule.tsx` (GET/PUT/DELETE `/api/pay-schedule`), `(app)/settings/
 mfa.tsx` (TOTP enroll via supabase-js enroll→challenge→verify, otpauth deep
 link + copyable secret, unenroll, recovery codes status/regenerate).
@@ -874,9 +878,10 @@ walls: surfaces are ink, and pine/mint/gold pop on them as accents.
   success/tab-active, gold-light = warning (equal accent partner), tab bar bg
   = page (no floating shelf), header = card. The deep-evergreen `dark` scale
   REMAINS for decorative brand surfaces (gradients/heroes). **`darkTokens`
-  now intentionally diverge from `lib/brand.ts` / `app/globals.css`** — the
-  web portal still renders deep-evergreen dark; its ink adoption is a tracked
-  follow-up (divergence documented in the brand.ts header + root CLAUDE.md).
+  divergence from `lib/brand.ts` / `app/globals.css` was resolved 2026-06-11**
+  — the web portal adopted the ink scale the same day;
+  `packages/shared/brand.ts` is the canonical token source (exact-mirror rule
+  enforced by `packages/shared/__tests__/brand-sync.test.ts` in root jest).
 - **`constants/colors.ts`** — `colorsDark.muted` now maps to
   `darkTokens.bgSkeleton` (ink700), deliberately LIGHTER than the card so
   skeletons/ProgressArc tracks/washes stay visible on cards (bgSecondary
@@ -898,3 +903,15 @@ walls: surfaces are ink, and pine/mint/gold pop on them as accents.
 - NEW `mobile/CLAUDE.md` — dark-mode conventions + verified contrast table.
 - Not visually verified on a device this session — token-level change
   (Metro reload shows it); give light/dark an emulator pass next session.
+
+### Session-note AI summary (2026-06-11)
+
+NEW `GET /api/coach/clients/[clientId]/notes/[noteId]/summary` — Workers AI
+(`AI_MODELS.summarize`, gemma-4-26b-a4b-it) recap of one session note for its
+owning coach (admin bypass refused; 24h KV cache per coach+note; `summary:
+null` = "no summary", never an error). `api.coach.getNoteSummary(clientId,
+noteId)` is wired (`NoteSummaryResponse` via `@compound/shared`).
+**Mobile UI deferred:** web renders a Summary callout above the most recent
+note on the notes page; the matching callout on the mobile coach
+notes screen is a follow-up — render `SkeletonText` while loading and
+nothing when `summary` is null, mirroring the web behavior.

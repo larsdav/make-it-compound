@@ -20,7 +20,7 @@ export default function CoachCodeCard({ code }: { code: string | null }) {
   }
 
   return (
-    <div className="bg-brand-green text-white rounded-2xl p-6 mb-8 flex flex-col sm:flex-row sm:items-center gap-4">
+    <div className="bg-brand-green dark:bg-pine-deep text-white rounded-2xl p-6 mb-8 flex flex-col sm:flex-row sm:items-center gap-4">
       <div className="flex-1 min-w-0">
         <p className="text-xs font-bold uppercase tracking-widest text-white/70 mb-1">Your coach code</p>
         <p className="font-mono text-3xl font-bold text-brand-gold tracking-wider">{code}</p>

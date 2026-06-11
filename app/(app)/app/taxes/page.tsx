@@ -270,35 +270,35 @@ export default async function TaxesPage({
       {/* Standard vs itemized — the most important call */}
       {fs && stdDeduction !== null ? (
         <div className={`rounded-2xl shadow-sm overflow-hidden ${itemizedWins ? "bg-emerald-50 dark:bg-emerald-950/30" : "bg-amber-50 dark:bg-amber-950/30"}`}>
-          <div className="px-4 sm:px-5 py-4 border-b border-stone-100/60 dark:border-dark-300">
+          <div className="px-4 sm:px-5 py-4 border-b border-stone-100/60 dark:border-white/8">
             <p className={`text-xs font-bold uppercase tracking-wider ${itemizedWins ? "text-emerald-700 dark:text-emerald-300" : "text-amber-700 dark:text-amber-300"}`}>
               Deduction comparison
             </p>
-            <h2 className="text-lg sm:text-xl font-bold text-brand-black dark:text-paper mt-0.5">
+            <h2 className="text-lg sm:text-xl font-bold text-brand-black dark:text-ink-50 mt-0.5">
               {itemizedWins
                 ? "Itemizing saves more, based on amounts entered"
                 : "Standard deduction is higher, based on amounts entered"}
             </h2>
-            <p className="text-xs text-gray-600 dark:text-paper/70 mt-1">
+            <p className="text-xs text-gray-600 dark:text-ink-50/65 mt-1">
               {FILING_STATUS_LABELS[fs]} · {taxYear} · Verify with a tax professional before filing
             </p>
           </div>
-          <div className="grid grid-cols-2 divide-x divide-stone-100 dark:divide-dark-300">
-            <div className={`px-4 sm:px-5 py-4 ${itemizedWins ? "" : "bg-white/60 dark:bg-dark-700/40"}`}>
-              <p className="text-[11px] sm:text-xs font-semibold text-gray-500 dark:text-paper/70 uppercase tracking-wider">Standard</p>
-              <p className="text-lg sm:text-2xl font-bold text-brand-black dark:text-paper mt-1">{fmt0(stdDeduction)}</p>
+          <div className="grid grid-cols-2 divide-x divide-stone-100 dark:divide-white/8">
+            <div className={`px-4 sm:px-5 py-4 ${itemizedWins ? "" : "bg-white/60 dark:bg-ink-800/40"}`}>
+              <p className="text-[11px] sm:text-xs font-semibold text-gray-500 dark:text-ink-50/65 uppercase tracking-wider">Standard</p>
+              <p className="text-lg sm:text-2xl font-bold text-brand-black dark:text-ink-50 mt-1">{fmt0(stdDeduction)}</p>
               {!itemizedWins && <p className="text-[10px] sm:text-xs font-semibold text-amber-700 dark:text-amber-300 mt-1">Higher based on your entries</p>}
             </div>
-            <div className={`px-4 sm:px-5 py-4 ${itemizedWins ? "bg-white/60 dark:bg-dark-700/40" : ""}`}>
-              <p className="text-[11px] sm:text-xs font-semibold text-gray-500 dark:text-paper/70 uppercase tracking-wider">Itemized</p>
-              <p className="text-lg sm:text-2xl font-bold text-brand-black dark:text-paper mt-1">{fmt0(itemizedTotal)}</p>
+            <div className={`px-4 sm:px-5 py-4 ${itemizedWins ? "bg-white/60 dark:bg-ink-800/40" : ""}`}>
+              <p className="text-[11px] sm:text-xs font-semibold text-gray-500 dark:text-ink-50/65 uppercase tracking-wider">Itemized</p>
+              <p className="text-lg sm:text-2xl font-bold text-brand-black dark:text-ink-50 mt-1">{fmt0(itemizedTotal)}</p>
               {itemizedWins && <p className="text-[10px] sm:text-xs font-semibold text-emerald-700 dark:text-emerald-300 mt-1">Higher by {fmt0(itemizedTotal - stdDeduction)} based on your entries</p>}
             </div>
           </div>
         </div>
       ) : (
-        <div className="bg-brand-cream/40 dark:bg-dark-700/40 border border-stone-200 dark:border-dark-300 rounded-2xl p-5">
-          <p className="text-sm text-brand-black dark:text-paper">
+        <div className="bg-brand-cream/40 dark:bg-ink-800/40 border border-stone-200 dark:border-white/8 rounded-2xl p-5">
+          <p className="text-sm text-brand-black dark:text-ink-50">
             <span className="font-semibold">Enter your filing status</span> above to see standard vs itemized comparison.
           </p>
         </div>
@@ -307,7 +307,7 @@ export default async function TaxesPage({
       {/* Schedule A breakdown */}
       {hasItemizedData && (
         <div className="space-y-3">
-          <h2 className="text-lg font-bold text-brand-black dark:text-paper px-1">Schedule A Itemized — {taxYear}</h2>
+          <h2 className="text-lg font-bold text-brand-black dark:text-ink-50 px-1">Schedule A Itemized — {taxYear}</h2>
 
           {/* Mortgage interest */}
           {mortgageInterest > 0 && (
@@ -368,35 +368,35 @@ export default async function TaxesPage({
             </DeductionCard>
           )}
 
-          <div className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm px-4 sm:px-5 py-3.5 flex items-center justify-between">
-            <span className="text-sm font-bold text-brand-black dark:text-paper">Total Itemized</span>
-            <span className="text-base font-bold text-brand-black dark:text-paper">{fmt(itemizedTotal)}</span>
+          <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm px-4 sm:px-5 py-3.5 flex items-center justify-between">
+            <span className="text-sm font-bold text-brand-black dark:text-ink-50">Total Itemized</span>
+            <span className="text-base font-bold text-brand-black dark:text-ink-50">{fmt(itemizedTotal)}</span>
           </div>
         </div>
       )}
 
       {/* Above-the-line: student loan interest */}
       {studentLoanRaw > 0 && (
-        <div className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm p-4 sm:p-5">
+        <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-4 sm:p-5">
           <p className="text-xs font-bold text-sky-700 dark:text-sky-300 uppercase tracking-wider mb-1">Above-the-line adjustment</p>
-          <h3 className="text-sm font-bold text-brand-black dark:text-paper">Student Loan Interest (1098-E)</h3>
-          <p className="text-xs text-gray-500 dark:text-paper/70 mt-0.5">
+          <h3 className="text-sm font-bold text-brand-black dark:text-ink-50">Student Loan Interest (1098-E)</h3>
+          <p className="text-xs text-gray-500 dark:text-ink-50/65 mt-0.5">
             {studentLoanFromForm ? "From your 1098-E" : "Estimated from student loan account interest charges"} ·
             capped at {fmt0(studentLoanCap)}
           </p>
           <div className="mt-3 flex items-baseline justify-between">
-            <span className="text-xs text-gray-500 dark:text-paper/70">
+            <span className="text-xs text-gray-500 dark:text-ink-50/65">
               {studentLoanRaw > studentLoanCap ? `${fmt(studentLoanRaw)} paid` : null}
             </span>
-            <span className="text-lg font-bold text-brand-black dark:text-paper">{fmt(studentLoanApplied)}</span>
+            <span className="text-lg font-bold text-brand-black dark:text-ink-50">{fmt(studentLoanApplied)}</span>
           </div>
         </div>
       )}
 
       {/* Self-employed: Schedule C + estimated taxes */}
       {(inputs.scheduleCGrossCents || inputs.quarterlyPaidCents) && (
-        <div className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm p-4 sm:p-5 space-y-3">
-          <h3 className="text-sm font-bold text-brand-black dark:text-paper">Self-employed</h3>
+        <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-4 sm:p-5 space-y-3">
+          <h3 className="text-sm font-bold text-brand-black dark:text-ink-50">Self-employed</h3>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {inputs.scheduleCGrossCents !== null && (
               <Stat label="Schedule C Gross Receipts" cents={inputs.scheduleCGrossCents} />
@@ -428,10 +428,10 @@ export default async function TaxesPage({
 
       {/* Empty state — no inputs AND no tagged categories */}
       {!hasItemizedData && !inputs.filingStatus && Object.keys(byTaxLine).length === 0 && (
-        <div className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm p-6 sm:p-8 text-center space-y-3">
+        <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-6 sm:p-8 text-center space-y-3">
           <div className="text-3xl">ðŸ“‹</div>
-          <p className="text-sm text-brand-black dark:text-paper font-semibold">Start your {taxYear} summary</p>
-          <p className="text-xs text-gray-500 dark:text-paper/70 max-w-sm mx-auto">
+          <p className="text-sm text-brand-black dark:text-ink-50 font-semibold">Start your {taxYear} summary</p>
+          <p className="text-xs text-gray-500 dark:text-ink-50/65 max-w-sm mx-auto">
             Open the &ldquo;Your {taxYear} numbers&rdquo; panel above to enter your filing status and 1098s, then tag
             categories like Charity, Medical, or State Taxes as deductible.
           </p>
@@ -441,14 +441,14 @@ export default async function TaxesPage({
       {/* CPA-ready export */}
       <div className="bg-brand-green/5 dark:bg-pine/10 border border-brand-green/20 rounded-2xl p-4 sm:p-5 flex items-center justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-sm font-bold text-brand-black dark:text-paper">Export for Your CPA</p>
-          <p className="text-xs text-gray-600 dark:text-paper/70 mt-0.5">
+          <p className="text-sm font-bold text-brand-black dark:text-ink-50">Export for Your CPA</p>
+          <p className="text-xs text-gray-600 dark:text-ink-50/65 mt-0.5">
             Itemized totals + every supporting transaction, in CSV.
           </p>
         </div>
         <Link
           href={exportHref}
-          className="shrink-0 inline-flex items-center gap-1 bg-brand-green text-white text-xs font-bold px-4 py-2 rounded-xl hover:bg-brand-green/90"
+          className="shrink-0 inline-flex items-center gap-1 bg-brand-green dark:bg-pine-deep text-white text-xs font-bold px-4 py-2 rounded-xl hover:bg-brand-green/90"
           prefetch={false}
         >
           Download CSV
@@ -475,18 +475,18 @@ function DeductionCard({
   children?:   React.ReactNode;
 }) {
   return (
-    <div className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm overflow-hidden">
-      <div className="flex items-start justify-between gap-3 px-4 sm:px-5 py-3.5 border-b border-stone-100 dark:border-dark-300">
+    <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm overflow-hidden">
+      <div className="flex items-start justify-between gap-3 px-4 sm:px-5 py-3.5 border-b border-stone-100 dark:border-white/8">
         <div className="min-w-0 flex-1">
-          <h3 className="text-sm font-semibold text-brand-black dark:text-paper truncate">{title}</h3>
+          <h3 className="text-sm font-semibold text-brand-black dark:text-ink-50 truncate">{title}</h3>
           {note && (
-            <p className={`text-[11px] mt-0.5 ${warning ? "text-amber-700 dark:text-amber-300" : "text-gray-500 dark:text-paper/70"}`}>
+            <p className={`text-[11px] mt-0.5 ${warning ? "text-amber-700 dark:text-amber-300" : "text-gray-500 dark:text-ink-50/65"}`}>
               {warning && "⚠ "}{note}
             </p>
           )}
         </div>
         <div className="text-right shrink-0">
-          <span className="text-sm font-bold text-brand-black dark:text-paper">{fmt(cents)}</span>
+          <span className="text-sm font-bold text-brand-black dark:text-ink-50">{fmt(cents)}</span>
           {cappedFrom !== undefined && (
             <p className="text-[10px] text-gray-400 line-through">{fmt(cappedFrom)}</p>
           )}
@@ -499,16 +499,16 @@ function DeductionCard({
 
 function DrillDown({ rows }: { rows: { date: string; merchant: string; cents: number }[] }) {
   return (
-    <details className="bg-stone-50 dark:bg-dark-800/40">
-      <summary className="px-4 sm:px-5 py-2 text-[11px] font-semibold text-gray-500 dark:text-paper/70 cursor-pointer hover:text-brand-black dark:hover:text-paper">
+    <details className="bg-stone-50 dark:bg-ink-900/40">
+      <summary className="px-4 sm:px-5 py-2 text-[11px] font-semibold text-gray-500 dark:text-ink-50/65 cursor-pointer hover:text-brand-black dark:hover:text-ink-50">
         Top {rows.length} transactions →
       </summary>
-      <div className="divide-y divide-stone-100 dark:divide-dark-300">
+      <div className="divide-y divide-stone-100 dark:divide-white/8">
         {rows.map((r, i) => (
           <div key={i} className="flex items-center gap-3 px-4 sm:px-5 py-2">
             <span className="text-[11px] text-gray-400 shrink-0 tabular-nums">{r.date}</span>
-            <span className="text-xs text-brand-black dark:text-paper flex-1 truncate">{r.merchant}</span>
-            <span className="text-xs font-medium text-gray-700 dark:text-paper shrink-0 tabular-nums">{fmt(r.cents)}</span>
+            <span className="text-xs text-brand-black dark:text-ink-50 flex-1 truncate">{r.merchant}</span>
+            <span className="text-xs font-medium text-gray-700 dark:text-ink-50 shrink-0 tabular-nums">{fmt(r.cents)}</span>
           </div>
         ))}
       </div>
@@ -519,8 +519,8 @@ function DrillDown({ rows }: { rows: { date: string; merchant: string; cents: nu
 function Stat({ label, cents }: { label: string; cents: number }) {
   return (
     <div>
-      <p className="text-[11px] font-semibold text-gray-500 dark:text-paper/70 uppercase tracking-wider">{label}</p>
-      <p className="text-lg font-bold text-brand-black dark:text-paper mt-0.5">{fmt(cents)}</p>
+      <p className="text-[11px] font-semibold text-gray-500 dark:text-ink-50/65 uppercase tracking-wider">{label}</p>
+      <p className="text-lg font-bold text-brand-black dark:text-ink-50 mt-0.5">{fmt(cents)}</p>
     </div>
   );
 }

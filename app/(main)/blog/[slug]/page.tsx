@@ -263,7 +263,7 @@ export default async function BlogPost({
   return (
     <>
       {/* ── Hero ── */}
-      <div className="relative bg-brand-green text-white">
+      <div className="relative bg-brand-green dark:bg-pine-deep text-white">
         {post.mainImage ? (
           <>
             <div className="absolute inset-0">

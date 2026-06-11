@@ -50,20 +50,20 @@ export default function DeletionScheduledClient({ email, daysLeft, formattedDate
 
   return (
     <div className="max-w-md w-full">
-      <div className="bg-white dark:bg-dark-700 rounded-2xl shadow-sm p-8 text-center">
+      <div className="bg-white dark:bg-ink-800 rounded-2xl shadow-sm p-8 text-center">
         <div className="w-16 h-16 rounded-full bg-rose-50 dark:bg-rose-950/40 flex items-center justify-center mx-auto mb-6 text-3xl" aria-hidden="true">
           ⏳
         </div>
-        <h1 className="text-2xl font-bold text-brand-black dark:text-paper mb-3">
+        <h1 className="text-2xl font-bold text-brand-black dark:text-ink-50 mb-3">
           Account scheduled for deletion
         </h1>
-        <p className="text-sm text-gray-500 dark:text-paper/70 mb-2 leading-relaxed">
+        <p className="text-sm text-gray-500 dark:text-ink-50/65 mb-2 leading-relaxed">
           Hi {email},
         </p>
-        <p className="text-sm text-gray-500 dark:text-paper/70 mb-2 leading-relaxed">
+        <p className="text-sm text-gray-500 dark:text-ink-50/65 mb-2 leading-relaxed">
           Your account will be permanently deleted on
         </p>
-        <p className="text-base font-semibold text-brand-black dark:text-paper mb-2">
+        <p className="text-base font-semibold text-brand-black dark:text-ink-50 mb-2">
           {formattedDate}
         </p>
         <p className="text-xs text-gray-400 mb-6">
@@ -82,7 +82,7 @@ export default function DeletionScheduledClient({ email, daysLeft, formattedDate
             onClick={cancel}
             disabled={busy !== null}
             aria-disabled={busy !== null}
-            className="w-full py-3 bg-brand-green text-white rounded-xl font-semibold text-sm hover:bg-brand-green/90 transition-colors disabled:opacity-50"
+            className="w-full py-3 bg-brand-green dark:bg-pine-deep text-white rounded-xl font-semibold text-sm hover:bg-brand-green/90 transition-colors disabled:opacity-50"
           >
             {busy === "cancel" ? "Canceling…" : "Cancel deletion and keep my account"}
           </button>
@@ -90,7 +90,7 @@ export default function DeletionScheduledClient({ email, daysLeft, formattedDate
             type="button"
             onClick={signOut}
             disabled={busy !== null}
-            className="w-full py-2.5 border border-stone-200 dark:border-dark-200 rounded-xl text-sm font-medium text-gray-500 dark:text-paper/70 hover:border-stone-300 dark:hover:border-dark-200 transition-colors disabled:opacity-50"
+            className="w-full py-2.5 border border-stone-200 dark:border-white/5 rounded-xl text-sm font-medium text-gray-500 dark:text-ink-50/65 hover:border-stone-300 dark:hover:border-white/15 transition-colors disabled:opacity-50"
           >
             {busy === "signout" ? "Signing out…" : "Sign Out and Continue with Deletion"}
           </button>

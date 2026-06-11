@@ -75,7 +75,7 @@ export default function CoachSetupChecklist({ hasPhoto, hasBio, hasClients, conn
     <div
       role="region"
       aria-labelledby="coach-setup-heading"
-      className="bg-brand-green text-white rounded-2xl p-6 lg:p-8 mb-8 shadow-sm"
+      className="bg-brand-green dark:bg-pine-deep text-white rounded-2xl p-6 lg:p-8 mb-8 shadow-sm"
     >
       <p className="text-brand-gold text-xs font-bold uppercase tracking-widest mb-2">
         Welcome to Compound for Coaches

@@ -228,7 +228,7 @@ function ResourceCard({ r, showCoachUse }: { r: Resource; showCoachUse: boolean 
         href={r.href}
         target={isPdf ? "_blank" : undefined}
         rel={isPdf ? "noopener noreferrer" : undefined}
-        className="block px-4 py-2.5 rounded-xl text-sm font-semibold text-center transition-colors min-h-[44px] bg-brand-green text-white hover:bg-pine"
+        className="block px-4 py-2.5 rounded-xl text-sm font-semibold text-center transition-colors min-h-[44px] bg-brand-green dark:bg-pine-deep text-white hover:bg-pine"
       >
         {r.ctaLabel}
       </a>

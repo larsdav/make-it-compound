@@ -133,12 +133,12 @@ export default function RealSavingsRateCard({
     return (
       <div
         ref={cardRef}
-        className="rounded-2xl border border-stone-200/70 dark:border-dark-300 bg-white dark:bg-dark-700 p-6 shadow-sm dark:shadow-none"
+        className="rounded-2xl border border-stone-200/70 dark:border-white/8 bg-white dark:bg-ink-800 p-6 shadow-sm dark:shadow-none"
       >
         <p className="text-xs font-bold uppercase tracking-widest text-brand-gold mb-1">Your Real Savings Rate</p>
-        <p className="text-sm text-gray-600 dark:text-paper/80">
+        <p className="text-sm text-gray-600 dark:text-ink-50/80">
           You&apos;re saving{" "}
-          <span className="font-bold text-brand-black dark:text-paper">{netRatePct ?? "—"}%</span>{" "}
+          <span className="font-bold text-brand-black dark:text-ink-50">{netRatePct ?? "—"}%</span>{" "}
           of your take-home — but that misses the money you save{" "}
           <em>before</em> your paycheck lands. Add your 401(k), employer match, and HSA to
           see your true number.

@@ -187,15 +187,15 @@ export default async function AccountsPage() {
       <div className="space-y-2 sm:space-y-3">
         {/* Featured net-worth card with 30-day trend — the single most
             motivating number on the page, so it gets the room. */}
-        <div className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm dark:shadow-none px-4 py-4 sm:px-5 flex items-center justify-between gap-4">
+        <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm dark:shadow-none px-4 py-4 sm:px-5 flex items-center justify-between gap-4">
           <div className="min-w-0">
-            <p className="text-[10px] sm:text-xs text-gray-500 dark:text-paper/70 mb-0.5">Net Worth</p>
+            <p className="text-[10px] sm:text-xs text-gray-500 dark:text-ink-50/65 mb-0.5">Net Worth</p>
             <p className="text-2xl sm:text-3xl font-bold tabular-nums text-brand-green truncate" title={fmtCents(netWorth)}>
               {fmtCentsShort(netWorth)}
             </p>
             {nwHasTrend && (
               <p className={`text-xs mt-0.5 tabular-nums ${nwDelta >= 0 ? "text-brand-green" : "text-rose-600"}`}>
-                {fmtDelta(nwDelta)} <span className="text-gray-500 dark:text-paper/70 font-normal">in 30 days</span>
+                {fmtDelta(nwDelta)} <span className="text-gray-500 dark:text-ink-50/65 font-normal">in 30 days</span>
               </p>
             )}
           </div>
@@ -214,11 +214,11 @@ export default async function AccountsPage() {
 
         <div className="grid grid-cols-2 gap-2 sm:gap-3">
           {[
-            { label: "Total Assets", value: totalAssets, color: "text-brand-black dark:text-paper" },
+            { label: "Total Assets", value: totalAssets, color: "text-brand-black dark:text-ink-50" },
             { label: "Total Debt",   value: totalDebt,   color: "text-rose-600"   },
           ].map(({ label, value, color }) => (
-            <div key={label} className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm dark:shadow-none px-3 py-3 sm:px-5 sm:py-4 min-w-0">
-              <p className="text-[10px] sm:text-xs text-gray-500 dark:text-paper/70 mb-0.5 sm:mb-1">{label}</p>
+            <div key={label} className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm dark:shadow-none px-3 py-3 sm:px-5 sm:py-4 min-w-0">
+              <p className="text-[10px] sm:text-xs text-gray-500 dark:text-ink-50/65 mb-0.5 sm:mb-1">{label}</p>
               <p className={`text-base sm:text-xl font-bold truncate tabular-nums ${color}`} title={fmtCents(value)}>{fmtCentsShort(value)}</p>
             </div>
           ))}

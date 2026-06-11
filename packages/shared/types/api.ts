@@ -31,6 +31,8 @@ export type ApiErrorCode =
   | "server_error"
   | (string & {});
 
+export type { AskResponse } from "../../../schemas/api/responses";
+
 /**
  * Cursor pagination contract used by list endpoints
  * (e.g. GET /api/transactions). `nextCursor` is opaque — pass it back

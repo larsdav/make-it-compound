@@ -131,8 +131,8 @@ export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
               }}
               className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
                 filter === f.id
-                  ? "bg-brand-green text-white border-brand-green"
-                  : "bg-white dark:bg-dark-700 border-stone-200 dark:border-dark-200 text-gray-500 dark:text-paper/70 hover:border-brand-green hover:text-brand-green"
+                  ? "bg-brand-green dark:bg-pine-deep text-white border-brand-green"
+                  : "bg-white dark:bg-ink-800 border-stone-200 dark:border-white/5 text-gray-500 dark:text-ink-50/65 hover:border-brand-green hover:text-brand-green"
               }`}
             >
               {f.label} <span className="font-normal">({f.count})</span>
@@ -149,13 +149,13 @@ export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
             placeholder="Search by name…"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            className="w-full sm:w-64 rounded-xl border border-stone-200 dark:border-dark-200 px-3 py-1.5 text-sm bg-white dark:bg-dark-700 text-brand-black dark:text-paper placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-brand-green"
+            className="w-full sm:w-64 rounded-xl border border-stone-200 dark:border-white/5 px-3 py-1.5 text-sm bg-white dark:bg-ink-800 text-brand-black dark:text-ink-50 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-brand-green"
           />
         </div>
       </div>
 
       {visible.length === 0 ? (
-        <div className="bg-white dark:bg-dark-700 rounded-2xl p-10 text-center text-sm text-gray-500 dark:text-paper/70" role="status">
+        <div className="bg-white dark:bg-ink-800 rounded-2xl p-10 text-center text-sm text-gray-500 dark:text-ink-50/65" role="status">
           No clients match this filter.
         </div>
       ) : (
@@ -168,13 +168,13 @@ export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
               const d = daysAgo(c.lastActiveAt);
               const stale = d === null || d > 14;
               return (
-                <li key={c.customerId} className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm p-4">
+                <li key={c.customerId} className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-4">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <p className="text-sm font-semibold text-brand-black dark:text-paper truncate">
-                        {c.fullName ?? <span className="text-gray-500 dark:text-paper/70 font-normal">(no name set)</span>}
+                      <p className="text-sm font-semibold text-brand-black dark:text-ink-50 truncate">
+                        {c.fullName ?? <span className="text-gray-500 dark:text-ink-50/65 font-normal">(no name set)</span>}
                       </p>
-                      <p className="text-xs text-gray-500 dark:text-paper/70 mt-0.5">
+                      <p className="text-xs text-gray-500 dark:text-ink-50/65 mt-0.5">
                         Last active {c.lastActiveAt ? fmtDate(c.lastActiveAt) : "Never"}
                         {c.nextSessionAt && (
                           <span className={`ml-2 font-semibold ${new Date(c.nextSessionAt) <= new Date() ? "text-rose-600" : "text-brand-green"}`}>
@@ -211,9 +211,9 @@ export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
           </ul>
 
           {/* Desktop: full table */}
-          <div className="hidden md:block bg-white dark:bg-dark-700 rounded-2xl overflow-hidden shadow-sm overflow-x-auto">
+          <div className="hidden md:block bg-white dark:bg-ink-800 rounded-2xl overflow-hidden shadow-sm overflow-x-auto">
             <table className="w-full min-w-[720px]" aria-label="Connected clients">
-            <thead className="bg-stone-50 dark:bg-dark-600 text-xs uppercase tracking-wider text-gray-500 dark:text-paper/70">
+            <thead className="bg-stone-50 dark:bg-ink-750 text-xs uppercase tracking-wider text-gray-500 dark:text-ink-50/65">
               <tr>
                 <th className="text-left px-6 py-3">Client</th>
                 <th className="text-left px-6 py-3">Last active</th>
@@ -229,20 +229,20 @@ export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
                 const stale = d === null || d > 14;
                 const sessionOverdue = c.nextSessionAt && new Date(c.nextSessionAt) <= new Date();
                 return (
-                  <tr key={c.customerId} className="border-t border-stone-100 dark:border-dark-300">
-                    <td className="px-6 py-4 text-sm text-brand-black dark:text-paper">
-                      {c.fullName ?? <span className="text-gray-500 dark:text-paper/70">(no name set)</span>}
+                  <tr key={c.customerId} className="border-t border-stone-100 dark:border-white/8">
+                    <td className="px-6 py-4 text-sm text-brand-black dark:text-ink-50">
+                      {c.fullName ?? <span className="text-gray-500 dark:text-ink-50/65">(no name set)</span>}
                     </td>
-                    <td className="px-6 py-4 text-sm text-gray-500 dark:text-paper/70">
-                      {c.lastActiveAt ? fmtDate(c.lastActiveAt) : <span className="text-gray-500 dark:text-paper/70">Never</span>}
+                    <td className="px-6 py-4 text-sm text-gray-500 dark:text-ink-50/65">
+                      {c.lastActiveAt ? fmtDate(c.lastActiveAt) : <span className="text-gray-500 dark:text-ink-50/65">Never</span>}
                     </td>
                     <td className="px-6 py-4 text-sm">
                       {c.nextSessionAt ? (
-                        <span className={`font-semibold ${sessionOverdue ? "text-rose-600" : "text-brand-black dark:text-paper"}`}>
+                        <span className={`font-semibold ${sessionOverdue ? "text-rose-600" : "text-brand-black dark:text-ink-50"}`}>
                           {fmtSessionDate(c.nextSessionAt)}
                         </span>
                       ) : (
-                        <span className="text-gray-500 dark:text-paper/70">—</span>
+                        <span className="text-gray-500 dark:text-ink-50/65">—</span>
                       )}
                     </td>
                     <td className="px-6 py-4 text-sm"><BudgetBadge health={c.budgetHealth} budgetedCents={c.budgetedCents} spentCents={c.spentCents} /></td>
@@ -287,7 +287,7 @@ function BudgetBadge({ health, budgetedCents, spentCents }: {
     on_track:        "bg-emerald-100 text-emerald-700",
     over_budget:     "bg-rose-100 text-rose-700",
     needs_attention: "bg-amber-100 text-amber-700",
-    no_data:         "bg-stone-100 text-gray-600 dark:bg-dark-600 dark:text-paper/80",
+    no_data:         "bg-stone-100 text-gray-600 dark:bg-ink-750 dark:text-ink-50/80",
   } as const;
   const label = {
     on_track:        "On Track",
@@ -312,7 +312,7 @@ function PlaidBadge({ status }: { status: ClientRow["plaidStatus"] }) {
   const styles = {
     healthy:        "bg-emerald-100 text-emerald-700",
     needs_reauth:   "bg-rose-100 text-rose-700",
-    no_connection:  "bg-stone-100 text-gray-600 dark:bg-dark-600 dark:text-paper/80",
+    no_connection:  "bg-stone-100 text-gray-600 dark:bg-ink-750 dark:text-ink-50/80",
   } as const;
   const label = {
     healthy:        "Synced",

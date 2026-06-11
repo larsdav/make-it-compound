@@ -29,7 +29,7 @@ export function RetirementSkeleton() {
         </div>
         <div className="grid grid-cols-3 gap-2 sm:gap-3">
           {[0, 1, 2].map((i) => (
-            <div key={i} className="bg-stone-50 dark:bg-dark-600/60 rounded-xl p-3 sm:p-4 text-center space-y-2">
+            <div key={i} className="bg-stone-50 dark:bg-ink-750/60 rounded-xl p-3 sm:p-4 text-center space-y-2">
               <Skeleton className="h-2.5 w-12 mx-auto" rounded="sm" delay={i * STAGGER} />
               <Skeleton className="h-7 w-20 mx-auto" rounded="sm" delay={i * STAGGER} />
               <Skeleton className="h-2.5 w-24 mx-auto" rounded="sm" tone="subtle" delay={i * STAGGER} />
@@ -54,7 +54,7 @@ export function RetirementSkeleton() {
             </div>
             <ul className="space-y-2">
               {Array.from({ length: holdingCount }, (_, j) => (
-                <li key={j} className="bg-stone-50 dark:bg-dark-600/60 rounded-xl p-3">
+                <li key={j} className="bg-stone-50 dark:bg-ink-750/60 rounded-xl p-3">
                   <div className="space-y-1.5">
                     <Skeleton className="h-3.5 w-32" rounded="sm" delay={j * STAGGER} />
                     <Skeleton className="h-2.5 w-44" rounded="sm" tone="subtle" delay={j * STAGGER} />

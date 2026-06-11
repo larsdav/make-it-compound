@@ -65,7 +65,7 @@ export default function AvatarUpload({ currentAvatarKey, email, fullName }: Prop
           type="button"
           onClick={pickFile}
           disabled={busy}
-          className="text-xs font-semibold text-white bg-brand-green hover:bg-emerald-800 rounded-xl px-4 py-2 transition-colors disabled:opacity-50"
+          className="text-xs font-semibold text-white bg-brand-green dark:bg-pine-deep hover:bg-emerald-800 dark:hover:bg-evergreen rounded-xl px-4 py-2 transition-colors disabled:opacity-50"
         >
           {busy ? "Uploading…" : localKey ? "Change Picture" : "Upload Picture"}
         </button>

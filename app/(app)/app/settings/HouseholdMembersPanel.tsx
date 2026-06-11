@@ -63,9 +63,9 @@ export function HouseholdMembersPanel({ currentUserId, isOwner, members }: Props
   const others = memberList.filter((m) => m.id !== currentUserId);
 
   return (
-    <section className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm dark:shadow-none p-6">
-      <h2 className="text-lg font-bold text-brand-black dark:text-paper mb-1">Household Members</h2>
-      <p className="text-sm text-gray-500 dark:text-paper/70 mb-5">
+    <section className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm dark:shadow-none p-6">
+      <h2 className="text-lg font-bold text-brand-black dark:text-ink-50 mb-1">Household Members</h2>
+      <p className="text-sm text-gray-500 dark:text-ink-50/65 mb-5">
         Invite your partner or spouse so you both see the same budgets, goals, and account balances.
         Members can view and edit their own data; the combined household view is accessible to all members.
       </p>
@@ -74,7 +74,7 @@ export function HouseholdMembersPanel({ currentUserId, isOwner, members }: Props
       {memberList.length > 0 && (
         <div className="space-y-2 mb-5">
           {memberList.map((m) => (
-            <div key={m.id} className="flex items-center gap-3 p-3 bg-stone-50 dark:bg-dark-600 rounded-xl">
+            <div key={m.id} className="flex items-center gap-3 p-3 bg-stone-50 dark:bg-ink-750 rounded-xl">
               <UserAvatar
                 avatarKey={m.avatarKey}
                 email={m.email}
@@ -82,7 +82,7 @@ export function HouseholdMembersPanel({ currentUserId, isOwner, members }: Props
                 size={36}
               />
               <div className="flex-1 min-w-0">
-                <p className="text-sm font-medium text-brand-black dark:text-paper truncate">
+                <p className="text-sm font-medium text-brand-black dark:text-ink-50 truncate">
                   {m.fullName ?? "Unnamed member"}
                   {m.id === currentUserId && <span className="text-xs text-gray-400 ml-2">(you)</span>}
                 </p>
@@ -104,8 +104,8 @@ export function HouseholdMembersPanel({ currentUserId, isOwner, members }: Props
 
       {/* Invite form — owner only, up to 5 members total */}
       {isOwner && memberList.length < 5 ? (
-        <div className={others.length > 0 ? "border-t border-stone-100 dark:border-dark-300 pt-5" : ""}>
-          <label htmlFor="household-invite-email" className="block text-xs font-semibold text-gray-500 dark:text-paper/70 uppercase tracking-wider mb-2">
+        <div className={others.length > 0 ? "border-t border-stone-100 dark:border-white/8 pt-5" : ""}>
+          <label htmlFor="household-invite-email" className="block text-xs font-semibold text-gray-500 dark:text-ink-50/65 uppercase tracking-wider mb-2">
             Invite Partner by Email
           </label>
           <div className="flex gap-2">
@@ -117,12 +117,12 @@ export function HouseholdMembersPanel({ currentUserId, isOwner, members }: Props
               onKeyDown={(e) => { if (e.key === "Enter") sendInvite(); }}
               placeholder="partner@example.com"
               maxLength={254}
-              className="flex-1 px-3 py-2 border border-stone-200 dark:border-dark-200 rounded-xl text-sm bg-white dark:bg-dark-600 text-brand-black dark:text-paper focus:outline-none focus:ring-2 focus:ring-brand-green placeholder:text-gray-400"
+              className="flex-1 px-3 py-2 border border-stone-200 dark:border-white/5 rounded-xl text-sm bg-white dark:bg-ink-750 text-brand-black dark:text-ink-50 focus:outline-none focus:ring-2 focus:ring-brand-green placeholder:text-gray-400"
             />
             <button
               onClick={sendInvite}
               disabled={sending || !email.trim()}
-              className="px-4 py-2 bg-brand-green text-white rounded-xl text-sm font-semibold hover:bg-brand-green/90 transition-colors disabled:opacity-50"
+              className="px-4 py-2 bg-brand-green dark:bg-pine-deep text-white rounded-xl text-sm font-semibold hover:bg-brand-green/90 transition-colors disabled:opacity-50"
             >
               {sending ? "Sending…" : "Invite"}
             </button>

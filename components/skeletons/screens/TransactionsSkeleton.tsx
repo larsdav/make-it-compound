@@ -43,10 +43,10 @@ export function TransactionsSkeleton() {
           <div key={g}>
             <div className="flex items-center gap-3 mb-3">
               <Skeleton className="h-3 w-28" rounded="sm" />
-              <div className="flex-1 h-px bg-stone-200 dark:bg-dark-500" />
+              <div className="flex-1 h-px bg-stone-200 dark:bg-ink-700" />
               <Skeleton className="h-3 w-16" rounded="sm" tone="subtle" />
             </div>
-            <div className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm dark:shadow-none divide-y divide-stone-50 dark:divide-dark-300 overflow-hidden">
+            <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm dark:shadow-none divide-y divide-stone-50 dark:divide-white/8 overflow-hidden">
               {Array.from({ length: rows }, (_, i) => (
                 <TransactionRowSkeleton key={i} delay={(g * 5 + i) * STAGGER} />
               ))}

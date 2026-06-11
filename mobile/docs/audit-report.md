@@ -209,9 +209,9 @@ Sentry.
   15.0; textSecondary 7.0; textTertiary 3.5 (≥3:1, captions only); mint on
   card 8.1; gold-light on card 9.8; error on card 7.1; white on pineDeep
   4.6; tabBarInactive ≈3.0 (icon-only).
-- **Known limitations:** web portal dark mode still renders the older
-  deep-evergreen surfaces (`lib/brand.ts`/`globals.css` divergence is
-  intentional and documented; ink adoption on web is a tracked follow-up);
-  no per-illustration dark raster variants exist (the app has no raster
+- **Known limitations:** ~~web portal dark mode still renders the older
+  deep-evergreen surfaces~~ (resolved 2026-06-11 — the web portal adopted the
+  ink scale and `packages/shared/brand.ts` is now the canonical token source
+  mirrored by `lib/brand.ts`); no per-illustration dark raster variants exist (the app has no raster
   illustrations — empty states are icon-based and token-colored); not yet
   visually passed on a device/emulator this session.

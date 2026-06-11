@@ -5,7 +5,9 @@ import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
 import { assertCoachAccess } from "@/lib/coach/access";
 import { listSessionNotes } from "@/lib/coach/session-notes";
+import { sessionTypeForNote, SESSION_TYPE_LABELS } from "@/packages/shared/noteTemplates";
 import { AddNoteForm, EditNoteForm, DeleteNoteForm } from "./NoteForms";
+import NoteSummaryCallout from "@/components/coach/NoteSummaryCallout";
 import PageShell from "@/components/app/PageShell";
 import PageHeader from "@/components/app/PageHeader";
 
@@ -61,20 +63,26 @@ export default async function SessionNotesPage({
         }
       />
 
-      <section className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm p-6 mb-8">
-        <h2 className="text-sm font-bold text-brand-black dark:text-paper mb-4">Add a New Note</h2>
+      <section className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-6 mb-8">
+        <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-4">Add a New Note</h2>
         <AddNoteForm clientId={clientId} today={today} />
       </section>
 
       <section className="space-y-4">
         {notes.length === 0 ? (
           <p className="text-sm text-gray-500 italic">No notes yet.</p>
-        ) : notes.map((n) => (
-          <article key={n.id} className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm p-5">
+        ) : notes.map((n, i) => (
+          <article key={n.id} className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-5">
             <header className="flex items-baseline justify-between mb-2">
-              <p className="text-sm font-semibold text-brand-black dark:text-paper">{formatDate(n.session_date)}</p>
+              <div className="flex items-baseline gap-2">
+                <p className="text-sm font-semibold text-brand-black dark:text-ink-50">{formatDate(n.session_date)}</p>
+                <span className="inline-block text-xs font-semibold px-3 py-1 rounded-full bg-brand-green-light text-brand-green dark:bg-ink-750 dark:text-mint">
+                  {SESSION_TYPE_LABELS[sessionTypeForNote(n.note)]}
+                </span>
+              </div>
               <DeleteNoteForm clientId={clientId} noteId={n.id} />
             </header>
+            {i === 0 && <NoteSummaryCallout clientId={clientId} noteId={n.id} />}
             <EditNoteForm clientId={clientId} noteId={n.id} defaultNote={n.note} />
           </article>
         ))}

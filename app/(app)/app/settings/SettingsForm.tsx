@@ -32,9 +32,9 @@ const NO_ERRORS: FieldErrors = {
   pretax_401k: null, pretax_match: null, pretax_hsa: null, gross_income: null,
 };
 
-const inputCls = "w-full px-4 py-2.5 border border-stone-200 dark:border-dark-200 rounded-xl text-sm text-brand-black dark:text-paper placeholder:text-gray-400 dark:placeholder:text-paper/50 focus:outline-none focus:ring-2 focus:ring-brand-green bg-white dark:bg-dark-600";
-const inputErrCls = "w-full px-4 py-2.5 border border-rose-400 rounded-xl text-sm text-brand-black dark:text-paper placeholder:text-gray-400 dark:placeholder:text-paper/50 focus:outline-none focus:ring-2 focus:ring-rose-400 bg-white dark:bg-dark-600";
-const labelCls = "block text-xs font-semibold text-gray-600 dark:text-paper/70 uppercase tracking-wider mb-1.5";
+const inputCls = "w-full px-4 py-2.5 border border-stone-200 dark:border-white/5 rounded-xl text-sm text-brand-black dark:text-ink-50 placeholder:text-gray-400 dark:placeholder:text-ink-50/50 focus:outline-none focus:ring-2 focus:ring-brand-green bg-white dark:bg-ink-750";
+const inputErrCls = "w-full px-4 py-2.5 border border-rose-400 rounded-xl text-sm text-brand-black dark:text-ink-50 placeholder:text-gray-400 dark:placeholder:text-ink-50/50 focus:outline-none focus:ring-2 focus:ring-rose-400 bg-white dark:bg-ink-750";
+const labelCls = "block text-xs font-semibold text-gray-600 dark:text-ink-50/65 uppercase tracking-wider mb-1.5";
 const errCls = "text-xs text-rose-600 mt-1";
 
 function centsToStr(c: number | null): string {
@@ -180,11 +180,11 @@ export default function SettingsForm({
           Pre-paycheck saving (401k / match / HSA) never lands in your bank, so
           a cash-flow-only view misses it. Add it here to see your REAL savings
           rate + a sharper financial-independence date. */}
-      <fieldset className="rounded-2xl border border-stone-200 dark:border-dark-200 p-4 sm:p-5">
+      <fieldset className="rounded-2xl border border-stone-200 dark:border-white/5 p-4 sm:p-5">
         <legend className="px-2 text-xs font-bold uppercase tracking-widest text-brand-gold">
           Complete Your Paycheck
         </legend>
-        <p className="text-xs text-gray-500 dark:text-paper/70 mb-4">
+        <p className="text-xs text-gray-500 dark:text-ink-50/65 mb-4">
           Grab your latest paystub — these pre-tax amounts never hit your bank account, so we
           can&apos;t see them automatically. Adding them reveals your true savings rate and a
           sharper path to financial independence. All optional, monthly.
@@ -256,7 +256,7 @@ export default function SettingsForm({
           type="submit"
           disabled={saving}
           aria-disabled={saving}
-          className="bg-brand-green text-white font-semibold text-sm px-6 py-2.5 rounded-xl hover:bg-emerald-800 transition-colors disabled:opacity-50"
+          className="bg-brand-green dark:bg-pine-deep text-white font-semibold text-sm px-6 py-2.5 rounded-xl hover:bg-emerald-800 dark:hover:bg-evergreen transition-colors disabled:opacity-50"
         >
           {saving ? "Saving…" : "Save Changes"}
         </button>

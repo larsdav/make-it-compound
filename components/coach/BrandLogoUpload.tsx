@@ -75,9 +75,9 @@ export default function BrandLogoUpload({ isPro, currentKey }: Props) {
 
   return (
     <div className="space-y-2">
-      <span className="text-xs font-semibold text-gray-500 dark:text-paper/70 uppercase tracking-wider">Logo</span>
+      <span className="text-xs font-semibold text-gray-500 dark:text-ink-50/65 uppercase tracking-wider">Logo</span>
       <div className="flex items-center gap-4">
-        <div className="h-12 w-40 rounded-lg border border-stone-200 dark:border-dark-200 bg-stone-50 dark:bg-dark-800 grid place-items-center overflow-hidden shrink-0">
+        <div className="h-12 w-40 rounded-lg border border-stone-200 dark:border-white/5 bg-stone-50 dark:bg-ink-900 grid place-items-center overflow-hidden shrink-0">
           {logoUrl ? (
             <Image
               src={logoUrl}
@@ -89,7 +89,7 @@ export default function BrandLogoUpload({ isPro, currentKey }: Props) {
               className="max-h-10 w-auto object-contain"
             />
           ) : (
-            <span className="text-xs text-gray-500 dark:text-paper/70">No logo</span>
+            <span className="text-xs text-gray-500 dark:text-ink-50/65">No logo</span>
           )}
         </div>
         <div className="flex flex-col sm:flex-row gap-2">
@@ -98,7 +98,7 @@ export default function BrandLogoUpload({ isPro, currentKey }: Props) {
             onClick={() => inputRef.current?.click()}
             disabled={busy || !isPro}
             aria-busy={busy}
-            className="text-xs font-semibold text-white bg-brand-green hover:bg-emerald-800 rounded-xl px-4 py-2.5 min-h-[44px] transition-colors disabled:opacity-50"
+            className="text-xs font-semibold text-white bg-brand-green dark:bg-pine-deep hover:bg-emerald-800 dark:hover:bg-evergreen rounded-xl px-4 py-2.5 min-h-[44px] transition-colors disabled:opacity-50"
           >
             {busy ? "Uploading…" : localKey ? "Change logo" : "Upload logo"}
           </button>
@@ -114,7 +114,7 @@ export default function BrandLogoUpload({ isPro, currentKey }: Props) {
           )}
         </div>
       </div>
-      <p className="text-[11px] text-gray-500 dark:text-paper/70">PNG or JPG · wide wordmark works best · scaled to 320px wide.</p>
+      <p className="text-[11px] text-gray-500 dark:text-ink-50/65">PNG or JPG · wide wordmark works best · scaled to 320px wide.</p>
       <input
         ref={inputRef}
         type="file"

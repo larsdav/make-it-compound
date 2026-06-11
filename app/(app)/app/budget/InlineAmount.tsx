@@ -79,7 +79,7 @@ export default function InlineAmount({ valueCents, ariaLabel, onSave }: Props) {
             else if (e.key === "Escape") { e.preventDefault(); setEditing(false); }
           }}
           aria-label={ariaLabel}
-          className="w-full pl-5 pr-2 py-1 text-sm text-right border border-stone-200 dark:border-dark-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-green dark:bg-dark-600 dark:text-paper"
+          className="w-full pl-5 pr-2 py-1 text-sm text-right border border-stone-200 dark:border-white/5 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-green dark:bg-ink-750 dark:text-ink-50"
         />
       </div>
     );
@@ -90,7 +90,7 @@ export default function InlineAmount({ valueCents, ariaLabel, onSave }: Props) {
       type="button"
       onClick={begin}
       aria-label={`${ariaLabel}: ${fmtCents(shown)}. Tap to edit.`}
-      className={`text-sm text-gray-500 dark:text-paper/70 hover:text-brand-green dark:hover:text-mint rounded px-1 -mx-1 underline decoration-dotted decoration-gray-300 dark:decoration-paper/40 underline-offset-4 hover:decoration-brand-green transition-colors ${saving ? "opacity-50" : ""}`}
+      className={`text-sm text-gray-500 dark:text-ink-50/65 hover:text-brand-green dark:hover:text-mint rounded px-1 -mx-1 underline decoration-dotted decoration-gray-300 dark:decoration-ink-50/40 underline-offset-4 hover:decoration-brand-green transition-colors ${saving ? "opacity-50" : ""}`}
     >
       {fmtCents(shown)}
     </button>

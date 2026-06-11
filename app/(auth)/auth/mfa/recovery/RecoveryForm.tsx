@@ -78,7 +78,7 @@ export default function RecoveryForm({ next }: { next: string }) {
       <button
         type="submit"
         disabled={loading || code.trim().length < 5}
-        className="w-full bg-brand-green text-white font-bold py-3.5 px-6 rounded-xl hover:bg-emerald-800 transition-colors text-sm disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+        className="w-full bg-brand-green dark:bg-pine-deep text-white font-bold py-3.5 px-6 rounded-xl hover:bg-emerald-800 dark:hover:bg-evergreen transition-colors text-sm disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
       >
         {loading ? "Verifying…" : "Use recovery code →"}
       </button>

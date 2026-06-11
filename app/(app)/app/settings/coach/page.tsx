@@ -103,15 +103,15 @@ export default async function CoachSettingsPage() {
     <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-4 py-8 space-y-6">
       <div>
         <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Settings</p>
-        <h1 className="text-2xl font-bold text-brand-black dark:text-paper">Financial Coach</h1>
+        <h1 className="text-2xl font-bold text-brand-black dark:text-ink-50">Financial Coach</h1>
       </div>
 
       {connection ? (
         <>
           {/* Current connection */}
-          <div className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm p-6">
+          <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-6">
             <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">Connected Coach</p>
-            <p className="text-lg font-bold text-brand-black dark:text-paper">{coachName ?? "(no name set)"}</p>
+            <p className="text-lg font-bold text-brand-black dark:text-ink-50">{coachName ?? "(no name set)"}</p>
             <p className="text-xs text-gray-400 mt-1">
               Connected on {new Date(connection.accepted_at ?? connection.created_at).toLocaleDateString("en-US", { timeZone: viewerTz })}
               {lastAccess && ` · last viewed your data on ${formatDateTime(lastAccess, viewerTz)}`}
@@ -125,15 +125,15 @@ export default async function CoachSettingsPage() {
           </div>
 
           {/* What they can see (Section 8 transparency) */}
-          <div className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm p-6">
-            <h2 className="text-sm font-bold text-brand-black dark:text-paper mb-3">What Your Coach Can See</h2>
+          <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-6">
+            <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-3">What Your Coach Can See</h2>
             <ul className="space-y-1.5 text-sm">
               {ACCESS_ITEMS.map((item) => (
                 <li key={item.label} className="flex items-center gap-2">
                   <span className={item.visible ? "text-emerald-600" : "text-rose-500"} aria-hidden="true">
                     {item.visible ? "✓" : "✗"}
                   </span>
-                  <span className={item.visible ? "text-gray-600 dark:text-paper/80" : "text-gray-400 line-through"}>
+                  <span className={item.visible ? "text-gray-600 dark:text-ink-50/80" : "text-gray-400 line-through"}>
                     {item.label}
                   </span>
                 </li>
@@ -145,14 +145,14 @@ export default async function CoachSettingsPage() {
           </div>
 
           {/* Recent access log */}
-          <div className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm p-6">
-            <h2 className="text-sm font-bold text-brand-black dark:text-paper mb-3">Recent Coach Activity</h2>
+          <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-6">
+            <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-3">Recent Coach Activity</h2>
             {recentAccess.length === 0 ? (
               <p className="text-sm text-gray-400">No activity yet.</p>
             ) : (
               <ul className="space-y-1.5 text-sm">
                 {recentAccess.map((log) => (
-                  <li key={log.id} className="flex justify-between text-gray-600 dark:text-paper/70">
+                  <li key={log.id} className="flex justify-between text-gray-600 dark:text-ink-50/65">
                     <span>{log.action.replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase())}</span>
                     <span className="text-xs text-gray-400">{formatDateTime(log.created_at, viewerTz)}</span>
                   </li>
@@ -162,16 +162,16 @@ export default async function CoachSettingsPage() {
           </div>
         </>
       ) : (
-        <div className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm p-6">
-          <h2 className="text-sm font-bold text-brand-black dark:text-paper mb-2">Connect with a Coach</h2>
-          <p className="text-sm text-gray-500 dark:text-paper/70 leading-relaxed mb-5">
+        <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-6">
+          <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-2">Connect with a Coach</h2>
+          <p className="text-sm text-gray-500 dark:text-ink-50/65 leading-relaxed mb-5">
             Working with a financial coach? Enter their connection code below. They&apos;ll get
             read-only access to your budget and transactions, so coaching sessions focus on
             decisions rather than data entry. You can disconnect at any time.
           </p>
           <CoachConnectForm />
 
-          <div className="mt-5 pt-5 border-t border-stone-100 dark:border-dark-300">
+          <div className="mt-5 pt-5 border-t border-stone-100 dark:border-white/8">
             <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">What a Coach Can See</p>
             <ul className="space-y-1 text-xs">
               {ACCESS_ITEMS.map((item) => (
@@ -179,7 +179,7 @@ export default async function CoachSettingsPage() {
                   <span className={item.visible ? "text-emerald-600" : "text-rose-500"} aria-hidden="true">
                     {item.visible ? "✓" : "✗"}
                   </span>
-                  <span className={item.visible ? "text-gray-600 dark:text-paper/80" : "text-gray-400 line-through"}>
+                  <span className={item.visible ? "text-gray-600 dark:text-ink-50/80" : "text-gray-400 line-through"}>
                     {item.label}
                   </span>
                 </li>

@@ -47,7 +47,7 @@ export default function SuggestedTransferActions({ pairId }: { pairId: string })
         onClick={onReject}
         disabled={pending}
         aria-busy={pending}
-        className="rounded-md border border-neutral-300 bg-white px-2.5 py-1 text-xs font-medium text-neutral-700 hover:bg-neutral-50 focus:outline-none focus:ring-2 focus:ring-neutral-400 focus:ring-offset-1 disabled:opacity-50 dark:border-dark-200 dark:bg-dark-600 dark:text-paper dark:hover:bg-dark-500"
+        className="rounded-md border border-neutral-300 bg-white px-2.5 py-1 text-xs font-medium text-neutral-700 hover:bg-neutral-50 focus:outline-none focus:ring-2 focus:ring-neutral-400 focus:ring-offset-1 disabled:opacity-50 dark:border-white/5 dark:bg-ink-750 dark:text-ink-50 dark:hover:bg-ink-700"
       >
         Not a transfer
       </button>

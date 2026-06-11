@@ -5,3 +5,4 @@ export * from "./utils/currency";
 export * from "./utils/dates";
 export * from "./utils/budget";
 export * from "./utils/bills";
+export * from "./noteTemplates";

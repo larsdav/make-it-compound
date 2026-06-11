@@ -49,7 +49,7 @@ export function GoalsSkeleton() {
           </div>
           <Skeleton className="h-4 w-16" rounded="sm" tone="subtle" />
         </div>
-        <SkeletonCard className="divide-y divide-stone-100 dark:divide-dark-300 overflow-hidden">
+        <SkeletonCard className="divide-y divide-stone-100 dark:divide-white/8 overflow-hidden">
           {[0, 1, 2].map((i) => (
             <div key={i} className="px-6 py-5">
               <div className="flex items-start justify-between mb-3">

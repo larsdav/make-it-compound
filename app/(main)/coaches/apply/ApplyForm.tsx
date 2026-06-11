@@ -87,7 +87,7 @@ export default function ApplyForm() {
         </p>
         <Link
           href="/"
-          className="inline-block px-6 py-3 rounded-xl bg-brand-green text-white font-bold text-sm hover:bg-brand-green/85"
+          className="inline-block px-6 py-3 rounded-xl bg-brand-green dark:bg-pine-deep text-white font-bold text-sm hover:bg-brand-green/85"
         >
           Back to home
         </Link>
@@ -184,7 +184,7 @@ export default function ApplyForm() {
       <button
         type="submit"
         disabled={status === "submitting" || !captchaToken}
-        className="w-full px-6 py-4 rounded-xl bg-brand-green text-white font-bold text-sm hover:bg-brand-green/85 disabled:opacity-60"
+        className="w-full px-6 py-4 rounded-xl bg-brand-green dark:bg-pine-deep text-white font-bold text-sm hover:bg-brand-green/85 disabled:opacity-60"
       >
         {status === "submitting" ? "Submitting application…" : "Submit Application"}
       </button>

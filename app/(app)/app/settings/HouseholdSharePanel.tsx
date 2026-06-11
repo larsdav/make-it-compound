@@ -90,9 +90,9 @@ export function HouseholdSharePanel({ initialLinks, maxLinks }: Props) {
   const atCap = links.length >= maxLinks;
 
   return (
-    <section className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm dark:shadow-none p-6">
-      <h2 className="text-lg font-bold text-brand-black dark:text-paper mb-1">Share with Household</h2>
-      <p className="text-sm text-gray-500 dark:text-paper/70 mb-5">
+    <section className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm dark:shadow-none p-6">
+      <h2 className="text-lg font-bold text-brand-black dark:text-ink-50 mb-1">Share with Household</h2>
+      <p className="text-sm text-gray-500 dark:text-ink-50/65 mb-5">
         Generate a read-only link your partner can open in any browser — no account needed.
         Shows the current month&apos;s budget summary only (no individual transactions).
       </p>
@@ -102,12 +102,12 @@ export function HouseholdSharePanel({ initialLinks, maxLinks }: Props) {
           <p className="text-sm text-gray-400 italic">No active share links.</p>
         )}
         {links.map((l) => (
-          <div key={l.id} className="border border-stone-200 dark:border-dark-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center gap-3">
+          <div key={l.id} className="border border-stone-200 dark:border-white/5 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center gap-3">
             <div className="flex-1 min-w-0">
-              <p className="text-sm font-medium text-brand-black dark:text-paper truncate">
+              <p className="text-sm font-medium text-brand-black dark:text-ink-50 truncate">
                 {l.label ?? "Untitled link"}
               </p>
-              <p className="text-xs text-gray-500 dark:text-paper/70">
+              <p className="text-xs text-gray-500 dark:text-ink-50/65">
                 Created {fmtDate(l.createdAt)} · Expires {fmtDate(l.expiresAt)}
                 {l.lastViewedAt ? ` · Last viewed ${fmtDate(l.lastViewedAt)}` : " · Never opened"}
               </p>
@@ -117,7 +117,7 @@ export function HouseholdSharePanel({ initialLinks, maxLinks }: Props) {
               <button
                 onClick={() => copy(l.url)}
                 title="Copy link (full budget view)"
-                className="px-3 py-1.5 text-xs font-semibold border border-stone-200 dark:border-dark-200 rounded-lg hover:bg-stone-50 dark:hover:bg-dark-600 transition-colors"
+                className="px-3 py-1.5 text-xs font-semibold border border-stone-200 dark:border-white/5 rounded-lg hover:bg-stone-50 dark:hover:bg-ink-750 transition-colors"
               >
                 Copy
               </button>
@@ -140,8 +140,8 @@ export function HouseholdSharePanel({ initialLinks, maxLinks }: Props) {
       </div>
 
       {!atCap ? (
-        <div className="border-t border-stone-100 dark:border-dark-300 pt-5">
-          <label htmlFor="share-label" className="block text-xs font-semibold text-gray-500 dark:text-paper/70 uppercase tracking-wider mb-2">
+        <div className="border-t border-stone-100 dark:border-white/8 pt-5">
+          <label htmlFor="share-label" className="block text-xs font-semibold text-gray-500 dark:text-ink-50/65 uppercase tracking-wider mb-2">
             Create New Link
           </label>
           <div className="flex gap-2">
@@ -152,19 +152,19 @@ export function HouseholdSharePanel({ initialLinks, maxLinks }: Props) {
               onChange={(e) => setLabel(e.target.value)}
               maxLength={50}
               placeholder="Label (e.g. 'For Sarah')"
-              className="flex-1 px-3 py-2 border border-stone-200 dark:border-dark-200 rounded-xl text-sm bg-white dark:bg-dark-600 text-brand-black dark:text-paper focus:outline-none focus:ring-2 focus:ring-brand-green"
+              className="flex-1 px-3 py-2 border border-stone-200 dark:border-white/5 rounded-xl text-sm bg-white dark:bg-ink-750 text-brand-black dark:text-ink-50 focus:outline-none focus:ring-2 focus:ring-brand-green"
             />
             <button
               onClick={create}
               disabled={creating}
-              className="px-4 py-2 bg-brand-green text-white rounded-xl text-sm font-semibold hover:bg-brand-green/90 transition-colors disabled:opacity-50"
+              className="px-4 py-2 bg-brand-green dark:bg-pine-deep text-white rounded-xl text-sm font-semibold hover:bg-brand-green/90 transition-colors disabled:opacity-50"
             >
               {creating ? "Creating…" : "Create Link"}
             </button>
           </div>
         </div>
       ) : (
-        <p className="text-xs text-gray-500 dark:text-paper/70">
+        <p className="text-xs text-gray-500 dark:text-ink-50/65">
           You&apos;re at the {maxLinks}-link maximum. Revoke one to create another.
         </p>
       )}

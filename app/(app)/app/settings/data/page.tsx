@@ -36,13 +36,13 @@ export default async function DataSettingsPage() {
 
   return (
     <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-0 space-y-6">
-      <div className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm dark:shadow-none p-6">
-        <h2 className="text-sm font-bold text-brand-black dark:text-paper mb-3">Export Your Data</h2>
+      <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm dark:shadow-none p-6">
+        <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-3">Export Your Data</h2>
         <DataExportPanel email={user.email ?? ""} recentExports={recentExports} />
       </div>
 
-      <div className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm dark:shadow-none p-6">
-        <h2 className="text-sm font-bold text-brand-black dark:text-paper mb-3">Delete Your Account</h2>
+      <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm dark:shadow-none p-6">
+        <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-3">Delete Your Account</h2>
         <DeleteAccountPanel />
       </div>
     </div>

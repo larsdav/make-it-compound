@@ -26,7 +26,7 @@ export function AnnualUpsellBanner({ portalUrl, initialDismissed }: Props) {
   }
 
   return (
-    <div className="relative bg-brand-green text-white rounded-2xl p-5 shadow-sm">
+    <div className="relative bg-brand-green dark:bg-pine-deep text-white rounded-2xl p-5 shadow-sm">
       <button
         onClick={dismiss}
         aria-label="Dismiss annual upgrade suggestion"

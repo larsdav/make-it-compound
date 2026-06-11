@@ -56,7 +56,7 @@ export default function CoachConnectForm() {
           maxLength={10}
           autoComplete="off"
           autoCapitalize="characters"
-          className="w-full px-3 py-2.5 border border-stone-200 dark:border-dark-200 rounded-xl text-sm font-mono text-brand-black dark:text-paper dark:bg-dark-600 focus:outline-none focus:ring-2 focus:ring-brand-green"
+          className="w-full px-3 py-2.5 border border-stone-200 dark:border-white/5 rounded-xl text-sm font-mono text-brand-black dark:text-ink-50 dark:bg-ink-750 focus:outline-none focus:ring-2 focus:ring-brand-green"
         />
         <p className="text-xs text-gray-400 mt-1">Your coach will share this code with you. It looks like MIC-XXXXXX.</p>
       </div>
@@ -92,7 +92,7 @@ export default function CoachConnectForm() {
       <button
         type="submit"
         disabled={busy || !code.trim() || !captchaToken}
-        className="px-4 py-2 bg-brand-green text-white rounded-xl text-sm font-semibold hover:bg-brand-green/90 transition-colors disabled:opacity-50"
+        className="px-4 py-2 bg-brand-green dark:bg-pine-deep text-white rounded-xl text-sm font-semibold hover:bg-brand-green/90 transition-colors disabled:opacity-50"
       >
         {busy ? "Connecting…" : "Connect With My Coach"}
       </button>

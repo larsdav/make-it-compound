@@ -44,7 +44,7 @@ export default function UserAvatar({
         width={size}
         height={size}
         style={{ width: px, height: px }}
-        className={`${base} bg-stone-100 dark:bg-dark-600`}
+        className={`${base} bg-stone-100 dark:bg-ink-750`}
         loading="lazy"
         decoding="async"
       />
@@ -55,7 +55,7 @@ export default function UserAvatar({
     <div
       aria-hidden="true"
       style={{ width: px, height: px, fontSize: Math.max(10, Math.round(size * 0.36)) }}
-      className={`${base} bg-brand-green text-white flex items-center justify-center font-bold`}
+      className={`${base} bg-brand-green dark:bg-pine-deep text-white flex items-center justify-center font-bold`}
     >
       {initialsFrom(name, email)}
     </div>

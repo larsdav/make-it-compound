@@ -46,11 +46,11 @@ export default function SyncButton() {
       <button
         onClick={trigger}
         disabled={busy || pending}
-        className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-brand-green text-white hover:opacity-90 disabled:opacity-40"
+        className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-brand-green dark:bg-pine-deep text-white hover:opacity-90 disabled:opacity-40"
       >
         {busy || pending ? "Syncing…" : "Sync my streams"}
       </button>
-      {msg && <span className="text-xs text-gray-500 dark:text-paper/70">{msg}</span>}
+      {msg && <span className="text-xs text-gray-500 dark:text-ink-50/65">{msg}</span>}
     </div>
   );
 }

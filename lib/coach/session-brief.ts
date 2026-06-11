@@ -13,8 +13,9 @@ import type { CompoundEnv } from "@/lib/db/env";
 import { ledgerForUser } from "@/lib/db/ledger";
 import { aiRunGatewayOpts } from "@/lib/ai/gateway";
 import { withAiBudget } from "@/lib/ai/budget";
+import { AI_MODELS } from "@/lib/ai/models";
 
-const MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
+const MODEL = AI_MODELS.reasoning;
 
 export interface Brief {
   lastSessionDate:      string | null;
@@ -28,15 +29,35 @@ export interface Brief {
   suggestedTopics:      string[];
 }
 
-async function suggestedTopics(env: CompoundEnv, brief: Omit<Brief, "suggestedTopics">): Promise<string[]> {
-  const prompt = `Given this client's financial situation:
-- Budget health score: ${brief.budgetHealthScore ?? "unknown"} (${brief.budgetHealthDelta ?? "no"} delta from last week)
-- Biggest category concern: ${brief.categoryAlerts[0]?.category ?? "none"}
-- Active goals: ${brief.goalProgress.map((g) => g.title).join(", ") || "none"}
-- Last session: ${brief.daysSinceLastSession ?? "first"} days ago
-- Recent win: ${brief.recentWins[0] ?? "none"}
+/** gpt-oss-120b answers in the OpenAI chat-completions shape (choices[].message.content),
+ *  unlike the llama family's { response }. */
+type ReasoningModelOutput = {
+  choices?: Array<{ message?: { content?: string | null } }>;
+};
 
-Generate exactly 3 coaching conversation starter questions. Return as a JSON array of strings only. No preamble, no markdown.`;
+async function suggestedTopics(env: CompoundEnv, brief: Omit<Brief, "suggestedTopics">): Promise<string[]> {
+  const alerts = brief.categoryAlerts.length
+    ? brief.categoryAlerts.map((a) => `  - ${a.category}: ${a.status} budget by ${a.percentDiff}%`).join("\n")
+    : "  - none";
+  const goals = brief.goalProgress.length
+    ? brief.goalProgress.map((g) => `  - ${g.title}: ${g.percentComplete}% complete`).join("\n")
+    : "  - none";
+  const wins = brief.recentWins.length
+    ? brief.recentWins.map((w) => `  - ${w}`).join("\n")
+    : "  - none";
+
+  const prompt = `You are preparing a financial coach for an upcoming session with their client. Here is the client's current financial picture:
+
+- Budget health score: ${brief.budgetHealthScore ?? "unknown"}${brief.budgetHealthDelta !== null ? ` (${brief.budgetHealthDelta >= 0 ? "+" : ""}${brief.budgetHealthDelta} vs last week)` : ""}
+- Last session: ${brief.daysSinceLastSession !== null ? `${brief.daysSinceLastSession} days ago` : "this is the first session"}
+- Budget category alerts this month:
+${alerts}
+- Active goal progress:
+${goals}
+- Recent wins:
+${wins}
+
+Write exactly 3 specific, open-ended coaching questions the coach should ask this client. Each question must be grounded in a concrete detail from the data above (name the category, goal, or win) — not generic advice. Favor questions that explore the why behind a number or build on a win. Return as a JSON array of strings only. No preamble, no markdown.`;
 
   try {
     const out = await withAiBudget(
@@ -44,11 +65,11 @@ Generate exactly 3 coaching conversation starter questions. Return as a JSON arr
       "session_brief",
       () => env.AI.run(MODEL, {
         messages:   [{ role: "user", content: prompt }],
-        max_tokens: 220,
-      }, aiRunGatewayOpts("session_brief", 60 * 60 * 4)) as Promise<{ response?: string }>,
-      () => ({ response: "" }),
+        max_tokens: 300,
+      }, aiRunGatewayOpts("session_brief", 60 * 60 * 4)) as Promise<ReasoningModelOutput>,
+      () => ({ choices: [] }),
     );
-    const text = (out.response ?? "").trim();
+    const text = (out.choices?.[0]?.message?.content ?? "").trim();
     const match = text.match(/\[[\s\S]*\]/);
     if (!match) return [];
     const arr = JSON.parse(match[0]);

@@ -90,8 +90,19 @@ const nextConfig: NextConfig = {
   // Without a stable value, each build generates a fresh key and the
   // resulting action IDs change, so an open browser tab loaded against a
   // previous deploy hits "Failed to find Server Action XXXX" on its next
-  // submit. The key must be a 32-byte hex string and MUST agree between
-  // the build environment (CI / local) and the worker runtime env var.
+  // submit. The key MUST agree between the build environment (CI / local)
+  // and the worker runtime env var.
+  //
+  // FORMAT: Next.js base64-DECODES this value (`atob` in
+  // next/dist/server/app-render/encryption-utils.js) and imports it as a
+  // raw AES-GCM key, so it must be a base64-encoded 32-byte (256-bit) value
+  // — generate with `openssl rand -base64 32` (~44 chars, trailing `=`).
+  // Do NOT use a 64-char hex string: hex chars are valid base64, so it
+  // decodes to 48 bytes (384 bits) and `crypto.subtle.importKey` throws
+  // `DataError: Imported AES key length must be 128, 192, or 256 bits but
+  // provided 384` at render time on any page with a closure-binding Server
+  // Action (cause of the 2026-06-11 /admin/coaches/[coachId] render error).
+  //
   // Rotate only on a security incident — a routine rotation breaks open
   // tabs the same way no key at all does.
   images: {

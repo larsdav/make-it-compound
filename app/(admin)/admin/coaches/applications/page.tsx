@@ -47,7 +47,7 @@ export default async function CoachApplicationsPage() {
       <header className="mb-10">
         <Link href="/admin/coaches" className="text-sm text-brand-green hover:underline">← All coaches</Link>
         <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mt-4 mb-2">Admin</p>
-        <h1 className="text-3xl lg:text-4xl font-bold text-brand-black dark:text-paper">Coach Applications</h1>
+        <h1 className="text-3xl lg:text-4xl font-bold text-brand-black dark:text-ink-50">Coach Applications</h1>
         <p className="text-sm text-gray-500 mt-2">
           {pending.length} pending · {rejected.length} rejected
         </p>
@@ -55,30 +55,30 @@ export default async function CoachApplicationsPage() {
 
       {/* Pending queue */}
       <section className="mb-14">
-        <h2 className="text-lg font-bold text-brand-black dark:text-paper mb-4">Pending Review</h2>
+        <h2 className="text-lg font-bold text-brand-black dark:text-ink-50 mb-4">Pending Review</h2>
         {pending.length === 0 ? (
-          <div className="bg-white dark:bg-dark-700 rounded-2xl shadow-sm px-6 py-10 text-center text-sm text-gray-500">
+          <div className="bg-white dark:bg-ink-800 rounded-2xl shadow-sm px-6 py-10 text-center text-sm text-gray-500">
             No pending applications.
           </div>
         ) : (
           <div className="space-y-4">
             {pending.map((app) => (
-              <div key={app.id} className="bg-white dark:bg-dark-700 rounded-2xl shadow-sm p-6">
+              <div key={app.id} className="bg-white dark:bg-ink-800 rounded-2xl shadow-sm p-6">
                 <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-4">
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 mb-1">
-                      <span className="text-base font-bold text-brand-black dark:text-paper">{app.displayName}</span>
+                      <span className="text-base font-bold text-brand-black dark:text-ink-50">{app.displayName}</span>
                       <span className="text-xs px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 font-semibold">Pending</span>
                     </div>
                     <p className="text-sm text-gray-500 mb-3">{app.email ?? "—"}</p>
                     <dl className="gap-y-2 text-sm mb-3">
                       <div className="mb-2">
                         <dt className="text-xs font-semibold uppercase tracking-wider text-gray-400 mb-1">Submitted</dt>
-                        <dd className="text-gray-700 dark:text-paper/80">{formatDate(app.submittedAt)}</dd>
+                        <dd className="text-gray-700 dark:text-ink-50/80">{formatDate(app.submittedAt)}</dd>
                       </div>
                       <div>
                         <dt className="text-xs font-semibold uppercase tracking-wider text-gray-400 mb-1">How They Help People with Money</dt>
-                        <dd className="text-sm text-gray-700 dark:text-paper/80 leading-relaxed whitespace-pre-wrap">
+                        <dd className="text-sm text-gray-700 dark:text-ink-50/80 leading-relaxed whitespace-pre-wrap">
                           {app.practiceDescription ?? <span className="text-gray-400 italic">Not provided</span>}
                         </dd>
                       </div>
@@ -91,7 +91,7 @@ export default async function CoachApplicationsPage() {
                       <input type="hidden" name="coachId" value={app.id} />
                       <button
                         type="submit"
-                        className="w-full px-4 py-2 rounded-xl bg-brand-green text-white text-sm font-bold hover:bg-brand-green/85"
+                        className="w-full px-4 py-2 rounded-xl bg-brand-green dark:bg-pine-deep text-white text-sm font-bold hover:bg-brand-green/85"
                       >
                         Approve
                       </button>
@@ -137,11 +137,11 @@ export default async function CoachApplicationsPage() {
       {/* Rejected (reference) */}
       {rejected.length > 0 && (
         <section>
-          <h2 className="text-lg font-bold text-brand-black dark:text-paper mb-4">Previously Rejected</h2>
-          <div className="bg-white dark:bg-dark-700 rounded-2xl overflow-hidden shadow-sm">
+          <h2 className="text-lg font-bold text-brand-black dark:text-ink-50 mb-4">Previously Rejected</h2>
+          <div className="bg-white dark:bg-ink-800 rounded-2xl overflow-hidden shadow-sm">
             <div className="overflow-x-auto">
               <table className="w-full min-w-[640px] text-sm">
-                <thead className="bg-stone-50 dark:bg-dark-600 text-xs uppercase tracking-wider text-gray-500">
+                <thead className="bg-stone-50 dark:bg-ink-750 text-xs uppercase tracking-wider text-gray-500">
                   <tr>
                     <th className="text-left px-6 py-3">Name</th>
                     <th className="text-left px-6 py-3">Email</th>
@@ -151,8 +151,8 @@ export default async function CoachApplicationsPage() {
                 </thead>
                 <tbody>
                   {rejected.map((app) => (
-                    <tr key={app.id} className="border-t border-stone-100 dark:border-dark-300">
-                      <td className="px-6 py-3 text-brand-black dark:text-paper">{app.displayName}</td>
+                    <tr key={app.id} className="border-t border-stone-100 dark:border-white/8">
+                      <td className="px-6 py-3 text-brand-black dark:text-ink-50">{app.displayName}</td>
                       <td className="px-6 py-3 text-gray-500">{app.email ?? "—"}</td>
                       <td className="px-6 py-3 text-gray-500">{formatDate(app.submittedAt)}</td>
                       <td className="px-6 py-3 text-right">

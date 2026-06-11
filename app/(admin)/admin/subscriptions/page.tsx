@@ -53,22 +53,22 @@ export default async function AdminSubscriptionsPage() {
     <div className="max-w-6xl mx-auto px-6 lg:px-10 py-10 lg:py-14">
       <header className="mb-10">
         <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-2">Admin</p>
-        <h1 className="text-3xl font-bold text-brand-black dark:text-paper">Subscriptions</h1>
+        <h1 className="text-3xl font-bold text-brand-black dark:text-ink-50">Subscriptions</h1>
       </header>
 
       <div className="grid grid-cols-2 md:grid-cols-5 gap-3 mb-8">
         {Object.entries(counts).map(([status, count]) => (
-          <div key={status} className="bg-white dark:bg-dark-700 rounded-xl p-4 shadow-sm">
+          <div key={status} className="bg-white dark:bg-ink-800 rounded-xl p-4 shadow-sm">
             <p className="text-xs text-gray-500 uppercase tracking-wider">{status}</p>
-            <p className="text-2xl font-bold mt-1 text-brand-black dark:text-paper">{count}</p>
+            <p className="text-2xl font-bold mt-1 text-brand-black dark:text-ink-50">{count}</p>
           </div>
         ))}
       </div>
 
-      <div className="bg-white dark:bg-dark-700 rounded-2xl overflow-hidden shadow-sm">
+      <div className="bg-white dark:bg-ink-800 rounded-2xl overflow-hidden shadow-sm">
         <div className="overflow-x-auto">
         <table className="w-full min-w-[640px] text-sm">
-          <thead className="bg-stone-50 dark:bg-dark-600 text-xs uppercase tracking-wider text-gray-500">
+          <thead className="bg-stone-50 dark:bg-ink-750 text-xs uppercase tracking-wider text-gray-500">
             <tr>
               <th className="text-left px-6 py-3">Email</th>
               <th className="text-left px-6 py-3">Plan</th>
@@ -79,8 +79,8 @@ export default async function AdminSubscriptionsPage() {
           </thead>
           <tbody>
             {subs.map((s) => (
-              <tr key={s.id} className="border-t border-stone-100 dark:border-dark-300">
-                <td className="px-6 py-3 text-brand-black dark:text-paper">{emailMap.get(s.user_id) ?? s.user_id.slice(0, 8)}</td>
+              <tr key={s.id} className="border-t border-stone-100 dark:border-white/8">
+                <td className="px-6 py-3 text-brand-black dark:text-ink-50">{emailMap.get(s.user_id) ?? s.user_id.slice(0, 8)}</td>
                 <td className="px-6 py-3 text-gray-500">{s.plan}</td>
                 <td className="px-6 py-3">
                   <span className={`text-xs px-2 py-0.5 rounded-full capitalize ${STATUS_COLORS[s.status] ?? "bg-stone-100"}`}>{s.status}</span>

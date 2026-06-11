@@ -136,7 +136,7 @@ export default function RecoveryCodesDisplay({
         type="button"
         disabled={!confirmed}
         onClick={onAcknowledge}
-        className="w-full bg-brand-green text-white font-bold py-3.5 px-6 rounded-xl hover:bg-emerald-800 transition-colors text-sm disabled:opacity-50 disabled:cursor-not-allowed"
+        className="w-full bg-brand-green dark:bg-pine-deep text-white font-bold py-3.5 px-6 rounded-xl hover:bg-emerald-800 dark:hover:bg-evergreen transition-colors text-sm disabled:opacity-50 disabled:cursor-not-allowed"
       >
         {acknowledgeLabel}
       </button>

@@ -18,6 +18,7 @@ export type {
   SessionNoteResponse as SessionNote,
   SessionNotesResponse,
   SessionNoteCreateResponse,
+  NoteSummaryResponse,
   SessionBriefResponse,
   HouseholdMemberResponse,
   HouseholdResponse,

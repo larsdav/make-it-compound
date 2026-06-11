@@ -113,12 +113,12 @@ export default function AutoLinkPanel({
       </button>
 
       {open && (
-        <div className="mt-2 rounded-lg border border-gray-200 dark:border-dark-200 p-3 space-y-3 bg-gray-50 dark:bg-dark-600/40">
+        <div className="mt-2 rounded-lg border border-gray-200 dark:border-white/5 p-3 space-y-3 bg-gray-50 dark:bg-ink-750/40">
           {links.length > 0 && (
             <ul className="space-y-1" aria-label="Current links">
               {links.map((l) => (
                 <li key={l.id} className="flex items-center justify-between gap-2 text-xs">
-                  <span className="text-gray-700 dark:text-paper truncate">
+                  <span className="text-gray-700 dark:text-ink-50 truncate">
                     <span className="font-medium">{l.patternNormalized}</span>
                     {" · "}
                     {MODE_LABEL[l.applyMode]}
@@ -138,7 +138,7 @@ export default function AutoLinkPanel({
           )}
 
           <div className="space-y-2">
-            <label className="block text-xs text-gray-500 dark:text-paper/70">
+            <label className="block text-xs text-gray-500 dark:text-ink-50/65">
               When this recurring payment posts, auto-apply it to {targetName}:
             </label>
             <input
@@ -147,7 +147,7 @@ export default function AutoLinkPanel({
               onChange={(e) => setMerchant(e.target.value)}
               placeholder="Merchant (e.g. Rocket Mortgage)"
               aria-label="Merchant to link"
-              className="w-full min-h-[40px] rounded-md border border-gray-300 dark:border-dark-200 bg-white dark:bg-dark-700 px-2 py-1.5 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-green"
+              className="w-full min-h-[40px] rounded-md border border-gray-300 dark:border-white/5 bg-white dark:bg-ink-800 px-2 py-1.5 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-green"
             />
             <datalist id={datalistId}>
               {merchants.map((m) => (
@@ -160,7 +160,7 @@ export default function AutoLinkPanel({
                 value={mode}
                 onChange={(e) => setMode(e.target.value as TransactionLinkView["applyMode"])}
                 aria-label="How much to apply"
-                className="w-full min-h-[40px] rounded-md border border-gray-300 dark:border-dark-200 bg-white dark:bg-dark-700 px-2 py-1.5 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-green sm:flex-1"
+                className="w-full min-h-[40px] rounded-md border border-gray-300 dark:border-white/5 bg-white dark:bg-ink-800 px-2 py-1.5 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-green sm:flex-1"
               >
                 {targetKind === "debt" && <option value="principal">Principal only (split interest via APR)</option>}
                 <option value="full">Full payment amount</option>
@@ -173,7 +173,7 @@ export default function AutoLinkPanel({
                   onChange={(e) => setFixedDollars(e.target.value)}
                   placeholder="$ amount"
                   aria-label="Fixed amount"
-                  className="w-full min-h-[40px] rounded-md border border-gray-300 dark:border-dark-200 bg-white dark:bg-dark-700 px-2 py-1.5 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-green sm:w-28"
+                  className="w-full min-h-[40px] rounded-md border border-gray-300 dark:border-white/5 bg-white dark:bg-ink-800 px-2 py-1.5 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-green sm:w-28"
                 />
               )}
             </div>
@@ -186,7 +186,7 @@ export default function AutoLinkPanel({
             >
               {busy ? "Saving…" : "Link payment"}
             </button>
-            <p className="text-[11px] leading-snug text-gray-400 dark:text-paper/50">
+            <p className="text-[11px] leading-snug text-gray-400 dark:text-ink-50/50">
               Applies automatically on each posted charge. Won&apos;t double-count a resync.
             </p>
           </div>

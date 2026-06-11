@@ -74,12 +74,12 @@ export default function PushToggle() {
   }
 
   if (state === "loading") {
-    return <div className="h-10 w-40 animate-pulse rounded-lg bg-stone-200 dark:bg-dark-600" />;
+    return <div className="h-10 w-40 animate-pulse rounded-lg bg-stone-200 dark:bg-ink-750" />;
   }
 
   if (state === "unsupported") {
     return (
-      <p className="text-sm text-stone-500 dark:text-paper/70">
+      <p className="text-sm text-stone-500 dark:text-ink-50/65">
         This browser doesn&apos;t support push notifications. Try installing Compound to your home
         screen, or use a different browser.
       </p>
@@ -99,10 +99,10 @@ export default function PushToggle() {
   return (
     <div className="flex items-center justify-between gap-4">
       <div>
-        <p className="text-sm font-medium text-brand-black dark:text-paper">
+        <p className="text-sm font-medium text-brand-black dark:text-ink-50">
           Push notifications on this device
         </p>
-        <p className="text-sm text-stone-500 dark:text-paper/70">
+        <p className="text-sm text-stone-500 dark:text-ink-50/65">
           Bill reminders, unusual-activity alerts, and milestones — even when the app is closed.
         </p>
       </div>
@@ -113,8 +113,8 @@ export default function PushToggle() {
         aria-busy={busy}
         className={`min-h-[44px] shrink-0 rounded-xl px-4 py-2 text-sm font-semibold transition disabled:opacity-60 ${
           on
-            ? "border border-stone-300 text-brand-black hover:bg-stone-100 dark:border-dark-200 dark:text-paper dark:hover:bg-dark-600"
-            : "bg-brand-green text-white hover:bg-brand-green/90"
+            ? "border border-stone-300 text-brand-black hover:bg-stone-100 dark:border-white/5 dark:text-ink-50 dark:hover:bg-ink-750"
+            : "bg-brand-green dark:bg-pine-deep text-white hover:bg-brand-green/90"
         }`}
       >
         {busy ? "…" : on ? "Turn off" : "Turn on"}

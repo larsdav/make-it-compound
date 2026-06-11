@@ -87,10 +87,10 @@ export default function SessionsPanel({ sessions }: { sessions: SessionRow[] }) 
     <div>
       <div className="flex items-start justify-between gap-4 mb-4">
         <div>
-          <p className="text-sm font-semibold text-brand-black dark:text-paper">
+          <p className="text-sm font-semibold text-brand-black dark:text-ink-50">
             Active Sessions
           </p>
-          <p className="text-xs text-gray-500 dark:text-paper/70 mt-0.5">
+          <p className="text-xs text-gray-500 dark:text-ink-50/65 mt-0.5">
             Where you&apos;re currently signed in. Revoke anything you don&apos;t recognize.
           </p>
         </div>
@@ -112,20 +112,20 @@ export default function SessionsPanel({ sessions }: { sessions: SessionRow[] }) 
           {sessions.map((s) => (
             <li
               key={s.id}
-              className="flex items-center justify-between gap-4 py-3 px-4 bg-stone-50 dark:bg-dark-600 rounded-xl"
+              className="flex items-center justify-between gap-4 py-3 px-4 bg-stone-50 dark:bg-ink-750 rounded-xl"
             >
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
-                  <p className="text-sm font-semibold text-brand-black dark:text-paper truncate">
+                  <p className="text-sm font-semibold text-brand-black dark:text-ink-50 truncate">
                     {s.device_label ?? "Unknown device"}
                   </p>
                   {s.isCurrent && (
-                    <span className="flex-shrink-0 text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-brand-green text-white">
+                    <span className="flex-shrink-0 text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-brand-green dark:bg-pine-deep text-white">
                       This device
                     </span>
                   )}
                 </div>
-                <p className="text-xs text-gray-500 dark:text-paper/70 mt-0.5 truncate">
+                <p className="text-xs text-gray-500 dark:text-ink-50/65 mt-0.5 truncate">
                   {s.ip ?? "Unknown IP"} · last active{" "}
                   <time dateTime={s.last_active_at}>
                     {mounted ? formatRelative(s.last_active_at) : formatAbsolute(s.last_active_at)}
@@ -160,9 +160,9 @@ export default function SessionsPanel({ sessions }: { sessions: SessionRow[] }) 
             role="dialog"
             aria-modal="true"
             aria-labelledby="revoke-all-dialog-title"
-            className="bg-white dark:bg-dark-700 rounded-2xl p-6 max-w-sm w-full shadow-xl"
+            className="bg-white dark:bg-ink-800 rounded-2xl p-6 max-w-sm w-full shadow-xl"
           >
-            <h2 id="revoke-all-dialog-title" className="text-lg font-bold text-brand-black dark:text-paper mb-2">
+            <h2 id="revoke-all-dialog-title" className="text-lg font-bold text-brand-black dark:text-ink-50 mb-2">
               Sign Out Everywhere Else?
             </h2>
             <p className="text-sm text-gray-500 mb-6">
@@ -173,7 +173,7 @@ export default function SessionsPanel({ sessions }: { sessions: SessionRow[] }) 
               <button
                 type="button"
                 onClick={() => setConfirmAll(false)}
-                className="flex-1 px-4 py-2.5 rounded-xl border border-stone-200 dark:border-dark-200 text-sm font-semibold text-gray-600 dark:text-paper/80 hover:bg-stone-50 dark:hover:bg-dark-600 transition-colors"
+                className="flex-1 px-4 py-2.5 rounded-xl border border-stone-200 dark:border-white/5 text-sm font-semibold text-gray-600 dark:text-ink-50/80 hover:bg-stone-50 dark:hover:bg-ink-750 transition-colors"
               >
                 Cancel
               </button>

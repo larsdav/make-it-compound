@@ -2,12 +2,22 @@
  * Tests for lib/ai/budget.ts — AI call-count circuit breaker.
  */
 
-import { aiBudgetExhausted, recordAiCalls, withAiBudget } from "@/lib/ai/budget";
+import {
+  aiBudgetExhausted,
+  recordAiCalls,
+  withAiBudget,
+  userBudgetExhausted,
+  recordUserCall,
+  withUserBudget,
+} from "@/lib/ai/budget";
 
 const origCap = process.env.AI_DAILY_CALL_CAP;
+const origUserCap = process.env.AI_USER_DAILY_CALL_CAP;
 afterEach(() => {
   if (origCap === undefined) delete process.env.AI_DAILY_CALL_CAP;
   else process.env.AI_DAILY_CALL_CAP = origCap;
+  if (origUserCap === undefined) delete process.env.AI_USER_DAILY_CALL_CAP;
+  else process.env.AI_USER_DAILY_CALL_CAP = origUserCap;
 });
 
 function makeKv(stored: string | null = null) {
@@ -148,5 +158,122 @@ describe("withAiBudget", () => {
     const kv = makeKv("10");
     await withAiBudget(makeEnv(kv), "batch_feature", () => Promise.resolve("ok"), () => "fallback", 5);
     expect(kv.put).toHaveBeenCalledWith(expect.any(String), "15", expect.any(Object));
+  });
+});
+
+describe("userBudgetExhausted", () => {
+  it("fails open when KV_CACHE is absent from env", async () => {
+    expect(await userBudgetExhausted({}, "user-1")).toBe(false);
+  });
+
+  it("returns false when the per-user counter is below the cap", async () => {
+    process.env.AI_USER_DAILY_CALL_CAP = "50";
+    expect(await userBudgetExhausted(makeEnv(makeKv("49")), "user-1")).toBe(false);
+  });
+
+  it("returns true when the per-user counter equals the cap", async () => {
+    process.env.AI_USER_DAILY_CALL_CAP = "50";
+    expect(await userBudgetExhausted(makeEnv(makeKv("50")), "user-1")).toBe(true);
+  });
+
+  it("uses the default cap (50) when AI_USER_DAILY_CALL_CAP is unset", async () => {
+    delete process.env.AI_USER_DAILY_CALL_CAP;
+    expect(await userBudgetExhausted(makeEnv(makeKv("49")), "user-1")).toBe(false);
+    expect(await userBudgetExhausted(makeEnv(makeKv("50")), "user-1")).toBe(true);
+  });
+
+  it("reads the per-user counter key", async () => {
+    const kv = makeKv("0");
+    await userBudgetExhausted(makeEnv(kv), "user-abc");
+    expect(kv.get).toHaveBeenCalledWith(expect.stringMatching(/^ai:user:user-abc:\d{4}-\d{2}-\d{2}$/));
+  });
+
+  it("fails open when KV.get throws", async () => {
+    const kv = { get: jest.fn().mockRejectedValue(new Error("KV down")), put: jest.fn() };
+    expect(await userBudgetExhausted(makeEnv(kv), "user-1")).toBe(false);
+  });
+});
+
+describe("recordUserCall", () => {
+  it("bumps the per-user key with a 25h TTL", async () => {
+    const kv = makeKv("4");
+    await recordUserCall(makeEnv(kv), "user-abc");
+    expect(kv.put).toHaveBeenCalledWith(
+      expect.stringMatching(/^ai:user:user-abc:\d{4}-\d{2}-\d{2}$/),
+      "5",
+      expect.objectContaining({ expirationTtl: 25 * 60 * 60 }),
+    );
+  });
+
+  it("initialises the counter to 1 when the key is missing", async () => {
+    const kv = makeKv(null);
+    await recordUserCall(makeEnv(kv), "user-1");
+    expect(kv.put).toHaveBeenCalledWith(expect.any(String), "1", expect.any(Object));
+  });
+
+  it("does nothing when KV is absent (no throw)", async () => {
+    await expect(recordUserCall({}, "user-1")).resolves.toBeUndefined();
+  });
+
+  it("silently swallows KV errors", async () => {
+    const kv = { get: jest.fn().mockRejectedValue(new Error("KV error")), put: jest.fn() };
+    await expect(recordUserCall(makeEnv(kv), "user-1")).resolves.toBeUndefined();
+  });
+});
+
+describe("withUserBudget", () => {
+  it("runs and records both counters when both budgets are available", async () => {
+    process.env.AI_DAILY_CALL_CAP = "1000";
+    process.env.AI_USER_DAILY_CALL_CAP = "50";
+    const kv = makeKv("0");
+    const run      = jest.fn().mockResolvedValue("ai result");
+    const fallback = jest.fn().mockReturnValue("fallback result");
+
+    const result = await withUserBudget(makeEnv(kv), "ask", "user-1", run, fallback);
+
+    expect(result).toBe("ai result");
+    expect(fallback).not.toHaveBeenCalled();
+    const putKeys = kv.put.mock.calls.map((c) => c[0] as string);
+    expect(putKeys.some((k) => k.startsWith("ai:calls:"))).toBe(true);
+    expect(putKeys.some((k) => k.startsWith("ai:user:user-1:"))).toBe(true);
+  });
+
+  it("falls back without running when the global budget is exhausted", async () => {
+    process.env.AI_DAILY_CALL_CAP = "5";
+    const kv = makeKv("5");
+    const run = jest.fn();
+
+    const result = await withUserBudget(makeEnv(kv), "ask", "user-1", run, () => "fallback");
+
+    expect(result).toBe("fallback");
+    expect(run).not.toHaveBeenCalled();
+    expect(kv.put).not.toHaveBeenCalled();
+  });
+
+  it("falls back without running when the per-user budget is exhausted", async () => {
+    process.env.AI_DAILY_CALL_CAP = "1000";
+    process.env.AI_USER_DAILY_CALL_CAP = "5";
+    // Global check reads ai:calls (below cap), user check reads ai:user (at cap).
+    const kv = {
+      get: jest.fn().mockImplementation((key: string) =>
+        Promise.resolve(key.startsWith("ai:user:") ? "5" : "0"),
+      ),
+      put: jest.fn().mockResolvedValue(undefined),
+    };
+    const run = jest.fn();
+
+    const result = await withUserBudget(makeEnv(kv), "ask", "user-1", run, () => "fallback");
+
+    expect(result).toBe("fallback");
+    expect(run).not.toHaveBeenCalled();
+    expect(kv.put).not.toHaveBeenCalled();
+  });
+
+  it("propagates errors thrown by run()", async () => {
+    const kv = makeKv("0");
+    const run = jest.fn().mockRejectedValue(new Error("model unavailable"));
+    await expect(
+      withUserBudget(makeEnv(kv), "ask", "user-1", run, () => "fallback"),
+    ).rejects.toThrow("model unavailable");
   });
 });

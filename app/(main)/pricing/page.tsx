@@ -172,7 +172,7 @@ export default function PricingPage() {
                   </p>
                   <Link
                     href="/signup?plan=annual"
-                    className="block text-center py-2 bg-brand-green text-white rounded-xl font-semibold text-xs hover:bg-brand-green/90"
+                    className="block text-center py-2 bg-brand-green dark:bg-pine-deep text-white rounded-xl font-semibold text-xs hover:bg-brand-green/90"
                   >
                     Start Free Trial
                   </Link>

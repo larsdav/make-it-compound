@@ -71,7 +71,7 @@ export default function HelpIndex() {
         </div>
 
         {/* Bottom CTA */}
-        <div className="mt-10 bg-brand-green text-white rounded-2xl p-8 text-center">
+        <div className="mt-10 bg-brand-green dark:bg-pine-deep text-white rounded-2xl p-8 text-center">
           <h3 className="text-xl font-bold mb-2">Still Need Help?</h3>
           <p className="text-paper/90 text-sm mb-5 leading-relaxed">
             We aim to reply within one business day. Coaching clients can also reach out

@@ -64,14 +64,14 @@ export default function TaxInputsForm(initial: Props) {
   }
 
   return (
-    <div className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm overflow-hidden">
+    <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm overflow-hidden">
       <button
         onClick={() => setOpen((v) => !v)}
         className="w-full flex items-center justify-between px-4 sm:px-5 py-4 text-left"
         aria-expanded={open}
       >
         <div className="min-w-0 pr-3">
-          <h2 className="text-sm font-bold text-brand-black dark:text-paper">Your {initial.taxYear} Numbers</h2>
+          <h2 className="text-sm font-bold text-brand-black dark:text-ink-50">Your {initial.taxYear} Numbers</h2>
           <p className="text-xs text-gray-400 mt-0.5">
             {filledCount === 0
               ? "Filing status, AGI, 1098 mortgage interest, 1098-E student loan, quarterly estimates…"
@@ -87,13 +87,13 @@ export default function TaxInputsForm(initial: Props) {
       </button>
 
       {open && (
-        <div className="border-t border-stone-100 dark:border-dark-300 px-4 sm:px-5 py-5 space-y-5">
+        <div className="border-t border-stone-100 dark:border-white/8 px-4 sm:px-5 py-5 space-y-5">
           {/* Filing status */}
           <Field label="Filing Status" hint="Drives standard-deduction comparison + SALT cap.">
             <select
               value={filingStatus}
               onChange={(e) => setFilingStatus(e.target.value as FilingStatus | "")}
-              className="w-full text-sm border border-stone-200 dark:border-dark-200 rounded-lg px-3 py-2 bg-white dark:bg-dark-600 text-brand-black dark:text-paper focus:outline-none focus:ring-2 focus:ring-brand-green"
+              className="w-full text-sm border border-stone-200 dark:border-white/5 rounded-lg px-3 py-2 bg-white dark:bg-ink-750 text-brand-black dark:text-ink-50 focus:outline-none focus:ring-2 focus:ring-brand-green"
             >
               <option value="">— Select —</option>
               {Object.entries(FILING_STATUS_LABELS).map(([k, v]) => (
@@ -139,7 +139,7 @@ export default function TaxInputsForm(initial: Props) {
             <button
               onClick={save}
               disabled={pending}
-              className="bg-brand-green text-white text-sm font-bold px-5 py-2 rounded-xl hover:bg-brand-green/90 disabled:opacity-50"
+              className="bg-brand-green dark:bg-pine-deep text-white text-sm font-bold px-5 py-2 rounded-xl hover:bg-brand-green/90 disabled:opacity-50"
             >
               {pending ? "Saving…" : "Save"}
             </button>
@@ -153,7 +153,7 @@ export default function TaxInputsForm(initial: Props) {
 function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return (
     <label className="block">
-      <span className="text-xs font-semibold text-brand-black dark:text-paper">{label}</span>
+      <span className="text-xs font-semibold text-brand-black dark:text-ink-50">{label}</span>
       {hint && <span className="block text-[11px] text-gray-400 mb-1.5">{hint}</span>}
       {children}
     </label>
@@ -176,7 +176,7 @@ function DollarField({ label, hint, value, onChange }: {
           value={value}
           onChange={(e) => onChange(e.target.value)}
           placeholder="0.00"
-          className="w-full text-sm border border-stone-200 dark:border-dark-200 rounded-lg pl-7 pr-3 py-2 bg-white dark:bg-dark-600 text-brand-black dark:text-paper focus:outline-none focus:ring-2 focus:ring-brand-green"
+          className="w-full text-sm border border-stone-200 dark:border-white/5 rounded-lg pl-7 pr-3 py-2 bg-white dark:bg-ink-750 text-brand-black dark:text-ink-50 focus:outline-none focus:ring-2 focus:ring-brand-green"
         />
       </div>
     </Field>

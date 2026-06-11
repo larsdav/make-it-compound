@@ -27,7 +27,7 @@ export default function DisconnectButton() {
         <p className="text-xs text-rose-700 dark:text-rose-400 leading-relaxed">
           Your coach loses access to your data immediately. Your Compound account and all your data are unaffected.
         </p>
-        <p className="text-xs text-gray-500 dark:text-paper/70 leading-relaxed">
+        <p className="text-xs text-gray-500 dark:text-ink-50/65 leading-relaxed">
           Note: your coach&apos;s private session notes are their own records and are not deleted when you disconnect.
         </p>
         <div className="flex gap-2">
@@ -43,7 +43,7 @@ export default function DisconnectButton() {
             type="button"
             onClick={() => setConfirming(false)}
             disabled={busy}
-            className="px-4 py-2 text-sm font-semibold text-gray-600 dark:text-paper/80 border border-stone-200 dark:border-dark-200 rounded-xl hover:bg-stone-50 dark:hover:bg-dark-600 disabled:opacity-50"
+            className="px-4 py-2 text-sm font-semibold text-gray-600 dark:text-ink-50/80 border border-stone-200 dark:border-white/5 rounded-xl hover:bg-stone-50 dark:hover:bg-ink-750 disabled:opacity-50"
           >
             Cancel
           </button>

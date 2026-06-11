@@ -147,7 +147,7 @@ export default async function PublicCoachLandingPage({
             <div className="flex flex-col sm:flex-row gap-3">
               <Link
                 href={signupHref}
-                className="inline-flex items-center justify-center px-5 py-3 rounded-xl bg-brand-green text-white font-semibold text-sm sm:text-base hover:bg-brand-green/85 min-h-[44px]"
+                className="inline-flex items-center justify-center px-5 py-3 rounded-xl bg-brand-green dark:bg-pine-deep text-white font-semibold text-sm sm:text-base hover:bg-brand-green/85 min-h-[44px]"
               >
                 Sign up &amp; connect with {coach.displayName.split(" ")[0]}
               </Link>
@@ -176,7 +176,7 @@ export default async function PublicCoachLandingPage({
             <div className="flex flex-col sm:flex-row gap-3">
               <Link
                 href="/signup"
-                className="inline-flex items-center justify-center px-5 py-3 rounded-xl bg-brand-green text-white font-semibold text-sm sm:text-base hover:bg-brand-green/85 min-h-[44px]"
+                className="inline-flex items-center justify-center px-5 py-3 rounded-xl bg-brand-green dark:bg-pine-deep text-white font-semibold text-sm sm:text-base hover:bg-brand-green/85 min-h-[44px]"
               >
                 Start your free trial
               </Link>

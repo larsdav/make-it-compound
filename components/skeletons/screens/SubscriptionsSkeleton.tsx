@@ -22,7 +22,7 @@ export function SubscriptionsSkeleton() {
         {[0, 1, 2].map((i) => (
           <div
             key={i}
-            className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm px-5 py-4"
+            className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm px-5 py-4"
           >
             <Skeleton className="h-3 w-24 mb-2" rounded="sm" tone="subtle" delay={i * STAGGER} />
             <Skeleton className="h-5 w-16" rounded="sm" delay={i * STAGGER} />

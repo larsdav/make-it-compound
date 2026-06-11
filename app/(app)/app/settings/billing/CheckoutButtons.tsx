@@ -46,7 +46,7 @@ export default function CheckoutButtons() {
           type="button"
           onClick={() => checkout("annual")}
           disabled={busy !== null}
-          className="flex-1 px-4 py-3 bg-brand-green text-white rounded-xl text-sm font-semibold hover:bg-brand-green/90 transition-colors disabled:opacity-50"
+          className="flex-1 px-4 py-3 bg-brand-green dark:bg-pine-deep text-white rounded-xl text-sm font-semibold hover:bg-brand-green/90 transition-colors disabled:opacity-50"
         >
           {busy === "annual" ? "Opening checkout…" : "Subscribe annual · $108/yr (save 25%)"}
         </button>
