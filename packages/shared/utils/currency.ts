@@ -15,6 +15,9 @@ export interface FormatCurrencyOptions {
 /** 123456 → "$1,234.56"; -500 → "-$5.00". */
 export function formatCurrency(cents: number, opts: FormatCurrencyOptions = {}): string {
   const { showSign = false, compact = false, currency = "USD" } = opts;
+  // Guard: negative zero (e.g. a negated $0 amount) would otherwise format
+  // as "-$0.00" — normalize to plain zero before dividing.
+  if (cents === 0) cents = 0;
   const dollars = cents / 100;
   const wholeDollar = cents % 100 === 0;
   const formatted = new Intl.NumberFormat("en-US", {

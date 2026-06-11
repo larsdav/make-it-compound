@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+﻿import type { ReactNode } from "react";
 
 /**
  * Standard portal page header: a brand-gold section eyebrow, an h1 title, an
@@ -29,13 +29,13 @@ export default function PageHeader({
     <div className={`mb-6 flex items-start justify-between gap-4 ${className}`}>
       <div className="min-w-0">
         {eyebrow && (
-          <p className="text-xs font-bold text-amber-700 dark:text-brand-gold uppercase tracking-widest mb-1">
+          <p className="text-xs font-bold text-amber-700 dark:text-brand-gold-light uppercase tracking-widest mb-1">
             {eyebrow}
           </p>
         )}
-        <h1 className="text-2xl font-bold text-brand-black dark:text-white">{title}</h1>
+        <h1 className="text-2xl font-bold text-brand-black dark:text-paper">{title}</h1>
         {description && (
-          <p className="text-sm text-gray-500 dark:text-gray-400 mt-1 max-w-lg">{description}</p>
+          <p className="text-sm text-gray-500 dark:text-paper/70 mt-1 max-w-lg">{description}</p>
         )}
       </div>
       {action && <div className="shrink-0">{action}</div>}

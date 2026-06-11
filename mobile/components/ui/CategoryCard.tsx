@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { Pressable, Text, View } from "react-native";
 import { formatCurrency, calcPercentUsed } from "@compound/shared";
 import { Card } from "./Card";
@@ -46,7 +47,7 @@ export interface CategoryCardProps {
  *  • compact — fixed-width tile for the dashboard's horizontal rail.
  *  • full    — list row for the budget screen, with remaining + edit affordance.
  */
-export function CategoryCard({
+function CategoryCardInner({
   category,
   variant,
   onPress,
@@ -138,3 +139,7 @@ export function CategoryCard({
     </Card>
   );
 }
+
+/** Memoized — budget rows must not re-render when an unrelated row changes.
+ *  Parents should pass stable (useCallback) handlers for the memo to bite. */
+export const CategoryCard = memo(CategoryCardInner);

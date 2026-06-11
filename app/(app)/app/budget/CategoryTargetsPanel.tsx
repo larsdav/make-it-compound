@@ -102,11 +102,11 @@ export default function CategoryTargetsPanel({ items, availableCategories }: Pro
   if (items.length === 0 && availableCategories.length === 0) return null;
 
   return (
-    <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none overflow-hidden">
-      <div className="flex items-center justify-between px-6 py-3.5 bg-stone-50 dark:bg-gray-800 border-b border-stone-100 dark:border-gray-700">
+    <div className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm dark:shadow-none overflow-hidden">
+      <div className="flex items-center justify-between px-6 py-3.5 bg-stone-50 dark:bg-dark-600 border-b border-stone-100 dark:border-dark-200">
         <div>
-          <p className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-widest">Sinking Funds</p>
-          <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">Save toward irregular costs — gifts, car repairs, annual bills.</p>
+          <p className="text-xs font-bold text-gray-500 dark:text-paper/70 uppercase tracking-widest">Sinking Funds</p>
+          <p className="text-[11px] text-gray-500 dark:text-paper/70 mt-0.5">Save toward irregular costs — gifts, car repairs, annual bills.</p>
         </div>
         {!open && availableCategories.length > 0 && (
           <button
@@ -118,7 +118,7 @@ export default function CategoryTargetsPanel({ items, availableCategories }: Pro
         )}
       </div>
 
-      <div className="divide-y divide-stone-50 dark:divide-gray-800">
+      <div className="divide-y divide-stone-50 dark:divide-dark-300">
         {items.map((it) => {
           const p = it.progress;
           const monthlyShort =
@@ -128,7 +128,7 @@ export default function CategoryTargetsPanel({ items, availableCategories }: Pro
               <div className="flex items-center justify-between mb-1.5 gap-2">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <span className="text-lg w-6 text-center shrink-0">{it.icon ?? "🎯"}</span>
-                  <span className="text-sm font-medium text-brand-black dark:text-white truncate">{it.name}</span>
+                  <span className="text-sm font-medium text-brand-black dark:text-paper truncate">{it.name}</span>
                   {p.status === "reached" && (
                     <span className="text-[10px] font-semibold text-brand-green bg-brand-green/10 px-1.5 py-0.5 rounded-full shrink-0">Reached 🎉</span>
                   )}
@@ -137,18 +137,18 @@ export default function CategoryTargetsPanel({ items, availableCategories }: Pro
                   )}
                 </div>
                 <div className="flex items-center gap-1 shrink-0">
-                  <button onClick={() => startEdit(it)} className="text-xs text-gray-500 dark:text-gray-400 hover:text-brand-black dark:hover:text-white px-1.5 py-1" aria-label={`Edit ${it.name} target`}>Edit</button>
+                  <button onClick={() => startEdit(it)} className="text-xs text-gray-500 dark:text-paper/70 hover:text-brand-black dark:hover:text-paper px-1.5 py-1" aria-label={`Edit ${it.name} target`}>Edit</button>
                   <button onClick={() => remove(it.categoryId)} className="text-xs text-gray-400 hover:text-rose-500 px-1.5 py-1" aria-label={`Remove ${it.name} target`}>Remove</button>
                 </div>
               </div>
 
-              <div className="w-full bg-stone-100 dark:bg-gray-800 rounded-full h-1.5">
+              <div className="w-full bg-stone-100 dark:bg-dark-600 rounded-full h-1.5">
                 <div className="h-1.5 rounded-full bg-brand-green transition-all" style={{ width: `${p.pctComplete}%` }} />
               </div>
 
               <div className="flex items-center justify-between mt-1.5 gap-2 flex-wrap">
-                <p className="text-xs text-gray-500 dark:text-gray-400">
-                  <span className="font-semibold text-brand-black dark:text-white">{fmt(it.progress.savedCents)}</span> of {fmt(it.targetCents)}
+                <p className="text-xs text-gray-500 dark:text-paper/70">
+                  <span className="font-semibold text-brand-black dark:text-paper">{fmt(it.progress.savedCents)}</span> of {fmt(it.targetCents)}
                   {it.targetDate ? ` by ${fmtDate(it.targetDate)}` : " · No deadline"}
                 </p>
                 {p.suggestedMonthlyCents !== null && (
@@ -163,17 +163,17 @@ export default function CategoryTargetsPanel({ items, availableCategories }: Pro
         })}
 
         {open && (
-          <div className="px-6 py-4 bg-stone-50/60 dark:bg-gray-800/40">
+          <div className="px-6 py-4 bg-stone-50/60 dark:bg-dark-600/40">
             <div className="flex flex-col sm:flex-row gap-2 sm:items-end">
               <div className="flex-1">
-                <label htmlFor="target-cat" className="block text-[11px] font-medium text-gray-500 dark:text-gray-400 mb-1">Category</label>
+                <label htmlFor="target-cat" className="block text-[11px] font-medium text-gray-500 dark:text-paper/70 mb-1">Category</label>
                 {editCat ? (
-                  <div className="px-3 py-2 text-sm rounded-xl border border-stone-200 dark:border-gray-600 bg-stone-100 dark:bg-gray-800 text-brand-black dark:text-white">
+                  <div className="px-3 py-2 text-sm rounded-xl border border-stone-200 dark:border-dark-200 bg-stone-100 dark:bg-dark-600 text-brand-black dark:text-paper">
                     {items.find((i) => i.categoryId === editCat)?.name ?? "Category"}
                   </div>
                 ) : (
                   <select id="target-cat" value={catId} onChange={(e) => setCatId(e.target.value)}
-                    className="w-full px-3 py-2 border border-stone-200 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-800 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green">
+                    className="w-full px-3 py-2 border border-stone-200 dark:border-dark-200 rounded-xl text-sm bg-white dark:bg-dark-600 text-brand-black dark:text-paper focus:outline-none focus:ring-2 focus:ring-brand-green">
                     <option value="">Select…</option>
                     {availableCategories.map((c) => (
                       <option key={c.id} value={c.id}>{c.icon ? `${c.icon} ` : ""}{c.name}</option>
@@ -182,20 +182,20 @@ export default function CategoryTargetsPanel({ items, availableCategories }: Pro
                 )}
               </div>
               <div className="relative">
-                <label htmlFor="target-amt" className="block text-[11px] font-medium text-gray-500 dark:text-gray-400 mb-1">Goal</label>
+                <label htmlFor="target-amt" className="block text-[11px] font-medium text-gray-500 dark:text-paper/70 mb-1">Goal</label>
                 <span className="absolute left-2.5 top-[30px] text-gray-400 text-sm" aria-hidden="true">$</span>
                 <input id="target-amt" type="text" inputMode="decimal" placeholder="1200" value={amount}
                   onChange={(e) => setAmount(e.target.value)}
-                  className="w-full sm:w-28 pl-6 pr-2 py-2 border border-stone-200 dark:border-gray-600 rounded-xl text-sm text-brand-black dark:text-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-brand-green" />
+                  className="w-full sm:w-28 pl-6 pr-2 py-2 border border-stone-200 dark:border-dark-200 rounded-xl text-sm text-brand-black dark:text-paper dark:bg-dark-600 focus:outline-none focus:ring-2 focus:ring-brand-green" />
               </div>
               <div>
-                <label htmlFor="target-date" className="block text-[11px] font-medium text-gray-500 dark:text-gray-400 mb-1">By (optional)</label>
+                <label htmlFor="target-date" className="block text-[11px] font-medium text-gray-500 dark:text-paper/70 mb-1">By (optional)</label>
                 <input id="target-date" type="date" value={date}
                   onChange={(e) => setDate(e.target.value)}
-                  className="w-full px-3 py-2 border border-stone-200 dark:border-gray-600 rounded-xl text-sm text-brand-black dark:text-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-brand-green" />
+                  className="w-full px-3 py-2 border border-stone-200 dark:border-dark-200 rounded-xl text-sm text-brand-black dark:text-paper dark:bg-dark-600 focus:outline-none focus:ring-2 focus:ring-brand-green" />
               </div>
               <div className="flex gap-2">
-                <button onClick={() => setOpen(false)} className="px-3 py-2 text-sm text-gray-500 dark:text-gray-400 hover:text-brand-black dark:hover:text-white rounded-xl">Cancel</button>
+                <button onClick={() => setOpen(false)} className="px-3 py-2 text-sm text-gray-500 dark:text-paper/70 hover:text-brand-black dark:hover:text-paper rounded-xl">Cancel</button>
                 <button onClick={save} disabled={saving} className="px-4 py-2 text-sm font-semibold bg-brand-green text-white rounded-xl hover:bg-emerald-800 transition-colors disabled:opacity-50">
                   {saving ? "Saving…" : "Save"}
                 </button>

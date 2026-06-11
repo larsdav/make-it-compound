@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Pressable, ScrollView, Switch, Text } from "react-native";
+import { Pressable, ScrollView, Switch, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import Constants from "expo-constants";
 import * as WebBrowser from "expo-web-browser";
@@ -21,6 +21,7 @@ import { Header } from "@/components/layout/Header";
 import { StepUpSheet } from "@/components/StepUpSheet";
 import { ActionSheet, useToast } from "@/components/ui";
 import { colors } from "@/constants/colors";
+import { useTheme, type ThemeMode } from "@/contexts/ThemeContext";
 import { MIN_TOUCH_TARGET } from "@/constants/spacing";
 
 const PLAN_LABEL: Record<string, string> = {
@@ -66,6 +67,52 @@ function Row({
           <Text className="font-sans text-lg text-muted-foreground">›</Text>
         ))}
     </Pressable>
+  );
+}
+
+const THEME_OPTIONS: { value: ThemeMode; label: string }[] = [
+  { value: "system", label: "System" },
+  { value: "light", label: "Light" },
+  { value: "dark", label: "Dark" },
+];
+
+/** Segmented System/Light/Dark picker. "System" follows the device theme. */
+function AppearancePicker() {
+  const { mode, setMode } = useTheme();
+  return (
+    <View
+      className="flex-row items-center border-b border-border px-4 py-2"
+      style={{ minHeight: MIN_TOUCH_TARGET + 6, backgroundColor: colors.surface }}
+    >
+      <Text className="flex-1 font-sans text-base" style={{ color: colors.foreground }}>
+        Theme
+      </Text>
+      <View className="flex-row overflow-hidden rounded-lg border border-border">
+        {THEME_OPTIONS.map((opt) => {
+          const selected = mode === opt.value;
+          return (
+            <Pressable
+              key={opt.value}
+              accessibilityRole="button"
+              accessibilityState={{ selected }}
+              onPress={() => {
+                void Haptics.selectionAsync();
+                setMode(opt.value);
+              }}
+              className={selected ? "bg-primary" : "bg-surface"}
+              style={{ minHeight: MIN_TOUCH_TARGET, justifyContent: "center", paddingHorizontal: 14 }}
+            >
+              <Text
+                className="font-sans text-sm font-medium"
+                style={{ color: selected ? colors.onPrimary : colors.mutedForeground }}
+              >
+                {opt.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+    </View>
   );
 }
 
@@ -195,6 +242,9 @@ export default function SettingsScreen() {
         <Row label="Pay schedule" onPress={() => router.push("/(app)/settings/pay-schedule")} />
         <Row label="Tax summary" onPress={() => router.push("/(app)/taxes")} />
         <Row label="Compound calculator" onPress={() => router.push("/(app)/calculator")} />
+
+        <SectionTitle>Appearance</SectionTitle>
+        <AppearancePicker />
 
         <SectionTitle>Security</SectionTitle>
         <Row

@@ -63,7 +63,7 @@ export default function Tooltip({ content, children, side = "top" }: Props) {
           id={tooltipId}
           role="tooltip"
           style={{ top: coords.top, left: coords.left }}
-          className={`pointer-events-none fixed z-[9999] w-max max-w-56 rounded-xl bg-gray-900 dark:bg-gray-700 px-3 py-2 text-xs text-white shadow-lg leading-relaxed ${transformClass}`}
+          className={`pointer-events-none fixed z-[9999] w-max max-w-56 rounded-xl bg-gray-900 dark:bg-dark-500 px-3 py-2 text-xs text-white shadow-lg leading-relaxed ${transformClass}`}
         >
           {content}
         </span>,

@@ -23,8 +23,8 @@ import { MIN_TOUCH_TARGET } from "@/constants/spacing";
 
 /** Same presets as the web manager (app/(app)/app/settings/categories). */
 const PRESET_COLORS = [
-  "#085041", "#10b981", "#3b82f6", "#8b5cf6", "#f59e0b",
-  "#ef4444", "#ec4899", "#06b6d4", "#84cc16", "#f97316",
+  "#0E5A41", "#1C8A64", "#3b82f6", "#8b5cf6", "#f59e0b",
+  "#ef4444", "#ec4899", "#06b6d4", "#84cc16", "#9C6210",
 ];
 const PRESET_ICONS = ["🏠", "🛒", "🚗", "💊", "🎬", "🍔", "☕", "✈️", "💪", "📚", "🐾", "💰", "💳", "🎁", "🏋️", "💡", "📱", "🧴"];
 
@@ -104,7 +104,7 @@ function SelectChip({ label, active, onPress }: { label: string; active: boolean
         borderColor: active ? colors.primary : colors.border,
       }}
     >
-      <Text className="font-sans text-sm font-medium" style={{ color: active ? "#FFFFFF" : colors.foreground }}>
+      <Text className="font-sans text-sm font-medium" style={{ color: active ? colors.onPrimary : colors.foreground }}>
         {label}
       </Text>
     </Pressable>

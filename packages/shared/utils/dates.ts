@@ -41,6 +41,16 @@ export function currentMonthKey(now: Date = new Date()): string {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
 }
 
+/** 1 → "1st", 2 → "2nd", 11 → "11th", 21 → "21st", 23 → "23rd". */
+export function ordinal(day: number): string {
+  // 11/12/13 take "th" despite ending in 1/2/3.
+  if (day % 100 >= 11 && day % 100 <= 13) return `${day}th`;
+  if (day % 10 === 1) return `${day}st`;
+  if (day % 10 === 2) return `${day}nd`;
+  if (day % 10 === 3) return `${day}rd`;
+  return `${day}th`;
+}
+
 export interface DateGroup<T> {
   /** "YYYY-MM-DD" key the items share. */
   date:  string;

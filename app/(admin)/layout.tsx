@@ -56,7 +56,7 @@ export default async function AdminLayout({
   return (
     <ThemeProvider initialTheme={initialTheme}>
       <IdleWatcher />
-      <div className="min-h-screen flex bg-stone-50 dark:bg-gray-950">
+      <div className="min-h-screen flex bg-stone-50 dark:bg-dark-800">
         <PortalSidebar
           isAdmin
           isCoach

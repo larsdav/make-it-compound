@@ -185,34 +185,34 @@ export async function sendInviteEmail(
 <!DOCTYPE html>
 <html>
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
-<body style="font-family:sans-serif;background:#FAF8F4;margin:0;padding:40px 16px">
+<body style="font-family:sans-serif;background:#FBFAF4;margin:0;padding:40px 16px">
   <div style="max-width:520px;margin:0 auto;background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 1px 4px rgba(0,0,0,.08)">
-    <div style="background:#085041;padding:28px 32px;text-align:center">
+    <div style="background:#0E5A41;padding:28px 32px;text-align:center">
       <span style="font-size:20px;font-weight:700;color:#fff;letter-spacing:-.3px">
-        Make It <span style="color:#EF9F27">Compound</span>
+        Make It <span style="color:#D9952B">Compound</span>
       </span>
     </div>
     <div style="padding:40px 32px">
-      <h1 style="margin:0 0 12px;font-size:22px;font-weight:700;color:#1A1A18">You&apos;re invited</h1>
-      <p style="margin:0 0 24px;font-size:15px;color:#475569;line-height:1.6">
+      <h1 style="margin:0 0 12px;font-size:22px;font-weight:700;color:#11281F">You&apos;re invited</h1>
+      <p style="margin:0 0 24px;font-size:15px;color:#5B7567;line-height:1.6">
         ${greeting} Your financial coaching portal is ready. Click the button below to create your account and get started.
       </p>
       <div style="text-align:center;margin:32px 0">
         <a href="${inviteUrl}"
-           style="display:inline-block;background:#EF9F27;color:#1A1A18;font-weight:700;font-size:15px;padding:14px 32px;border-radius:12px;text-decoration:none">
+           style="display:inline-block;background:#D9952B;color:#11281F;font-weight:700;font-size:15px;padding:14px 32px;border-radius:12px;text-decoration:none">
           Accept invitation →
         </a>
       </div>
-      <p style="margin:24px 0 0;font-size:13px;color:#94a3b8;text-align:center">
+      <p style="margin:24px 0 0;font-size:13px;color:#A8B5AF;text-align:center">
         This link expires in 14 days. If you didn&apos;t expect this email, you can safely ignore it.
       </p>
-      <p style="margin:8px 0 0;font-size:12px;color:#cbd5e1;text-align:center;word-break:break-all">
+      <p style="margin:8px 0 0;font-size:12px;color:#CBD8CF;text-align:center;word-break:break-all">
         ${inviteUrl}
       </p>
     </div>
-    <div style="background:#f8fafc;padding:20px 32px;text-align:center;border-top:1px solid #f1f5f9">
-      <p style="margin:0;font-size:12px;color:#94a3b8">
-        © ${new Date().getFullYear()} ${SITE_NAME} · <a href="${SITE_URL}" style="color:#085041;text-decoration:none">${SITE_URL.replace(/^https?:\/\//, "")}</a>
+    <div style="background:#F4FAF6;padding:20px 32px;text-align:center;border-top:1px solid #E8F2EE">
+      <p style="margin:0;font-size:12px;color:#A8B5AF">
+        © ${new Date().getFullYear()} ${SITE_NAME} · <a href="${SITE_URL}" style="color:#0E5A41;text-decoration:none">${SITE_URL.replace(/^https?:\/\//, "")}</a>
       </p>
     </div>
   </div>
@@ -246,37 +246,37 @@ export async function sendDeletionScheduledEmail(
     html: `
 <!DOCTYPE html>
 <html>
-<body style="font-family:sans-serif;background:#FAF8F4;margin:0;padding:40px 16px">
+<body style="font-family:sans-serif;background:#FBFAF4;margin:0;padding:40px 16px">
   <div style="max-width:520px;margin:0 auto;background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 1px 4px rgba(0,0,0,.08)">
-    <div style="background:#085041;padding:28px 32px;text-align:center">
+    <div style="background:#0E5A41;padding:28px 32px;text-align:center">
       <span style="font-size:20px;font-weight:700;color:#fff;letter-spacing:-.3px">
-        Make It <span style="color:#EF9F27">Compound</span>
+        Make It <span style="color:#D9952B">Compound</span>
       </span>
     </div>
     <div style="padding:40px 32px">
-      <h1 style="margin:0 0 12px;font-size:22px;font-weight:700;color:#1A1A18">Deletion scheduled</h1>
-      <p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">
+      <h1 style="margin:0 0 12px;font-size:22px;font-weight:700;color:#11281F">Deletion scheduled</h1>
+      <p style="margin:0 0 16px;font-size:15px;color:#5B7567;line-height:1.6">
         Your account is scheduled for permanent deletion on
-        <strong style="color:#1A1A18">${formatted}</strong>.
+        <strong style="color:#11281F">${formatted}</strong>.
       </p>
-      <p style="margin:0 0 24px;font-size:15px;color:#475569;line-height:1.6">
+      <p style="margin:0 0 24px;font-size:15px;color:#5B7567;line-height:1.6">
         We've signed you out of all active sessions. If you change your mind,
         you have 7 days to cancel by signing back in and clicking the cancel
         link.
       </p>
       <div style="text-align:center;margin:32px 0">
         <a href="${cancelUrl}"
-           style="display:inline-block;background:#085041;color:#fff;font-weight:600;font-size:14px;padding:12px 28px;border-radius:12px;text-decoration:none">
+           style="display:inline-block;background:#0E5A41;color:#fff;font-weight:600;font-size:14px;padding:12px 28px;border-radius:12px;text-decoration:none">
           Cancel deletion
         </a>
       </div>
-      <p style="margin:24px 0 0;font-size:12px;color:#94a3b8;line-height:1.6">
+      <p style="margin:24px 0 0;font-size:12px;color:#A8B5AF;line-height:1.6">
         After ${formatted}, your transactions, accounts, budgets, goals, and any
         connected banks will be permanently erased. This cannot be undone.
       </p>
     </div>
-    <div style="background:#f8fafc;padding:20px 32px;text-align:center;border-top:1px solid #f1f5f9">
-      <p style="margin:0;font-size:12px;color:#94a3b8">
+    <div style="background:#F4FAF6;padding:20px 32px;text-align:center;border-top:1px solid #E8F2EE">
+      <p style="margin:0;font-size:12px;color:#A8B5AF">
         © ${new Date().getFullYear()} ${SITE_NAME}
       </p>
     </div>
@@ -298,26 +298,26 @@ export async function sendDeletionCompletedEmail(email: string): Promise<void> {
     html: `
 <!DOCTYPE html>
 <html>
-<body style="font-family:sans-serif;background:#FAF8F4;margin:0;padding:40px 16px">
+<body style="font-family:sans-serif;background:#FBFAF4;margin:0;padding:40px 16px">
   <div style="max-width:520px;margin:0 auto;background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 1px 4px rgba(0,0,0,.08)">
-    <div style="background:#085041;padding:28px 32px;text-align:center">
+    <div style="background:#0E5A41;padding:28px 32px;text-align:center">
       <span style="font-size:20px;font-weight:700;color:#fff;letter-spacing:-.3px">
-        Make It <span style="color:#EF9F27">Compound</span>
+        Make It <span style="color:#D9952B">Compound</span>
       </span>
     </div>
     <div style="padding:40px 32px">
-      <h1 style="margin:0 0 12px;font-size:22px;font-weight:700;color:#1A1A18">Account deleted</h1>
-      <p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">
+      <h1 style="margin:0 0 12px;font-size:22px;font-weight:700;color:#11281F">Account deleted</h1>
+      <p style="margin:0 0 16px;font-size:15px;color:#5B7567;line-height:1.6">
         Your ${SITE_NAME} account and all associated data have been permanently
         erased — transactions, accounts, budgets, goals, and any linked bank
         connections.
       </p>
-      <p style="margin:0;font-size:15px;color:#475569;line-height:1.6">
+      <p style="margin:0;font-size:15px;color:#5B7567;line-height:1.6">
         Thanks for being with us. If you decide to return, you're always welcome to sign up again.
       </p>
     </div>
-    <div style="background:#f8fafc;padding:20px 32px;text-align:center;border-top:1px solid #f1f5f9">
-      <p style="margin:0;font-size:12px;color:#94a3b8">
+    <div style="background:#F4FAF6;padding:20px 32px;text-align:center;border-top:1px solid #E8F2EE">
+      <p style="margin:0;font-size:12px;color:#A8B5AF">
         © ${new Date().getFullYear()} ${SITE_NAME}
       </p>
     </div>
@@ -343,20 +343,20 @@ function billingEmail(
     subject,
     idempotencyKey,
     html: `
-<!DOCTYPE html><html><body style="font-family:sans-serif;background:#FAF8F4;margin:0;padding:40px 16px">
+<!DOCTYPE html><html><body style="font-family:sans-serif;background:#FBFAF4;margin:0;padding:40px 16px">
   <div style="max-width:520px;margin:0 auto;background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 1px 4px rgba(0,0,0,.08)">
-    <div style="background:#085041;padding:28px 32px;text-align:center">
-      <span style="font-size:20px;font-weight:700;color:#fff;letter-spacing:-.3px">Make It <span style="color:#EF9F27">Compound</span></span>
+    <div style="background:#0E5A41;padding:28px 32px;text-align:center">
+      <span style="font-size:20px;font-weight:700;color:#fff;letter-spacing:-.3px">Make It <span style="color:#D9952B">Compound</span></span>
     </div>
     <div style="padding:40px 32px">
-      <h1 style="margin:0 0 12px;font-size:22px;font-weight:700;color:#1A1A18">${headline}</h1>
+      <h1 style="margin:0 0 12px;font-size:22px;font-weight:700;color:#11281F">${headline}</h1>
       ${bodyHtml}
       <div style="text-align:center;margin:32px 0 8px">
-        <a href="${ctaHref}" style="display:inline-block;background:#085041;color:#fff;font-weight:600;font-size:14px;padding:12px 28px;border-radius:12px;text-decoration:none">${ctaLabel}</a>
+        <a href="${ctaHref}" style="display:inline-block;background:#0E5A41;color:#fff;font-weight:600;font-size:14px;padding:12px 28px;border-radius:12px;text-decoration:none">${ctaLabel}</a>
       </div>
     </div>
-    <div style="background:#f8fafc;padding:20px 32px;text-align:center;border-top:1px solid #f1f5f9">
-      <p style="margin:0;font-size:12px;color:#94a3b8">© ${new Date().getFullYear()} ${SITE_NAME}</p>
+    <div style="background:#F4FAF6;padding:20px 32px;text-align:center;border-top:1px solid #E8F2EE">
+      <p style="margin:0;font-size:12px;color:#A8B5AF">© ${new Date().getFullYear()} ${SITE_NAME}</p>
     </div>
   </div>
 </body></html>`.trim(),
@@ -369,7 +369,7 @@ export function sendTrialEndingEmail(email: string, trialEndIso: string | null, 
     email,
     `Your ${SITE_NAME} trial ends ${dateStr}`,
     "Your free trial is ending soon",
-    `<p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">Your 7-day free trial ends on <strong>${dateStr}</strong>. Add a payment method to keep your account active and avoid losing access to your budget and connected accounts.</p>`,
+    `<p style="margin:0 0 16px;font-size:15px;color:#5B7567;line-height:1.6">Your 7-day free trial ends on <strong>${dateStr}</strong>. Add a payment method to keep your account active and avoid losing access to your budget and connected accounts.</p>`,
     `${SITE_URL}/app/settings/billing`,
     "Add payment method",
     `trial-ending/${email}/${trialEndIso?.slice(0, 7) ?? new Date().toISOString().slice(0, 7)}`,
@@ -381,7 +381,7 @@ export function sendPaymentFailedEmail(email: string): Promise<void> {
     email,
     `${SITE_NAME}: Payment failed`,
     "We could not process your payment",
-    `<p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">Your most recent payment didn't go through. Update your payment method to keep access to your account.</p>`,
+    `<p style="margin:0 0 16px;font-size:15px;color:#5B7567;line-height:1.6">Your most recent payment didn't go through. Update your payment method to keep access to your account.</p>`,
     `${SITE_URL}/app/settings/billing`,
     "Update payment method",
     `payment-failed/${email}/${new Date().toISOString().slice(0, 7)}`,
@@ -393,7 +393,7 @@ export function sendSubscriptionCancelledEmail(email: string): Promise<void> {
     email,
     `${SITE_NAME}: Subscription cancelled`,
     "Your subscription is cancelled",
-    `<p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">Your subscription has been cancelled. Your data is still safe — if you'd like to come back, you can resubscribe any time.</p>`,
+    `<p style="margin:0 0 16px;font-size:15px;color:#5B7567;line-height:1.6">Your subscription has been cancelled. Your data is still safe — if you'd like to come back, you can resubscribe any time.</p>`,
     `${SITE_URL}/pricing`,
     "Resubscribe",
     `sub-cancelled/${email}/${new Date().toISOString().slice(0, 7)}`,
@@ -405,7 +405,7 @@ export function sendSubscriptionRenewedEmail(email: string): Promise<void> {
     email,
     `${SITE_NAME}: Subscription renewed`,
     "Your subscription has renewed",
-    `<p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">Thanks for sticking with us — your subscription has renewed for another period.</p>`,
+    `<p style="margin:0 0 16px;font-size:15px;color:#5B7567;line-height:1.6">Thanks for sticking with us — your subscription has renewed for another period.</p>`,
     `${SITE_URL}/app`,
     "Open dashboard",
     `sub-renewed/${email}/${new Date().toISOString().slice(0, 7)}`,
@@ -424,8 +424,8 @@ export function sendCoachConnectedEmail(
     ? `You're now connected with ${partnerName}`
     : `${partnerName} connected with you`;
   const body = side === "customer"
-    ? `<p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">${partnerName} can now view your budget, transactions, and accounts (read-only). They can't make any changes, and you can disconnect any time from your settings.</p>`
-    : `<p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">${partnerName} added your coach code and is now connected. Their data is available from your coach dashboard.</p>`;
+    ? `<p style="margin:0 0 16px;font-size:15px;color:#5B7567;line-height:1.6">${partnerName} can now view your budget, transactions, and accounts (read-only). They can't make any changes, and you can disconnect any time from your settings.</p>`
+    : `<p style="margin:0 0 16px;font-size:15px;color:#5B7567;line-height:1.6">${partnerName} added your coach code and is now connected. Their data is available from your coach dashboard.</p>`;
   return billingEmail(
     email,
     subject,
@@ -449,8 +449,8 @@ export function sendCoachDisconnectedEmail(
     ? `You disconnected from ${partnerName}`
     : `${partnerName} disconnected`;
   const body = side === "customer"
-    ? `<p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">${partnerName} no longer has access to your budget or transactions. Your data is intact — only the connection was severed.</p>`
-    : `<p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">${partnerName} removed the connection. They no longer appear in your coach dashboard.</p>`;
+    ? `<p style="margin:0 0 16px;font-size:15px;color:#5B7567;line-height:1.6">${partnerName} no longer has access to your budget or transactions. Your data is intact — only the connection was severed.</p>`
+    : `<p style="margin:0 0 16px;font-size:15px;color:#5B7567;line-height:1.6">${partnerName} removed the connection. They no longer appear in your coach dashboard.</p>`;
   return billingEmail(
     email,
     subject,
@@ -484,8 +484,8 @@ export async function sendCoachNudgeEmail(input: {
     input.clientEmail,
     `Quick check-in from ${input.coachName}`,
     `Hey ${firstName}`,
-    `<p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">${daysLine} Compound has been quietly tracking everything for you — your transactions are categorized, your budget is up to date, and there might be a few wins (or surprises) waiting.</p>
-     <p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">Take five minutes to scroll through your dashboard. I'll see what you see, and we can talk about it next session.</p>`,
+    `<p style="margin:0 0 16px;font-size:15px;color:#5B7567;line-height:1.6">${daysLine} Compound has been quietly tracking everything for you — your transactions are categorized, your budget is up to date, and there might be a few wins (or surprises) waiting.</p>
+     <p style="margin:0 0 16px;font-size:15px;color:#5B7567;line-height:1.6">Take five minutes to scroll through your dashboard. I'll see what you see, and we can talk about it next session.</p>`,
     `${SITE_URL}/app`,
     "Open Compound",
     `coach-nudge/${input.clientEmail}/${new Date().toISOString().slice(0, 10)}`,
@@ -505,10 +505,10 @@ export async function sendCoachApprovedEmail(input: {
     input.email,
     `Welcome to Compound for Coaches`,
     `You're in, ${input.coachName.split(" ")[0]}`,
-    `<p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">Compound for Coaches gives you a live view of every client's budget and transactions — so every session starts with facts, not guesses.</p>
-     <p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6"><strong>Your coach code:</strong> <code style="background:#FAF8F4;padding:3px 6px;border-radius:4px;color:#085041">${input.connectionCode}</code></p>
-     <p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">Pick a plan to unlock your dashboard:</p>
-     <ul style="margin:0 0 16px;padding-left:20px;font-size:14px;color:#475569;line-height:1.6">
+    `<p style="margin:0 0 16px;font-size:15px;color:#5B7567;line-height:1.6">Compound for Coaches gives you a live view of every client's budget and transactions — so every session starts with facts, not guesses.</p>
+     <p style="margin:0 0 16px;font-size:15px;color:#5B7567;line-height:1.6"><strong>Your coach code:</strong> <code style="background:#FBFAF4;padding:3px 6px;border-radius:4px;color:#0E5A41">${input.connectionCode}</code></p>
+     <p style="margin:0 0 16px;font-size:15px;color:#5B7567;line-height:1.6">Pick a plan to unlock your dashboard:</p>
+     <ul style="margin:0 0 16px;padding-left:20px;font-size:14px;color:#5B7567;line-height:1.6">
        <li>Starter — $49/mo, up to 10 clients</li>
        <li>Growth — $99/mo, up to 30 clients</li>
        <li>Pro — $199/mo, Unlimited Clients</li>
@@ -536,9 +536,9 @@ export async function sendCoachApplicationReceivedEmail(input: {
     input.email,
     `We received your coaching application`,
     `Application received, ${input.coachName.split(" ")[0]}`,
-    `<p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">Thanks for applying to Compound for Coaches. We review every application to confirm credentials before granting access to client financial data.</p>
-     <p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">You'll hear back from us within <strong>2 business days</strong>. In the meantime there's nothing else you need to do.</p>
-     <p style="margin:0;font-size:14px;color:#94a3b8;line-height:1.6">Questions? Reply to this email and we'll help.</p>`,
+    `<p style="margin:0 0 16px;font-size:15px;color:#5B7567;line-height:1.6">Thanks for applying to Compound for Coaches. We review every application to confirm credentials before granting access to client financial data.</p>
+     <p style="margin:0 0 16px;font-size:15px;color:#5B7567;line-height:1.6">You'll hear back from us within <strong>2 business days</strong>. In the meantime there's nothing else you need to do.</p>
+     <p style="margin:0;font-size:14px;color:#A8B5AF;line-height:1.6">Questions? Reply to this email and we'll help.</p>`,
     `${SITE_URL}/coaches/apply`,
     "Back to the site",
     `coach-application-received/${input.email}`,
@@ -555,15 +555,15 @@ export async function sendCoachApplicationRejectedEmail(input: {
   reason:    string;
 }): Promise<void> {
   const reasonBlock = input.reason
-    ? `<p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6"><strong>Reason:</strong> ${escapeHtml(input.reason)}</p>`
+    ? `<p style="margin:0 0 16px;font-size:15px;color:#5B7567;line-height:1.6"><strong>Reason:</strong> ${escapeHtml(input.reason)}</p>`
     : "";
   await billingEmail(
     input.email,
     `Update on your Compound for Coaches application`,
     `Application update`,
-    `<p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">Thank you for your interest in Compound for Coaches. After reviewing your application, we're unable to approve it at this time.</p>
+    `<p style="margin:0 0 16px;font-size:15px;color:#5B7567;line-height:1.6">Thank you for your interest in Compound for Coaches. After reviewing your application, we're unable to approve it at this time.</p>
      ${reasonBlock}
-     <p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">If your circumstances change or you'd like to discuss this, please reply to this email — we're happy to help.</p>`,
+     <p style="margin:0 0 16px;font-size:15px;color:#5B7567;line-height:1.6">If your circumstances change or you'd like to discuss this, please reply to this email — we're happy to help.</p>`,
     `${SITE_URL}/coaches`,
     "Learn more about Compound",
     `coach-application-rejected/${input.email}/${new Date().toISOString().slice(0, 10)}`,
@@ -588,30 +588,30 @@ export async function sendAdminCoachApplicationEmail(input: {
     subject: `New coach application — ${input.applicantName}`,
     idempotencyKey: `admin-coach-application/${input.applicantEmail}/${new Date().toISOString().slice(0, 10)}`,
     html: `
-<!DOCTYPE html><html><body style="font-family:sans-serif;background:#FAF8F4;margin:0;padding:40px 16px">
+<!DOCTYPE html><html><body style="font-family:sans-serif;background:#FBFAF4;margin:0;padding:40px 16px">
   <div style="max-width:520px;margin:0 auto;background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 1px 4px rgba(0,0,0,.08)">
-    <div style="background:#085041;padding:28px 32px;text-align:center">
-      <span style="font-size:20px;font-weight:700;color:#fff;letter-spacing:-.3px">Make It <span style="color:#EF9F27">Compound</span></span>
+    <div style="background:#0E5A41;padding:28px 32px;text-align:center">
+      <span style="font-size:20px;font-weight:700;color:#fff;letter-spacing:-.3px">Make It <span style="color:#D9952B">Compound</span></span>
     </div>
     <div style="padding:40px 32px">
-      <h1 style="margin:0 0 12px;font-size:22px;font-weight:700;color:#1A1A18">New coach application</h1>
-      <table style="width:100%;font-size:14px;color:#475569;border-collapse:collapse;margin:0 0 24px">
-        <tr><td style="padding:6px 0;font-weight:600;color:#1A1A18;width:140px">Name</td><td>${escapeHtml(input.applicantName)}</td></tr>
-        <tr><td style="padding:6px 0;font-weight:600;color:#1A1A18">Email</td><td>${escapeHtml(input.applicantEmail)}</td></tr>
+      <h1 style="margin:0 0 12px;font-size:22px;font-weight:700;color:#11281F">New coach application</h1>
+      <table style="width:100%;font-size:14px;color:#5B7567;border-collapse:collapse;margin:0 0 24px">
+        <tr><td style="padding:6px 0;font-weight:600;color:#11281F;width:140px">Name</td><td>${escapeHtml(input.applicantName)}</td></tr>
+        <tr><td style="padding:6px 0;font-weight:600;color:#11281F">Email</td><td>${escapeHtml(input.applicantEmail)}</td></tr>
       </table>
-      <p style="font-size:13px;font-weight:600;color:#1A1A18;margin:0 0 6px">How they currently help people with money:</p>
-      <blockquote style="margin:0 0 24px;padding:12px 16px;border-left:3px solid #EF9F27;background:#FAF8F4;font-size:14px;color:#475569;line-height:1.6">
+      <p style="font-size:13px;font-weight:600;color:#11281F;margin:0 0 6px">How they currently help people with money:</p>
+      <blockquote style="margin:0 0 24px;padding:12px 16px;border-left:3px solid #D9952B;background:#FBFAF4;font-size:14px;color:#5B7567;line-height:1.6">
         ${escapeHtml(input.practiceDescription)}
       </blockquote>
       <div style="text-align:center;margin:32px 0 8px">
         <a href="${SITE_URL}/admin/coaches/applications"
-           style="display:inline-block;background:#085041;color:#fff;font-weight:600;font-size:14px;padding:12px 28px;border-radius:12px;text-decoration:none">
+           style="display:inline-block;background:#0E5A41;color:#fff;font-weight:600;font-size:14px;padding:12px 28px;border-radius:12px;text-decoration:none">
           Review application →
         </a>
       </div>
     </div>
-    <div style="background:#f8fafc;padding:20px 32px;text-align:center;border-top:1px solid #f1f5f9">
-      <p style="margin:0;font-size:12px;color:#94a3b8">© ${new Date().getFullYear()} ${SITE_NAME}</p>
+    <div style="background:#F4FAF6;padding:20px 32px;text-align:center;border-top:1px solid #E8F2EE">
+      <p style="margin:0;font-size:12px;color:#A8B5AF">© ${new Date().getFullYear()} ${SITE_NAME}</p>
     </div>
   </div>
 </body></html>`.trim(),
@@ -633,13 +633,13 @@ export async function sendCoachActivationReminderEmail(input: {
     input.email,
     `Your coach dashboard is waiting`,
     `Hey ${firstName} — pick a plan to get started`,
-    `<p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">You were approved as a coach ${input.daysApproved} days ago but haven't picked a plan yet. The dashboard is one click away.</p>
-     <ul style="margin:0 0 16px;padding-left:20px;font-size:14px;color:#475569;line-height:1.6">
+    `<p style="margin:0 0 16px;font-size:15px;color:#5B7567;line-height:1.6">You were approved as a coach ${input.daysApproved} days ago but haven't picked a plan yet. The dashboard is one click away.</p>
+     <ul style="margin:0 0 16px;padding-left:20px;font-size:14px;color:#5B7567;line-height:1.6">
        <li><strong>Starter — $49/mo</strong>, up to 10 clients</li>
        <li><strong>Growth — $99/mo</strong>, up to 30 clients</li>
        <li><strong>Pro — $199/mo</strong>, Unlimited Clients</li>
      </ul>
-     <p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">Your plan covers your own Compound app — so you can run the tool on your own money while you onboard your first client.</p>`,
+     <p style="margin:0 0 16px;font-size:15px;color:#5B7567;line-height:1.6">Your plan covers your own Compound app — so you can run the tool on your own money while you onboard your first client.</p>`,
     // Sign-in first — see note in sendCoachApprovedEmail. A coach returning
     // days later almost certainly has no live session, so linking straight to
     // /coach/onboarding would 404.
@@ -660,7 +660,7 @@ export async function sendClientInvitationEmail(input: {
   personalMessage: string | null;
 }): Promise<void> {
   const personalBlock = input.personalMessage
-    ? `<blockquote style="margin:12px 0 16px;padding:12px 16px;border-left:3px solid #EF9F27;background:#FAF8F4;font-size:14px;color:#475569;font-style:italic">${escapeHtml(input.personalMessage)}</blockquote>`
+    ? `<blockquote style="margin:12px 0 16px;padding:12px 16px;border-left:3px solid #D9952B;background:#FBFAF4;font-size:14px;color:#5B7567;font-style:italic">${escapeHtml(input.personalMessage)}</blockquote>`
     : "";
 
   let coachInviteToken: string | null = null;
@@ -670,19 +670,19 @@ export async function sendClientInvitationEmail(input: {
     subject: `${input.coachName} invited you to Compound`,
     idempotencyKey: coachInviteToken ? `coach-invite/${coachInviteToken}` : `coach-invite/${input.toEmail}/${new Date().toISOString().slice(0, 10)}`,
     html: `
-<!DOCTYPE html><html><body style="font-family:sans-serif;background:#FAF8F4;margin:0;padding:32px 16px">
+<!DOCTYPE html><html><body style="font-family:sans-serif;background:#FBFAF4;margin:0;padding:32px 16px">
   <div style="max-width:520px;margin:0 auto;background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 1px 4px rgba(0,0,0,.08)">
-    <div style="background:#085041;padding:28px 32px;text-align:center">
-      <span style="font-size:20px;font-weight:700;color:#fff;letter-spacing:-.3px">Make It <span style="color:#EF9F27">Compound</span></span>
+    <div style="background:#0E5A41;padding:28px 32px;text-align:center">
+      <span style="font-size:20px;font-weight:700;color:#fff;letter-spacing:-.3px">Make It <span style="color:#D9952B">Compound</span></span>
     </div>
     <div style="padding:40px 32px">
-      <h1 style="margin:0 0 12px;font-size:22px;font-weight:700;color:#1A1A18">${escapeHtml(input.coachName)} invited you to Compound</h1>
-      <p style="margin:0 0 12px;font-size:15px;color:#475569;line-height:1.6">${escapeHtml(input.coachName)} uses Compound to support their coaching clients. Click below to set up your free account and connect with your coach.</p>
+      <h1 style="margin:0 0 12px;font-size:22px;font-weight:700;color:#11281F">${escapeHtml(input.coachName)} invited you to Compound</h1>
+      <p style="margin:0 0 12px;font-size:15px;color:#5B7567;line-height:1.6">${escapeHtml(input.coachName)} uses Compound to support their coaching clients. Click below to set up your free account and connect with your coach.</p>
       ${personalBlock}
       <div style="text-align:center;margin:24px 0">
-        <a href="${input.inviteUrl}" style="display:inline-block;background:#EF9F27;color:#1A1A18;font-weight:700;font-size:15px;padding:14px 32px;border-radius:12px;text-decoration:none">Accept invitation →</a>
+        <a href="${input.inviteUrl}" style="display:inline-block;background:#D9952B;color:#11281F;font-weight:700;font-size:15px;padding:14px 32px;border-radius:12px;text-decoration:none">Accept invitation →</a>
       </div>
-      <p style="margin:24px 0 0;font-size:12px;color:#94a3b8;text-align:center">This link expires in 7 days. If you didn&apos;t expect this email, you can safely ignore it.</p>
+      <p style="margin:24px 0 0;font-size:12px;color:#A8B5AF;text-align:center">This link expires in 7 days. If you didn&apos;t expect this email, you can safely ignore it.</p>
     </div>
   </div>
 </body></html>`.trim(),
@@ -701,9 +701,9 @@ export function sendWelcomeEmail(email: string, firstName: string | null): Promi
     email,
     `Welcome to ${SITE_NAME}`,
     greeting,
-    `<p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">You're set up. From here you can connect a bank, build a budget, set goals, and (if you want) connect with a financial coach.</p>
-     <p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">A few good first moves:</p>
-     <ul style="margin:0 0 16px;padding-left:20px;font-size:14px;color:#475569;line-height:1.7">
+    `<p style="margin:0 0 16px;font-size:15px;color:#5B7567;line-height:1.6">You're set up. From here you can connect a bank, build a budget, set goals, and (if you want) connect with a financial coach.</p>
+     <p style="margin:0 0 16px;font-size:15px;color:#5B7567;line-height:1.6">A few good first moves:</p>
+     <ul style="margin:0 0 16px;padding-left:20px;font-size:14px;color:#5B7567;line-height:1.7">
        <li>Connect your primary checking account so transactions start landing automatically.</li>
        <li>Set a few budget categories. You can refine them as the real spend data comes in.</li>
        <li>Pick one savings goal — even small ones compound.</li>
@@ -728,8 +728,8 @@ export function sendBankConnectionSuccessEmail(input: {
     input.email,
     `${input.institutionName} connected to ${SITE_NAME}`,
     `${input.institutionName} is connected`,
-    `<p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">We linked ${input.accountCount} account${input.accountCount === 1 ? "" : "s"} from ${input.institutionName}. Your last 90 days of transactions will appear in the next few minutes — new transactions land within minutes of posting.</p>
-     <p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">Your bank credentials are never sent to or stored by Compound — Plaid handles the connection. You can disconnect any time from your Accounts page.</p>`,
+    `<p style="margin:0 0 16px;font-size:15px;color:#5B7567;line-height:1.6">We linked ${input.accountCount} account${input.accountCount === 1 ? "" : "s"} from ${input.institutionName}. Your last 90 days of transactions will appear in the next few minutes — new transactions land within minutes of posting.</p>
+     <p style="margin:0 0 16px;font-size:15px;color:#5B7567;line-height:1.6">Your bank credentials are never sent to or stored by Compound — Plaid handles the connection. You can disconnect any time from your Accounts page.</p>`,
     `${SITE_URL}/app/accounts`,
     "View accounts",
     `bank-connected/${input.email}/${new Date().toISOString().slice(0, 10)}`,
@@ -749,8 +749,8 @@ export function sendBankReauthRequiredEmail(input: {
     input.email,
     `${SITE_NAME}: ${input.institutionName} needs a quick reconnect`,
     "Your bank connection needs a quick reconnect",
-    `<p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">Your ${input.institutionName} connection has expired — banks ask us to reconnect periodically (a password change, MFA refresh, or quarterly security policy). Until you reconnect, no new transactions will sync from that bank.</p>
-     <p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">Reconnecting takes ~30 seconds and won't lose any of your data.</p>`,
+    `<p style="margin:0 0 16px;font-size:15px;color:#5B7567;line-height:1.6">Your ${input.institutionName} connection has expired — banks ask us to reconnect periodically (a password change, MFA refresh, or quarterly security policy). Until you reconnect, no new transactions will sync from that bank.</p>
+     <p style="margin:0 0 16px;font-size:15px;color:#5B7567;line-height:1.6">Reconnecting takes ~30 seconds and won't lose any of your data.</p>`,
     `${SITE_URL}/app/accounts`,
     "Reconnect now",
     `bank-reauth/${input.email}/${new Date().toISOString().slice(0, 7)}`,
@@ -781,11 +781,11 @@ export function sendSpendingAnomalyEmail(input: {
     input.email,
     `${SITE_NAME}: Spending alert for ${new Date().toLocaleString("default", { month: "long" })}`,
     "Heads up on your spending this month",
-    `<p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">We noticed some categories running higher than usual:</p>
-     <blockquote style="margin:0 0 16px;padding:12px 16px;border-left:3px solid #EF9F27;background:#FAF8F4;font-size:14px;color:#475569">
+    `<p style="margin:0 0 16px;font-size:15px;color:#5B7567;line-height:1.6">We noticed some categories running higher than usual:</p>
+     <blockquote style="margin:0 0 16px;padding:12px 16px;border-left:3px solid #D9952B;background:#FBFAF4;font-size:14px;color:#5B7567">
        <strong>${escapeHtml(input.category)}.</strong> ${escapeHtml(input.detail)}
      </blockquote>
-     <p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">This is just a heads-up — no action required. Review your transactions if you'd like to adjust your budget.</p>`,
+     <p style="margin:0 0 16px;font-size:15px;color:#5B7567;line-height:1.6">This is just a heads-up — no action required. Review your transactions if you'd like to adjust your budget.</p>`,
     `${SITE_URL}/app/transactions`,
     "Review transactions",
     `spending-anomaly/${input.email}/${new Date().toISOString().slice(0, 7)}${sig ? `/${sig}` : ""}`,
@@ -826,37 +826,37 @@ export async function sendDataExportEmail(
     html: `
 <!DOCTYPE html>
 <html>
-<body style="font-family:sans-serif;background:#FAF8F4;margin:0;padding:40px 16px">
+<body style="font-family:sans-serif;background:#FBFAF4;margin:0;padding:40px 16px">
   <div style="max-width:520px;margin:0 auto;background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 1px 4px rgba(0,0,0,.08)">
-    <div style="background:#085041;padding:28px 32px;text-align:center">
+    <div style="background:#0E5A41;padding:28px 32px;text-align:center">
       <span style="font-size:20px;font-weight:700;color:#fff;letter-spacing:-.3px">
-        Make It <span style="color:#EF9F27">Compound</span>
+        Make It <span style="color:#D9952B">Compound</span>
       </span>
     </div>
     <div style="padding:40px 32px">
-      <h1 style="margin:0 0 12px;font-size:22px;font-weight:700;color:#1A1A18">Your data export is ready</h1>
-      <p style="margin:0 0 20px;font-size:15px;color:#475569;line-height:1.6">
+      <h1 style="margin:0 0 12px;font-size:22px;font-weight:700;color:#11281F">Your data export is ready</h1>
+      <p style="margin:0 0 20px;font-size:15px;color:#5B7567;line-height:1.6">
         We&rsquo;ve packaged every record we hold for your account &mdash;
         ${totalRows.toLocaleString()} rows in total &mdash; into a ${payload.format.toUpperCase()} file.
       </p>
       <p style="margin:0 0 24px;text-align:center">
         <a href="${payload.downloadUrl}"
-           style="display:inline-block;padding:12px 24px;background:#085041;color:#fff;text-decoration:none;border-radius:12px;font-weight:600;font-size:14px">
+           style="display:inline-block;padding:12px 24px;background:#0E5A41;color:#fff;text-decoration:none;border-radius:12px;font-weight:600;font-size:14px">
           Download your export
         </a>
       </p>
-      <p style="margin:0 0 16px;font-size:13px;color:#94a3b8;line-height:1.6">
+      <p style="margin:0 0 16px;font-size:13px;color:#A8B5AF;line-height:1.6">
         The link expires on <strong>${expiresLabel}</strong>. You&rsquo;ll need
         to be signed in to download. If the link expires, request a new export
-        from <a href="${SITE_URL}/app/settings/data" style="color:#085041">Settings &rarr; Data &amp; privacy</a>.
+        from <a href="${SITE_URL}/app/settings/data" style="color:#0E5A41">Settings &rarr; Data &amp; privacy</a>.
       </p>
-      ${rowSummary ? `<details style="margin:0 0 16px"><summary style="font-size:13px;color:#475569;cursor:pointer">What&rsquo;s included</summary><ul style="margin:8px 0 0;padding-left:20px;font-size:13px;color:#475569">${rowSummary}</ul></details>` : ""}
-      <p style="margin:0;font-size:13px;color:#94a3b8;line-height:1.6">
+      ${rowSummary ? `<details style="margin:0 0 16px"><summary style="font-size:13px;color:#5B7567;cursor:pointer">What&rsquo;s included</summary><ul style="margin:8px 0 0;padding-left:20px;font-size:13px;color:#5B7567">${rowSummary}</ul></details>` : ""}
+      <p style="margin:0;font-size:13px;color:#A8B5AF;line-height:1.6">
         This file contains financial information &mdash; keep it somewhere safe.
       </p>
     </div>
-    <div style="background:#f8fafc;padding:20px 32px;text-align:center;border-top:1px solid #f1f5f9">
-      <p style="margin:0;font-size:12px;color:#94a3b8">
+    <div style="background:#F4FAF6;padding:20px 32px;text-align:center;border-top:1px solid #E8F2EE">
+      <p style="margin:0;font-size:12px;color:#A8B5AF">
         © ${new Date().getFullYear()} ${SITE_NAME}
       </p>
     </div>

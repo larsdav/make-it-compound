@@ -6,7 +6,7 @@ export default function BlogLoading() {
   return (
     <>
       {/* Hero skeleton */}
-      <div className="bg-brand-green py-20 lg:py-28">
+      <div className="bg-gradient-deep-evergreen py-20 lg:py-28">
         <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 text-center space-y-4">
           <Skeleton className="h-4 w-20 mx-auto opacity-30" />
           <Skeleton className="h-10 w-3/4 mx-auto opacity-30" />

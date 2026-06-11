@@ -87,10 +87,10 @@ export default function SessionsPanel({ sessions }: { sessions: SessionRow[] }) 
     <div>
       <div className="flex items-start justify-between gap-4 mb-4">
         <div>
-          <p className="text-sm font-semibold text-brand-black dark:text-white">
+          <p className="text-sm font-semibold text-brand-black dark:text-paper">
             Active Sessions
           </p>
-          <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+          <p className="text-xs text-gray-500 dark:text-paper/70 mt-0.5">
             Where you&apos;re currently signed in. Revoke anything you don&apos;t recognize.
           </p>
         </div>
@@ -112,11 +112,11 @@ export default function SessionsPanel({ sessions }: { sessions: SessionRow[] }) 
           {sessions.map((s) => (
             <li
               key={s.id}
-              className="flex items-center justify-between gap-4 py-3 px-4 bg-stone-50 dark:bg-gray-800 rounded-xl"
+              className="flex items-center justify-between gap-4 py-3 px-4 bg-stone-50 dark:bg-dark-600 rounded-xl"
             >
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
-                  <p className="text-sm font-semibold text-brand-black dark:text-white truncate">
+                  <p className="text-sm font-semibold text-brand-black dark:text-paper truncate">
                     {s.device_label ?? "Unknown device"}
                   </p>
                   {s.isCurrent && (
@@ -125,7 +125,7 @@ export default function SessionsPanel({ sessions }: { sessions: SessionRow[] }) 
                     </span>
                   )}
                 </div>
-                <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5 truncate">
+                <p className="text-xs text-gray-500 dark:text-paper/70 mt-0.5 truncate">
                   {s.ip ?? "Unknown IP"} · last active{" "}
                   <time dateTime={s.last_active_at}>
                     {mounted ? formatRelative(s.last_active_at) : formatAbsolute(s.last_active_at)}
@@ -160,9 +160,9 @@ export default function SessionsPanel({ sessions }: { sessions: SessionRow[] }) 
             role="dialog"
             aria-modal="true"
             aria-labelledby="revoke-all-dialog-title"
-            className="bg-white dark:bg-gray-900 rounded-2xl p-6 max-w-sm w-full shadow-xl"
+            className="bg-white dark:bg-dark-700 rounded-2xl p-6 max-w-sm w-full shadow-xl"
           >
-            <h2 id="revoke-all-dialog-title" className="text-lg font-bold text-brand-black dark:text-white mb-2">
+            <h2 id="revoke-all-dialog-title" className="text-lg font-bold text-brand-black dark:text-paper mb-2">
               Sign Out Everywhere Else?
             </h2>
             <p className="text-sm text-gray-500 mb-6">
@@ -173,7 +173,7 @@ export default function SessionsPanel({ sessions }: { sessions: SessionRow[] }) 
               <button
                 type="button"
                 onClick={() => setConfirmAll(false)}
-                className="flex-1 px-4 py-2.5 rounded-xl border border-stone-200 dark:border-gray-700 text-sm font-semibold text-gray-600 dark:text-gray-300 hover:bg-stone-50 dark:hover:bg-gray-800 transition-colors"
+                className="flex-1 px-4 py-2.5 rounded-xl border border-stone-200 dark:border-dark-200 text-sm font-semibold text-gray-600 dark:text-paper/80 hover:bg-stone-50 dark:hover:bg-dark-600 transition-colors"
               >
                 Cancel
               </button>

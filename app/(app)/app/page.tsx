@@ -282,8 +282,8 @@ export default async function AppDashboard() {
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M3 21h18M5 21V10m4 11V10m6 11V10m4 11V10M3 10l9-7 9 7" />
           </svg>
         </div>
-        <h1 className="text-2xl font-bold text-brand-black dark:text-white mb-2">Welcome to Compound</h1>
-        <p className="text-gray-500 dark:text-gray-400 text-sm mb-8 max-w-md mx-auto leading-relaxed">
+        <h1 className="text-2xl font-bold text-brand-black dark:text-paper mb-2">Welcome to Compound</h1>
+        <p className="text-gray-500 dark:text-paper/70 text-sm mb-8 max-w-md mx-auto leading-relaxed">
           Connect a bank account to start. Compound pulls your last 90 days of transactions
           automatically and builds your dashboard around what it finds — net worth, spending,
           budgets, and goals.
@@ -377,27 +377,27 @@ function BelowFoldSkeleton() {
   return (
     <div className="space-y-6 animate-pulse" aria-hidden="true">
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className="h-64 bg-stone-100 dark:bg-gray-800 rounded-2xl" />
-        <div className="h-64 bg-stone-100 dark:bg-gray-800 rounded-2xl" />
+        <div className="h-64 bg-stone-100 dark:bg-dark-600 rounded-2xl" />
+        <div className="h-64 bg-stone-100 dark:bg-dark-600 rounded-2xl" />
       </div>
-      <div className="h-28 bg-stone-100 dark:bg-gray-800 rounded-2xl" />
+      <div className="h-28 bg-stone-100 dark:bg-dark-600 rounded-2xl" />
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="h-56 bg-stone-100 dark:bg-gray-800 rounded-2xl" />
-        <div className="h-56 bg-stone-100 dark:bg-gray-800 rounded-2xl" />
+        <div className="h-56 bg-stone-100 dark:bg-dark-600 rounded-2xl" />
+        <div className="h-56 bg-stone-100 dark:bg-dark-600 rounded-2xl" />
       </div>
-      <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none">
-        <div className="px-6 py-4 border-b border-stone-100 dark:border-gray-800">
-          <div className="h-4 bg-stone-200 dark:bg-gray-700 rounded w-40" />
+      <div className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm dark:shadow-none">
+        <div className="px-6 py-4 border-b border-stone-100 dark:border-dark-300">
+          <div className="h-4 bg-stone-200 dark:bg-dark-500 rounded w-40" />
         </div>
-        <div className="divide-y divide-stone-100 dark:divide-gray-800">
+        <div className="divide-y divide-stone-100 dark:divide-dark-300">
           {[1, 2, 3, 4, 5].map((i) => (
             <div key={i} className="flex items-center gap-4 px-6 py-3.5">
-              <div className="w-9 h-9 bg-stone-100 dark:bg-gray-800 rounded-xl shrink-0" />
+              <div className="w-9 h-9 bg-stone-100 dark:bg-dark-600 rounded-xl shrink-0" />
               <div className="flex-1 space-y-1.5">
-                <div className="h-3.5 bg-stone-200 dark:bg-gray-700 rounded w-36" />
-                <div className="h-3 bg-stone-100 dark:bg-gray-800 rounded w-24" />
+                <div className="h-3.5 bg-stone-200 dark:bg-dark-500 rounded w-36" />
+                <div className="h-3 bg-stone-100 dark:bg-dark-600 rounded w-24" />
               </div>
-              <div className="h-4 bg-stone-200 dark:bg-gray-700 rounded w-16" />
+              <div className="h-4 bg-stone-200 dark:bg-dark-500 rounded w-16" />
             </div>
           ))}
         </div>
@@ -439,12 +439,12 @@ function DashboardStatStrip({
   monthLabel: string;
 }) {
   return (
-    <div className="bg-brand-green-light dark:bg-gray-900 rounded-2xl border border-brand-green/15 dark:border-gray-800 shadow-sm dark:shadow-none overflow-hidden grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-brand-green/10 dark:divide-gray-800">
+    <div className="bg-brand-green-light dark:bg-dark-700 rounded-2xl border border-brand-green/15 dark:border-dark-300 shadow-sm dark:shadow-none overflow-hidden grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-brand-green/10 dark:divide-dark-300">
       {/* Net Worth — headline */}
       <div className="px-5 py-4 sm:py-5">
-        <p className="text-[11px] font-bold uppercase tracking-widest text-gray-500 dark:text-gray-400 mb-1">Net Worth</p>
+        <p className="text-[11px] font-bold uppercase tracking-widest text-gray-500 dark:text-paper/70 mb-1">Net Worth</p>
         <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-          <p className="text-2xl sm:text-3xl font-bold text-brand-black dark:text-white tabular-nums break-words">{fmt(netWorth)}</p>
+          <p className="text-2xl sm:text-3xl font-bold text-brand-black dark:text-paper tabular-nums break-words">{fmt(netWorth)}</p>
           {netWorthMoMDelta !== null && netWorthMoMDelta !== 0 && (
             <span
               className={`inline-flex items-center gap-0.5 text-xs font-semibold tabular-nums ${
@@ -454,12 +454,12 @@ function DashboardStatStrip({
             >
               {netWorthMoMDelta > 0 ? "▲" : "▼"} {fmtDelta(netWorthMoMDelta)}
               {netWorthMoMPct !== null && Number.isFinite(netWorthMoMPct) && (
-                <span className="text-gray-500 dark:text-gray-400">({fmtPct(netWorthMoMPct)})</span>
+                <span className="text-gray-500 dark:text-paper/70">({fmtPct(netWorthMoMPct)})</span>
               )}
             </span>
           )}
         </div>
-        <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 tabular-nums">
+        <p className="text-xs text-gray-500 dark:text-paper/70 mt-1 tabular-nums">
           Assets {fmt(totalAssets)} · Debt {fmt(totalDebt)}
         </p>
       </div>
@@ -479,11 +479,11 @@ function DashboardStatStrip({
               >?</span>
             </p>
             <p className={`text-2xl sm:text-3xl font-bold tabular-nums ${
-              safeToSpend >= 0 ? "text-brand-black dark:text-white" : "text-rose-700 dark:text-rose-300"
+              safeToSpend >= 0 ? "text-brand-black dark:text-paper" : "text-rose-700 dark:text-rose-300"
             }`}>
               {fmt(Math.abs(safeToSpend))}
             </p>
-            <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 tabular-nums">
+            <p className="text-xs text-gray-500 dark:text-paper/70 mt-1 tabular-nums">
               {safeToSpend >= 0
                 ? <>≈ {fmt(Math.max(0, safePerDay))}/day · {daysLeft} day{daysLeft === 1 ? "" : "s"} left</>
                 : <>Committed more than {monthLabel}&apos;s income</>}
@@ -491,18 +491,18 @@ function DashboardStatStrip({
           </>
         ) : (
           <>
-            <p className="text-[11px] font-bold uppercase tracking-widest text-gray-500 dark:text-gray-400 mb-1">Safe to Spend</p>
-            <p className="text-2xl sm:text-3xl font-bold text-gray-300 dark:text-gray-600 tabular-nums">—</p>
-            <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">No income detected this month yet</p>
+            <p className="text-[11px] font-bold uppercase tracking-widest text-gray-500 dark:text-paper/70 mb-1">Safe to Spend</p>
+            <p className="text-2xl sm:text-3xl font-bold text-gray-300 dark:text-paper/40 tabular-nums">—</p>
+            <p className="text-xs text-gray-500 dark:text-paper/70 mt-1">No income detected this month yet</p>
           </>
         )}
       </div>
 
       {/* This month's spending */}
       <div className="px-5 py-4 sm:py-5">
-        <p className="text-[11px] font-bold uppercase tracking-widest text-gray-500 dark:text-gray-400 mb-1">{monthLabel} Spending</p>
-        <p className="text-2xl sm:text-3xl font-bold text-brand-black dark:text-white tabular-nums">{fmt(totalSpent)}</p>
-        <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 tabular-nums">
+        <p className="text-[11px] font-bold uppercase tracking-widest text-gray-500 dark:text-paper/70 mb-1">{monthLabel} Spending</p>
+        <p className="text-2xl sm:text-3xl font-bold text-brand-black dark:text-paper tabular-nums">{fmt(totalSpent)}</p>
+        <p className="text-xs text-gray-500 dark:text-paper/70 mt-1 tabular-nums">
           {totalBudgeted > 0
             ? <>of {fmt(totalBudgeted)} · <span className={budgetOver ? "text-rose-600 dark:text-rose-400 font-semibold" : "text-brand-green font-semibold"}>{budgetOver ? `${fmt(totalSpent - totalBudgeted)} over` : `${fmt(totalBudgeted - totalSpent)} left`}</span></>
             : "No budget set"}

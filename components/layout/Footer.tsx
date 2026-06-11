@@ -1,4 +1,5 @@
 import Link from "next/link";
+import Image from "next/image";
 import { NAV_LINKS, FOOTER_RESOURCE_LINKS, SOCIAL_LINKS } from "@/lib/constants";
 
 const YouTubeIcon = () => (
@@ -34,15 +35,22 @@ const socialItems = [
 
 export default function Footer() {
   return (
-    <footer className="bg-brand-cream border-t border-stone-200">
+    <footer className="bg-dark-800 border-t border-mint/15">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-10">
           {/* Brand */}
           <div>
-            <div className="text-xl font-bold text-brand-black mb-3">
-              Make It <span className="text-brand-green">Compound</span>
+            <div className="mb-3">
+              <Image
+                src="/logo-horizontal-reversed.svg"
+                alt="Make It Compound"
+                width={636}
+                height={162}
+                unoptimized
+                className="h-8 w-auto"
+              />
             </div>
-            <p className="text-sm text-gray-600 leading-relaxed">
+            <p className="text-sm text-paper/60 leading-relaxed">
               The budgeting app built for financial coaches and the clients
               they work with.
             </p>
@@ -50,7 +58,7 @@ export default function Footer() {
 
           {/* Quick links */}
           <div>
-            <h3 className="text-xs font-bold text-brand-black uppercase tracking-widest mb-4">
+            <h3 className="text-xs font-bold text-paper uppercase tracking-widest mb-4">
               Navigate
             </h3>
             <ul className="space-y-2.5">
@@ -59,7 +67,7 @@ export default function Footer() {
                   <li key={href}>
                     <Link
                       href={href}
-                      className="text-sm text-gray-600 hover:text-brand-green transition-colors"
+                      className="text-sm text-paper/60 hover:text-mint transition-colors"
                     >
                       {label}
                     </Link>
@@ -71,7 +79,7 @@ export default function Footer() {
 
           {/* Resources */}
           <div>
-            <h3 className="text-xs font-bold text-brand-black uppercase tracking-widest mb-4">
+            <h3 className="text-xs font-bold text-paper uppercase tracking-widest mb-4">
               Free Resources
             </h3>
             <ul className="space-y-2.5">
@@ -86,8 +94,8 @@ export default function Footer() {
                         rel="noopener noreferrer"
                         className={`text-sm transition-colors ${
                           i === 0
-                            ? "text-amber-700 font-semibold hover:text-amber-800"
-                            : "text-gray-600 hover:text-brand-green"
+                            ? "text-gold-light font-semibold hover:text-gold"
+                            : "text-paper/60 hover:text-mint"
                         }`}
                       >
                         {label}
@@ -97,8 +105,8 @@ export default function Footer() {
                         href={href}
                         className={`text-sm transition-colors ${
                           i === 0
-                            ? "text-amber-700 font-semibold hover:text-amber-800"
-                            : "text-gray-600 hover:text-brand-green"
+                            ? "text-gold-light font-semibold hover:text-gold"
+                            : "text-paper/60 hover:text-mint"
                         }`}
                       >
                         {label}
@@ -112,7 +120,7 @@ export default function Footer() {
 
           {/* Social + CTA */}
           <div>
-            <h3 className="text-xs font-bold text-brand-black uppercase tracking-widest mb-4">
+            <h3 className="text-xs font-bold text-paper uppercase tracking-widest mb-4">
               Connect
             </h3>
             <div className="flex gap-4 mb-6">
@@ -125,59 +133,59 @@ export default function Footer() {
                     aria-label={`Follow on ${label}`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="text-gray-600 hover:text-brand-green transition-colors"
+                    className="text-paper/60 hover:text-mint transition-colors"
                   >
                     <Icon />
                   </a>
                 ))}
             </div>
-            <p className="text-sm text-gray-600 mb-3">
+            <p className="text-sm text-paper/60 mb-3">
               Coach a book of clients? Apply to join.
             </p>
             <Link
               href="/coaches/apply"
-              className="inline-block bg-brand-gold text-brand-black text-sm font-semibold px-5 py-2.5 rounded-2xl hover:bg-amber-400 transition-colors"
+              className="inline-block bg-brand-gold text-brand-black text-sm font-semibold px-5 py-2.5 rounded-2xl hover:bg-gold-light transition-colors"
             >
               Apply as a Coach →
             </Link>
           </div>
         </div>
 
-        <div className="border-t border-stone-200 mt-12 pt-6 flex flex-col sm:flex-row justify-between items-center gap-3 text-xs text-gray-600">
+        <div className="border-t border-mint/15 mt-12 pt-6 flex flex-col sm:flex-row justify-between items-center gap-3 text-xs text-paper/60">
           <p>© {new Date().getFullYear()} Make It Compound. All rights reserved.</p>
           <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
-            <Link href="/help" className="hover:text-brand-green transition-colors">
+            <Link href="/help" className="hover:text-mint transition-colors">
               Help
             </Link>
-            <Link href="/contact" className="hover:text-brand-green transition-colors">
+            <Link href="/contact" className="hover:text-mint transition-colors">
               Contact
             </Link>
-            <Link href="/privacy" className="hover:text-brand-green transition-colors">
+            <Link href="/privacy" className="hover:text-mint transition-colors">
               Privacy Policy
             </Link>
-            <Link href="/terms" className="hover:text-brand-green transition-colors">
+            <Link href="/terms" className="hover:text-mint transition-colors">
               Terms &amp; Conditions
             </Link>
-            <Link href="/cookies" className="hover:text-brand-green transition-colors">
+            <Link href="/cookies" className="hover:text-mint transition-colors">
               Cookie Policy
             </Link>
-            <Link href="/disclaimer" className="hover:text-brand-green transition-colors">
+            <Link href="/disclaimer" className="hover:text-mint transition-colors">
               Disclaimer
             </Link>
-            <Link href="/security" className="hover:text-brand-green transition-colors">
+            <Link href="/security" className="hover:text-mint transition-colors">
               Security
             </Link>
-            <Link href="/dpa" className="hover:text-brand-green transition-colors">
+            <Link href="/dpa" className="hover:text-mint transition-colors">
               DPA
             </Link>
-            <Link href="/subprocessors" className="hover:text-brand-green transition-colors">
+            <Link href="/subprocessors" className="hover:text-mint transition-colors">
               Sub-processors
             </Link>
             <a
               href="https://status.makeitcompound.com"
               target="_blank"
               rel="noopener noreferrer"
-              className="hover:text-brand-green transition-colors"
+              className="hover:text-mint transition-colors"
             >
               System Status
             </a>

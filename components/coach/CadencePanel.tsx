@@ -64,24 +64,24 @@ export default function CadencePanel({ customerId, initialCadence, initialNextAt
   }
 
   return (
-    <section className="bg-white dark:bg-gray-900 rounded-2xl p-5 shadow-sm" aria-labelledby="cadence-heading">
-      <h2 id="cadence-heading" className="text-sm font-bold text-brand-black dark:text-white mb-1">
+    <section className="bg-white dark:bg-dark-700 rounded-2xl p-5 shadow-sm" aria-labelledby="cadence-heading">
+      <h2 id="cadence-heading" className="text-sm font-bold text-brand-black dark:text-paper mb-1">
         Meeting schedule
       </h2>
       <p
-        className="text-xs text-gray-500 dark:text-gray-400 mb-4 leading-relaxed"
+        className="text-xs text-gray-500 dark:text-paper/70 mb-4 leading-relaxed"
         title="When next_session_at is within 24h, the daily cron auto-generates the pre-session brief and emails it to you so you walk into the session prepared."
       >
         Set a cadence and the next session — once the session is less than 24 hours away, we&apos;ll email you the pre-session brief (the hourly cron picks it up on the next tick).
       </p>
       <form onSubmit={submit} className="space-y-3">
         <label className="block">
-          <span className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Cadence</span>
+          <span className="text-xs font-semibold text-gray-500 dark:text-paper/70 uppercase tracking-wider">Cadence</span>
           <select
             value={cadence}
             onChange={(e) => setCadence(e.target.value as typeof cadence)}
             disabled={readOnly}
-            className="mt-1 block w-full rounded-lg border border-stone-200 dark:border-gray-700 px-3 py-2 text-sm bg-white dark:bg-gray-950 text-brand-black dark:text-white"
+            className="mt-1 block w-full rounded-lg border border-stone-200 dark:border-dark-200 px-3 py-2 text-sm bg-white dark:bg-dark-800 text-brand-black dark:text-paper"
           >
             {OPTIONS.map((o) => (
               <option key={o.value} value={o.value}>{o.label}</option>
@@ -89,14 +89,14 @@ export default function CadencePanel({ customerId, initialCadence, initialNextAt
           </select>
         </label>
         <label className="block">
-          <span className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Next Session</span>
+          <span className="text-xs font-semibold text-gray-500 dark:text-paper/70 uppercase tracking-wider">Next Session</span>
           <input
             type="datetime-local"
             value={nextAt}
             onChange={(e) => setNextAt(e.target.value)}
             disabled={readOnly || cadence === "off"}
             min={new Date().toISOString().slice(0, 16)}
-            className="mt-1 block w-full rounded-lg border border-stone-200 dark:border-gray-700 px-3 py-2 text-sm bg-white dark:bg-gray-950 text-brand-black dark:text-white"
+            className="mt-1 block w-full rounded-lg border border-stone-200 dark:border-dark-200 px-3 py-2 text-sm bg-white dark:bg-dark-800 text-brand-black dark:text-paper"
           />
         </label>
         {!readOnly && (

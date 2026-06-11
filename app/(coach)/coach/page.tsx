@@ -191,7 +191,7 @@ export default async function CoachDashboardPage() {
           profile?.coach_connection_code ? (
             <>
               Your code:{" "}
-              <code className="px-2 py-1 bg-stone-100 dark:bg-gray-800 rounded font-mono text-brand-green dark:text-emerald-400">
+              <code className="px-2 py-1 bg-stone-100 dark:bg-dark-600 rounded font-mono text-brand-green dark:text-emerald-400">
                 {profile.coach_connection_code}
               </code>
               {" — "}
@@ -233,8 +233,8 @@ export default async function CoachDashboardPage() {
       )}
 
       {enrichedRows.length === 0 ? (
-        <div className="bg-white dark:bg-gray-900 rounded-2xl p-10 text-center">
-          <p className="text-gray-500 dark:text-gray-400">
+        <div className="bg-white dark:bg-dark-700 rounded-2xl p-10 text-center">
+          <p className="text-gray-500 dark:text-paper/70">
             No clients connected yet.{" "}
             <Link href="/coach/invite" className="text-brand-green underline">Invite your first client</Link>{" "}
             or share your code{" "}
@@ -249,12 +249,12 @@ export default async function CoachDashboardPage() {
 }
 
 function Stat({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: "warn" }) {
-  const v = tone === "warn" ? "text-amber-600" : "text-brand-black dark:text-white";
+  const v = tone === "warn" ? "text-amber-600" : "text-brand-black dark:text-paper";
   return (
-    <div className="bg-white dark:bg-gray-900 rounded-2xl p-5 shadow-sm">
-      <p className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">{label}</p>
+    <div className="bg-white dark:bg-dark-700 rounded-2xl p-5 shadow-sm">
+      <p className="text-xs font-semibold text-gray-500 dark:text-paper/70 uppercase tracking-wider mb-2">{label}</p>
       <p className={`text-2xl font-bold ${v}`}>{value}</p>
-      {sub && <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">{sub}</p>}
+      {sub && <p className="text-xs text-gray-500 dark:text-paper/70 mt-1">{sub}</p>}
     </div>
   );
 }

@@ -68,7 +68,7 @@ export default function CoachAvatarUpload({ currentKey, displayName }: Props) {
           width={64}
           height={64}
           unoptimized
-          className="w-16 h-16 rounded-full object-cover bg-stone-100 dark:bg-gray-800"
+          className="w-16 h-16 rounded-full object-cover bg-stone-100 dark:bg-dark-600"
         />
       ) : (
         <div

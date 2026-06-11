@@ -36,11 +36,11 @@ export default async function SuggestedTransfersCard({ userId }: { userId: strin
         {suggestions.map(({ pair, outflow, inflow }) => (
           <li
             key={pair.id}
-            className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-200/70 bg-white px-3 py-2 dark:border-amber-900/40 dark:bg-neutral-900"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-200/70 bg-white px-3 py-2 dark:border-amber-900/40 dark:bg-dark-700"
           >
             <div className="min-w-0 flex-1 text-sm">
               <span className="font-medium tabular-nums">{fmt(pair.amount_cents)}</span>
-              <span className="ml-2 text-neutral-600 dark:text-neutral-400">
+              <span className="ml-2 text-neutral-600 dark:text-paper/70">
                 {outflow ? `${outflow.name} (${outflow.date})` : "—"}
                 {" → "}
                 {inflow ? `${inflow.name} (${inflow.date})` : "—"}

@@ -37,7 +37,7 @@ function statusBadge(status: string): { label: string; cls: string } {
     case "EARLY_DETECTION":
       return { label: "Early", cls: "text-sky-700 dark:text-sky-300 bg-sky-50 dark:bg-sky-950/40" };
     case "TOMBSTONED":
-      return { label: "Ended", cls: "text-gray-500 dark:text-gray-400 bg-stone-100 dark:bg-gray-800" };
+      return { label: "Ended", cls: "text-gray-500 dark:text-paper/70 bg-stone-100 dark:bg-dark-600" };
     default:
       return { label: status || "Unknown", cls: "text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/30" };
   }
@@ -108,17 +108,17 @@ export default async function RecurringStreamsPage() {
     <div className="max-w-6xl mx-auto px-6 lg:px-10 py-10 lg:py-14">
       <header className="mb-8">
         <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-2">Admin</p>
-        <h1 className="text-3xl lg:text-4xl font-bold text-brand-black dark:text-white">Recurring Streams</h1>
-        <p className="text-sm text-gray-600 dark:text-gray-400 mt-2 max-w-3xl">
+        <h1 className="text-3xl lg:text-4xl font-bold text-brand-black dark:text-paper">Recurring Streams</h1>
+        <p className="text-sm text-gray-600 dark:text-paper/70 mt-2 max-w-3xl">
           Plaid-detected recurring streams across all users (most recently updated first, capped at 500).
           Read-only debug view for the Recurring Transactions rollout — compares Plaid&apos;s detection
           against our heuristic. {counts.total} shown · {counts.mature} mature · {counts.early} early ·
           {" "}{counts.ended} ended · {counts.withEnt} with entity id.
         </p>
         <div className="mt-4 flex flex-wrap items-center gap-3">
-          <div className="rounded-xl bg-stone-50 dark:bg-gray-800 px-4 py-3">
+          <div className="rounded-xl bg-stone-50 dark:bg-dark-600 px-4 py-3">
             <p className="text-[11px] font-semibold uppercase tracking-wider text-gray-500">Plaid coverage (sample)</p>
-            <p className="text-2xl font-bold text-brand-black dark:text-white">
+            <p className="text-2xl font-bold text-brand-black dark:text-paper">
               {coveragePct === null ? "—" : `${coveragePct}%`}
             </p>
             <p className="text-[11px] text-gray-500">
@@ -133,10 +133,10 @@ export default async function RecurringStreamsPage() {
         </div>
       </header>
 
-      <section className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm overflow-hidden">
+      <section className="bg-white dark:bg-dark-700 rounded-2xl shadow-sm overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full min-w-[920px] text-sm">
-            <thead className="bg-stone-50 dark:bg-gray-800 text-xs uppercase tracking-wider text-gray-500">
+            <thead className="bg-stone-50 dark:bg-dark-600 text-xs uppercase tracking-wider text-gray-500">
               <tr>
                 <th className="text-left px-4 py-3">User</th>
                 <th className="text-left px-4 py-3">Type</th>
@@ -153,14 +153,14 @@ export default async function RecurringStreamsPage() {
               {streams.map((s, i) => {
                 const badge = statusBadge(s.status);
                 return (
-                  <tr key={`${s.user_id}-${i}`} className="border-t border-stone-100 dark:border-gray-800">
+                  <tr key={`${s.user_id}-${i}`} className="border-t border-stone-100 dark:border-dark-300">
                     <td className="px-4 py-3">
                       <Link href={`/admin/users/${s.user_id}`} className="font-mono text-xs text-brand-green hover:underline">
                         {s.user_id.slice(0, 8)}…
                       </Link>
                     </td>
                     <td className="px-4 py-3 text-xs text-gray-500">{s.stream_type}</td>
-                    <td className="px-4 py-3 text-brand-black dark:text-white font-medium">
+                    <td className="px-4 py-3 text-brand-black dark:text-paper font-medium">
                       {(s.merchant_name && s.merchant_name.trim()) || s.description}
                     </td>
                     <td className="px-4 py-3">
@@ -169,7 +169,7 @@ export default async function RecurringStreamsPage() {
                       </span>
                     </td>
                     <td className="px-4 py-3 text-xs text-gray-500">{s.frequency}</td>
-                    <td className="px-4 py-3 text-right text-brand-black dark:text-white">
+                    <td className="px-4 py-3 text-right text-brand-black dark:text-paper">
                       {fmtCents(s.last_amount_cents)}
                       <span className="text-gray-400 text-xs"> / {fmtCents(s.average_amount_cents)}</span>
                     </td>

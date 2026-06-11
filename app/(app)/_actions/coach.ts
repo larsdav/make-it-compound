@@ -159,8 +159,8 @@ export async function sendSummaryEmail(clientId: string) {
 
   const html = `<!DOCTYPE html>
 <html>
-<body style="font-family: -apple-system, sans-serif; max-width: 560px; margin: 0 auto; padding: 24px; color: #1a1a18;">
-  <div style="background: #085041; border-radius: 16px; padding: 28px; margin-bottom: 24px; color: white;">
+<body style="font-family: -apple-system, sans-serif; max-width: 560px; margin: 0 auto; padding: 24px; color: #11281F;">
+  <div style="background: #0E5A41; border-radius: 16px; padding: 28px; margin-bottom: 24px; color: white;">
     <p style="margin: 0 0 4px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.1em; color: rgba(255,255,255,0.6);">Make It Compound · ${monthLabel}</p>
     <p style="margin: 0 0 8px; font-size: 14px; color: rgba(255,255,255,0.8);">Hi ${firstName},</p>
     <h1 style="margin: 0; font-size: 28px; font-weight: 700;">Net Worth: ${fmt(netWorth)}</h1>
@@ -170,21 +170,21 @@ export async function sendSummaryEmail(clientId: string) {
     </div>
   </div>
 
-  <div style="background: #f9f8f4; border-radius: 12px; padding: 20px; margin-bottom: 16px;">
-    <p style="margin: 0 0 12px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.1em; color: #6b7280;">Budget · ${monthLabel}</p>
+  <div style="background: #F4FAF6; border-radius: 12px; padding: 20px; margin-bottom: 16px;">
+    <p style="margin: 0 0 12px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.1em; color: #5B7567;">Budget · ${monthLabel}</p>
     <p style="margin: 0 0 8px; font-size: 14px;">${budgetStatus}</p>
-    <p style="margin: 0; font-size: 13px; color: #6b7280;">Income received: <strong style="color: #085041">${fmt(totalIncome)}</strong> · Spent: <strong>${fmt(totalSpent)}</strong></p>
+    <p style="margin: 0; font-size: 13px; color: #5B7567;">Income received: <strong style="color: #0E5A41">${fmt(totalIncome)}</strong> · Spent: <strong>${fmt(totalSpent)}</strong></p>
   </div>
 
   ${topCats.length > 0 ? `
-  <div style="background: #f9f8f4; border-radius: 12px; padding: 20px; margin-bottom: 16px;">
-    <p style="margin: 0 0 12px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.1em; color: #6b7280;">Top spending</p>
+  <div style="background: #F4FAF6; border-radius: 12px; padding: 20px; margin-bottom: 16px;">
+    <p style="margin: 0 0 12px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.1em; color: #5B7567;">Top spending</p>
     ${topCats.map(c => `<p style="margin: 0 0 6px; font-size: 14px; display: flex; justify-content: space-between;"><span>${c.name}</span><strong>${fmt(c.total)}</strong></p>`).join("")}
   </div>` : ""}
 
   ${goals.length > 0 ? `
-  <div style="background: #f9f8f4; border-radius: 12px; padding: 20px; margin-bottom: 24px;">
-    <p style="margin: 0 0 12px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.1em; color: #6b7280;">Goals</p>
+  <div style="background: #F4FAF6; border-radius: 12px; padding: 20px; margin-bottom: 24px;">
+    <p style="margin: 0 0 12px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.1em; color: #5B7567;">Goals</p>
     ${goals.map(g => {
       const currentCents = resolveGoalCurrentCents({
         accountId:            g.account_id,
@@ -193,14 +193,14 @@ export async function sendSummaryEmail(clientId: string) {
         currentAmountCents:   g.current_amount_cents,
       });
       const pct = g.target_amount_cents > 0 ? Math.min(Math.round((currentCents / g.target_amount_cents) * 100), 100) : 0;
-      return `<p style="margin: 0 0 6px; font-size: 14px;">${g.name}: <strong>${fmt(currentCents)}</strong> / ${fmt(g.target_amount_cents)} <span style="color: #6b7280">(${pct}%)</span></p>`;
+      return `<p style="margin: 0 0 6px; font-size: 14px;">${g.name}: <strong>${fmt(currentCents)}</strong> / ${fmt(g.target_amount_cents)} <span style="color: #5B7567">(${pct}%)</span></p>`;
     }).join("")}
   </div>` : ""}
 
   <div style="text-align: center; margin-top: 24px;">
-    <a href="${process.env.NEXT_PUBLIC_SITE_URL ?? "https://makeitcompound.com"}/app" style="background: #085041; color: white; text-decoration: none; padding: 12px 28px; border-radius: 12px; font-weight: 600; font-size: 14px; display: inline-block;">View your portal →</a>
+    <a href="${process.env.NEXT_PUBLIC_SITE_URL ?? "https://makeitcompound.com"}/app" style="background: #0E5A41; color: white; text-decoration: none; padding: 12px 28px; border-radius: 12px; font-weight: 600; font-size: 14px; display: inline-block;">View your portal →</a>
   </div>
-  <p style="text-align: center; font-size: 11px; color: #9ca3af; margin-top: 20px;">Make It Compound · Financial Coaching</p>
+  <p style="text-align: center; font-size: 11px; color: #A8B5AF; margin-top: 20px;">Make It Compound · Financial Coaching</p>
 </body>
 </html>`;
 

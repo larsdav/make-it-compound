@@ -1,3 +1,5 @@
+import { brand } from "@/lib/brand";
+
 export const SITE_NAME = "Make It Compound";
 
 export const INVITE_TTL_DAYS = 14;
@@ -39,11 +41,13 @@ export const SOCIAL_LINKS = {
   tiktok: process.env.NEXT_PUBLIC_TIKTOK_URL ?? "",
 } as const;
 
+/** Legacy color aliases — values come from the canonical brand token file.
+ *  Prefer importing from lib/brand.ts directly in new code. */
 export const BRAND_COLORS = {
-  green: "#085041",
-  gold: "#EF9F27",
-  cream: "#FAF8F4",
-  black: "#1A1A18",
-  white: "#FFFFFF",
-  greenLight: "#F0F7F4",
+  green: brand.evergreen,
+  gold: brand.gold,
+  cream: brand.paper,
+  black: brand.ink,
+  white: brand.white,
+  greenLight: brand.offwhite,
 } as const;

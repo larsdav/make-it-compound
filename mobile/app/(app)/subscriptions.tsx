@@ -1,13 +1,17 @@
-import { RefreshControl, Text, View } from "react-native";
+import { useState } from "react";
+import { Pressable, RefreshControl, Text, View } from "react-native";
 import { FlashList } from "@shopify/flash-list";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import type { RecurringMerchantResponse } from "@compound/shared";
-import { formatCurrency } from "@compound/shared";
+import { formatCurrency, ordinal } from "@compound/shared";
 import { api } from "@/lib/api";
 import { queryKeys } from "@/constants/queryKeys";
+import { queryClient } from "@/lib/queryClient";
+import { messageForError } from "@/lib/errors/messages";
 import { Screen } from "@/components/layout/Screen";
 import { Header } from "@/components/layout/Header";
-import { Badge, Card, EmptyState, ErrorState, Skeleton } from "@/components/ui";
+import { RecurringOverrideSheet } from "@/components/RecurringOverrideSheet";
+import { Badge, Button, Card, EmptyState, ErrorState, Skeleton, useToast } from "@/components/ui";
 import { colors } from "@/constants/colors";
 
 /** Cadence label matching the web: frequencyDays wins when set. */
@@ -24,8 +28,28 @@ function frequencyLabel(months: number, days?: number | null): string {
   return `Every ${months} months`;
 }
 
-function MerchantRow({ merchant }: { merchant: RecurringMerchantResponse }) {
+/** Monthly-equivalent cost. Wire `monthlyCents` is already pro-rated for
+ *  sub-monthly cadences but is the PER-CHARGE amount for monthly+ bills —
+ *  divide by frequencyMonths so a $120 quarterly sub reads $40/mo, matching
+ *  the web page's recurringMonthlyEquivalentCents. */
+function monthlyEquivalentCents(merchant: RecurringMerchantResponse): number {
+  return Math.round(merchant.monthlyCents / Math.max(1, merchant.frequencyMonths));
+}
+
+function MerchantRow({
+  merchant,
+  onPress,
+}: {
+  merchant: RecurringMerchantResponse;
+  onPress: () => void;
+}) {
   return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`Correct ${merchant.display}`}
+      onPress={onPress}
+      className="active:opacity-70"
+    >
     <Card style={{ marginBottom: 10 }}>
       <View className="flex-row items-center justify-between">
         <View className="flex-1 pr-2">
@@ -33,14 +57,13 @@ function MerchantRow({ merchant }: { merchant: RecurringMerchantResponse }) {
             {merchant.display}
           </Text>
           <Text className="mt-0.5 font-sans text-xs text-muted-foreground">
-            {frequencyLabel(merchant.frequencyMonths, merchant.frequencyDays)} · around the {merchant.typicalDay}
-            {merchant.typicalDay === 1 ? "st" : merchant.typicalDay === 2 ? "nd" : merchant.typicalDay === 3 ? "rd" : "th"}
+            {frequencyLabel(merchant.frequencyMonths, merchant.frequencyDays)} · around the {ordinal(merchant.typicalDay)}
             {merchant.category ? ` · ${merchant.category}` : ""}
           </Text>
         </View>
         <View className="items-end">
           <Text className="font-sans text-base font-bold text-foreground">
-            {formatCurrency(merchant.monthlyCents)}
+            {formatCurrency(monthlyEquivalentCents(merchant))}
           </Text>
           <Text className="font-sans text-[11px] text-muted-foreground">/mo</Text>
         </View>
@@ -57,14 +80,32 @@ function MerchantRow({ merchant }: { merchant: RecurringMerchantResponse }) {
         </View>
       ) : null}
     </Card>
+    </Pressable>
   );
 }
 
 export default function SubscriptionsScreen() {
+  const toast = useToast();
   const recurring = useQuery({
     queryKey: queryKeys.recurring,
     queryFn: api.insights.recurring,
     staleTime: 60 * 60 * 1000,
+  });
+
+  // Tap a row to correct it (pin frequency / "this isn't a bill").
+  const [overrideTarget, setOverrideTarget] = useState<RecurringMerchantResponse | null>(null);
+  const [lastExcluded, setLastExcluded] = useState<string | null>(null);
+
+  const undoExclude = useMutation({
+    mutationFn: (merchant: string) =>
+      api.recurring.setOverride({ merchantKey: merchant, op: "clear" }),
+    onSuccess: () => {
+      setLastExcluded(null);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.recurring });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.bills });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.forecast });
+    },
+    onError: (err) => toast.show({ message: messageForError(err), variant: "error" }),
   });
 
   if (recurring.isLoading) {
@@ -90,10 +131,7 @@ export default function SubscriptionsScreen() {
 
   const merchants = recurring.data?.merchants ?? [];
   const active = merchants.filter((m) => !m.stale);
-  const monthlyTotal = active.reduce(
-    (s, m) => s + Math.round(m.monthlyCents / Math.max(1, m.frequencyMonths)),
-    0,
-  );
+  const monthlyTotal = active.reduce((s, m) => s + monthlyEquivalentCents(m), 0);
 
   return (
     <Screen>
@@ -110,18 +148,39 @@ export default function SubscriptionsScreen() {
           />
         }
         ListHeaderComponent={
-          merchants.length > 0 ? (
-            <Card style={{ marginBottom: 12 }}>
-              <Text className="font-sans text-xs text-muted-foreground">
-                Recurring spend (normalized monthly)
-              </Text>
-              <Text className="font-sans text-2xl font-bold text-foreground">
-                {formatCurrency(monthlyTotal)}
-              </Text>
-              <Text className="mt-1 font-sans text-xs text-muted-foreground">
-                {active.length} active recurring {active.length === 1 ? "merchant" : "merchants"}
-              </Text>
-            </Card>
+          merchants.length > 0 || lastExcluded ? (
+            <View>
+              {lastExcluded ? (
+                <Card style={{ marginBottom: 12, backgroundColor: colors.muted }}>
+                  <View className="flex-row items-center justify-between gap-2">
+                    <Text className="flex-1 font-sans text-sm text-foreground" numberOfLines={2}>
+                      {lastExcluded} marked as not recurring.
+                    </Text>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      loading={undoExclude.isPending}
+                      onPress={() => undoExclude.mutate(lastExcluded)}
+                    >
+                      Undo
+                    </Button>
+                  </View>
+                </Card>
+              ) : null}
+              {merchants.length > 0 ? (
+                <Card style={{ marginBottom: 12 }}>
+                  <Text className="font-sans text-xs text-muted-foreground">
+                    Recurring spend (normalized monthly)
+                  </Text>
+                  <Text className="font-sans text-2xl font-bold text-foreground">
+                    {formatCurrency(monthlyTotal)}
+                  </Text>
+                  <Text className="mt-1 font-sans text-xs text-muted-foreground">
+                    {active.length} active recurring {active.length === 1 ? "merchant" : "merchants"}
+                  </Text>
+                </Card>
+              ) : null}
+            </View>
           ) : null
         }
         ListEmptyComponent={
@@ -131,7 +190,18 @@ export default function SubscriptionsScreen() {
             body="Once a merchant charges you on a regular rhythm, it shows up here — with an alert if the price ever changes."
           />
         }
-        renderItem={({ item }) => <MerchantRow merchant={item} />}
+        renderItem={({ item }) => (
+          <MerchantRow merchant={item} onPress={() => setOverrideTarget(item)} />
+        )}
+      />
+
+      <RecurringOverrideSheet
+        isOpen={overrideTarget !== null}
+        onClose={() => setOverrideTarget(null)}
+        merchant={overrideTarget?.display ?? null}
+        frequencyMonths={overrideTarget?.frequencyMonths}
+        frequencyDays={overrideTarget?.frequencyDays}
+        onExcluded={(merchant) => setLastExcluded(merchant)}
       />
     </Screen>
   );

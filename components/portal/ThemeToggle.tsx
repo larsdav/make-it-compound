@@ -37,7 +37,7 @@ export default function ThemeToggle({ className = "" }: { className?: string }) 
   const { theme, setTheme } = useTheme();
 
   return (
-    <div className={`flex items-center gap-0.5 bg-stone-100 dark:bg-gray-800 rounded-lg p-0.5 ${className}`}>
+    <div className={`flex items-center gap-0.5 bg-stone-100 dark:bg-dark-600 rounded-lg p-0.5 ${className}`}>
       {OPTIONS.map(opt => (
         <button
           key={opt.value}
@@ -49,8 +49,8 @@ export default function ThemeToggle({ className = "" }: { className?: string }) 
           suppressHydrationWarning
           className={`p-1.5 rounded-md transition-colors ${
             theme === opt.value
-              ? "bg-white dark:bg-gray-600 text-brand-black dark:text-white shadow-sm"
-              : "text-gray-500 dark:text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
+              ? "bg-white dark:bg-dark-400 text-brand-black dark:text-paper shadow-sm"
+              : "text-gray-500 dark:text-paper/70 hover:text-gray-600 dark:hover:text-paper/80"
           }`}
         >
           <span aria-hidden="true">{opt.icon}</span>

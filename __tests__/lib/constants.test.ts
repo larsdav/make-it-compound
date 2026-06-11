@@ -38,6 +38,7 @@ describe("constants", () => {
 
   it("BRAND_COLORS has expected green", async () => {
     const { BRAND_COLORS } = await import("@/lib/constants");
-    expect(BRAND_COLORS.green).toBe("#085041");
+    // Evergreen — 2026-06-11 brand sheet (lib/brand.ts).
+    expect(BRAND_COLORS.green).toBe("#0E5A41");
   });
 });

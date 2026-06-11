@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+﻿import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getRequestUser } from "@/lib/auth/request-user";
@@ -35,9 +35,9 @@ interface BillEntry {
    *  knows the displayed value is their assertion, not the auto average. */
   amountPinned:    boolean;
   /** True when the most recent actual charge fell outside the user's
-   *  expected ± tolerance band. Surfaced as a ⚠ in the row + tooltip. */
+   *  expected Â± tolerance band. Surfaced as a âš  in the row + tooltip. */
   amountOutOfBand: boolean;
-  /** Unique key within the month — merchant + occurrence index for sub-monthly bills. */
+  /** Unique key within the month â€” merchant + occurrence index for sub-monthly bills. */
   entryKey:        string;
 }
 
@@ -90,13 +90,13 @@ function monthDiff(a: string, b: string): number {
 /**
  * Does this bill produce a charge in the given month (YYYY-MM)?
  *
- * Monthly cadence (freqMonths=1) → always yes.
- * Quarterly/annual (>1)         → only when (monthDiff from anchor) % freq === 0.
- * Sub-monthly (days set)        → always yes (one representative entry per
+ * Monthly cadence (freqMonths=1) â†’ always yes.
+ * Quarterly/annual (>1)         â†’ only when (monthDiff from anchor) % freq === 0.
+ * Sub-monthly (days set)        â†’ always yes (one representative entry per
  *                                 month; multiple weekly/biweekly occurrences
  *                                 are summarized by the days-cadence badge).
  *
- * Bills without an anchorMonth (shouldn't happen — membership requires ≥1
+ * Bills without an anchorMonth (shouldn't happen â€” membership requires â‰¥1
  * observation) fall back to "yes" so they aren't silently dropped.
  */
 function billHitsMonth(bill: RecurringBill, ym: string): boolean {
@@ -114,7 +114,7 @@ export default async function BillsPage() {
   if (!user) redirect("/login");
 
   const env = await getEnvAsync();
-  // Timezone comes from the middleware-stamped profile header — saves a
+  // Timezone comes from the middleware-stamped profile header â€” saves a
   // D1 round-trip. Falls back to a direct read if the header isn't set
   // (e.g. an internal redirect that bypassed middleware).
   const cachedProfile = await getRequestProfile();
@@ -126,7 +126,7 @@ export default async function BillsPage() {
         .first<{ preferred_timezone: string | null }>())?.preferred_timezone ?? null;
   // Bills (for the calendar) plus the two extra inputs that turn a bills-only
   // calendar into a cash calendar: recurring income (paydays) and the current
-  // liquid balance (the projection's starting point). Parallel — independent.
+  // liquid balance (the projection's starting point). Parallel â€” independent.
   const scope = await getHouseholdReadScope(user.id, env);
   const acctSc = householdScopeSql(scope, "user_id");
   const piSc   = householdScopeSql(scope, "user_id");
@@ -158,11 +158,11 @@ export default async function BillsPage() {
   const thisYM = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}`;
   const today  = now.getUTCDate();
 
-  // ── Cash projection ────────────────────────────────────────────────────
+  // â”€â”€ Cash projection â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   // Project the running liquid balance forward from today across the bills +
   // paychecks, so the calendar can shade days where the balance dips below
-  // zero (overdraft risk) — the thing a bills-only calendar can't show. Pure +
-  // tested helper (lib/cashflow-calendar). lowBalanceCents=0 → flag only days
+  // zero (overdraft risk) â€” the thing a bills-only calendar can't show. Pure +
+  // tested helper (lib/cashflow-calendar). lowBalanceCents=0 â†’ flag only days
   // projected to go negative, so we never cry wolf at users with a cushion.
   const liquidCents = balanceRow?.total ?? 0;
   const projectionDays = buildCashflowCalendar({
@@ -200,8 +200,8 @@ export default async function BillsPage() {
     .reduce<typeof projectionDays[number] | null>((m, d) => (!m || d.balanceCents < m.balanceCents ? d : m), null);
   const hasNegativeDay = projectionDays.some((d) => d.low);
 
-  // Render the next 3 months. The first one is the visual hero — a real
-  // 7-column calendar grid — and the next two are compact list strips so
+  // Render the next 3 months. The first one is the visual hero â€” a real
+  // 7-column calendar grid â€” and the next two are compact list strips so
   // users still see "what's coming" without overwhelming the page.
   const months = Array.from({ length: 3 }, (_, i) => {
     const d   = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + i, 1));
@@ -217,7 +217,7 @@ export default async function BillsPage() {
   const byMonth = months.map(({ ym, days, firstDow }) => {
     const [ymYr, ymMo] = ym.split("-").map(Number) as [number, number];
 
-    // Only project bills onto months where their cadence actually lands —
+    // Only project bills onto months where their cadence actually lands â€”
     // otherwise a quarterly Costco charge appears in all 3 months.
     const entries: BillEntry[] = bills
       .filter((b) => billHitsMonth(b, ym))
@@ -247,7 +247,7 @@ export default async function BillsPage() {
           }));
         }
 
-        // Monthly+ cadence — single entry.
+        // Monthly+ cadence â€” single entry.
         return [{
           ...base,
           day:      Math.min(b.typicalDay, days),
@@ -271,7 +271,7 @@ export default async function BillsPage() {
   // the user a clear next step instead of the "no bills yet" message.
   const hasData = allBills.length > 0;
 
-  // "$X due in next 7 days" callout — surfaces the most actionable info.
+  // "$X due in next 7 days" callout â€” surfaces the most actionable info.
   // Checks both the current month and the next month so bills that fall in
   // the first few days of next month are included when today is near month-end.
   const todayUtc = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), today);
@@ -287,7 +287,7 @@ export default async function BillsPage() {
     if (b.frequencyDays && b.frequencyDays > 0 && b.lastDate) {
       // Sub-monthly bills (weekly, bi-weekly): project actual occurrence dates
       // and count each one that falls in the window. typicalDay is unreliable
-      // for these — use the same projection the calendar uses.
+      // for these â€” use the same projection the calendar uses.
       const curMonthOccurrences = projectSubMonthlyDays(b.lastDate, b.frequencyDays, now.getUTCFullYear(), now.getUTCMonth() + 1, months[0]!.days);
       for (const dom of curMonthOccurrences) {
         const occUtc = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), dom);
@@ -303,7 +303,7 @@ export default async function BillsPage() {
       return sum;
     }
 
-    // Monthly+ cadence — single occurrence per charge month.
+    // Monthly+ cadence â€” single occurrence per charge month.
     // Current month
     if (!b.seenThisMonth && billHitsMonth(b, thisYM)) {
       const billUtc = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), Math.min(b.typicalDay, months[0]!.days));
@@ -328,13 +328,13 @@ export default async function BillsPage() {
           <>
             Expected billing dates for your recurring expenses.{" "}
             <Link href="/app/subscriptions" className="text-brand-green hover:text-brand-gold underline-offset-2 hover:underline">
-              Manage subscriptions →
+              Manage subscriptions â†’
             </Link>
           </>
         }
       />
 
-      {/* Stale-bills banner — bills that haven't charged in 1.5x their
+      {/* Stale-bills banner â€” bills that haven't charged in 1.5x their
           expected cadence are likely cancelled. Hidden from the calendar
           to avoid clutter, but surfaced here so the user can confirm or
           restore them on the subscriptions page. */}
@@ -347,19 +347,19 @@ export default async function BillsPage() {
             <div>
               <p className="text-xs font-bold text-amber-700 dark:text-amber-400 uppercase tracking-widest">Possibly Cancelled</p>
               <p className="text-sm text-amber-900 dark:text-amber-200 mt-0.5">
-                <span className="font-bold">{staleBills.length}</span> recurring charge{staleBills.length === 1 ? " hasn't" : "s haven't"} hit the expected window — hidden from the calendar. Review →
+                <span className="font-bold">{staleBills.length}</span> recurring charge{staleBills.length === 1 ? " hasn't" : "s haven't"} hit the expected window â€” hidden from the calendar. Review â†’
               </p>
             </div>
-            <span className="text-2xl" aria-hidden="true">💸</span>
+            <span className="text-2xl" aria-hidden="true">ðŸ’¸</span>
           </div>
         </Link>
       )}
 
       {!hasData ? (
-        <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-10 text-center">
-          <div className="w-14 h-14 rounded-2xl bg-stone-100 dark:bg-gray-800 flex items-center justify-center mx-auto mb-4 text-2xl">📅</div>
-          <p className="text-sm font-semibold text-brand-black dark:text-white mb-1">No recurring bills yet</p>
-          <p className="text-xs text-gray-500 dark:text-gray-400 max-w-xs mx-auto">
+        <div className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm p-10 text-center">
+          <div className="w-14 h-14 rounded-2xl bg-stone-100 dark:bg-dark-600 flex items-center justify-center mx-auto mb-4 text-2xl">ðŸ“…</div>
+          <p className="text-sm font-semibold text-brand-black dark:text-paper mb-1">No recurring bills yet</p>
+          <p className="text-xs text-gray-500 dark:text-paper/70 max-w-xs mx-auto">
             We auto-detect bills from 3+ months of transaction history. Once a few subscriptions or utilities show a pattern, they&apos;ll appear here.
           </p>
         </div>
@@ -374,11 +374,11 @@ export default async function BillsPage() {
                   <span className="font-bold tabular-nums">{fmtCents(next7DueCents)}</span> in bills expected in the next 7 days.
                 </p>
               </div>
-              <span className="text-2xl" aria-hidden="true">⏰</span>
+              <span className="text-2xl" aria-hidden="true">â°</span>
             </div>
           )}
 
-          {/* Cash projection band — the running-balance intelligence the
+          {/* Cash projection band â€” the running-balance intelligence the
               bills-only calendar lacked. Green when the projected balance
               stays positive through the window; rose when a day goes negative
               (overdraft risk before the next paycheck). */}
@@ -387,26 +387,26 @@ export default async function BillsPage() {
               className={`rounded-2xl border px-5 py-4 flex items-center justify-between gap-4 ${
                 hasNegativeDay
                   ? "border-rose-200 bg-rose-50 dark:border-rose-900/50 dark:bg-rose-950/30"
-                  : "border-brand-green/30 bg-brand-green/5 dark:bg-brand-green/10"
+                  : "border-brand-green/30 bg-brand-green/5 dark:bg-pine/10"
               }`}
             >
               <div>
                 <p className={`text-xs font-bold uppercase tracking-widest ${hasNegativeDay ? "text-rose-700 dark:text-rose-400" : "text-brand-green"}`}>
                   Cash projection
                 </p>
-                <p className="text-sm mt-0.5 text-brand-black dark:text-white">
+                <p className="text-sm mt-0.5 text-brand-black dark:text-paper">
                   {hasNegativeDay ? (
-                    <>Heads up — your balance is projected to dip to{" "}
+                    <>Heads up â€” your balance is projected to dip to{" "}
                       <span className="font-bold tabular-nums">{fmtCents(troughDay.balanceCents)}</span> on{" "}
                       {new Date(troughDay.iso + "T00:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })}.
                       Move a bill or cover the gap before then.</>
                   ) : (
-                    <>You&apos;re clear — projected to stay above{" "}
+                    <>You&apos;re clear â€” projected to stay above{" "}
                       <span className="font-bold tabular-nums">{fmtCents(troughDay.balanceCents)}</span> through the next 6 weeks.</>
                   )}
                 </p>
               </div>
-              <span className="text-2xl" aria-hidden="true">{hasNegativeDay ? "⚠️" : "✅"}</span>
+              <span className="text-2xl" aria-hidden="true">{hasNegativeDay ? "âš ï¸" : "âœ…"}</span>
             </div>
           )}
 
@@ -414,7 +414,7 @@ export default async function BillsPage() {
           {(() => {
             const { ym, days, firstDow, byDay, totalCents, paidCents } = byMonth[0]!;
             const remaining = totalCents - paidCents;
-            // Build a 6×7 grid of day numbers (or null for leading/trailing pad).
+            // Build a 6Ã—7 grid of day numbers (or null for leading/trailing pad).
             const cells: (number | null)[] = [];
             for (let i = 0; i < firstDow; i++) cells.push(null);
             for (let d = 1; d <= days; d++) cells.push(d);
@@ -423,22 +423,22 @@ export default async function BillsPage() {
             return (
               <section>
                 <div className="flex items-baseline justify-between mb-3">
-                  <h2 className="text-lg font-bold text-brand-black dark:text-white">{monthLabel(ym)}</h2>
+                  <h2 className="text-lg font-bold text-brand-black dark:text-paper">{monthLabel(ym)}</h2>
                   <div className="text-right">
-                    <p className="text-sm font-semibold text-brand-black dark:text-white tabular-nums">
-                      {fmtCents(totalCents)}<span className="text-xs font-normal text-gray-500 dark:text-gray-400"> total</span>
+                    <p className="text-sm font-semibold text-brand-black dark:text-paper tabular-nums">
+                      {fmtCents(totalCents)}<span className="text-xs font-normal text-gray-500 dark:text-paper/70"> total</span>
                     </p>
                     {paidCents > 0 && (
-                      <p className="text-xs text-gray-500 dark:text-gray-400 tabular-nums">{fmtCents(remaining)} remaining</p>
+                      <p className="text-xs text-gray-500 dark:text-paper/70 tabular-nums">{fmtCents(remaining)} remaining</p>
                     )}
                   </div>
                 </div>
 
-                <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none p-3 sm:p-4">
+                <div className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm dark:shadow-none p-3 sm:p-4">
                   {/* Weekday header */}
                   <div className="grid grid-cols-7 gap-1 mb-1">
                     {weekdayLabels.map((w, i) => (
-                      <div key={i} className="text-center text-[10px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider py-1">
+                      <div key={i} className="text-center text-[10px] font-semibold text-gray-500 dark:text-paper/70 uppercase tracking-wider py-1">
                         {w}
                       </div>
                     ))}
@@ -453,7 +453,7 @@ export default async function BillsPage() {
                       const isPast   = d < today;
                       const dayTotal = dayBills.reduce((s, e) => s + e.cents, 0);
                       const allPaid  = dayBills.length > 0 && dayBills.every((e) => e.paid);
-                      // Projection overlay — only for today + future days.
+                      // Projection overlay â€” only for today + future days.
                       const proj = d >= today ? projByDom.get(d) : undefined;
 
                       return (
@@ -465,7 +465,7 @@ export default async function BillsPage() {
                               : proj?.low
                                 ? "bg-rose-50 dark:bg-rose-950/30 ring-1 ring-rose-200 dark:ring-rose-900/50"
                                 : dayBills.length > 0
-                                  ? "bg-stone-50 dark:bg-gray-800"
+                                  ? "bg-stone-50 dark:bg-dark-600"
                                   : "bg-transparent"
                           }`}
                           title={proj ? `Projected balance ${fmtCents(proj.balanceCents)}` : undefined}
@@ -476,7 +476,7 @@ export default async function BillsPage() {
                                 ? "text-brand-green"
                                 : isPast && dayBills.length > 0 && !allPaid
                                   ? "text-rose-500"
-                                  : "text-gray-500 dark:text-gray-400"
+                                  : "text-gray-500 dark:text-paper/70"
                             }`}>
                               {d}
                             </span>
@@ -491,16 +491,16 @@ export default async function BillsPage() {
                                   <span
                                     key={e.entryKey}
                                     className={`text-[10px] sm:text-xs leading-none ${e.paid ? "opacity-40" : ""}`}
-                                    title={`${e.merchant} · ${fmtCents(e.cents)}${e.amountPinned ? " (set by you)" : ""}${e.amountOutOfBand ? " · ⚠ last charge off expected" : ""}${e.paid ? " (paid)" : ""}`}
+                                    title={`${e.merchant} Â· ${fmtCents(e.cents)}${e.amountPinned ? " (set by you)" : ""}${e.amountOutOfBand ? " Â· âš  last charge off expected" : ""}${e.paid ? " (paid)" : ""}`}
                                   >
                                     {e.icon}
                                   </span>
                                 ))}
                                 {dayBills.length > 3 && (
-                                  <span className="text-[9px] text-gray-500 dark:text-gray-400 font-semibold">+{dayBills.length - 3}</span>
+                                  <span className="text-[9px] text-gray-500 dark:text-paper/70 font-semibold">+{dayBills.length - 3}</span>
                                 )}
                               </div>
-                              <span className={`hidden sm:block text-[9px] font-semibold tabular-nums ${allPaid ? "text-gray-500 dark:text-gray-400 line-through" : "text-gray-600 dark:text-gray-300"}`}>
+                              <span className={`hidden sm:block text-[9px] font-semibold tabular-nums ${allPaid ? "text-gray-500 dark:text-paper/70 line-through" : "text-gray-600 dark:text-paper/80"}`}>
                                 {fmtCents(dayTotal)}
                               </span>
                             </div>
@@ -516,15 +516,15 @@ export default async function BillsPage() {
                     })}
                   </div>
 
-                  {/* Legend / breakdown — full list under the grid */}
+                  {/* Legend / breakdown â€” full list under the grid */}
                   <details className="mt-4 group">
-                    <summary className="cursor-pointer text-xs font-semibold text-gray-500 dark:text-gray-400 hover:text-brand-black dark:hover:text-white inline-flex items-center gap-1">
+                    <summary className="cursor-pointer text-xs font-semibold text-gray-500 dark:text-paper/70 hover:text-brand-black dark:hover:text-paper inline-flex items-center gap-1">
                       <span>Show all {byMonth[0]!.entries.length} bill{byMonth[0]!.entries.length === 1 ? "" : "s"}</span>
                       <svg className="w-3 h-3 transition-transform group-open:rotate-180" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
                       </svg>
                     </summary>
-                    <div className="mt-3 divide-y divide-stone-100 dark:divide-gray-800">
+                    <div className="mt-3 divide-y divide-stone-100 dark:divide-dark-300">
                       {byMonth[0]!.entries.map((e) => {
                         const bill = bills.find(b => b.merchant === e.merchant);
                         return (
@@ -534,34 +534,34 @@ export default async function BillsPage() {
                                 ? "bg-brand-green/10"
                                 : e.day < today
                                   ? "bg-rose-50 dark:bg-rose-950/30"
-                                  : "bg-stone-50 dark:bg-gray-800"
+                                  : "bg-stone-50 dark:bg-dark-600"
                             }`}>
                               <span className={`text-sm font-bold leading-none tabular-nums ${
-                                e.paid ? "text-brand-green" : e.day < today ? "text-rose-500" : "text-brand-black dark:text-white"
+                                e.paid ? "text-brand-green" : e.day < today ? "text-rose-500" : "text-brand-black dark:text-paper"
                               }`}>{e.day}</span>
                             </div>
                             <span className="text-base shrink-0" aria-hidden="true">{e.icon}</span>
                             <div className="flex-1 min-w-0">
-                              <p className={`text-sm font-medium truncate ${e.paid ? "line-through text-gray-400" : "text-brand-black dark:text-white"}`}>
+                              <p className={`text-sm font-medium truncate ${e.paid ? "line-through text-gray-400" : "text-brand-black dark:text-paper"}`}>
                                 {e.merchant}
                               </p>
-                              <p className="text-xs text-gray-500 dark:text-gray-400 truncate flex items-center gap-1.5">
+                              <p className="text-xs text-gray-500 dark:text-paper/70 truncate flex items-center gap-1.5">
                                 <span className="truncate">{e.category}</span>
                                 {e.amountOutOfBand && !e.paid && (
                                   <span
                                     className="shrink-0 text-[9px] font-semibold uppercase tracking-wider text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/30 px-1.5 py-0.5 rounded-full"
-                                    title="Last actual charge fell outside the expected ± tolerance band"
+                                    title="Last actual charge fell outside the expected Â± tolerance band"
                                   >
-                                    ⚠ Off expected
+                                    âš  Off expected
                                   </span>
                                 )}
                               </p>
                             </div>
                             <div className="text-right shrink-0">
-                              <p className="text-sm font-semibold text-brand-black dark:text-white tabular-nums" title={e.amountPinned ? "Expected amount set by you" : undefined}>
-                                {fmtCents(e.cents)}{e.amountPinned ? <span className="ml-0.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true">·</span> : null}
+                              <p className="text-sm font-semibold text-brand-black dark:text-paper tabular-nums" title={e.amountPinned ? "Expected amount set by you" : undefined}>
+                                {fmtCents(e.cents)}{e.amountPinned ? <span className="ml-0.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true">Â·</span> : null}
                               </p>
-                              {e.paid && <p className="text-xs text-brand-green font-medium">Paid ✓</p>}
+                              {e.paid && <p className="text-xs text-brand-green font-medium">Paid âœ“</p>}
                               {!e.paid && e.day < today && <p className="text-xs text-rose-500 font-medium">Overdue?</p>}
                             </div>
                             {bill && (
@@ -581,40 +581,40 @@ export default async function BillsPage() {
             );
           })()}
 
-          {/* Future months — compact strips */}
+          {/* Future months â€” compact strips */}
           {byMonth.slice(1).map(({ ym, entries, totalCents }) => (
             <section key={ym}>
               <div className="flex items-baseline justify-between mb-2">
-                <h2 className="text-base font-bold text-brand-black dark:text-white">{monthLabel(ym)}</h2>
-                <p className="text-xs font-semibold text-gray-500 dark:text-gray-400 tabular-nums">
+                <h2 className="text-base font-bold text-brand-black dark:text-paper">{monthLabel(ym)}</h2>
+                <p className="text-xs font-semibold text-gray-500 dark:text-paper/70 tabular-nums">
                   {fmtCents(totalCents)} <span className="font-normal">total</span>
                 </p>
               </div>
-              <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none divide-y divide-stone-50 dark:divide-gray-800">
+              <div className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm dark:shadow-none divide-y divide-stone-50 dark:divide-dark-300">
                 {entries.map((e) => {
                   const bill = bills.find(b => b.merchant === e.merchant);
                   return (
                     <div key={e.entryKey} className="flex items-center gap-3 px-4 py-2.5">
-                      <div className="w-9 h-9 rounded-xl bg-stone-50 dark:bg-gray-800 flex items-center justify-center shrink-0">
-                        <span className="text-xs font-bold text-gray-500 dark:text-gray-400 tabular-nums">{e.day}</span>
+                      <div className="w-9 h-9 rounded-xl bg-stone-50 dark:bg-dark-600 flex items-center justify-center shrink-0">
+                        <span className="text-xs font-bold text-gray-500 dark:text-paper/70 tabular-nums">{e.day}</span>
                       </div>
                       <span className="text-base shrink-0" aria-hidden="true">{e.icon}</span>
                       <div className="flex-1 min-w-0">
-                        <p className="text-sm font-medium text-brand-black dark:text-white truncate">{e.merchant}</p>
-                        <p className="text-xs text-gray-500 dark:text-gray-400 truncate flex items-center gap-1.5">
+                        <p className="text-sm font-medium text-brand-black dark:text-paper truncate">{e.merchant}</p>
+                        <p className="text-xs text-gray-500 dark:text-paper/70 truncate flex items-center gap-1.5">
                           <span className="truncate">{e.category}</span>
                           {e.amountOutOfBand && (
                             <span
                               className="shrink-0 text-[9px] font-semibold uppercase tracking-wider text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/30 px-1.5 py-0.5 rounded-full"
-                              title="Last actual charge fell outside the expected ± tolerance band"
+                              title="Last actual charge fell outside the expected Â± tolerance band"
                             >
-                              ⚠ Off expected
+                              âš  Off expected
                             </span>
                           )}
                         </p>
                       </div>
-                      <p className="text-sm font-semibold text-brand-black dark:text-white shrink-0 tabular-nums" title={e.amountPinned ? "Expected amount set by you" : undefined}>
-                        {fmtCents(e.cents)}{e.amountPinned ? <span className="ml-0.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true">·</span> : null}
+                      <p className="text-sm font-semibold text-brand-black dark:text-paper shrink-0 tabular-nums" title={e.amountPinned ? "Expected amount set by you" : undefined}>
+                        {fmtCents(e.cents)}{e.amountPinned ? <span className="ml-0.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true">Â·</span> : null}
                       </p>
                       {bill && (
                         <BillFeedbackButton
@@ -630,8 +630,8 @@ export default async function BillsPage() {
             </section>
           ))}
 
-          <p className="text-xs text-gray-500 dark:text-gray-400 text-center">
-            Dates are estimated from your transaction history. Actual charge dates may vary by 1–2 days.
+          <p className="text-xs text-gray-500 dark:text-paper/70 text-center">
+            Dates are estimated from your transaction history. Actual charge dates may vary by 1â€“2 days.
           </p>
         </>
       )}

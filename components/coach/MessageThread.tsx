@@ -91,17 +91,17 @@ export default function MessageThread({ viewer, customerId, counterpartyName, in
   let lastDateLabel = "";
   return (
     <section
-      className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm flex flex-col h-[520px] max-h-[80vh]"
+      className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm flex flex-col h-[520px] max-h-[80vh]"
       aria-labelledby="message-thread-heading"
     >
-      <header className="px-5 py-3 border-b border-stone-100 dark:border-gray-800">
-        <h2 id="message-thread-heading" className="text-sm font-bold text-brand-black dark:text-white">
+      <header className="px-5 py-3 border-b border-stone-100 dark:border-dark-300">
+        <h2 id="message-thread-heading" className="text-sm font-bold text-brand-black dark:text-paper">
           Messages
           {counterpartyName && (
-            <span className="ml-2 text-xs font-normal text-gray-500 dark:text-gray-400">with {counterpartyName}</span>
+            <span className="ml-2 text-xs font-normal text-gray-500 dark:text-paper/70">with {counterpartyName}</span>
           )}
         </h2>
-        <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">
+        <p className="text-[11px] text-gray-500 dark:text-paper/70 mt-0.5">
           Short check-ins. For private notes only you should see, use session notes instead.
         </p>
       </header>
@@ -112,7 +112,7 @@ export default function MessageThread({ viewer, customerId, counterpartyName, in
         aria-relevant="additions"
       >
         {messages.length === 0 ? (
-          <p className="text-sm text-gray-500 dark:text-gray-400 italic text-center py-8">
+          <p className="text-sm text-gray-500 dark:text-paper/70 italic text-center py-8">
             No messages yet — say hi 👋
           </p>
         ) : (
@@ -124,19 +124,19 @@ export default function MessageThread({ viewer, customerId, counterpartyName, in
             return (
               <div key={m.id}>
                 {showDate && (
-                  <p className="text-[10px] uppercase tracking-wider text-gray-500 dark:text-gray-400 text-center my-3">{dateLabel}</p>
+                  <p className="text-[10px] uppercase tracking-wider text-gray-500 dark:text-paper/70 text-center my-3">{dateLabel}</p>
                 )}
                 <div className={`flex ${mine ? "justify-end" : "justify-start"}`}>
                   <div
                     className={`max-w-[80%] px-3 py-2 rounded-2xl text-sm whitespace-pre-wrap break-words ${
                       mine
                         ? "bg-brand-green text-white rounded-br-sm"
-                        : "bg-stone-100 dark:bg-gray-800 text-brand-black dark:text-white rounded-bl-sm"
+                        : "bg-stone-100 dark:bg-dark-600 text-brand-black dark:text-paper rounded-bl-sm"
                     }`}
                   >
                     {m.body}
                     <span
-                      className={`block text-[10px] mt-1 ${mine ? "text-white/70" : "text-gray-500 dark:text-gray-400"}`}
+                      className={`block text-[10px] mt-1 ${mine ? "text-white/70" : "text-gray-500 dark:text-paper/70"}`}
                       title={new Date(m.createdAt).toLocaleString()}
                     >
                       {formatTime(m.createdAt)}
@@ -151,7 +151,7 @@ export default function MessageThread({ viewer, customerId, counterpartyName, in
         <div ref={endRef} />
       </div>
 
-      <form onSubmit={onSubmit} className="border-t border-stone-100 dark:border-gray-800 p-3 flex items-end gap-2">
+      <form onSubmit={onSubmit} className="border-t border-stone-100 dark:border-dark-300 p-3 flex items-end gap-2">
         <label htmlFor="message-input" className="sr-only">Message</label>
         <textarea
           id="message-input"
@@ -166,7 +166,7 @@ export default function MessageThread({ viewer, customerId, counterpartyName, in
           placeholder="Type a message…"
           rows={1}
           maxLength={4000}
-          className="flex-1 resize-y min-h-[44px] max-h-32 rounded-xl border border-stone-200 dark:border-gray-700 px-3 py-2 text-sm bg-white dark:bg-gray-950 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green"
+          className="flex-1 resize-y min-h-[44px] max-h-32 rounded-xl border border-stone-200 dark:border-dark-200 px-3 py-2 text-sm bg-white dark:bg-dark-800 text-brand-black dark:text-paper focus:outline-none focus:ring-2 focus:ring-brand-green"
         />
         <button
           type="submit"

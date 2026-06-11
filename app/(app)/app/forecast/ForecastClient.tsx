@@ -192,7 +192,7 @@ export function ForecastClient({ payload }: { payload: ForecastPayload }) {
             >
               + Plan an event
             </button>
-            <label className="inline-flex items-center gap-2 text-xs sm:text-sm text-gray-600 dark:text-gray-300 min-h-[40px] px-3 rounded-xl border border-stone-200 dark:border-gray-700 cursor-pointer select-none">
+            <label className="inline-flex items-center gap-2 text-xs sm:text-sm text-gray-600 dark:text-paper/80 min-h-[40px] px-3 rounded-xl border border-stone-200 dark:border-dark-200 cursor-pointer select-none">
               <input
                 type="checkbox"
                 checked={includeDiscretionary}
@@ -204,7 +204,7 @@ export function ForecastClient({ payload }: { payload: ForecastPayload }) {
                 <span className="text-gray-400 hidden sm:inline">({fmt(discretionary.weeklyAvgCents)}/wk)</span>
               )}
             </label>
-            <label className="inline-flex items-center gap-2 text-xs sm:text-sm text-gray-600 dark:text-gray-300 min-h-[40px] px-3 rounded-xl border border-stone-200 dark:border-gray-700 cursor-pointer select-none">
+            <label className="inline-flex items-center gap-2 text-xs sm:text-sm text-gray-600 dark:text-paper/80 min-h-[40px] px-3 rounded-xl border border-stone-200 dark:border-dark-200 cursor-pointer select-none">
               <input
                 type="checkbox"
                 checked={showBand}
@@ -226,8 +226,8 @@ export function ForecastClient({ payload }: { payload: ForecastPayload }) {
 
           {/* Goal-contribution context — read-only info row */}
           {goalContribs.length > 0 && (
-            <div className="text-xs text-gray-500 dark:text-gray-400 bg-stone-50 dark:bg-gray-900/40 rounded-xl px-4 py-2.5 border border-stone-100 dark:border-gray-800">
-              <span className="font-semibold text-gray-600 dark:text-gray-300">Goal funding:</span>{" "}
+            <div className="text-xs text-gray-500 dark:text-paper/70 bg-stone-50 dark:bg-dark-700/40 rounded-xl px-4 py-2.5 border border-stone-100 dark:border-dark-300">
+              <span className="font-semibold text-gray-600 dark:text-paper/80">Goal funding:</span>{" "}
               {goalContribs.map((g, i) => (
                 <span key={g.goalId}>
                   {i > 0 && ", "}
@@ -263,7 +263,7 @@ export function ForecastClient({ payload }: { payload: ForecastPayload }) {
               const isLow      = !isNegative && week.runningBalance < lowBalanceCents;
               const balColor   = isNegative ? "text-rose-600"
                                 : isLow     ? "text-amber-600"
-                                :              "text-gray-600 dark:text-gray-300";
+                                :              "text-gray-600 dark:text-paper/80";
               const badge      = isNegative ? {
                                     text: "Negative",
                                     cls:  "text-rose-600 bg-rose-50 dark:bg-rose-950/30",
@@ -280,13 +280,13 @@ export function ForecastClient({ payload }: { payload: ForecastPayload }) {
               return (
                 <div
                   key={week.startDate}
-                  className={`bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm overflow-hidden ${isPast ? "opacity-50" : ""}`}
+                  className={`bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm overflow-hidden ${isPast ? "opacity-50" : ""}`}
                 >
                   {/* Week header — wrap-friendly on mobile */}
-                  <div className="flex items-center justify-between px-4 sm:px-5 py-3 border-b border-stone-100 dark:border-gray-800 flex-wrap gap-2">
+                  <div className="flex items-center justify-between px-4 sm:px-5 py-3 border-b border-stone-100 dark:border-dark-300 flex-wrap gap-2">
                     <div className="flex items-center gap-3 min-w-0">
-                      <span className="text-xs font-bold text-gray-500 dark:text-gray-400 w-10 sm:w-14 shrink-0">Wk {i + 1}</span>
-                      <span className="text-sm font-medium text-brand-black dark:text-white truncate">{week.weekLabel}</span>
+                      <span className="text-xs font-bold text-gray-500 dark:text-paper/70 w-10 sm:w-14 shrink-0">Wk {i + 1}</span>
+                      <span className="text-sm font-medium text-brand-black dark:text-paper truncate">{week.weekLabel}</span>
                     </div>
                     <div className="flex items-center gap-2 sm:gap-4 flex-wrap">
                       {week.totalIn > 0 && (
@@ -352,7 +352,7 @@ export function ForecastClient({ payload }: { payload: ForecastPayload }) {
                    week.plannedExpenses.length > 0 ||
                    week.wealthOutflowCents > 0 ||
                    (includeDiscretionary && week.discretionaryCents > 0) ? (
-                    <div className="divide-y divide-stone-50 dark:divide-gray-800">
+                    <div className="divide-y divide-stone-50 dark:divide-dark-300">
                       {week.income.map((inc) => (
                         <LineItem
                           key={`in-${inc.key}`}
@@ -397,14 +397,14 @@ export function ForecastClient({ payload }: { payload: ForecastPayload }) {
                       ))}
                       {includeDiscretionary && week.discretionaryCents > 0 && (
                         <div className="flex items-center gap-3 px-4 sm:px-5 py-2.5">
-                          <div className="w-7 h-7 rounded-lg flex items-center justify-center text-sm shrink-0 bg-gray-100 dark:bg-gray-800 text-gray-500">
+                          <div className="w-7 h-7 rounded-lg flex items-center justify-center text-sm shrink-0 bg-gray-100 dark:bg-dark-600 text-gray-500">
                             ≈
                           </div>
-                          <span className="text-sm text-gray-500 dark:text-gray-400 flex-1 truncate italic">
+                          <span className="text-sm text-gray-500 dark:text-paper/70 flex-1 truncate italic">
                             Typical spending
                             {week.goalOutflowCents > 0 && " + goal funding"}
                           </span>
-                          <span className="text-sm font-medium text-gray-500 dark:text-gray-400 shrink-0">
+                          <span className="text-sm font-medium text-gray-500 dark:text-paper/70 shrink-0">
                             {fmt(week.discretionaryCents + week.goalOutflowCents)}
                           </span>
                         </div>
@@ -424,7 +424,7 @@ export function ForecastClient({ payload }: { payload: ForecastPayload }) {
                       )}
                     </div>
                   ) : (
-                    <p className="px-5 py-2.5 text-xs text-gray-300 dark:text-gray-600 italic">
+                    <p className="px-5 py-2.5 text-xs text-gray-300 dark:text-paper/40 italic">
                       No bills or income expected
                     </p>
                   )}
@@ -475,10 +475,10 @@ function handleDelete(id: string, startTransition: (cb: () => void) => void) {
 function SummaryCard({ label, value, tone, negative }: {
   label: string; value: string; tone?: "emerald"; negative?: boolean;
 }) {
-  const cls = negative ? "text-rose-600" : tone === "emerald" ? "text-emerald-600" : "text-brand-black dark:text-white";
+  const cls = negative ? "text-rose-600" : tone === "emerald" ? "text-emerald-600" : "text-brand-black dark:text-paper";
   return (
-    <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm px-4 sm:px-5 py-3 sm:py-4">
-      <p className="text-[10px] sm:text-xs text-gray-500 dark:text-gray-400 mb-1 leading-tight">{label}</p>
+    <div className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm px-4 sm:px-5 py-3 sm:py-4">
+      <p className="text-[10px] sm:text-xs text-gray-500 dark:text-paper/70 mb-1 leading-tight">{label}</p>
       <p className={`text-base sm:text-xl font-bold ${cls}`}>{value}</p>
     </div>
   );
@@ -492,7 +492,7 @@ function LineItem({ icon, color, label, cents, tone, excluded, onToggle }: {
   const interactive = !!onToggle;
   return (
     <div
-      className={`flex items-center gap-3 px-4 sm:px-5 py-2.5 ${excluded ? "opacity-40" : ""} ${interactive ? "cursor-pointer hover:bg-stone-50 dark:hover:bg-gray-800/40 active:bg-stone-100 dark:active:bg-gray-800/60 min-h-[44px]" : ""}`}
+      className={`flex items-center gap-3 px-4 sm:px-5 py-2.5 ${excluded ? "opacity-40" : ""} ${interactive ? "cursor-pointer hover:bg-stone-50 dark:hover:bg-dark-600/40 active:bg-stone-100 dark:active:bg-dark-600/60 min-h-[44px]" : ""}`}
       onClick={onToggle}
       role={interactive ? "button" : undefined}
       tabIndex={interactive ? 0 : undefined}
@@ -505,10 +505,10 @@ function LineItem({ icon, color, label, cents, tone, excluded, onToggle }: {
       >
         {icon}
       </div>
-      <span className={`text-sm flex-1 truncate ${excluded ? "line-through text-gray-400" : "text-brand-black dark:text-white"}`}>
+      <span className={`text-sm flex-1 truncate ${excluded ? "line-through text-gray-400" : "text-brand-black dark:text-paper"}`}>
         {label}
       </span>
-      <span className={`text-sm shrink-0 ${isIncome ? "font-semibold text-emerald-600" : "font-medium text-gray-600 dark:text-gray-300"}`}>
+      <span className={`text-sm shrink-0 ${isIncome ? "font-semibold text-emerald-600" : "font-medium text-gray-600 dark:text-paper/80"}`}>
         {isIncome ? "+" : ""}{fmt(cents)}
       </span>
     </div>
@@ -531,11 +531,11 @@ function PlannedItem({ row, tone, excluded, onToggle, onDelete }: {
       >
         ●
       </button>
-      <span className={`text-sm flex-1 truncate ${excluded ? "line-through text-gray-400" : "text-brand-black dark:text-white"}`}>
+      <span className={`text-sm flex-1 truncate ${excluded ? "line-through text-gray-400" : "text-brand-black dark:text-paper"}`}>
         {row.label}
         <span className="ml-1.5 text-[10px] uppercase tracking-wider text-amber-700 dark:text-amber-300 font-semibold">Planned</span>
       </span>
-      <span className={`text-sm shrink-0 ${isIncome ? "font-semibold text-emerald-600" : "font-medium text-gray-600 dark:text-gray-300"}`}>
+      <span className={`text-sm shrink-0 ${isIncome ? "font-semibold text-emerald-600" : "font-medium text-gray-600 dark:text-paper/80"}`}>
         {isIncome ? "+" : ""}{fmt(row.cents)}
       </span>
       <button
@@ -591,9 +591,9 @@ function Sparkline({ rows, threshold, showBand }: {
   const [hover, setHover] = useState<number | null>(null);
 
   return (
-    <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-4 sm:p-5">
+    <div className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm p-4 sm:p-5">
       <div className="flex items-center justify-between mb-2">
-        <p className="text-xs font-semibold text-gray-600 dark:text-gray-300">Projected balance</p>
+        <p className="text-xs font-semibold text-gray-600 dark:text-paper/80">Projected balance</p>
         <p className="text-[10px] text-gray-400">12 weeks</p>
       </div>
       <svg
@@ -652,11 +652,11 @@ function Sparkline({ rows, threshold, showBand }: {
           return (
             <g>
               <rect x={tx} y={Math.max(cy - 24, 2)} width="72" height="22" rx="4"
-                fill="currentColor" className="text-gray-900 dark:text-gray-100" />
-              <text x={tx + 4} y={Math.max(cy - 14, 12)} fontSize="7" className="fill-white dark:fill-gray-900" fontWeight="bold">
+                fill="currentColor" className="text-gray-900 dark:text-paper" />
+              <text x={tx + 4} y={Math.max(cy - 14, 12)} fontSize="7" className="fill-white dark:fill-dark-700" fontWeight="bold">
                 {r.weekLabel}
               </text>
-              <text x={tx + 4} y={Math.max(cy - 5, 21)} fontSize="8" className="fill-white dark:fill-gray-900">
+              <text x={tx + 4} y={Math.max(cy - 5, 21)} fontSize="8" className="fill-white dark:fill-dark-700">
                 {fmtShort(r.runningBalance)}
               </text>
             </g>
@@ -732,11 +732,11 @@ function PlanEventModal({ onClose, existing, onDelete }: {
     >
       <div
         ref={trapRef}
-        className="bg-white dark:bg-gray-900 rounded-t-2xl sm:rounded-2xl shadow-xl w-full sm:max-w-md max-h-[90vh] overflow-y-auto"
+        className="bg-white dark:bg-dark-700 rounded-t-2xl sm:rounded-2xl shadow-xl w-full sm:max-w-md max-h-[90vh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="px-5 py-4 border-b border-stone-100 dark:border-gray-800 flex items-center justify-between">
-          <h2 id="plan-event-title" className="text-base font-bold text-brand-black dark:text-white">Plan an Event</h2>
+        <div className="px-5 py-4 border-b border-stone-100 dark:border-dark-300 flex items-center justify-between">
+          <h2 id="plan-event-title" className="text-base font-bold text-brand-black dark:text-paper">Plan an Event</h2>
           <button
             type="button"
             onClick={onClose}
@@ -752,27 +752,27 @@ function PlanEventModal({ onClose, existing, onDelete }: {
             <button
               type="button"
               onClick={() => setKind("expense")}
-              className={`min-h-[44px] py-2 rounded-xl text-sm font-semibold ${kind === "expense" ? "bg-rose-50 dark:bg-rose-950/30 text-rose-700 dark:text-rose-200 ring-2 ring-rose-500" : "bg-stone-50 dark:bg-gray-800 text-gray-500"}`}
+              className={`min-h-[44px] py-2 rounded-xl text-sm font-semibold ${kind === "expense" ? "bg-rose-50 dark:bg-rose-950/30 text-rose-700 dark:text-rose-200 ring-2 ring-rose-500" : "bg-stone-50 dark:bg-dark-600 text-gray-500"}`}
             >
               Expense
             </button>
             <button
               type="button"
               onClick={() => setKind("income")}
-              className={`min-h-[44px] py-2 rounded-xl text-sm font-semibold ${kind === "income" ? "bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-200 ring-2 ring-emerald-500" : "bg-stone-50 dark:bg-gray-800 text-gray-500"}`}
+              className={`min-h-[44px] py-2 rounded-xl text-sm font-semibold ${kind === "income" ? "bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-200 ring-2 ring-emerald-500" : "bg-stone-50 dark:bg-dark-600 text-gray-500"}`}
             >
               Income
             </button>
           </div>
 
           <label className="block">
-            <span className="text-xs font-semibold text-gray-600 dark:text-gray-300">What</span>
+            <span className="text-xs font-semibold text-gray-600 dark:text-paper/80">What</span>
             <input
               type="text"
               value={label}
               onChange={(e) => setLabel(e.target.value)}
               placeholder={kind === "expense" ? "Vet bill, car repair…" : "Tax refund, bonus…"}
-              className="mt-1 w-full min-h-[44px] px-3 py-2 rounded-xl border border-stone-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-sm text-brand-black dark:text-white"
+              className="mt-1 w-full min-h-[44px] px-3 py-2 rounded-xl border border-stone-200 dark:border-dark-200 bg-white dark:bg-dark-600 text-sm text-brand-black dark:text-paper"
               maxLength={80}
               required
             />
@@ -780,35 +780,35 @@ function PlanEventModal({ onClose, existing, onDelete }: {
 
           <div className="grid grid-cols-2 gap-3">
             <label className="block">
-              <span className="text-xs font-semibold text-gray-600 dark:text-gray-300">Amount ($)</span>
+              <span className="text-xs font-semibold text-gray-600 dark:text-paper/80">Amount ($)</span>
               <input
                 type="text"
                 inputMode="decimal"
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
                 placeholder="0.00"
-                className="mt-1 w-full min-h-[44px] px-3 py-2 rounded-xl border border-stone-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-sm text-brand-black dark:text-white"
+                className="mt-1 w-full min-h-[44px] px-3 py-2 rounded-xl border border-stone-200 dark:border-dark-200 bg-white dark:bg-dark-600 text-sm text-brand-black dark:text-paper"
                 required
               />
             </label>
             <label className="block">
-              <span className="text-xs font-semibold text-gray-600 dark:text-gray-300">Date</span>
+              <span className="text-xs font-semibold text-gray-600 dark:text-paper/80">Date</span>
               <input
                 type="date"
                 value={occursOn}
                 onChange={(e) => setOccursOn(e.target.value)}
-                className="mt-1 w-full min-h-[44px] px-3 py-2 rounded-xl border border-stone-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-sm text-brand-black dark:text-white"
+                className="mt-1 w-full min-h-[44px] px-3 py-2 rounded-xl border border-stone-200 dark:border-dark-200 bg-white dark:bg-dark-600 text-sm text-brand-black dark:text-paper"
                 required
               />
             </label>
           </div>
 
           <label className="block">
-            <span className="text-xs font-semibold text-gray-600 dark:text-gray-300">Repeat</span>
+            <span className="text-xs font-semibold text-gray-600 dark:text-paper/80">Repeat</span>
             <select
               value={recurrence}
               onChange={(e) => setRecurrence(e.target.value as "none" | "monthly")}
-              className="mt-1 w-full min-h-[44px] px-3 py-2 rounded-xl border border-stone-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-sm text-brand-black dark:text-white"
+              className="mt-1 w-full min-h-[44px] px-3 py-2 rounded-xl border border-stone-200 dark:border-dark-200 bg-white dark:bg-dark-600 text-sm text-brand-black dark:text-paper"
             >
               <option value="none">One time</option>
               <option value="monthly">Every month</option>
@@ -825,15 +825,15 @@ function PlanEventModal({ onClose, existing, onDelete }: {
         </form>
 
         {existing.length > 0 && (
-          <div className="px-5 py-4 border-t border-stone-100 dark:border-gray-800">
-            <p className="text-xs font-semibold text-gray-600 dark:text-gray-300 mb-2">Your Planned Events</p>
+          <div className="px-5 py-4 border-t border-stone-100 dark:border-dark-300">
+            <p className="text-xs font-semibold text-gray-600 dark:text-paper/80 mb-2">Your Planned Events</p>
             <div className="space-y-1">
               {existing.map((e) => (
                 <div key={e.id} className="flex items-center gap-2 py-1.5 text-sm">
                   <span className={`text-xs font-bold px-1.5 py-0.5 rounded ${e.kind === "income" ? "text-emerald-700 bg-emerald-50 dark:text-emerald-200 dark:bg-emerald-950/30" : "text-rose-700 bg-rose-50 dark:text-rose-200 dark:bg-rose-950/30"}`}>
                     {e.kind === "income" ? "+" : "−"}{fmt(e.amountCents)}
                   </span>
-                  <span className="flex-1 truncate text-brand-black dark:text-white">
+                  <span className="flex-1 truncate text-brand-black dark:text-paper">
                     {e.label}
                     <span className="ml-1 text-xs text-gray-400">
                       · {e.occursOn}{e.recurrence === "monthly" && " · monthly"}
@@ -859,12 +859,12 @@ function PlanEventModal({ onClose, existing, onDelete }: {
 
 function EmptyState() {
   return (
-    <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-8 sm:p-12 text-center">
+    <div className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm p-8 sm:p-12 text-center">
       <div className="text-4xl sm:text-5xl mb-4" aria-hidden="true">🔮</div>
-      <h2 className="text-lg font-bold text-brand-black dark:text-white mb-2">
+      <h2 className="text-lg font-bold text-brand-black dark:text-paper mb-2">
         Your forecast is just getting started
       </h2>
-      <p className="text-sm text-gray-500 dark:text-gray-400 mb-6 max-w-md mx-auto">
+      <p className="text-sm text-gray-500 dark:text-paper/70 mb-6 max-w-md mx-auto">
         We project bills and income based on patterns in your last 6 months of transactions.
         Once you have a few weeks of history, this page will show you exactly where your balance is headed.
       </p>
@@ -872,7 +872,7 @@ function EmptyState() {
         <Link href="/app/accounts" className="px-4 py-2 bg-brand-green text-white rounded-xl text-sm font-semibold hover:bg-brand-green/90 transition-colors min-h-[44px] inline-flex items-center">
           Connect a bank
         </Link>
-        <Link href="/app/subscriptions" className="px-4 py-2 border border-stone-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 rounded-xl text-sm font-semibold hover:bg-stone-50 dark:hover:bg-gray-800 transition-colors min-h-[44px] inline-flex items-center">
+        <Link href="/app/subscriptions" className="px-4 py-2 border border-stone-200 dark:border-dark-200 text-gray-600 dark:text-paper/80 rounded-xl text-sm font-semibold hover:bg-stone-50 dark:hover:bg-dark-600 transition-colors min-h-[44px] inline-flex items-center">
           Add a subscription manually
         </Link>
       </div>

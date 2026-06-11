@@ -96,7 +96,7 @@ export default async function AdminOverviewPage() {
     <div className="max-w-6xl mx-auto px-6 lg:px-10 py-10 lg:py-14">
       <header className="mb-10">
         <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-2">Admin</p>
-        <h1 className="text-3xl lg:text-4xl font-bold text-brand-black dark:text-white">Platform Overview</h1>
+        <h1 className="text-3xl lg:text-4xl font-bold text-brand-black dark:text-paper">Platform Overview</h1>
       </header>
 
       {/* ── KPIs with 30-day growth deltas ─────────────────────────────────── */}
@@ -140,15 +140,15 @@ export default async function AdminOverviewPage() {
         />
         <Link
           href="/admin/subscriptions"
-          className="bg-stone-100 dark:bg-gray-800 hover:bg-stone-200 dark:hover:bg-gray-700 rounded-2xl px-5 py-4 transition-colors flex items-center justify-between"
+          className="bg-stone-100 dark:bg-dark-600 hover:bg-stone-200 dark:hover:bg-dark-500 rounded-2xl px-5 py-4 transition-colors flex items-center justify-between"
         >
-          <span className="text-sm font-semibold text-brand-black dark:text-white">All subscriptions →</span>
+          <span className="text-sm font-semibold text-brand-black dark:text-paper">All subscriptions →</span>
         </Link>
       </div>
 
       {/* ── Activation funnel ───────────────────────────────────────────────── */}
-      <section className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6 mb-6">
-        <h2 className="text-sm font-bold text-brand-black dark:text-white mb-5">Activation Funnel</h2>
+      <section className="bg-white dark:bg-dark-700 rounded-2xl shadow-sm p-6 mb-6">
+        <h2 className="text-sm font-bold text-brand-black dark:text-paper mb-5">Activation Funnel</h2>
         <div className="space-y-3">
           {funnelSteps.map((step, i) => (
             <div key={step.label}>
@@ -156,7 +156,7 @@ export default async function AdminOverviewPage() {
                 <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider">{step.label}</span>
                 <span className="text-xs text-gray-400">{step.count.toLocaleString()} · {step.pct}%</span>
               </div>
-              <div className="h-2 rounded-full bg-stone-100 dark:bg-gray-800 overflow-hidden">
+              <div className="h-2 rounded-full bg-stone-100 dark:bg-dark-600 overflow-hidden">
                 <div
                   className={`h-2 rounded-full transition-all ${
                     i === 0 ? "bg-brand-gold"
@@ -173,8 +173,8 @@ export default async function AdminOverviewPage() {
       </section>
 
       {/* ── Trial conversion (current month) ───────────────────────────────── */}
-      <section className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6 mb-6">
-        <h2 className="text-sm font-bold text-brand-black dark:text-white mb-4">Trial Conversion · This Month</h2>
+      <section className="bg-white dark:bg-dark-700 rounded-2xl shadow-sm p-6 mb-6">
+        <h2 className="text-sm font-bold text-brand-black dark:text-paper mb-4">Trial Conversion · This Month</h2>
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           <Stat label="Started"   value={String(metrics.trialsStartedThisMonth)} />
           <Stat label="Converted" value={String(metrics.trialsConvertedThisMonth)} tone={metrics.trialsConvertedThisMonth > 0 ? undefined : undefined} />
@@ -195,9 +195,9 @@ export default async function AdminOverviewPage() {
       </section>
 
       {/* ── Plaid cost ──────────────────────────────────────────────────────── */}
-      <section className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6 mb-6">
+      <section className="bg-white dark:bg-dark-700 rounded-2xl shadow-sm p-6 mb-6">
         <div className="flex items-baseline justify-between mb-4">
-          <h2 className="text-sm font-bold text-brand-black dark:text-white">Plaid Cost</h2>
+          <h2 className="text-sm font-bold text-brand-black dark:text-paper">Plaid Cost</h2>
           <p className="text-xs text-gray-400">
             @ ${metrics.plaidCostPerAccount.toFixed(2)}/account — set <code>PLAID_COST_PER_ACCOUNT</code> to refine
           </p>
@@ -240,7 +240,7 @@ export default async function AdminOverviewPage() {
                     <div key={uid} className="flex items-center gap-3 text-xs">
                       <Link
                         href={`/admin/users`}
-                        className="font-mono text-gray-500 hover:text-brand-black dark:hover:text-white transition-colors"
+                        className="font-mono text-gray-500 hover:text-brand-black dark:hover:text-paper transition-colors"
                         title={uid}
                       >
                         {uid.slice(0, 8)}…
@@ -270,9 +270,9 @@ export default async function AdminOverviewPage() {
       </section>
 
       {/* ── Merchant enrichment cache ───────────────────────────────────────── */}
-      <section className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6 mb-6">
+      <section className="bg-white dark:bg-dark-700 rounded-2xl shadow-sm p-6 mb-6">
         <div className="flex items-baseline justify-between mb-4">
-          <h2 className="text-sm font-bold text-brand-black dark:text-white">Merchant Enrichment Cache</h2>
+          <h2 className="text-sm font-bold text-brand-black dark:text-paper">Merchant Enrichment Cache</h2>
           <p className="text-xs text-gray-400">
             Plaid Enrich · global cross-user cache — higher hit rate keeps per-txn cost sublinear
           </p>
@@ -308,8 +308,8 @@ export default async function AdminOverviewPage() {
       </section>
 
       {/* ── Unit economics + infra ──────────────────────────────────────────── */}
-      <section className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6 mb-6">
-        <h2 className="text-sm font-bold text-brand-black dark:text-white mb-4">Unit Economics &amp; Infra</h2>
+      <section className="bg-white dark:bg-dark-700 rounded-2xl shadow-sm p-6 mb-6">
+        <h2 className="text-sm font-bold text-brand-black dark:text-paper mb-4">Unit Economics &amp; Infra</h2>
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           <Stat
             label="Est. Stripe fees / mo"
@@ -332,9 +332,9 @@ export default async function AdminOverviewPage() {
           />
           <div>
             {/* Outlier drill-in */}
-            <div className={`bg-white dark:bg-gray-900 rounded-2xl p-5 shadow-sm ${metrics.usersOverItemThreshold.length > 0 ? "ring-1 ring-amber-300 dark:ring-amber-600" : ""}`}>
+            <div className={`bg-white dark:bg-dark-700 rounded-2xl p-5 shadow-sm ${metrics.usersOverItemThreshold.length > 0 ? "ring-1 ring-amber-300 dark:ring-amber-600" : ""}`}>
               <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">Outliers (&gt;5 items)</p>
-              <p className={`text-2xl font-bold ${metrics.usersOverItemThreshold.length > 0 ? "text-amber-600" : "text-brand-black dark:text-white"}`}>
+              <p className={`text-2xl font-bold ${metrics.usersOverItemThreshold.length > 0 ? "text-amber-600" : "text-brand-black dark:text-paper"}`}>
                 {metrics.usersOverItemThreshold.length}
               </p>
               {metrics.usersOverItemThreshold.length > 0 ? (
@@ -363,9 +363,9 @@ export default async function AdminOverviewPage() {
       </section>
 
       {/* ── Compound for Coaches ────────────────────────────────────────────── */}
-      <section className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6 mb-6">
+      <section className="bg-white dark:bg-dark-700 rounded-2xl shadow-sm p-6 mb-6">
         <div className="flex items-baseline justify-between mb-4">
-          <h2 className="text-sm font-bold text-brand-black dark:text-white">Compound for Coaches</h2>
+          <h2 className="text-sm font-bold text-brand-black dark:text-paper">Compound for Coaches</h2>
         </div>
 
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
@@ -404,7 +404,7 @@ export default async function AdminOverviewPage() {
               return (
                 <div key={bucket} className="flex items-center gap-3">
                   <span className="text-xs font-mono text-gray-400 w-8 text-right">{bucket}</span>
-                  <div className="flex-1 h-4 rounded bg-stone-100 dark:bg-gray-800 overflow-hidden">
+                  <div className="flex-1 h-4 rounded bg-stone-100 dark:bg-dark-600 overflow-hidden">
                     {count > 0 && (
                       <div
                         className="h-4 rounded bg-brand-gold/70"
@@ -427,11 +427,11 @@ export default async function AdminOverviewPage() {
       </div>
 
       <section>
-        <h2 className="text-sm font-bold text-brand-black dark:text-white mb-3">Recent Signups</h2>
-        <div className="bg-white dark:bg-gray-900 rounded-2xl overflow-hidden shadow-sm">
+        <h2 className="text-sm font-bold text-brand-black dark:text-paper mb-3">Recent Signups</h2>
+        <div className="bg-white dark:bg-dark-700 rounded-2xl overflow-hidden shadow-sm">
           <div className="overflow-x-auto">
           <table className="w-full min-w-[600px] text-sm">
-            <thead className="bg-stone-50 dark:bg-gray-800 text-xs uppercase tracking-wider text-gray-500">
+            <thead className="bg-stone-50 dark:bg-dark-600 text-xs uppercase tracking-wider text-gray-500">
               <tr>
                 <th className="text-left px-6 py-3">Name</th>
                 <th className="text-left px-6 py-3">Email</th>
@@ -442,13 +442,13 @@ export default async function AdminOverviewPage() {
             </thead>
             <tbody>
               {recentProfiles.map((p) => (
-                <tr key={p.id} className="border-t border-stone-100 dark:border-gray-800">
-                  <td className="px-6 py-3 text-brand-black dark:text-white">{p.full_name ?? "—"}</td>
+                <tr key={p.id} className="border-t border-stone-100 dark:border-dark-300">
+                  <td className="px-6 py-3 text-brand-black dark:text-paper">{p.full_name ?? "—"}</td>
                   <td className="px-6 py-3 text-gray-500">{emailMap.get(p.id) ?? "—"}</td>
                   <td className="px-6 py-3 text-gray-500">{formatDate(p.created_at)}</td>
                   <td className="px-6 py-3 text-gray-500">{p.onboarding_completed_at ? "✓" : "—"}</td>
                   <td className="px-6 py-3">
-                    <span className="text-xs px-2 py-0.5 rounded-full bg-stone-100 dark:bg-gray-800 capitalize">{p.role}</span>
+                    <span className="text-xs px-2 py-0.5 rounded-full bg-stone-100 dark:bg-dark-600 capitalize">{p.role}</span>
                   </td>
                 </tr>
               ))}
@@ -493,9 +493,9 @@ function Stat({
   deltaLabel?: string;
   deltaPrefix?: string;
 }) {
-  const valueTone = tone === "bad" ? "text-rose-600" : tone === "warn" ? "text-amber-600" : "text-brand-black dark:text-white";
+  const valueTone = tone === "bad" ? "text-rose-600" : tone === "warn" ? "text-amber-600" : "text-brand-black dark:text-paper";
   return (
-    <div className="bg-white dark:bg-gray-900 rounded-2xl p-5 shadow-sm">
+    <div className="bg-white dark:bg-dark-700 rounded-2xl p-5 shadow-sm">
       <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">{label}</p>
       <p className={`text-2xl font-bold ${valueTone}`}>{value}</p>
       {sub && <p className="text-xs text-gray-400 mt-1">{sub}</p>}
@@ -512,7 +512,7 @@ function Stat({
 function SubStat({ label, value, tone }: { label: string; value: number; tone: "ok" | "warn" | "bad" }) {
   const toneClass = tone === "bad" ? "text-rose-600" : tone === "warn" ? "text-amber-600" : "text-emerald-600";
   return (
-    <div className="bg-white dark:bg-gray-900 rounded-2xl p-5 shadow-sm">
+    <div className="bg-white dark:bg-dark-700 rounded-2xl p-5 shadow-sm">
       <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">{label}</p>
       <p className={`text-2xl font-bold ${toneClass}`}>{value}</p>
     </div>
@@ -523,9 +523,9 @@ function QuickLink({ href, label, description }: { href: string; label: string; 
   return (
     <Link
       href={href}
-      className="bg-white dark:bg-gray-900 hover:bg-stone-50 dark:hover:bg-gray-800 rounded-2xl p-5 shadow-sm transition-colors block"
+      className="bg-white dark:bg-dark-700 hover:bg-stone-50 dark:hover:bg-dark-600 rounded-2xl p-5 shadow-sm transition-colors block"
     >
-      <p className="text-sm font-bold text-brand-black dark:text-white mb-1">{label} →</p>
+      <p className="text-sm font-bold text-brand-black dark:text-paper mb-1">{label} →</p>
       <p className="text-xs text-gray-500">{description}</p>
     </Link>
   );

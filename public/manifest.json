@@ -5,8 +5,8 @@
   "start_url": "/app",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#FAF8F4",
-  "theme_color": "#085041",
+  "background_color": "#FBFAF4",
+  "theme_color": "#0E5A41",
   "orientation": "portrait-primary",
   "categories": ["finance", "productivity"],
   "icons": [

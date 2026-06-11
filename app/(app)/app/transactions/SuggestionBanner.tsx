@@ -118,7 +118,7 @@ export default function SuggestionBanner({ merchantLabel, categoryName, category
           type="button"
           onClick={dismiss}
           aria-label="Dismiss suggestion"
-          className="px-3 py-1.5 rounded-lg bg-white dark:bg-gray-900 border border-stone-200 dark:border-gray-700 text-xs font-medium text-gray-500 hover:bg-stone-50 dark:hover:bg-gray-800 transition-colors min-h-[36px]"
+          className="px-3 py-1.5 rounded-lg bg-white dark:bg-dark-700 border border-stone-200 dark:border-dark-200 text-xs font-medium text-gray-500 hover:bg-stone-50 dark:hover:bg-dark-600 transition-colors min-h-[36px]"
         >
           Dismiss
         </button>

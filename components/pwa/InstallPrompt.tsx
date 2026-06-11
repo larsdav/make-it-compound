@@ -55,18 +55,18 @@ export default function InstallPrompt() {
   }
 
   return (
-    <div className="fixed inset-x-3 bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))] z-50 mx-auto max-w-md rounded-2xl border border-stone-200 bg-white p-4 shadow-lg lg:bottom-4 lg:left-auto lg:right-4 lg:mx-0 dark:border-gray-800 dark:bg-gray-900">
+    <div className="fixed inset-x-3 bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))] z-50 mx-auto max-w-md rounded-2xl border border-stone-200 bg-white p-4 shadow-lg lg:bottom-4 lg:left-auto lg:right-4 lg:mx-0 dark:border-dark-300 dark:bg-dark-700">
       <div className="flex items-center gap-3">
         <div className="flex-1">
-          <p className="text-sm font-semibold text-brand-black dark:text-white">Install Compound</p>
-          <p className="text-sm text-stone-500 dark:text-gray-400">
+          <p className="text-sm font-semibold text-brand-black dark:text-paper">Install Compound</p>
+          <p className="text-sm text-stone-500 dark:text-paper/70">
             Add it to your home screen for one-tap access and notifications.
           </p>
         </div>
         <button
           type="button"
           onClick={dismiss}
-          className="min-h-[44px] rounded-xl px-3 py-2 text-sm font-medium text-stone-500 hover:bg-stone-100 dark:text-gray-400 dark:hover:bg-gray-800"
+          className="min-h-[44px] rounded-xl px-3 py-2 text-sm font-medium text-stone-500 hover:bg-stone-100 dark:text-paper/70 dark:hover:bg-dark-600"
         >
           Not now
         </button>

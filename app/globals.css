@@ -6,28 +6,129 @@
 
 @theme inline {
   --font-sans: var(--font-inter);
-  --color-brand-green: #085041;
-  /* 2026-06-10 a11y: lightened from #EF9F27 so gold text on brand-green
-     meets WCAG AA (4.70:1 vs 4.32:1). Mirror any change to
-     mobile/tailwind.config.js. */
-  --color-brand-gold: #F2A93C;
-  --color-brand-cream: #FAF8F4;
-  --color-brand-black: #1A1A18;
-  --color-brand-green-light: #F0F7F4;
 
-  /* Semantic status tokens. The convention has always been emerald=positive,
-     rose=negative, amber=warn, but only by discipline — these tokens make it
-     structural. New status UI should use text-success / bg-danger-soft / etc.
-     instead of raw palette classes; migrate existing emerald-/rose-/amber-
-     status usages opportunistically as you touch them. Values are the
-     Tailwind palette shades the codebase already renders (600 for text/
-     icons, 50 for soft backgrounds), so a migrated class is pixel-identical. */
-  --color-success: #059669;       /* emerald-600 */
-  --color-success-soft: #ecfdf5;  /* emerald-50  */
-  --color-warning: #d97706;       /* amber-600   */
-  --color-warning-soft: #fffbeb;  /* amber-50    */
-  --color-danger: #e11d48;        /* rose-600    */
-  --color-danger-soft: #fff1f2;   /* rose-50     */
+  /* ── Brand palette (2026-06-11 brand sheet — /logo/brand-sheet.html). ──────
+     Canonical values live in lib/brand.ts (mirrored to packages/shared/
+     brand.ts for mobile + mobile/tailwind.config.js). Never hardcode a hex
+     in a component — use these tokens. */
+  --color-evergreen: #0E5A41;
+  --color-pine: #1C8A64;
+  --color-gold: #D9952B;
+  --color-gold-light: #F2BD55;
+  /* Darkened gold for TEXT on light backgrounds — flat gold fails 4.5:1 on
+     white; gold itself is for decorative/graphical elements only. */
+  --color-gold-deep: #9C6210;
+  --color-mint: #5FC79B;
+  --color-ink: #11281F;
+  --color-sage: #5B7567;
+  --color-paper: #FBFAF4;
+  --color-offwhite: #F4FAF6;
+
+  /* Legacy brand-* names — kept so existing classes keep working, remapped
+     to the new palette (old values were green #085041 / gold #F2A93C /
+     cream #FAF8F4 / black #1A1A18 / green-light #F0F7F4). */
+  --color-brand-green: #0E5A41;       /* evergreen */
+  --color-brand-gold: #D9952B;        /* gold — on dark/green surfaces use
+                                         brand-gold-light for AA text contrast */
+  --color-brand-gold-light: #F2BD55;
+  --color-brand-cream: #FBFAF4;       /* paper */
+  --color-brand-black: #11281F;       /* ink */
+  --color-brand-green-light: #F4FAF6; /* offwhite */
+
+  /* Dark-mode surface scale — deep evergreen, never generic dark gray. */
+  --color-dark-900: #070F0B;
+  --color-dark-800: #0A3B2B; /* page background in dark mode */
+  --color-dark-750: #0D4734; /* alternating sections */
+  --color-dark-700: #0F624A; /* cards */
+  --color-dark-600: #145C46; /* elevated cards / inputs / skeletons */
+  --color-dark-500: #1A6B52;
+  --color-dark-400: #1F7A5D;
+  --color-dark-300: #2A8F6E; /* borders, dividers on dark */
+  --color-dark-200: #3BA882; /* subtle accent borders */
+  --color-dark-100: #5FC79B; /* mint — focus rings, active states on dark */
+
+  /* Semantic status tokens — brand-correct values. Positive = evergreen
+     (mint on dark via dark: variants), warn = gold family (gold-deep for AA
+     text on light), negative = an independent red scale (never brand greens
+     for errors). */
+  --color-success: #0E5A41;       /* evergreen */
+  --color-success-soft: #E8F2EE;  /* evergreen tint 10 */
+  --color-warning: #9C6210;       /* gold-deep — AA text on white */
+  --color-warning-soft: #FDF4E3;  /* gold tint 10 */
+  --color-danger: #C0392B;
+  --color-danger-soft: #FDECEA;
+
+  /* ── Neutral ramp remap ────────────────────────────────────────────────────
+     All five Tailwind neutral families resolve to the same warm, green-tinted
+     ramp derived from paper/sage/ink so no surface ever renders a generic
+     cold gray. 50–200 are paper/evergreen-tinted surfaces+borders, 400–700
+     are the sage text family, 900 is ink. */
+  --color-gray-50: #F4FAF6;
+  --color-gray-100: #E8F2EE;
+  --color-gray-200: #E7E3D6;
+  --color-gray-300: #CBD8CF;
+  --color-gray-400: #A8B5AF;
+  --color-gray-500: #637A6F;
+  --color-gray-600: #5B7567;
+  --color-gray-700: #3A4D44;
+  --color-gray-800: #22352C;
+  --color-gray-900: #11281F;
+  --color-gray-950: #070F0B;
+  --color-slate-50: #F4FAF6;
+  --color-slate-100: #E8F2EE;
+  --color-slate-200: #E7E3D6;
+  --color-slate-300: #CBD8CF;
+  --color-slate-400: #A8B5AF;
+  --color-slate-500: #637A6F;
+  --color-slate-600: #5B7567;
+  --color-slate-700: #3A4D44;
+  --color-slate-800: #22352C;
+  --color-slate-900: #11281F;
+  --color-slate-950: #070F0B;
+  --color-zinc-50: #F4FAF6;
+  --color-zinc-100: #E8F2EE;
+  --color-zinc-200: #E7E3D6;
+  --color-zinc-300: #CBD8CF;
+  --color-zinc-400: #A8B5AF;
+  --color-zinc-500: #637A6F;
+  --color-zinc-600: #5B7567;
+  --color-zinc-700: #3A4D44;
+  --color-zinc-800: #22352C;
+  --color-zinc-900: #11281F;
+  --color-zinc-950: #070F0B;
+  --color-neutral-50: #F4FAF6;
+  --color-neutral-100: #E8F2EE;
+  --color-neutral-200: #E7E3D6;
+  --color-neutral-300: #CBD8CF;
+  --color-neutral-400: #A8B5AF;
+  --color-neutral-500: #637A6F;
+  --color-neutral-600: #5B7567;
+  --color-neutral-700: #3A4D44;
+  --color-neutral-800: #22352C;
+  --color-neutral-900: #11281F;
+  --color-neutral-950: #070F0B;
+  --color-stone-50: #F4FAF6;
+  --color-stone-100: #E8F2EE;
+  --color-stone-200: #E7E3D6;
+  --color-stone-300: #CBD8CF;
+  --color-stone-400: #A8B5AF;
+  --color-stone-500: #637A6F;
+  --color-stone-600: #5B7567;
+  --color-stone-700: #3A4D44;
+  --color-stone-800: #22352C;
+  --color-stone-900: #11281F;
+  --color-stone-950: #070F0B;
+}
+
+/* ── Canonical brand gradients (lib/brand.ts `gradients`) ─────────────────── */
+.bg-gradient-gold {
+  background-image: linear-gradient(0deg, #D9952B, #F2BD55);
+}
+.bg-gradient-deep-evergreen {
+  background-image: linear-gradient(135deg, #0F624A, #0A3B2B);
+}
+.bg-gradient-evergreen-to-deep {
+  background-image: linear-gradient(160deg, #1C8A64, #0E5A41);
 }
 
 html {

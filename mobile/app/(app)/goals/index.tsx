@@ -1,11 +1,10 @@
 import { useState } from "react";
-import { RefreshControl, Text, View } from "react-native";
+import { Pressable, RefreshControl, Text, View } from "react-native";
 import { FlashList } from "@shopify/flash-list";
-import { Pressable } from "react-native";
 import { useRouter } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
 import type { Goal } from "@compound/shared";
-import { formatCurrency } from "@compound/shared";
+import { formatCurrency, formatDate } from "@compound/shared";
 import { api } from "@/lib/api";
 import { queryKeys } from "@/constants/queryKeys";
 import { Screen } from "@/components/layout/Screen";
@@ -80,8 +79,8 @@ function GoalRow({ goal, onPress }: { goal: Goal; onPress: () => void }) {
         </View>
         {!done && goal.projection.forecastDate ? (
           <Text className="mt-1 font-sans text-xs text-muted-foreground">
-            On pace to finish {goal.projection.forecastDate}
-            {goal.targetDate ? ` · target ${goal.targetDate}` : ""}
+            On pace to finish {formatDate(goal.projection.forecastDate)}
+            {goal.targetDate ? ` · target ${formatDate(goal.targetDate)}` : ""}
           </Text>
         ) : null}
       </Card>

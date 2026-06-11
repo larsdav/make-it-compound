@@ -90,12 +90,12 @@ function renderHtml(heading: string, body: string): string {
   return `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${heading} · ${SITE_NAME}</title>
 <style>
-  body { font-family: -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; background:#FAF8F4; margin:0; padding:48px 16px; color:#1A1A18; }
+  body { font-family: -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; background:#FBFAF4; margin:0; padding:48px 16px; color:#11281F; }
   .card { max-width: 480px; margin: 0 auto; background:#fff; border-radius:16px; box-shadow:0 1px 4px rgba(0,0,0,.06); padding:40px 32px; }
-  .eyebrow { font-size:11px; font-weight:700; letter-spacing:.18em; color:#EF9F27; text-transform:uppercase; margin:0 0 8px; }
-  h1 { font-size:22px; font-weight:700; margin:0 0 16px; color:#1A1A18; }
-  p { font-size:14px; line-height:1.6; color:#475569; margin:0 0 12px; }
-  a { color:#085041; }
+  .eyebrow { font-size:11px; font-weight:700; letter-spacing:.18em; color:#D9952B; text-transform:uppercase; margin:0 0 8px; }
+  h1 { font-size:22px; font-weight:700; margin:0 0 16px; color:#11281F; }
+  p { font-size:14px; line-height:1.6; color:#5B7567; margin:0 0 12px; }
+  a { color:#0E5A41; }
 </style></head>
 <body><div class="card">
   <p class="eyebrow">${SITE_NAME}</p>

@@ -111,7 +111,7 @@ export default function CancelSubscriptionFlow({ endsAtFormatted }: Props) {
         ref={openerRef}
         type="button"
         onClick={() => setOpen(true)}
-        className="text-sm text-gray-500 dark:text-gray-400 underline underline-offset-2 hover:text-rose-700 dark:hover:text-rose-400 min-h-11 px-2"
+        className="text-sm text-gray-500 dark:text-paper/70 underline underline-offset-2 hover:text-rose-700 dark:hover:text-rose-400 min-h-11 px-2"
       >
         Cancel subscription
       </button>
@@ -124,17 +124,17 @@ export default function CancelSubscriptionFlow({ endsAtFormatted }: Props) {
             aria-modal="true"
             aria-labelledby="cancel-flow-title"
             tabIndex={-1}
-            className="w-full max-w-md bg-white dark:bg-gray-900 rounded-2xl border border-stone-200 dark:border-gray-800 shadow-xl p-6 space-y-4 outline-none"
+            className="w-full max-w-md bg-white dark:bg-dark-700 rounded-2xl border border-stone-200 dark:border-dark-300 shadow-xl p-6 space-y-4 outline-none"
           >
             {step === "reason" && (
               <>
-                <h2 id="cancel-flow-title" className="text-base font-bold text-brand-black dark:text-white">
+                <h2 id="cancel-flow-title" className="text-base font-bold text-brand-black dark:text-paper">
                   Why are you leaving?
                 </h2>
                 <fieldset className="space-y-1">
                   <legend className="sr-only">Cancellation reason</legend>
                   {CANCELLATION_REASONS.map((r) => (
-                    <label key={r} className="flex items-center gap-3 py-2 px-2 rounded-lg cursor-pointer hover:bg-stone-50 dark:hover:bg-gray-800 min-h-11">
+                    <label key={r} className="flex items-center gap-3 py-2 px-2 rounded-lg cursor-pointer hover:bg-stone-50 dark:hover:bg-dark-600 min-h-11">
                       <input
                         type="radio"
                         name="cancel-reason"
@@ -143,14 +143,14 @@ export default function CancelSubscriptionFlow({ endsAtFormatted }: Props) {
                         onChange={() => setReason(r)}
                         className="h-4 w-4 accent-brand-green"
                       />
-                      <span className="text-sm text-brand-black dark:text-white">
+                      <span className="text-sm text-brand-black dark:text-paper">
                         {CANCELLATION_REASON_LABELS[r]}
                       </span>
                     </label>
                   ))}
                 </fieldset>
                 <div>
-                  <label htmlFor="cancel-details" className="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">
+                  <label htmlFor="cancel-details" className="block text-xs font-medium text-gray-500 dark:text-paper/70 mb-1">
                     Anything else we should know? (optional)
                   </label>
                   <textarea
@@ -159,11 +159,11 @@ export default function CancelSubscriptionFlow({ endsAtFormatted }: Props) {
                     onChange={(e) => setDetails(e.target.value)}
                     maxLength={1000}
                     rows={3}
-                    className="w-full rounded-lg border border-stone-200 dark:border-gray-700 bg-white dark:bg-gray-800 px-3 py-2 text-sm text-brand-black dark:text-white"
+                    className="w-full rounded-lg border border-stone-200 dark:border-dark-200 bg-white dark:bg-dark-600 px-3 py-2 text-sm text-brand-black dark:text-paper"
                   />
                 </div>
                 <div className="flex justify-end gap-2">
-                  <button type="button" onClick={close} className="px-4 py-2 min-h-11 rounded-lg text-sm font-medium text-gray-600 dark:text-gray-300 hover:bg-stone-100 dark:hover:bg-gray-800">
+                  <button type="button" onClick={close} className="px-4 py-2 min-h-11 rounded-lg text-sm font-medium text-gray-600 dark:text-paper/80 hover:bg-stone-100 dark:hover:bg-dark-600">
                     Never mind
                   </button>
                   <button
@@ -180,22 +180,22 @@ export default function CancelSubscriptionFlow({ endsAtFormatted }: Props) {
 
             {step === "pause" && (
               <>
-                <h2 id="cancel-flow-title" className="text-base font-bold text-brand-black dark:text-white">
+                <h2 id="cancel-flow-title" className="text-base font-bold text-brand-black dark:text-paper">
                   Before you go — want to pause instead?
                 </h2>
-                <p className="text-sm text-gray-600 dark:text-gray-300 leading-relaxed">
+                <p className="text-sm text-gray-600 dark:text-paper/80 leading-relaxed">
                   Pause for up to 3 months and keep your data. You won&apos;t be billed while
                   paused, and everything picks up exactly where you left off.
                 </p>
                 <div>
-                  <label htmlFor="pause-months" className="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">
+                  <label htmlFor="pause-months" className="block text-xs font-medium text-gray-500 dark:text-paper/70 mb-1">
                     Pause for
                   </label>
                   <select
                     id="pause-months"
                     value={pauseMonths}
                     onChange={(e) => setPauseMonths(Number(e.target.value) as 1 | 2 | 3)}
-                    className="rounded-lg border border-stone-200 dark:border-gray-700 bg-white dark:bg-gray-800 px-3 py-2 min-h-11 text-sm text-brand-black dark:text-white"
+                    className="rounded-lg border border-stone-200 dark:border-dark-200 bg-white dark:bg-dark-600 px-3 py-2 min-h-11 text-sm text-brand-black dark:text-paper"
                   >
                     <option value={1}>1 month</option>
                     <option value={2}>2 months</option>
@@ -208,7 +208,7 @@ export default function CancelSubscriptionFlow({ endsAtFormatted }: Props) {
                     type="button"
                     onClick={() => setStep("confirm")}
                     disabled={busy}
-                    className="px-4 py-2 min-h-11 rounded-lg text-sm font-medium text-gray-600 dark:text-gray-300 hover:bg-stone-100 dark:hover:bg-gray-800 disabled:opacity-50"
+                    className="px-4 py-2 min-h-11 rounded-lg text-sm font-medium text-gray-600 dark:text-paper/80 hover:bg-stone-100 dark:hover:bg-dark-600 disabled:opacity-50"
                   >
                     No thanks, continue cancelling
                   </button>
@@ -226,24 +226,24 @@ export default function CancelSubscriptionFlow({ endsAtFormatted }: Props) {
 
             {step === "confirm" && (
               <>
-                <h2 id="cancel-flow-title" className="text-base font-bold text-brand-black dark:text-white">
+                <h2 id="cancel-flow-title" className="text-base font-bold text-brand-black dark:text-paper">
                   Confirm cancellation
                 </h2>
-                <p className="text-sm text-gray-600 dark:text-gray-300 leading-relaxed">
+                <p className="text-sm text-gray-600 dark:text-paper/80 leading-relaxed">
                   Your subscription ends on <strong>{endDateText}</strong>. You keep full
                   access and your data is available until then.
                 </p>
-                <p className="text-sm text-gray-600 dark:text-gray-300 leading-relaxed">
+                <p className="text-sm text-gray-600 dark:text-paper/80 leading-relaxed">
                   After that date your bank connections are disconnected and your account is
                   locked, but your budget, categories, and history are <strong>kept — not
                   deleted</strong>. Data is only removed if you delete your account.
                 </p>
-                <p className="text-sm text-gray-600 dark:text-gray-300 leading-relaxed">
+                <p className="text-sm text-gray-600 dark:text-paper/80 leading-relaxed">
                   Changed your mind? Resubscribe anytime at the same price.
                 </p>
                 {error && <p className="text-sm text-rose-700" role="alert">{error}</p>}
                 <div className="flex justify-end gap-2">
-                  <button type="button" onClick={close} disabled={busy} className="px-4 py-2 min-h-11 rounded-lg text-sm font-medium text-gray-600 dark:text-gray-300 hover:bg-stone-100 dark:hover:bg-gray-800 disabled:opacity-50">
+                  <button type="button" onClick={close} disabled={busy} className="px-4 py-2 min-h-11 rounded-lg text-sm font-medium text-gray-600 dark:text-paper/80 hover:bg-stone-100 dark:hover:bg-dark-600 disabled:opacity-50">
                     Keep my subscription
                   </button>
                   <button
@@ -260,10 +260,10 @@ export default function CancelSubscriptionFlow({ endsAtFormatted }: Props) {
 
             {step === "done" && (
               <>
-                <h2 id="cancel-flow-title" className="text-base font-bold text-brand-black dark:text-white">
+                <h2 id="cancel-flow-title" className="text-base font-bold text-brand-black dark:text-paper">
                   Your subscription is set to cancel
                 </h2>
-                <p className="text-sm text-gray-600 dark:text-gray-300 leading-relaxed">
+                <p className="text-sm text-gray-600 dark:text-paper/80 leading-relaxed">
                   It ends on <strong>{endDateText}</strong> and won&apos;t renew. Your data
                   stays safe — resubscribe anytime to pick up where you left off.
                 </p>
@@ -277,10 +277,10 @@ export default function CancelSubscriptionFlow({ endsAtFormatted }: Props) {
 
             {step === "paused" && (
               <>
-                <h2 id="cancel-flow-title" className="text-base font-bold text-brand-black dark:text-white">
+                <h2 id="cancel-flow-title" className="text-base font-bold text-brand-black dark:text-paper">
                   Your subscription is paused
                 </h2>
-                <p className="text-sm text-gray-600 dark:text-gray-300 leading-relaxed">
+                <p className="text-sm text-gray-600 dark:text-paper/80 leading-relaxed">
                   You won&apos;t be billed while paused
                   {resumesAt
                     ? <> — billing resumes on <strong>{new Date(resumesAt).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })}</strong></>

@@ -72,7 +72,7 @@ export default function ClientTransactions({ transactions, categories }: Props) 
   return (
     <section>
       <div className="flex flex-wrap items-center gap-3 mb-3">
-        <h2 className="text-sm font-bold text-brand-black dark:text-white">Recent Transactions</h2>
+        <h2 className="text-sm font-bold text-brand-black dark:text-paper">Recent Transactions</h2>
         <div className="flex flex-wrap gap-2 sm:ml-auto">
           <input
             type="search"
@@ -80,12 +80,12 @@ export default function ClientTransactions({ transactions, categories }: Props) 
             onChange={(e) => resetPageThen(() => setQuery(e.target.value))}
             placeholder="Search merchant or category…"
             aria-label="Search transactions"
-            className="rounded-lg border border-stone-200 dark:border-gray-700 px-3 py-1.5 text-xs bg-white dark:bg-gray-900 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green min-w-[180px]"
+            className="rounded-lg border border-stone-200 dark:border-dark-200 px-3 py-1.5 text-xs bg-white dark:bg-dark-700 text-brand-black dark:text-paper focus:outline-none focus:ring-2 focus:ring-brand-green min-w-[180px]"
           />
           <select
             value={monthFilter}
             onChange={(e) => resetPageThen(() => setMonthFilter(e.target.value))}
-            className="rounded-lg border border-stone-200 dark:border-gray-700 px-3 py-1.5 text-xs bg-white dark:bg-gray-900 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green"
+            className="rounded-lg border border-stone-200 dark:border-dark-200 px-3 py-1.5 text-xs bg-white dark:bg-dark-700 text-brand-black dark:text-paper focus:outline-none focus:ring-2 focus:ring-brand-green"
             aria-label="Filter by month"
           >
             <option value="all">All months</option>
@@ -98,7 +98,7 @@ export default function ClientTransactions({ transactions, categories }: Props) 
           <select
             value={categoryFilter}
             onChange={(e) => resetPageThen(() => setCategoryFilter(e.target.value))}
-            className="rounded-lg border border-stone-200 dark:border-gray-700 px-3 py-1.5 text-xs bg-white dark:bg-gray-900 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green"
+            className="rounded-lg border border-stone-200 dark:border-dark-200 px-3 py-1.5 text-xs bg-white dark:bg-dark-700 text-brand-black dark:text-paper focus:outline-none focus:ring-2 focus:ring-brand-green"
             aria-label="Filter by category"
           >
             <option value="all">All categories</option>
@@ -109,12 +109,12 @@ export default function ClientTransactions({ transactions, categories }: Props) 
         </div>
       </div>
 
-      <div className="bg-white dark:bg-gray-900 rounded-2xl overflow-hidden shadow-sm overflow-x-auto">
+      <div className="bg-white dark:bg-dark-700 rounded-2xl overflow-hidden shadow-sm overflow-x-auto">
         {visible.length === 0 ? (
-          <p className="px-6 py-8 text-sm text-gray-500 dark:text-gray-400 text-center">No transactions match this filter.</p>
+          <p className="px-6 py-8 text-sm text-gray-500 dark:text-paper/70 text-center">No transactions match this filter.</p>
         ) : (
           <table className="w-full min-w-[480px] text-sm">
-            <thead className="bg-stone-50 dark:bg-gray-800 text-xs text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+            <thead className="bg-stone-50 dark:bg-dark-600 text-xs text-gray-500 dark:text-paper/70 uppercase tracking-wider">
               <tr>
                 <th className="text-left px-6 py-3">Date</th>
                 <th className="text-left px-6 py-3">Merchant</th>
@@ -124,13 +124,13 @@ export default function ClientTransactions({ transactions, categories }: Props) 
             </thead>
             <tbody>
               {paged.map((t) => (
-                <tr key={t.id} className="border-t border-stone-100 dark:border-gray-800">
-                  <td className="px-6 py-3 text-gray-500 dark:text-gray-400">{t.date}</td>
-                  <td className="px-6 py-3 text-brand-black dark:text-white">{t.merchant_name ?? t.name}</td>
-                  <td className="px-6 py-3 text-gray-500 dark:text-gray-400">
+                <tr key={t.id} className="border-t border-stone-100 dark:border-dark-300">
+                  <td className="px-6 py-3 text-gray-500 dark:text-paper/70">{t.date}</td>
+                  <td className="px-6 py-3 text-brand-black dark:text-paper">{t.merchant_name ?? t.name}</td>
+                  <td className="px-6 py-3 text-gray-500 dark:text-paper/70">
                     {(t.splits ?? []).length > 0 ? (
                       <span className="flex flex-col gap-0.5">
-                        <span className="text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">⇄ Split</span>
+                        <span className="text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-paper/70">⇄ Split</span>
                         {t.splits!.map((s, i) => (
                           <span key={i} className="text-xs">
                             {(s.category_name ?? "Uncategorized")} · {fmt(Math.abs(s.amount_cents))}
@@ -150,7 +150,7 @@ export default function ClientTransactions({ transactions, categories }: Props) 
       </div>
 
       {visible.length > 0 && (
-        <div className="flex items-center justify-between gap-3 mt-3 text-xs text-gray-500 dark:text-gray-400">
+        <div className="flex items-center justify-between gap-3 mt-3 text-xs text-gray-500 dark:text-paper/70">
           <span className="tabular-nums">
             {safePage * PAGE_SIZE + 1}–{Math.min((safePage + 1) * PAGE_SIZE, visible.length)} of {visible.length}
           </span>
@@ -160,7 +160,7 @@ export default function ClientTransactions({ transactions, categories }: Props) 
                 type="button"
                 onClick={() => setPage(safePage - 1)}
                 disabled={safePage === 0}
-                className="px-3 py-1.5 rounded-lg border border-stone-200 dark:border-gray-700 font-semibold disabled:opacity-40 hover:bg-stone-50 dark:hover:bg-gray-800"
+                className="px-3 py-1.5 rounded-lg border border-stone-200 dark:border-dark-200 font-semibold disabled:opacity-40 hover:bg-stone-50 dark:hover:bg-dark-600"
               >
                 ← Prev
               </button>
@@ -169,7 +169,7 @@ export default function ClientTransactions({ transactions, categories }: Props) 
                 type="button"
                 onClick={() => setPage(safePage + 1)}
                 disabled={safePage >= pageCount - 1}
-                className="px-3 py-1.5 rounded-lg border border-stone-200 dark:border-gray-700 font-semibold disabled:opacity-40 hover:bg-stone-50 dark:hover:bg-gray-800"
+                className="px-3 py-1.5 rounded-lg border border-stone-200 dark:border-dark-200 font-semibold disabled:opacity-40 hover:bg-stone-50 dark:hover:bg-dark-600"
               >
                 Next →
               </button>
@@ -179,7 +179,7 @@ export default function ClientTransactions({ transactions, categories }: Props) 
       )}
 
       {transactions.length === 300 && (
-        <p className="text-xs text-gray-500 dark:text-gray-400 mt-2 text-right">Showing the most recent 300 transactions.</p>
+        <p className="text-xs text-gray-500 dark:text-paper/70 mt-2 text-right">Showing the most recent 300 transactions.</p>
       )}
     </section>
   );

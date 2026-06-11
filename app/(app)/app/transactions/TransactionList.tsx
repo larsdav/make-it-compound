@@ -280,7 +280,7 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
           className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-sm font-semibold transition-colors border ${
             selectMode
               ? "bg-brand-black text-white border-brand-black"
-              : "bg-white dark:bg-gray-900 border-stone-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:border-gray-300 dark:hover:border-gray-600"
+              : "bg-white dark:bg-dark-700 border-stone-200 dark:border-dark-200 text-gray-600 dark:text-paper/80 hover:border-gray-300 dark:hover:border-dark-200"
           }`}
         >
           <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -292,7 +292,7 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
           <button
             type="button"
             onClick={toggleSelectAll}
-            className="text-xs text-gray-500 dark:text-gray-400 hover:text-brand-black dark:hover:text-white transition-colors"
+            className="text-xs text-gray-500 dark:text-paper/70 hover:text-brand-black dark:hover:text-paper transition-colors"
           >
             {selectedIds.size === dates.flatMap(d => grouped[d]!).length ? "Deselect all" : "Select all"}
           </button>
@@ -311,21 +311,21 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
         </div>
       )}
       {showAddForm && accounts.length > 0 && (
-        <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none p-5 mb-4 border border-brand-green/20">
-          <h3 className="text-sm font-bold text-brand-black dark:text-white mb-4">Add Transaction</h3>
+        <div className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm dark:shadow-none p-5 mb-4 border border-brand-green/20">
+          <h3 className="text-sm font-bold text-brand-black dark:text-paper mb-4">Add Transaction</h3>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label htmlFor="add-txn-date" className="block text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1.5">Date</label>
+              <label htmlFor="add-txn-date" className="block text-xs font-semibold text-gray-500 dark:text-paper/70 uppercase tracking-wider mb-1.5">Date</label>
               <input
                 id="add-txn-date"
                 type="date"
                 value={addForm.date}
                 onChange={e => setAddForm(f => ({ ...f, date: e.target.value }))}
-                className="w-full px-3 py-2 border border-stone-200 dark:border-gray-600 rounded-xl text-sm text-brand-black dark:text-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-brand-green"
+                className="w-full px-3 py-2 border border-stone-200 dark:border-dark-200 rounded-xl text-sm text-brand-black dark:text-paper dark:bg-dark-600 focus:outline-none focus:ring-2 focus:ring-brand-green"
               />
             </div>
             <div>
-              <label htmlFor="add-txn-name" className="block text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1.5">Merchant / Name</label>
+              <label htmlFor="add-txn-name" className="block text-xs font-semibold text-gray-500 dark:text-paper/70 uppercase tracking-wider mb-1.5">Merchant / Name</label>
               <input
                 id="add-txn-name"
                 type="text"
@@ -333,11 +333,11 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
                 onChange={e => { setAddForm(f => ({ ...f, name: e.target.value })); setAddError(null); }}
                 placeholder="e.g. Whole Foods"
                 maxLength={200}
-                className="w-full px-3 py-2 border border-stone-200 dark:border-gray-600 rounded-xl text-sm text-brand-black dark:text-white dark:bg-gray-800 placeholder:text-gray-400 dark:placeholder:text-gray-500 focus:outline-none focus:ring-2 focus:ring-brand-green"
+                className="w-full px-3 py-2 border border-stone-200 dark:border-dark-200 rounded-xl text-sm text-brand-black dark:text-paper dark:bg-dark-600 placeholder:text-gray-400 dark:placeholder:text-paper/50 focus:outline-none focus:ring-2 focus:ring-brand-green"
               />
             </div>
             <div>
-              <label htmlFor="add-txn-amount" className="block text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1.5">Amount</label>
+              <label htmlFor="add-txn-amount" className="block text-xs font-semibold text-gray-500 dark:text-paper/70 uppercase tracking-wider mb-1.5">Amount</label>
               <div className="flex gap-2 items-center">
                 <div className="relative flex-1">
                   <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm">$</span>
@@ -348,21 +348,21 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
                     value={addForm.amount}
                     onChange={e => { setAddForm(f => ({ ...f, amount: e.target.value })); setAddError(null); }}
                     placeholder="0.00"
-                    className="w-full pl-7 pr-3 py-2 border border-stone-200 dark:border-gray-600 rounded-xl text-sm text-brand-black dark:text-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-brand-green"
+                    className="w-full pl-7 pr-3 py-2 border border-stone-200 dark:border-dark-200 rounded-xl text-sm text-brand-black dark:text-paper dark:bg-dark-600 focus:outline-none focus:ring-2 focus:ring-brand-green"
                   />
                 </div>
-                <div className="flex rounded-xl border border-stone-200 dark:border-gray-700 overflow-hidden shrink-0">
+                <div className="flex rounded-xl border border-stone-200 dark:border-dark-200 overflow-hidden shrink-0">
                   <button
                     type="button"
                     onClick={() => setAddForm(f => ({ ...f, is_income: false }))}
-                    className={`px-3 py-2 text-xs font-semibold transition-colors ${!addForm.is_income ? "bg-brand-black text-white" : "bg-white dark:bg-gray-800 text-gray-500 dark:text-gray-400 hover:bg-stone-50 dark:hover:bg-gray-700"}`}
+                    className={`px-3 py-2 text-xs font-semibold transition-colors ${!addForm.is_income ? "bg-brand-black text-white" : "bg-white dark:bg-dark-600 text-gray-500 dark:text-paper/70 hover:bg-stone-50 dark:hover:bg-dark-500"}`}
                   >
                     Expense
                   </button>
                   <button
                     type="button"
                     onClick={() => setAddForm(f => ({ ...f, is_income: true }))}
-                    className={`px-3 py-2 text-xs font-semibold transition-colors ${addForm.is_income ? "bg-brand-green text-white" : "bg-white dark:bg-gray-800 text-gray-500 dark:text-gray-400 hover:bg-stone-50 dark:hover:bg-gray-700"}`}
+                    className={`px-3 py-2 text-xs font-semibold transition-colors ${addForm.is_income ? "bg-brand-green text-white" : "bg-white dark:bg-dark-600 text-gray-500 dark:text-paper/70 hover:bg-stone-50 dark:hover:bg-dark-500"}`}
                   >
                     Income
                   </button>
@@ -370,12 +370,12 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
               </div>
             </div>
             <div>
-              <label htmlFor="add-txn-category" className="block text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1.5">Category</label>
+              <label htmlFor="add-txn-category" className="block text-xs font-semibold text-gray-500 dark:text-paper/70 uppercase tracking-wider mb-1.5">Category</label>
               <select
                 id="add-txn-category"
                 value={addForm.category_id}
                 onChange={e => { setAddForm(f => ({ ...f, category_id: e.target.value })); if (e.target.value) recordRecentCategory(e.target.value); }}
-                className="w-full px-3 py-2 border border-stone-200 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-800 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green"
+                className="w-full px-3 py-2 border border-stone-200 dark:border-dark-200 rounded-xl text-sm bg-white dark:bg-dark-600 text-brand-black dark:text-paper focus:outline-none focus:ring-2 focus:ring-brand-green"
               >
                 <option value="">Uncategorized</option>
                 <CategoryOptions categories={allCategories} />
@@ -383,12 +383,12 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
             </div>
             {accounts.length > 0 && (
               <div>
-                <label htmlFor="add-txn-account" className="block text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1.5">Account</label>
+                <label htmlFor="add-txn-account" className="block text-xs font-semibold text-gray-500 dark:text-paper/70 uppercase tracking-wider mb-1.5">Account</label>
                 <select
                   id="add-txn-account"
                   value={addForm.account_id}
                   onChange={e => setAddForm(f => ({ ...f, account_id: e.target.value }))}
-                  className="w-full px-3 py-2 border border-stone-200 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-800 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green"
+                  className="w-full px-3 py-2 border border-stone-200 dark:border-dark-200 rounded-xl text-sm bg-white dark:bg-dark-600 text-brand-black dark:text-paper focus:outline-none focus:ring-2 focus:ring-brand-green"
                 >
                   <option value="">No account</option>
                   {accounts.map(a => (
@@ -398,7 +398,7 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
               </div>
             )}
             <div className={accounts.length > 0 ? "" : "sm:col-span-2"}>
-              <label htmlFor="add-txn-notes" className="block text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1.5">Notes</label>
+              <label htmlFor="add-txn-notes" className="block text-xs font-semibold text-gray-500 dark:text-paper/70 uppercase tracking-wider mb-1.5">Notes</label>
               <input
                 id="add-txn-notes"
                 type="text"
@@ -406,7 +406,7 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
                 onChange={e => setAddForm(f => ({ ...f, notes: e.target.value }))}
                 placeholder="Optional note"
                 maxLength={500}
-                className="w-full px-3 py-2 border border-stone-200 dark:border-gray-600 rounded-xl text-sm text-brand-black dark:text-white dark:bg-gray-800 placeholder:text-gray-400 dark:placeholder:text-gray-500 focus:outline-none focus:ring-2 focus:ring-brand-green"
+                className="w-full px-3 py-2 border border-stone-200 dark:border-dark-200 rounded-xl text-sm text-brand-black dark:text-paper dark:bg-dark-600 placeholder:text-gray-400 dark:placeholder:text-paper/50 focus:outline-none focus:ring-2 focus:ring-brand-green"
               />
             </div>
           </div>
@@ -417,7 +417,7 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
             <button
               type="button"
               onClick={() => { setShowAddForm(false); setAddError(null); }}
-              className="px-4 py-2 text-sm text-gray-500 dark:text-gray-400 hover:text-brand-black dark:hover:text-white rounded-xl hover:bg-stone-100 dark:hover:bg-gray-800 transition-colors"
+              className="px-4 py-2 text-sm text-gray-500 dark:text-paper/70 hover:text-brand-black dark:hover:text-paper rounded-xl hover:bg-stone-100 dark:hover:bg-dark-600 transition-colors"
             >
               Cancel
             </button>
@@ -490,21 +490,21 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
           return (
           <div key={date}>
             <div className="flex items-center gap-3 mb-3">
-              <p className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+              <p className="text-xs font-bold text-gray-500 dark:text-paper/70 uppercase tracking-wider">
                 {formatDateHeader(date)}
               </p>
-              <div className="flex-1 h-px bg-stone-200 dark:bg-gray-700" />
+              <div className="flex-1 h-px bg-stone-200 dark:bg-dark-500" />
               {/* Show income separately on days it landed so a payday doesn't
                   read as a low-spend day. Outflow stays the default figure. */}
               {dayIncome > 0 && (
                 <p className="text-xs font-semibold text-brand-green">+{fmt(dayIncome)}</p>
               )}
               {daySpend > 0 && (
-                <p className="text-xs text-gray-500 dark:text-gray-400">{fmt(daySpend)}</p>
+                <p className="text-xs text-gray-500 dark:text-paper/70">{fmt(daySpend)}</p>
               )}
             </div>
 
-            <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none divide-y divide-stone-50 dark:divide-gray-800 overflow-hidden">
+            <div className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm dark:shadow-none divide-y divide-stone-50 dark:divide-dark-300 overflow-hidden">
               {grouped[date]!.map(t => (
                 <div key={t.id} className={`flex items-stretch ${selectMode ? "pr-0" : ""}`}>
                   {selectMode && (

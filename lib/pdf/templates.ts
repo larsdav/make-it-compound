@@ -22,7 +22,7 @@ function escapeHtml(s: string): string {
 
 const BRAND_CSS = `
   :root {
-    --brand-green: #085041;
+    --brand-green: #0E5A41;
     --brand-black: #1e1e18;
     --ink-soft:    #3c3c32;
     --ink-mute:    #78786e;
@@ -155,9 +155,9 @@ const BRAND_CSS = `
     background: var(--paper-soft);
     color: var(--ink-mute);
   }
-  .badge.on-track { background: #d8f0e6; color: #085041; }
+  .badge.on-track { background: #d8f0e6; color: #0E5A41; }
   .badge.off-track { background: #fde6e6; color: #b91c1c; }
-  .badge.achieved { background: #085041; color: #fff; }
+  .badge.achieved { background: #0E5A41; color: #fff; }
 `;
 
 function fmtCents(cents: number, maxDigits = 0): string {

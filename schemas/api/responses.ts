@@ -35,6 +35,10 @@ export const accountSchema = z.object({
   currentBalanceCents:   z.number(),
   availableBalanceCents: z.number().nullable(),
   balanceUpdatedAt:      z.string().nullable(),
+  /** plaid_items.last_synced_at for the account's item — the stamp the web
+   *  accounts page shows as "Synced X ago" (balanceUpdatedAt moves on a
+   *  different cadence and must not drive that label). Null for manual rows. */
+  lastSyncedAt:          z.string().nullable(),
   plaidItemId:           z.string().nullable(),
   isManual:              z.boolean(),
   createdAt:             z.string(),
@@ -288,6 +292,14 @@ export const billsResponseSchema = z.object({
     /** Sub-monthly cadence in days (7 = weekly, 14 = biweekly, 15 = semi-
      *  monthly); null for monthly+. */
     frequencyDays:   z.number().nullable(),
+    /** "YYYY-MM-DD" of the most recent observed charge — the anchor for
+     *  projecting sub-monthly occurrence days (shared utils/bills math). */
+    lastDate:        z.string().nullable(),
+    /** "YYYY-MM" of the most recent charge month — the quarterly/annual
+     *  cadence anchor for billHitsMonth. */
+    anchorMonth:     z.string().nullable(),
+    /** User-pinned expected amount (wins over typicalCents); null = none. */
+    expectedCents:   z.number().nullable(),
   })),
   income: z.array(z.object({
     source:        z.string(),
@@ -455,6 +467,13 @@ export const mobileDashboardResponseSchema = z.object({
   totalIncomeCents:   z.number(),
   totalBudgetedCents: z.number(),
   savedCents:         z.number(), // income − spend (can be negative)
+  /** Web dashboard hero's Safe-to-Spend: income − spend − upcoming bills −
+   *  goal earmarks. Negative = committed more than this month's income.
+   *  Optional so clients tolerate a server that predates the field (deploy
+   *  ordering) — hide the card when absent. */
+  safeToSpendCents:   z.number().optional(),
+  /** round(safeToSpendCents / daysLeft) — clamp to ≥0 for display. */
+  safePerDayCents:    z.number().optional(),
   topCategories: z.array(z.object({
     categoryId:    z.string(),
     name:          z.string(),

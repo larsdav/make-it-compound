@@ -8,15 +8,15 @@ export const metadata: Metadata = {
 
 export default function AccountDeletedPage() {
   return (
-    <div className="min-h-screen flex items-center justify-center bg-stone-50 dark:bg-gray-950 px-6">
+    <div className="min-h-screen flex items-center justify-center bg-stone-50 dark:bg-dark-800 px-6">
       <div className="max-w-md w-full text-center">
-        <div className="w-16 h-16 rounded-full bg-stone-100 dark:bg-gray-800 flex items-center justify-center mx-auto mb-6 text-3xl">
+        <div className="w-16 h-16 rounded-full bg-stone-100 dark:bg-dark-600 flex items-center justify-center mx-auto mb-6 text-3xl">
           ✓
         </div>
-        <h1 className="text-2xl font-bold text-brand-black dark:text-white mb-3">
+        <h1 className="text-2xl font-bold text-brand-black dark:text-paper mb-3">
           Your account has been deleted
         </h1>
-        <p className="text-sm text-gray-500 dark:text-gray-400 mb-8 leading-relaxed">
+        <p className="text-sm text-gray-500 dark:text-paper/70 mb-8 leading-relaxed">
           All your financial data, transactions, and account information have been permanently removed.
           Any linked bank connections have been disconnected.
         </p>

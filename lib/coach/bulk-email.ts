@@ -114,17 +114,17 @@ function renderHtml(input: {
 }): string {
   const paragraphs = input.body
     .split(/\n{2,}/)
-    .map((p) => `<p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">${escapeHtml(p.trim())}</p>`)
+    .map((p) => `<p style="margin:0 0 16px;font-size:15px;color:#5B7567;line-height:1.6">${escapeHtml(p.trim())}</p>`)
     .join("");
-  return `<!DOCTYPE html><html><body style="font-family:sans-serif;background:#FAF8F4;margin:0;padding:32px 16px">
+  return `<!DOCTYPE html><html><body style="font-family:sans-serif;background:#FBFAF4;margin:0;padding:32px 16px">
   <div style="max-width:560px;margin:0 auto;background:#fff;border-radius:12px;overflow:hidden;box-shadow:0 1px 4px rgba(0,0,0,.06)">
-    <div style="background:#085041;padding:20px 28px"><span style="font-size:16px;font-weight:700;color:#fff">Make It <span style="color:#EF9F27">Compound</span></span></div>
+    <div style="background:#0E5A41;padding:20px 28px"><span style="font-size:16px;font-weight:700;color:#fff">Make It <span style="color:#D9952B">Compound</span></span></div>
     <div style="padding:24px 28px">
-      <h1 style="margin:0 0 16px;font-size:18px;color:#1A1A18">${escapeHtml(input.greeting)},</h1>
+      <h1 style="margin:0 0 16px;font-size:18px;color:#11281F">${escapeHtml(input.greeting)},</h1>
       ${paragraphs}
-      <p style="margin:24px 0 0;font-size:13px;color:#94a3b8;line-height:1.5">
+      <p style="margin:24px 0 0;font-size:13px;color:#A8B5AF;line-height:1.5">
         Sent by ${escapeHtml(input.coachName)} via Compound.${input.personalize ? " This message was drafted with AI assistance." : ""}
-        <a href="${input.siteUrl}/app/settings/notifications" style="color:#94a3b8;text-decoration:underline">Manage notifications</a>
+        <a href="${input.siteUrl}/app/settings/notifications" style="color:#A8B5AF;text-decoration:underline">Manage notifications</a>
       </p>
     </div>
   </div>

@@ -11,8 +11,8 @@ import { dirname, join } from "node:path";
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const OUT = join(__dirname, "..", "public", "og-image.png");
 
-const GREEN = "#085041";
-const GOLD = "#EF9F27";
+const GREEN = "#0E5A41";
+const GOLD = "#D9952B";
 
 const el = {
   type: "div",

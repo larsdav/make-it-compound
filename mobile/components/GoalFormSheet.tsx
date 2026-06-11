@@ -1,14 +1,13 @@
 import { useEffect, useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { useMutation } from "@tanstack/react-query";
-import DateTimePicker from "@react-native-community/datetimepicker";
 import * as Haptics from "expo-haptics";
 import type { Goal } from "@compound/shared";
 import { api } from "../lib/api";
 import { queryKeys } from "../constants/queryKeys";
 import { queryClient } from "../lib/queryClient";
 import { messageForError } from "../lib/errors/messages";
-import { BottomSheet, Button, CurrencyInput, Input, useToast } from "./ui";
+import { BottomSheet, Button, CurrencyInput, DateField, Input, useToast } from "./ui";
 import { colors } from "../constants/colors";
 import { MIN_TOUCH_TARGET } from "../constants/spacing";
 
@@ -95,7 +94,7 @@ export function GoalFormSheet({ isOpen, onClose, goal }: GoalFormSheetProps) {
             >
               <Text
                 className="font-sans text-sm font-medium"
-                style={{ color: type === t.value ? "#FFFFFF" : colors.foreground }}
+                style={{ color: type === t.value ? colors.onPrimary : colors.foreground }}
               >
                 {t.label}
               </Text>
@@ -136,14 +135,7 @@ export function GoalFormSheet({ isOpen, onClose, goal }: GoalFormSheetProps) {
           <Text className="font-sans text-sm font-medium text-foreground">Set a target date</Text>
         </Pressable>
         {hasDate ? (
-          <DateTimePicker
-            value={targetDate}
-            mode="date"
-            minimumDate={new Date()}
-            onChange={(_e, d) => {
-              if (d) setTargetDate(d);
-            }}
-          />
+          <DateField value={targetDate} minimumDate={new Date()} onChange={setTargetDate} />
         ) : null}
         <View className="mt-5 pb-8">
           <Button

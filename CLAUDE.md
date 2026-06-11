@@ -51,6 +51,37 @@ specs.
 
 ---
 
+## Brand (2026-06-11 rebrand — brand sheet is law)
+
+All colors come from **`lib/brand.ts`** (web) or **`packages/shared/brand.ts`**
+(mobile — identical mirror; mobile can't reach `lib/`). **Never hardcode a hex
+value in a component.** The visual spec is `/public/brand/brand-sheet.html`
+(source assets in `/logo`). Palette: Evergreen `#0E5A41` (primary), Pine
+`#1C8A64`, Gold `#D9952B` (gradient to Gold-Light `#F2BD55`), Mint `#5FC79B`,
+Ink `#11281F` (text), Sage `#5B7567` (muted text), Paper `#FBFAF4` (light bg),
+Off-white `#F4FAF6`.
+
+- **Token definition sites (keep in sync, they can't import each other):**
+  `lib/brand.ts` ↔ `packages/shared/brand.ts` ↔ the `@theme` block in
+  `app/globals.css` (Tailwind v4) ↔ `mobile/tailwind.config.js` (NativeWind).
+- **Dark mode is deep evergreen, NOT generic dark gray** — the `dark-900…100`
+  scale in the token files (page `dark-800 #0A3B2B`, cards `dark-700 #0F624A`,
+  borders `dark-300 #2A8F6E`, text = warm `paper`, not pure white). Dark mode
+  exists on the **portal** (`/app`, `/coach`, `/admin`) and the **mobile app**
+  only; the **marketing site is light-only** by design.
+- The Tailwind neutral families (`gray/slate/zinc/neutral/stone-*`) are
+  remapped in `app/globals.css` to a warm green-tinted ramp — using them is
+  fine, they can no longer render a cold gray.
+- Gold as TEXT on light surfaces uses `gold-deep #9C6210` (flat gold fails
+  AA); gold text on dark/green surfaces uses `gold-light #F2BD55`. On dark
+  surfaces primary interactive is Pine/Mint (evergreen fails contrast).
+- Canonical gradients (CSS utilities in globals.css): `bg-gradient-gold`
+  (0deg D9952B→F2BD55), `bg-gradient-deep-evergreen` (135deg 0F624A→0A3B2B,
+  heroes/featured cards), `bg-gradient-evergreen-to-deep` (160deg, CTA bands).
+- The marketing **footer is always dark** (`dark-800`, reversed logo). Logo
+  variants: `logo-horizontal.svg` on light, `logo-horizontal-reversed.svg` on
+  dark — never tint/filter a logo.
+
 ## Mobile app (rebuilt 2026-06-09/10 — Sessions 1–5 COMPLETE, full web parity)
 
 The previous client at `apps/mobile/` was **deleted and replaced** by a
@@ -127,6 +158,33 @@ NOT an npm workspace (own `node_modules` + lockfile; see gotchas above).
 - **Coach zone is read-only on client data.** `(coach)` screens may mutate
   only coach-owned resources (session notes, invites, messages); there is no
   client-data write path on the coach REST mirrors — don't add one.
+- **Date inputs:** always `DateField` from `components/ui` — never render
+  `@react-native-community/datetimepicker` inline (on Android it mounts a
+  one-shot dialog: pops on mount, can't reopen, and two stack).
+- **Recurring cadence math:** monthly totals/occurrence counts come from
+  `@compound/shared` `utils/bills.ts` (`billsMonthTotalCents` etc., the web
+  calendar's projection) — never sum `typicalCents` once per merchant.
+- **Budget target editors operate on the RAW target** (`budgetedCents −
+  rolloverCents`) — prefilling the envelope compounds rollover into the
+  target on save (2026-06-11 audit bug).
+- **New aggregate fields mobile consumes are `.optional()`** in
+  `schemas/api/responses.ts` with a UI guard, so an app build that ships
+  before the server deploy degrades instead of rendering NaN.
+- **Colors:** only `constants/colors.ts` tokens (incl. `onPrimary`,
+  `warningSurface`, `dangerSurface`, `backdrop`, `shadow`, `ripple`); the
+  category color presets in `settings/categories.tsx` are the one
+  sanctioned hex list (user-pickable data mirroring the web manager).
+- **Theming (2026-06-11):** mobile has dark mode. The exported `colors`
+  object is theme-DYNAMIC (getter-backed; flipped by
+  `contexts/ThemeContext.tsx`) — never snapshot `colors.x` into a
+  module-level constant; read it inside render. The NativeWind semantic
+  classes (`bg-background`, `text-foreground`, `bg-surface`, `border-border`,
+  …) resolve through CSS variables injected by ThemeProvider and flip
+  automatically; opacity modifiers (`bg-primary/50`) do NOT work on those
+  var()-backed tokens — use a dedicated token (e.g. `warningSurface`).
+  Preference (System/Light/Dark) lives in Settings → Appearance, persisted in
+  secure-store under `mic-theme-mode`; "System" follows the device theme.
+  Dark surfaces are the deep-evergreen scale, never generic dark gray.
 
 **New screen checklist:** import types from `@compound/shared` → use
 `queryKeys` + `api.*` → wrap in `<Screen>` → implement loading (skeleton) /

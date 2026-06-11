@@ -22,7 +22,7 @@ export function AddNoteForm({ clientId, today }: { clientId: string; today: stri
           type="date"
           defaultValue={today}
           max={today}
-          className="mt-1 block w-full rounded-lg border border-stone-200 dark:border-gray-700 px-3 py-2 text-sm"
+          className="mt-1 block w-full rounded-lg border border-stone-200 dark:border-dark-200 px-3 py-2 text-sm"
         />
       </label>
       <label className="block">
@@ -34,7 +34,7 @@ export function AddNoteForm({ clientId, today }: { clientId: string; today: stri
           maxLength={20000}
           rows={6}
           placeholder="What happened in this session? What's the plan for next?"
-          className="mt-1 block w-full rounded-lg border border-stone-200 dark:border-gray-700 px-3 py-2 text-sm resize-y"
+          className="mt-1 block w-full rounded-lg border border-stone-200 dark:border-dark-200 px-3 py-2 text-sm resize-y"
         />
       </label>
       {error && <p role="alert" className="text-sm text-rose-600 dark:text-rose-400">{error}</p>}
@@ -65,7 +65,7 @@ export function EditNoteForm({
         name="note"
         defaultValue={defaultNote}
         rows={Math.max(3, Math.min(20, defaultNote.split("\n").length + 1))}
-        className="block w-full rounded-lg border border-stone-200 dark:border-gray-700 px-3 py-2 text-sm resize-y"
+        className="block w-full rounded-lg border border-stone-200 dark:border-dark-200 px-3 py-2 text-sm resize-y"
       />
       {error && <p role="alert" className="text-sm text-rose-600 dark:text-rose-400">{error}</p>}
       <div className="flex justify-end items-center gap-3">
@@ -102,7 +102,7 @@ function SubmitButton({
   const className =
     tone === "primary"
       ? "px-4 py-2 rounded-lg bg-brand-green text-white font-semibold text-sm hover:bg-brand-green/85 disabled:opacity-60"
-      : "text-xs px-3 py-1.5 rounded-lg bg-stone-100 dark:bg-gray-800 hover:bg-stone-200 disabled:opacity-60";
+      : "text-xs px-3 py-1.5 rounded-lg bg-stone-100 dark:bg-dark-600 hover:bg-stone-200 disabled:opacity-60";
   return (
     <button type="submit" disabled={pending} className={className}>
       {pending ? pendingLabel : label}

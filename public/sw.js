@@ -77,9 +77,9 @@ const OFFLINE_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Offline · Compound</title>
 <style>html,body{height:100%;margin:0}body{display:flex;align-items:center;justify-content:center;
-font-family:system-ui,sans-serif;background:#FAF8F4;color:#1A1A18;text-align:center;padding:24px}
+font-family:system-ui,sans-serif;background:#FBFAF4;color:#11281F;text-align:center;padding:24px}
 .card{max-width:360px}h1{font-size:20px;margin:0 0 8px}p{color:#475569;margin:0 0 20px}
-button{padding:12px 20px;background:#085041;color:#fff;border:0;border-radius:12px;font-weight:600;cursor:pointer}</style>
+button{padding:12px 20px;background:#0E5A41;color:#fff;border:0;border-radius:12px;font-weight:600;cursor:pointer}</style>
 </head><body><div class="card"><h1>You're offline</h1>
 <p>Compound needs a connection to load your latest numbers. Reconnect and try again.</p>
 <button onclick="location.reload()">Retry</button></div></body></html>`;

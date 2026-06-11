@@ -47,10 +47,10 @@ interface SystemCategorySpec {
 }
 
 const SYSTEM_CATEGORY_SPECS: SystemCategorySpec[] = [
-  { name: SYSTEM_CATEGORY_NAMES.ccPayment,       kind: "transfer", icon: "💳", color: "#94A3B8" },
-  { name: SYSTEM_CATEGORY_NAMES.accountTransfer, kind: "transfer", icon: "🔁", color: "#64748B" },
+  { name: SYSTEM_CATEGORY_NAMES.ccPayment,       kind: "transfer", icon: "💳", color: "#A8B5AF" },
+  { name: SYSTEM_CATEGORY_NAMES.accountTransfer, kind: "transfer", icon: "🔁", color: "#637A6F" },
   { name: SYSTEM_CATEGORY_NAMES.interest,        kind: "interest", icon: "📈", color: "#F43F5E" },
-  { name: SYSTEM_CATEGORY_NAMES.reward,          kind: "reward",   icon: "🎁", color: "#10B981" },
+  { name: SYSTEM_CATEGORY_NAMES.reward,          kind: "reward",   icon: "🎁", color: "#1C8A64" },
 ];
 
 /**

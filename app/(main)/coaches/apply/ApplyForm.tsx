@@ -102,7 +102,7 @@ export default function ApplyForm() {
 
       <label className="block">
         <span className="block text-xs font-semibold text-brand-black uppercase tracking-wider mb-1.5">
-          How Do You Currently Help People with Money? <span className="text-rose-500">*</span>
+          How Do You Currently Help People with Money? <span className="text-danger">*</span>
         </span>
         <textarea
           name="practiceDescription"
@@ -162,7 +162,7 @@ export default function ApplyForm() {
       </fieldset>
 
       {error && (
-        <p className="text-sm text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-4 py-3" role="alert">
+        <p className="text-sm text-danger bg-danger-soft border border-danger/30 rounded-xl px-4 py-3" role="alert">
           {error}
         </p>
       )}

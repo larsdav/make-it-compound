@@ -160,13 +160,13 @@ export default async function AdminCoachDetailPage({
 
       <header className="mt-6 mb-10">
         <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-2">Admin · Coach</p>
-        <h1 className="text-3xl font-bold text-brand-black dark:text-white">
+        <h1 className="text-3xl font-bold text-brand-black dark:text-paper">
           {coachProfile?.display_name ?? profile.full_name ?? "(no name set)"}
         </h1>
         <p className="text-sm text-gray-500 mt-1">
           {email} · {profile.role}
           {profile.coach_connection_code && (
-            <> · code <code className="px-1.5 py-0.5 bg-stone-100 dark:bg-gray-800 rounded font-mono text-brand-green">{profile.coach_connection_code}</code></>
+            <> · code <code className="px-1.5 py-0.5 bg-stone-100 dark:bg-dark-600 rounded font-mono text-brand-green">{profile.coach_connection_code}</code></>
           )}
         </p>
         {coachProfile && (
@@ -191,16 +191,16 @@ export default async function AdminCoachDetailPage({
 
       {/* Credential + review actions for pending/rejected applicants */}
       {coachProfile && (coachProfile.application_status === "pending" || coachProfile.application_status === "rejected") && (
-        <section className="mb-8 bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6">
-          <h2 className="text-sm font-bold text-brand-black dark:text-white mb-4">Application &amp; Review</h2>
+        <section className="mb-8 bg-white dark:bg-dark-700 rounded-2xl shadow-sm p-6">
+          <h2 className="text-sm font-bold text-brand-black dark:text-paper mb-4">Application &amp; Review</h2>
           <dl className="text-sm mb-6 space-y-4">
             <div>
               <dt className="text-xs uppercase tracking-wider font-semibold text-gray-500 mb-1">Submitted</dt>
-              <dd className="text-gray-700 dark:text-gray-300">{formatDate(coachProfile.submitted_at)}</dd>
+              <dd className="text-gray-700 dark:text-paper/80">{formatDate(coachProfile.submitted_at)}</dd>
             </div>
             <div>
               <dt className="text-xs uppercase tracking-wider font-semibold text-gray-500 mb-1">How They Help People with Money</dt>
-              <dd className="text-sm text-gray-700 dark:text-gray-300 leading-relaxed whitespace-pre-wrap">
+              <dd className="text-sm text-gray-700 dark:text-paper/80 leading-relaxed whitespace-pre-wrap">
                 {coachProfile.practice_description ?? <span className="text-gray-400 italic">Not provided</span>}
               </dd>
             </div>
@@ -263,9 +263,9 @@ export default async function AdminCoachDetailPage({
       </div>
 
       {coachProfile && (coachProfile.bio || coachProfile.specialties.length > 0 || coachProfile.website) && (
-        <section className="mb-8 bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6">
-          <h2 className="text-sm font-bold text-brand-black dark:text-white mb-3">Public Profile</h2>
-          {coachProfile.bio && <p className="text-sm text-gray-600 dark:text-gray-300 mb-3 whitespace-pre-wrap">{coachProfile.bio}</p>}
+        <section className="mb-8 bg-white dark:bg-dark-700 rounded-2xl shadow-sm p-6">
+          <h2 className="text-sm font-bold text-brand-black dark:text-paper mb-3">Public Profile</h2>
+          {coachProfile.bio && <p className="text-sm text-gray-600 dark:text-paper/80 mb-3 whitespace-pre-wrap">{coachProfile.bio}</p>}
           {coachProfile.website && (
             <p className="text-xs mb-2"><strong className="text-gray-600">Website:</strong>{" "}
               <a href={coachProfile.website} target="_blank" rel="noopener" className="text-brand-green hover:underline">{coachProfile.website}</a>
@@ -282,8 +282,8 @@ export default async function AdminCoachDetailPage({
       )}
 
       {subscription && (
-        <section className="mb-8 bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6">
-          <h2 className="text-sm font-bold text-brand-black dark:text-white mb-3">Subscription</h2>
+        <section className="mb-8 bg-white dark:bg-dark-700 rounded-2xl shadow-sm p-6">
+          <h2 className="text-sm font-bold text-brand-black dark:text-paper mb-3">Subscription</h2>
           <dl className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
             <KV label="Plan"           value={subscription.plan ? `${COACH_PLAN_DISPLAY[subscription.plan].name} · $${COACH_PLAN_DISPLAY[subscription.plan].priceUsd}/mo` : "—"} />
             <KV label="Status"         value={subscription.status} />
@@ -295,14 +295,14 @@ export default async function AdminCoachDetailPage({
         </section>
       )}
 
-      <h2 className="text-sm font-bold text-brand-black dark:text-white mb-3">Connected Clients</h2>
-      <div className="bg-white dark:bg-gray-900 rounded-2xl overflow-hidden shadow-sm">
+      <h2 className="text-sm font-bold text-brand-black dark:text-paper mb-3">Connected Clients</h2>
+      <div className="bg-white dark:bg-dark-700 rounded-2xl overflow-hidden shadow-sm">
         {customers.length === 0 ? (
           <p className="px-6 py-8 text-sm text-gray-500 text-center">No active clients.</p>
         ) : (
           <div className="overflow-x-auto">
           <table className="w-full min-w-[480px] text-sm">
-            <thead className="bg-stone-50 dark:bg-gray-800 text-xs uppercase tracking-wider text-gray-500">
+            <thead className="bg-stone-50 dark:bg-dark-600 text-xs uppercase tracking-wider text-gray-500">
               <tr>
                 <th className="text-left px-6 py-3">Client</th>
                 <th className="text-left px-6 py-3">Connected</th>
@@ -311,8 +311,8 @@ export default async function AdminCoachDetailPage({
             </thead>
             <tbody>
               {customers.map((c) => (
-                <tr key={c.connectionId} className="border-t border-stone-100 dark:border-gray-800">
-                  <td className="px-6 py-3 text-brand-black dark:text-white">{c.fullName ?? "(no name set)"}</td>
+                <tr key={c.connectionId} className="border-t border-stone-100 dark:border-dark-300">
+                  <td className="px-6 py-3 text-brand-black dark:text-paper">{c.fullName ?? "(no name set)"}</td>
                   <td className="px-6 py-3 text-gray-500">{formatDate(c.connectedAt)}</td>
                   <td className="px-6 py-3 text-right">
                     <Link
@@ -335,9 +335,9 @@ export default async function AdminCoachDetailPage({
 
 function Stat({ label, value, sub }: { label: string; value: string; sub?: string }) {
   return (
-    <div className="bg-white dark:bg-gray-900 rounded-2xl p-5 shadow-sm">
+    <div className="bg-white dark:bg-dark-700 rounded-2xl p-5 shadow-sm">
       <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">{label}</p>
-      <p className="text-xl font-bold text-brand-black dark:text-white">{value}</p>
+      <p className="text-xl font-bold text-brand-black dark:text-paper">{value}</p>
       {sub && <p className="text-xs text-gray-400 mt-1">{sub}</p>}
     </div>
   );
@@ -347,7 +347,7 @@ function KV({ label, value }: { label: string; value: string }) {
   return (
     <div>
       <dt className="text-xs uppercase tracking-wider font-semibold text-gray-500">{label}</dt>
-      <dd className="text-sm text-brand-black dark:text-white mt-0.5">{value}</dd>
+      <dd className="text-sm text-brand-black dark:text-paper mt-0.5">{value}</dd>
     </div>
   );
 }

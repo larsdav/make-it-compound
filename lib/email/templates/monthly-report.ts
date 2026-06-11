@@ -9,10 +9,10 @@
 
 import type { MonthlyReport } from "@/lib/reports/monthly";
 
-const PRIMARY = "#085041";
-const GOLD    = "#EF9F27";
-const CREAM   = "#FAF8F4";
-const BLACK   = "#1A1A18";
+const PRIMARY = "#0E5A41";
+const GOLD    = "#D9952B";
+const CREAM   = "#FBFAF4";
+const BLACK   = "#11281F";
 
 function usd(cents: number): string {
   return `$${Math.round(Math.abs(cents) / 100).toLocaleString()}`;
@@ -49,13 +49,13 @@ export function renderMonthlyReportHtml(input: RenderInput): string {
         <td style="padding:8px 0; color:${BLACK}; font-size:14px;">${c.name}</td>
         <td style="padding:8px 0; color:${BLACK}; font-size:14px; text-align:right;">
           <strong>${usd(c.spentCents)}</strong><br/>
-          <span style="color:#6b7280; font-size:12px;">${overUnder}</span>
+          <span style="color:#5B7567; font-size:12px;">${overUnder}</span>
         </td>
       </tr>`;
   }).join("");
 
   const goalRows = report.goalProgress.length === 0
-    ? `<tr><td style="padding:6px 0; color:#6b7280; font-size:13px;">No active goals yet — add one anytime in your dashboard.</td></tr>`
+    ? `<tr><td style="padding:6px 0; color:#5B7567; font-size:13px;">No active goals yet — add one anytime in your dashboard.</td></tr>`
     : report.goalProgress.map((g) => `
       <tr>
         <td style="padding:8px 0;">
@@ -63,7 +63,7 @@ export function renderMonthlyReportHtml(input: RenderInput): string {
           <div style="font-family:Menlo,Monaco,Consolas,monospace; color:${PRIMARY}; font-size:14px; letter-spacing:2px;">
             ${asciiBar(g.percent)} ${g.percent}%
           </div>
-          <div style="color:#6b7280; font-size:12px;">${usd(g.currentCents)} of ${usd(g.targetCents)}</div>
+          <div style="color:#5B7567; font-size:12px;">${usd(g.currentCents)} of ${usd(g.targetCents)}</div>
         </td>
       </tr>`).join("");
 
@@ -99,15 +99,15 @@ export function renderMonthlyReportHtml(input: RenderInput): string {
           <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
             <tr>
               <td width="33%" style="padding:8px 0;">
-                <div style="color:#6b7280; font-size:11px; text-transform:uppercase; letter-spacing:1px;">Income</div>
+                <div style="color:#5B7567; font-size:11px; text-transform:uppercase; letter-spacing:1px;">Income</div>
                 <div style="color:${BLACK}; font-size:20px; font-weight:700;">${usd(report.totalIncomeCents)}</div>
               </td>
               <td width="33%" style="padding:8px 0;">
-                <div style="color:#6b7280; font-size:11px; text-transform:uppercase; letter-spacing:1px;">Spent</div>
-                <div style="color:#e11d48; font-size:20px; font-weight:700;">${usd(report.totalSpentCents)}</div>
+                <div style="color:#5B7567; font-size:11px; text-transform:uppercase; letter-spacing:1px;">Spent</div>
+                <div style="color:#C0392B; font-size:20px; font-weight:700;">${usd(report.totalSpentCents)}</div>
               </td>
               <td width="33%" style="padding:8px 0;">
-                <div style="color:#6b7280; font-size:11px; text-transform:uppercase; letter-spacing:1px;">Saved</div>
+                <div style="color:#5B7567; font-size:11px; text-transform:uppercase; letter-spacing:1px;">Saved</div>
                 <div style="color:${PRIMARY}; font-size:20px; font-weight:700;">${usd(report.totalSavedCents)}</div>
               </td>
             </tr>
@@ -119,7 +119,7 @@ export function renderMonthlyReportHtml(input: RenderInput): string {
           <div style="background:#ecfdf5; border:1px solid #a7f3d0; border-radius:12px; padding:14px 16px;">
             <div style="color:${PRIMARY}; font-size:11px; text-transform:uppercase; letter-spacing:1px; font-weight:700;">Safe to spend this month</div>
             <div style="color:${BLACK}; font-size:22px; font-weight:800;">${usd(report.safeToSpendCents)}</div>
-            <div style="color:#6b7280; font-size:11px; margin-top:2px;">Your income minus your recurring bills — what's free for everything else.</div>
+            <div style="color:#5B7567; font-size:11px; margin-top:2px;">Your income minus your recurring bills — what's free for everything else.</div>
           </div>
         </td></tr>` : ""}
 
@@ -157,13 +157,13 @@ export function renderMonthlyReportHtml(input: RenderInput): string {
       </table>
 
       <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="max-width:600px; width:100%;">
-        <tr><td align="center" style="padding:16px 28px 0; color:#9ca3af; font-size:11px; line-height:1.5;">
+        <tr><td align="center" style="padding:16px 28px 0; color:#A8B5AF; font-size:11px; line-height:1.5;">
           The insights and observations in this report are for informational purposes only and are not financial, investment, tax, or legal advice. Make It Compound is not a financial advisor. Consider consulting a qualified professional before making financial decisions.
         </td></tr>
-        <tr><td align="center" style="padding:20px 12px; color:#6b7280; font-size:12px; line-height:1.5;">
+        <tr><td align="center" style="padding:20px 12px; color:#5B7567; font-size:12px; line-height:1.5;">
           You're getting this because monthly reports are enabled in your settings, ${firstName}.<br/>
-          <a href="${unsubUrl}" style="color:#6b7280; text-decoration:underline;">Unsubscribe from monthly reports</a> &middot;
-          <a href="${siteUrl}/app/settings" style="color:#6b7280; text-decoration:underline;">Settings</a>
+          <a href="${unsubUrl}" style="color:#5B7567; text-decoration:underline;">Unsubscribe from monthly reports</a> &middot;
+          <a href="${siteUrl}/app/settings" style="color:#5B7567; text-decoration:underline;">Settings</a>
         </td></tr>
       </table>
 

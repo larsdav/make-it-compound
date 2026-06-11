@@ -21,12 +21,12 @@ export default function GlobalError({
           <div style={{ textAlign: "center", maxWidth: "24rem" }}>
             <p style={{ fontSize: "2.5rem", marginBottom: "1rem" }}>⚠️</p>
             <h2 style={{ fontSize: "1.125rem", fontWeight: "bold", marginBottom: "0.5rem" }}>Something Went Wrong</h2>
-            <p style={{ fontSize: "0.875rem", color: "#64748b", marginBottom: "1.5rem" }}>
+            <p style={{ fontSize: "0.875rem", color: "#637A6F", marginBottom: "1.5rem" }}>
               A critical error occurred. Please refresh the page.
             </p>
             <button
               onClick={reset}
-              style={{ padding: "0.625rem 1.25rem", backgroundColor: "#085041", color: "white", borderRadius: "0.75rem", fontSize: "0.875rem", fontWeight: "600", border: "none", cursor: "pointer" }}
+              style={{ padding: "0.625rem 1.25rem", backgroundColor: "#0E5A41", color: "white", borderRadius: "0.75rem", fontSize: "0.875rem", fontWeight: "600", border: "none", cursor: "pointer" }}
             >
               Try again
             </button>

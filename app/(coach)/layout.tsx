@@ -92,7 +92,7 @@ export default async function CoachLayout({ children }: { children: React.ReactN
   return (
     <ThemeProvider initialTheme={initialTheme}>
       <IdleWatcher />
-      <div className="min-h-screen flex bg-stone-50 dark:bg-gray-950">
+      <div className="min-h-screen flex bg-stone-50 dark:bg-dark-800">
         <PortalSidebar
           isAdmin={profile.role === "admin"}
           isCoach={profile.role === "coach" || profile.role === "admin"}
@@ -105,7 +105,7 @@ export default async function CoachLayout({ children }: { children: React.ReactN
               Mobile: fixed into the existing top bar. Desktop: an in-flow
               sticky utility bar that owns the bell so it never overlaps a
               page's own top-right header action. Mirrors app/(app)/layout.tsx. */}
-          <div className="fixed top-[10px] right-[104px] z-50 flex items-center gap-1 lg:sticky lg:top-0 lg:right-auto lg:z-30 lg:h-14 lg:px-8 lg:justify-end lg:border-b lg:border-stone-200/70 lg:bg-stone-50/80 lg:backdrop-blur-sm dark:lg:border-gray-800/60 dark:lg:bg-gray-950/80">
+          <div className="fixed top-[10px] right-[104px] z-50 flex items-center gap-1 lg:sticky lg:top-0 lg:right-auto lg:z-30 lg:h-14 lg:px-8 lg:justify-end lg:border-b lg:border-stone-200/70 lg:bg-stone-50/80 lg:backdrop-blur-sm dark:lg:border-dark-300/60 dark:lg:bg-dark-800/80">
             <NotificationsBellMount userId={user.id} />
           </div>
           <div className="flex-1">{children}</div>

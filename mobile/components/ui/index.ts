@@ -1,5 +1,6 @@
 export { Button, type ButtonProps, type ButtonVariant, type ButtonSize } from "./Button";
 export { Input, type InputProps } from "./Input";
+export { DateField, type DateFieldProps } from "./DateField";
 export { CurrencyInput, type CurrencyInputProps } from "./CurrencyInput";
 export { CurrencyDisplay, type CurrencyDisplayProps } from "./CurrencyDisplay";
 export { BudgetProgressBar, type BudgetProgressBarProps } from "./BudgetProgressBar";

@@ -207,16 +207,16 @@ const individualResources: Resource[] = [
 function ResourceCard({ r, showCoachUse }: { r: Resource; showCoachUse: boolean }) {
   const isPdf = r.href.endsWith(".pdf");
   return (
-    <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6 flex flex-col">
+    <div className="bg-white dark:bg-dark-700 rounded-2xl shadow-sm p-6 flex flex-col">
       <div className="w-12 h-12 rounded-2xl bg-brand-green-light text-brand-green flex items-center justify-center mb-4 shrink-0">
         {r.icon}
       </div>
       <div className="flex items-center justify-between mb-3 gap-2">
         <Badge variant={r.tagVariant}>{r.tag}</Badge>
-        <span className="text-xs text-gray-400 dark:text-gray-500">{r.format}</span>
+        <span className="text-xs text-gray-400 dark:text-paper/50">{r.format}</span>
       </div>
-      <h3 className="font-bold text-brand-black dark:text-white mb-2 leading-snug text-sm">{r.title}</h3>
-      <p className="text-xs text-gray-600 dark:text-gray-400 leading-relaxed flex-1 mb-3">{r.desc}</p>
+      <h3 className="font-bold text-brand-black dark:text-paper mb-2 leading-snug text-sm">{r.title}</h3>
+      <p className="text-xs text-gray-600 dark:text-paper/70 leading-relaxed flex-1 mb-3">{r.desc}</p>
 
       {showCoachUse && r.coachUse && (
         <p className="text-xs italic text-brand-green/90 border-l-2 border-brand-green/30 pl-3 mb-4 leading-relaxed">
@@ -228,7 +228,7 @@ function ResourceCard({ r, showCoachUse }: { r: Resource; showCoachUse: boolean 
         href={r.href}
         target={isPdf ? "_blank" : undefined}
         rel={isPdf ? "noopener noreferrer" : undefined}
-        className="block px-4 py-2.5 rounded-xl text-sm font-semibold text-center transition-colors min-h-[44px] bg-brand-green text-white hover:bg-emerald-800"
+        className="block px-4 py-2.5 rounded-xl text-sm font-semibold text-center transition-colors min-h-[44px] bg-brand-green text-white hover:bg-pine"
       >
         {r.ctaLabel}
       </a>
@@ -266,7 +266,7 @@ function CoachesPanel() {
   return (
     <>
       {/* New coach-practice resources */}
-      <section className="py-16 lg:py-20 bg-brand-cream dark:bg-gray-950">
+      <section className="py-16 lg:py-20 bg-brand-cream dark:bg-dark-800">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="mb-10">
             <SectionHeading
@@ -285,7 +285,7 @@ function CoachesPanel() {
       </section>
 
       {/* Existing tools framed for coach reuse */}
-      <section className="py-16 lg:py-20 bg-white dark:bg-gray-900">
+      <section className="py-16 lg:py-20 bg-white dark:bg-dark-700">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="mb-10">
             <SectionHeading
@@ -310,7 +310,7 @@ function AnyonePanel() {
   return (
     <>
       {/* Tools grid */}
-      <section className="py-20 lg:py-28 bg-brand-cream dark:bg-gray-950">
+      <section className="py-20 lg:py-28 bg-brand-cream dark:bg-dark-800">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="mb-12">
             <SectionHeading
@@ -336,7 +336,7 @@ function YouTubeBand() {
     ? `https://youtube.com/channel/${process.env.NEXT_PUBLIC_YOUTUBE_CHANNEL_ID}`
     : "https://youtube.com/@makeitcompound";
   return (
-    <section className="py-20 lg:py-28 bg-white dark:bg-gray-900">
+    <section className="py-20 lg:py-28 bg-white dark:bg-dark-700">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="mb-12">
           <SectionHeading
@@ -388,7 +388,7 @@ function YouTubeBand() {
 
 function DualCtaBand() {
   return (
-    <section className="bg-brand-green py-16 lg:py-20">
+    <section className="bg-gradient-evergreen-to-deep py-16 lg:py-20">
       <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
         <p className="text-brand-gold font-semibold text-sm uppercase tracking-wider mb-3 text-center">
           Two paths
@@ -406,7 +406,7 @@ function DualCtaBand() {
             </p>
             <Link
               href="/coaches/apply"
-              className="inline-block bg-brand-gold text-brand-black font-bold px-6 py-3 rounded-xl hover:bg-amber-400 transition-colors text-sm min-h-[44px]"
+              className="inline-block bg-brand-gold text-brand-black font-bold px-6 py-3 rounded-xl hover:bg-gold-light transition-colors text-sm min-h-[44px]"
             >
               Apply as a Coach →
             </Link>
@@ -420,7 +420,7 @@ function DualCtaBand() {
             </p>
             <Link
               href="/signup"
-              className="inline-block bg-brand-gold text-brand-black font-bold px-5 py-3 rounded-xl hover:bg-amber-400 transition-colors text-sm min-h-[44px] text-center"
+              className="inline-block bg-brand-gold text-brand-black font-bold px-5 py-3 rounded-xl hover:bg-gold-light transition-colors text-sm min-h-[44px] text-center"
             >
               Try Compound Free
             </Link>

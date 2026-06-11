@@ -1,4 +1,5 @@
 import { Text, View } from "react-native";
+import { colors } from "../../constants/colors";
 
 export type BadgeVariant = "default" | "success" | "warning" | "danger" | "info";
 
@@ -8,12 +9,17 @@ export interface BadgeProps {
   size?: "sm" | "md";
 }
 
-const CONTAINER: Record<BadgeVariant, string> = {
-  default: "bg-muted",
-  success: "bg-muted",
-  warning: "bg-amber-100",
-  danger: "bg-red-100",
-  info: "bg-brand-green-light",
+// Washes come from the theme-dynamic `colors` tokens so the chips read
+// correctly on both paper and deep-evergreen surfaces (solid -100 palette
+// chips glow on dark backgrounds). NOTE: opacity modifiers like
+// bg-warning/15 don't work on the var()-backed semantic classes — that's
+// why these are style props, not classNames.
+const CONTAINER_STYLE: Record<BadgeVariant, () => { backgroundColor: string }> = {
+  default: () => ({ backgroundColor: colors.muted }),
+  success: () => ({ backgroundColor: colors.muted }),
+  warning: () => ({ backgroundColor: colors.warningSurface }),
+  danger: () => ({ backgroundColor: colors.dangerSurface }),
+  info: () => ({ backgroundColor: colors.muted }),
 };
 
 const LABEL: Record<BadgeVariant, string> = {
@@ -26,7 +32,10 @@ const LABEL: Record<BadgeVariant, string> = {
 
 export function Badge({ label, variant = "default", size = "sm" }: BadgeProps) {
   return (
-    <View className={`self-start rounded-full ${CONTAINER[variant]} ${size === "sm" ? "px-2 py-0.5" : "px-3 py-1"}`}>
+    <View
+      className={`self-start rounded-full ${size === "sm" ? "px-2 py-0.5" : "px-3 py-1"}`}
+      style={CONTAINER_STYLE[variant]()}
+    >
       <Text className={`font-sans font-medium ${LABEL[variant]} ${size === "sm" ? "text-xs" : "text-sm"}`}>
         {label}
       </Text>

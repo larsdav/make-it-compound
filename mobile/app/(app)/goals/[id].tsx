@@ -3,7 +3,7 @@ import { Pressable, RefreshControl, ScrollView, Text, View } from "react-native"
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
-import { formatCurrency } from "@compound/shared";
+import { formatCurrency, formatDate } from "@compound/shared";
 import { api } from "@/lib/api";
 import { queryKeys } from "@/constants/queryKeys";
 import { queryClient } from "@/lib/queryClient";
@@ -27,11 +27,6 @@ import {
 } from "@/components/ui";
 import { colors } from "@/constants/colors";
 import { MIN_TOUCH_TARGET } from "@/constants/spacing";
-
-function formatDate(iso: string): string {
-  const d = new Date(iso);
-  return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
-}
 
 export default function GoalDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -155,7 +150,7 @@ export default function GoalDetailScreen() {
             </View>
             {g.targetDate ? (
               <Text className="mt-2 font-sans text-xs text-muted-foreground">
-                Target date {g.targetDate}
+                Target date {formatDate(g.targetDate)}
               </Text>
             ) : null}
           </View>

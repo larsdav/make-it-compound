@@ -75,7 +75,7 @@ export default function RentVsBuyPage() {
       <RelatedTools current="rent-vs-buy" />
 
       {/* ── CTA ── */}
-      <section className="bg-brand-green py-16 lg:py-20">
+      <section className="bg-gradient-evergreen-to-deep py-16 lg:py-20">
         <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
           <p className="text-brand-gold font-semibold text-sm uppercase tracking-wider mb-3">
             Bigger than a calculator
@@ -90,7 +90,7 @@ export default function RentVsBuyPage() {
           <div className="flex flex-col sm:flex-row gap-4 justify-center">
             <Link
               href="/signup"
-              className="inline-flex items-center justify-center bg-brand-gold text-brand-black font-bold px-8 py-4 rounded-2xl hover:bg-amber-400 transition-colors text-sm"
+              className="inline-flex items-center justify-center bg-brand-gold text-brand-black font-bold px-8 py-4 rounded-2xl hover:bg-gold-light transition-colors text-sm"
             >
               Start Free Trial
             </Link>

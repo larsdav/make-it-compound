@@ -62,7 +62,7 @@ export default function SecurityPage() {
   return (
     <div className="bg-brand-cream min-h-screen">
       {/* Header */}
-      <section className="bg-brand-green text-white">
+      <section className="bg-gradient-deep-evergreen text-paper">
         <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-16 lg:py-20 text-center">
           <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-3">Security &amp; Trust</p>
           <h1 className="text-4xl lg:text-5xl font-bold leading-tight">Your Clients&apos; Data, Treated Like Our Own.</h1>

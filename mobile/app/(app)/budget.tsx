@@ -82,7 +82,11 @@ interface CategorySheetProps {
 /** Per-category detail sheet: recent transactions, target edit, 6-month trend. */
 function CategorySheet({ category, month, onClose, onSaveTarget, onCover, onToggleRollover }: CategorySheetProps) {
   const router = useRouter();
-  const [draftCents, setDraftCents] = useState<number | null>(category.budgetedCents);
+  // The editable target is the RAW monthly amount — budgetedCents is the
+  // envelope (target + rollover). Prefilling the envelope would silently
+  // inflate the target by the rollover on every save.
+  const targetCents = category.budgetedCents - (category.rolloverCents ?? 0);
+  const [draftCents, setDraftCents] = useState<number | null>(targetCents);
 
   const sixMonthsAgo = shiftMonth(month, -5);
   const txns = useQuery({
@@ -135,7 +139,7 @@ function CategorySheet({ category, month, onClose, onSaveTarget, onCover, onTogg
           valueCents={draftCents}
           onChangeCents={setDraftCents}
           onBlur={() => {
-            if (draftCents !== null && draftCents !== category.budgetedCents) {
+            if (draftCents !== null && draftCents !== targetCents) {
               onSaveTarget(category.categoryId, draftCents);
             }
           }}
@@ -524,7 +528,7 @@ export default function BudgetScreen() {
                     <View
                       key={r.categoryId}
                       className="mr-3 flex-row items-center gap-2 rounded-2xl px-4 py-3"
-                      style={{ backgroundColor: "#FEF3C7" }}
+                      style={{ backgroundColor: colors.warningSurface }}
                     >
                       <Text className="font-sans text-sm" style={{ color: colors.warning }}>
                         You&apos;re {Math.round(calcPercentUsed(r.spentCents, r.budgetedCents))}%
@@ -570,7 +574,11 @@ export default function BudgetScreen() {
                     valueCents={editCents}
                     onChangeCents={setEditCents}
                     onBlur={() => {
-                      if (editCents !== null && editCents !== item.budgetedCents) {
+                      // Compare against the raw target (envelope minus
+                      // rollover) — saving the envelope value back would
+                      // compound the rollover into the target.
+                      const rawTarget = item.budgetedCents - (item.rolloverCents ?? 0);
+                      if (editCents !== null && editCents !== rawTarget) {
                         onSaveTarget(item.categoryId, editCents);
                       }
                       setEditingId(null);
@@ -601,7 +609,8 @@ export default function BudgetScreen() {
                   category={item}
                   onPress={() => setOpenCategoryId(item.categoryId)}
                   onEditTarget={() => {
-                    setEditCents(item.budgetedCents);
+                    // Prefill the raw monthly target, not the envelope.
+                    setEditCents(item.budgetedCents - (item.rolloverCents ?? 0));
                     setEditingId(item.categoryId);
                   }}
                 />

@@ -36,7 +36,7 @@ export default async function DeletionScheduledPage() {
   /* eslint-enable react-hooks/purity */
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-stone-50 dark:bg-gray-950 px-6 py-12">
+    <div className="min-h-screen flex items-center justify-center bg-stone-50 dark:bg-dark-800 px-6 py-12">
       <DeletionScheduledClient
         email={user.email ?? ""}
         scheduledAt={profile.deletion_scheduled_at}

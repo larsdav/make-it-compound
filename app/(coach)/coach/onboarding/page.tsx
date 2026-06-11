@@ -44,14 +44,14 @@ export default async function CoachOnboardingPage() {
         <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-3">Compound for Coaches</p>
         {trialExpired ? (
           <>
-            <h1 className="text-3xl lg:text-5xl font-bold text-brand-black dark:text-white">Your Free Trial Has Ended.</h1>
+            <h1 className="text-3xl lg:text-5xl font-bold text-brand-black dark:text-paper">Your Free Trial Has Ended.</h1>
             <p className="mt-4 text-base text-gray-600 leading-relaxed max-w-xl mx-auto">
               Choose a plan to get back into your dashboard and keep working with your clients.
             </p>
           </>
         ) : (
           <>
-            <h1 className="text-3xl lg:text-5xl font-bold text-brand-black dark:text-white">Choose a Plan to Get Started.</h1>
+            <h1 className="text-3xl lg:text-5xl font-bold text-brand-black dark:text-paper">Choose a Plan to Get Started.</h1>
             <p className="mt-4 text-base text-gray-600 leading-relaxed max-w-xl mx-auto">
               Pick a plan to unlock your dashboard, invite your clients, and start every session with their real numbers in front of you.
             </p>
@@ -66,8 +66,8 @@ export default async function CoachOnboardingPage() {
         {COACH_TIERS.map((tier) => (
           <div
             key={tier.name}
-            className={`rounded-2xl p-6 border-2 bg-white dark:bg-gray-900 ${
-              tier.featured ? "border-brand-green relative" : "border-stone-100 dark:border-gray-800"
+            className={`rounded-2xl p-6 border-2 bg-white dark:bg-dark-700 ${
+              tier.featured ? "border-brand-green relative" : "border-stone-100 dark:border-dark-300"
             }`}
           >
             {tier.featured && (
@@ -75,24 +75,24 @@ export default async function CoachOnboardingPage() {
                 Most popular
               </span>
             )}
-            <h3 className="text-lg font-bold text-brand-black dark:text-white mb-1">{tier.name}</h3>
-            <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">{tier.cap}</p>
+            <h3 className="text-lg font-bold text-brand-black dark:text-paper mb-1">{tier.name}</h3>
+            <p className="text-xs text-gray-500 dark:text-paper/70 mb-3">{tier.cap}</p>
             <p className="mb-2">
-              <span className="text-3xl font-bold text-brand-black dark:text-white">${tier.priceUsd}</span>
-              <span className="text-gray-500 dark:text-gray-400 text-sm ml-1">/ mo</span>
+              <span className="text-3xl font-bold text-brand-black dark:text-paper">${tier.priceUsd}</span>
+              <span className="text-gray-500 dark:text-paper/70 text-sm ml-1">/ mo</span>
             </p>
-            <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed">{tier.description}</p>
+            <p className="text-xs text-gray-500 dark:text-paper/70 leading-relaxed">{tier.description}</p>
           </div>
         ))}
       </section>
 
-      <section className="mb-10 bg-white dark:bg-gray-900 rounded-2xl p-6 shadow-sm">
-        <p className="text-xs font-bold text-brand-black dark:text-white uppercase tracking-wider mb-3">
+      <section className="mb-10 bg-white dark:bg-dark-700 rounded-2xl p-6 shadow-sm">
+        <p className="text-xs font-bold text-brand-black dark:text-paper uppercase tracking-wider mb-3">
           Every plan includes
         </p>
         <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           {included.map((f) => (
-            <li key={f} className="flex items-start gap-2 text-sm text-gray-700 dark:text-gray-300">
+            <li key={f} className="flex items-start gap-2 text-sm text-gray-700 dark:text-paper/80">
               <span className="text-brand-green mt-0.5" aria-hidden="true">✓</span>
               {f}
             </li>

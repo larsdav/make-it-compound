@@ -11,6 +11,7 @@ import { StatusBar } from "expo-status-bar";
 import { initSentry } from "../lib/sentry";
 import { queryClient } from "../lib/queryClient";
 import { useAuthStore } from "../stores/auth";
+import { ThemeProvider, useTheme } from "../contexts/ThemeContext";
 import { ToastProvider } from "../components/ui/Toast";
 import { OfflineBanner } from "../components/ui/OfflineBanner";
 import { UpdateGate } from "../components/UpdateGate";
@@ -53,20 +54,29 @@ export default function RootLayout() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
-        <QueryClientProvider client={queryClient}>
-          <ToastProvider>
-            <StatusBar style="dark" />
-            {/* UpdateGate (kill switch / maintenance) wraps everything;
-                AppLock covers the signed-in session behind Face ID. */}
-            <UpdateGate>
-              <AppLock>
-                <Stack screenOptions={{ headerShown: false }} />
-                <OfflineBanner />
-              </AppLock>
-            </UpdateGate>
-          </ToastProvider>
-        </QueryClientProvider>
+        <ThemeProvider>
+          <QueryClientProvider client={queryClient}>
+            <ToastProvider>
+              <ThemedStatusBar />
+              {/* UpdateGate (kill switch / maintenance) wraps everything;
+                  AppLock covers the signed-in session behind Face ID. */}
+              <UpdateGate>
+                <AppLock>
+                  <Stack screenOptions={{ headerShown: false }} />
+                  <OfflineBanner />
+                </AppLock>
+              </UpdateGate>
+            </ToastProvider>
+          </QueryClientProvider>
+        </ThemeProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );
+}
+
+/** Status-bar icons flip with the theme: light icons on the deep-evergreen
+ *  dark surfaces, dark icons on paper. */
+function ThemedStatusBar() {
+  const { resolved } = useTheme();
+  return <StatusBar style={resolved === "dark" ? "light" : "dark"} />;
 }

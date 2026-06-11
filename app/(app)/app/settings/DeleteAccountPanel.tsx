@@ -52,7 +52,7 @@ export default function DeleteAccountPanel() {
 
   return (
     <div>
-      <p className="text-sm text-gray-500 dark:text-gray-400 leading-relaxed mb-4">
+      <p className="text-sm text-gray-500 dark:text-paper/70 leading-relaxed mb-4">
         Schedule your account for deletion. We&apos;ll wait 7 days before permanently
         erasing your data — you can cancel any time during that window. After
         the grace period, your transactions, accounts, budgets, goals, and any
@@ -84,7 +84,7 @@ export default function DeleteAccountPanel() {
           </div>
 
           <div>
-            <label htmlFor="delete-confirm-input" className="block text-xs font-semibold text-gray-600 dark:text-gray-400 mb-1.5">
+            <label htmlFor="delete-confirm-input" className="block text-xs font-semibold text-gray-600 dark:text-paper/70 mb-1.5">
               Type <span className="font-mono text-rose-600">{CONFIRM_PHRASE}</span> to confirm
             </label>
             <input
@@ -96,7 +96,7 @@ export default function DeleteAccountPanel() {
               autoComplete="off"
               aria-required="true"
               aria-describedby="delete-confirm-hint"
-              className="w-full px-3 py-2 text-sm border border-stone-200 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-900 text-brand-black dark:text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-rose-500/30 focus:border-rose-400"
+              className="w-full px-3 py-2 text-sm border border-stone-200 dark:border-dark-200 rounded-lg bg-white dark:bg-dark-700 text-brand-black dark:text-paper placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-rose-500/30 focus:border-rose-400"
               disabled={loading}
             />
             <p id="delete-confirm-hint" className="sr-only">
@@ -113,7 +113,7 @@ export default function DeleteAccountPanel() {
               type="button"
               onClick={() => { setOpen(false); setConfirm(""); setError(null); }}
               disabled={loading}
-              className="px-4 py-2 text-sm font-semibold text-gray-600 dark:text-gray-300 border border-stone-200 dark:border-gray-700 rounded-xl hover:bg-stone-50 dark:hover:bg-gray-800 transition-colors disabled:opacity-50"
+              className="px-4 py-2 text-sm font-semibold text-gray-600 dark:text-paper/80 border border-stone-200 dark:border-dark-200 rounded-xl hover:bg-stone-50 dark:hover:bg-dark-600 transition-colors disabled:opacity-50"
             >
               Cancel
             </button>

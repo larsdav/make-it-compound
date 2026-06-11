@@ -49,7 +49,7 @@ export default function CookieBanner() {
           </Link>
           <button
             onClick={accept}
-            className="text-sm font-bold bg-brand-gold text-brand-black px-5 py-2 rounded-xl hover:bg-amber-400 transition-colors"
+            className="text-sm font-bold bg-brand-gold text-brand-black px-5 py-2 rounded-xl hover:bg-gold-light transition-colors"
           >
             Accept
           </button>

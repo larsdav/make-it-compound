@@ -193,7 +193,7 @@ export default function CoachDashboardScreen() {
                   accessibilityLabel={`${alertCount} clients need attention — jump to them`}
                   onPress={() => listRef.current?.scrollToOffset({ offset: 0, animated: true })}
                   className="mb-3 rounded-2xl px-4 py-3 active:opacity-80"
-                  style={{ backgroundColor: "#FEF3C7", minHeight: MIN_TOUCH_TARGET }}
+                  style={{ backgroundColor: colors.warningSurface, minHeight: MIN_TOUCH_TARGET }}
                 >
                   <Text
                     className="font-sans text-sm font-medium"
@@ -254,7 +254,7 @@ export default function CoachDashboardScreen() {
           width: 56,
           height: 56,
           backgroundColor: colors.primary,
-          shadowColor: "#1A1A18",
+          shadowColor: colors.shadow,
           shadowOffset: { width: 0, height: 2 },
           shadowOpacity: 0.2,
           shadowRadius: 6,

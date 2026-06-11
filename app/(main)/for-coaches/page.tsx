@@ -123,14 +123,14 @@ export default function ForCoachesPage() {
       </section>
 
       {/* ── Trust ────────────────────────────────────────────────────────── */}
-      <section className="bg-brand-green text-white">
+      <section className="bg-gradient-deep-evergreen text-paper">
         <div className="max-w-3xl mx-auto px-6 lg:px-10 py-16 text-center">
           <h2 className="text-2xl lg:text-3xl font-bold mb-4">Built for the Way Coaches Actually Work.</h2>
           <p className="text-base lg:text-lg leading-relaxed opacity-90">
             Compound exists because the tool every financial coach wanted didn&apos;t exist yet — live client data, encrypted session notes, and a real budgeting app the client actually uses.
           </p>
           <p className="mt-6 text-sm">
-            <Link href="/security" className="text-brand-gold font-semibold underline underline-offset-4 hover:text-amber-300">
+            <Link href="/security" className="text-gold-light font-semibold underline underline-offset-4 hover:text-gold">
               See how we protect client data + read the DPA →
             </Link>
           </p>

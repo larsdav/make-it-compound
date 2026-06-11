@@ -70,7 +70,7 @@ export default function PricingPage() {
     <main className="bg-brand-cream min-h-screen">
       {/* ── Hero ──────────────────────────────────────────── */}
       <section className="px-6 pt-16 pb-12 text-center">
-        <p className="text-xs font-bold text-amber-700 uppercase tracking-widest mb-3">Coach plans</p>
+        <p className="text-xs font-bold text-gold-deep uppercase tracking-widest mb-3">Coach plans</p>
         <h1 className="text-4xl lg:text-5xl font-bold text-brand-black mb-4 max-w-2xl mx-auto leading-tight">
           Pricing Built Around Your Client Load.
         </h1>
@@ -90,27 +90,29 @@ export default function PricingPage() {
           {COACH_TIERS.map((tier) => (
             <div
               key={tier.name}
-              className={`bg-white rounded-2xl p-8 shadow-sm border-2 relative flex flex-col ${
-                tier.featured ? "border-brand-green" : "border-stone-100"
+              className={`rounded-2xl p-8 shadow-sm border-2 relative flex flex-col ${
+                tier.featured
+                  ? "bg-gradient-deep-evergreen border-transparent"
+                  : "bg-white border-stone-100"
               }`}
             >
               {tier.featured && (
-                <span className="absolute -top-3 left-6 bg-brand-green text-white text-xs font-bold px-3 py-1 rounded-full">
+                <span className="absolute -top-3 left-6 bg-gradient-gold text-ink text-xs font-bold px-3 py-1 rounded-full">
                   Most popular
                 </span>
               )}
-              <h2 className="text-xl font-bold text-brand-black mb-1">{tier.name}</h2>
-              <p className="text-sm text-gray-500 mb-6">{tier.cap}</p>
+              <h2 className={`text-xl font-bold mb-1 ${tier.featured ? "text-paper" : "text-brand-black"}`}>{tier.name}</h2>
+              <p className={`text-sm mb-6 ${tier.featured ? "text-paper/70" : "text-gray-500"}`}>{tier.cap}</p>
               <p className="mb-1">
-                <span className="text-5xl font-bold text-brand-black">${tier.priceUsd}</span>
-                <span className="text-gray-500 text-sm ml-1">/ month</span>
+                <span className={`text-5xl font-bold ${tier.featured ? "text-paper" : "text-brand-black"}`}>${tier.priceUsd}</span>
+                <span className={`text-sm ml-1 ${tier.featured ? "text-paper/70" : "text-gray-500"}`}>/ month</span>
               </p>
-              <p className="text-xs text-gray-500 mb-6">{tier.description}</p>
+              <p className={`text-xs mb-6 ${tier.featured ? "text-paper/70" : "text-gray-500"}`}>{tier.description}</p>
               <Link
                 href="/coaches/apply"
                 className={`block w-full py-3 text-center rounded-xl font-semibold text-sm transition-colors mt-auto ${
                   tier.featured
-                    ? "bg-brand-green text-white hover:bg-brand-green/90"
+                    ? "bg-gold text-white hover:bg-gold-light hover:text-ink"
                     : "bg-stone-100 text-brand-black hover:bg-stone-200"
                 }`}
               >
@@ -163,7 +165,7 @@ export default function PricingPage() {
                   </Link>
                 </div>
                 <div className="bg-white rounded-2xl p-5 border-2 border-brand-green">
-                  <p className="text-xs font-bold text-brand-green uppercase tracking-wider mb-2">Annual · save {SAVINGS_PCT}%</p>
+                  <p className="text-xs font-bold text-gold-deep uppercase tracking-wider mb-2">Annual · save {SAVINGS_PCT}%</p>
                   <p className="mb-3">
                     <span className="text-3xl font-bold text-brand-black">${ANNUAL_USD}</span>
                     <span className="text-gray-500 text-sm ml-1">/yr</span>

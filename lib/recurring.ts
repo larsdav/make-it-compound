@@ -493,7 +493,7 @@ export async function computeRecurring(
     .map(([, data]) => ({
       merchant:     data.display,
       icon:         data.icon  || "🔄",
-      color:        data.color || "#94a3b8",
+      color:        data.color || "#A8B5AF",
       typicalCents: Math.round(data.totalCents / data.count),
     }))
     .sort((a, b) => b.typicalCents - a.typicalCents);
@@ -554,7 +554,7 @@ async function enrichUpcomingWithMatureStreams(
     overlaid.push({
       merchant:     streamDisplayName(s),
       icon:         "🔄",
-      color:        "#94a3b8",
+      color:        "#A8B5AF",
       typicalCents: s.last_amount_cents > 0 ? s.last_amount_cents : s.average_amount_cents,
     });
   }
@@ -895,7 +895,7 @@ export async function computeAllRecurring(
       return {
         merchant:         data.display,
         icon:             data.icon     || "🔄",
-        color:            data.color    || "#94a3b8",
+        color:            data.color    || "#A8B5AF",
         category:         data.category || "Other",
         typicalCents:     Math.round(data.totalCents / data.count),
         typicalDay,
@@ -1024,7 +1024,7 @@ async function enrichBillsWithPlaidStreams(
     enriched.push({
       merchant:         streamDisplayName(stream),
       icon:             "🔄",
-      color:            "#94a3b8",
+      color:            "#A8B5AF",
       category,
       typicalCents:     stream.last_amount_cents > 0 ? stream.last_amount_cents : stream.average_amount_cents,
       typicalDay:       stream.last_date ? parseInt(stream.last_date.slice(8, 10), 10) : 1,
@@ -1257,7 +1257,7 @@ export async function computeRecurringIncome(
       return {
         source:           data.display,
         icon:             data.icon  || "💰",
-        color:            data.color || "#10b981",
+        color:            data.color || "#1C8A64",
         typicalCents:     Math.round(data.totalAbs / data.count),
         typicalDay,
         seenThisMonth:    seenThisMonthSet.has(key),
@@ -1346,7 +1346,7 @@ async function enrichIncomeWithPlaidStreams(
     enriched.push({
       source:           streamDisplayName(stream),
       icon:             "💰",
-      color:            "#10b981",
+      color:            "#1C8A64",
       typicalCents:     stream.last_amount_cents > 0 ? stream.last_amount_cents : stream.average_amount_cents,
       typicalDay:       stream.last_date ? parseInt(stream.last_date.slice(8, 10), 10) : 1,
       seenThisMonth,

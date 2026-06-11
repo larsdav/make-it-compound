@@ -1,4 +1,5 @@
 import Link from "next/link";
+import Image from "next/image";
 import ForceLightTheme from "@/components/layout/ForceLightTheme";
 
 export default function AuthLayout({ children }: { children: React.ReactNode }) {
@@ -6,11 +7,16 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
     <div className="min-h-screen flex flex-col bg-brand-cream">
       <ForceLightTheme />
       <div className="bg-brand-green py-4 px-4 text-center">
-        <Link
-          href="/"
-          className="text-lg font-bold text-white tracking-tight hover:text-brand-gold transition-colors"
-        >
-          Make It <span className="text-brand-gold">Compound</span>
+        <Link href="/" className="inline-block">
+          <Image
+            src="/logo-horizontal-reversed.svg"
+            alt="Make It Compound"
+            width={636}
+            height={162}
+            unoptimized
+            priority
+            className="mx-auto h-7 w-auto"
+          />
         </Link>
       </div>
       <main id="main-content" className="flex-1 flex items-center justify-center px-4 py-12">

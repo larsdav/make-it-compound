@@ -45,14 +45,14 @@ export default async function AdminClientsPage() {
     <div className="max-w-6xl mx-auto px-6 lg:px-10 py-10 lg:py-14">
       <header className="mb-10">
         <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-2">Admin</p>
-        <h1 className="text-3xl lg:text-4xl font-bold text-brand-black dark:text-white">My Clients</h1>
+        <h1 className="text-3xl lg:text-4xl font-bold text-brand-black dark:text-paper">My Clients</h1>
         <p className="text-sm text-gray-500 mt-2">
           Customers who connected to you using your coach code. These are your personal coaching clients.
         </p>
         {profile?.coach_connection_code && (
-          <p className="mt-3 text-sm text-gray-500 dark:text-gray-400">
+          <p className="mt-3 text-sm text-gray-500 dark:text-paper/70">
             Your code:{" "}
-            <code className="px-2 py-1 bg-stone-100 dark:bg-gray-800 rounded font-mono text-brand-green">
+            <code className="px-2 py-1 bg-stone-100 dark:bg-dark-600 rounded font-mono text-brand-green">
               {profile.coach_connection_code}
             </code>
           </p>
@@ -60,16 +60,16 @@ export default async function AdminClientsPage() {
       </header>
 
       {customers.length === 0 ? (
-        <div className="bg-white dark:bg-gray-900 rounded-2xl p-10 text-center">
-          <p className="text-gray-500 dark:text-gray-400">
+        <div className="bg-white dark:bg-dark-700 rounded-2xl p-10 text-center">
+          <p className="text-gray-500 dark:text-paper/70">
             No clients yet. Share your code so a customer can connect via their settings page.
           </p>
         </div>
       ) : (
-        <div className="bg-white dark:bg-gray-900 rounded-2xl overflow-hidden shadow-sm">
+        <div className="bg-white dark:bg-dark-700 rounded-2xl overflow-hidden shadow-sm">
           <div className="overflow-x-auto">
           <table className="w-full min-w-[520px]">
-            <thead className="bg-stone-50 dark:bg-gray-800">
+            <thead className="bg-stone-50 dark:bg-dark-600">
               <tr>
                 <th className="text-left text-xs font-semibold text-gray-500 uppercase tracking-wider px-6 py-3">Client</th>
                 <th className="text-left text-xs font-semibold text-gray-500 uppercase tracking-wider px-6 py-3">Email</th>
@@ -79,8 +79,8 @@ export default async function AdminClientsPage() {
             </thead>
             <tbody>
               {customers.map((c) => (
-                <tr key={c.connectionId} className="border-t border-stone-100 dark:border-gray-800">
-                  <td className="px-6 py-4 text-sm text-brand-black dark:text-white">{c.fullName ?? "(no name set)"}</td>
+                <tr key={c.connectionId} className="border-t border-stone-100 dark:border-dark-300">
+                  <td className="px-6 py-4 text-sm text-brand-black dark:text-paper">{c.fullName ?? "(no name set)"}</td>
                   <td className="px-6 py-4 text-sm text-gray-500">{emailMap.get(c.customerId) ?? "—"}</td>
                   <td className="px-6 py-4 text-sm text-gray-500">{formatDate(c.connectedAt)}</td>
                   <td className="px-6 py-4 text-right">

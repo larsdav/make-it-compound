@@ -35,7 +35,7 @@ const contactOptions = [
     action: (
       <a
         href="mailto:hello@makeitcompound.com"
-        className="inline-flex items-center justify-center bg-brand-green text-white font-semibold text-sm px-4 py-2 rounded-xl hover:bg-emerald-800 transition-colors"
+        className="inline-flex items-center justify-center bg-brand-green text-white font-semibold text-sm px-4 py-2 rounded-xl hover:bg-pine transition-colors"
       >
         hello@makeitcompound.com
       </a>

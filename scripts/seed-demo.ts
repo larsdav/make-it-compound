@@ -162,17 +162,20 @@ interface ClientSpec {
 }
 
 // Monthly expense template (cents) — scaled per client to hit normalSpend.
-const TEMPLATE: { slug: string; name: string; base: number; tx: number; merchants: string[] }[] = [
-  { slug: "housing", name: "Housing", base: dollars(2000), tx: 1, merchants: ["Sunrise Property Mgmt"] },
-  { slug: "groceries", name: "Groceries", base: dollars(900), tx: 3, merchants: ["Whole Foods", "Trader Joe's", "Kroger", "Safeway"] },
-  { slug: "restaurants", name: "Restaurants", base: dollars(550), tx: 2, merchants: ["Chipotle", "Olive Garden", "DoorDash", "Starbucks"] },
-  { slug: "transport", name: "Transportation", base: dollars(450), tx: 2, merchants: ["Shell", "Chevron", "Uber"] },
-  { slug: "utilities", name: "Utilities", base: dollars(350), tx: 1, merchants: ["City Power & Water"] },
-  { slug: "shopping", name: "Shopping", base: dollars(500), tx: 2, merchants: ["Amazon", "Target", "Best Buy"] },
-  { slug: "healthcare", name: "Healthcare", base: dollars(250), tx: 1, merchants: ["CVS Pharmacy", "Kaiser Permanente"] },
-  { slug: "entertainment", name: "Entertainment", base: dollars(300), tx: 1, merchants: ["AMC Theatres", "Steam", "Ticketmaster"] },
-  { slug: "subscriptions", name: "Subscriptions", base: dollars(120), tx: 1, merchants: ["Netflix", "Spotify", "The NYT"] },
-  { slug: "insurance", name: "Insurance", base: dollars(280), tx: 1, merchants: ["Geico", "State Farm"] },
+// `icon`/`color` mirror the production default-category palette
+// (lib/onboarding/default-categories.ts) so demo data looks like real data —
+// without them every glyph tile rendered the same muted fallback color.
+const TEMPLATE: { slug: string; name: string; base: number; tx: number; icon: string; color: string; merchants: string[] }[] = [
+  { slug: "housing", name: "Housing", base: dollars(2000), tx: 1, icon: "🏠", color: "#6366f1", merchants: ["Sunrise Property Mgmt"] },
+  { slug: "groceries", name: "Groceries", base: dollars(900), tx: 3, icon: "🛒", color: "#f59e0b", merchants: ["Whole Foods", "Trader Joe's", "Kroger", "Safeway"] },
+  { slug: "restaurants", name: "Restaurants", base: dollars(550), tx: 2, icon: "🍽️", color: "#f97316", merchants: ["Chipotle", "Olive Garden", "DoorDash", "Starbucks"] },
+  { slug: "transport", name: "Transportation", base: dollars(450), tx: 2, icon: "🚗", color: "#7c3aed", merchants: ["Shell", "Chevron", "Uber"] },
+  { slug: "utilities", name: "Utilities", base: dollars(350), tx: 1, icon: "💡", color: "#8b5cf6", merchants: ["City Power & Water"] },
+  { slug: "shopping", name: "Shopping", base: dollars(500), tx: 2, icon: "🛍️", color: "#ec4899", merchants: ["Amazon", "Target", "Best Buy"] },
+  { slug: "healthcare", name: "Healthcare", base: dollars(250), tx: 1, icon: "🏥", color: "#dc2626", merchants: ["CVS Pharmacy", "Kaiser Permanente"] },
+  { slug: "entertainment", name: "Entertainment", base: dollars(300), tx: 1, icon: "🎬", color: "#0ea5e9", merchants: ["AMC Theatres", "Steam", "Ticketmaster"] },
+  { slug: "subscriptions", name: "Subscriptions", base: dollars(120), tx: 1, icon: "📺", color: "#06b6d4", merchants: ["Netflix", "Spotify", "The NYT"] },
+  { slug: "insurance", name: "Insurance", base: dollars(280), tx: 1, icon: "🛡️", color: "#0891b2", merchants: ["Geico", "State Farm"] },
 ];
 const TEMPLATE_TOTAL = TEMPLATE.reduce((s, c) => s + c.base, 0);
 
@@ -267,11 +270,11 @@ const CLIENTS: ClientSpec[] = [
 
 // Category set per client: 1 income + template expenses + 2 transfer.
 function clientCategories(c: ClientSpec) {
-  const cats: { id: string; name: string; kind: string; isIncome: number; icon: string }[] = [
-    { id: `demo-${c.key}-cat-income`, name: "Paycheck", kind: "income", isIncome: 1, icon: "💵" },
-    ...TEMPLATE.map((t) => ({ id: `demo-${c.key}-cat-${t.slug}`, name: t.name, kind: "expense", isIncome: 0, icon: "🧾" })),
-    { id: `demo-${c.key}-cat-transfer`, name: "Account transfer", kind: "transfer", isIncome: 0, icon: "🔁" },
-    { id: `demo-${c.key}-cat-ccpay`, name: "Credit card payment", kind: "transfer", isIncome: 0, icon: "💳" },
+  const cats: { id: string; name: string; kind: string; isIncome: number; icon: string; color: string }[] = [
+    { id: `demo-${c.key}-cat-income`, name: "Paycheck", kind: "income", isIncome: 1, icon: "💵", color: "#10b981" },
+    ...TEMPLATE.map((t) => ({ id: `demo-${c.key}-cat-${t.slug}`, name: t.name, kind: "expense", isIncome: 0, icon: t.icon, color: t.color })),
+    { id: `demo-${c.key}-cat-transfer`, name: "Account transfer", kind: "transfer", isIncome: 0, icon: "🔁", color: "#64748b" },
+    { id: `demo-${c.key}-cat-ccpay`, name: "Credit card payment", kind: "transfer", isIncome: 0, icon: "💳", color: "#94a3b8" },
   ];
   return cats;
 }
@@ -340,8 +343,8 @@ function buildCoreRequired(coachId: string): string[] {
     for (let i = 0; i < clientCategories(c).length; i++) {
       const cat = clientCategories(c)[i]!;
       out.push(
-        `INSERT OR REPLACE INTO categories (id, user_id, name, kind, is_income, icon, sort_order)
-         VALUES (${q(cat.id)}, ${q(uid)}, ${q(cat.name)}, ${q(cat.kind)}, ${cat.isIncome}, ${q(cat.icon)}, ${i})`
+        `INSERT OR REPLACE INTO categories (id, user_id, name, kind, is_income, icon, color, sort_order)
+         VALUES (${q(cat.id)}, ${q(uid)}, ${q(cat.name)}, ${q(cat.kind)}, ${cat.isIncome}, ${q(cat.icon)}, ${q(cat.color)}, ${i})`
       );
     }
 

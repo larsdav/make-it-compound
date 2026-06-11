@@ -12,6 +12,7 @@ import { api } from "../../lib/api";
 import { TabBar } from "../../components/layout/TabBar";
 import { Screen } from "../../components/layout/Screen";
 import { LegalReacceptScreen } from "../../components/LegalReacceptScreen";
+import { BootErrorScreen } from "../../components/BootErrorScreen";
 import { Button, Skeleton, useToast } from "../../components/ui";
 
 /** Subscription gate wall — boot's `gate` is the same server-side answer the
@@ -67,7 +68,7 @@ function BootSkeleton() {
 
 export default function AppLayout() {
   const { session, isInitialized } = useSession();
-  const { profile, gate, staleLegalDocs, isLoading } = useCurrentUser();
+  const { profile, gate, staleLegalDocs, isLoading, isBootError, refetch } = useCurrentUser();
   const [pushRegistered, setPushRegistered] = useState(false);
 
   // Register the native push token once per signed-in launch.
@@ -86,6 +87,12 @@ export default function AppLayout() {
 
   // Wait for the boot snapshot before gating decisions (skeleton, no spinner).
   if (isLoading) return <BootSkeleton />;
+
+  // Boot never loaded (offline cold start). Show a recoverable error instead
+  // of falling through with an empty gate — rendering the tabs here would both
+  // bypass the subscription wall and bottom out in a blank screen when the
+  // child queries also fail.
+  if (isBootError) return <BootErrorScreen onRetry={() => void refetch()} />;
 
   // Updated Terms/Privacy block everything — the mobile mirror of the web
   // middleware's /app/legal/reaccept gate (accepting refetches boot, which

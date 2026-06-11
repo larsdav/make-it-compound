@@ -95,10 +95,10 @@ export default function MfaPanel({ enrolled, unusedRecoveryCount = 0 }: Props) {
         <div className="flex items-center gap-3">
           <div className={`w-2 h-2 rounded-full mt-1 flex-shrink-0 ${enrolled ? "bg-brand-green" : "bg-gray-300"}`} />
           <div>
-            <p className="text-sm font-semibold text-brand-black dark:text-white">
+            <p className="text-sm font-semibold text-brand-black dark:text-paper">
               Authenticator App
             </p>
-            <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+            <p className="text-xs text-gray-500 dark:text-paper/70 mt-0.5">
               {enrolled
                 ? "Two-Factor Authentication Is Active."
                 : "Not set up. Add an authenticator app for extra security."}
@@ -139,12 +139,12 @@ export default function MfaPanel({ enrolled, unusedRecoveryCount = 0 }: Props) {
 
       {/* Recovery codes row — only shown when MFA is enrolled */}
       {enrolled && !newCodes && (
-        <div className="mt-4 pt-4 border-t border-stone-100 dark:border-gray-800 flex items-start justify-between gap-4">
+        <div className="mt-4 pt-4 border-t border-stone-100 dark:border-dark-300 flex items-start justify-between gap-4">
           <div>
-            <p className="text-sm font-semibold text-brand-black dark:text-white">
+            <p className="text-sm font-semibold text-brand-black dark:text-paper">
               Recovery Codes
             </p>
-            <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+            <p className="text-xs text-gray-500 dark:text-paper/70 mt-0.5">
               {unusedRecoveryCount > 0
                 ? `${unusedRecoveryCount} unused code${unusedRecoveryCount === 1 ? "" : "s"} remaining.`
                 : "No recovery codes saved. Generate a set in case you lose your device."}
@@ -167,7 +167,7 @@ export default function MfaPanel({ enrolled, unusedRecoveryCount = 0 }: Props) {
 
       {/* New codes display — shown one-time after regenerate */}
       {newCodes && (
-        <div className="mt-4 pt-4 border-t border-stone-100 dark:border-gray-800">
+        <div className="mt-4 pt-4 border-t border-stone-100 dark:border-dark-300">
           <RecoveryCodesDisplay
             codes={newCodes}
             onAcknowledge={() => { setNewCodes(null); router.refresh(); }}
@@ -184,9 +184,9 @@ export default function MfaPanel({ enrolled, unusedRecoveryCount = 0 }: Props) {
             role="dialog"
             aria-modal="true"
             aria-labelledby="regen-dialog-title"
-            className="bg-white dark:bg-gray-900 rounded-2xl p-6 max-w-sm w-full shadow-xl"
+            className="bg-white dark:bg-dark-700 rounded-2xl p-6 max-w-sm w-full shadow-xl"
           >
-            <h2 id="regen-dialog-title" className="text-lg font-bold text-brand-black dark:text-white mb-2">
+            <h2 id="regen-dialog-title" className="text-lg font-bold text-brand-black dark:text-paper mb-2">
               Regenerate recovery codes?
             </h2>
             <p className="text-sm text-gray-500 mb-6">
@@ -197,7 +197,7 @@ export default function MfaPanel({ enrolled, unusedRecoveryCount = 0 }: Props) {
               <button
                 type="button"
                 onClick={() => setConfirmRegen(false)}
-                className="flex-1 px-4 py-2.5 rounded-xl border border-stone-200 dark:border-gray-700 text-sm font-semibold text-gray-600 dark:text-gray-300 hover:bg-stone-50 dark:hover:bg-gray-800 transition-colors"
+                className="flex-1 px-4 py-2.5 rounded-xl border border-stone-200 dark:border-dark-200 text-sm font-semibold text-gray-600 dark:text-paper/80 hover:bg-stone-50 dark:hover:bg-dark-600 transition-colors"
               >
                 Cancel
               </button>
@@ -223,9 +223,9 @@ export default function MfaPanel({ enrolled, unusedRecoveryCount = 0 }: Props) {
             aria-modal="true"
             aria-labelledby="mfa-dialog-title"
             aria-describedby="mfa-dialog-desc"
-            className="bg-white dark:bg-gray-900 rounded-2xl p-6 max-w-sm w-full shadow-xl"
+            className="bg-white dark:bg-dark-700 rounded-2xl p-6 max-w-sm w-full shadow-xl"
           >
-            <h2 id="mfa-dialog-title" className="text-lg font-bold text-brand-black dark:text-white mb-2">
+            <h2 id="mfa-dialog-title" className="text-lg font-bold text-brand-black dark:text-paper mb-2">
               Replace authenticator?
             </h2>
             <p id="mfa-dialog-desc" className="text-sm text-gray-500 mb-6">
@@ -235,7 +235,7 @@ export default function MfaPanel({ enrolled, unusedRecoveryCount = 0 }: Props) {
               <button
                 type="button"
                 onClick={() => { setConfirmReplace(false); triggerRef.current?.focus(); }}
-                className="flex-1 px-4 py-2.5 rounded-xl border border-stone-200 dark:border-gray-700 text-sm font-semibold text-gray-600 dark:text-gray-300 hover:bg-stone-50 dark:hover:bg-gray-800 transition-colors"
+                className="flex-1 px-4 py-2.5 rounded-xl border border-stone-200 dark:border-dark-200 text-sm font-semibold text-gray-600 dark:text-paper/80 hover:bg-stone-50 dark:hover:bg-dark-600 transition-colors"
               >
                 Cancel
               </button>

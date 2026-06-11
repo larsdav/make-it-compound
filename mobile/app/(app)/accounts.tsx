@@ -126,7 +126,7 @@ function SelectChip({ label, active, onPress }: { label: string; active: boolean
         borderColor: active ? colors.primary : colors.border,
       }}
     >
-      <Text className="font-sans text-xs font-medium" style={{ color: active ? "#FFFFFF" : colors.foreground }}>
+      <Text className="font-sans text-xs font-medium" style={{ color: active ? colors.onPrimary : colors.foreground }}>
         {label}
       </Text>
     </Pressable>
@@ -396,8 +396,12 @@ export default function AccountsScreen() {
             );
             const itemIds = [...new Set(accts.map((a) => a.plaidItemId).filter((v): v is string => !!v))];
             const needsReauth = accts.some((a) => healthById.get(a.id) === "reauth");
+            // Item-level sync stamp (plaid_items.last_synced_at) — the same
+            // field the web accounts page shows. balanceUpdatedAt moves on a
+            // different cadence (balance cache) and made mobile disagree
+            // with web.
             const lastSynced = accts
-              .map((a) => a.balanceUpdatedAt)
+              .map((a) => a.lastSyncedAt)
               .filter((v): v is string => !!v)
               .sort()
               .pop() ?? null;
@@ -444,7 +448,7 @@ export default function AccountsScreen() {
                 {needsReauth && itemIds.length > 0 ? (
                   <View
                     className="mx-4 mt-3 flex-row items-center justify-between rounded-xl px-3 py-2"
-                    style={{ backgroundColor: "#B3261E14" }}
+                    style={{ backgroundColor: colors.dangerSurface }}
                   >
                     <Text className="flex-1 font-sans text-sm font-medium" style={{ color: colors.danger }}>
                       Reconnect needed — syncing is paused

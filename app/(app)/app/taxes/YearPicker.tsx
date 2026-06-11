@@ -15,11 +15,11 @@ export default function YearPicker({ current, years }: { current: number; years:
 
   return (
     <label className="inline-flex items-center gap-2 shrink-0">
-      <span className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Year</span>
+      <span className="text-xs font-semibold text-gray-500 dark:text-paper/70 uppercase tracking-wider">Year</span>
       <select
         value={current}
         onChange={(e) => go(parseInt(e.target.value, 10))}
-        className="text-sm font-semibold border border-stone-200 dark:border-gray-700 rounded-lg px-3 py-1.5 bg-white dark:bg-gray-800 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green"
+        className="text-sm font-semibold border border-stone-200 dark:border-dark-200 rounded-lg px-3 py-1.5 bg-white dark:bg-dark-600 text-brand-black dark:text-paper focus:outline-none focus:ring-2 focus:ring-brand-green"
       >
         {years.map((y) => (
           <option key={y} value={y}>{y}</option>

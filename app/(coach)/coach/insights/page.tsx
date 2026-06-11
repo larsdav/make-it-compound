@@ -53,14 +53,14 @@ export default async function CoachInsightsPage() {
             {insights.clientsSampled < insights.totalClients && (
               <span> · sampled {insights.clientsSampled} for live metrics</span>
             )}
-            {insights.fromCache && <span className="ml-2 text-xs text-gray-500 dark:text-gray-400">(cached)</span>}
+            {insights.fromCache && <span className="ml-2 text-xs text-gray-500 dark:text-paper/70">(cached)</span>}
           </>
         }
       />
 
       {insights.totalClients === 0 ? (
-        <div className="bg-white dark:bg-gray-900 rounded-2xl p-10 text-center">
-          <p className="text-gray-500 dark:text-gray-400 mb-4">
+        <div className="bg-white dark:bg-dark-700 rounded-2xl p-10 text-center">
+          <p className="text-gray-500 dark:text-paper/70 mb-4">
             You haven&apos;t connected any clients yet.
           </p>
           <Link href="/coach/invite" className="inline-block px-4 py-2 rounded-lg bg-brand-green text-white text-sm font-semibold hover:bg-brand-green/85">
@@ -101,15 +101,15 @@ export default async function CoachInsightsPage() {
           </div>
 
           {/* Budget health histogram */}
-          <section className="bg-white dark:bg-gray-900 rounded-2xl p-6 mb-6">
-            <h2 className="text-sm font-bold text-brand-black dark:text-white mb-1">
+          <section className="bg-white dark:bg-dark-700 rounded-2xl p-6 mb-6">
+            <h2 className="text-sm font-bold text-brand-black dark:text-paper mb-1">
               Budget Health
             </h2>
-            <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">
+            <p className="text-xs text-gray-500 dark:text-paper/70 mb-4">
               Derived from bank-sync status + whether a current-month budget exists.
             </p>
             {histogramTotal === 0 ? (
-              <p className="text-sm text-gray-500 dark:text-gray-400 italic">No data yet.</p>
+              <p className="text-sm text-gray-500 dark:text-paper/70 italic">No data yet.</p>
             ) : (
               <div className="space-y-3">
                 <HistogramRow
@@ -122,7 +122,7 @@ export default async function CoachInsightsPage() {
                 />
                 <HistogramRow
                   label="No Data" count={insights.budgetHealthHistogram.noData}
-                  total={histogramTotal} barClass="bg-stone-300 dark:bg-gray-600"
+                  total={histogramTotal} barClass="bg-stone-300 dark:bg-dark-400"
                 />
               </div>
             )}
@@ -151,21 +151,21 @@ export default async function CoachInsightsPage() {
 
           {/* Top merchants across all clients */}
           {insights.topMerchantsAcrossClients.length > 0 && (
-            <section className="bg-white dark:bg-gray-900 rounded-2xl p-6">
-              <h2 className="text-sm font-bold text-brand-black dark:text-white mb-1">
+            <section className="bg-white dark:bg-dark-700 rounded-2xl p-6">
+              <h2 className="text-sm font-bold text-brand-black dark:text-paper mb-1">
                 Top Merchants This Month
               </h2>
-              <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">
+              <p className="text-xs text-gray-500 dark:text-paper/70 mb-4">
                 Aggregate spending across your book of business. Useful for spotting category
                 themes worth discussing in your next session.
               </p>
               <ul className="space-y-2">
                 {insights.topMerchantsAcrossClients.map((m) => (
-                  <li key={m.merchant} className="flex items-baseline justify-between gap-3 py-1.5 border-t border-stone-100 dark:border-gray-800 first:border-t-0">
-                    <span className="text-sm text-brand-black dark:text-white truncate">{m.merchant}</span>
-                    <span className="text-xs text-gray-500 dark:text-gray-400 whitespace-nowrap tabular-nums">
+                  <li key={m.merchant} className="flex items-baseline justify-between gap-3 py-1.5 border-t border-stone-100 dark:border-dark-300 first:border-t-0">
+                    <span className="text-sm text-brand-black dark:text-paper truncate">{m.merchant}</span>
+                    <span className="text-xs text-gray-500 dark:text-paper/70 whitespace-nowrap tabular-nums">
                       {fmtUsd(m.totalCents)}
-                      <span className="ml-2 text-gray-500 dark:text-gray-400">{m.count} txns</span>
+                      <span className="ml-2 text-gray-500 dark:text-paper/70">{m.count} txns</span>
                     </span>
                   </li>
                 ))}
@@ -181,12 +181,12 @@ export default async function CoachInsightsPage() {
 function Stat({
   label, value, sub, tone, tooltip, href, hrefLabel,
 }: { label: string; value: string; sub?: string; tone?: "warn"; tooltip?: string; href?: string; hrefLabel?: string }) {
-  const valueClass = tone === "warn" ? "text-amber-600" : "text-brand-black dark:text-white";
+  const valueClass = tone === "warn" ? "text-amber-600" : "text-brand-black dark:text-paper";
   return (
-    <div className="bg-white dark:bg-gray-900 rounded-2xl p-5 shadow-sm" title={tooltip}>
-      <p className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">{label}</p>
+    <div className="bg-white dark:bg-dark-700 rounded-2xl p-5 shadow-sm" title={tooltip}>
+      <p className="text-xs font-semibold text-gray-500 dark:text-paper/70 uppercase tracking-wider mb-2">{label}</p>
       <p className={`text-2xl font-bold tabular-nums ${valueClass}`}>{value}</p>
-      {sub && <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">{sub}</p>}
+      {sub && <p className="text-xs text-gray-500 dark:text-paper/70 mt-1">{sub}</p>}
       {href && (
         <Link href={href} className="inline-block mt-2 text-xs font-semibold text-brand-green hover:underline">
           {hrefLabel ?? "View Clients →"}
@@ -201,11 +201,11 @@ function HistogramRow({ label, count, total, barClass }: { label: string; count:
   return (
     <div>
       <div className="flex items-baseline justify-between text-xs mb-1">
-        <span className="text-gray-600 dark:text-gray-300 font-semibold">{label}</span>
-        <span className="text-gray-500 dark:text-gray-400 tabular-nums">{count} ({pct}%)</span>
+        <span className="text-gray-600 dark:text-paper/80 font-semibold">{label}</span>
+        <span className="text-gray-500 dark:text-paper/70 tabular-nums">{count} ({pct}%)</span>
       </div>
       <div
-        className="h-2 bg-stone-100 dark:bg-gray-800 rounded-full overflow-hidden"
+        className="h-2 bg-stone-100 dark:bg-dark-600 rounded-full overflow-hidden"
         role="progressbar"
         aria-valuenow={pct}
         aria-valuemin={0}

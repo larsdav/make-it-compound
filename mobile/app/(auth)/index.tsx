@@ -21,7 +21,8 @@ export default function WelcomeScreen() {
         <Text className="mt-8 px-8 text-center font-sans text-4xl font-bold text-white">
           Money made simple.
         </Text>
-        <Text className="mt-3 px-8 text-center font-sans text-lg" style={{ color: "#FAF8F4AA" }}>
+        {/* Brand cream at ~67% alpha for the on-green subtitle. */}
+        <Text className="mt-3 px-8 text-center font-sans text-lg" style={{ color: `${colors.cream}AA` }}>
           With a coach in your corner.
         </Text>
         <View style={{ flex: 0.6 }} />

@@ -39,20 +39,20 @@ export default async function AdminInvitesPage() {
         <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-2">
           Admin
         </p>
-        <h1 className="text-3xl lg:text-4xl font-bold text-brand-black dark:text-white leading-tight">
+        <h1 className="text-3xl lg:text-4xl font-bold text-brand-black dark:text-paper leading-tight">
           Invites
         </h1>
-        <p className="text-sm text-gray-600 dark:text-gray-400 mt-2">
+        <p className="text-sm text-gray-600 dark:text-paper/70 mt-2">
           Issue an invite link to a new coaching client. The link works once and expires in 14 days.
         </p>
       </header>
 
-      <section className="bg-white dark:bg-gray-900 rounded-3xl shadow-sm dark:shadow-none p-8 mb-10">
+      <section className="bg-white dark:bg-dark-700 rounded-3xl shadow-sm dark:shadow-none p-8 mb-10">
         <InviteForm />
       </section>
 
-      <h2 className="text-lg font-bold text-brand-black dark:text-white mb-4">Recent Invites</h2>
-      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none overflow-hidden">
+      <h2 className="text-lg font-bold text-brand-black dark:text-paper mb-4">Recent Invites</h2>
+      <div className="bg-white dark:bg-dark-700 rounded-2xl shadow-sm dark:shadow-none overflow-hidden">
         <InviteTable invites={invites} />
       </div>
     </div>

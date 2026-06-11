@@ -1,0 +1,8 @@
+<svg viewBox="0 0 170 160" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Compound mark">
+  <defs><linearGradient id="pine" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#0E5A41"/><stop offset="1" stop-color="#1C8A64"/></linearGradient>
+  <linearGradient id="gold" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#D9952B"/><stop offset="1" stop-color="#F2BD55"/></linearGradient></defs>
+  <rect x="14" y="100" width="28" height="30" rx="14" fill="url(#pine)"/>
+  <rect x="52" y="80" width="28" height="50" rx="14" fill="url(#pine)"/>
+  <rect x="90" y="52" width="28" height="78" rx="14" fill="url(#pine)"/>
+  <rect x="128" y="20" width="28" height="120" rx="14" fill="url(#gold)"/>
+</svg>

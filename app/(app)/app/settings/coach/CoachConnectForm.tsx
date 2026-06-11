@@ -56,7 +56,7 @@ export default function CoachConnectForm() {
           maxLength={10}
           autoComplete="off"
           autoCapitalize="characters"
-          className="w-full px-3 py-2.5 border border-stone-200 dark:border-gray-600 rounded-xl text-sm font-mono text-brand-black dark:text-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-brand-green"
+          className="w-full px-3 py-2.5 border border-stone-200 dark:border-dark-200 rounded-xl text-sm font-mono text-brand-black dark:text-paper dark:bg-dark-600 focus:outline-none focus:ring-2 focus:ring-brand-green"
         />
         <p className="text-xs text-gray-400 mt-1">Your coach will share this code with you. It looks like MIC-XXXXXX.</p>
       </div>

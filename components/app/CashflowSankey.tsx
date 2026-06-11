@@ -92,16 +92,16 @@ export default function CashflowSankey({
 
   // Left = sources of cash, right = where it went. Both sum to `denom`.
   const leftNodes: Node[] = [
-    { label: "Income", color: "#085041", cents: incomeCents, y: 0, h: 0, cursor: 0 },
+    { label: "Income", color: "#0E5A41", cents: incomeCents, y: 0, h: 0, cursor: 0 },
   ];
   if (overspent > 0) {
-    leftNodes.push({ label: "From savings", color: "#e11d48", cents: overspent, y: 0, h: 0, cursor: 0 });
+    leftNodes.push({ label: "From savings", color: "#C0392B", cents: overspent, y: 0, h: 0, cursor: 0 });
   }
 
   const rightNodes: Node[] = shown
-    .map((c) => ({ label: c.name, color: c.color || "#64748b", cents: c.cents, y: 0, h: 0, cursor: 0 }));
-  if (other > 0) rightNodes.push({ label: "Other", color: "#94a3b8", cents: other, y: 0, h: 0, cursor: 0 });
-  if (saved > 0) rightNodes.push({ label: "Saved", color: "#16a34a", cents: saved, y: 0, h: 0, cursor: 0 });
+    .map((c) => ({ label: c.name, color: c.color || "#637A6F", cents: c.cents, y: 0, h: 0, cursor: 0 }));
+  if (other > 0) rightNodes.push({ label: "Other", color: "#A8B5AF", cents: other, y: 0, h: 0, cursor: 0 });
+  if (saved > 0) rightNodes.push({ label: "Saved", color: "#0E5A41", cents: saved, y: 0, h: 0, cursor: 0 });
 
   const denom = Math.max(
     leftNodes.reduce((s, n) => s + n.cents, 0),
@@ -174,9 +174,9 @@ export default function CashflowSankey({
     // to the viewport width, so on a phone the side labels shrink to ~6px and
     // become unreadable. The same income/category data is shown legibly in the
     // SpendingCharts breakdown right below, so dropping it on mobile loses nothing.
-    <div className="hidden sm:block bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none p-5 sm:p-6">
+    <div className="hidden sm:block bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm dark:shadow-none p-5 sm:p-6">
       <p className="text-xs font-bold uppercase tracking-widest text-brand-gold mb-1">Money Flow</p>
-      <h2 className="text-base font-bold text-brand-black dark:text-white mb-4">
+      <h2 className="text-base font-bold text-brand-black dark:text-paper mb-4">
         Where This Month&apos;s Money Went
       </h2>
       <svg
@@ -203,7 +203,7 @@ export default function CashflowSankey({
                   y1={nodeMid}
                   x2={LEFT_X - 6}
                   y2={ly}
-                  className="stroke-gray-300 dark:stroke-gray-600"
+                  className="stroke-gray-300 dark:stroke-dark-200"
                   strokeWidth={1}
                 />
               )}
@@ -217,7 +217,7 @@ export default function CashflowSankey({
                 <tspan className="fill-brand-black dark:fill-white" fontWeight={600}>
                   {n.label}
                 </tspan>
-                <tspan className="fill-gray-500 dark:fill-gray-400" fontSize={11} dx={6}>
+                <tspan className="fill-gray-500 dark:fill-dark-300" fontSize={11} dx={6}>
                   {fmt(n.cents)}
                 </tspan>
               </text>
@@ -238,7 +238,7 @@ export default function CashflowSankey({
                   y1={nodeMid}
                   x2={RIGHT_X + NODE_W + 6}
                   y2={ly}
-                  className="stroke-gray-300 dark:stroke-gray-600"
+                  className="stroke-gray-300 dark:stroke-dark-200"
                   strokeWidth={1}
                 />
               )}
@@ -252,7 +252,7 @@ export default function CashflowSankey({
                 <tspan className="fill-brand-black dark:fill-white" fontWeight={600}>
                   {n.label}
                 </tspan>
-                <tspan className="fill-gray-500 dark:fill-gray-400" fontSize={11} dx={6}>
+                <tspan className="fill-gray-500 dark:fill-dark-300" fontSize={11} dx={6}>
                   {fmt(n.cents)}
                 </tspan>
               </text>

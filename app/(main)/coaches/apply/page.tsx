@@ -9,7 +9,7 @@ export const metadata: Metadata = {
 
 export default function CoachApplyPage() {
   // Marketing pages on this site are light-only — they force their own
-  // background instead of inheriting the body's `dark:bg-gray-950`. Match
+  // background instead of inheriting the body's `dark:bg-dark-800`. Match
   // that so /coaches/apply renders identically to /contact, /about, etc
   // for users whose OS prefers dark mode.
   return (

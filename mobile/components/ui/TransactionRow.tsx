@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { Pressable, Text, View } from "react-native";
 import ReanimatedSwipeable from "react-native-gesture-handler/ReanimatedSwipeable";
 import type { Transaction } from "@compound/shared";
@@ -40,7 +41,7 @@ function CategorizeAction({ onPress }: { onPress: () => void }) {
  * Wire `amountCents` is positive for spend (Plaid convention) — display
  * negates it so debits read red/negative and credits green/positive.
  */
-export function TransactionRow({
+function TransactionRowInner({
   transaction,
   categoryName,
   categoryIcon,
@@ -99,3 +100,7 @@ export function TransactionRow({
     </ReanimatedSwipeable>
   );
 }
+
+/** Memoized — list rows must not re-render when an unrelated row changes.
+ *  Parents should pass stable (useCallback) handlers for the memo to bite. */
+export const TransactionRow = memo(TransactionRowInner);

@@ -41,7 +41,7 @@ export default function InviteForm() {
   return (
     <form onSubmit={handleSubmit} className="space-y-4 max-w-lg">
       <label className="block">
-        <span className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Client Email</span>
+        <span className="text-xs font-semibold text-gray-500 dark:text-paper/70 uppercase tracking-wider">Client Email</span>
         <input
           name="email"
           type="email"
@@ -49,17 +49,17 @@ export default function InviteForm() {
           maxLength={254}
           autoComplete="email"
           inputMode="email"
-          className="mt-1 block w-full rounded-lg border border-stone-200 dark:border-gray-700 px-3 py-2.5 text-sm"
+          className="mt-1 block w-full rounded-lg border border-stone-200 dark:border-dark-200 px-3 py-2.5 text-sm"
           placeholder="them@example.com"
         />
       </label>
       <label className="block">
-        <span className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Personal message (optional)</span>
+        <span className="text-xs font-semibold text-gray-500 dark:text-paper/70 uppercase tracking-wider">Personal message (optional)</span>
         <textarea
           name="personalMessage"
           rows={4}
           maxLength={2000}
-          className="mt-1 block w-full rounded-lg border border-stone-200 dark:border-gray-700 px-3 py-2.5 text-sm resize-y"
+          className="mt-1 block w-full rounded-lg border border-stone-200 dark:border-dark-200 px-3 py-2.5 text-sm resize-y"
           placeholder="Quick note to your client — included in the invitation email."
         />
       </label>

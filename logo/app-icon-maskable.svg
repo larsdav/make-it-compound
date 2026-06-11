@@ -1,0 +1,18 @@
+<svg viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Make It Compound app icon">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0F624A"/><stop offset="1" stop-color="#0A3B2B"/></linearGradient>
+    <linearGradient id="gold" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#D9952B"/><stop offset="1" stop-color="#F2BD55"/></linearGradient>
+  </defs>
+  <rect x="0" y="0" width="512" height="512" rx="0" fill="url(#bg)"/>
+  <g transform="translate(126.4,128.0) scale(1.62)">
+    <path d="M29 106 C34.7 103.5 51.7 97.5 63 91 C74.3 84.5 85.7 77.2 97 67 C108.3 56.8 125.3 36.2 131 30" fill="none" stroke="#5FC79B" stroke-width="2.6" stroke-linecap="round" opacity="0.9"/>
+    <rect x="18" y="106" width="22" height="24" rx="11" fill="#F4FAF6"/>
+    <rect x="52" y="91" width="22" height="39" rx="11" fill="#F4FAF6"/>
+    <rect x="86" y="67" width="22" height="63" rx="11" fill="#F4FAF6"/>
+    <rect x="120" y="30" width="22" height="100" rx="11" fill="url(#gold)"/>
+    <circle cx="29" cy="106" r="4" fill="#0E5A41"/>
+    <circle cx="63" cy="91" r="4" fill="#0E5A41"/>
+    <circle cx="97" cy="67" r="4" fill="#0E5A41"/>
+    <circle cx="131" cy="30" r="5.5" fill="#D9952B"/>
+  </g>
+</svg>

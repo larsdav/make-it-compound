@@ -4,16 +4,16 @@ export default function BudgetLoading() {
       {/* PageHeader — eyebrow + title */}
       <div className="mb-6">
         <div className="h-3 bg-amber-200/60 dark:bg-amber-800/30 rounded w-14 mb-1" />
-        <div className="h-7 bg-stone-200 dark:bg-gray-700 rounded-lg w-36" />
+        <div className="h-7 bg-stone-200 dark:bg-dark-500 rounded-lg w-36" />
       </div>
 
       {/* Budget health / rollover summary */}
-      <div className="h-24 bg-stone-100 dark:bg-gray-800 rounded-2xl" />
+      <div className="h-24 bg-stone-100 dark:bg-dark-600 rounded-2xl" />
 
       {/* Category rows */}
       <div className="space-y-3">
         {Array.from({ length: 6 }).map((_, i) => (
-          <div key={i} className="h-16 bg-stone-100 dark:bg-gray-800 rounded-xl" />
+          <div key={i} className="h-16 bg-stone-100 dark:bg-dark-600 rounded-xl" />
         ))}
       </div>
     </div>

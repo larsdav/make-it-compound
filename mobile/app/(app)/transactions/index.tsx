@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -10,7 +10,6 @@ import {
 import { FlashList } from "@shopify/flash-list";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
-import DateTimePicker from "@react-native-community/datetimepicker";
 import * as Haptics from "expo-haptics";
 import {
   formatDate,
@@ -30,6 +29,7 @@ import {
   BottomSheet,
   Button,
   CurrencyInput,
+  DateField,
   EmptyState,
   ErrorState,
   Input,
@@ -42,13 +42,48 @@ import { MIN_TOUCH_TARGET } from "@/constants/spacing";
 
 type ListItem = { kind: "header"; date: string } | { kind: "txn"; txn: Transaction };
 
+/** Memo boundary for list rows: receives only stable callbacks + row data,
+ *  so a parent re-render (pagination flags, sheet state) re-renders neither
+ *  this wrapper nor the TransactionRow inside it. */
+const TxnListRow = memo(function TxnListRow({
+  txn,
+  categoryName,
+  categoryIcon,
+  categoryColor,
+  onOpen,
+  onCategorize,
+}: {
+  txn: Transaction;
+  categoryName: string | null;
+  categoryIcon: string | null;
+  categoryColor: string | null;
+  onOpen: (id: string) => void;
+  onCategorize: (txn: Transaction) => void;
+}) {
+  return (
+    <TransactionRow
+      transaction={txn}
+      categoryName={categoryName}
+      categoryIcon={categoryIcon}
+      categoryColor={categoryColor}
+      onPress={() => onOpen(txn.id)}
+      onCategorize={() => onCategorize(txn)}
+    />
+  );
+});
+
 function isoDate(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
 function headerLabel(date: string): string {
-  const today = isoDate(new Date());
-  const yesterday = isoDate(new Date(Date.now() - 86_400_000));
+  const now = new Date();
+  const today = isoDate(now);
+  // Walk the calendar back one day instead of subtracting 24h — a fixed
+  // 86,400,000ms step lands on the wrong date across DST transitions.
+  const y = new Date(now);
+  y.setDate(y.getDate() - 1);
+  const yesterday = isoDate(y);
   if (date === today) return "Today";
   if (date === yesterday) return "Yesterday";
   const d = parseApiDate(date);
@@ -217,6 +252,34 @@ export default function TransactionsScreen() {
     setToDate(null);
   }, []);
 
+  // Stable handlers + renderItem so memoized rows skip re-renders while the
+  // list itself re-renders (pagination, refetch flags, sheet state).
+  const openTxn = useCallback(
+    (id: string) => router.push(`/(app)/transactions/${id}`),
+    [router],
+  );
+  const categorizeTxn = useCallback((txn: Transaction) => setCategorizeTarget(txn), []);
+  const renderItem = useCallback(
+    ({ item }: { item: ListItem }) =>
+      item.kind === "header" ? (
+        <View className="bg-background px-4 py-1.5">
+          <Text className="font-sans text-xs font-semibold uppercase text-muted-foreground">
+            {headerLabel(item.date)}
+          </Text>
+        </View>
+      ) : (
+        <TxnListRow
+          txn={item.txn}
+          categoryName={item.txn.categoryId ? (catById.get(item.txn.categoryId)?.name ?? null) : null}
+          categoryIcon={item.txn.categoryId ? (catById.get(item.txn.categoryId)?.icon ?? null) : null}
+          categoryColor={item.txn.categoryId ? (catById.get(item.txn.categoryId)?.color ?? null) : null}
+          onOpen={openTxn}
+          onCategorize={categorizeTxn}
+        />
+      ),
+    [catById, openTxn, categorizeTxn],
+  );
+
   return (
     <Screen>
       {/* Search */}
@@ -272,6 +335,15 @@ export default function TransactionsScreen() {
             label={appliedRange.from || appliedRange.to ? "Date range ✓" : "Date range"}
             active={Boolean(appliedRange.from || appliedRange.to)}
             onPress={() => setDateSheetOpen(true)}
+          />
+          {/* Server sentinel for category_id IS NULL — same filter the web
+              transactions page exposes. */}
+          <Chip
+            label="Uncategorized"
+            active={activeCategoryId === "uncategorized"}
+            onPress={() =>
+              setActiveCategoryId((cur) => (cur === "uncategorized" ? null : "uncategorized"))
+            }
           />
           {categories.map((c) => (
             <Chip
@@ -329,24 +401,7 @@ export default function TransactionsScreen() {
               tintColor={colors.primary}
             />
           }
-          renderItem={({ item }) =>
-            item.kind === "header" ? (
-              <View className="bg-background px-4 py-1.5">
-                <Text className="font-sans text-xs font-semibold uppercase text-muted-foreground">
-                  {headerLabel(item.date)}
-                </Text>
-              </View>
-            ) : (
-              <TransactionRow
-                transaction={item.txn}
-                categoryName={item.txn.categoryId ? (catById.get(item.txn.categoryId)?.name ?? null) : null}
-                categoryIcon={item.txn.categoryId ? (catById.get(item.txn.categoryId)?.icon ?? null) : null}
-                categoryColor={item.txn.categoryId ? (catById.get(item.txn.categoryId)?.color ?? null) : null}
-                onPress={() => router.push(`/(app)/transactions/${item.txn.id}`)}
-                onCategorize={() => setCategorizeTarget(item.txn)}
-              />
-            )
-          }
+          renderItem={renderItem}
           ListFooterComponent={
             txns.isFetchingNextPage ? (
               // Supplementary load — a spinner here augments existing content
@@ -363,22 +418,10 @@ export default function TransactionsScreen() {
       <BottomSheet isOpen={dateSheetOpen} onClose={() => setDateSheetOpen(false)} snapPoints={[0.55, 0.9]}>
         <View className="px-4">
           <Text className="mb-3 font-sans text-lg font-semibold text-foreground">Date range</Text>
-          <Text className="mb-1 font-sans text-sm font-medium text-foreground">From</Text>
-          <DateTimePicker
-            value={fromDate ?? new Date()}
-            mode="date"
-            onChange={(_e, d) => {
-              if (d) setFromDate(d);
-            }}
-          />
-          <Text className="mb-1 mt-3 font-sans text-sm font-medium text-foreground">To</Text>
-          <DateTimePicker
-            value={toDate ?? new Date()}
-            mode="date"
-            onChange={(_e, d) => {
-              if (d) setToDate(d);
-            }}
-          />
+          <DateField label="From" value={fromDate ?? new Date()} onChange={setFromDate} />
+          <View className="mt-3">
+            <DateField label="To" value={toDate ?? new Date()} onChange={setToDate} />
+          </View>
           <View className="mt-5 flex-row gap-3 pb-6">
             <View className="flex-1">
               <Button
@@ -451,15 +494,9 @@ export default function TransactionsScreen() {
             />
             <Chip label="Income" active={newIsIncome} onPress={() => setNewIsIncome(true)} />
           </View>
-          <Text className="mb-1 mt-4 font-sans text-sm font-medium text-foreground">Date</Text>
-          <DateTimePicker
-            value={newDate}
-            mode="date"
-            maximumDate={new Date()}
-            onChange={(_e, d) => {
-              if (d) setNewDate(d);
-            }}
-          />
+          <View className="mt-4">
+            <DateField label="Date" value={newDate} maximumDate={new Date()} onChange={setNewDate} />
+          </View>
           <Text className="mb-1 mt-4 font-sans text-sm font-medium text-foreground">Account</Text>
           {accountsQuery.isLoading ? (
             <SkeletonRow />
@@ -544,7 +581,7 @@ function Chip({ label, active, onPress }: { label: string; active: boolean; onPr
     >
       <Text
         className="font-sans text-sm font-medium"
-        style={{ color: active ? "#FFFFFF" : colors.foreground }}
+        style={{ color: active ? colors.onPrimary : colors.foreground }}
         numberOfLines={1}
       >
         {label}

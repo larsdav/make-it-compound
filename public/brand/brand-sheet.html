@@ -1,0 +1,93 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Make It Compound — Brand Sheet</title>
+<style>
+  :root{
+    --evergreen:#0E5A41; --pine:#1C8A64; --gold:#D9952B; --gold2:#F2BD55;
+    --mint:#5FC79B; --ink:#11281F; --sage:#5B7567; --paper:#FBFAF4;
+    --offwhite:#F4FAF6; --deep1:#0F624A; --deep2:#0A3B2B;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--paper);color:var(--ink);
+    font-family:"Inter Display","Inter",-apple-system,system-ui,"Segoe UI",Arial,sans-serif;
+    -webkit-font-smoothing:antialiased}
+  .wrap{max-width:980px;margin:0 auto;padding:64px 32px 96px}
+  h1{font-size:13px;letter-spacing:5px;text-transform:uppercase;color:var(--sage);font-weight:600;margin:0 0 6px}
+  .lead{font-size:26px;font-weight:800;letter-spacing:-.5px;margin:0 0 56px;max-width:640px;line-height:1.3}
+  h2{font-size:11px;letter-spacing:4px;text-transform:uppercase;color:var(--sage);font-weight:600;
+    margin:56px 0 18px;padding-bottom:10px;border-bottom:1px solid #E7E3D6}
+  .card{border:1px solid #E7E3D6;border-radius:18px;padding:40px;display:flex;align-items:center;
+    justify-content:center;background:#fff;min-height:140px}
+  .card.dark{background:linear-gradient(135deg,var(--deep1),var(--deep2));border-color:transparent}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+  .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
+  .card img{max-width:100%;height:auto}
+  .swatches{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+  .sw{border-radius:14px;overflow:hidden;border:1px solid #E7E3D6}
+  .sw .chip{height:76px}
+  .sw .meta{padding:10px 12px;font-size:12px;background:#fff}
+  .sw .meta b{display:block;font-weight:700;font-size:12px}
+  .sw .meta span{color:var(--sage);font-variant-numeric:tabular-nums}
+  .fav{display:flex;align-items:flex-end;gap:22px;flex-wrap:wrap}
+  .fav figure{margin:0;text-align:center}
+  .fav figcaption{font-size:11px;color:var(--sage);margin-top:8px}
+  .appicons{display:flex;gap:20px;flex-wrap:wrap;align-items:center}
+  .appicons img{border-radius:0}
+</style>
+<div class="wrap">
+  <h1>Make It Compound</h1>
+  <p class="lead">Small consistent inputs, accumulating into accelerating results — the brand mark made of four pillars climbing to a gold payoff.</p>
+
+  <h2>Primary lockup</h2>
+  <div class="grid2">
+    <div class="card"><img src="logo-horizontal.svg" alt="horizontal" style="max-width:440px"></div>
+    <div class="card dark"><img src="logo-horizontal-reversed.svg" alt="reversed" style="max-width:440px"></div>
+  </div>
+
+  <h2>Stacked · wordmark · icon</h2>
+  <div class="grid3">
+    <div class="card"><img src="logo-stacked.svg" alt="stacked" style="max-width:220px"></div>
+    <div class="card"><img src="wordmark.svg" alt="wordmark" style="max-width:300px"></div>
+    <div class="card"><img src="icon.svg" alt="icon" style="max-width:120px"></div>
+  </div>
+
+  <h2>One color</h2>
+  <div class="grid2">
+    <div class="card"><img src="logo-mono-ink.svg" alt="mono ink" style="max-width:360px"></div>
+    <div class="card dark"><img src="logo-mono-white.svg" alt="mono white" style="max-width:360px"></div>
+  </div>
+
+  <h2>App &amp; maskable icons</h2>
+  <div class="card" style="justify-content:flex-start;gap:24px">
+    <div class="appicons">
+      <img src="app-icon.svg" width="120" height="120" alt="app icon" style="border-radius:26px">
+      <img src="icon-192.png" width="80" height="80" alt="192" style="border-radius:18px">
+      <img src="icon-maskable-512.png" width="120" height="120" alt="maskable">
+    </div>
+  </div>
+
+  <h2>Favicons (actual size)</h2>
+  <div class="card" style="justify-content:flex-start">
+    <div class="fav">
+      <figure><img src="favicon-16.png" width="16" height="15"><figcaption>16</figcaption></figure>
+      <figure><img src="favicon-32.png" width="32" height="30"><figcaption>32</figcaption></figure>
+      <figure><img src="favicon-48.png" width="48" height="45"><figcaption>48</figcaption></figure>
+      <figure><img src="favicon-64.png" width="64" height="60"><figcaption>64</figcaption></figure>
+    </div>
+  </div>
+
+  <h2>Palette</h2>
+  <div class="swatches">
+    <div class="sw"><div class="chip" style="background:#0E5A41"></div><div class="meta"><b>Evergreen</b><span>#0E5A41</span></div></div>
+    <div class="sw"><div class="chip" style="background:#1C8A64"></div><div class="meta"><b>Pine</b><span>#1C8A64</span></div></div>
+    <div class="sw"><div class="chip" style="background:linear-gradient(0deg,#D9952B,#F2BD55)"></div><div class="meta"><b>Gold</b><span>#D9952B–F2BD55</span></div></div>
+    <div class="sw"><div class="chip" style="background:#5FC79B"></div><div class="meta"><b>Mint</b><span>#5FC79B</span></div></div>
+    <div class="sw"><div class="chip" style="background:#11281F"></div><div class="meta"><b>Ink</b><span>#11281F</span></div></div>
+    <div class="sw"><div class="chip" style="background:#5B7567"></div><div class="meta"><b>Sage</b><span>#5B7567</span></div></div>
+    <div class="sw"><div class="chip" style="background:#FBFAF4;border-bottom:1px solid #E7E3D6"></div><div class="meta"><b>Paper</b><span>#FBFAF4</span></div></div>
+    <div class="sw"><div class="chip" style="background:linear-gradient(135deg,#0F624A,#0A3B2B)"></div><div class="meta"><b>Deep evergreen</b><span>#0F624A–0A3B2B</span></div></div>
+  </div>
+
+  <h2>Social card</h2>
+  <div class="card" style="padding:0;overflow:hidden;border-radius:18px"><img src="og-image.svg" alt="og" style="width:100%;display:block"></div>
+</div>

@@ -114,11 +114,11 @@ export default async function Home() {
 
 function HeroSection() {
   return (
-    <section className="bg-brand-green text-white overflow-hidden">
+    <section className="bg-gradient-deep-evergreen text-paper overflow-hidden">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-20 lg:py-28">
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-12 lg:gap-16 items-center">
           <div>
-            <p className="text-amber-300 font-semibold text-sm uppercase tracking-widest mb-4">
+            <p className="text-gold-light font-semibold text-sm uppercase tracking-widest mb-4">
               Compound · For Financial Coaches
             </p>
             <h1 className="text-4xl lg:text-6xl font-bold leading-tight mb-6">
@@ -368,7 +368,7 @@ function FeatureSplitSection() {
         />
         <div className="mt-14 grid grid-cols-1 lg:grid-cols-2 gap-6 lg:gap-8 items-stretch">
           {/* Coach card first — primary audience */}
-          <div className="p-8 lg:p-10 flex flex-col rounded-2xl shadow-sm bg-brand-green text-white">
+          <div className="p-8 lg:p-10 flex flex-col rounded-2xl shadow-sm bg-gradient-deep-evergreen text-paper">
             <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-2">
               For Coaches
             </p>
@@ -607,9 +607,9 @@ function FaqSection() {
 
 function FinalCtaSection() {
   return (
-    <section className="bg-brand-green py-20 lg:py-28 text-white text-center">
+    <section className="bg-gradient-evergreen-to-deep py-20 lg:py-28 text-paper text-center">
       <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-8">
-        <p className="text-amber-300 font-semibold text-sm uppercase tracking-widest mb-4">
+        <p className="text-gold-light font-semibold text-sm uppercase tracking-widest mb-4">
           Ready When You Are
         </p>
         <h2 className="text-4xl lg:text-5xl font-bold leading-tight mb-5">
@@ -627,7 +627,7 @@ function FinalCtaSection() {
           </Button>
         </div>
         <p className="mt-6 text-sm">
-          <Link href="/login" className="text-brand-gold hover:text-amber-300 transition-colors">
+          <Link href="/login" className="text-gold-light hover:text-gold transition-colors">
             Already have an account? Sign in →
           </Link>
         </p>

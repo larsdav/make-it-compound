@@ -17,10 +17,10 @@ export default function SettingsError({
   return (
     <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-4 py-16 text-center">
       <p className="text-4xl mb-4">⚠️</p>
-      <h2 className="text-lg font-bold text-brand-black dark:text-white mb-2">
+      <h2 className="text-lg font-bold text-brand-black dark:text-paper mb-2">
         Couldn&apos;t load settings
       </h2>
-      <p className="text-sm text-gray-500 dark:text-gray-400 mb-6">
+      <p className="text-sm text-gray-500 dark:text-paper/70 mb-6">
         There was a problem loading your settings. Please try again.
       </p>
       <button

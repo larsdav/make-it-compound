@@ -38,6 +38,7 @@ interface AccountRow {
   current_balance_cents: number;
   available_balance_cents: number | null;
   balance_updated_at:  string | null;
+  item_last_synced_at: string | null;
   plaid_item_id:       string | null;
   is_manual:           number;
   created_at:          string;
@@ -58,21 +59,21 @@ export async function GET() {
         // they shouldn't surface on the live accounts list or net-worth
         // math. Manual accounts (plaid_item_id IS NULL) are always shown.
         // Mirrors the web accounts page (app/(app)/app/accounts/page.tsx).
-        `SELECT id, name, mask, type, subtype, institution_name, institution_id,
-                current_balance_cents, available_balance_cents, balance_updated_at,
-                plaid_item_id, is_manual, created_at
-         FROM accounts
-         WHERE user_id = ?
+        `SELECT a.id, a.name, a.mask, a.type, a.subtype, a.institution_name, a.institution_id,
+                a.current_balance_cents, a.available_balance_cents, a.balance_updated_at,
+                a.plaid_item_id, a.is_manual, a.created_at,
+                pi.last_synced_at AS item_last_synced_at
+         FROM accounts a
+         LEFT JOIN plaid_items pi ON pi.id = a.plaid_item_id
+         WHERE a.user_id = ?
            AND (
-             plaid_item_id IS NULL
-             OR plaid_item_id NOT IN (
-               SELECT id FROM plaid_items
-               WHERE user_id = ? AND status = 'disconnected'
-             )
+             a.plaid_item_id IS NULL
+             OR pi.status IS NULL
+             OR pi.status != 'disconnected'
            )
-         ORDER BY institution_name, name`,
+         ORDER BY a.institution_name, a.name`,
       )
-      .bind(user.id, user.id)
+      .bind(user.id)
       .all<AccountRow>();
     rows = res.results ?? [];
   } catch (err) {
@@ -92,6 +93,7 @@ export async function GET() {
       currentBalanceCents:   a.current_balance_cents,
       availableBalanceCents: a.available_balance_cents,
       balanceUpdatedAt:      a.balance_updated_at,
+      lastSyncedAt:          a.item_last_synced_at,
       plaidItemId:           a.plaid_item_id,
       isManual:              a.is_manual === 1,
       createdAt:             a.created_at,

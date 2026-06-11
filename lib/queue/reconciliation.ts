@@ -282,20 +282,20 @@ async function checkPlaidWebhookSilence(): Promise<boolean> {
 
   const subject = `[alert] No Plaid webhooks in ${silenceMin ?? "any"} min`;
   const html = `
-<div style="font-family:system-ui,sans-serif;max-width:560px;margin:0 auto;padding:24px;color:#1A1A18">
+<div style="font-family:system-ui,sans-serif;max-width:560px;margin:0 auto;padding:24px;color:#11281F">
   <h2 style="color:#b91c1c;margin:0 0 12px">Plaid webhook silence</h2>
-  <p style="font-size:14px;line-height:1.6;color:#475569">
+  <p style="font-size:14px;line-height:1.6;color:#5B7567">
     No Plaid webhook has landed in <strong>${WEBHOOK_SILENCE_THRESHOLD_MIN} min</strong>,
     but <strong>${activeCount.toLocaleString()}</strong> active Plaid Item(s) should
     be producing traffic. Most likely the webhook endpoint, signature verification,
     or DNS is broken — investigate before the 6h stale-item self-heal kicks in.
   </p>
   <table style="width:100%;font-size:13px;border-collapse:collapse;margin:16px 0">
-    <tr><td style="padding:4px 0;color:#6b7280">Last webhook</td><td style="padding:4px 0">${lastSeenText}</td></tr>
-    <tr><td style="padding:4px 0;color:#6b7280">Active items</td><td style="padding:4px 0">${activeCount.toLocaleString()}</td></tr>
-    <tr><td style="padding:4px 0;color:#6b7280">Threshold</td><td style="padding:4px 0">${WEBHOOK_SILENCE_THRESHOLD_MIN} min</td></tr>
+    <tr><td style="padding:4px 0;color:#5B7567">Last webhook</td><td style="padding:4px 0">${lastSeenText}</td></tr>
+    <tr><td style="padding:4px 0;color:#5B7567">Active items</td><td style="padding:4px 0">${activeCount.toLocaleString()}</td></tr>
+    <tr><td style="padding:4px 0;color:#5B7567">Threshold</td><td style="padding:4px 0">${WEBHOOK_SILENCE_THRESHOLD_MIN} min</td></tr>
   </table>
-  <p style="font-size:12px;color:#9ca3af;border-top:1px solid #e2e8f0;padding-top:12px;margin-top:24px">
+  <p style="font-size:12px;color:#A8B5AF;border-top:1px solid #E7E3D6;padding-top:12px;margin-top:24px">
     Check: <code>wrangler tail</code> on the main worker for /api/plaid/webhook POSTs,
     the Plaid Dashboard → Team Settings → Webhooks for recent delivery failures,
     and recent rows in <code>webhook_events</code> for status='failed'.

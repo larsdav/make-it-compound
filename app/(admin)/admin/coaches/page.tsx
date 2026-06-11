@@ -34,7 +34,7 @@ export default async function AdminCoachesPage() {
     <div className="max-w-6xl mx-auto px-6 lg:px-10 py-10 lg:py-14">
       <header className="mb-10">
         <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-2">Admin</p>
-        <h1 className="text-3xl lg:text-4xl font-bold text-brand-black dark:text-white">Coaches</h1>
+        <h1 className="text-3xl lg:text-4xl font-bold text-brand-black dark:text-paper">Coaches</h1>
         <p className="text-sm text-gray-500 mt-2">{coaches.length} coach{coaches.length === 1 ? "" : "es"} on the platform</p>
         {pendingCount > 0 && (
           <Link
@@ -47,10 +47,10 @@ export default async function AdminCoachesPage() {
         )}
       </header>
 
-      <div className="bg-white dark:bg-gray-900 rounded-2xl overflow-hidden shadow-sm">
+      <div className="bg-white dark:bg-dark-700 rounded-2xl overflow-hidden shadow-sm">
         <div className="overflow-x-auto">
         <table className="w-full min-w-[800px]">
-          <thead className="bg-stone-50 dark:bg-gray-800">
+          <thead className="bg-stone-50 dark:bg-dark-600">
             <tr>
               <th className="text-left text-xs font-semibold text-gray-500 uppercase tracking-wider px-6 py-3">Name</th>
               <th className="text-left text-xs font-semibold text-gray-500 uppercase tracking-wider px-6 py-3">Email</th>
@@ -63,8 +63,8 @@ export default async function AdminCoachesPage() {
           </thead>
           <tbody>
             {coaches.map((c) => (
-              <tr key={c.id} className="border-t border-stone-100 dark:border-gray-800">
-                <td className="px-6 py-4 text-sm text-brand-black dark:text-white">{c.fullName ?? "(no name set)"}</td>
+              <tr key={c.id} className="border-t border-stone-100 dark:border-dark-300">
+                <td className="px-6 py-4 text-sm text-brand-black dark:text-paper">{c.fullName ?? "(no name set)"}</td>
                 <td className="px-6 py-4 text-sm text-gray-500">{emailMap.get(c.id) ?? "—"}</td>
                 <td className="px-6 py-4">
                   <span className={`text-xs px-2 py-0.5 rounded-full ${
@@ -74,7 +74,7 @@ export default async function AdminCoachesPage() {
                   </span>
                 </td>
                 <td className="px-6 py-4 text-sm font-mono text-brand-green">{c.coachConnectionCode ?? ""}</td>
-                <td className="px-6 py-4 text-sm text-right font-semibold text-brand-black dark:text-white">{c.clientCount}</td>
+                <td className="px-6 py-4 text-sm text-right font-semibold text-brand-black dark:text-paper">{c.clientCount}</td>
                 <td className="px-6 py-4 text-sm text-gray-500">{formatDate(c.lastActiveAt)}</td>
                 <td className="px-6 py-4 text-right">
                   <Link

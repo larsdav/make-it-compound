@@ -103,7 +103,7 @@ export function DebtFormSheet({ isOpen, onClose, debt }: DebtFormSheetProps) {
             >
               <Text
                 className="font-sans text-sm font-medium"
-                style={{ color: type === t.value ? "#FFFFFF" : colors.foreground }}
+                style={{ color: type === t.value ? colors.onPrimary : colors.foreground }}
               >
                 {t.label}
               </Text>

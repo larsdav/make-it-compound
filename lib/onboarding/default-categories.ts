@@ -39,21 +39,21 @@ export interface DefaultCategory {
 
 export const DEFAULT_CATEGORIES: ReadonlyArray<DefaultCategory> = [
   // ── Income ───────────────────────────────────────────────────────────────
-  { name: "Paycheck",            icon: "💰", color: "#10b981", is_income: true,  sort_order:   0 },
-  { name: "Other Income",        icon: "💵", color: "#16a34a", is_income: true,  sort_order:  10 },
+  { name: "Paycheck",            icon: "💰", color: "#1C8A64", is_income: true,  sort_order:   0 },
+  { name: "Other Income",        icon: "💵", color: "#0E5A41", is_income: true,  sort_order:  10 },
 
   // ── Housing & utilities ──────────────────────────────────────────────────
-  { name: "Rent / Mortgage",     icon: "🏠", color: "#6366f1", is_income: false, sort_order:  20 },
+  { name: "Rent / Mortgage",     icon: "🏠", color: "#D9952B", is_income: false, sort_order:  20 },
   { name: "Utilities",           icon: "💡", color: "#8b5cf6", is_income: false, sort_order:  30 },
   { name: "Internet / Phone",    icon: "📡", color: "#3b82f6", is_income: false, sort_order:  40 },
 
   // ── Health ───────────────────────────────────────────────────────────────
-  { name: "Health Insurance",    icon: "🏥", color: "#dc2626", is_income: false, sort_order:  50 },
+  { name: "Health Insurance",    icon: "🏥", color: "#C0392B", is_income: false, sort_order:  50 },
   { name: "Pharmacy",            icon: "💊", color: "#06b6d4", is_income: false, sort_order:  60 },
 
   // ── Food ─────────────────────────────────────────────────────────────────
   { name: "Groceries",           icon: "🛒", color: "#f59e0b", is_income: false, sort_order:  70 },
-  { name: "Restaurants",         icon: "🍽️", color: "#f97316", is_income: false, sort_order:  80 },
+  { name: "Restaurants",         icon: "🍽️", color: "#9C6210", is_income: false, sort_order:  80 },
   { name: "Coffee",              icon: "☕", color: "#a16207", is_income: false, sort_order:  90 },
 
   // ── Transport ────────────────────────────────────────────────────────────
@@ -63,7 +63,7 @@ export const DEFAULT_CATEGORIES: ReadonlyArray<DefaultCategory> = [
 
   // ── Personal ─────────────────────────────────────────────────────────────
   { name: "Gym",                 icon: "🏋️", color: "#14b8a6", is_income: false, sort_order: 130 },
-  { name: "Personal Care",       icon: "✂️", color: "#059669", is_income: false, sort_order: 140 },
+  { name: "Personal Care",       icon: "✂️", color: "#0E5A41", is_income: false, sort_order: 140 },
 
   // ── Lifestyle ────────────────────────────────────────────────────────────
   { name: "Streaming",           icon: "📺", color: "#0284c7", is_income: false, sort_order: 150 },
@@ -78,11 +78,11 @@ export const DEFAULT_CATEGORIES: ReadonlyArray<DefaultCategory> = [
   // kind:'transfer' keeps these OUT of spend/savings-rate aggregates; flow_role
   // tags them IN for the wealth-building rollup + budget grouping. Both are
   // required together — see the guard test in default-categories-flow-role.test.
-  { name: "Savings Transfer",    icon: "🏦", color: "#475569", is_income: false, sort_order: 190, kind: "transfer", flow_role: "saving" },
+  { name: "Savings Transfer",    icon: "🏦", color: "#5B7567", is_income: false, sort_order: 190, kind: "transfer", flow_role: "saving" },
   { name: "Investing",           icon: "📈", color: "#0d9488", is_income: false, sort_order: 195, kind: "transfer", flow_role: "investing" },
 
   // ── Catch-all (must stay last) ───────────────────────────────────────────
-  { name: "Uncategorized",       icon: "❓", color: "#94a3b8", is_income: false, sort_order: 999 },
+  { name: "Uncategorized",       icon: "❓", color: "#A8B5AF", is_income: false, sort_order: 999 },
 ] as const;
 
 /**

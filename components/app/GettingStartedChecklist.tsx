@@ -32,21 +32,21 @@ export default function GettingStartedChecklist({ items, dismissed }: Props) {
   return (
     <section
       aria-labelledby="gs-heading"
-      className="bg-white dark:bg-gray-900 border border-stone-200 dark:border-gray-800 rounded-2xl px-6 py-5 shadow-sm dark:shadow-none"
+      className="bg-white dark:bg-dark-700 border border-stone-200 dark:border-dark-300 rounded-2xl px-6 py-5 shadow-sm dark:shadow-none"
     >
       <div className="flex items-start justify-between gap-4 mb-3">
         <div>
-          <h2 id="gs-heading" className="font-semibold text-brand-black dark:text-white">
+          <h2 id="gs-heading" className="font-semibold text-brand-black dark:text-paper">
             Get the most out of Compound
           </h2>
-          <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+          <p className="text-xs text-gray-500 dark:text-paper/70 mt-0.5">
             {completeCount} of {items.length} done · {pct}%
           </p>
         </div>
         <form action={dismissGettingStarted}>
           <button
             type="submit"
-            className="text-xs text-gray-500 dark:text-gray-400 hover:text-brand-black dark:hover:text-white underline"
+            className="text-xs text-gray-500 dark:text-paper/70 hover:text-brand-black dark:hover:text-paper underline"
             aria-label="Hide getting started checklist"
           >
             Hide
@@ -54,7 +54,7 @@ export default function GettingStartedChecklist({ items, dismissed }: Props) {
         </form>
       </div>
 
-      <div className="h-1.5 bg-stone-100 dark:bg-gray-800 rounded-full overflow-hidden mb-4">
+      <div className="h-1.5 bg-stone-100 dark:bg-dark-600 rounded-full overflow-hidden mb-4">
         <div
           className="h-full bg-brand-green transition-all"
           style={{ width: `${pct}%` }}
@@ -67,7 +67,7 @@ export default function GettingStartedChecklist({ items, dismissed }: Props) {
             <Link
               href={item.href}
               className={`flex items-start gap-3 p-2.5 -mx-2.5 rounded-xl transition-colors ${
-                item.done ? "opacity-60" : "hover:bg-stone-50 dark:hover:bg-gray-800/50"
+                item.done ? "opacity-60" : "hover:bg-stone-50 dark:hover:bg-dark-600/50"
               }`}
             >
               <span
@@ -75,7 +75,7 @@ export default function GettingStartedChecklist({ items, dismissed }: Props) {
                 className={`mt-0.5 w-5 h-5 rounded-full border-2 flex items-center justify-center flex-shrink-0 ${
                   item.done
                     ? "bg-brand-green border-brand-green"
-                    : "border-stone-300 dark:border-gray-600"
+                    : "border-stone-300 dark:border-dark-200"
                 }`}
               >
                 {item.done && (
@@ -88,20 +88,20 @@ export default function GettingStartedChecklist({ items, dismissed }: Props) {
                 <span
                   className={`block text-sm font-medium ${
                     item.done
-                      ? "line-through text-gray-500 dark:text-gray-400"
-                      : "text-brand-black dark:text-white"
+                      ? "line-through text-gray-500 dark:text-paper/70"
+                      : "text-brand-black dark:text-paper"
                   }`}
                 >
                   {item.label}
                 </span>
                 {item.hint && !item.done && (
-                  <span className="block text-xs text-gray-500 dark:text-gray-400 mt-0.5 leading-snug">
+                  <span className="block text-xs text-gray-500 dark:text-paper/70 mt-0.5 leading-snug">
                     {item.hint}
                   </span>
                 )}
               </span>
               {!item.done && (
-                <span aria-hidden="true" className="text-gray-500 dark:text-gray-400 text-sm shrink-0 mt-0.5">
+                <span aria-hidden="true" className="text-gray-500 dark:text-paper/70 text-sm shrink-0 mt-0.5">
                   →
                 </span>
               )}

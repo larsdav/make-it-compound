@@ -23,7 +23,11 @@ create/delete/apply with the web page's conflict analysis — 2026-06-10),
 goals (list/detail/create/edit/delete, contribute/
 withdraw, merchant auto-apply rules), debts (list/detail/create/edit/delete,
 log payment, auto-apply rules), bills (recurring bills + income, cadence
-labels matching web incl. weekly/biweekly), 12-week cash-flow forecast (same
+labels matching web incl. weekly/biweekly; month total uses the web
+calendar's occurrence projection; tap a row to pin frequency or mark
+"not a bill" with undo — 2026-06-11), subscriptions corrections (same
+override sheet — 2026-06-11), Safe-to-Spend hero on the dashboard (web
+formula — 2026-06-11), 12-week cash-flow forecast (same
 `lib/forecast-build.ts` projection as web, AI low-week narratives),
 analytics (cash-flow trend + category breakdown), subscriptions (recurring
 merchants, price-change/stale badges), monthly reports reader + PDF share,

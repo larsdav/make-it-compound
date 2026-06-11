@@ -1,20 +1,23 @@
-import { useMemo } from "react";
-import { RefreshControl, ScrollView, Text, View } from "react-native";
-import { useQuery } from "@tanstack/react-query";
-import { formatCurrency } from "@compound/shared";
+import { useMemo, useState } from "react";
+import { Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import {
+  billChargeCents,
+  billOccurrenceDays,
+  billsMonthTotalCents,
+  currentMonthKey,
+  formatCurrency,
+  ordinal,
+} from "@compound/shared";
 import { api } from "@/lib/api";
 import { queryKeys } from "@/constants/queryKeys";
+import { queryClient } from "@/lib/queryClient";
+import { messageForError } from "@/lib/errors/messages";
 import { Screen } from "@/components/layout/Screen";
 import { Header } from "@/components/layout/Header";
-import { Badge, Card, EmptyState, ErrorState, Skeleton } from "@/components/ui";
+import { RecurringOverrideSheet } from "@/components/RecurringOverrideSheet";
+import { Badge, Button, Card, EmptyState, ErrorState, Skeleton, useToast } from "@/components/ui";
 import { colors } from "@/constants/colors";
-
-function ordinal(day: number): string {
-  if (day % 10 === 1 && day !== 11) return `${day}st`;
-  if (day % 10 === 2 && day !== 12) return `${day}nd`;
-  if (day % 10 === 3 && day !== 13) return `${day}rd`;
-  return `${day}th`;
-}
 
 /** Cadence label matching the web bills page: frequencyDays wins when set
  *  (weekly/biweekly/semi-monthly), else frequencyMonths. */
@@ -32,10 +35,31 @@ function cadenceLabel(frequencyMonths: number, frequencyDays: number | null): st
 }
 
 export default function BillsScreen() {
+  const toast = useToast();
   const bills = useQuery({
     queryKey: queryKeys.bills,
     queryFn: api.bills.list,
     staleTime: 30 * 60 * 1000,
+  });
+
+  // Tap a bill row to correct it (pin frequency / "this isn't a bill").
+  const [overrideTarget, setOverrideTarget] = useState<{
+    merchant: string;
+    frequencyMonths: number;
+    frequencyDays: number | null;
+  } | null>(null);
+  const [lastExcluded, setLastExcluded] = useState<string | null>(null);
+
+  const undoExclude = useMutation({
+    mutationFn: (merchant: string) =>
+      api.recurring.setOverride({ merchantKey: merchant, op: "clear" }),
+    onSuccess: () => {
+      setLastExcluded(null);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.bills });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.recurring });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.forecast });
+    },
+    onError: (err) => toast.show({ message: messageForError(err), variant: "error" }),
   });
 
   const today = new Date().getDate();
@@ -49,10 +73,21 @@ export default function BillsScreen() {
     });
   }, [bills.data]);
 
-  const upcoming = sorted.filter((b) => !b.seenThisMonth && b.typicalDay >= today);
-  const monthlyTotal = (bills.data?.bills ?? [])
-    .filter((b) => b.frequencyMonths <= 1)
-    .reduce((s, b) => s + b.typicalCents, 0);
+  // This month's projected total — same occurrence math as the web bills
+  // calendar (weekly bills counted per occurrence, quarterly bills only in
+  // months their cadence hits). A flat sum of typicalCents would understate
+  // weekly bills ~4× and count quarterly bills in their off months.
+  const ym = currentMonthKey();
+  const monthTotal = billsMonthTotalCents(bills.data?.bills ?? [], ym);
+  // Still-to-come = remaining occurrence days this month, skipping monthly+
+  // bills that already charged (seenThisMonth).
+  const remainingCents = (bills.data?.bills ?? []).reduce((sum, b) => {
+    const days = billOccurrenceDays(b, ym).filter((d) => d >= today);
+    if (b.frequencyDays && b.frequencyDays > 0) {
+      return sum + days.length * billChargeCents(b);
+    }
+    return b.seenThisMonth ? sum : sum + days.length * billChargeCents(b);
+  }, 0);
 
   if (bills.isLoading) {
     return (
@@ -97,14 +132,13 @@ export default function BillsScreen() {
         ) : (
           <>
             <Card style={{ marginBottom: 12 }}>
-              <Text className="font-sans text-xs text-muted-foreground">Monthly bills total</Text>
+              <Text className="font-sans text-xs text-muted-foreground">This month&apos;s bills</Text>
               <Text className="font-sans text-2xl font-bold text-foreground">
-                {formatCurrency(monthlyTotal)}
+                {formatCurrency(monthTotal)}
               </Text>
-              {upcoming.length > 0 ? (
+              {remainingCents > 0 ? (
                 <Text className="mt-1 font-sans text-xs text-muted-foreground">
-                  {upcoming.length} still to come this month (
-                  {formatCurrency(upcoming.reduce((s, b) => s + b.typicalCents, 0), { compact: true })})
+                  {formatCurrency(remainingCents, { compact: true })} still to come this month
                 </Text>
               ) : (
                 <Text className="mt-1 font-sans text-xs text-muted-foreground">
@@ -113,8 +147,39 @@ export default function BillsScreen() {
               )}
             </Card>
 
+            {lastExcluded ? (
+              <Card style={{ marginBottom: 12, backgroundColor: colors.muted }}>
+                <View className="flex-row items-center justify-between gap-2">
+                  <Text className="flex-1 font-sans text-sm text-foreground" numberOfLines={2}>
+                    {lastExcluded} marked as not a bill.
+                  </Text>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    loading={undoExclude.isPending}
+                    onPress={() => undoExclude.mutate(lastExcluded)}
+                  >
+                    Undo
+                  </Button>
+                </View>
+              </Card>
+            ) : null}
+
             {sorted.map((b) => (
-              <Card key={`${b.merchant}-${b.typicalCents}`} style={{ marginBottom: 10 }}>
+              <Pressable
+                key={`${b.merchant}-${b.typicalCents}`}
+                accessibilityRole="button"
+                accessibilityLabel={`Correct ${b.merchant}`}
+                onPress={() =>
+                  setOverrideTarget({
+                    merchant: b.merchant,
+                    frequencyMonths: b.frequencyMonths,
+                    frequencyDays: b.frequencyDays,
+                  })
+                }
+                className="active:opacity-70"
+              >
+              <Card style={{ marginBottom: 10 }}>
                 <View className="flex-row items-center justify-between">
                   <View className="flex-1 flex-row items-center gap-2 pr-2">
                     <Text className="text-xl">{b.icon}</Text>
@@ -141,6 +206,7 @@ export default function BillsScreen() {
                   </View>
                 </View>
               </Card>
+              </Pressable>
             ))}
 
             {(bills.data?.income.length ?? 0) > 0 ? (
@@ -175,6 +241,15 @@ export default function BillsScreen() {
           </>
         )}
       </ScrollView>
+
+      <RecurringOverrideSheet
+        isOpen={overrideTarget !== null}
+        onClose={() => setOverrideTarget(null)}
+        merchant={overrideTarget?.merchant ?? null}
+        frequencyMonths={overrideTarget?.frequencyMonths}
+        frequencyDays={overrideTarget?.frequencyDays}
+        onExcluded={(merchant) => setLastExcluded(merchant)}
+      />
     </Screen>
   );
 }

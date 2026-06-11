@@ -18,8 +18,8 @@ export default function CoachError({
     <div className="min-h-[60vh] flex items-center justify-center p-8">
       <div className="text-center max-w-sm">
         <div className="text-4xl mb-4">⚠️</div>
-        <h2 className="text-lg font-bold text-brand-black dark:text-white mb-2">Something Went Wrong</h2>
-        <p className="text-sm text-gray-500 dark:text-gray-400 mb-6">
+        <h2 className="text-lg font-bold text-brand-black dark:text-paper mb-2">Something Went Wrong</h2>
+        <p className="text-sm text-gray-500 dark:text-paper/70 mb-6">
           An unexpected error occurred. Please try again.
         </p>
         <button

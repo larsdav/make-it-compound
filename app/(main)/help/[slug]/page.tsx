@@ -83,7 +83,7 @@ export default async function HelpArticlePage({ params }: PageProps) {
           <p className="text-sm mb-3">Didn&apos;t answer your question?</p>
           <Link
             href="/contact"
-            className="inline-flex items-center justify-center bg-brand-gold text-brand-black font-bold text-sm px-5 py-2.5 rounded-xl hover:bg-amber-400 transition-colors"
+            className="inline-flex items-center justify-center bg-brand-gold text-brand-black font-bold text-sm px-5 py-2.5 rounded-xl hover:bg-gold-light transition-colors"
           >
             Contact support →
           </Link>

@@ -142,13 +142,13 @@ export default function NotificationPrefsPanel({ initial }: Props) {
     <div className="space-y-7">
       {/* Mid-month nudge — frequency select rather than a single toggle. */}
       <div>
-        <h3 className="text-xs font-bold uppercase tracking-wide text-gray-400 dark:text-gray-500 mb-3">
+        <h3 className="text-xs font-bold uppercase tracking-wide text-gray-400 dark:text-paper/50 mb-3">
           Mid-Month Check-In
         </h3>
         <div className="flex items-start gap-3">
           <span className="block flex-1">
-            <span className="block text-sm font-semibold text-brand-black dark:text-white">Budget Nudge</span>
-            <span className="block text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+            <span className="block text-sm font-semibold text-brand-black dark:text-paper">Budget Nudge</span>
+            <span className="block text-xs text-gray-500 dark:text-paper/70 mt-0.5">
               A warm, coach-toned check-in partway through the month.
             </span>
           </span>
@@ -157,7 +157,7 @@ export default function NotificationPrefsPanel({ initial }: Props) {
             onChange={(e) => setNudgeFrequency(e.target.value as NotificationPrefs["nudgeFrequency"])}
             disabled={isPending}
             aria-label="Budget nudge frequency"
-            className="rounded-lg border border-stone-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-sm px-2 py-1.5 text-brand-black dark:text-white disabled:opacity-50 focus:ring-2 focus:ring-brand-green focus:outline-none"
+            className="rounded-lg border border-stone-200 dark:border-dark-200 bg-white dark:bg-dark-600 text-sm px-2 py-1.5 text-brand-black dark:text-paper disabled:opacity-50 focus:ring-2 focus:ring-brand-green focus:outline-none"
           >
             {NUDGE_OPTIONS.map((o) => (
               <option key={o.value} value={o.value}>{o.label}</option>
@@ -168,11 +168,11 @@ export default function NotificationPrefsPanel({ initial }: Props) {
 
       {SECTIONS.map((section) => (
         <div key={section.title}>
-          <h3 className="text-xs font-bold uppercase tracking-wide text-gray-400 dark:text-gray-500 mb-1">
+          <h3 className="text-xs font-bold uppercase tracking-wide text-gray-400 dark:text-paper/50 mb-1">
             {section.title}
           </h3>
           {section.blurb && (
-            <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">{section.blurb}</p>
+            <p className="text-xs text-gray-500 dark:text-paper/70 mb-3">{section.blurb}</p>
           )}
           <div className="space-y-3 mt-2">
             {section.toggles.map((t) => (
@@ -190,8 +190,8 @@ export default function NotificationPrefsPanel({ initial }: Props) {
                   className="mt-0.5 h-4 w-4 accent-brand-green cursor-pointer disabled:opacity-50"
                 />
                 <span className="block flex-1">
-                  <span className="block text-sm font-semibold text-brand-black dark:text-white">{t.label}</span>
-                  <span className="block text-xs text-gray-500 dark:text-gray-400 mt-0.5">{t.description}</span>
+                  <span className="block text-sm font-semibold text-brand-black dark:text-paper">{t.label}</span>
+                  <span className="block text-xs text-gray-500 dark:text-paper/70 mt-0.5">{t.description}</span>
                 </span>
               </label>
             ))}
@@ -204,13 +204,13 @@ export default function NotificationPrefsPanel({ initial }: Props) {
           because the warning point is a continuum, with "Only when over" as the
           quietest setting. */}
       <div>
-        <h3 className="text-xs font-bold uppercase tracking-wide text-gray-400 dark:text-gray-500 mb-3">
+        <h3 className="text-xs font-bold uppercase tracking-wide text-gray-400 dark:text-paper/50 mb-3">
           Budget Alert Threshold
         </h3>
         <div className="flex items-start gap-3">
           <span className="block flex-1">
-            <span className="block text-sm font-semibold text-brand-black dark:text-white">Warn Me When a Category Reaches</span>
-            <span className="block text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+            <span className="block text-sm font-semibold text-brand-black dark:text-paper">Warn Me When a Category Reaches</span>
+            <span className="block text-xs text-gray-500 dark:text-paper/70 mt-0.5">
               {prefs.inappBudgetAlertsEnabled
                 ? "We'll alert you once per category each month at this point, and again if it goes over."
                 : "Turn on “Budget alerts” above to use this."}
@@ -221,7 +221,7 @@ export default function NotificationPrefsPanel({ initial }: Props) {
             onChange={(e) => setBudgetThreshold(Number(e.target.value))}
             disabled={isPending || !prefs.inappBudgetAlertsEnabled}
             aria-label="Budget alert threshold"
-            className="rounded-lg border border-stone-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-sm px-2 py-1.5 text-brand-black dark:text-white disabled:opacity-50 focus:ring-2 focus:ring-brand-green focus:outline-none"
+            className="rounded-lg border border-stone-200 dark:border-dark-200 bg-white dark:bg-dark-600 text-sm px-2 py-1.5 text-brand-black dark:text-paper disabled:opacity-50 focus:ring-2 focus:ring-brand-green focus:outline-none"
           >
             {THRESHOLD_OPTIONS.map((o) => (
               <option key={o.value} value={o.value}>{o.label}</option>
@@ -230,7 +230,7 @@ export default function NotificationPrefsPanel({ initial }: Props) {
         </div>
       </div>
 
-      <p className="text-xs text-gray-500 dark:text-gray-400 pt-4 border-t border-stone-100 dark:border-gray-800">
+      <p className="text-xs text-gray-500 dark:text-paper/70 pt-4 border-t border-stone-100 dark:border-dark-300">
         Magic-link sign-in emails, billing receipts, and security alerts always send, regardless of these settings — those are required to operate your account.
       </p>
     </div>

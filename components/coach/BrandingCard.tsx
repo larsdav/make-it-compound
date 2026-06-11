@@ -42,17 +42,17 @@ export default function BrandingCard({ isPro, initialTagline, initialLogoKey }: 
   }
 
   return (
-    <section className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-6">
+    <section className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm p-6">
       <header className="flex items-baseline justify-between mb-1">
-        <h2 className="text-sm font-bold text-brand-black dark:text-white">White-label branding</h2>
+        <h2 className="text-sm font-bold text-brand-black dark:text-paper">White-label branding</h2>
         <span className={`text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full ${
-          isPro ? "bg-emerald-100 text-emerald-700" : "bg-stone-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300"
+          isPro ? "bg-emerald-100 text-emerald-700" : "bg-stone-100 text-gray-600 dark:bg-dark-600 dark:text-paper/80"
         }`}>
           {isPro ? "Pro" : "Pro plan only"}
         </span>
       </header>
       <p
-        className="text-xs text-gray-500 dark:text-gray-400 mb-4 leading-relaxed"
+        className="text-xs text-gray-500 dark:text-paper/70 mb-4 leading-relaxed"
         title="Renders in your connected clients' in-app portal: your logo in the sidebar header, with your name/tagline beneath it."
       >
         Your logo, name, and tagline render inside the Compound app for your connected clients —
@@ -60,8 +60,8 @@ export default function BrandingCard({ isPro, initialTagline, initialLogoKey }: 
       </p>
 
       {!isPro && (
-        <div className="bg-stone-50 dark:bg-gray-800 border border-stone-200 dark:border-gray-700 rounded-xl p-4 mb-4">
-          <p className="text-sm text-gray-600 dark:text-gray-300 mb-2">
+        <div className="bg-stone-50 dark:bg-dark-600 border border-stone-200 dark:border-dark-200 rounded-xl p-4 mb-4">
+          <p className="text-sm text-gray-600 dark:text-paper/80 mb-2">
             Upgrade to <strong className="text-brand-green dark:text-emerald-400">Pro ($199/mo)</strong> to enable white-label.
           </p>
           <Link href="/coach/settings?tab=billing" className="text-xs font-semibold text-brand-green dark:text-emerald-400 underline">
@@ -79,7 +79,7 @@ export default function BrandingCard({ isPro, initialTagline, initialLogoKey }: 
 
       <form onSubmit={submit} className={`space-y-4 ${!isPro ? "opacity-60 pointer-events-none" : ""}`}>
         <label className="block">
-          <span className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Tagline (≤80 chars)</span>
+          <span className="text-xs font-semibold text-gray-500 dark:text-paper/70 uppercase tracking-wider">Tagline (≤80 chars)</span>
           <input
             type="text"
             value={tagline}
@@ -87,7 +87,7 @@ export default function BrandingCard({ isPro, initialTagline, initialLogoKey }: 
             maxLength={80}
             disabled={!isPro}
             placeholder="Compound, coached by Pat Jones"
-            className="mt-1 block w-full rounded-lg border border-stone-200 dark:border-gray-700 px-3 py-2 text-sm bg-white dark:bg-gray-950 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green"
+            className="mt-1 block w-full rounded-lg border border-stone-200 dark:border-dark-200 px-3 py-2 text-sm bg-white dark:bg-dark-800 text-brand-black dark:text-paper focus:outline-none focus:ring-2 focus:ring-brand-green"
           />
         </label>
 

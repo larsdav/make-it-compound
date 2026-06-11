@@ -11,6 +11,10 @@ describe("formatCurrency", () => {
     expect(formatCurrency(-500)).toBe("-$5.00");
   });
 
+  it("formats negative zero as plain $0.00 (negated zero-amount rows)", () => {
+    expect(formatCurrency(-0)).toBe("$0.00");
+  });
+
   it("adds a + sign only on positive amounts when showSign is set", () => {
     expect(formatCurrency(500, { showSign: true })).toBe("+$5.00");
     expect(formatCurrency(-500, { showSign: true })).toBe("-$5.00");

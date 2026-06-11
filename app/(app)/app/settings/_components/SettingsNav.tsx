@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -46,8 +46,8 @@ export default function SettingsNav({ hideBilling = false }: { hideBilling?: boo
                   href={item.href}
                   className={`block px-3 py-2 rounded-xl text-sm font-medium transition-colors ${
                     active
-                      ? "bg-brand-green/10 text-brand-green dark:bg-brand-green/15"
-                      : "text-gray-600 dark:text-gray-300 hover:bg-stone-100 dark:hover:bg-gray-800 hover:text-brand-black dark:hover:text-white"
+                      ? "bg-brand-green/10 text-brand-green dark:bg-pine/15"
+                      : "text-gray-600 dark:text-paper/80 hover:bg-stone-100 dark:hover:bg-dark-600 hover:text-brand-black dark:hover:text-paper"
                   }`}
                   aria-current={active ? "page" : undefined}
                 >
@@ -74,7 +74,7 @@ export default function SettingsNav({ hideBilling = false }: { hideBilling?: boo
                   className={`block px-3 py-1.5 rounded-full text-sm font-medium transition-colors ${
                     active
                       ? "bg-brand-green text-white"
-                      : "text-gray-600 dark:text-gray-300 hover:bg-stone-100 dark:hover:bg-gray-800"
+                      : "text-gray-600 dark:text-paper/80 hover:bg-stone-100 dark:hover:bg-dark-600"
                   }`}
                   aria-current={active ? "page" : undefined}
                 >

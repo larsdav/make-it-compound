@@ -19,12 +19,12 @@ export default async function SecuritySettingsPage() {
 
   return (
     <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-0 space-y-6">
-      <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none p-6 space-y-6">
-        <h2 className="text-sm font-bold text-brand-black dark:text-white">Security</h2>
+      <div className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm dark:shadow-none p-6 space-y-6">
+        <h2 className="text-sm font-bold text-brand-black dark:text-paper">Security</h2>
         <Suspense fallback={<Skeleton />}>
           <MfaSection />
         </Suspense>
-        <div className="border-t border-stone-100 dark:border-gray-800 pt-6">
+        <div className="border-t border-stone-100 dark:border-dark-300 pt-6">
           <Suspense fallback={<Skeleton />}>
             <SessionsSection />
           </Suspense>
@@ -76,9 +76,9 @@ async function SessionsSection() {
 function Skeleton() {
   return (
     <div className="animate-pulse" aria-busy="true">
-      <div className="h-4 w-32 bg-stone-200 dark:bg-gray-700 rounded mb-3" />
-      <div className="h-3 w-full bg-stone-200 dark:bg-gray-700 rounded mb-2" />
-      <div className="h-10 w-40 bg-stone-200 dark:bg-gray-700 rounded mt-4" />
+      <div className="h-4 w-32 bg-stone-200 dark:bg-dark-500 rounded mb-3" />
+      <div className="h-3 w-full bg-stone-200 dark:bg-dark-500 rounded mb-2" />
+      <div className="h-10 w-40 bg-stone-200 dark:bg-dark-500 rounded mt-4" />
     </div>
   );
 }

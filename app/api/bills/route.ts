@@ -48,6 +48,11 @@ export async function GET(): Promise<NextResponse> {
         // Sub-monthly cadence (7 = weekly, 14 = biweekly); frequencyMonths
         // is 0 when set — clients must prefer this field, same as web.
         frequencyDays:    b.frequencyDays ?? null,
+        // Cadence anchors + pinned amount so clients can project this
+        // month's occurrences with the same math as the web bills calendar.
+        lastDate:         b.lastDate ?? null,
+        anchorMonth:      b.anchorMonth ?? null,
+        expectedCents:    b.expectedCents ?? null,
       })),
       income: income.map((i) => ({
         source:        i.source,

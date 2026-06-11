@@ -196,7 +196,7 @@ export default function ClientBudgetScreen() {
                     <View
                       key={r.categoryId}
                       className="mr-3 rounded-2xl px-4 py-3"
-                      style={{ backgroundColor: "#FEF3C7" }}
+                      style={{ backgroundColor: colors.warningSurface }}
                     >
                       <Text className="font-sans text-sm" style={{ color: colors.warning }}>
                         {r.name} is {Math.round(calcPercentUsed(r.spentCents, r.budgetedCents))}%

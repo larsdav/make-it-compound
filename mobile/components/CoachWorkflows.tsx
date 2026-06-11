@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import DateTimePicker from "@react-native-community/datetimepicker";
+
 import * as Haptics from "expo-haptics";
 import { formatCurrency, formatDate } from "@compound/shared";
 import { api } from "../lib/api";
@@ -15,6 +15,7 @@ import {
   Button,
   Card,
   CurrencyInput,
+  DateField,
   Input,
   SkeletonRow,
   useToast,
@@ -142,7 +143,6 @@ export function CoachWorkflows({ clientId }: { clientId: string }) {
   });
 
   const openItems = (items.data?.items ?? []).filter((i) => i.status !== "dismissed");
-  const openProposals = (proposals.data?.proposals ?? []).filter((p) => p.status === "proposed");
   const currentCadence = cadence.data?.cadence?.cadence ?? "off";
 
   return (
@@ -278,7 +278,7 @@ export function CoachWorkflows({ clientId }: { clientId: string }) {
             >
               <Text
                 className="font-sans text-xs font-medium"
-                style={{ color: currentCadence === c.value ? "#FFFFFF" : colors.foreground }}
+                style={{ color: currentCadence === c.value ? colors.onPrimary : colors.foreground }}
               >
                 {c.label}
               </Text>
@@ -308,14 +308,7 @@ export function CoachWorkflows({ clientId }: { clientId: string }) {
             <Text className="font-sans text-sm font-medium text-foreground">Set a due date</Text>
           </Pressable>
           {itemHasDue ? (
-            <DateTimePicker
-              value={itemDue}
-              mode="date"
-              minimumDate={new Date()}
-              onChange={(_e, d) => {
-                if (d) setItemDue(d);
-              }}
-            />
+            <DateField value={itemDue} minimumDate={new Date()} onChange={setItemDue} />
           ) : null}
           <View className="mt-4 pb-6">
             <Button

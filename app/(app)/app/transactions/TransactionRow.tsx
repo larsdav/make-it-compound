@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useState, useRef } from "react";
 import { useRouter } from "next/navigation";
@@ -40,7 +40,7 @@ interface Transaction {
   category_id: string | null;
   ai_confidence?: "high" | "medium" | "low" | null;
   merchant_logo_url?: string | null;
-  /** User-marked one-off — excluded from the savings rate + health score
+  /** User-marked one-off â€” excluded from the savings rate + health score
    *  (migration 0067) but still counted in spending totals. */
   excluded_from_rate?: boolean;
   /** Per-category breakdown when this row has been split. Empty/undefined
@@ -74,7 +74,7 @@ interface Props {
    *  the SuggestedTransfersCard above the list. */
   isSuggestedTransfer?: boolean;
   onDelete?: (id: string) => void;
-  /** When present, this row belongs to another household member —
+  /** When present, this row belongs to another household member â€”
    *  show a "shared from X" badge AND disable inline edits. The
    *  caller (TransactionList) already gates onDelete; this prop
    *  also gates the category dropdown and notes input. */
@@ -88,7 +88,7 @@ function fmt(cents: number) {
 export function makeSplitRows(amountCents: number): SplitInput[] {
   // Split the total across two rows that always sum back to the exact
   // amount. Halving with toFixed(2) drops the odd penny on odd-cent totals
-  // (e.g. $10.01 → 5.00 + 5.00 = $10.00), which leaves the default split
+  // (e.g. $10.01 â†’ 5.00 + 5.00 = $10.00), which leaves the default split
   // unbalanced and makes the client's "must total" guard reject the save.
   // Give the remainder cent to the first row instead.
   const total = Math.abs(amountCents);
@@ -145,7 +145,7 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
 
   // Consolidate the "system wants your attention" signals into ONE inline
   // pill so the row's identity (merchant + amount) stays scannable. The
-  // specifics — and any action — live in the expanded panel below.
+  // specifics â€” and any action â€” live in the expanded panel below.
   const attention: { key: string; label: string; title: string }[] = [];
   if (isDuplicate) attention.push({
     key: "dup",
@@ -160,12 +160,12 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
   if (showLowConfidence) attention.push({
     key: "lowconf",
     label: "Check category",
-    title: "The auto-categorizer wasn't sure — confirm it or pick a different category below.",
+    title: "The auto-categorizer wasn't sure â€” confirm it or pick a different category below.",
   });
   if (showApprovePill && !pillDismissed) attention.push({
     key: "confirm",
     label: "Confirm category",
-    title: "Save this merchant→category mapping so future syncs auto-categorize without asking. Confirm below.",
+    title: "Save this merchantâ†’category mapping so future syncs auto-categorize without asking. Confirm below.",
   });
 
   async function approveAiRule() {
@@ -184,12 +184,12 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
       return;
     }
     setPillDismissed(true);
-    toast.success("Saved as a rule — future matches auto-categorize the same way.");
+    toast.success("Saved as a rule â€” future matches auto-categorize the same way.");
     router.refresh();
   }
 
   async function handleCategoryChange(newCatId: string) {
-    // Optimistic update — reflect change immediately, revert on error
+    // Optimistic update â€” reflect change immediately, revert on error
     const prev = categoryId;
     setCategoryId(newCatId);
     setSaving(true);
@@ -213,7 +213,7 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
     // Single-row by default. Offer to propagate to every matching
     // transaction (and create a future-sync rule) via a toast action so
     // the user explicitly opts in. Payment networks (Venmo, Zelle, Cash
-    // App, PayPal, Apple Cash) bind to the exact amount — the merchant
+    // App, PayPal, Apple Cash) bind to the exact amount â€” the merchant
     // string alone doesn't distinguish rent from gifts. Everything else
     // (retailers + ordinary merchants) gets one merchant-wide rule.
     if (newCatId) {
@@ -289,7 +289,7 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
       toast.error("Could not update");
       return;
     }
-    toast.success(next ? "Marked as a one-off — kept out of your savings rate" : "Counting this in your savings rate again");
+    toast.success(next ? "Marked as a one-off â€” kept out of your savings rate" : "Counting this in your savings rate again");
     router.refresh();
   }
 
@@ -363,12 +363,12 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
   const isSplit = savedSplits.length > 0 && !categoryId;
 
   return (
-    <div className={`transition-colors ${expanded ? "bg-stone-50 dark:bg-gray-800" : "hover:bg-stone-50 dark:hover:bg-gray-800"}`}>
-      {/* Main row — a <div role="button"> rather than a real <button>
-          because we conditionally render the "✓ Make this a rule" button
+    <div className={`transition-colors ${expanded ? "bg-stone-50 dark:bg-dark-600" : "hover:bg-stone-50 dark:hover:bg-dark-600"}`}>
+      {/* Main row â€” a <div role="button"> rather than a real <button>
+          because we conditionally render the "âœ“ Make this a rule" button
           inside it (and previously, nested <button> inside <button> is
           invalid HTML, which made Chromium's parser auto-close the outer
-          button and reparent the rest of the row up to body level —
+          button and reparent the rest of the row up to body level â€”
           orphan TransactionRow markup escaping <main> on /app/transactions
           and any page that streamed rows in via prefetch). */}
       <div
@@ -386,12 +386,12 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
       >
         <MerchantAvatar
           logoUrl={t.merchant_logo_url ?? null}
-          icon={cat?.icon ?? "💳"}
+          icon={cat?.icon ?? "ðŸ’³"}
           color={cat?.color ?? null}
         />
 
         <div className="flex-1 min-w-0">
-          <p className="text-sm font-medium text-brand-black dark:text-white truncate">
+          <p className="text-sm font-medium text-brand-black dark:text-paper truncate">
             {displayName(t)}
           </p>
           <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
@@ -405,66 +405,66 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
             )}
             {isSplit && (
               <span
-                className="text-xs font-medium px-1.5 py-0.5 rounded-md bg-stone-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300"
+                className="text-xs font-medium px-1.5 py-0.5 rounded-md bg-stone-100 dark:bg-dark-600 text-gray-600 dark:text-paper/80"
                 title={savedSplits
                   .map((s) => `${s.category_name ?? "Uncategorized"}: ${fmt(Math.abs(s.amount_cents))}`)
-                  .join(" · ")}
+                  .join(" Â· ")}
               >
-                ⇄ Split · {savedSplits.length} categories
+                â‡„ Split Â· {savedSplits.length} categories
               </span>
             )}
             {acct && (
-              <span className="text-xs text-gray-500 dark:text-gray-400">
-                {acct.name}{acct.mask ? ` ····${acct.mask}` : ""}
+              <span className="text-xs text-gray-500 dark:text-paper/70">
+                {acct.name}{acct.mask ? ` Â·Â·Â·Â·${acct.mask}` : ""}
               </span>
             )}
             {t.pending && <span className="text-xs text-amber-600 font-medium">Pending</span>}
-            {isRecurring && <span className="text-xs text-blue-500 font-medium">↻ Recurring</span>}
+            {isRecurring && <span className="text-xs text-blue-500 font-medium">â†» Recurring</span>}
             {ownerLabel && (
               <span
-                className="text-xs font-medium px-1.5 py-0.5 rounded-md bg-stone-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300"
-                title="Shared from another household member — read-only for you"
+                className="text-xs font-medium px-1.5 py-0.5 rounded-md bg-stone-100 dark:bg-dark-600 text-gray-600 dark:text-paper/80"
+                title="Shared from another household member â€” read-only for you"
               >
                 {ownerLabel}
               </span>
             )}
             {/* One consolidated "needs review" pill instead of up to four
-                separate flags. Tapping the row expands it where each item —
-                and its action — is laid out in full. */}
+                separate flags. Tapping the row expands it where each item â€”
+                and its action â€” is laid out in full. */}
             {attention.length === 1 && (
               <span
                 className="text-xs text-amber-700 dark:text-amber-400 font-medium bg-amber-50 dark:bg-amber-950/30 px-1.5 py-0.5 rounded-md"
                 title={attention[0]!.title}
               >
-                ⚠ {attention[0]!.label}
+                âš  {attention[0]!.label}
               </span>
             )}
             {attention.length > 1 && (
               <span
                 className="text-xs text-amber-700 dark:text-amber-400 font-medium bg-amber-50 dark:bg-amber-950/30 px-1.5 py-0.5 rounded-md"
-                title={attention.map((a) => a.label).join(" · ")}
+                title={attention.map((a) => a.label).join(" Â· ")}
               >
-                ⚠ {attention.length} to review
+                âš  {attention.length} to review
               </span>
             )}
             {excludedFromRate && (
               <span
                 className="text-xs text-violet-700 dark:text-violet-300 font-medium bg-violet-50 dark:bg-violet-950/30 px-1.5 py-0.5 rounded-md"
-                title="Marked as a one-off — left out of your savings-rate and budget-health score so a rare expense doesn't drag them down. Still counts in your spending totals."
+                title="Marked as a one-off â€” left out of your savings-rate and budget-health score so a rare expense doesn't drag them down. Still counts in your spending totals."
               >
-                ⊘ One-off
+                âŠ˜ One-off
               </span>
             )}
-            {t.notes && <span className="text-xs text-gray-500 dark:text-gray-400 italic truncate max-w-32">{t.notes}</span>}
+            {t.notes && <span className="text-xs text-gray-500 dark:text-paper/70 italic truncate max-w-32">{t.notes}</span>}
           </div>
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          <p className={`text-sm font-semibold ${t.amount_cents < 0 ? "text-brand-green" : "text-brand-black dark:text-white"}`}>
+          <p className={`text-sm font-semibold ${t.amount_cents < 0 ? "text-brand-green" : "text-brand-black dark:text-paper"}`}>
             {t.amount_cents < 0 ? "+" : ""}{fmt(Math.abs(t.amount_cents))}
           </p>
           <svg
-            className={`w-4 h-4 text-gray-300 dark:text-gray-600 transition-transform ${expanded ? "rotate-180" : ""}`}
+            className={`w-4 h-4 text-gray-300 dark:text-paper/40 transition-transform ${expanded ? "rotate-180" : ""}`}
             fill="none" stroke="currentColor" viewBox="0 0 24 24"
           >
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
@@ -474,8 +474,8 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
 
       {/* Expanded edit panel */}
       {expanded && (
-        <div className="px-5 pb-4 border-t border-stone-100 dark:border-gray-700 pt-3 space-y-3">
-          {/* Attention details — the full text behind the consolidated
+        <div className="px-5 pb-4 border-t border-stone-100 dark:border-dark-200 pt-3 space-y-3">
+          {/* Attention details â€” the full text behind the consolidated
               "needs review" pill, plus the one-tap rule action when the
               AI made a medium-confidence guess. */}
           {attention.length > 0 && (
@@ -493,23 +493,23 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
                   onClick={(e) => { e.stopPropagation(); approveAiRule(); }}
                   disabled={saving}
                   aria-busy={saving}
-                  className="text-xs text-brand-green dark:text-brand-gold font-semibold bg-brand-green-light dark:bg-emerald-950/30 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 px-2.5 py-1 rounded-md transition-colors disabled:opacity-50"
+                  className="text-xs text-brand-green dark:text-brand-gold-light font-semibold bg-brand-green-light dark:bg-emerald-950/30 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 px-2.5 py-1 rounded-md transition-colors disabled:opacity-50"
                 >
-                  ✓ Make this a rule
+                  âœ“ Make this a rule
                 </button>
               )}
             </div>
           )}
-          {/* Split breakdown — shown in place of the single-category control
+          {/* Split breakdown â€” shown in place of the single-category control
               when this row is split. Read-only summary; use "Edit split" /
               "Remove split" below to change it. */}
           {isSplit && !splitMode && (
-            <div className="rounded-xl border border-stone-200 dark:border-gray-700 bg-white dark:bg-gray-900 divide-y divide-stone-100 dark:divide-gray-800">
+            <div className="rounded-xl border border-stone-200 dark:border-dark-200 bg-white dark:bg-dark-700 divide-y divide-stone-100 dark:divide-dark-300">
               <div className="px-3.5 py-2 flex items-center justify-between">
-                <span className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+                <span className="text-xs font-semibold text-gray-500 dark:text-paper/70 uppercase tracking-wider">
                   Split into {savedSplits.length}
                 </span>
-                <span className="text-xs text-gray-500 dark:text-gray-400">{fmt(txnCents)}</span>
+                <span className="text-xs text-gray-500 dark:text-paper/70">{fmt(txnCents)}</span>
               </div>
               {savedSplits.map((s, i) => (
                 <div key={i} className="px-3.5 py-2 flex items-center justify-between gap-3">
@@ -520,19 +520,19 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
                     >
                       {s.category_icon ? `${s.category_icon} ` : ""}{s.category_name ?? "Uncategorized"}
                     </span>
-                    {s.note && <span className="text-xs text-gray-400 dark:text-gray-500 italic truncate">{s.note}</span>}
+                    {s.note && <span className="text-xs text-gray-400 dark:text-paper/50 italic truncate">{s.note}</span>}
                   </span>
-                  <span className="text-sm font-medium text-brand-black dark:text-white shrink-0">{fmt(Math.abs(s.amount_cents))}</span>
+                  <span className="text-sm font-medium text-brand-black dark:text-paper shrink-0">{fmt(Math.abs(s.amount_cents))}</span>
                 </div>
               ))}
             </div>
           )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {/* Category — hidden while split; the breakdown above replaces it. */}
+            {/* Category â€” hidden while split; the breakdown above replaces it. */}
             {!isSplit && (
             <div>
-              <label htmlFor={`txn-${t.id}-category`} className="block text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1.5">
+              <label htmlFor={`txn-${t.id}-category`} className="block text-xs font-semibold text-gray-500 dark:text-paper/70 uppercase tracking-wider mb-1.5">
                 Category
               </label>
               <select
@@ -540,7 +540,7 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
                 value={categoryId}
                 onChange={e => handleCategoryChange(e.target.value)}
                 disabled={saving || readOnly}
-                className="w-full px-3 py-2 border border-stone-200 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-800 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green disabled:opacity-50"
+                className="w-full px-3 py-2 border border-stone-200 dark:border-dark-200 rounded-xl text-sm bg-white dark:bg-dark-600 text-brand-black dark:text-paper focus:outline-none focus:ring-2 focus:ring-brand-green disabled:opacity-50"
               >
                 <option value="">Uncategorized</option>
                 <CategoryOptions categories={allCategories} />
@@ -550,7 +550,7 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
 
             {/* Notes */}
             <div>
-              <label htmlFor={`txn-${t.id}-notes`} className="block text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1.5">
+              <label htmlFor={`txn-${t.id}-notes`} className="block text-xs font-semibold text-gray-500 dark:text-paper/70 uppercase tracking-wider mb-1.5">
                 Notes
               </label>
               <input
@@ -562,12 +562,12 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
                 onBlur={handleNotesSave}
                 onKeyDown={e => { if (e.key === "Enter") { e.currentTarget.blur(); } }}
                 disabled={saving || readOnly}
-                placeholder={readOnly ? "Read-only — owned by another household member" : "Add a note…"}
-                className="w-full px-3 py-2 border border-stone-200 dark:border-gray-600 rounded-xl text-sm text-brand-black dark:text-white dark:bg-gray-800 placeholder:text-gray-400 dark:placeholder:text-gray-500 focus:outline-none focus:ring-2 focus:ring-brand-green disabled:opacity-50"
+                placeholder={readOnly ? "Read-only â€” owned by another household member" : "Add a noteâ€¦"}
+                className="w-full px-3 py-2 border border-stone-200 dark:border-dark-200 rounded-xl text-sm text-brand-black dark:text-paper dark:bg-dark-600 placeholder:text-gray-400 dark:placeholder:text-paper/50 focus:outline-none focus:ring-2 focus:ring-brand-green disabled:opacity-50"
               />
             </div>
           </div>
-          {saving && <p className="text-xs text-gray-500 dark:text-gray-400">Saving…</p>}
+          {saving && <p className="text-xs text-gray-500 dark:text-paper/70">Savingâ€¦</p>}
 
           {/* Split transaction */}
           {!splitMode ? (
@@ -591,7 +591,7 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
                       );
                       setSplitMode(true);
                     }}
-                    className="flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400 hover:text-brand-green transition-colors"
+                    className="flex items-center gap-1.5 text-xs text-gray-500 dark:text-paper/70 hover:text-brand-green transition-colors"
                   >
                     <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
@@ -604,19 +604,19 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
                     type="button"
                     onClick={handleUnsplit}
                     disabled={splitSaving}
-                    className="flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400 hover:text-rose-500 transition-colors disabled:opacity-50"
+                    className="flex items-center gap-1.5 text-xs text-gray-500 dark:text-paper/70 hover:text-rose-500 transition-colors disabled:opacity-50"
                   >
-                    {splitSaving ? "Removing…" : "Remove split"}
+                    {splitSaving ? "Removingâ€¦" : "Remove split"}
                   </button>
                 )}
-                {/* One-off toggle — only for expense rows (excluding income from
+                {/* One-off toggle â€” only for expense rows (excluding income from
                     the rate would hurt it). Hidden for read-only shared rows. */}
                 {!readOnly && t.amount_cents > 0 && (
                   <button
                     type="button"
                     onClick={handleToggleExcludeFromRate}
                     disabled={saving}
-                    className="flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400 hover:text-violet-600 dark:hover:text-violet-400 transition-colors disabled:opacity-50"
+                    className="flex items-center gap-1.5 text-xs text-gray-500 dark:text-paper/70 hover:text-violet-600 dark:hover:text-violet-400 transition-colors disabled:opacity-50"
                   >
                     <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M18.364 5.636A9 9 0 105.636 18.364 9 9 0 0018.364 5.636zM5.636 5.636l12.728 12.728" />
@@ -629,26 +629,26 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
                 <button
                   type="button"
                   onClick={() => onDelete(t.id)}
-                  className="text-xs text-gray-500 dark:text-gray-400 hover:text-rose-500 transition-colors"
+                  className="text-xs text-gray-500 dark:text-paper/70 hover:text-rose-500 transition-colors"
                 >
                   Delete transaction
                 </button>
               )}
             </div>
-            {/* Plain-language explainer for the one-off control — the term
+            {/* Plain-language explainer for the one-off control â€” the term
                 "savings rate" alone left users unsure what it does. */}
             {!readOnly && t.amount_cents > 0 && (
-              <p className="text-[11px] leading-relaxed text-gray-400 dark:text-gray-500">
-                A <span className="font-medium text-gray-500 dark:text-gray-400">one-off</span>{" "}is an unusual expense — a car repair, a medical bill, a flight — that isn&apos;t part of your normal monthly spending. Marking it keeps it out of your savings-rate and budget-health score so one rare expense doesn&apos;t make a good month look bad. It still counts in your spending totals.
+              <p className="text-[11px] leading-relaxed text-gray-400 dark:text-paper/50">
+                A <span className="font-medium text-gray-500 dark:text-paper/70">one-off</span>{" "}is an unusual expense â€” a car repair, a medical bill, a flight â€” that isn&apos;t part of your normal monthly spending. Marking it keeps it out of your savings-rate and budget-health score so one rare expense doesn&apos;t make a good month look bad. It still counts in your spending totals.
               </p>
             )}
             </div>
           ) : (
-            <div className="pt-2 border-t border-stone-100 dark:border-gray-700 space-y-2">
+            <div className="pt-2 border-t border-stone-100 dark:border-dark-200 space-y-2">
               <div className="flex items-center justify-between mb-1">
-                <p className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Split {fmt(txnCents)}</p>
+                <p className="text-xs font-semibold text-gray-500 dark:text-paper/70 uppercase tracking-wider">Split {fmt(txnCents)}</p>
                 <span className={`text-xs font-semibold ${splitDiff === 0 ? "text-brand-green" : "text-rose-500"}`}>
-                  {splitDiff === 0 ? "✓ Balanced" : splitDiff > 0 ? `+${fmt(splitDiff)} over` : `${fmt(Math.abs(splitDiff))} short`}
+                  {splitDiff === 0 ? "âœ“ Balanced" : splitDiff > 0 ? `+${fmt(splitDiff)} over` : `${fmt(Math.abs(splitDiff))} short`}
                 </span>
               </div>
 
@@ -659,7 +659,7 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
                       aria-label={`Split ${i + 1} category`}
                       value={s.category_id ?? ""}
                       onChange={e => { updateSplit(i, "category_id", e.target.value); if (e.target.value) recordRecentCategory(e.target.value); }}
-                      className="flex-1 min-w-0 px-2 py-2 border border-stone-200 dark:border-gray-600 rounded-lg text-xs bg-white dark:bg-gray-800 text-brand-black dark:text-white focus:outline-none focus:ring-1 focus:ring-brand-green"
+                      className="flex-1 min-w-0 px-2 py-2 border border-stone-200 dark:border-dark-200 rounded-lg text-xs bg-white dark:bg-dark-600 text-brand-black dark:text-paper focus:outline-none focus:ring-1 focus:ring-brand-green"
                     >
                       <option value="">Uncategorized</option>
                       <CategoryOptions categories={allCategories} />
@@ -670,7 +670,7 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
                         type="text" inputMode="decimal"
                         value={s.amount}
                         onChange={e => updateSplit(i, "amount", e.target.value)}
-                        className="w-full pl-5 pr-2 py-2 border border-stone-200 dark:border-gray-600 rounded-lg text-xs text-right text-brand-black dark:text-white dark:bg-gray-800 focus:outline-none focus:ring-1 focus:ring-brand-green"
+                        className="w-full pl-5 pr-2 py-2 border border-stone-200 dark:border-dark-200 rounded-lg text-xs text-right text-brand-black dark:text-paper dark:bg-dark-600 focus:outline-none focus:ring-1 focus:ring-brand-green"
                       />
                     </div>
                   </div>
@@ -681,14 +681,14 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
                       onChange={e => updateSplit(i, "note", e.target.value)}
                       placeholder="Note (optional)"
                       maxLength={200}
-                      className="flex-1 min-w-0 px-2 py-2 border border-stone-200 dark:border-gray-600 rounded-lg text-xs text-brand-black dark:text-white dark:bg-gray-800 placeholder:text-gray-400 dark:placeholder:text-gray-500 focus:outline-none focus:ring-1 focus:ring-brand-green"
+                      className="flex-1 min-w-0 px-2 py-2 border border-stone-200 dark:border-dark-200 rounded-lg text-xs text-brand-black dark:text-paper dark:bg-dark-600 placeholder:text-gray-400 dark:placeholder:text-paper/50 focus:outline-none focus:ring-1 focus:ring-brand-green"
                     />
                     <button
                       type="button"
                       onClick={() => removeSplitRow(i)}
                       disabled={splits.length <= 2}
                       aria-label={`Remove split ${i + 1}`}
-                      className="p-2 text-gray-300 dark:text-gray-600 hover:text-rose-500 disabled:opacity-30 transition-colors shrink-0"
+                      className="p-2 text-gray-300 dark:text-paper/40 hover:text-rose-500 disabled:opacity-30 transition-colors shrink-0"
                     >
                       <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
@@ -713,7 +713,7 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
                   <button
                     type="button"
                     onClick={() => setSplitMode(false)}
-                    className="text-xs text-gray-500 dark:text-gray-400 hover:text-brand-black dark:hover:text-white transition-colors px-3 py-1.5"
+                    className="text-xs text-gray-500 dark:text-paper/70 hover:text-brand-black dark:hover:text-paper transition-colors px-3 py-1.5"
                   >
                     Cancel
                   </button>
@@ -723,7 +723,7 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
                     disabled={splitSaving || splitDiff !== 0}
                     className="px-4 py-1.5 bg-brand-green text-white rounded-xl text-xs font-semibold hover:bg-emerald-800 disabled:opacity-50 transition-colors"
                   >
-                    {splitSaving ? "Saving…" : "Save split"}
+                    {splitSaving ? "Savingâ€¦" : "Save split"}
                   </button>
                 </div>
               </div>

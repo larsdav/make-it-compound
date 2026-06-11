@@ -61,8 +61,8 @@ export default async function SessionNotesPage({
         }
       />
 
-      <section className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-6 mb-8">
-        <h2 className="text-sm font-bold text-brand-black dark:text-white mb-4">Add a New Note</h2>
+      <section className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm p-6 mb-8">
+        <h2 className="text-sm font-bold text-brand-black dark:text-paper mb-4">Add a New Note</h2>
         <AddNoteForm clientId={clientId} today={today} />
       </section>
 
@@ -70,9 +70,9 @@ export default async function SessionNotesPage({
         {notes.length === 0 ? (
           <p className="text-sm text-gray-500 italic">No notes yet.</p>
         ) : notes.map((n) => (
-          <article key={n.id} className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-5">
+          <article key={n.id} className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm p-5">
             <header className="flex items-baseline justify-between mb-2">
-              <p className="text-sm font-semibold text-brand-black dark:text-white">{formatDate(n.session_date)}</p>
+              <p className="text-sm font-semibold text-brand-black dark:text-paper">{formatDate(n.session_date)}</p>
               <DeleteNoteForm clientId={clientId} noteId={n.id} />
             </header>
             <EditNoteForm clientId={clientId} noteId={n.id} defaultNote={n.note} />

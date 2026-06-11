@@ -30,7 +30,7 @@ export default function PageHero({
   const centered = align === "center";
 
   return (
-    <section className="bg-brand-green text-white py-20 lg:py-28">
+    <section className="bg-gradient-deep-evergreen text-paper py-20 lg:py-28">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         {imageSlot ? (
           /* Two-column layout when an image is provided */

@@ -73,7 +73,7 @@ export function Button({
       style={[{ minHeight: MIN_TOUCH_TARGET }, style]}
     >
       {loading ? (
-        <ActivityIndicator color={variant === "secondary" || variant === "ghost" ? colors.primary : "#FFFFFF"} />
+        <ActivityIndicator color={variant === "secondary" || variant === "ghost" ? colors.primary : colors.onPrimary} />
       ) : (
         <Text className={`font-sans font-semibold ${LABEL[variant]} ${LABEL_SIZE[size]}`}>
           {children}

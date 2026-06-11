@@ -45,7 +45,7 @@ action has a parallel REST mirror backed by the same shared SQL helper.
 | Route | Purpose |
 |---|---|
 | `GET  /api/mobile/boot` | Cold-start payload: user, profile, subscription, gate decision, unread count, server time |
-| `GET  /api/mobile/dashboard` | One-round-trip home-screen aggregate (shape `mobileDashboardResponseSchema`): live-month totals (transfer-excluded, profile-timezone month boundaries — same math as the web dashboard hero), top-5 categories with spend+budget, 5 recent transactions, accounts with server-computed `health` (`healthy`/`stale` >24h/`reauth`), `hasCoach` |
+| `GET  /api/mobile/dashboard` | One-round-trip home-screen aggregate (shape `mobileDashboardResponseSchema`): live-month totals (transfer-excluded, profile-timezone month boundaries — same math as the web dashboard hero), top-5 categories with spend+budget, 5 recent transactions, accounts with server-computed `health` (`healthy`/`stale` >24h/`reauth`), `hasCoach`; 2026-06-11 also OPTIONAL `safeToSpendCents`/`safePerDayCents` (web hero formula: income − spend − upcoming unseen bills − `computeEarmarked` goal earmarks) — optional so clients tolerate an undeployed server and hide the card |
 | `GET  /api/mobile/version` | Soft/hard upgrade gate from KV `mobile:version:{ios,android}`; returns `{ minimum, latest, storeUrl, blocked, updateAvailable, message?, maintenance? }`. Public (pre-auth) |
 | `GET  /api/coach/mine` | The caller's connected coach or `{ coach: null }` (shape `coachMineResponseSchema`; same first-name + last-initial privacy reduction as the directory) |
 | `POST /api/analytics/event` | Client-emitted `track()` events (`{ event, metadata?, value? }`). Event name validated against an explicit CLIENT_EVENTS allowlist — billing/coach-approval funnel events stay server-emitted only; userId always from the bearer token; metadata stamped `surface: "mobile"`. Rate-limited 60/min/user |
@@ -59,6 +59,7 @@ action has a parallel REST mirror backed by the same shared SQL helper.
 | `createAccount` | `POST /api/accounts` |
 | `renameAccount` / `updateAccount` | `PATCH /api/accounts/[id]` (name-only vs full body) |
 | `deleteAccount` | `DELETE /api/accounts/[id]` |
+| (read) accounts list | `GET /api/accounts` — 2026-06-11: rows carry `lastSyncedAt` (`plaid_items.last_synced_at`) so the mobile “Synced X ago” stamp matches the web accounts page (`balanceUpdatedAt` moves on the balance-cache cadence and must not drive that label) |
 | `updateTransactionCategory` / `updateTransactionNote` | `PATCH /api/transactions/[id]` |
 | `createTransaction` | `POST /api/transactions` (income = negative cents) |
 | `deleteTransaction` | `DELETE /api/transactions/[id]` (`is_manual=1` in WHERE) |
@@ -94,7 +95,8 @@ action has a parallel REST mirror backed by the same shared SQL helper.
 | `getActiveSessionsForCurrentUser` / `revokeSessionAction` / `revokeAllOtherSessionsAction` (sessions-actions.ts) | `GET /api/sessions` · `DELETE /api/sessions/[id]` · `POST /api/sessions/revoke-others` — same `lib/sessions` helpers; revokes are step-up gated; `isCurrent` derives from the bearer token's `session_id` claim (`getApiCallerSid`). Stable codes: `step_up_required` \| `current_session`. |
 | `regenerateRecoveryCodesAction` / `getRecoveryCodeStatusAction` | `GET` / `POST /api/auth/recovery-codes` — POST requires aal2 + step-up; same `lib/mfa/recovery-codes` helpers. |
 | (no web action — new bearer infra) | `POST /api/auth/step-up` — mints the `x-mic-step-up` proof from a fresh `totp` amr claim. Codes: `mfa_not_enrolled` \| `mfa_required` \| `unavailable`. (Behavior: [auth-and-sessions.md](auth-and-sessions.md).) |
-| web /app/bills page (server-rendered) | `GET /api/bills` — `lib/recurring` bills + income; shape `billsResponseSchema` (carries `frequencyDays` so weekly/biweekly label identically to web). |
+| web /app/bills page (server-rendered) | `GET /api/bills` — `lib/recurring` bills + income; shape `billsResponseSchema` (carries `frequencyDays` so weekly/biweekly label identically to web; 2026-06-11 also `lastDate`/`anchorMonth`/`expectedCents` so mobile projects this month's occurrences with the shared `utils/bills.ts` math — same total as the web calendar). |
+| `markBillNotRecurring` / `undoMarkNotRecurring` / `setBillFrequency` (`app/bills/actions.ts`) | `POST /api/recurring/overrides` `{merchantKey, op: exclude\|clear\|set_frequency, frequencyMonths?\|frequencyDays?}` — same `lib/recurring-overrides` helpers (key normalized server-side) + `invalidateRecurringCaches`. Stable code: `invalid_frequency`. Mobile surfaces it as the RecurringOverrideSheet on bills + subscriptions rows (2026-06-11). |
 | web /app/forecast page (server-rendered) | `GET /api/forecast` — BOTH call `lib/forecast-build.buildForecastPayload` (extracted from the page 2026-06-10) so the projections can never drift. |
 | coach action-items actions | `GET`/`POST /api/coach/clients/[clientId]/action-items` + `PATCH`/`DELETE …/[itemId]` — same `lib/coach/action-items`; admin bypass refused. |
 | coach goal-proposals actions | `GET`/`POST /api/coach/clients/[clientId]/goal-proposals` + `DELETE …/[proposalId]` (withdraw) — same `lib/coach/goal-proposals`. |

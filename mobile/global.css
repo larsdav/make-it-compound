@@ -1,3 +1,21 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+/* Light-theme defaults for the semantic tokens (mobile/tailwind.config.js
+   resolves them via var()). ThemeProvider overrides these at runtime with
+   NativeWind vars() — these values only cover the first frame before the
+   provider mounts. Values = packages/shared/brand.ts lightTokens. */
+:root {
+  --color-background: #FBFAF4;
+  --color-foreground: #11281F;
+  --color-primary: #0E5A41;
+  --color-accent: #D9952B;
+  --color-surface: #FFFFFF;
+  --color-muted: #F4FAF6;
+  --color-muted-foreground: #5B7567;
+  --color-border: #E7E3D6;
+  --color-danger: #C0392B;
+  --color-warning: #9C6210;
+  --color-success: #0E5A41;
+}

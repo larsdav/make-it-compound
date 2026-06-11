@@ -1,15 +1,15 @@
-/**
- * "Ready to assign" banner — the give-every-dollar-a-job reframe (YNAB's core
+﻿/**
+ * "Ready to assign" banner â€” the give-every-dollar-a-job reframe (YNAB's core
  * ritual). Turns the budget page from a passive month-end report into an
  * active planning surface: how much of this month's income hasn't been handed
  * to a category yet.
  *
  * Pure presentational server component. The math is done on the page from
- * totals it already computes (income transactions this month − sum of budget
+ * totals it already computes (income transactions this month âˆ’ sum of budget
  * limits incl. rollover credit). Three states:
- *   • positive  → unassigned dollars waiting for a job (the nudge)
- *   • zero      → everything's assigned (the win)
- *   • negative  → over-assigned vs income (gentle trim prompt)
+ *   â€¢ positive  â†’ unassigned dollars waiting for a job (the nudge)
+ *   â€¢ zero      â†’ everything's assigned (the win)
+ *   â€¢ negative  â†’ over-assigned vs income (gentle trim prompt)
  */
 
 function fmt(cents: number) {
@@ -32,17 +32,17 @@ export default function ReadyToAssign({
   upcomingCents = 0,
   upcomingLabels = [],
 }: {
-  /** Budgetable income — expected for the month (recurring + planned), or
+  /** Budgetable income â€” expected for the month (recurring + planned), or
    *  actual landed income for historical months. The "give every dollar a
    *  job" target. */
   incomeCents: number;
   /** Income that has actually landed so far this month. When it's less than
-   *  `incomeCents`, the banner shows an "expecting … · … received" line so the
+   *  `incomeCents`, the banner shows an "expecting â€¦ Â· â€¦ received" line so the
    *  user knows part of what they're assigning hasn't arrived yet. */
   receivedCents?: number;
   budgetedCents: number;
   /** Recurring bills + planned expenses still due later this month (cents).
-   *  Surfaced as an INFORMATIONAL heads-up only — it never reduces
+   *  Surfaced as an INFORMATIONAL heads-up only â€” it never reduces
    *  `leftToAssign`, because those bills are usually also budgeted categories
    *  and subtracting them would double-count the same dollars. */
   upcomingCents?: number;
@@ -51,7 +51,7 @@ export default function ReadyToAssign({
 }) {
   // Show the banner whenever there's budgetable income (now including expected
   // income, so day-1 allocation works) OR an existing budget. The old
-  // "wait for income to land" suppression is gone — surfacing expected income
+  // "wait for income to land" suppression is gone â€” surfacing expected income
   // on day 1 is the whole point.
   if (incomeCents <= 0 && budgetedCents <= 0) return null;
 
@@ -71,8 +71,8 @@ export default function ReadyToAssign({
   else tone = "negative";
 
   const styles = {
-    positive: "border-brand-green/30 bg-brand-green/5 dark:bg-brand-green/10",
-    zero: "border-brand-green/30 bg-brand-green/5 dark:bg-brand-green/10",
+    positive: "border-brand-green/30 bg-brand-green/5 dark:bg-pine/10",
+    zero: "border-brand-green/30 bg-brand-green/5 dark:bg-pine/10",
     negative: "border-rose-300/60 bg-rose-50 dark:border-rose-900/50 dark:bg-rose-950/30",
   }[tone];
 
@@ -86,31 +86,31 @@ export default function ReadyToAssign({
     >
       <div className="flex items-baseline justify-between gap-4">
         <div>
-          <p className="text-xs font-medium text-gray-500 dark:text-gray-400">
+          <p className="text-xs font-medium text-gray-500 dark:text-paper/70">
             {tone === "negative" ? "Over-Assigned" : "Ready to Assign"}
           </p>
           <p className={`text-2xl font-bold ${amountColor}`}>
-            {tone === "negative" ? "−" : ""}
+            {tone === "negative" ? "âˆ’" : ""}
             {fmt(leftToAssign)}
           </p>
           {showReconcile && (
-            <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
-              Expecting {fmt(incomeCents)} this month · {fmt(receivedCents!)} received
+            <p className="mt-0.5 text-xs text-gray-500 dark:text-paper/70">
+              Expecting {fmt(incomeCents)} this month Â· {fmt(receivedCents!)} received
               so far
             </p>
           )}
           {upcomingCents > 0 && (
-            <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
-              📅 {fmt(upcomingCents)} in bills still due this month
-              {upcomingLabels.length > 0 && ` (${fmtList(upcomingLabels)})`} — keep some
+            <p className="mt-0.5 text-xs text-gray-500 dark:text-paper/70">
+              ðŸ“… {fmt(upcomingCents)} in bills still due this month
+              {upcomingLabels.length > 0 && ` (${fmtList(upcomingLabels)})`} â€” keep some
               unassigned to cover them.
             </p>
           )}
         </div>
-        <p className="max-w-[55%] text-right text-sm text-gray-600 dark:text-gray-300">
+        <p className="max-w-[55%] text-right text-sm text-gray-600 dark:text-paper/80">
           {tone === "positive" &&
-            "Give every dollar a job — assign what's left to a category below."}
-          {tone === "zero" && "🎯 Every dollar has a job. That's a finished budget."}
+            "Give every dollar a job â€” assign what's left to a category below."}
+          {tone === "zero" && "ðŸŽ¯ Every dollar has a job. That's a finished budget."}
           {tone === "negative" &&
             "You've assigned more than this month's income. Trim a category to balance."}
         </p>

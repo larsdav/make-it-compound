@@ -42,7 +42,7 @@ export default function MerchantAvatar({ logoUrl, icon, color, size = "sm" }: Pr
     return (
       <div
         className={`${sizeCls} rounded-xl flex items-center justify-center shrink-0`}
-        style={{ backgroundColor: color ? `${color}18` : "#f5f5f4" }}
+        style={{ backgroundColor: color ? `${color}18` : "#F4FAF6" }}
         aria-hidden
       >
         {icon}
@@ -52,7 +52,7 @@ export default function MerchantAvatar({ logoUrl, icon, color, size = "sm" }: Pr
 
   return (
     <div
-      className={`${sizeCls} rounded-xl overflow-hidden shrink-0 bg-white dark:bg-gray-800 ring-1 ring-stone-100 dark:ring-gray-700 flex items-center justify-center`}
+      className={`${sizeCls} rounded-xl overflow-hidden shrink-0 bg-white dark:bg-dark-600 ring-1 ring-stone-100 dark:ring-dark-200 flex items-center justify-center`}
       aria-hidden
     >
       {/* eslint-disable-next-line @next/next/no-img-element -- Plaid CDN; bypassing next/image avoids domain-allowlist churn */}

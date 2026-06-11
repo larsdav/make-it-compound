@@ -47,14 +47,14 @@ export default async function AdminUsersPage() {
     <div className="max-w-6xl mx-auto px-6 lg:px-10 py-10 lg:py-14">
       <header className="mb-10">
         <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-2">Admin</p>
-        <h1 className="text-3xl font-bold text-brand-black dark:text-white">All Users</h1>
+        <h1 className="text-3xl font-bold text-brand-black dark:text-paper">All Users</h1>
         <p className="text-sm text-gray-500 mt-2">{profiles.length} accounts</p>
       </header>
 
-      <div className="bg-white dark:bg-gray-900 rounded-2xl overflow-hidden shadow-sm">
+      <div className="bg-white dark:bg-dark-700 rounded-2xl overflow-hidden shadow-sm">
         <div className="overflow-x-auto">
         <table className="w-full min-w-[700px] text-sm">
-          <thead className="bg-stone-50 dark:bg-gray-800 text-xs uppercase tracking-wider text-gray-500">
+          <thead className="bg-stone-50 dark:bg-dark-600 text-xs uppercase tracking-wider text-gray-500">
             <tr>
               <th className="text-left px-6 py-3">Name</th>
               <th className="text-left px-6 py-3">Email</th>
@@ -66,11 +66,11 @@ export default async function AdminUsersPage() {
           </thead>
           <tbody>
             {profiles.map((p) => (
-              <tr key={p.id} className="border-t border-stone-100 dark:border-gray-800">
-                <td className="px-6 py-3 text-brand-black dark:text-white">{p.full_name ?? "—"}</td>
+              <tr key={p.id} className="border-t border-stone-100 dark:border-dark-300">
+                <td className="px-6 py-3 text-brand-black dark:text-paper">{p.full_name ?? "—"}</td>
                 <td className="px-6 py-3 text-gray-500">{emailMap.get(p.id) ?? "—"}</td>
                 <td className="px-6 py-3">
-                  <span className="text-xs px-2 py-0.5 rounded-full bg-stone-100 dark:bg-gray-800 capitalize">{p.role}</span>
+                  <span className="text-xs px-2 py-0.5 rounded-full bg-stone-100 dark:bg-dark-600 capitalize">{p.role}</span>
                 </td>
                 <td className="px-6 py-3 text-gray-500">{new Date(p.created_at).toLocaleDateString("en-US", { timeZone: "UTC" })}</td>
                 <td className="px-6 py-3 text-gray-500">{p.onboarding_completed_at ? "✓" : "—"}</td>

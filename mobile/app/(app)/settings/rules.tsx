@@ -82,9 +82,9 @@ function RuleRow({
             {category ? (
               <View
                 className="flex-row items-center gap-1 rounded-full px-2 py-0.5"
-                style={{ backgroundColor: `${category.color ?? "#64748b"}20` }}
+                style={{ backgroundColor: `${category.color ?? colors.categoryFallback}20` }}
               >
-                <Text className="font-sans text-xs font-medium" style={{ color: category.color ?? "#64748b" }}>
+                <Text className="font-sans text-xs font-medium" style={{ color: category.color ?? colors.categoryFallback }}>
                   {category.icon ?? ""} {category.name}
                 </Text>
               </View>
@@ -222,7 +222,7 @@ export default function RulesSettingsScreen() {
           </Text>
 
           {errorCount > 0 || warningCount > 0 ? (
-            <View className="mx-4 mt-3 rounded-2xl px-4 py-3" style={{ backgroundColor: "#FEF3C7" }}>
+            <View className="mx-4 mt-3 rounded-2xl px-4 py-3" style={{ backgroundColor: colors.warningSurface }}>
               <Text className="font-sans text-sm font-semibold" style={{ color: colors.warning }}>
                 Some rules need attention
               </Text>
@@ -330,7 +330,7 @@ export default function RulesSettingsScreen() {
               >
                 <Text
                   className="font-sans text-sm font-medium"
-                  style={{ color: matchType === value ? "#FFFFFF" : colors.foreground }}
+                  style={{ color: matchType === value ? colors.onPrimary : colors.foreground }}
                 >
                   {label}
                 </Text>

@@ -149,7 +149,7 @@ export default function CoachDemoPage() {
               <Stat
                 label="Savings Rate"
                 value={`${STATS.savingsRatePct}%`}
-                valueClass="text-amber-600"
+                valueClass="text-warning"
                 sub="This Month"
               />
             </div>
@@ -162,16 +162,16 @@ export default function CoachDemoPage() {
                   {TREND.map((t) => (
                     <div key={t.label} className="flex-1 flex flex-col items-center gap-1.5 min-w-0">
                       <div className="flex items-end gap-1 h-28 w-full justify-center">
-                        <div className="w-1/3 bg-emerald-500 rounded-t" style={{ height: `${Math.max(2, Math.round((t.incomeCents / TREND_MAX) * 100))}%` }} title={`Income ${fmt(t.incomeCents)}`} />
-                        <div className="w-1/3 bg-rose-400 rounded-t" style={{ height: `${Math.max(2, Math.round((t.expenseCents / TREND_MAX) * 100))}%` }} title={`Spent ${fmt(t.expenseCents)}`} />
+                        <div className="w-1/3 bg-pine rounded-t" style={{ height: `${Math.max(2, Math.round((t.incomeCents / TREND_MAX) * 100))}%` }} title={`Income ${fmt(t.incomeCents)}`} />
+                        <div className="w-1/3 bg-danger/80 rounded-t" style={{ height: `${Math.max(2, Math.round((t.expenseCents / TREND_MAX) * 100))}%` }} title={`Spent ${fmt(t.expenseCents)}`} />
                       </div>
                       <span className="text-[10px] text-gray-400">{t.label}</span>
                     </div>
                   ))}
                 </div>
                 <div className="flex gap-4 mt-4 text-xs text-gray-500">
-                  <span className="flex items-center"><span className="inline-block w-2.5 h-2.5 rounded-sm bg-emerald-500 mr-1.5" aria-hidden="true" />Income</span>
-                  <span className="flex items-center"><span className="inline-block w-2.5 h-2.5 rounded-sm bg-rose-400 mr-1.5" aria-hidden="true" />Spent</span>
+                  <span className="flex items-center"><span className="inline-block w-2.5 h-2.5 rounded-sm bg-pine mr-1.5" aria-hidden="true" />Income</span>
+                  <span className="flex items-center"><span className="inline-block w-2.5 h-2.5 rounded-sm bg-danger/80 mr-1.5" aria-hidden="true" />Spent</span>
                 </div>
               </div>
             </section>
@@ -188,13 +188,13 @@ export default function CoachDemoPage() {
                       <li key={b.category}>
                         <div className="flex items-baseline justify-between text-sm mb-1.5 gap-3">
                           <span className="font-medium text-brand-black truncate">{b.category}</span>
-                          <span className={`tabular-nums shrink-0 ${over ? "text-rose-600 font-semibold" : "text-gray-500"}`}>
+                          <span className={`tabular-nums shrink-0 ${over ? "text-danger font-semibold" : "text-gray-500"}`}>
                             {fmt(b.spentCents)} / {fmt(b.budgetedCents)}
                             {over && <span className="ml-2 text-xs">over</span>}
                           </span>
                         </div>
                         <div className="h-2 bg-stone-100 rounded-full overflow-hidden">
-                          <div className={`h-full ${over ? "bg-rose-500" : "bg-brand-green"}`} style={{ width: `${pct}%` }} aria-hidden="true" />
+                          <div className={`h-full ${over ? "bg-danger-soft0" : "bg-brand-green"}`} style={{ width: `${pct}%` }} aria-hidden="true" />
                         </div>
                       </li>
                     );
@@ -209,8 +209,8 @@ export default function CoachDemoPage() {
               <div className="bg-white rounded-2xl overflow-hidden shadow-sm">
                 <ul className="divide-y divide-stone-100">
                   {GOALS.map((g) => {
-                    const tone = g.status === "off track" ? "bg-rose-500" : "bg-emerald-500";
-                    const badge = g.status === "off track" ? "bg-rose-100 text-rose-700" : "bg-emerald-100 text-emerald-700";
+                    const tone = g.status === "off track" ? "bg-danger-soft0" : "bg-pine";
+                    const badge = g.status === "off track" ? "bg-danger-soft text-danger" : "bg-success-soft text-success";
                     return (
                       <li key={g.name} className="px-5 py-4">
                         <div className="flex items-baseline justify-between gap-3 mb-2">
@@ -311,7 +311,7 @@ export default function CoachDemoPage() {
               <li className="py-2 border-t border-stone-100 first:border-t-0">
                 <div className="flex items-baseline justify-between gap-3">
                   <p className="text-sm font-semibold text-brand-black truncate">🛡️ Build 3-month buffer</p>
-                  <span className="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-100 text-amber-700">proposed</span>
+                  <span className="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-warning-soft text-warning">proposed</span>
                 </div>
                 <p className="text-xs text-gray-500 mt-1">$1,800/mo · awaiting client</p>
               </li>
@@ -376,7 +376,7 @@ export default function CoachDemoPage() {
       </div>
 
       {/* Bottom CTA */}
-      <section className="bg-brand-green text-white">
+      <section className="bg-gradient-deep-evergreen text-paper">
         <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-16 text-center">
           <h2 className="text-3xl font-bold mb-4">Like What You See? Bring Your Own Clients.</h2>
           <p className="text-white/90 mb-8 leading-relaxed">
@@ -420,7 +420,7 @@ function Panel({
   helper?: string;
   children: React.ReactNode;
 }) {
-  const badgeCls = badgeTone === "amber" ? "bg-amber-100 text-amber-700" : "bg-brand-green/15 text-brand-green";
+  const badgeCls = badgeTone === "amber" ? "bg-warning-soft text-warning" : "bg-brand-green/15 text-brand-green";
   return (
     <section className="bg-white rounded-2xl p-5 shadow-sm">
       <header className="flex items-baseline justify-between mb-1">
@@ -446,7 +446,7 @@ function ActionItem({ label, done, due, dueTone }: { label: string; done?: boole
       <div className="flex-1 min-w-0">
         <p className={`text-sm ${done ? "line-through text-gray-400" : "text-brand-black"}`}>{label}</p>
         {!done && due && (
-          <p className={`text-xs mt-1 ${dueTone === "soon" ? "text-amber-600 font-semibold" : "text-gray-400"}`}>{due}</p>
+          <p className={`text-xs mt-1 ${dueTone === "soon" ? "text-warning font-semibold" : "text-gray-400"}`}>{due}</p>
         )}
       </div>
     </li>

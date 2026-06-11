@@ -137,7 +137,7 @@ export default function ForecastScreen() {
                     </Text>
                   ) : null}
                   {narrative ? (
-                    <View className="mt-2 rounded-xl px-3 py-2" style={{ backgroundColor: "#FEF3C7" }}>
+                    <View className="mt-2 rounded-xl px-3 py-2" style={{ backgroundColor: colors.warningSurface }}>
                       <Text className="font-sans text-xs" style={{ color: colors.warning }}>
                         {narrative}
                       </Text>

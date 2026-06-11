@@ -73,7 +73,7 @@ async function recordAndAlert(ctx: AnomalyContext): Promise<void> {
     const subject = `[${SITE_NAME}] Security alert: ${ctx.kind}`;
 
     const rows = Object.entries(ctx.detail)
-      .map(([k, v]) => `<tr><td style="padding:4px 8px;color:#64748b;white-space:nowrap">${k}</td><td style="padding:4px 8px;font-family:monospace;color:#1e293b">${String(v)}</td></tr>`)
+      .map(([k, v]) => `<tr><td style="padding:4px 8px;color:#637A6F;white-space:nowrap">${k}</td><td style="padding:4px 8px;font-family:monospace;color:#11281F">${String(v)}</td></tr>`)
       .join("");
 
     await trackedSend({
@@ -84,27 +84,27 @@ async function recordAndAlert(ctx: AnomalyContext): Promise<void> {
 <!DOCTYPE html>
 <html>
 <head><meta charset="utf-8"></head>
-<body style="font-family:sans-serif;background:#fef2f2;margin:0;padding:32px 16px">
-  <div style="max-width:560px;margin:0 auto;background:#fff;border-radius:12px;overflow:hidden;border:1px solid #fecaca">
-    <div style="background:#dc2626;padding:20px 28px">
+<body style="font-family:sans-serif;background:#FDECEA;margin:0;padding:32px 16px">
+  <div style="max-width:560px;margin:0 auto;background:#fff;border-radius:12px;overflow:hidden;border:1px solid #F2C4BD">
+    <div style="background:#C0392B;padding:20px 28px">
       <span style="font-size:16px;font-weight:700;color:#fff">&#9888; Security Alert</span>
     </div>
     <div style="padding:28px">
-      <p style="margin:0 0 16px;font-size:15px;color:#1e293b">
+      <p style="margin:0 0 16px;font-size:15px;color:#11281F">
         An anomaly was detected on <strong>${SITE_NAME}</strong>.
       </p>
-      <table style="width:100%;border-collapse:collapse;background:#f8fafc;border-radius:8px;overflow:hidden;font-size:13px">
-        <tr style="background:#f1f5f9">
-          <td style="padding:6px 8px;font-weight:700;color:#475569">type</td>
-          <td style="padding:6px 8px;font-weight:700;color:#dc2626;font-family:monospace">${ctx.kind}</td>
+      <table style="width:100%;border-collapse:collapse;background:#F4FAF6;border-radius:8px;overflow:hidden;font-size:13px">
+        <tr style="background:#E8F2EE">
+          <td style="padding:6px 8px;font-weight:700;color:#5B7567">type</td>
+          <td style="padding:6px 8px;font-weight:700;color:#C0392B;font-family:monospace">${ctx.kind}</td>
         </tr>
         ${rows}
         <tr>
-          <td style="padding:4px 8px;color:#64748b">time</td>
-          <td style="padding:4px 8px;font-family:monospace;color:#1e293b">${new Date().toISOString()}</td>
+          <td style="padding:4px 8px;color:#637A6F">time</td>
+          <td style="padding:4px 8px;font-family:monospace;color:#11281F">${new Date().toISOString()}</td>
         </tr>
       </table>
-      <p style="margin:20px 0 0;font-size:12px;color:#94a3b8">
+      <p style="margin:20px 0 0;font-size:12px;color:#A8B5AF">
         This is an automated security notification. Review audit logs for full context.
       </p>
     </div>

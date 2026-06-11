@@ -60,11 +60,11 @@ export default function CoachActionItemsCard({ initialItems, coachName }: Props)
 
   return (
     <section
-      className="bg-white dark:bg-gray-900 rounded-2xl p-5 shadow-sm"
+      className="bg-white dark:bg-dark-700 rounded-2xl p-5 shadow-sm"
       aria-labelledby="coach-action-items-heading"
     >
       <header className="flex items-baseline justify-between mb-3">
-        <h2 id="coach-action-items-heading" className="text-sm font-bold text-brand-black dark:text-white">
+        <h2 id="coach-action-items-heading" className="text-sm font-bold text-brand-black dark:text-paper">
           {heading}
           {openCount > 0 && (
             <span className="ml-2 inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-brand-green/15 text-brand-green">
@@ -88,13 +88,13 @@ export default function CoachActionItemsCard({ initialItems, coachName }: Props)
                 className={`mt-0.5 flex-shrink-0 w-6 h-6 rounded-full border-2 flex items-center justify-center transition-colors ${
                   isDone
                     ? "bg-brand-green border-brand-green text-white"
-                    : "border-stone-300 dark:border-gray-600 hover:border-brand-green"
+                    : "border-stone-300 dark:border-dark-200 hover:border-brand-green"
                 }`}
               >
                 {isDone && <span aria-hidden="true">✓</span>}
               </button>
               <div className="flex-1 min-w-0">
-                <p className={`text-sm ${isDone ? "line-through text-gray-400" : "text-brand-black dark:text-white"}`}>
+                <p className={`text-sm ${isDone ? "line-through text-gray-400" : "text-brand-black dark:text-paper"}`}>
                   {item.title}
                 </p>
                 {item.detail && !isDone && (

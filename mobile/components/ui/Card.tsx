@@ -1,5 +1,6 @@
 import { Pressable, View, type StyleProp, type ViewStyle } from "react-native";
 import type { ReactNode } from "react";
+import { colors } from "../../constants/colors";
 
 export interface CardProps {
   children: ReactNode;
@@ -9,7 +10,7 @@ export interface CardProps {
 
 const SHADOW: ViewStyle = {
   // iOS shadow + Android elevation.
-  shadowColor: "#1A1A18",
+  shadowColor: colors.shadow,
   shadowOffset: { width: 0, height: 1 },
   shadowOpacity: 0.08,
   shadowRadius: 4,
@@ -22,7 +23,7 @@ export function Card({ children, onPress, style }: CardProps) {
       <Pressable
         accessibilityRole="button"
         onPress={onPress}
-        android_ripple={{ color: "#08504122" }}
+        android_ripple={{ color: colors.ripple }}
         className="rounded-2xl bg-surface p-4 active:opacity-90"
         style={[SHADOW, style]}
       >

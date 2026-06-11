@@ -44,7 +44,7 @@ export default function UserAvatar({
         width={size}
         height={size}
         style={{ width: px, height: px }}
-        className={`${base} bg-stone-100 dark:bg-gray-800`}
+        className={`${base} bg-stone-100 dark:bg-dark-600`}
         loading="lazy"
         decoding="async"
       />

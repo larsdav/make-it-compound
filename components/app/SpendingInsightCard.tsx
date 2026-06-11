@@ -86,18 +86,18 @@ export function SpendingInsightCard({ initialData }: { initialData?: Insight }) 
 
   if (loading) {
     return (
-      <div className="rounded-2xl border border-stone-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-5 sm:p-6 animate-pulse h-full min-h-[200px]" aria-busy="true" aria-label="Loading insight">
-        <div className="h-4 w-24 bg-stone-200 dark:bg-gray-700 rounded mb-3" />
-        <div className="h-3 w-full bg-stone-200 dark:bg-gray-700 rounded mb-2" />
-        <div className="h-3 w-4/5 bg-stone-200 dark:bg-gray-700 rounded" />
+      <div className="rounded-2xl border border-stone-200 dark:border-dark-200 bg-white dark:bg-dark-700 p-5 sm:p-6 animate-pulse h-full min-h-[200px]" aria-busy="true" aria-label="Loading insight">
+        <div className="h-4 w-24 bg-stone-200 dark:bg-dark-500 rounded mb-3" />
+        <div className="h-3 w-full bg-stone-200 dark:bg-dark-500 rounded mb-2" />
+        <div className="h-3 w-4/5 bg-stone-200 dark:bg-dark-500 rounded" />
       </div>
     );
   }
 
   if (error || !data) {
     return (
-      <div className="rounded-2xl border border-dashed border-stone-300 dark:border-gray-700 bg-transparent p-5 sm:p-6 h-full min-h-[200px] flex items-center justify-center text-center">
-        <p className="text-xs text-gray-500 dark:text-gray-400">Your first insight lands once your transactions sync.</p>
+      <div className="rounded-2xl border border-dashed border-stone-300 dark:border-dark-200 bg-transparent p-5 sm:p-6 h-full min-h-[200px] flex items-center justify-center text-center">
+        <p className="text-xs text-gray-500 dark:text-paper/70">Your first insight lands once your transactions sync.</p>
       </div>
     );
   }
@@ -109,8 +109,8 @@ export function SpendingInsightCard({ initialData }: { initialData?: Insight }) 
     nextFriday.setDate(now.getDate() + daysUntilFriday);
     const nextFridayLabel = nextFriday.toLocaleDateString("en-US", { month: "short", day: "numeric" });
     return (
-      <div className="rounded-2xl border border-dashed border-stone-300 dark:border-gray-700 bg-transparent p-5 sm:p-6 h-full min-h-[200px] flex items-center justify-center text-center">
-        <p className="text-xs text-gray-500 dark:text-gray-400">See your next insight Friday, {nextFridayLabel}.</p>
+      <div className="rounded-2xl border border-dashed border-stone-300 dark:border-dark-200 bg-transparent p-5 sm:p-6 h-full min-h-[200px] flex items-center justify-center text-center">
+        <p className="text-xs text-gray-500 dark:text-paper/70">See your next insight Friday, {nextFridayLabel}.</p>
       </div>
     );
   }
@@ -119,7 +119,7 @@ export function SpendingInsightCard({ initialData }: { initialData?: Insight }) 
     <>
       <article
         aria-labelledby="insight-heading"
-        className={`relative rounded-2xl border p-5 sm:p-6 h-full overflow-hidden ${ACCENT[data.insightType]} dark:bg-gray-900 dark:border-gray-700 dark:text-gray-200`}
+        className={`relative rounded-2xl border p-5 sm:p-6 h-full overflow-hidden ${ACCENT[data.insightType]} dark:bg-dark-700 dark:border-dark-200 dark:text-paper`}
       >
         <button
           type="button"
@@ -198,7 +198,7 @@ function InsightModal({
       <div
         ref={trapRef}
         onClick={(e) => e.stopPropagation()}
-        className={`relative max-w-md w-full p-6 rounded-2xl shadow-xl ${ACCENT[insightType]} dark:bg-gray-900 dark:border dark:border-gray-700 dark:text-gray-200`}
+        className={`relative max-w-md w-full p-6 rounded-2xl shadow-xl ${ACCENT[insightType]} dark:bg-dark-700 dark:border dark:border-dark-200 dark:text-paper`}
       >
         <button
           type="button"

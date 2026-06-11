@@ -16,7 +16,7 @@ type Category = { id: string; name: string; icon: string | null; color: string |
 const MATCH_LABELS: Record<string, string> = { contains: "contains", startsWith: "starts with", startswith: "starts with", exact: "exactly matches" };
 
 const inputCls =
-  "px-3 py-2 border border-stone-200 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-800 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green";
+  "px-3 py-2 border border-stone-200 dark:border-dark-200 rounded-xl text-sm bg-white dark:bg-dark-600 text-brand-black dark:text-paper focus:outline-none focus:ring-2 focus:ring-brand-green";
 
 /** Parse a dollar string ("325", "325.50", "$1,234.99") to integer cents, or null. */
 function dollarsToCents(raw: string): number | null {
@@ -137,11 +137,11 @@ export default function RulesManager({
       )}
 
       {/* Add rule form */}
-      <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-6">
-        <h2 className="text-sm font-bold text-gray-500 dark:text-gray-400 uppercase tracking-widest mb-4">New Rule</h2>
+      <div className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm p-6">
+        <h2 className="text-sm font-bold text-gray-500 dark:text-paper/70 uppercase tracking-widest mb-4">New Rule</h2>
         <form onSubmit={handleAdd} className="flex flex-wrap gap-3 items-end" noValidate aria-label="New categorization rule">
           <div className="flex-1 min-w-40">
-            <label htmlFor="rule-pattern" className="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">
+            <label htmlFor="rule-pattern" className="block text-xs font-medium text-gray-500 dark:text-paper/70 mb-1">
               If merchant name… <span className="text-rose-500" aria-hidden="true">*</span>
             </label>
             <input
@@ -156,7 +156,7 @@ export default function RulesManager({
             />
           </div>
           <div>
-            <label htmlFor="rule-match-type" className="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Match Type</label>
+            <label htmlFor="rule-match-type" className="block text-xs font-medium text-gray-500 dark:text-paper/70 mb-1">Match Type</label>
             <select id="rule-match-type" value={matchType} onChange={e => setMatchType(e.target.value)} className={inputCls}>
               <option value="contains">contains</option>
               <option value="startsWith">starts with</option>
@@ -164,7 +164,7 @@ export default function RulesManager({
             </select>
           </div>
           <div className="w-32">
-            <label htmlFor="rule-amount" className="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">
+            <label htmlFor="rule-amount" className="block text-xs font-medium text-gray-500 dark:text-paper/70 mb-1">
               Amount {typedIsWire ? <span className="text-rose-500" aria-hidden="true">*</span> : <span className="text-gray-400">(optional)</span>}
             </label>
             <input
@@ -178,7 +178,7 @@ export default function RulesManager({
             />
           </div>
           <div className="flex-1 min-w-40">
-            <label htmlFor="rule-category" className="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">
+            <label htmlFor="rule-category" className="block text-xs font-medium text-gray-500 dark:text-paper/70 mb-1">
               Assign category <span className="text-rose-500" aria-hidden="true">*</span>
             </label>
             <select
@@ -212,9 +212,9 @@ export default function RulesManager({
       </div>
 
       {/* Rules list */}
-      <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm overflow-hidden">
-        <div className="flex items-center justify-between px-6 py-4 border-b border-stone-100 dark:border-gray-800">
-          <h2 className="text-sm font-bold text-gray-500 dark:text-gray-400 uppercase tracking-widest">
+      <div className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm overflow-hidden">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-stone-100 dark:border-dark-300">
+          <h2 className="text-sm font-bold text-gray-500 dark:text-paper/70 uppercase tracking-widest">
             {totalRules} rule{totalRules !== 1 ? "s" : ""}
           </h2>
           <button
@@ -229,14 +229,14 @@ export default function RulesManager({
         {totalRules === 0 ? (
           <p className="text-sm text-gray-400 text-center py-8">No rules yet. Add one above.</p>
         ) : (
-          <div className="divide-y divide-stone-100 dark:divide-gray-800">
+          <div className="divide-y divide-stone-100 dark:divide-dark-300">
             {analysis.groups.map(group => (
               <div key={group.key} className="px-6 py-4">
                 {group.rules.length > 1 && (
                   <div className="flex items-center gap-2 mb-2">
-                    <span className="text-xs font-semibold text-gray-500 dark:text-gray-400">{group.displayName}</span>
+                    <span className="text-xs font-semibold text-gray-500 dark:text-paper/70">{group.displayName}</span>
                     {group.paymentNetwork && (
-                      <span className="text-[10px] uppercase tracking-wide font-bold px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400">
+                      <span className="text-[10px] uppercase tracking-wide font-bold px-1.5 py-0.5 rounded bg-gray-100 dark:bg-dark-600 text-gray-500 dark:text-paper/70">
                         payment app
                       </span>
                     )}
@@ -265,16 +265,16 @@ export default function RulesManager({
 
       {/* Smart (auto-learned) rules */}
       {analysis.smartRules.length > 0 && (
-        <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm overflow-hidden">
-          <div className="px-6 py-4 border-b border-stone-100 dark:border-gray-800">
-            <h2 className="text-sm font-bold text-gray-500 dark:text-gray-400 uppercase tracking-widest">
+        <div className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm overflow-hidden">
+          <div className="px-6 py-4 border-b border-stone-100 dark:border-dark-300">
+            <h2 className="text-sm font-bold text-gray-500 dark:text-paper/70 uppercase tracking-widest">
               Smart Rules ({analysis.smartRules.length})
             </h2>
             <p className="text-xs text-gray-400 mt-1">
               Learned automatically when you re-categorize a transaction. These match by merchant identity, so they keep working even when the name changes slightly. No amount or conflict issues apply.
             </p>
           </div>
-          <div className="divide-y divide-stone-100 dark:divide-gray-800">
+          <div className="divide-y divide-stone-100 dark:divide-dark-300">
             {analysis.smartRules.map(rule => (
               <div key={rule.id} className="px-6 py-3.5">
                 <RuleRow rule={rule} category={catById.get(rule.categoryId)} onDelete={() => handleDelete(rule.id)} smart />
@@ -290,7 +290,7 @@ export default function RulesManager({
 function issueClasses(level: RuleIssue["level"]): string {
   if (level === "error") return "bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-900/20 dark:text-rose-300 dark:border-rose-800/50";
   if (level === "warning") return "bg-amber-50 text-amber-800 border border-amber-200 dark:bg-amber-900/20 dark:text-amber-300 dark:border-amber-800/50";
-  return "bg-gray-50 text-gray-600 border border-gray-200 dark:bg-gray-800 dark:text-gray-400 dark:border-gray-700";
+  return "bg-gray-50 text-gray-600 border border-gray-200 dark:bg-dark-600 dark:text-paper/70 dark:border-dark-200";
 }
 
 function RuleRow({
@@ -309,11 +309,11 @@ function RuleRow({
     <div className="flex flex-col gap-1.5">
       <div className="flex items-center gap-3">
         <div className={`flex-1 min-w-0 ${dead ? "opacity-60" : ""}`}>
-          <p className="text-sm text-brand-black dark:text-white">
-            If name <span className="font-medium text-gray-500 dark:text-gray-400">{MATCH_LABELS[rule.matchType] ?? "contains"}</span>{" "}
-            <span className="font-mono bg-stone-100 dark:bg-gray-800 px-1.5 py-0.5 rounded text-brand-black dark:text-white">{rule.pattern}</span>
+          <p className="text-sm text-brand-black dark:text-paper">
+            If name <span className="font-medium text-gray-500 dark:text-paper/70">{MATCH_LABELS[rule.matchType] ?? "contains"}</span>{" "}
+            <span className="font-mono bg-stone-100 dark:bg-dark-600 px-1.5 py-0.5 rounded text-brand-black dark:text-paper">{rule.pattern}</span>
             {rule.amountCents != null && (
-              <span className="text-gray-500 dark:text-gray-400"> and is exactly <span className="font-medium text-brand-black dark:text-white">{fmtCents(rule.amountCents)}</span></span>
+              <span className="text-gray-500 dark:text-paper/70"> and is exactly <span className="font-medium text-brand-black dark:text-paper">{fmtCents(rule.amountCents)}</span></span>
             )}
           </p>
         </div>
@@ -325,7 +325,7 @@ function RuleRow({
         {category && (
           <div
             className="flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full shrink-0"
-            style={{ backgroundColor: `${category.color ?? "#64748b"}20`, color: category.color ?? "#64748b" }}
+            style={{ backgroundColor: `${category.color ?? "#637A6F"}20`, color: category.color ?? "#637A6F" }}
           >
             {category.icon} {category.name}
           </div>

@@ -687,3 +687,147 @@ Closed the remaining "where it makes sense" parity gaps:
 
 Needs a server deploy (categories color/kind, category-rules routes) before
 the new screens work against dev/prod.
+
+---
+
+## Boot-failure hardening + brand icon (2026-06-11)
+
+- **Offline cold start no longer blanks to black.** Both `(app)/_layout.tsx`
+  and `(coach)/_layout.tsx` used to handle only boot `isLoading`, then fall
+  through with `gate=null`/`profile=null` and mount the tab navigator — which
+  bypassed the subscription wall AND bottomed out in a blank/black screen when
+  the child screens' own queries also failed (the exact symptom seen when the
+  emulator had no network). `useCurrentUser` now exposes
+  `isBootError` (`query.isError && data === undefined` — never walls a user who
+  already has a cached snapshot), and both layouts render the new
+  `components/BootErrorScreen.tsx` (offline-aware copy via `useNetwork`, "Try
+  again" → `refetch`, sign-out escape hatch) on it.
+- **App icon + splash now use the WEB FAVICON** (the green-circle growth-bars
+  mark, `app/icon.jpg` / `app/favicon.ico`), replacing the old "C-with-arrow"
+  placeholder. `mobile/assets/{icon.png,adaptive-icon.png,splash.png}` were
+  regenerated from `app/icon.jpg` (white knocked out to transparent so the
+  bars sit on the cream `#FAF8F4` splash/adaptive background; iOS `icon.png`
+  kept opaque-white to match the favicon exactly). `notification-icon.png` was
+  left alone (Android requires a white monochrome silhouette — different
+  constraint). **These are NATIVE assets — a Metro JS reload won't show them;
+  rebuild the dev client (`npx expo run:android` / prebuild / EAS) to see the
+  new icon + splash.** The BootErrorScreen fix, being JS, ships on a reload.
+
+Verified 2026-06-11: mobile `tsc --noEmit` 0 errors, `vitest run` 48/48,
+`expo export --platform ios` green (new icon bundled).
+
+---
+
+# Session 6 (2026-06-11) — Full audit + fixes + live user reports
+
+A maximum-effort audit of the whole mobile app (math, parity, platform
+behavior, design tokens, perf) plus three live user reports closed in the
+same pass. **Full findings + fixes: [audit-report.md](audit-report.md).**
+
+Highlights:
+
+- **Math bugs fixed:** budget target editors pre-filled the envelope
+  (target + rollover) and compounded the rollover into the target on save;
+  bills month total understated weekly bills ~4× and counted quarterly
+  bills in off months (now shares the web calendar's occurrence projection
+  via NEW `packages/shared/utils/bills.ts` — unit-tested); subscriptions
+  rows showed per-charge amounts as "/mo"; `-$0.00` negative-zero;
+  ordinal "21th"; "Yesterday" DST edge.
+- **Android date pickers:** inline `<DateTimePicker>` is a one-shot dialog
+  on Android — every site now uses NEW `components/ui/DateField` (iOS
+  compact inline / Android imperative `DateTimePickerAndroid.open`).
+  **Never render the picker inline again.**
+- **User reports closed:** (1) recurring overrides — NEW
+  `POST /api/recurring/overrides` (exclude / clear / set_frequency; same
+  lib/recurring-overrides helpers as the web Server Actions +
+  invalidateRecurringCaches) + `components/RecurringOverrideSheet.tsx` on
+  bills + subscriptions row taps, with post-exclude Undo banner;
+  (2) accounts "Synced X ago" now reads `plaid_items.last_synced_at` (NEW
+  `lastSyncedAt` on `GET /api/accounts`) matching web, not
+  `balanceUpdatedAt`; (3) Safe-to-Spend hero on the mobile dashboard —
+  `GET /api/mobile/dashboard` returns OPTIONAL `safeToSpendCents` /
+  `safePerDayCents` (web hero formula: income − spend − upcoming bills −
+  computeEarmarked goal earmarks); the card hides when absent so an
+  undeployed server can't render NaN.
+- **Other:** `GET /api/bills` rows gained `lastDate`/`anchorMonth`/
+  `expectedCents`; "Uncategorized" filter chips (consumer + coach client
+  transactions); all raw hexes replaced with new `constants/colors.ts`
+  tokens (`onPrimary`, `warningSurface`, `dangerSurface`, `backdrop`,
+  `shadow`, `ripple`, `categoryFallback` — the category color presets in
+  settings/categories.tsx are sanctioned data values); `TransactionRow`/
+  `CategoryCard` memoized with a stable renderItem on the transactions
+  list; net-worth snapshot launch guard keyed per user; goal dates
+  formatted.
+
+**Deploy note:** the recurring-overrides route, bills fields, accounts
+`lastSyncedAt`, and dashboard safe-to-spend fields need a server deploy to
+both envs before the corresponding mobile UI lights up (each degrades
+gracefully until then).
+
+Verified 2026-06-11 (session 6): mobile `tsc --noEmit` 0 errors +
+`vitest run` 48/48 + `expo export --platform ios`; root `tsc --noEmit` +
+`jest packages/shared` (34/34) + `jest __tests__/app/api` (358 passed).
+
+### Brand asset swap (2026-06-11, /logo rollout)
+
+All icons/logos/favicons now come from the new `/logo` brand kit (see
+`logo/BRAND.md`):
+
+- **Web:** `public/icon-192.png` / `icon-512.png` / `icon-512-maskable.png` /
+  `og-image.png` replaced; `app/icon.jpg` + `app/apple-icon.jpg` replaced by
+  `app/icon.svg` (icon-simple) + `app/apple-icon.png` (180px touch icon);
+  `app/favicon.ico` regenerated as a real 16/32/48 PNG-ICO from
+  icon-simple.svg (the kit's .ico was a 6-byte placeholder). Header, Footer,
+  auth/not-found/thank-you logo bars, PortalSidebar (light+dark variants,
+  collapsed mark) and AdminSidebar (reversed on dark) now render
+  `public/logo-horizontal[-reversed].svg` / `icon-simple.svg` instead of the
+  text lockup. SVG `<Image>`s carry `unoptimized` (no `dangerouslyAllowSVG`
+  in next.config).
+- **Mobile (NATIVE assets — rebuild the dev client to see them):**
+  `assets/icon.png` + `adaptive-icon.png` rasterized at 1024 from
+  `app-icon-maskable.svg` (full-bleed; iOS applies its own corner mask);
+  `splash.png` = the full mark at 512 centered on a 1024 transparent canvas
+  (cream splash bg from app.json); `notification-icon.png` = white
+  silhouette of icon-simple at 96 (Android monochrome requirement).
+
+---
+
+# Session 7 (2026-06-11) — Brand-sheet rebrand + mobile dark mode
+
+The finalized brand sheet (`/logo/brand-sheet.html`, published at
+`/public/brand/brand-sheet.html`) was applied to every surface. Canonical
+tokens live in `packages/shared/brand.ts` (mirror of web `lib/brand.ts`):
+Evergreen #0E5A41, Pine #1C8A64, Gold #D9952B→Gold-Light #F2BD55, Mint
+#5FC79B, Ink #11281F, Sage #5B7567, Paper #FBFAF4, Off-white #F4FAF6, plus a
+deep-evergreen dark scale (dark-900…dark-100). Old palette (green #085041,
+gold #F2A93C/#EF9F27, cream #FAF8F4, black #1A1A18) is gone repo-wide.
+
+Mobile changes:
+
+- **`constants/colors.ts` is now theme-DYNAMIC** — same export names, but
+  `colors.x` resolves against the active theme via getters. Never snapshot
+  `colors.x` into a module-level constant. `colorsLight` / `colorsDark` are
+  also exported (dark = deep-evergreen surfaces, pine/mint primaries).
+- **Dark mode shipped:** NEW `contexts/ThemeContext.tsx` (ThemeProvider wraps
+  the root layout; System default / Light / Dark, persisted in secure-store
+  `mic-theme-mode`). The NativeWind semantic classes (`bg-background`,
+  `bg-surface`, `text-foreground`, `border-border`, …) are var()-backed
+  (tailwind.config.js + global.css :root defaults) and flip live via
+  NativeWind `vars()`. **Opacity modifiers don't work on var()-backed tokens**
+  (`bg-warning/15` renders nothing) — use a token like `warningSurface`
+  (that's why Badge washes are style props). StatusBar + Input
+  `keyboardAppearance` follow the theme. Settings → Appearance has the
+  System/Light/Dark segmented picker.
+- `app.json` splash/adaptive backgrounds → #FBFAF4; notification accent →
+  #0E5A41. Category presets re-pointed (#085041→#0E5A41, #10b981→#1C8A64,
+  #f97316→#9C6210), mirrored on web.
+- Known gap: the three direct `<TextInput>` sites (auth OTP cells ×2, coach
+  note editor) don't pass `keyboardAppearance` — keyboard may stay light
+  there when the in-app theme overrides the system theme. Cosmetic only.
+- Not visually verified on a device/emulator this session — JS-only change
+  (Metro reload shows it), but give light/dark a pass on the emulator next
+  session.
+
+Verified 2026-06-11: mobile `tsc --noEmit` 0 errors, `vitest run` 48/48,
+`expo export --platform ios` green; web `tsc` 0 errors, jest 2448 passed
+(1 old-palette assertion updated), `next build` green, lint 0 errors.

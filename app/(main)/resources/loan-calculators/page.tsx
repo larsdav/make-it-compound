@@ -50,7 +50,7 @@ export default function LoanCalculatorsPage() {
       <RelatedTools current="loan-calculators" />
 
       {/* ── CTA ── */}
-      <section className="bg-brand-green py-16 lg:py-20">
+      <section className="bg-gradient-evergreen-to-deep py-16 lg:py-20">
         <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
           <p className="text-brand-gold font-semibold text-sm uppercase tracking-wider mb-3">
             Want a real plan?
@@ -65,7 +65,7 @@ export default function LoanCalculatorsPage() {
           <div className="flex flex-col sm:flex-row gap-4 justify-center">
             <Link
               href="/signup"
-              className="inline-flex items-center justify-center bg-brand-gold text-brand-black font-bold px-8 py-4 rounded-2xl hover:bg-amber-400 transition-colors text-sm"
+              className="inline-flex items-center justify-center bg-brand-gold text-brand-black font-bold px-8 py-4 rounded-2xl hover:bg-gold-light transition-colors text-sm"
             >
               Try Compound Free
             </Link>

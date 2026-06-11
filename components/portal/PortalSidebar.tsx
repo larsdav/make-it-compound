@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
@@ -87,9 +87,9 @@ function isActiveRoute(pathname: string, href: string): boolean {
  * `/admin*` is fronted by Cloudflare Access. Next's RSC prefetch of these Links
  * gets 302'd to the Access login host on a lapsed session, which fires a
  * connect-src CSP report (the blockedUri is masked to the same-origin
- * `/admin?_rsc=…`). Prefetch is wasted on an Access-gated route anyway, so we
+ * `/admin?_rsc=â€¦`). Prefetch is wasted on an Access-gated route anyway, so we
  * disable it at the source rather than allowlisting Access redirect hosts in
- * the CSP (lib/csp.ts) — that was whack-a-mole. (2026-06-08)
+ * the CSP (lib/csp.ts) â€” that was whack-a-mole. (2026-06-08)
  */
 function isAccessGated(href: string): boolean {
   return href === "/admin" || href.startsWith("/admin/");
@@ -111,10 +111,10 @@ function Tooltip({ label }: { label: string }) {
   return (
     <div
       aria-hidden="true"
-      className="pointer-events-none absolute left-full top-1/2 -translate-y-1/2 ml-3 px-2.5 py-1.5 bg-gray-900 dark:bg-gray-700 text-white text-xs font-medium rounded-lg whitespace-nowrap opacity-0 group-hover/tip:opacity-100 transition-opacity z-[200] shadow-lg"
+      className="pointer-events-none absolute left-full top-1/2 -translate-y-1/2 ml-3 px-2.5 py-1.5 bg-gray-900 dark:bg-dark-500 text-white text-xs font-medium rounded-lg whitespace-nowrap opacity-0 group-hover/tip:opacity-100 transition-opacity z-[200] shadow-lg"
     >
       {label}
-      <span className="absolute right-full top-1/2 -translate-y-1/2 border-[5px] border-transparent border-r-gray-900 dark:border-r-gray-700" />
+      <span className="absolute right-full top-1/2 -translate-y-1/2 border-[5px] border-transparent border-r-gray-900 dark:border-r-dark-200" />
     </div>
   );
 }
@@ -191,7 +191,7 @@ function NavLinks({ pathname, isAdmin, isCoach, userEmail, userFullName, avatarK
     <>
       <nav aria-label="Portal navigation" className="flex-1 py-4 overflow-y-auto overflow-x-hidden">
 
-        {/* ── Context switcher (coaches + admins only) ── */}
+        {/* â”€â”€ Context switcher (coaches + admins only) â”€â”€ */}
         {showSwitcher && (() => {
           const tabs: { ctx: NavContext; href: string; label: string; icon: () => React.ReactElement }[] = [
             { ctx: "client", href: "/app",    label: "My Finances", icon: HomeIcon   },
@@ -205,8 +205,8 @@ function NavLinks({ pathname, isAdmin, isCoach, userEmail, userFullName, avatarK
                 const active = navContext === ctx;
                 const isStaff = ctx !== "client";
                 const cls = isStaff
-                  ? active ? "bg-amber-100 dark:bg-gray-700 text-amber-700 dark:text-brand-gold" : "text-gray-500 dark:text-gray-400 hover:bg-amber-50 dark:hover:bg-gray-800 hover:text-amber-700 dark:hover:text-brand-gold"
-                  : active ? "bg-stone-200 dark:bg-gray-700 text-brand-black dark:text-white" : "text-gray-500 dark:text-gray-400 hover:bg-stone-100 dark:hover:bg-gray-800";
+                  ? active ? "bg-amber-100 dark:bg-dark-500 text-amber-700 dark:text-brand-gold-light" : "text-gray-500 dark:text-paper/70 hover:bg-amber-50 dark:hover:bg-dark-600 hover:text-amber-700 dark:hover:text-brand-gold-light"
+                  : active ? "bg-stone-200 dark:bg-dark-500 text-brand-black dark:text-paper" : "text-gray-500 dark:text-paper/70 hover:bg-stone-100 dark:hover:bg-dark-600";
                 return (
                   <div key={ctx} className="relative group/tip w-full">
                     <Link
@@ -225,15 +225,15 @@ function NavLinks({ pathname, isAdmin, isCoach, userEmail, userFullName, avatarK
             </div>
           ) : (
             // Full-width pill switcher in expanded mode
-            <div className="flex rounded-xl bg-stone-100 dark:bg-gray-800 p-1 mb-4 mx-3" role="tablist" aria-label="Navigation context">
+            <div className="flex rounded-xl bg-stone-100 dark:bg-dark-600 p-1 mb-4 mx-3" role="tablist" aria-label="Navigation context">
               {tabs.map(({ ctx, href, label }) => {
                 const active = navContext === ctx;
                 const isStaff = ctx !== "client";
                 const cls = active
                   ? isStaff
-                    ? "bg-white dark:bg-gray-700 text-amber-700 dark:text-brand-gold shadow-sm"
-                    : "bg-white dark:bg-gray-700 text-brand-black dark:text-white shadow-sm"
-                  : "text-gray-600 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300";
+                    ? "bg-white dark:bg-dark-500 text-amber-700 dark:text-brand-gold-light shadow-sm"
+                    : "bg-white dark:bg-dark-500 text-brand-black dark:text-paper shadow-sm"
+                  : "text-gray-600 dark:text-paper/70 hover:text-gray-700 dark:hover:text-paper/80";
                 return (
                   <Link
                     key={ctx}
@@ -252,7 +252,7 @@ function NavLinks({ pathname, isAdmin, isCoach, userEmail, userFullName, avatarK
           );
         })()}
 
-        {/* ── Nav sections ── */}
+        {/* â”€â”€ Nav sections â”€â”€ */}
         {grouped.map(({ section, items: sectionItems }, idx) => {
           const isStaff = section === "staff";
           const label = (isStaff && showSwitcher) ? "" : isStaff ? (isAdmin ? "Admin" : "Coach") : SECTION_LABELS[section];
@@ -262,15 +262,15 @@ function NavLinks({ pathname, isAdmin, isCoach, userEmail, userFullName, avatarK
           return (
             <div
               key={section}
-              className={`${idx > 0 ? "mt-3 pt-3 border-t border-stone-100 dark:border-gray-800" : ""} ${collapsed ? "px-2" : "px-3"}`}
+              className={`${idx > 0 ? "mt-3 pt-3 border-t border-stone-100 dark:border-dark-300" : ""} ${collapsed ? "px-2" : "px-3"}`}
             >
-              {/* Section label — toggle button when expanded, hidden when collapsed */}
+              {/* Section label â€” toggle button when expanded, hidden when collapsed */}
               {label && !collapsed && (
                 <button
                   type="button"
                   onClick={() => toggleSection(section)}
                   aria-expanded={sectionOpen}
-                  className="w-full flex items-center justify-between px-3 pb-1.5 pt-0.5 text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-widest hover:text-gray-500 dark:hover:text-gray-400 transition-colors group/sec"
+                  className="w-full flex items-center justify-between px-3 pb-1.5 pt-0.5 text-xs font-bold text-gray-500 dark:text-paper/70 uppercase tracking-widest hover:text-gray-500 dark:hover:text-paper/70 transition-colors group/sec"
                 >
                   {label}
                   <svg
@@ -289,8 +289,8 @@ function NavLinks({ pathname, isAdmin, isCoach, userEmail, userFullName, avatarK
 
                   if (collapsed) {
                     const iconColorClass = isStaff
-                      ? active ? "bg-brand-gold/10 text-amber-700 dark:text-brand-gold" : "text-gray-500 dark:text-gray-400 hover:bg-amber-50 dark:hover:bg-gray-800 hover:text-amber-700 dark:hover:text-brand-gold"
-                      : active ? "bg-brand-green text-white" : "text-gray-500 dark:text-gray-400 hover:bg-stone-100 dark:hover:bg-gray-800 hover:text-brand-green";
+                      ? active ? "bg-brand-gold/10 text-amber-700 dark:text-brand-gold-light" : "text-gray-500 dark:text-paper/70 hover:bg-amber-50 dark:hover:bg-dark-600 hover:text-amber-700 dark:hover:text-brand-gold-light"
+                      : active ? "bg-brand-green text-white" : "text-gray-500 dark:text-paper/70 hover:bg-stone-100 dark:hover:bg-dark-600 hover:text-brand-green";
                     return (
                       <div key={href} className="relative group/tip">
                         <Link
@@ -310,11 +310,11 @@ function NavLinks({ pathname, isAdmin, isCoach, userEmail, userFullName, avatarK
 
                   const baseClass = "flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors group";
                   const stateClass = isStaff
-                    ? active ? "bg-brand-gold/10 text-amber-700 dark:text-brand-gold" : "text-gray-600 dark:text-gray-300 hover:bg-amber-50 dark:hover:bg-gray-800 hover:text-amber-700 dark:hover:text-brand-gold"
-                    : active ? "bg-brand-green text-white" : "text-gray-600 dark:text-gray-300 hover:bg-stone-50 dark:hover:bg-gray-800 hover:text-brand-black dark:hover:text-white";
+                    ? active ? "bg-brand-gold/10 text-amber-700 dark:text-brand-gold-light" : "text-gray-600 dark:text-paper/80 hover:bg-amber-50 dark:hover:bg-dark-600 hover:text-amber-700 dark:hover:text-brand-gold-light"
+                    : active ? "bg-brand-green text-white" : "text-gray-600 dark:text-paper/80 hover:bg-stone-50 dark:hover:bg-dark-600 hover:text-brand-black dark:hover:text-paper";
                   const iconClass = isStaff
-                    ? "text-amber-700 dark:text-brand-gold"
-                    : active ? "text-white" : "text-gray-500 dark:text-gray-400 group-hover:text-brand-green transition-colors";
+                    ? "text-amber-700 dark:text-brand-gold-light"
+                    : active ? "text-white" : "text-gray-500 dark:text-paper/70 group-hover:text-brand-green transition-colors";
                   return (
                     <Link
                       key={href}
@@ -335,9 +335,9 @@ function NavLinks({ pathname, isAdmin, isCoach, userEmail, userFullName, avatarK
         })}
       </nav>
 
-      {/* ── User footer ── */}
+      {/* â”€â”€ User footer â”€â”€ */}
       {collapsed ? (
-        <div className="border-t border-stone-100 dark:border-gray-800 py-4 flex flex-col items-center gap-3">
+        <div className="border-t border-stone-100 dark:border-dark-300 py-4 flex flex-col items-center gap-3">
           <div className="relative group/tip">
             <div className="cursor-default">
               <UserAvatar avatarKey={avatarKey} email={userEmail} name={userFullName} size={32} />
@@ -349,7 +349,7 @@ function NavLinks({ pathname, isAdmin, isCoach, userEmail, userFullName, avatarK
               type="button"
               onClick={onSignOut}
               aria-label="Sign out"
-              className="flex items-center justify-center w-8 h-8 rounded-lg text-gray-500 dark:text-gray-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors"
+              className="flex items-center justify-center w-8 h-8 rounded-lg text-gray-500 dark:text-paper/70 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors"
             >
               <SignOutIcon />
             </button>
@@ -358,23 +358,23 @@ function NavLinks({ pathname, isAdmin, isCoach, userEmail, userFullName, avatarK
           <ThemeToggle />
         </div>
       ) : (
-        <div className="border-t border-stone-100 dark:border-gray-800 px-4 py-4">
+        <div className="border-t border-stone-100 dark:border-dark-300 px-4 py-4">
           <div className="flex items-center gap-3 mb-3">
             <UserAvatar avatarKey={avatarKey} email={userEmail} name={userFullName} size={32} />
-            <p className="text-xs text-gray-500 dark:text-gray-400 truncate min-w-0">{userEmail}</p>
+            <p className="text-xs text-gray-500 dark:text-paper/70 truncate min-w-0">{userEmail}</p>
           </div>
           <div className="flex items-center justify-between">
             <button
               type="button"
               onClick={onSignOut}
-              className="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400 hover:text-rose-500 transition-colors py-1.5 -my-1.5"
+              className="flex items-center gap-2 text-xs text-gray-500 dark:text-paper/70 hover:text-rose-500 transition-colors py-1.5 -my-1.5"
             >
               <SignOutIcon />
               Sign out
             </button>
             <ThemeToggle />
           </div>
-          <p className="mt-3 text-[10px] leading-snug text-gray-500 dark:text-gray-400">
+          <p className="mt-3 text-[10px] leading-snug text-gray-500 dark:text-paper/70">
             Compound is a budgeting tool, not financial advice.{" "}
             <Link
               href="/disclaimer"
@@ -425,7 +425,7 @@ export default function PortalSidebar({
   const moreButtonRef = useRef<HTMLButtonElement>(null);
 
   // Restore collapsed state from localStorage after mount. The cascading re-render
-  // is intentional — we can't read localStorage during SSR without a hydration
+  // is intentional â€” we can't read localStorage during SSR without a hydration
   // mismatch, and a cookie round-trip just for sidebar width isn't worth it.
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -471,7 +471,7 @@ export default function PortalSidebar({
   return (
     <>
       {/* Mobile bottom nav */}
-      <nav aria-label="Mobile navigation" className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white dark:bg-gray-900 border-t border-stone-200 dark:border-gray-700 flex items-stretch h-16 safe-area-bottom">
+      <nav aria-label="Mobile navigation" className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white dark:bg-dark-700 border-t border-stone-200 dark:border-dark-200 flex items-stretch h-16 safe-area-bottom">
         {NAV.filter((n) => n.mobile === "primary").map(({ label, href, icon: Icon }) => {
           const active = isActiveRoute(pathname, href);
           const shortLabel = ({
@@ -485,7 +485,7 @@ export default function PortalSidebar({
               key={href}
               href={href}
               className={`flex-1 flex flex-col items-center justify-center gap-0.5 text-xs font-medium transition-colors ${
-                active ? "text-brand-green dark:text-emerald-400" : "text-gray-500 dark:text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
+                active ? "text-brand-green dark:text-emerald-400" : "text-gray-500 dark:text-paper/70 hover:text-gray-600 dark:hover:text-paper/80"
               }`}
               aria-current={active ? "page" : undefined}
             >
@@ -500,7 +500,7 @@ export default function PortalSidebar({
           onClick={() => setMobileOpen(true)}
           aria-haspopup="dialog"
           aria-expanded={mobileOpen}
-          className="flex-1 flex flex-col items-center justify-center gap-0.5 text-xs font-medium text-gray-500 dark:text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
+          className="flex-1 flex flex-col items-center justify-center gap-0.5 text-xs font-medium text-gray-500 dark:text-paper/70 hover:text-gray-600 dark:hover:text-paper/80 transition-colors"
         >
           <span aria-hidden="true"><HamburgerIcon /></span>
           More
@@ -510,12 +510,12 @@ export default function PortalSidebar({
       {/* Desktop sidebar */}
       <aside
         aria-label="Main navigation"
-        className={`hidden lg:flex flex-col shrink-0 bg-white dark:bg-gray-900 border-r border-stone-200 dark:border-gray-700 min-h-screen sticky top-0 h-screen overflow-y-auto transition-[width] duration-200 ease-in-out ${
+        className={`hidden lg:flex flex-col shrink-0 bg-white dark:bg-dark-700 border-r border-stone-200 dark:border-dark-200 min-h-screen sticky top-0 h-screen overflow-y-auto transition-[width] duration-200 ease-in-out ${
           collapsed ? "w-[60px]" : "w-60"
         }`}
       >
         {/* Sidebar header */}
-        <div className={`border-b border-stone-100 dark:border-gray-800 flex items-center shrink-0 ${collapsed ? "justify-center py-[18px] px-2" : "px-5 py-5 gap-2"}`}>
+        <div className={`border-b border-stone-100 dark:border-dark-300 flex items-center shrink-0 ${collapsed ? "justify-center py-[18px] px-2" : "px-5 py-5 gap-2"}`}>
           {collapsed ? (
             // Collapsed: coach logo (if white-labelled) else the "C" monogram
             <Link href="/" aria-label={branding?.logoUrl ? branding.displayName : "Make It Compound"} className="text-base font-bold text-brand-green dark:text-emerald-400">
@@ -529,7 +529,14 @@ export default function PortalSidebar({
                   className="h-7 w-7 object-contain"
                 />
               ) : (
-                "C"
+                <Image
+                  src="/icon-simple.svg"
+                  alt="Make It Compound"
+                  width={28}
+                  height={28}
+                  unoptimized
+                  className="h-7 w-7 object-contain"
+                />
               )}
             </Link>
           ) : (
@@ -544,11 +551,27 @@ export default function PortalSidebar({
                   className="h-7 w-auto max-w-[160px] object-contain object-left"
                 />
               ) : (
-                <span className="text-base font-bold text-brand-black dark:text-white tracking-tight">
-                  Make It <span className="text-brand-green dark:text-emerald-400">Compound</span>
-                </span>
+                <>
+                  {/* Ink wordmark for light mode, off-white for dark. */}
+                  <Image
+                    src="/logo-horizontal.svg"
+                    alt="Make It Compound"
+                    width={636}
+                    height={162}
+                    unoptimized
+                    className="h-7 w-auto dark:hidden"
+                  />
+                  <Image
+                    src="/logo-horizontal-reversed.svg"
+                    alt="Make It Compound"
+                    width={636}
+                    height={162}
+                    unoptimized
+                    className="hidden h-7 w-auto dark:block"
+                  />
+                </>
               )}
-              <span className="block text-xs text-gray-500 dark:text-gray-400 mt-0.5">{portalSubtitle}</span>
+              <span className="block text-xs text-gray-500 dark:text-paper/70 mt-0.5">{portalSubtitle}</span>
             </Link>
           )}
           {/* Collapse toggle */}
@@ -556,7 +579,7 @@ export default function PortalSidebar({
             type="button"
             onClick={toggleCollapsed}
             aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-            className={`shrink-0 flex items-center justify-center w-6 h-6 rounded-md text-gray-500 dark:text-gray-400 hover:bg-stone-100 dark:hover:bg-gray-800 hover:text-gray-600 dark:hover:text-gray-300 transition-colors ${collapsed ? "mt-1" : ""}`}
+            className={`shrink-0 flex items-center justify-center w-6 h-6 rounded-md text-gray-500 dark:text-paper/70 hover:bg-stone-100 dark:hover:bg-dark-600 hover:text-gray-600 dark:hover:text-paper/80 transition-colors ${collapsed ? "mt-1" : ""}`}
           >
             {collapsed ? <ChevronRightIcon /> : <ChevronLeftIcon />}
           </button>
@@ -575,11 +598,11 @@ export default function PortalSidebar({
       </aside>
 
       {/* Mobile top bar */}
-      <div className="lg:hidden fixed top-0 left-0 right-0 z-40 bg-white dark:bg-gray-900 border-b border-stone-200 dark:border-gray-700 h-14 flex items-center px-4 gap-3">
+      <div className="lg:hidden fixed top-0 left-0 right-0 z-40 bg-white dark:bg-dark-700 border-b border-stone-200 dark:border-dark-200 h-14 flex items-center px-4 gap-3">
         <button
           type="button"
           onClick={() => setMobileOpen(true)}
-          className="p-2 rounded-lg text-gray-500 dark:text-gray-400 hover:bg-stone-100 dark:hover:bg-gray-800 transition-colors min-w-[44px] min-h-[44px] flex items-center justify-center"
+          className="p-2 rounded-lg text-gray-500 dark:text-paper/70 hover:bg-stone-100 dark:hover:bg-dark-600 transition-colors min-w-[44px] min-h-[44px] flex items-center justify-center"
           aria-label="Open menu"
         >
           <HamburgerIcon />
@@ -595,9 +618,24 @@ export default function PortalSidebar({
               className="h-6 w-auto max-w-[140px] object-contain object-left"
             />
           ) : (
-            <span className="text-sm font-bold text-brand-black dark:text-white tracking-tight">
-              Make It <span className="text-brand-green dark:text-emerald-400">Compound</span>
-            </span>
+            <>
+              <Image
+                src="/logo-horizontal.svg"
+                alt="Make It Compound"
+                width={636}
+                height={162}
+                unoptimized
+                className="h-6 w-auto dark:hidden"
+              />
+              <Image
+                src="/logo-horizontal-reversed.svg"
+                alt="Make It Compound"
+                width={636}
+                height={162}
+                unoptimized
+                className="hidden h-6 w-auto dark:block"
+              />
+            </>
           )}
         </Link>
         <div className="ml-auto">
@@ -620,12 +658,12 @@ export default function PortalSidebar({
         role="dialog"
         aria-modal="true"
         aria-label="Navigation menu"
-        className={`lg:hidden fixed inset-y-0 left-0 z-50 w-72 bg-white dark:bg-gray-900 flex flex-col transform transition-transform duration-300 ease-in-out ${
+        className={`lg:hidden fixed inset-y-0 left-0 z-50 w-72 bg-white dark:bg-dark-700 flex flex-col transform transition-transform duration-300 ease-in-out ${
           mobileOpen ? "translate-x-0" : "-translate-x-full"
         }`}
         aria-hidden={!mobileOpen}
       >
-        <div className="px-5 py-4 border-b border-stone-100 dark:border-gray-800 flex items-center justify-between shrink-0">
+        <div className="px-5 py-4 border-b border-stone-100 dark:border-dark-300 flex items-center justify-between shrink-0">
           <Link href="/" onClick={() => setMobileOpen(false)} className="min-w-0">
             {branding?.logoUrl ? (
               <Image
@@ -637,16 +675,31 @@ export default function PortalSidebar({
                 className="h-7 w-auto max-w-[160px] object-contain object-left"
               />
             ) : (
-              <span className="text-base font-bold text-brand-black dark:text-white tracking-tight">
-                Make It <span className="text-brand-green dark:text-emerald-400">Compound</span>
-              </span>
+              <>
+                <Image
+                  src="/logo-horizontal.svg"
+                  alt="Make It Compound"
+                  width={636}
+                  height={162}
+                  unoptimized
+                  className="h-7 w-auto dark:hidden"
+                />
+                <Image
+                  src="/logo-horizontal-reversed.svg"
+                  alt="Make It Compound"
+                  width={636}
+                  height={162}
+                  unoptimized
+                  className="hidden h-7 w-auto dark:block"
+                />
+              </>
             )}
-            <span className="block text-xs text-gray-500 dark:text-gray-400 mt-0.5">{portalSubtitle}</span>
+            <span className="block text-xs text-gray-500 dark:text-paper/70 mt-0.5">{portalSubtitle}</span>
           </Link>
           <button
             type="button"
             onClick={() => setMobileOpen(false)}
-            className="p-2 rounded-lg text-gray-500 dark:text-gray-400 hover:bg-stone-100 dark:hover:bg-gray-800 transition-colors min-w-[44px] min-h-[44px] flex items-center justify-center"
+            className="p-2 rounded-lg text-gray-500 dark:text-paper/70 hover:bg-stone-100 dark:hover:bg-dark-600 transition-colors min-w-[44px] min-h-[44px] flex items-center justify-center"
             aria-label="Close menu"
           >
             <XIcon />
@@ -669,7 +722,7 @@ export default function PortalSidebar({
   );
 }
 
-// ── Icons ────────────────────────────────────────────────────────────────────
+// â”€â”€ Icons â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 function HamburgerIcon() {
   return (

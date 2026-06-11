@@ -117,17 +117,17 @@ export default function RoundupCard({ weeklyRoundupCents, txnCount, windowStartI
             window.dispatchEvent(new StorageEvent("storage", { key: storageKey }));
           }}
           aria-label="Dismiss round-up card"
-          className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 transition-colors p-1 -mr-1 -mt-1 rounded-lg shrink-0"
+          className="text-gray-400 hover:text-gray-600 dark:hover:text-paper transition-colors p-1 -mr-1 -mt-1 rounded-lg shrink-0"
         >
           <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
           </svg>
         </button>
       </div>
-      <p className="text-2xl font-bold text-brand-black dark:text-white tabular-nums mb-1">
+      <p className="text-2xl font-bold text-brand-black dark:text-paper tabular-nums mb-1">
         {fmt(weeklyRoundupCents)}
       </p>
-      <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">
+      <p className="text-xs text-gray-500 dark:text-paper/70 mb-3">
         If you&apos;d rounded {txnCount} purchase{txnCount === 1 ? "" : "s"} up to the next dollar
         {windowLabel && <> since {windowLabel}</>}.
       </p>
@@ -136,7 +136,7 @@ export default function RoundupCard({ weeklyRoundupCents, txnCount, windowStartI
           value={goalId}
           onChange={(e) => setGoalId(e.target.value)}
           aria-label="Apply round-up to goal"
-          className="flex-1 min-w-0 px-3 py-2 bg-white dark:bg-gray-900 border border-stone-200 dark:border-gray-700 rounded-xl text-sm text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green"
+          className="flex-1 min-w-0 px-3 py-2 bg-white dark:bg-dark-700 border border-stone-200 dark:border-dark-200 rounded-xl text-sm text-brand-black dark:text-paper focus:outline-none focus:ring-2 focus:ring-brand-green"
         >
           {eligible.map((g) => (
             <option key={g.id} value={g.id}>

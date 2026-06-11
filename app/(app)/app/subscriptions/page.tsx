@@ -154,7 +154,7 @@ export default async function SubscriptionsPage() {
       candMap.set(key, {
         merchant:  key,
         icon:      cat?.icon  ?? "💳",
-        color:     cat?.color ?? "#94a3b8",
+        color:     cat?.color ?? "#A8B5AF",
         lastCents: t.amount_cents,
         lastDate:  t.date,
       });

@@ -97,7 +97,7 @@ export default function AskScreen() {
                 </View>
                 <View
                   className="max-w-[85%] self-start rounded-2xl px-3 py-2"
-                  style={{ backgroundColor: x.understood ? colors.muted : "#FEF3C7" }}
+                  style={{ backgroundColor: x.understood ? colors.muted : colors.warningSurface }}
                 >
                   <Text className="font-sans text-sm text-foreground">{x.answer}</Text>
                 </View>

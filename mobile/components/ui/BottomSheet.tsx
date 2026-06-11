@@ -74,7 +74,7 @@ export function BottomSheet({ isOpen, onClose, children, snapPoints = [0.5, 0.9]
 
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
-      <Animated.View style={[StyleSheet.absoluteFill, backdropStyle, { backgroundColor: "#1A1A1899" }]}>
+      <Animated.View style={[StyleSheet.absoluteFill, backdropStyle, { backgroundColor: colors.backdrop }]}>
         <Pressable accessibilityLabel="Close" style={StyleSheet.absoluteFill} onPress={close} />
       </Animated.View>
       <GestureDetector gesture={pan}>

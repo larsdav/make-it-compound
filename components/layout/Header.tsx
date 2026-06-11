@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { usePathname } from "next/navigation";
 import Button from "@/components/ui/Button";
 import { NAV_LINKS } from "@/lib/constants";
@@ -29,9 +30,15 @@ export default function Header() {
               href="/"
               className="flex flex-col leading-none shrink-0 group"
             >
-              <span className="text-xl font-bold text-brand-black tracking-tight">
-                Make It <span className="text-brand-green">Compound</span>
-              </span>
+              <Image
+                src="/logo-horizontal.svg"
+                alt="Make It Compound"
+                width={636}
+                height={162}
+                unoptimized
+                priority
+                className="h-9 w-auto"
+              />
               <span className="hidden sm:block text-[10px] font-semibold text-gray-600 uppercase tracking-[0.18em] mt-1 group-hover:text-brand-green transition-colors">
                 Budgeting App
               </span>

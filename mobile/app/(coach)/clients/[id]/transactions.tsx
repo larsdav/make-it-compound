@@ -10,7 +10,6 @@ import {
 import { FlashList } from "@shopify/flash-list";
 import { useLocalSearchParams } from "expo-router";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import DateTimePicker from "@react-native-community/datetimepicker";
 import { formatDate, parseApiDate, type Transaction } from "@compound/shared";
 import { api } from "@/lib/api";
 import { queryKeys } from "@/constants/queryKeys";
@@ -21,6 +20,7 @@ import {
   Button,
   Badge,
   CurrencyDisplay,
+  DateField,
   EmptyState,
   ErrorState,
   Input,
@@ -157,6 +157,15 @@ export default function ClientTransactionsScreen() {
             active={Boolean(appliedRange.from || appliedRange.to)}
             onPress={() => setDateSheetOpen(true)}
           />
+          {/* Server sentinel for category_id IS NULL — matches the consumer
+              transactions screen + the web filter. */}
+          <Chip
+            label="Uncategorized"
+            active={activeCategoryId === "uncategorized"}
+            onPress={() =>
+              setActiveCategoryId((cur) => (cur === "uncategorized" ? null : "uncategorized"))
+            }
+          />
           {categories.map((c) => (
             <Chip
               key={c.id}
@@ -249,22 +258,10 @@ export default function ClientTransactionsScreen() {
       <BottomSheet isOpen={dateSheetOpen} onClose={() => setDateSheetOpen(false)} snapPoints={[0.55, 0.9]}>
         <View className="px-4">
           <Text className="mb-3 font-sans text-lg font-semibold text-foreground">Date range</Text>
-          <Text className="mb-1 font-sans text-sm font-medium text-foreground">From</Text>
-          <DateTimePicker
-            value={fromDate ?? new Date()}
-            mode="date"
-            onChange={(_e, d) => {
-              if (d) setFromDate(d);
-            }}
-          />
-          <Text className="mb-1 mt-3 font-sans text-sm font-medium text-foreground">To</Text>
-          <DateTimePicker
-            value={toDate ?? new Date()}
-            mode="date"
-            onChange={(_e, d) => {
-              if (d) setToDate(d);
-            }}
-          />
+          <DateField label="From" value={fromDate ?? new Date()} onChange={setFromDate} />
+          <View className="mt-3">
+            <DateField label="To" value={toDate ?? new Date()} onChange={setToDate} />
+          </View>
           <View className="mt-5 flex-row gap-3 pb-6">
             <View className="flex-1">
               <Button
@@ -383,7 +380,7 @@ function Chip({ label, active, onPress }: { label: string; active: boolean; onPr
     >
       <Text
         className="font-sans text-sm font-medium"
-        style={{ color: active ? "#FFFFFF" : colors.foreground }}
+        style={{ color: active ? colors.onPrimary : colors.foreground }}
         numberOfLines={1}
       >
         {label}

@@ -27,7 +27,7 @@ export function FindACoachNudge({ initialDismissed, hasConnectedCoach }: Props) 
   }
 
   return (
-    <div className="relative bg-white dark:bg-gray-900 border border-stone-200 dark:border-gray-700 rounded-2xl p-5">
+    <div className="relative bg-white dark:bg-dark-700 border border-stone-200 dark:border-dark-200 rounded-2xl p-5">
       <button
         onClick={dismiss}
         aria-label="Dismiss coach suggestion"
@@ -38,10 +38,10 @@ export function FindACoachNudge({ initialDismissed, hasConnectedCoach }: Props) 
       <div className="flex items-start gap-4 pr-6">
         <span className="text-3xl shrink-0" aria-hidden="true">👋</span>
         <div className="flex-1 min-w-0">
-          <h3 className="text-sm font-bold text-brand-black dark:text-white mb-1">
+          <h3 className="text-sm font-bold text-brand-black dark:text-paper mb-1">
             Want a real person in your corner?
           </h3>
-          <p className="text-sm text-gray-500 dark:text-gray-400 leading-relaxed mb-3">
+          <p className="text-sm text-gray-500 dark:text-paper/70 leading-relaxed mb-3">
             Connect with a Make It Compound coach — they can see your budget,
             help you set goals, and meet with you monthly.
           </p>

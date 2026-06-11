@@ -27,6 +27,8 @@ import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
 import { getCategoriesForScope } from "@/lib/categories-cache";
 import { getMonthBoundaries } from "@/lib/month-boundaries";
+import { getRecurringForUser } from "@/lib/recurring";
+import { computeEarmarked } from "@/lib/budget/earmarked";
 import { decryptAccountMask } from "@/lib/encryption";
 import { logger } from "@/lib/log";
 import type { MobileDashboardResponse } from "@/schemas/api/responses";
@@ -97,7 +99,8 @@ export async function GET() {
     const acctSc = householdScopeSql(scope, "user_id");
     const ledger = ledgerForUser(user.id, env);
 
-    const [monthTxns, recentTxns, budgetsRes, accountsRes, categories, coachRow] =
+    const goalSc = householdScopeSql(scope, "user_id");
+    const [monthTxns, recentTxns, budgetsRes, accountsRes, categories, coachRow, upcomingRecurring, goalsRes] =
       await Promise.all([
         ledger
           .prepare(
@@ -142,6 +145,30 @@ export async function GET() {
           )
           .bind(user.id)
           .first<{ id: string }>(),
+        // Safe-to-Spend inputs — same sources as the web dashboard hero.
+        getRecurringForUser(user.id, env, profileRow?.preferred_timezone),
+        env.DB_CORE
+          .prepare(
+            `SELECT g.id, g.name, g.type, g.target_amount_cents, g.current_amount_cents,
+                    g.target_date, g.account_id, g.starting_balance_cents,
+                    a.current_balance_cents AS account_balance_cents
+             FROM goals g
+             LEFT JOIN accounts a ON a.id = g.account_id
+             WHERE ${goalSc.whereClause.replace(/\buser_id\b/g, "g.user_id").replace(/\bhousehold_id\b/g, "g.household_id")}
+               AND g.status = 'active' AND g.archived_at IS NULL`,
+          )
+          .bind(...goalSc.binds)
+          .all<{
+            id: string;
+            name: string;
+            type: string;
+            target_amount_cents: number;
+            current_amount_cents: number;
+            target_date: string | null;
+            account_id: string | null;
+            starting_balance_cents: number | null;
+            account_balance_cents: number | null;
+          }>(),
       ]);
 
     const catById = new Map(categories.map((c) => [c.id, c]));
@@ -197,6 +224,26 @@ export async function GET() {
     }).format(new Date());
     const daysLeft = Math.max(1, lastDay - Number(today) + 1);
 
+    // Safe-to-Spend — identical formula to the web dashboard hero
+    // (app/(app)/app/page.tsx): this month's income minus spend, upcoming
+    // unseen bills, and required monthly goal earmarks.
+    const upcomingBillsTotal = upcomingRecurring.reduce((s, r) => s + (r.typicalCents ?? 0), 0);
+    const earmarked = computeEarmarked(
+      (goalsRes.results ?? []).map((g) => ({
+        id: g.id,
+        name: g.name,
+        type: g.type,
+        targetAmountCents: g.target_amount_cents,
+        currentAmountCents:
+          g.account_id && g.account_balance_cents !== null
+            ? Math.max(0, g.account_balance_cents - (g.starting_balance_cents ?? 0))
+            : g.current_amount_cents,
+        targetDate: g.target_date,
+      })),
+    );
+    const safeToSpend = totalIncome - totalSpent - upcomingBillsTotal - earmarked.totalMonthlyCents;
+    const safePerDay = Math.round(safeToSpend / daysLeft);
+
     const body = {
       month:              monthStart,
       monthLabel,
@@ -205,6 +252,8 @@ export async function GET() {
       totalIncomeCents:   totalIncome,
       totalBudgetedCents: totalBudgeted,
       savedCents:         totalIncome - totalSpent,
+      safeToSpendCents:   safeToSpend,
+      safePerDayCents:    safePerDay,
       topCategories,
       recentTransactions: (recentTxns.results ?? []).map((r) => ({
         id:           r.id,

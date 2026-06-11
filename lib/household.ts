@@ -255,20 +255,20 @@ export async function createHouseholdInvitation(
     to:      invitedEmail,
     subject: `${senderLabel} invited you to their household on Compound`,
     html: `
-<!DOCTYPE html><html><body style="font-family:sans-serif;background:#FAF8F4;margin:0;padding:32px 16px">
+<!DOCTYPE html><html><body style="font-family:sans-serif;background:#FBFAF4;margin:0;padding:32px 16px">
   <div style="max-width:520px;margin:0 auto;background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 1px 4px rgba(0,0,0,.08)">
-    <div style="background:#085041;padding:28px 32px;text-align:center">
-      <span style="font-size:20px;font-weight:700;color:#fff;letter-spacing:-.3px">Make It <span style="color:#EF9F27">Compound</span></span>
+    <div style="background:#0E5A41;padding:28px 32px;text-align:center">
+      <span style="font-size:20px;font-weight:700;color:#fff;letter-spacing:-.3px">Make It <span style="color:#D9952B">Compound</span></span>
     </div>
     <div style="padding:40px 32px">
-      <h1 style="margin:0 0 12px;font-size:22px;font-weight:700;color:#1A1A18">${escapeHtml(senderLabel)} invited you to Compound</h1>
-      <p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">
+      <h1 style="margin:0 0 12px;font-size:22px;font-weight:700;color:#11281F">${escapeHtml(senderLabel)} invited you to Compound</h1>
+      <p style="margin:0 0 16px;font-size:15px;color:#5B7567;line-height:1.6">
         ${escapeHtml(senderLabel)} uses Compound to track their family budget and wants you to join their household so you can both stay on the same financial page.
       </p>
       <div style="text-align:center;margin:24px 0">
-        <a href="${inviteUrl}" style="display:inline-block;background:#EF9F27;color:#1A1A18;font-weight:700;font-size:15px;padding:14px 32px;border-radius:12px;text-decoration:none">Accept invitation →</a>
+        <a href="${inviteUrl}" style="display:inline-block;background:#D9952B;color:#11281F;font-weight:700;font-size:15px;padding:14px 32px;border-radius:12px;text-decoration:none">Accept invitation →</a>
       </div>
-      <p style="margin:24px 0 0;font-size:12px;color:#94a3b8;text-align:center">This link expires in 7 days. If you didn&apos;t expect this, you can safely ignore it.</p>
+      <p style="margin:24px 0 0;font-size:12px;color:#A8B5AF;text-align:center">This link expires in 7 days. If you didn&apos;t expect this, you can safely ignore it.</p>
     </div>
   </div>
 </body></html>`.trim(),

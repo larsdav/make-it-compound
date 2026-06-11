@@ -22,8 +22,8 @@ export async function GET() {
   // ── 1. Default categories ──────────────────────────────────────────────────
   const categoryDefs = [
     // Income
-    { name: "Paycheck",        is_income: true,  icon: "💵", color: "#16a34a", sort_order: 0 },
-    { name: "Other Income",    is_income: true,  icon: "💰", color: "#16a34a", sort_order: 1 },
+    { name: "Paycheck",        is_income: true,  icon: "💵", color: "#0E5A41", sort_order: 0 },
+    { name: "Other Income",    is_income: true,  icon: "💰", color: "#0E5A41", sort_order: 1 },
     // Housing
     { name: "Rent / Mortgage", is_income: false, icon: "🏠", color: "#0891b2", sort_order: 10 },
     { name: "Utilities",       is_income: false, icon: "💡", color: "#0891b2", sort_order: 11 },
@@ -37,8 +37,8 @@ export async function GET() {
     { name: "Car Payment",     is_income: false, icon: "🚗", color: "#7c3aed", sort_order: 31 },
     { name: "Rideshare",       is_income: false, icon: "🚕", color: "#7c3aed", sort_order: 32 },
     // Health
-    { name: "Health Insurance",is_income: false, icon: "🏥", color: "#dc2626", sort_order: 40 },
-    { name: "Pharmacy",        is_income: false, icon: "💊", color: "#dc2626", sort_order: 41 },
+    { name: "Health Insurance",is_income: false, icon: "🏥", color: "#C0392B", sort_order: 40 },
+    { name: "Pharmacy",        is_income: false, icon: "💊", color: "#C0392B", sort_order: 41 },
     // Shopping
     { name: "Shopping",        is_income: false, icon: "🛍️", color: "#db2777", sort_order: 50 },
     { name: "Amazon",          is_income: false, icon: "📦", color: "#db2777", sort_order: 51 },
@@ -46,11 +46,11 @@ export async function GET() {
     { name: "Streaming",       is_income: false, icon: "📺", color: "#0284c7", sort_order: 60 },
     { name: "Entertainment",   is_income: false, icon: "🎉", color: "#0284c7", sort_order: 61 },
     // Personal
-    { name: "Gym",             is_income: false, icon: "💪", color: "#059669", sort_order: 70 },
-    { name: "Personal Care",   is_income: false, icon: "✂️", color: "#059669", sort_order: 71 },
+    { name: "Gym",             is_income: false, icon: "💪", color: "#0E5A41", sort_order: 70 },
+    { name: "Personal Care",   is_income: false, icon: "✂️", color: "#0E5A41", sort_order: 71 },
     // Savings / transfers
-    { name: "Savings Transfer",is_income: false, icon: "🏦", color: "#475569", sort_order: 80 },
-    { name: "Uncategorized",   is_income: false, icon: "❓", color: "#94a3b8", sort_order: 99 },
+    { name: "Savings Transfer",is_income: false, icon: "🏦", color: "#5B7567", sort_order: 80 },
+    { name: "Uncategorized",   is_income: false, icon: "❓", color: "#A8B5AF", sort_order: 99 },
   ];
 
   const { data: cats, error: catErr } = await admin

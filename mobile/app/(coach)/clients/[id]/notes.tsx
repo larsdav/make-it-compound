@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -11,7 +10,6 @@ import {
 import { FlashList } from "@shopify/flash-list";
 import { useLocalSearchParams } from "expo-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import DateTimePicker from "@react-native-community/datetimepicker";
 import * as Haptics from "expo-haptics";
 import type { SessionNote, SessionNotesResponse } from "@compound/shared";
 import { formatDate } from "@compound/shared";
@@ -31,6 +29,7 @@ import {
   ActionSheet,
   BottomSheet,
   Button,
+  DateField,
   EmptyState,
   ErrorState,
   NoteCard,
@@ -82,7 +81,6 @@ export default function ClientNotesScreen() {
   const [editingNote, setEditingNote] = useState<SessionNote | null>(null);
   const [draftType, setDraftType] = useState<SessionNoteType>("checkin");
   const [draftDate, setDraftDate] = useState<Date>(new Date());
-  const [showDatePicker, setShowDatePicker] = useState(Platform.OS === "ios");
   const [draftBody, setDraftBody] = useState("");
   const [pendingId, setPendingId] = useState<string | null>(null);
 
@@ -283,7 +281,7 @@ export default function ClientNotesScreen() {
           width: 56,
           height: 56,
           backgroundColor: colors.primary,
-          shadowColor: "#1A1A18",
+          shadowColor: colors.shadow,
           shadowOffset: { width: 0, height: 2 },
           shadowOpacity: 0.2,
           shadowRadius: 6,
@@ -316,7 +314,7 @@ export default function ClientNotesScreen() {
                 >
                   <Text
                     className="px-1 text-center font-sans text-xs font-medium"
-                    style={{ color: draftType === t ? "#FFFFFF" : colors.foreground }}
+                    style={{ color: draftType === t ? colors.onPrimary : colors.foreground }}
                     numberOfLines={1}
                   >
                     {SESSION_TYPE_LABELS[t]}
@@ -326,33 +324,14 @@ export default function ClientNotesScreen() {
             </View>
 
             {/* Session date */}
-            <View className="mb-3 flex-row items-center justify-between">
-              <Text className="font-sans text-sm font-medium text-foreground">Session date</Text>
-              {Platform.OS === "android" ? (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Change session date"
-                  onPress={() => setShowDatePicker(true)}
-                  className="items-center justify-center rounded-xl border border-border px-3 active:opacity-70"
-                  style={{ minHeight: MIN_TOUCH_TARGET }}
-                >
-                  <Text className="font-sans text-sm text-primary">
-                    {formatDate(isoDate(draftDate))}
-                  </Text>
-                </Pressable>
-              ) : null}
-            </View>
-            {showDatePicker ? (
-              <DateTimePicker
+            <View className="mb-3">
+              <DateField
+                label="Session date"
                 value={draftDate}
-                mode="date"
                 maximumDate={new Date()}
-                onChange={(_e, d) => {
-                  if (Platform.OS === "android") setShowDatePicker(false);
-                  if (d) setDraftDate(d);
-                }}
+                onChange={setDraftDate}
               />
-            ) : null}
+            </View>
 
             {/* Template chips (new notes only — a template replaces the draft) */}
             {!editingNote ? (

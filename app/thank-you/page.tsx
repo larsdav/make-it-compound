@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import Image from "next/image";
 import { client } from "@/lib/sanity";
 import { SOCIAL_LINKS } from "@/lib/constants";
 
@@ -111,11 +112,15 @@ export default async function ThankYou() {
 
       {/* ── Logo bar ── */}
       <div className="bg-brand-green py-4 px-4 text-center">
-        <Link
-          href="/"
-          className="text-lg font-bold text-white tracking-tight hover:text-brand-gold transition-colors"
-        >
-          Make It <span className="text-brand-gold">Compound</span>
+        <Link href="/" className="inline-block">
+          <Image
+            src="/logo-horizontal-reversed.svg"
+            alt="Make It Compound"
+            width={636}
+            height={162}
+            unoptimized
+            className="mx-auto h-7 w-auto"
+          />
         </Link>
       </div>
 

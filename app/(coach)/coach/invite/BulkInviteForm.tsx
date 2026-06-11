@@ -79,16 +79,16 @@ export default function BulkInviteForm() {
           </p>
         </div>
         {failures.length > 0 && (
-          <div className="rounded-xl border border-stone-200 dark:border-gray-700 overflow-hidden">
+          <div className="rounded-xl border border-stone-200 dark:border-dark-200 overflow-hidden">
             <table className="w-full text-sm">
-              <thead className="bg-stone-50 dark:bg-gray-800 text-xs uppercase text-gray-500 dark:text-gray-400">
+              <thead className="bg-stone-50 dark:bg-dark-600 text-xs uppercase text-gray-500 dark:text-paper/70">
                 <tr><th className="text-left px-4 py-2">Email</th><th className="text-left px-4 py-2">Issue</th></tr>
               </thead>
               <tbody>
                 {failures.map((f) => (
-                  <tr key={f.email} className="border-t border-stone-100 dark:border-gray-800">
-                    <td className="px-4 py-2 text-brand-black dark:text-white">{f.email}</td>
-                    <td className="px-4 py-2 text-gray-500 dark:text-gray-400">{f.error}</td>
+                  <tr key={f.email} className="border-t border-stone-100 dark:border-dark-300">
+                    <td className="px-4 py-2 text-brand-black dark:text-paper">{f.email}</td>
+                    <td className="px-4 py-2 text-gray-500 dark:text-paper/70">{f.error}</td>
                   </tr>
                 ))}
               </tbody>
@@ -109,7 +109,7 @@ export default function BulkInviteForm() {
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
       <label htmlFor={textId} className="block">
-        <span className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+        <span className="text-xs font-semibold text-gray-500 dark:text-paper/70 uppercase tracking-wider">
           Paste emails or upload a CSV
         </span>
         <textarea
@@ -117,7 +117,7 @@ export default function BulkInviteForm() {
           value={text}
           onChange={(e) => setText(e.target.value)}
           rows={5}
-          className="mt-1 block w-full rounded-lg border border-stone-200 dark:border-gray-700 px-3 py-2.5 text-sm resize-y bg-white dark:bg-gray-950 text-brand-black dark:text-white"
+          className="mt-1 block w-full rounded-lg border border-stone-200 dark:border-dark-200 px-3 py-2.5 text-sm resize-y bg-white dark:bg-dark-800 text-brand-black dark:text-paper"
           placeholder={"client1@example.com, client2@example.com\nclient3@example.com"}
         />
       </label>
@@ -127,28 +127,28 @@ export default function BulkInviteForm() {
           <input type="file" accept=".csv,text/csv,text/plain" onChange={handleFile} className="hidden" />
           Upload CSV
         </label>
-        <span className="text-xs text-gray-500 dark:text-gray-400">
+        <span className="text-xs text-gray-500 dark:text-paper/70">
           We pull every email address out — extra columns and headers are fine.
         </span>
       </div>
 
-      <p className="text-xs text-gray-500 dark:text-gray-400">
+      <p className="text-xs text-gray-500 dark:text-paper/70">
         {emails.length === 0
           ? "No addresses detected yet."
           : overCap
             ? <span className="text-rose-600 font-semibold">{emails.length} addresses — that&apos;s over the {BULK_INVITE_MAX}-per-batch limit. Trim the list.</span>
-            : <><strong className="text-brand-black dark:text-white">{emails.length}</strong> unique address{emails.length === 1 ? "" : "es"} ready to invite.</>}
+            : <><strong className="text-brand-black dark:text-paper">{emails.length}</strong> unique address{emails.length === 1 ? "" : "es"} ready to invite.</>}
       </p>
 
       <label htmlFor={msgId} className="block">
-        <span className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Personal message (optional)</span>
+        <span className="text-xs font-semibold text-gray-500 dark:text-paper/70 uppercase tracking-wider">Personal message (optional)</span>
         <textarea
           id={msgId}
           value={message}
           onChange={(e) => setMessage(e.target.value)}
           rows={3}
           maxLength={2000}
-          className="mt-1 block w-full rounded-lg border border-stone-200 dark:border-gray-700 px-3 py-2.5 text-sm resize-y bg-white dark:bg-gray-950 text-brand-black dark:text-white"
+          className="mt-1 block w-full rounded-lg border border-stone-200 dark:border-dark-200 px-3 py-2.5 text-sm resize-y bg-white dark:bg-dark-800 text-brand-black dark:text-paper"
           placeholder="Included in every invitation email in this batch."
         />
       </label>

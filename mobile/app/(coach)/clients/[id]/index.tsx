@@ -207,7 +207,7 @@ export default function ClientDetailScreen() {
               </View>
             </View>
             {client.plaidStatus === "needs_reauth" ? (
-              <View className="mt-3 rounded-xl px-3 py-2" style={{ backgroundColor: "#FEF3C7" }}>
+              <View className="mt-3 rounded-xl px-3 py-2" style={{ backgroundColor: colors.warningSurface }}>
                 <Text className="font-sans text-xs" style={{ color: colors.warning }}>
                   ⚠️ Client&apos;s bank connection needs attention — remind them to reconnect.
                 </Text>
@@ -470,7 +470,7 @@ export default function ClientDetailScreen() {
                 >
                   <Text
                     className="font-sans text-sm"
-                    style={{ color: m.senderRole === "coach" ? "#FFFFFF" : colors.foreground }}
+                    style={{ color: m.senderRole === "coach" ? colors.onPrimary : colors.foreground }}
                   >
                     {m.body}
                   </Text>

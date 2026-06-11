@@ -1,39 +1,80 @@
 /**
  * Mobile Tailwind config (NativeWind v4 → Tailwind 3 syntax).
  *
- * The web app uses Tailwind 4 with CSS-based config (app/globals.css
- * `@theme`) — these brand tokens are an exact mirror of that block. The
- * semantic aliases (background/foreground/primary/accent) map onto the same
- * five brand values so screens read like the web app; they introduce no new
- * colors. Update BOTH files if the brand palette ever changes.
+ * Brand tokens are an exact literal mirror of packages/shared/brand.ts
+ * (canonical: lib/brand.ts on web; visual spec /logo/brand-sheet.html).
+ * This file is loaded by plain Node so it cannot require the TS token file —
+ * update it together with packages/shared/brand.ts, lib/brand.ts, and
+ * app/globals.css if the palette ever changes.
+ *
+ * The legacy semantic aliases (background/foreground/primary/accent/…) map
+ * onto the new palette: green→evergreen #0E5A41, gold→#D9952B,
+ * cream→paper #FBFAF4, black→ink #11281F, green-light→offwhite #F4FAF6.
  */
 
 /** @type {import('tailwindcss').Config} */
 module.exports = {
   content: ["./app/**/*.{ts,tsx}", "./components/**/*.{ts,tsx}"],
   presets: [require("nativewind/preset")],
+  darkMode: "class",
   theme: {
     extend: {
       colors: {
-        brand: {
-          green: "#085041",
-          gold: "#F2A93C",
-          cream: "#FAF8F4",
-          black: "#1A1A18",
-          "green-light": "#F0F7F4",
+        // ── Brand primitives (2026-06-11 brand sheet) ──────────────────────
+        evergreen: "#0E5A41",
+        pine: "#1C8A64",
+        gold: "#D9952B",
+        "gold-light": "#F2BD55",
+        "gold-deep": "#9C6210",
+        mint: "#5FC79B",
+        ink: "#11281F",
+        sage: "#5B7567",
+        paper: "#FBFAF4",
+        offwhite: "#F4FAF6",
+        // Dark-mode surface scale — deep evergreen, never generic dark gray.
+        dark: {
+          900: "#070F0B",
+          800: "#0A3B2B",
+          750: "#0D4734",
+          700: "#0F624A",
+          600: "#145C46",
+          500: "#1A6B52",
+          400: "#1F7A5D",
+          300: "#2A8F6E",
+          200: "#3BA882",
+          100: "#5FC79B",
         },
-        // Semantic aliases — same palette, web-parity naming.
-        background: "#FAF8F4",
-        foreground: "#1A1A18",
-        primary: "#085041",
-        accent: "#F2A93C",
-        surface: "#FFFFFF",
-        muted: "#F0F7F4",
-        "muted-foreground": "#6B7069",
-        danger: "#B3261E",
-        warning: "#B45309",
-        success: "#085041",
-        border: "#E5E2DA",
+        // Legacy brand-* names, remapped to the new palette.
+        brand: {
+          green: "#0E5A41",
+          gold: "#D9952B",
+          "gold-light": "#F2BD55",
+          cream: "#FBFAF4",
+          black: "#11281F",
+          "green-light": "#F4FAF6",
+        },
+        // Semantic aliases — theme-aware. These resolve through CSS variables
+        // injected by ThemeProvider (contexts/ThemeContext.tsx) via
+        // NativeWind vars(), so bg-background / text-foreground / etc. flip
+        // automatically between light and deep-evergreen dark. Light values:
+        // background #FBFAF4, foreground #11281F, primary #0E5A41,
+        // accent #D9952B, surface #FFFFFF, muted #F4FAF6,
+        // muted-foreground #5B7567, danger #C0392B, warning #9C6210,
+        // success #0E5A41, border #E7E3D6. Dark values come from
+        // packages/shared/brand.ts darkTokens. NOTE: opacity modifiers
+        // (e.g. bg-primary/50) don't work on var()-backed tokens — use a
+        // dedicated token instead.
+        background: "var(--color-background)",
+        foreground: "var(--color-foreground)",
+        primary: "var(--color-primary)",
+        accent: "var(--color-accent)",
+        surface: "var(--color-surface)",
+        muted: "var(--color-muted)",
+        "muted-foreground": "var(--color-muted-foreground)",
+        danger: "var(--color-danger)",
+        warning: "var(--color-warning)",
+        success: "var(--color-success)",
+        border: "var(--color-border)",
       },
       fontFamily: {
         sans: ["Inter"],

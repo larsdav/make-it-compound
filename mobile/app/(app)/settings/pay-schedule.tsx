@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import DateTimePicker from "@react-native-community/datetimepicker";
 import * as Haptics from "expo-haptics";
 import { api } from "@/lib/api";
 import { queryKeys } from "@/constants/queryKeys";
@@ -9,7 +8,7 @@ import { queryClient } from "@/lib/queryClient";
 import { messageForError } from "@/lib/errors/messages";
 import { Screen } from "@/components/layout/Screen";
 import { Header } from "@/components/layout/Header";
-import { ActionSheet, Button, Card, CurrencyInput, ErrorState, Skeleton, useToast } from "@/components/ui";
+import { ActionSheet, Button, Card, CurrencyInput, DateField, ErrorState, Skeleton, useToast } from "@/components/ui";
 import { colors } from "@/constants/colors";
 import { MIN_TOUCH_TARGET } from "@/constants/spacing";
 
@@ -108,7 +107,7 @@ export default function PayScheduleScreen() {
         <Card>
           <Text className="font-sans text-sm text-muted-foreground">
             Tell Compound when you get paid and the budget can plan against expected income for
-            the month — not just what's already landed.
+            the month — not just what&apos;s already landed.
           </Text>
         </Card>
 
@@ -135,17 +134,14 @@ export default function PayScheduleScreen() {
           ))}
         </View>
 
-        <Text className="mb-1 mt-5 font-sans text-sm font-medium text-foreground">
-          Most recent payday
-        </Text>
-        <DateTimePicker
-          value={anchorDate}
-          mode="date"
-          maximumDate={new Date()}
-          onChange={(_e, d) => {
-            if (d) setAnchorDate(d);
-          }}
-        />
+        <View className="mt-5">
+          <DateField
+            label="Most recent payday"
+            value={anchorDate}
+            maximumDate={new Date()}
+            onChange={setAnchorDate}
+          />
+        </View>
 
         <View className="mt-5">
           <CurrencyInput

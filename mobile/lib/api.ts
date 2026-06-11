@@ -446,6 +446,24 @@ export const api = {
     list: () => request<BillsResponse>("/api/bills"),
   },
 
+  recurring: {
+    /** Mirror of the web bills-page override actions. `exclude` = "this
+     *  isn't a bill"; `clear` = undo every override for the merchant;
+     *  `set_frequency` pins the cadence (months XOR days; neither = back to
+     *  auto/monthly). The server normalizes the merchant key. Stable error
+     *  code: invalid_frequency. */
+    setOverride: (body: {
+      merchantKey: string;
+      op: "exclude" | "clear" | "set_frequency";
+      frequencyMonths?: number;
+      frequencyDays?: number;
+    }) =>
+      request<{ ok: boolean }>("/api/recurring/overrides", {
+        method: "POST",
+        body: body as Json,
+      }),
+  },
+
   forecast: {
     /** 12-week cash-flow projection — same builder as the web page. */
     get: () =>

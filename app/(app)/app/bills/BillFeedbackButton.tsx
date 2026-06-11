@@ -102,7 +102,7 @@ export default function BillFeedbackButton({ merchantKey, frequencyMonths, frequ
         onClick={() => setOpen(o => !o)}
         disabled={busy}
         aria-label="Bill options"
-        className="w-7 h-7 flex items-center justify-center rounded-lg text-gray-500 dark:text-gray-400 hover:bg-stone-100 dark:hover:bg-gray-800 hover:text-gray-600 dark:hover:text-gray-300 transition-colors disabled:opacity-40"
+        className="w-7 h-7 flex items-center justify-center rounded-lg text-gray-500 dark:text-paper/70 hover:bg-stone-100 dark:hover:bg-dark-600 hover:text-gray-600 dark:hover:text-paper/80 transition-colors disabled:opacity-40"
       >
         <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true">
           <path d="M10 3a1.5 1.5 0 110 3 1.5 1.5 0 010-3zm0 5.5a1.5 1.5 0 110 3 1.5 1.5 0 010-3zm0 5.5a1.5 1.5 0 110 3 1.5 1.5 0 010-3z" />
@@ -110,8 +110,8 @@ export default function BillFeedbackButton({ merchantKey, frequencyMonths, frequ
       </button>
 
       {open && (
-        <div className="absolute right-0 top-8 z-50 w-52 bg-white dark:bg-gray-800 border border-stone-200 dark:border-gray-700 rounded-xl shadow-lg py-1 text-sm">
-          <p className="px-3 py-1.5 text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-widest">Billing Frequency</p>
+        <div className="absolute right-0 top-8 z-50 w-52 bg-white dark:bg-dark-600 border border-stone-200 dark:border-dark-200 rounded-xl shadow-lg py-1 text-sm">
+          <p className="px-3 py-1.5 text-[10px] font-bold text-gray-500 dark:text-paper/70 uppercase tracking-widest">Billing Frequency</p>
           {FREQUENCY_OPTIONS.map(opt => {
             const isCurrent = opt.label === currentFreqLabel(frequencyMonths, frequencyDays);
             return (
@@ -119,8 +119,8 @@ export default function BillFeedbackButton({ merchantKey, frequencyMonths, frequ
                 key={opt.label}
                 type="button"
                 onClick={() => handleFrequency(opt.value)}
-                className={`w-full text-left px-3 py-2 hover:bg-stone-50 dark:hover:bg-gray-700 transition-colors flex items-center justify-between ${
-                  isCurrent ? "font-semibold text-brand-green" : "text-brand-black dark:text-white"
+                className={`w-full text-left px-3 py-2 hover:bg-stone-50 dark:hover:bg-dark-500 transition-colors flex items-center justify-between ${
+                  isCurrent ? "font-semibold text-brand-green" : "text-brand-black dark:text-paper"
                 }`}
               >
                 {opt.label}
@@ -128,7 +128,7 @@ export default function BillFeedbackButton({ merchantKey, frequencyMonths, frequ
               </button>
             );
           })}
-          <div className="border-t border-stone-100 dark:border-gray-700 mt-1 pt-1">
+          <div className="border-t border-stone-100 dark:border-dark-200 mt-1 pt-1">
             <button
               type="button"
               onClick={handleExclude}

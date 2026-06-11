@@ -77,8 +77,8 @@ export default async function RulesPage() {
     <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-4 py-8 space-y-6">
       <div>
         <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Settings</p>
-        <h1 className="text-2xl font-bold text-brand-black dark:text-white">Auto-Categorization Rules</h1>
-        <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
+        <h1 className="text-2xl font-bold text-brand-black dark:text-paper">Auto-Categorization Rules</h1>
+        <p className="text-sm text-gray-500 dark:text-paper/70 mt-1">
           Rules auto-assign categories to transactions based on merchant name. Applied during sync, CSV import, and via the &quot;Apply rules&quot; button.
         </p>
       </div>

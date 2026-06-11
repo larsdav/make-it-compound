@@ -370,7 +370,7 @@ export default function CoachScreen() {
                 >
                   <Text
                     className="font-sans text-sm"
-                    style={{ color: m.senderRole === "client" ? "#FFFFFF" : colors.foreground }}
+                    style={{ color: m.senderRole === "client" ? colors.onPrimary : colors.foreground }}
                   >
                     {m.body}
                   </Text>

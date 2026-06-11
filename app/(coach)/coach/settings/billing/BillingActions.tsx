@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useState } from "react";
 import type { CoachSubscriptionPlan } from "@/lib/types/db";
@@ -70,19 +70,19 @@ export default function BillingActions({ hasActiveSub, currentPlan }: Props) {
               key={p.id}
               className={`rounded-2xl p-5 border-2 ${
                 isCurrent
-                  ? "border-brand-green bg-brand-green-light dark:bg-brand-green/10"
-                  : "border-stone-200 dark:border-gray-700 bg-white dark:bg-gray-900"
+                  ? "border-brand-green bg-brand-green-light dark:bg-pine/10"
+                  : "border-stone-200 dark:border-dark-200 bg-white dark:bg-dark-700"
               }`}
             >
               <h3 className="font-bold text-lg">{p.name}</h3>
-              <p className="text-2xl font-bold mt-1">${p.price}<span className="text-sm font-normal text-gray-500 dark:text-gray-400">/mo</span></p>
+              <p className="text-2xl font-bold mt-1">${p.price}<span className="text-sm font-normal text-gray-500 dark:text-paper/70">/mo</span></p>
               <p className="text-sm text-gray-600 mb-4">{p.cap}</p>
               <button
                 onClick={() => openCheckout(p.id)}
                 disabled={busy === p.id || isCurrent}
                 className="w-full px-4 py-2 rounded-lg bg-brand-green text-white text-sm font-semibold hover:bg-brand-green/85 disabled:opacity-60"
               >
-                {isCurrent ? "Current plan" : busy === p.id ? "Opening…" : "Choose"}
+                {isCurrent ? "Current plan" : busy === p.id ? "Openingâ€¦" : "Choose"}
               </button>
             </div>
           );
@@ -94,9 +94,9 @@ export default function BillingActions({ hasActiveSub, currentPlan }: Props) {
           <button
             onClick={openPortal}
             disabled={busy === "portal"}
-            className="px-5 py-2.5 rounded-lg bg-stone-100 dark:bg-gray-800 text-brand-black dark:text-white font-semibold text-sm hover:bg-stone-200 dark:hover:bg-gray-700 disabled:opacity-60"
+            className="px-5 py-2.5 rounded-lg bg-stone-100 dark:bg-dark-600 text-brand-black dark:text-paper font-semibold text-sm hover:bg-stone-200 dark:hover:bg-dark-500 disabled:opacity-60"
           >
-            {busy === "portal" ? "Opening portal…" : "Manage billing on Stripe →"}
+            {busy === "portal" ? "Opening portalâ€¦" : "Manage billing on Stripe â†’"}
           </button>
         </div>
       )}

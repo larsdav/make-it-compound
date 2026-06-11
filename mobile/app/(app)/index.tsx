@@ -38,10 +38,11 @@ const DASHBOARD_STALE_MS = 5 * 60 * 1000;
 /** Account types whose balance counts against net worth. */
 const LIABILITY_TYPES = new Set(["credit", "loan"]);
 
-// Record this month's net-worth snapshot at most once per app launch
-// (the server upserts per month, so duplicates are harmless — this just
-// avoids a write on every dashboard render).
-let snapshotRecordedThisLaunch = false;
+// Record this month's net-worth snapshot at most once per app launch PER
+// USER (the server upserts per month, so duplicates are harmless — this just
+// avoids a write on every dashboard render while still covering a sign-out/
+// sign-in to a different account within one launch).
+let snapshotRecordedForUser: string | null = null;
 
 const STATUS_COLOR = {
   under: colors.primary,
@@ -107,7 +108,7 @@ function DashboardSkeleton() {
 export default function DashboardScreen() {
   const router = useRouter();
   const toast = useToast();
-  const { profile, unreadCount } = useCurrentUser();
+  const { user, profile, unreadCount } = useCurrentUser();
   const { openPlaidLink } = usePlaidLink();
   const [nudgeDismissedAt, setNudgeDismissedAt] = useState<number | null>(null);
   const [nudgeLoaded, setNudgeLoaded] = useState(false);
@@ -152,8 +153,9 @@ export default function DashboardScreen() {
 
   useEffect(() => {
     if (!dashboard.data || dashboard.data.accounts.length === 0) return;
-    if (snapshotRecordedThisLaunch) return;
-    snapshotRecordedThisLaunch = true;
+    const userId = user?.id ?? "unknown";
+    if (snapshotRecordedForUser === userId) return;
+    snapshotRecordedForUser = userId;
     api.netWorth
       .recordSnapshot({ netWorthCents, assetsCents, debtsCents })
       .then(() => queryClient.invalidateQueries({ queryKey: queryKeys.netWorth }))
@@ -303,6 +305,46 @@ export default function DashboardScreen() {
             </View>
           </Card>
         </View>
+
+        {/* Safe to spend — mirror of the web hero's anchor metric: income −
+            spend − upcoming bills − goal earmarks. Hidden entirely when the
+            server predates the field (deploy ordering). */}
+        {typeof d.safeToSpendCents === "number" && typeof d.safePerDayCents === "number" ? (
+        <View className="mt-4 px-4">
+          <Card style={{ backgroundColor: colors.muted }}>
+            {d.totalIncomeCents > 0 ? (
+              <>
+                <Text
+                  className="font-sans text-xs font-bold uppercase tracking-widest"
+                  style={{ color: d.safeToSpendCents >= 0 ? colors.success : colors.danger }}
+                >
+                  {d.safeToSpendCents >= 0 ? "Safe to spend" : "Over your plan"}
+                </Text>
+                <CurrencyDisplay
+                  amountCents={Math.abs(d.safeToSpendCents)}
+                  size="lg"
+                  style={d.safeToSpendCents < 0 ? { color: colors.danger } : undefined}
+                />
+                <Text className="mt-0.5 font-sans text-xs text-muted-foreground">
+                  {d.safeToSpendCents >= 0
+                    ? `≈ ${formatCurrency(Math.max(0, d.safePerDayCents), { compact: true })}/day · ${d.daysLeft} ${d.daysLeft === 1 ? "day" : "days"} left after upcoming bills and goals`
+                    : `Committed more than ${d.monthLabel}'s income`}
+                </Text>
+              </>
+            ) : (
+              <>
+                <Text className="font-sans text-xs font-bold uppercase tracking-widest text-muted-foreground">
+                  Safe to spend
+                </Text>
+                <Text className="font-sans text-xl font-bold text-muted-foreground">—</Text>
+                <Text className="mt-0.5 font-sans text-xs text-muted-foreground">
+                  No income detected this month yet
+                </Text>
+              </>
+            )}
+          </Card>
+        </View>
+        ) : null}
 
         {/* Quick stats (2×2: income / expenses / saved / net worth) */}
         <View className="mt-4 gap-3 px-4">

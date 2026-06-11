@@ -312,22 +312,22 @@ function SimpleLineChart({ data }: { data: YearResult[] }) {
       <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-auto" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Net cost over time">
         {/* zero line */}
         {zeroY >= padY && zeroY <= height - padY && (
-          <line x1={padX} y1={zeroY} x2={width - padX} y2={zeroY} stroke="#E5E7EB" strokeDasharray="2 4" />
+          <line x1={padX} y1={zeroY} x2={width - padX} y2={zeroY} stroke="#E7E3D6" strokeDasharray="2 4" />
         )}
         {/* paths */}
-        <path d={rentPath} fill="none" stroke="#6366F1" strokeWidth={2.5} />
-        <path d={buyPath}  fill="none" stroke="#10B981" strokeWidth={2.5} />
+        <path d={rentPath} fill="none" stroke="#D9952B" strokeWidth={2.5} />
+        <path d={buyPath}  fill="none" stroke="#1C8A64" strokeWidth={2.5} />
         {/* axis ticks */}
-        <text x={padX} y={height - 4} className="text-[10px]" fill="#94A3B8">Yr 1</text>
-        <text x={width - padX} y={height - 4} textAnchor="end" className="text-[10px]" fill="#94A3B8">Yr {data.length}</text>
-        <text x={4} y={padY + 4} className="text-[10px]" fill="#94A3B8">{fmt(maxV)}</text>
-        <text x={4} y={height - padY} className="text-[10px]" fill="#94A3B8">{fmt(minV)}</text>
+        <text x={padX} y={height - 4} className="text-[10px]" fill="#A8B5AF">Yr 1</text>
+        <text x={width - padX} y={height - 4} textAnchor="end" className="text-[10px]" fill="#A8B5AF">Yr {data.length}</text>
+        <text x={4} y={padY + 4} className="text-[10px]" fill="#A8B5AF">{fmt(maxV)}</text>
+        <text x={4} y={height - padY} className="text-[10px]" fill="#A8B5AF">{fmt(minV)}</text>
         {/* legend */}
         <g transform={`translate(${width - 160}, ${padY})`}>
-          <rect x={0} y={0} width={10} height={10} fill="#10B981" rx={2} />
-          <text x={16} y={9} className="text-[11px]" fill="#1F2937">Buying (net cost)</text>
-          <rect x={0} y={16} width={10} height={10} fill="#6366F1" rx={2} />
-          <text x={16} y={25} className="text-[11px]" fill="#1F2937">Renting (net cost)</text>
+          <rect x={0} y={0} width={10} height={10} fill="#1C8A64" rx={2} />
+          <text x={16} y={9} className="text-[11px]" fill="#11281F">Buying (net cost)</text>
+          <rect x={0} y={16} width={10} height={10} fill="#D9952B" rx={2} />
+          <text x={16} y={25} className="text-[11px]" fill="#11281F">Renting (net cost)</text>
         </g>
       </svg>
     </div>

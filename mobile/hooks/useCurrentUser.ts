@@ -34,6 +34,10 @@ export function useCurrentUser() {
     staleLegalDocs: query.data?.staleLegalDocs ?? [],
     unreadCount: query.data?.unreadCount ?? 0,
     isLoading: query.isLoading,
+    // True only when the snapshot has NEVER loaded and the last attempt failed
+    // (e.g. offline at cold start). Once `data` is cached, a background-refetch
+    // failure must not wall the user — react-query still returns the cache.
+    isBootError: query.isError && query.data === undefined,
     error: query.error,
     refetch: query.refetch,
   };

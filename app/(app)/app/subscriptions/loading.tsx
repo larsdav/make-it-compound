@@ -4,13 +4,13 @@ export default function SubscriptionsLoading() {
       {/* PageHeader — eyebrow + title */}
       <div className="mb-6">
         <div className="h-3 bg-amber-200/60 dark:bg-amber-800/30 rounded w-16 mb-1" />
-        <div className="h-7 bg-stone-200 dark:bg-gray-700 rounded-lg w-44" />
+        <div className="h-7 bg-stone-200 dark:bg-dark-500 rounded-lg w-44" />
       </div>
 
       {/* Subscription rows */}
       <div className="space-y-3">
         {Array.from({ length: 5 }).map((_, i) => (
-          <div key={i} className="h-20 bg-stone-100 dark:bg-gray-800 rounded-2xl" />
+          <div key={i} className="h-20 bg-stone-100 dark:bg-dark-600 rounded-2xl" />
         ))}
       </div>
     </div>

@@ -1,6 +1,7 @@
 import { forwardRef, useState } from "react";
 import { Text, TextInput, View, type TextInputProps } from "react-native";
 import { colors } from "../../constants/colors";
+import { useTheme } from "../../contexts/ThemeContext";
 import { MIN_TOUCH_TARGET } from "../../constants/spacing";
 
 export interface InputProps extends TextInputProps {
@@ -14,6 +15,7 @@ export const Input = forwardRef<TextInput, InputProps>(function Input(
   ref,
 ) {
   const [focused, setFocused] = useState(false);
+  const { resolved } = useTheme();
 
   const borderColor = error ? colors.danger : focused ? colors.primary : colors.border;
 
@@ -27,6 +29,7 @@ export const Input = forwardRef<TextInput, InputProps>(function Input(
         className="w-full rounded-xl bg-surface px-4 font-sans text-base text-foreground"
         style={[{ minHeight: MIN_TOUCH_TARGET, borderWidth: 1, borderColor, fontFamily: "Inter" }, style]}
         placeholderTextColor={colors.mutedForeground}
+        keyboardAppearance={resolved}
         onFocus={(e) => {
           setFocused(true);
           onFocus?.(e);

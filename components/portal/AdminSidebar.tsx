@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { usePathname } from "next/navigation";
 import ThemeToggle from "@/components/portal/ThemeToggle";
 
@@ -128,8 +129,15 @@ export default function AdminSidebar({ userEmail }: { userEmail: string }) {
       {/* Desktop sidebar */}
       <aside className="hidden lg:flex flex-col w-64 shrink-0 bg-brand-black text-white min-h-screen">
         <div className="px-6 py-5 border-b border-white/10">
-          <Link href="/" className="text-lg font-bold tracking-tight">
-            Make It <span className="text-brand-gold">Compound</span>
+          <Link href="/">
+            <Image
+              src="/logo-horizontal-reversed.svg"
+              alt="Make It Compound"
+              width={636}
+              height={162}
+              unoptimized
+              className="h-7 w-auto"
+            />
           </Link>
           <p className="text-xs text-brand-gold mt-1 uppercase tracking-widest">Admin</p>
         </div>
@@ -148,8 +156,15 @@ export default function AdminSidebar({ userEmail }: { userEmail: string }) {
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
           </svg>
         </button>
-        <Link href="/" className="text-sm font-bold tracking-tight">
-          Make It <span className="text-brand-gold">Compound</span>
+        <Link href="/">
+          <Image
+            src="/logo-horizontal-reversed.svg"
+            alt="Make It Compound"
+            width={636}
+            height={162}
+            unoptimized
+            className="h-6 w-auto"
+          />
         </Link>
         <span className="text-xs text-brand-gold uppercase tracking-widest ml-1">Admin</span>
       </div>
@@ -171,8 +186,15 @@ export default function AdminSidebar({ userEmail }: { userEmail: string }) {
       >
         <div className="px-6 py-4 border-b border-white/10 flex items-center justify-between">
           <div>
-            <Link href="/" onClick={() => setMobileOpen(false)} className="text-base font-bold tracking-tight">
-              Make It <span className="text-brand-gold">Compound</span>
+            <Link href="/" onClick={() => setMobileOpen(false)}>
+              <Image
+                src="/logo-horizontal-reversed.svg"
+                alt="Make It Compound"
+                width={636}
+                height={162}
+                unoptimized
+                className="h-6 w-auto"
+              />
             </Link>
             <p className="text-xs text-brand-gold mt-0.5 uppercase tracking-widest">Admin</p>
           </div>

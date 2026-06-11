@@ -107,7 +107,7 @@ export function AccountCard({ account, onReconnect, onDisconnect, highlighted = 
         {a.health === "reauth" && onReconnect ? (
           <View
             className="mt-3 flex-row items-center justify-between rounded-xl px-3 py-2"
-            style={{ backgroundColor: "#B3261E14" }}
+            style={{ backgroundColor: colors.dangerSurface }}
           >
             <Text className="flex-1 font-sans text-sm font-medium" style={{ color: colors.danger }}>
               Reconnect needed

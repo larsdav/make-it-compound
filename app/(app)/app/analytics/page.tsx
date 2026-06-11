@@ -490,21 +490,21 @@ export default async function AnalyticsPage({
           and "*9X8Y7" collapse into one Amazon row. Each row links into
           /app/transactions with a merchant search pre-applied. Delta vs
           the prior window of the same length, 🔄 badge for recurring. */}
-      <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none p-5 sm:p-6">
+      <div className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm dark:shadow-none p-5 sm:p-6">
         <div className="flex items-start justify-between gap-3 flex-wrap mb-4">
           <div>
             <p className="text-xs font-bold uppercase tracking-widest text-brand-gold mb-1">Top Merchants</p>
-            <h2 className="text-base font-bold text-brand-black dark:text-white">{merchantRangeLabel}</h2>
+            <h2 className="text-base font-bold text-brand-black dark:text-paper">{merchantRangeLabel}</h2>
           </div>
           <MerchantRangeToggle value={merchantRange} />
         </div>
         {topMerchants.length === 0 ? (
-          <p className="text-sm text-gray-500 dark:text-gray-400 py-6 text-center">
+          <p className="text-sm text-gray-500 dark:text-paper/70 py-6 text-center">
             No spending in {merchantRangeLabel.toLowerCase()} yet.
           </p>
         ) : (
           <>
-            <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">
+            <p className="text-xs text-gray-500 dark:text-paper/70 mb-3">
               {(new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" })).format(topMerchantsTotal / 100)} across top {topMerchants.length}
             </p>
             <ul className="space-y-1">
@@ -517,12 +517,12 @@ export default async function AnalyticsPage({
                   <li key={m.key}>
                     <Link
                       href={`/app/transactions?q=${encodeURIComponent(m.display)}`}
-                      className="flex items-center gap-3 -mx-2 px-2 py-2 rounded-lg hover:bg-stone-50 dark:hover:bg-gray-800 transition-colors"
+                      className="flex items-center gap-3 -mx-2 px-2 py-2 rounded-lg hover:bg-stone-50 dark:hover:bg-dark-600 transition-colors"
                     >
                       <MerchantAvatar logoUrl={m.logoUrl} icon="🏷️" color={null} size="sm" />
                       <div className="flex-1 min-w-0">
                         <div className="flex items-baseline justify-between gap-2 mb-1">
-                          <p className="text-sm font-medium text-brand-black dark:text-white truncate flex items-center gap-1.5">
+                          <p className="text-sm font-medium text-brand-black dark:text-paper truncate flex items-center gap-1.5">
                             <span className="truncate">{m.display}</span>
                             {m.recurring && (
                               <span
@@ -534,15 +534,15 @@ export default async function AnalyticsPage({
                               </span>
                             )}
                           </p>
-                          <p className="text-sm font-semibold text-brand-black dark:text-white tabular-nums shrink-0">
+                          <p className="text-sm font-semibold text-brand-black dark:text-paper tabular-nums shrink-0">
                             {(new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" })).format(m.cents / 100)}
                           </p>
                         </div>
                         <div className="flex items-center gap-2">
-                          <div className="flex-1 h-1 rounded-full bg-stone-100 dark:bg-gray-800">
+                          <div className="flex-1 h-1 rounded-full bg-stone-100 dark:bg-dark-600">
                             <div className="h-1 rounded-full bg-brand-green" style={{ width: `${Math.min(pct, 100)}%` }} />
                           </div>
-                          <span className="text-xs text-gray-500 dark:text-gray-400 tabular-nums w-16 text-right shrink-0">
+                          <span className="text-xs text-gray-500 dark:text-paper/70 tabular-nums w-16 text-right shrink-0">
                             {m.count} {m.count === 1 ? "txn" : "txns"}
                           </span>
                           {deltaPct !== null && deltaPct !== 0 && (

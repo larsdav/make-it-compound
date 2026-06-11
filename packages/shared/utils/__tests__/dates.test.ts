@@ -1,4 +1,20 @@
-import { formatDate, groupByDate, monthLabel, parseApiDate, currentMonthKey } from "../dates";
+import { formatDate, groupByDate, monthLabel, ordinal, parseApiDate, currentMonthKey } from "../dates";
+
+describe("ordinal", () => {
+  it("uses st/nd/rd/th including the 11-13 exceptions and 20s", () => {
+    expect(ordinal(1)).toBe("1st");
+    expect(ordinal(2)).toBe("2nd");
+    expect(ordinal(3)).toBe("3rd");
+    expect(ordinal(4)).toBe("4th");
+    expect(ordinal(11)).toBe("11th");
+    expect(ordinal(12)).toBe("12th");
+    expect(ordinal(13)).toBe("13th");
+    expect(ordinal(21)).toBe("21st");
+    expect(ordinal(22)).toBe("22nd");
+    expect(ordinal(23)).toBe("23rd");
+    expect(ordinal(31)).toBe("31st");
+  });
+});
 
 describe("parseApiDate", () => {
   it("parses YYYY-MM-DD as a LOCAL date (no UTC day shift)", () => {

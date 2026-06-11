@@ -20,23 +20,23 @@ function formatDate(iso: string): string {
 
 export default function SessionNotesPanel({ clientId, initialNotes }: Props) {
   return (
-    <section className="bg-white dark:bg-gray-900 rounded-2xl p-5 shadow-sm">
+    <section className="bg-white dark:bg-dark-700 rounded-2xl p-5 shadow-sm">
       <header className="flex items-baseline justify-between mb-3">
-        <h2 className="text-sm font-bold text-brand-black dark:text-white">Session Notes</h2>
+        <h2 className="text-sm font-bold text-brand-black dark:text-paper">Session Notes</h2>
         <Link href={`/coach/clients/${clientId}/notes`} className="text-xs text-brand-green dark:text-emerald-400 underline">
           Edit
         </Link>
       </header>
-      <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">Coach-private · encrypted</p>
+      <p className="text-xs text-gray-500 dark:text-paper/70 mb-4">Coach-private · encrypted</p>
 
       {initialNotes.length === 0 ? (
-        <p className="text-sm text-gray-500 dark:text-gray-400 italic">No notes yet.</p>
+        <p className="text-sm text-gray-500 dark:text-paper/70 italic">No notes yet.</p>
       ) : (
         <ul className="space-y-3">
           {initialNotes.slice(0, 5).map((n) => (
             <li key={n.id} className="text-sm">
-              <p className="text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1">{formatDate(n.session_date)}</p>
-              <p className="text-gray-700 dark:text-gray-300 line-clamp-3 whitespace-pre-wrap">{n.note}</p>
+              <p className="text-xs font-semibold text-gray-500 dark:text-paper/70 mb-1">{formatDate(n.session_date)}</p>
+              <p className="text-gray-700 dark:text-paper/80 line-clamp-3 whitespace-pre-wrap">{n.note}</p>
             </li>
           ))}
         </ul>

@@ -122,15 +122,15 @@ export default async function CoachSettingsPage({
       <PageHeader eyebrow="Coach" title="Settings" />
 
       {/* Tab nav */}
-      <nav className="flex gap-1 mb-8 border-b border-stone-200 dark:border-gray-800" aria-label="Settings sections">
+      <nav className="flex gap-1 mb-8 border-b border-stone-200 dark:border-dark-300" aria-label="Settings sections">
         {TABS.map(({ id, label }) => (
           <Link
             key={id}
             href={id === "profile" ? "/coach/settings" : `/coach/settings?tab=${id}`}
             className={`px-4 py-2.5 text-sm font-semibold rounded-t-lg -mb-px border-b-2 transition-colors ${
               tab === id
-                ? "border-brand-green text-brand-green dark:border-emerald-400 dark:text-emerald-400 bg-white dark:bg-gray-900"
-                : "border-transparent text-gray-500 dark:text-gray-400 hover:text-brand-black dark:hover:text-white"
+                ? "border-brand-green text-brand-green dark:border-emerald-400 dark:text-emerald-400 bg-white dark:bg-dark-700"
+                : "border-transparent text-gray-500 dark:text-paper/70 hover:text-brand-black dark:hover:text-paper"
             }`}
             aria-current={tab === id ? "page" : undefined}
           >
@@ -142,9 +142,9 @@ export default async function CoachSettingsPage({
       {/* Profile tab */}
       {tab === "profile" && (
         <div className="space-y-6">
-          <section className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-6">
-            <h2 className="text-sm font-bold text-brand-black dark:text-white mb-1">Directory Photo</h2>
-            <p className="text-xs text-gray-500 dark:text-gray-400 mb-4 leading-relaxed">
+          <section className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm p-6">
+            <h2 className="text-sm font-bold text-brand-black dark:text-paper mb-1">Directory Photo</h2>
+            <p className="text-xs text-gray-500 dark:text-paper/70 mb-4 leading-relaxed">
               Shown on your card in <code>/app/find-a-coach</code>. Headshot, well-lit, square-cropped.
             </p>
             <CoachAvatarUpload
@@ -153,9 +153,9 @@ export default async function CoachSettingsPage({
             />
           </section>
 
-          <section className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-6">
-            <h2 className="text-sm font-bold text-brand-black dark:text-white mb-4">Profile</h2>
-            <p className="text-xs text-gray-500 dark:text-gray-400 mb-4 leading-relaxed">
+          <section className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm p-6">
+            <h2 className="text-sm font-bold text-brand-black dark:text-paper mb-4">Profile</h2>
+            <p className="text-xs text-gray-500 dark:text-paper/70 mb-4 leading-relaxed">
               These fields power your card in the in-app coach directory at <code>/app/find-a-coach</code>.
               A short bio + booking URL are what turn a directory listing into a booked intro call.
             </p>
@@ -171,17 +171,17 @@ export default async function CoachSettingsPage({
             />
           </section>
 
-          <section className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-6">
-            <h2 className="text-sm font-bold text-brand-black dark:text-white mb-2">Your Coach Code</h2>
-            <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">Clients enter this code in their settings to connect with you.</p>
-            <code className="block px-3 py-2 bg-stone-100 dark:bg-gray-800 rounded font-mono text-brand-green dark:text-emerald-400 text-base">
+          <section className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm p-6">
+            <h2 className="text-sm font-bold text-brand-black dark:text-paper mb-2">Your Coach Code</h2>
+            <p className="text-xs text-gray-500 dark:text-paper/70 mb-3">Clients enter this code in their settings to connect with you.</p>
+            <code className="block px-3 py-2 bg-stone-100 dark:bg-dark-600 rounded font-mono text-brand-green dark:text-emerald-400 text-base">
               {profile?.connection_code ?? "—"}
             </code>
           </section>
 
-          <section className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-6">
-            <h2 className="text-sm font-bold text-brand-black dark:text-white mb-2">Accepting New Clients?</h2>
-            <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">When off, your coach code stops accepting new connections.</p>
+          <section className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm p-6">
+            <h2 className="text-sm font-bold text-brand-black dark:text-paper mb-2">Accepting New Clients?</h2>
+            <p className="text-xs text-gray-500 dark:text-paper/70 mb-3">When off, your coach code stops accepting new connections.</p>
             <AcceptingClientsToggle accepting={profile?.is_accepting_clients ?? false} />
           </section>
         </div>
@@ -202,13 +202,13 @@ export default async function CoachSettingsPage({
       {/* Billing tab */}
       {tab === "billing" && (
         <div className="space-y-6">
-          <section className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-6">
+          <section className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm p-6">
             {sub.hasActive && sub.plan ? (
               <div>
-                <p className="text-xs uppercase tracking-wider text-gray-500 dark:text-gray-400 font-semibold mb-1">Current Plan</p>
-                <p className="text-2xl font-bold text-brand-black dark:text-white">{COACH_PLAN_DISPLAY[sub.plan].name}</p>
+                <p className="text-xs uppercase tracking-wider text-gray-500 dark:text-paper/70 font-semibold mb-1">Current Plan</p>
+                <p className="text-2xl font-bold text-brand-black dark:text-paper">{COACH_PLAN_DISPLAY[sub.plan].name}</p>
                 <p className="text-sm text-gray-600">${COACH_PLAN_DISPLAY[sub.plan].priceUsd}/mo · {COACH_PLAN_DISPLAY[sub.plan].clients}</p>
-                <p className="text-sm text-gray-500 dark:text-gray-400 mt-2">
+                <p className="text-sm text-gray-500 dark:text-paper/70 mt-2">
                   Status: <span className="font-mono capitalize">{sub.status}</span>
                   {sub.currentPeriodEndsAt && (
                     <> · renews {new Date(sub.currentPeriodEndsAt).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" })}</>
@@ -232,7 +232,7 @@ export default async function CoachSettingsPage({
           <BillingActions hasActiveSub={sub.hasActive} currentPlan={sub.plan} />
 
           {sub.hasActive && !isPendingCancel && cancelState?.stripe_subscription_id && (
-            <div className="pt-2 border-t border-stone-100 dark:border-gray-800">
+            <div className="pt-2 border-t border-stone-100 dark:border-dark-300">
               <CancelCoachPlanFlow
                 activeClients={activeClients}
                 endsAtFormatted={cancelEndsAtFormatted}
@@ -240,7 +240,7 @@ export default async function CoachSettingsPage({
             </div>
           )}
 
-          <p className="text-xs text-gray-500 dark:text-gray-400">
+          <p className="text-xs text-gray-500 dark:text-paper/70">
             Your clients&apos; consumer subscriptions are billed separately through their own accounts.
           </p>
         </div>

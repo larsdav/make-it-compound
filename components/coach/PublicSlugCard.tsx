@@ -70,11 +70,11 @@ export default function PublicSlugCard({ initialSlug, siteUrl }: Props) {
   }
 
   return (
-    <section className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-6">
-      <h2 className="text-sm font-bold text-brand-black dark:text-white mb-1">
+    <section className="bg-white dark:bg-dark-700 rounded-2xl border border-stone-200/70 dark:border-dark-300 shadow-sm p-6">
+      <h2 className="text-sm font-bold text-brand-black dark:text-paper mb-1">
         Public Page
       </h2>
-      <p className="text-xs text-gray-500 dark:text-gray-400 mb-4 leading-relaxed">
+      <p className="text-xs text-gray-500 dark:text-paper/70 mb-4 leading-relaxed">
         Claim a short URL like <code className="font-mono text-brand-green dark:text-emerald-400">/c/your-name</code>{" "}
         — share it on social or in client outreach. New signups from this page connect
         with you automatically (no MIC-XXXXXX code to copy).
@@ -82,11 +82,11 @@ export default function PublicSlugCard({ initialSlug, siteUrl }: Props) {
 
       {activeSlug ? (
         <div className="mb-5">
-          <p className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1">
+          <p className="text-xs font-semibold text-gray-500 dark:text-paper/70 uppercase tracking-wider mb-1">
             Your live link
           </p>
           <div className="flex flex-col sm:flex-row items-stretch gap-2">
-            <code className="flex-1 min-w-0 px-3 py-2.5 bg-stone-100 dark:bg-gray-800 rounded font-mono text-sm text-brand-green dark:text-emerald-400 break-all">
+            <code className="flex-1 min-w-0 px-3 py-2.5 bg-stone-100 dark:bg-dark-600 rounded font-mono text-sm text-brand-green dark:text-emerald-400 break-all">
               {siteUrl.replace(/^https?:\/\//, "")}/c/{activeSlug}
             </code>
             <button
@@ -103,7 +103,7 @@ export default function PublicSlugCard({ initialSlug, siteUrl }: Props) {
 
       <form onSubmit={onClaim} className="space-y-3">
         <label htmlFor={inputId} className="block">
-          <span className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+          <span className="text-xs font-semibold text-gray-500 dark:text-paper/70 uppercase tracking-wider">
             {activeSlug ? "Change slug" : "Pick a slug"}
           </span>
           <input
@@ -117,10 +117,10 @@ export default function PublicSlugCard({ initialSlug, siteUrl }: Props) {
             autoComplete="off"
             aria-describedby={`${inputId}-help`}
             aria-invalid={slug.length > 0 && !validation.ok}
-            className="mt-1 block w-full rounded-lg border border-stone-200 dark:border-gray-700 px-3 py-2.5 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-brand-green"
+            className="mt-1 block w-full rounded-lg border border-stone-200 dark:border-dark-200 px-3 py-2.5 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-brand-green"
           />
         </label>
-        <p id={`${inputId}-help`} className={`text-xs ${slug && !validation.ok ? "text-rose-600 dark:text-rose-400" : "text-gray-500 dark:text-gray-400"}`}>
+        <p id={`${inputId}-help`} className={`text-xs ${slug && !validation.ok ? "text-rose-600 dark:text-rose-400" : "text-gray-500 dark:text-paper/70"}`}>
           {slug && !validation.ok
             ? validation.error
             : `Lowercase letters, numbers, dashes. ${SLUG_MIN_LENGTH}-${SLUG_MAX_LENGTH} characters.`}
@@ -131,7 +131,7 @@ export default function PublicSlugCard({ initialSlug, siteUrl }: Props) {
               type="button"
               onClick={onRelease}
               disabled={pending}
-              className="px-4 py-2 rounded-lg border border-stone-200 dark:border-gray-700 text-sm font-semibold text-gray-500 dark:text-gray-400 hover:text-rose-600 hover:border-rose-200 dark:hover:border-rose-700 min-h-[36px]"
+              className="px-4 py-2 rounded-lg border border-stone-200 dark:border-dark-200 text-sm font-semibold text-gray-500 dark:text-paper/70 hover:text-rose-600 hover:border-rose-200 dark:hover:border-rose-700 min-h-[36px]"
             >
               Remove
             </button>
