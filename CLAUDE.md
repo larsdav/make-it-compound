@@ -51,7 +51,7 @@ specs.
 
 ---
 
-## Mobile app (rebuilt 2026-06-09/10 — Sessions 1–3 COMPLETE)
+## Mobile app (rebuilt 2026-06-09/10 — Sessions 1–5 COMPLETE, full web parity)
 
 The previous client at `apps/mobile/` was **deleted and replaced** by a
 greenfield rebuild at **`mobile/`** (Expo SDK 54) plus **`packages/shared`**
@@ -59,11 +59,17 @@ greenfield rebuild at **`mobile/`** (Expo SDK 54) plus **`packages/shared`**
 history before the 2026-06-09 working tree if ever needed. Build state, API
 inventory, and binding architecture decisions:
 [mobile/docs/session-handoff.md](mobile/docs/session-handoff.md) — read it
-before any mobile work. All three build sessions are done: Session 1 =
-foundation/auth, Session 2 = consumer screens + push, Session 3 (2026-06-10)
-= coach zone + gap features + vitest suite + App Store docs. Remaining
-feature gaps are inventoried with priorities in
-[mobile/docs/web-parity-gaps.md](mobile/docs/web-parity-gaps.md).
+before any mobile work. Five build sessions are done: Session 1 =
+foundation/auth, Session 2 = consumer screens + push, Session 3 = coach zone
++ vitest suite + App Store docs, Sessions 4–5 (2026-06-10 evening) = **full
+web parity** (goals/debts CRUD + cover sheet + rollover callouts, bills/
+forecast/analytics/taxes/ask/calculator/reports/net-worth/subscriptions/
+notifications screens, bearer step-up auth + MFA enrollment + recovery codes
++ session management, avatar upload, household management, coach action
+items/goal proposals/cadence/session brief/PDF exports, realtime
+invalidation socket).
+[mobile/docs/web-parity-gaps.md](mobile/docs/web-parity-gaps.md) now lists
+only deliberate web-only non-goals with rationale.
 
 **Stack:** Expo SDK 54 · expo-router v6 (typed routes) · NativeWind v4
 (Tailwind **3** config mirroring the `app/globals.css` brand tokens) ·
@@ -131,9 +137,10 @@ on data screens → 44pt targets → `trackEvent` at meaningful actions.
 
 **The web app and the mobile app (`mobile/`) must stay in sync.** Any change
 to web behavior MUST be made mobile-friendly and mirrored to the mobile app so the
-two clients never diverge. Known accepted gaps live in
+two clients never diverge. Deliberate web-only non-goals live in
 [mobile/docs/web-parity-gaps.md](mobile/docs/web-parity-gaps.md) — deferring a
-new one means adding it there with a priority.
+new one means adding it there with a rationale (the list is rationale-only;
+"not built yet" rows are not allowed to accumulate).
 
 - **New/changed consumer behavior needs its REST mirror.** Web uses Server Actions;
   mobile can't call those. Every consumer-facing Server Action has a parallel
@@ -503,4 +510,4 @@ SENTRY_AUTH_TOKEN=
 - On-site payment processing
 - Custom course platform
 - SMS-based MFA (TOTP only if MFA added)
-- Native mobile app *client* build is feature-complete for launch (Sessions 1–3 done 2026-06-09/10); remaining parity gaps + priorities in [mobile/docs/web-parity-gaps.md](mobile/docs/web-parity-gaps.md); store submission items in the Mobile pre-launch checklist above
+- Native mobile app *client* build has FULL web parity (Sessions 1–5 done 2026-06-09/10); only deliberate web-only non-goals remain, listed with rationale in [mobile/docs/web-parity-gaps.md](mobile/docs/web-parity-gaps.md); store submission items in the Mobile pre-launch checklist above

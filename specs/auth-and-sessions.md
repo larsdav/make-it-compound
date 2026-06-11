@@ -92,13 +92,32 @@ second factor. A short-lived KV profile cache backs the per-request gate.
 ### MFA (TOTP)
 - Enroll at `/auth/mfa/enroll`; recovery codes at `/auth/mfa/recovery`; challenge
   at `/auth/mfa`. SMS MFA is explicitly out of scope — TOTP only.
-- **Step-up flow.** Passing a TOTP challenge (or consuming a recovery code) calls
-  `stampStepUp()`, setting the `mic-mfa-step` cookie. A destructive action calls
-  `requireRecentMfa`; on a miss it returns `redirectTo` =
-  `/auth/mfa?reason=stepup&next=<path>` and the caller redirects there. After the
-  user re-verifies, the cookie is re-stamped and the original action proceeds.
-  Server actions throw `redirect(...)`; route handlers return
+- **Step-up flow (web/cookie).** Passing a TOTP challenge (or consuming a
+  recovery code) calls `stampStepUp()`, setting the `mic-mfa-step` cookie. A
+  destructive action calls `requireRecentMfa`; on a miss it returns
+  `redirectTo` = `/auth/mfa?reason=stepup&next=<path>` and the caller redirects
+  there. After the user re-verifies, the cookie is re-stamped and the original
+  action proceeds. Server actions throw `redirect(...)`; route handlers return
   `NextResponse.redirect()`.
+- **Step-up flow (bearer/mobile — added 2026-06-10).** Bearer clients can't
+  carry the HttpOnly cookie, so the proof travels as the `x-mic-step-up`
+  header instead:
+  1. The app runs a TOTP `challengeAndVerify` through supabase-js, which
+     rotates the session and stamps a fresh `totp` entry (unix-seconds
+     timestamp) into the access token's `amr` claims.
+  2. `POST /api/auth/step-up` verifies the NEW token via JWKS, requires
+     `aal2` AND a `totp` amr entry ≤5 min old, then mints
+     `<unix_ms>.<hmac(secret, ts + ":" + userId)>` — the same secret family
+     as the cookie, but **user-bound** (a header travels with explicit code,
+     not a browser jar). Stable codes: `mfa_not_enrolled` | `mfa_required` |
+     `unavailable` (secret unset — the downstream gates are no-ops then too).
+  3. `requireRecentMfa({ returnTo, userId })` accepts the header as an equal
+     proof to the cookie when `userId` is passed; gated routes (account
+     delete, `POST /api/account/export`, session revokes, recovery-code
+     regenerate) all pass it.
+  The mobile client keeps the proof in memory only (`lib/step-up-state.ts`),
+  attaches it on every request while fresh, and clears it on sign-out.
+  `verifyAccessTokenString` (lib/auth/jwt-fast.ts) surfaces `amr` for this.
 
 ## Edge cases & rationale
 
@@ -168,8 +187,11 @@ second factor. A short-lived KV profile cache backs the per-request gate.
   cookie; bearer verified via lazily-imported `jwt-fast` / JWKS)
 - `lib/subscription.ts` — KV profile cache + `invalidateProfileCache`
 - `lib/mfa/` — TOTP enroll/challenge/recovery
-- `lib/mfa/step-up.ts` — `requireRecentMfa` / `stampStepUp`, the `mic-mfa-step`
-  cookie (step-up gate). Callers: `app/api/account/delete/route.ts`,
+- `lib/mfa/step-up.ts` — `requireRecentMfa` / `stampStepUp` /
+  `mintStepUpToken`, the `mic-mfa-step` cookie + `x-mic-step-up` bearer header
+  (step-up gate). Callers: `app/api/account/delete/route.ts`,
+  `app/api/account/export`, `app/api/sessions/*`, `app/api/auth/recovery-codes`,
+  `app/api/auth/step-up` (mint),
   `app/(app)/app/settings/{mfa,recovery-codes,sessions,data-export}-actions.ts`
 - `app/(auth)/*` — login, signup, callback, MFA, accept-invite pages
 - `lib/middleware/` — Turnstile verification helpers

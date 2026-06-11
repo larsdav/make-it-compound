@@ -29,6 +29,7 @@ import { CategoryPickerSheet } from "@/components/CategoryPickerSheet";
 import {
   BottomSheet,
   Button,
+  CurrencyInput,
   EmptyState,
   ErrorState,
   Input,
@@ -70,6 +71,17 @@ export default function TransactionsScreen() {
   const [toDate, setToDate] = useState<Date | null>(null);
   const [appliedRange, setAppliedRange] = useState<{ from?: string; to?: string }>({});
   const [categorizeTarget, setCategorizeTarget] = useState<Transaction | null>(null);
+
+  // Manual-create sheet state
+  const [addOpen, setAddOpen] = useState(false);
+  const [newName, setNewName] = useState("");
+  const [newAmountCents, setNewAmountCents] = useState<number | null>(null);
+  const [newDate, setNewDate] = useState<Date>(new Date());
+  const [newAccountId, setNewAccountId] = useState<string | null>(null);
+  const [newCategory, setNewCategory] = useState<Category | null>(null);
+  const [newNotes, setNewNotes] = useState("");
+  const [newIsIncome, setNewIsIncome] = useState(false);
+  const [newCategoryPickerOpen, setNewCategoryPickerOpen] = useState(false);
 
   useEffect(() => {
     const t = setTimeout(() => setDebouncedSearch(searchText.trim()), 300);
@@ -142,6 +154,42 @@ export default function TransactionsScreen() {
     onSettled: () => void queryClient.invalidateQueries({ queryKey: queryKeys.transactions.all }),
   });
 
+  // Accounts for the manual-create sheet's account picker (manual rows still
+  // need a home account — same requirement as the web create form).
+  const accountsQuery = useQuery({
+    queryKey: queryKeys.accounts,
+    queryFn: api.accounts.list,
+    enabled: addOpen,
+    staleTime: 10 * 60 * 1000,
+  });
+
+  const createTxn = useMutation({
+    mutationFn: () =>
+      api.transactions.create({
+        date: isoDate(newDate),
+        name: newName.trim(),
+        amount: ((newAmountCents ?? 0) / 100).toFixed(2),
+        accountId: newAccountId ?? "",
+        categoryId: newCategory?.id ?? null,
+        notes: newNotes.trim(),
+        isIncome: newIsIncome,
+      }),
+    onSuccess: () => {
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      setAddOpen(false);
+      setNewName("");
+      setNewAmountCents(null);
+      setNewDate(new Date());
+      setNewCategory(null);
+      setNewNotes("");
+      setNewIsIncome(false);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.transactions.all });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.dashboard });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.budget.all });
+    },
+    onError: (err) => toast.show({ message: messageForError(err), variant: "error" }),
+  });
+
   const items: ListItem[] = useMemo(() => {
     const flat = (txns.data?.pages ?? []).flatMap((p) => p.transactions);
     const out: ListItem[] = [];
@@ -194,7 +242,17 @@ export default function TransactionsScreen() {
             >
               <Text className="font-sans text-sm font-semibold text-primary">Clear</Text>
             </Pressable>
-          ) : null}
+          ) : (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Add manual transaction"
+              onPress={() => setAddOpen(true)}
+              className="items-center justify-center active:opacity-70"
+              style={{ minHeight: MIN_TOUCH_TARGET, minWidth: MIN_TOUCH_TARGET }}
+            >
+              <Text className="font-sans text-2xl font-semibold text-primary">＋</Text>
+            </Pressable>
+          )}
         </View>
       </View>
 
@@ -361,6 +419,108 @@ export default function TransactionsScreen() {
             recategorize.mutate({ id: categorizeTarget.id, categoryId: category.id });
           }
           setCategorizeTarget(null);
+        }}
+      />
+
+      {/* Manual transaction create sheet */}
+      <BottomSheet isOpen={addOpen} onClose={() => setAddOpen(false)} snapPoints={[0.75, 0.95]}>
+        <ScrollView className="px-4" keyboardShouldPersistTaps="handled">
+          <Text className="mb-3 font-sans text-lg font-semibold text-foreground">
+            Add a transaction
+          </Text>
+          <Input
+            label="Description"
+            value={newName}
+            onChangeText={setNewName}
+            placeholder="e.g. Farmers market"
+            maxLength={200}
+          />
+          <View className="mt-3">
+            <CurrencyInput
+              label="Amount"
+              valueCents={newAmountCents}
+              onChangeCents={setNewAmountCents}
+            />
+          </View>
+          <View className="mt-3 flex-row gap-2">
+            <Chip
+              label="Expense"
+              active={!newIsIncome}
+              onPress={() => setNewIsIncome(false)}
+            />
+            <Chip label="Income" active={newIsIncome} onPress={() => setNewIsIncome(true)} />
+          </View>
+          <Text className="mb-1 mt-4 font-sans text-sm font-medium text-foreground">Date</Text>
+          <DateTimePicker
+            value={newDate}
+            mode="date"
+            maximumDate={new Date()}
+            onChange={(_e, d) => {
+              if (d) setNewDate(d);
+            }}
+          />
+          <Text className="mb-1 mt-4 font-sans text-sm font-medium text-foreground">Account</Text>
+          {accountsQuery.isLoading ? (
+            <SkeletonRow />
+          ) : (
+            <View className="flex-row flex-wrap gap-2">
+              {(accountsQuery.data?.accounts ?? []).map((a) => (
+                <Chip
+                  key={a.id}
+                  label={a.mask ? `${a.name} ··${a.mask}` : a.name}
+                  active={newAccountId === a.id}
+                  onPress={() => setNewAccountId(a.id)}
+                />
+              ))}
+            </View>
+          )}
+          <Text className="mb-1 mt-4 font-sans text-sm font-medium text-foreground">Category</Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Pick a category"
+            onPress={() => setNewCategoryPickerOpen(true)}
+            className="flex-row items-center justify-between rounded-xl border px-3 active:opacity-70"
+            style={{ minHeight: MIN_TOUCH_TARGET, borderColor: colors.border, backgroundColor: colors.surface }}
+          >
+            <Text className="font-sans text-sm text-foreground">
+              {newCategory ? `${newCategory.icon ?? ""} ${newCategory.name}`.trim() : "Uncategorized"}
+            </Text>
+            <Text className="font-sans text-sm text-muted-foreground">›</Text>
+          </Pressable>
+          <View className="mt-3">
+            <Input
+              label="Notes (optional)"
+              value={newNotes}
+              onChangeText={setNewNotes}
+              maxLength={500}
+              multiline
+            />
+          </View>
+          <View className="mt-5 pb-8">
+            <Button
+              onPress={() => createTxn.mutate()}
+              loading={createTxn.isPending}
+              disabled={
+                newName.trim().length === 0 ||
+                !newAmountCents ||
+                newAmountCents <= 0 ||
+                !newAccountId
+              }
+            >
+              Save transaction
+            </Button>
+          </View>
+        </ScrollView>
+      </BottomSheet>
+
+      {/* Category picker for the create sheet */}
+      <CategoryPickerSheet
+        isOpen={newCategoryPickerOpen}
+        selectedId={newCategory?.id}
+        onClose={() => setNewCategoryPickerOpen(false)}
+        onSelect={(category: Category) => {
+          setNewCategory(category);
+          setNewCategoryPickerOpen(false);
         }}
       />
     </Screen>

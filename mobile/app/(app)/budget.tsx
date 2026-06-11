@@ -72,10 +72,12 @@ interface CategorySheetProps {
   month: string; // YYYY-MM
   onClose: () => void;
   onSaveTarget: (categoryId: string, cents: number) => void;
+  /** Open the cover flow with this category as the destination. */
+  onCover: () => void;
 }
 
 /** Per-category detail sheet: recent transactions, target edit, 6-month trend. */
-function CategorySheet({ category, month, onClose, onSaveTarget }: CategorySheetProps) {
+function CategorySheet({ category, month, onClose, onSaveTarget, onCover }: CategorySheetProps) {
   const router = useRouter();
   const [draftCents, setDraftCents] = useState<number | null>(category.budgetedCents);
 
@@ -136,6 +138,18 @@ function CategorySheet({ category, month, onClose, onSaveTarget }: CategorySheet
           }}
           accessibilityLabel={`${category.name} monthly target`}
         />
+        {category.rolloverCents ? (
+          <Text className="mt-1 font-sans text-xs text-muted-foreground">
+            {category.rolloverCents > 0
+              ? `↻ Envelope this month is ${formatCurrency(category.budgetedCents)} — target plus ${formatCurrency(category.rolloverCents)} carried over from last month.`
+              : `↻ Envelope this month is ${formatCurrency(category.budgetedCents)} — target minus ${formatCurrency(Math.abs(category.rolloverCents))} of overspend carried from last month.`}
+          </Text>
+        ) : null}
+        <View className="mt-3">
+          <Button variant="ghost" size="sm" onPress={onCover}>
+            Move money into this envelope
+          </Button>
+        </View>
 
         <Text className="mb-2 mt-5 font-sans text-sm font-medium text-foreground">
           Last 6 months
@@ -210,6 +224,9 @@ export default function BudgetScreen() {
   const [newTargetCents, setNewTargetCents] = useState<number | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editCents, setEditCents] = useState<number | null>(null);
+  const [coverTargetId, setCoverTargetId] = useState<string | null>(null);
+  const [coverFromId, setCoverFromId] = useState<string | null>(null);
+  const [coverCents, setCoverCents] = useState<number | null>(null);
 
   const monthParam = `${month}-01`;
   const budgetKey = queryKeys.budget.month(month);
@@ -302,6 +319,20 @@ export default function BudgetScreen() {
     onError: (err) => toast.show({ message: messageForError(err), variant: "error" }),
   });
 
+  const cover = useMutation({
+    mutationFn: (vars: { fromCategoryId: string; toCategoryId: string; amountCents: number }) =>
+      api.budget.cover({ month: monthParam, ...vars }),
+    onSuccess: () => {
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      setCoverTargetId(null);
+      setCoverFromId(null);
+      setCoverCents(null);
+      void queryClient.invalidateQueries({ queryKey: budgetKey });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.dashboard });
+    },
+    onError: (err) => toast.show({ message: messageForError(err), variant: "error" }),
+  });
+
   const catById = useMemo(
     () => new Map<string, Category>((categoriesQuery.data?.categories ?? []).map((c) => [c.id, c])),
     [categoriesQuery.data],
@@ -317,6 +348,7 @@ export default function BudgetScreen() {
         icon: cat.icon,
         spentCents: b.spentCents,
         budgetedCents: b.amountCents + b.rolloverCents,
+        rolloverCents: b.rolloverCents,
         previousMonthSpentCents: b.previousMonthSpentCents,
       }];
     });
@@ -333,6 +365,7 @@ export default function BudgetScreen() {
 
   const totalSpent = rows.reduce((s, r) => s + r.spentCents, 0);
   const totalBudgeted = rows.reduce((s, r) => s + r.budgetedCents, 0);
+  const totalRollover = rows.reduce((s, r) => s + (r.rolloverCents ?? 0), 0);
   const remaining = totalBudgeted - totalSpent;
   const daysLeft = daysLeftInMonth(month);
   const insights = rows.filter((r) => {
@@ -415,6 +448,13 @@ export default function BudgetScreen() {
                 <Text className="mt-2 font-sans text-sm text-muted-foreground">
                   {formatCurrency(totalSpent)} spent of {formatCurrency(totalBudgeted)} budgeted
                 </Text>
+                {totalRollover !== 0 ? (
+                  <Text className="mt-0.5 font-sans text-xs text-muted-foreground">
+                    {totalRollover > 0
+                      ? `↻ includes ${formatCurrency(totalRollover, { compact: true })} carried over from last month`
+                      : `↻ ${formatCurrency(Math.abs(totalRollover), { compact: true })} overspend carried from last month`}
+                  </Text>
+                ) : null}
                 <Text
                   className="mt-0.5 font-sans text-sm font-semibold"
                   style={{ color: remaining >= 0 ? colors.primary : colors.danger }}
@@ -532,7 +572,93 @@ export default function BudgetScreen() {
             month={month}
             onClose={() => setOpenCategoryId(null)}
             onSaveTarget={onSaveTarget}
+            onCover={() => {
+              setCoverTargetId(openCategory.categoryId);
+              setOpenCategoryId(null);
+            }}
           />
+        ) : null}
+      </BottomSheet>
+
+      {/* Cover (move money between envelopes) sheet */}
+      <BottomSheet
+        isOpen={coverTargetId !== null}
+        onClose={() => {
+          setCoverTargetId(null);
+          setCoverFromId(null);
+          setCoverCents(null);
+        }}
+        snapPoints={[0.6, 0.9]}
+      >
+        {coverTargetId ? (
+          (() => {
+            const target = rows.find((r) => r.categoryId === coverTargetId);
+            const sources = rows.filter((r) => r.categoryId !== coverTargetId);
+            const from = sources.find((r) => r.categoryId === coverFromId) ?? null;
+            return (
+              <ScrollView className="px-4" keyboardShouldPersistTaps="handled">
+                <Text className="mb-1 font-sans text-lg font-semibold text-foreground">
+                  Move money into {target?.icon ?? ""} {target?.name ?? "this envelope"}
+                </Text>
+                <Text className="mb-3 font-sans text-xs text-muted-foreground">
+                  Pulls budget from another category for {monthLabel(month)} — your total
+                  budget stays the same.
+                </Text>
+                <Text className="mb-1 font-sans text-sm font-medium text-foreground">From</Text>
+                {sources.map((r) => {
+                  const left = r.budgetedCents - r.spentCents;
+                  const selected = r.categoryId === coverFromId;
+                  return (
+                    <Pressable
+                      key={r.categoryId}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Move from ${r.name}`}
+                      onPress={() => setCoverFromId(r.categoryId)}
+                      className="flex-row items-center justify-between rounded-xl px-3 active:opacity-70"
+                      style={{
+                        minHeight: MIN_TOUCH_TARGET,
+                        backgroundColor: selected ? colors.muted : "transparent",
+                        borderWidth: selected ? 1 : 0,
+                        borderColor: colors.primary,
+                      }}
+                    >
+                      <Text className="flex-1 font-sans text-sm text-foreground" numberOfLines={1}>
+                        {r.icon ?? "📊"} {r.name}
+                      </Text>
+                      <Text
+                        className="font-sans text-xs"
+                        style={{ color: left >= 0 ? colors.mutedForeground : colors.danger }}
+                      >
+                        {formatCurrency(left)} left
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+                <Text className="mb-1 mt-4 font-sans text-sm font-medium text-foreground">
+                  Amount
+                </Text>
+                <CurrencyInput valueCents={coverCents} onChangeCents={setCoverCents} />
+                <View className="mt-5 pb-6">
+                  <Button
+                    onPress={() => {
+                      if (!coverFromId || !coverCents || coverCents <= 0 || cover.isPending) return;
+                      cover.mutate({
+                        fromCategoryId: coverFromId,
+                        toCategoryId: coverTargetId,
+                        amountCents: coverCents,
+                      });
+                    }}
+                    loading={cover.isPending}
+                    disabled={!coverFromId || !coverCents || coverCents <= 0}
+                  >
+                    {from && coverCents
+                      ? `Move ${formatCurrency(coverCents)} from ${from.name}`
+                      : "Move money"}
+                  </Button>
+                </View>
+              </ScrollView>
+            );
+          })()
         ) : null}
       </BottomSheet>
 

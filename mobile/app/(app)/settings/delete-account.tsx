@@ -1,22 +1,23 @@
 import { useState } from "react";
 import { ScrollView, Text, View } from "react-native";
-import { useRouter } from "expo-router";
 import { useMutation } from "@tanstack/react-query";
 import { api, ApiError } from "@/lib/api";
 import { useAuthStore } from "@/stores/auth";
+import { ensureStepUp } from "@/lib/step-up";
 import { messageForError } from "@/lib/errors/messages";
 import { Screen } from "@/components/layout/Screen";
 import { Header } from "@/components/layout/Header";
+import { StepUpSheet } from "@/components/StepUpSheet";
 import { Button, Card, Input, useToast } from "@/components/ui";
 import { colors } from "@/constants/colors";
 
 const CONFIRM_WORD = "DELETE";
 
 export default function DeleteAccountScreen() {
-  const router = useRouter();
   const toast = useToast();
   const signOut = useAuthStore((s) => s.signOut);
   const [confirmText, setConfirmText] = useState("");
+  const [stepUpOpen, setStepUpOpen] = useState(false);
 
   const requestDeletion = useMutation({
     mutationFn: () => api.account.requestDeletion(),
@@ -28,21 +29,25 @@ export default function DeleteAccountScreen() {
       void signOut();
     },
     onError: (err) => {
-      // Account deletion is step-up gated server-side (specs/security.md);
-      // the mobile client has no step-up cookie flow yet, so route the user
-      // to the web settings page when the gate rejects us.
-      if (err instanceof ApiError && err.status === 403) {
-        toast.show({
-          message:
-            "For security, finish deleting your account from Settings on makeitcompound.com.",
-          variant: "info",
-        });
-        router.back();
+      // Step-up gate (specs/security.md) — collect a fresh TOTP code and
+      // retry. The full bearer step-up flow shipped 2026-06-10.
+      if (err instanceof ApiError && (err.code === "step_up_required" || err.status === 403)) {
+        setStepUpOpen(true);
         return;
       }
       toast.show({ message: messageForError(err), variant: "error" });
     },
   });
+
+  const startDeletion = async () => {
+    // Pre-mint from the current session when the user verified TOTP recently.
+    const status = await ensureStepUp();
+    if (status === "needs_code") {
+      setStepUpOpen(true);
+      return;
+    }
+    requestDeletion.mutate();
+  };
 
   return (
     <Screen keyboardAware>
@@ -70,13 +75,20 @@ export default function DeleteAccountScreen() {
               variant="danger"
               disabled={confirmText.trim() !== CONFIRM_WORD}
               loading={requestDeletion.isPending}
-              onPress={() => requestDeletion.mutate()}
+              onPress={() => void startDeletion()}
             >
               Delete my account
             </Button>
           </View>
         </Card>
       </ScrollView>
+
+      <StepUpSheet
+        isOpen={stepUpOpen}
+        onClose={() => setStepUpOpen(false)}
+        actionLabel="delete your account"
+        onVerified={() => requestDeletion.mutate()}
+      />
     </Screen>
   );
 }

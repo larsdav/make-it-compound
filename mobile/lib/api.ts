@@ -15,6 +15,7 @@
 import * as Sentry from "@sentry/react-native";
 import type {
   AccountsResponse,
+  BillsResponse,
   BudgetsResponse,
   BudgetPutBody,
   CategoriesResponse,
@@ -34,8 +35,10 @@ import type {
   MobileVersionResponse,
   MonthlyReportResponse,
   MonthlyReportsListResponse,
+  NetWorthMilestoneResponse,
   NetWorthSnapshotsResponse,
   NotificationsResponse,
+  SessionBriefResponse,
   PlaidLinkTokenResponse,
   RecurringResponse,
   SessionNoteCreateResponse,
@@ -49,8 +52,48 @@ import type {
   NotificationPreferencesPatch,
 } from "@compound/shared";
 import { getAccessToken } from "./supabase";
+import { getStepUpToken } from "./step-up-state";
 
 const BASE_URL = process.env.EXPO_PUBLIC_API_URL ?? "https://makeitcompound.com";
+
+/** lib/coach/action-items.ActionItem wire shape. */
+export interface ActionItem {
+  id: string;
+  coachId: string;
+  clientId: string;
+  title: string;
+  detail: string | null;
+  dueDate: string | null;
+  status: "open" | "done" | "dismissed";
+  completedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** lib/coach/goal-proposals.GoalProposal wire shape. */
+export interface GoalProposal {
+  id: string;
+  coachId: string;
+  clientId: string;
+  title: string;
+  rationale: string | null;
+  targetCents: number;
+  targetDate: string | null;
+  emoji: string | null;
+  status: "proposed" | "accepted" | "declined" | "withdrawn";
+  acceptedGoalId: string | null;
+  decidedAt: string | null;
+  createdAt: string;
+}
+
+/** lib/coach/cadence.CadenceRow wire shape. */
+export interface CoachCadence {
+  coachId: string;
+  clientId: string;
+  cadence: "weekly" | "biweekly" | "monthly" | "quarterly" | "off";
+  nextSessionAt: string | null;
+  lastBriefSentAt: string | null;
+}
 
 export class ApiError extends Error {
   constructor(
@@ -73,11 +116,16 @@ interface RequestOptions {
 
 async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const token = await getAccessToken();
+  const stepUp = getStepUpToken();
   const response = await fetch(`${BASE_URL}${path}`, {
     method: options.method ?? "GET",
     headers: {
       "Content-Type": "application/json",
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      // Step-up proof for gated routes (account delete, export, session
+      // revoke, recovery codes) — harmless elsewhere, so always attached
+      // while fresh.
+      ...(stepUp ? { "x-mic-step-up": stepUp } : {}),
     },
     body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
   });
@@ -200,6 +248,18 @@ export const api = {
   transactions: {
     list: (params: TransactionListParams = {}) =>
       request<TransactionsResponse>(`/api/transactions${q(params)}`),
+    /** Create a manual transaction (is_manual=1 — never touched by Plaid
+     *  sync). `amount` is a positive decimal STRING ("12.50") and `isIncome`
+     *  picks the sign — matches the web createTransaction action's contract. */
+    create: (body: {
+      date: string;
+      name: string;
+      amount: string;
+      accountId: string;
+      categoryId?: string | null;
+      notes?: string;
+      isIncome?: boolean;
+    }) => request<{ id: string }>("/api/transactions", { method: "POST", body: body as Json }),
     get: (id: string) => request<Transaction>(`/api/transactions/${id}`),
     update: (id: string, patch: TransactionPatch) =>
       request<{ transaction: Transaction }>(`/api/transactions/${id}`, {
@@ -229,20 +289,60 @@ export const api = {
       request<Json>("/api/budget", { method: "PUT", body: body as unknown as Json }),
     copyLastMonth: (month: string) =>
       request<Json>("/api/budget/copy-last-month", { method: "POST", body: { month } }),
+    /** Move budget between two envelopes for a month (YYYY-MM-01). Stable
+     *  error codes: same_category | missing_from | missing_to | insufficient. */
+    cover: (body: {
+      month: string;
+      fromCategoryId: string;
+      toCategoryId: string;
+      amountCents: number;
+      note?: string;
+    }) => request<{ id: string }>("/api/budget/cover", { method: "POST", body: body as Json }),
   },
 
   goals: {
     list: () => request<GoalsResponse>("/api/goals"),
     get: (id: string) => request<GoalDetailResponse>(`/api/goals/${id}`),
-    contribute: (id: string, body: Json) =>
-      request<Json>(`/api/goals/${id}/contribute`, { method: "POST", body }),
+    /** All amounts integer cents. `accountId` links balance-tracked progress. */
+    create: (body: {
+      title: string;
+      type?: "savings" | "emergency_fund" | "sinking_fund" | "debt_payoff";
+      emoji?: string | null;
+      targetAmount: number;
+      targetDate?: string | null;
+      color?: string;
+      isFamilyVisible?: boolean;
+      accountId?: string | null;
+    }) => request<{ id: string }>("/api/goals", { method: "POST", body: body as Json }),
+    update: (id: string, patch: Json) =>
+      request<Json>(`/api/goals/${id}`, { method: "PATCH", body: patch }),
+    remove: (id: string) => request<void>(`/api/goals/${id}`, { method: "DELETE" }),
+    /** `amount` is integer cents; negative = withdrawal. The server clamps
+     *  the running total to [0, target] and auto-completes at 100%. */
+    contribute: (id: string, body: { amount: number; note?: string | null }) =>
+      request<Json>(`/api/goals/${id}/contribute`, { method: "POST", body: body as Json }),
   },
 
   debts: {
     list: () => request<DebtsResponse>("/api/debts"),
     get: (id: string) => request<DebtDetailResponse>(`/api/debts/${id}`),
-    pay: (id: string, body: Json) =>
-      request<Json>(`/api/debts/${id}/pay`, { method: "POST", body }),
+    /** All amounts integer cents; APR in basis points (5.25% = 525). */
+    create: (body: {
+      name: string;
+      type: string;
+      balanceCents: number;
+      originalBalanceCents: number;
+      aprBasisPoints: number;
+      minPaymentCents: number;
+      payoffStrategy?: "avalanche" | "snowball";
+      accountId?: string | null;
+    }) => request<{ id: string }>("/api/debts", { method: "POST", body: body as Json }),
+    update: (id: string, patch: Json) =>
+      request<Json>(`/api/debts/${id}`, { method: "PATCH", body: patch }),
+    remove: (id: string) => request<void>(`/api/debts/${id}`, { method: "DELETE" }),
+    /** `amount` is integer cents; positive REDUCES the balance. */
+    pay: (id: string, body: { amount: number; note?: string | null }) =>
+      request<Json>(`/api/debts/${id}/pay`, { method: "POST", body: body as Json }),
   },
 
   insights: {
@@ -250,11 +350,124 @@ export const api = {
     wealthBuilding: () => request<WealthBuildingResponse>("/api/wealth-building"),
     /** Deterministic current-vs-3-month-average anomaly cards (max 5). */
     spending: () => request<SpendingInsightsResponse>("/api/insights/spending"),
+    /** Weekly AI insight card (7-day KV cache server-side). */
+    latest: () =>
+      request<{ insight: string; insightType: string; generatedAt: string; dismissed: boolean }>(
+        "/api/insights/latest",
+      ),
+    dismissLatest: () => request<Json>("/api/insights/latest", { method: "DELETE" }),
+  },
+
+  wins: {
+    /** This week's detected win (shared across the household; dismissal per-user). */
+    latest: () =>
+      request<{
+        win: { winType: string; winTitle: string; winNarrative: string; weekStart: string } | null;
+        dismissed: boolean;
+      }>("/api/wins/latest"),
+    dismiss: () => request<Json>("/api/wins/latest", { method: "DELETE" }),
+  },
+
+  ask: {
+    /** Deterministic "ask your money" — parses intent, runs one aggregate.
+     *  Unrecognised questions still 200 with a friendly hint. */
+    question: (question: string) =>
+      request<{ answer: string; understood: boolean; intent: Json | null }>("/api/ask", {
+        method: "POST",
+        body: { question },
+      }),
+  },
+
+  bills: {
+    /** Recurring bills + income (lib/recurring) — the bill-reminders surface. */
+    list: () => request<BillsResponse>("/api/bills"),
+  },
+
+  forecast: {
+    /** 12-week cash-flow projection — same builder as the web page. */
+    get: () =>
+      request<{
+        liquidCents: number;
+        lowBalanceCents: number;
+        hasData: boolean;
+        todayIso: string;
+        moreLowWeeks: number;
+        narratives: Record<string, string>;
+        discretionary: { weeklyAvgCents: number; weeklyStddevCents: number; weeksObserved: number };
+        wealthContributions: { savingMonthlyCents: number; investingMonthlyCents: number; totalMonthlyCents: number };
+        goalContribs: Array<{ goalId: string; goalName: string; monthlyAvgCents: number }>;
+        weeks: Array<{
+          weekLabel: string;
+          startDate: string;
+          endDate: string;
+          bills: Array<{ key: string; merchant: string; icon: string; cents: number }>;
+          income: Array<{ key: string; source: string; icon: string; cents: number }>;
+          plannedExpenses: Array<{ id: string; label: string; cents: number; occursOn: string }>;
+          plannedIncome: Array<{ id: string; label: string; cents: number; occursOn: string }>;
+          goalOutflowCents: number;
+          wealthOutflowCents: number;
+          discretionaryCents: number;
+        }>;
+      }>("/api/forecast"),
+  },
+
+  paySchedule: {
+    get: () =>
+      request<{
+        schedule: {
+          frequency: "weekly" | "biweekly" | "semimonthly" | "monthly";
+          anchorDate: string;
+          amountCents: number | null;
+        } | null;
+      }>("/api/pay-schedule"),
+    put: (body: {
+      frequency: "weekly" | "biweekly" | "semimonthly" | "monthly";
+      anchorDate: string;
+      amountCents?: number | null;
+    }) => request<Json>("/api/pay-schedule", { method: "PUT", body: body as Json }),
+    remove: () => request<void>("/api/pay-schedule", { method: "DELETE" }),
+  },
+
+  taxSummary: {
+    /** Deductible-spend rollup by tax line for one calendar year. */
+    get: (year: number) =>
+      request<{
+        year: number;
+        totalDeductibleCents: number;
+        totalSavingsCents: number;
+        marginalRateBp: number;
+        lines: Array<{
+          taxLine: string;
+          label: string;
+          totalCents: number;
+          estSavingsCents: number;
+          txCount: number;
+        }>;
+      }>(`/api/tax-summary${q({ year })}`),
+  },
+
+  transactionLinks: {
+    /** Auto-apply rule: payments at `merchant` reduce a debt / fund a goal. */
+    create: (body: {
+      targetKind: "debt" | "goal";
+      targetId: string;
+      merchant: string;
+      applyMode?: "full" | "fixed" | "principal";
+      fixedAmountCents?: number | null;
+    }) => request<{ id: string; pattern: string }>("/api/transaction-links", {
+      method: "POST",
+      body: body as Json,
+    }),
   },
 
   netWorth: {
-    /** Latest two monthly snapshots — drives the "vs last month" trend. */
-    snapshots: () => request<NetWorthSnapshotsResponse>("/api/net-worth/snapshot"),
+    /** Latest two monthly snapshots — drives the "vs last month" trend.
+     *  Pass `historyMonths` (1–24) to also get the oldest→newest `history`
+     *  array for the net-worth screen's trend list. */
+    snapshots: (historyMonths?: number) =>
+      request<NetWorthSnapshotsResponse>(
+        `/api/net-worth/snapshot${q({ history: historyMonths })}`,
+      ),
     /** Record this month's snapshot (mobile calls once per launch +
      *  on dashboard pull-to-refresh; idempotent upsert per month). */
     recordSnapshot: (body: { netWorthCents: number; assetsCents: number; debtsCents: number }) =>
@@ -264,10 +477,26 @@ export const api = {
   reports: {
     list: () => request<MonthlyReportsListResponse>("/api/reports/monthly"),
     get: (month: string) => request<MonthlyReportResponse>(`/api/reports/monthly/${month}`),
+    /** Absolute URL of the stored PDF (month = YYYY-MM). The caller downloads
+     *  it with FileSystem + a Bearer header (see lib/share-pdf.ts) — fetch()
+     *  can't hand a binary to the share sheet. 404 = no PDF for that month. */
+    pdfUrl: (month: string) => `${BASE_URL}/api/reports/monthly/${month}/pdf`,
+  },
+
+  milestones: {
+    /** This month's net-worth milestone banner (null when none). */
+    netWorth: () => request<NetWorthMilestoneResponse>("/api/milestones/net-worth"),
+    dismissNetWorth: (key: string) =>
+      request<Json>(`/api/milestones/net-worth${q({ key })}`, { method: "DELETE" }),
   },
 
   notifications: {
     list: () => request<NotificationsResponse>("/api/notifications"),
+    /** Short-lived token + wsUrl for the NotificationHub realtime socket. */
+    streamToken: () =>
+      request<{ token: string; wsUrl: string; expiresInSeconds: number }>(
+        "/api/notifications/token",
+      ),
     markRead: (id: string) =>
       request<Json>(`/api/notifications/${id}`, { method: "PATCH", body: { read: true } }),
     getPreferences: () =>
@@ -289,12 +518,46 @@ export const api = {
 
   household: {
     get: () => request<HouseholdResponse>("/api/household"),
+    invite: (email: string, householdName?: string) =>
+      request<{ ok: boolean }>("/api/household/invite", {
+        method: "POST",
+        body: { email, ...(householdName ? { householdName } : {}) },
+      }),
+    removeMember: (memberId: string) =>
+      request<{ ok: boolean }>("/api/household/members", {
+        method: "DELETE",
+        body: { memberId },
+      }),
   },
 
   profile: {
     get: () => request<ProfileResponse>("/api/profile"),
     update: (patch: ProfilePatch) =>
       request<Json>("/api/profile", { method: "PATCH", body: patch as Json }),
+    /** Multipart upload — the server resizes to 128px WebP + stores in R2.
+     *  `uri` is a local file uri from expo-image-picker. */
+    uploadAvatar: async (uri: string, mimeType: string) => {
+      const token = await getAccessToken();
+      const form = new FormData();
+      // RN's FormData file part — not a web File object.
+      form.append("image", {
+        uri,
+        name: `avatar.${mimeType.split("/")[1] ?? "jpg"}`,
+        type: mimeType,
+      } as unknown as Blob);
+      const response = await fetch(`${BASE_URL}/api/profile/avatar`, {
+        method: "POST",
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        body: form,
+      });
+      if (!response.ok) {
+        let body: { error?: string; code?: string } = {};
+        try { body = (await response.json()) as typeof body; } catch { /* non-JSON */ }
+        throw new ApiError(response.status, body.code ?? "unknown", body.error ?? `HTTP ${response.status}`);
+      }
+      return (await response.json()) as { url: string; key: string; bytes: number };
+    },
+    deleteAvatar: () => request<{ ok: boolean }>("/api/profile/avatar", { method: "DELETE" }),
   },
 
   onboarding: {
@@ -317,9 +580,53 @@ export const api = {
   },
 
   account: {
-    /** Schedules account deletion (grace window server-side). */
+    /** Schedules account deletion (grace window server-side). Step-up
+     *  gated — 401 code `step_up_required` means run ensureStepUp first. */
     requestDeletion: () =>
       request<Json>("/api/account/delete", { method: "POST", body: {} }),
+    /** Queue a full data export (json|csv). Step-up gated. The file is
+     *  emailed + downloadable at /api/account/export/[id]/download. */
+    requestExport: (format: "json" | "csv") =>
+      request<{ ok: boolean; exportId: string }>("/api/account/export", {
+        method: "POST",
+        body: { format },
+      }),
+  },
+
+  auth: {
+    /** Mint a bearer step-up proof from a fresh totp `amr` claim. Stable
+     *  error codes: mfa_not_enrolled | mfa_required | unavailable. */
+    stepUp: () =>
+      request<{ token: string; expiresInMs: number }>("/api/auth/step-up", {
+        method: "POST",
+        body: {},
+      }),
+    recoveryCodeStatus: () => request<{ unused: number }>("/api/auth/recovery-codes"),
+    /** Regenerate recovery codes (step-up gated; returns codes ONCE). */
+    regenerateRecoveryCodes: () =>
+      request<{ codes: string[] }>("/api/auth/recovery-codes", { method: "POST", body: {} }),
+  },
+
+  sessions: {
+    list: () =>
+      request<{
+        sessions: Array<{
+          id: string;
+          createdAt: string;
+          lastActiveAt: string;
+          ip: string | null;
+          deviceLabel: string | null;
+          userAgent: string | null;
+          isCurrent: boolean;
+        }>;
+      }>("/api/sessions"),
+    /** Step-up gated. Stable codes: step_up_required | current_session. */
+    revoke: (id: string) => request<{ ok: boolean }>(`/api/sessions/${id}`, { method: "DELETE" }),
+    revokeOthers: () =>
+      request<{ ok: boolean; revoked: number }>("/api/sessions/revoke-others", {
+        method: "POST",
+        body: {},
+      }),
   },
 
   legal: {
@@ -330,6 +637,29 @@ export const api = {
       request<{ ok: boolean; reaccepted: string[] }>("/api/legal/reaccept", {
         method: "POST",
         body: { accepted: true },
+      }),
+  },
+
+  // ── Client side of coach workflows ──────────────────────────────────────
+  actionItems: {
+    /** Items the caller's coach assigned to THEM. */
+    list: () =>
+      request<{ items: ActionItem[] }>("/api/action-items"),
+    setStatus: (id: string, status: "open" | "done") =>
+      request<{ ok: boolean }>(`/api/action-items/${id}`, {
+        method: "PATCH",
+        body: { status },
+      }),
+  },
+
+  goalProposals: {
+    /** Open proposals from the caller's coach. */
+    list: () => request<{ proposals: GoalProposal[] }>("/api/goal-proposals"),
+    /** 409 code `already_decided` when raced. Accept returns the new goalId. */
+    decide: (id: string, decision: "accept" | "decline") =>
+      request<{ ok: boolean; goalId?: string }>(`/api/goal-proposals/${id}`, {
+        method: "POST",
+        body: { decision },
       }),
   },
 
@@ -374,6 +704,18 @@ export const api = {
     /** Read-only client transactions — same params/shape as GET /api/transactions. */
     getClientTransactions: (clientId: string, params: TransactionListParams = {}) =>
       request<TransactionsResponse>(`/api/coach/clients/${clientId}/transactions${q(params)}`),
+    /** Absolute URLs for the coach PDF exports (caller shares via
+     *  lib/share-pdf.ts with the Bearer header). */
+    snapshotPdfUrl: (clientId: string) =>
+      `${BASE_URL}/api/coach/clients/${clientId}/snapshot-pdf`,
+    complianceExportUrl: (clientId: string) =>
+      `${BASE_URL}/api/coach/clients/${clientId}/compliance-export`,
+    /** AI pre-session brief (4h server cache; `refresh` forces a regenerate —
+     *  rate-limited to 10/min per coach-client pair). */
+    getSessionBrief: (clientId: string, refresh = false) =>
+      request<SessionBriefResponse>(
+        `/api/coach/clients/${clientId}/session-brief${refresh ? "?refresh=1" : ""}`,
+      ),
     /** Coach-private session notes, newest first. */
     getNotes: (clientId: string) =>
       request<SessionNotesResponse>(`/api/coach/clients/${clientId}/notes`),
@@ -389,6 +731,54 @@ export const api = {
       }),
     deleteNote: (clientId: string, noteId: string) =>
       request<void>(`/api/coach/clients/${clientId}/notes/${noteId}`, { method: "DELETE" }),
+    // ── Coach workflows (action items / proposals / cadence) ─────────────
+    getActionItems: (clientId: string) =>
+      request<{ items: ActionItem[] }>(`/api/coach/clients/${clientId}/action-items`),
+    createActionItem: (
+      clientId: string,
+      body: { title: string; detail?: string | null; dueDate?: string | null },
+    ) =>
+      request<{ id: string }>(`/api/coach/clients/${clientId}/action-items`, {
+        method: "POST",
+        body: body as Json,
+      }),
+    updateActionItem: (
+      clientId: string,
+      itemId: string,
+      body: { title?: string; detail?: string | null; dueDate?: string | null; status?: "open" | "done" },
+    ) =>
+      request<{ ok: boolean }>(`/api/coach/clients/${clientId}/action-items/${itemId}`, {
+        method: "PATCH",
+        body: body as Json,
+      }),
+    dismissActionItem: (clientId: string, itemId: string) =>
+      request<{ ok: boolean }>(`/api/coach/clients/${clientId}/action-items/${itemId}`, {
+        method: "DELETE",
+      }),
+    getGoalProposals: (clientId: string) =>
+      request<{ proposals: GoalProposal[] }>(`/api/coach/clients/${clientId}/goal-proposals`),
+    proposeGoal: (
+      clientId: string,
+      body: { title: string; rationale?: string | null; targetCents: number; targetDate?: string | null; emoji?: string | null },
+    ) =>
+      request<{ id: string }>(`/api/coach/clients/${clientId}/goal-proposals`, {
+        method: "POST",
+        body: body as Json,
+      }),
+    withdrawGoalProposal: (clientId: string, proposalId: string) =>
+      request<{ ok: boolean }>(`/api/coach/clients/${clientId}/goal-proposals/${proposalId}`, {
+        method: "DELETE",
+      }),
+    getCadence: (clientId: string) =>
+      request<{ cadence: CoachCadence | null }>(`/api/coach/clients/${clientId}/cadence`),
+    setCadence: (
+      clientId: string,
+      body: { cadence: CoachCadence["cadence"]; nextSessionAt?: string | null },
+    ) =>
+      request<{ ok: boolean }>(`/api/coach/clients/${clientId}/cadence`, {
+        method: "PUT",
+        body: body as Json,
+      }),
     /** Email a client invitation (plan-limit enforced server-side; stable
      *  error codes: client_limit_reached | no_active_coach_subscription |
      *  invite_email_failed). */

@@ -12,6 +12,8 @@ import { usePlaidLink } from "@/hooks/usePlaidLink";
 import { messageForError } from "@/lib/errors/messages";
 import { queryClient } from "@/lib/queryClient";
 import { Screen } from "@/components/layout/Screen";
+import { WeeklyPulse } from "@/components/WeeklyPulse";
+import { CoachTasksCard } from "@/components/CoachTasksCard";
 import {
   Button,
   Card,
@@ -106,7 +108,7 @@ function DashboardSkeleton() {
 export default function DashboardScreen() {
   const router = useRouter();
   const toast = useToast();
-  const { profile } = useCurrentUser();
+  const { profile, unreadCount } = useCurrentUser();
   const { openPlaidLink } = usePlaidLink();
   const [nudgeDismissedAt, setNudgeDismissedAt] = useState<number | null>(null);
   const [nudgeLoaded, setNudgeLoaded] = useState(false);
@@ -129,7 +131,7 @@ export default function DashboardScreen() {
   });
   const netWorthQuery = useQuery({
     queryKey: queryKeys.netWorth,
-    queryFn: api.netWorth.snapshots,
+    queryFn: () => api.netWorth.snapshots(),
     staleTime: 30 * 60 * 1000,
   });
 
@@ -252,6 +254,27 @@ export default function DashboardScreen() {
           </Text>
           <Pressable
             accessibilityRole="button"
+            accessibilityLabel={
+              unreadCount > 0 ? `Notifications, ${unreadCount} unread` : "Notifications"
+            }
+            onPress={() => router.push("/(app)/notifications")}
+            className="items-center justify-center active:opacity-70"
+            style={{ minHeight: MIN_TOUCH_TARGET, minWidth: MIN_TOUCH_TARGET }}
+          >
+            <Text className="text-2xl">🔔</Text>
+            {unreadCount > 0 ? (
+              <View
+                className="absolute right-1 top-1 items-center justify-center rounded-full px-1"
+                style={{ minWidth: 16, height: 16, backgroundColor: colors.danger }}
+              >
+                <Text className="font-sans text-[10px] font-bold text-white">
+                  {unreadCount > 9 ? "9+" : unreadCount}
+                </Text>
+              </View>
+            ) : null}
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
             accessibilityLabel="Settings"
             onPress={() => router.push("/(app)/settings")}
             className="items-center justify-center active:opacity-70"
@@ -303,8 +326,8 @@ export default function DashboardScreen() {
                 style={{ color: d.savedCents >= 0 ? colors.success : colors.danger }}
               />
             </Card>
-            <Card style={{ flex: 1 }}>
-              <Text className="font-sans text-xs text-muted-foreground">Net worth</Text>
+            <Card style={{ flex: 1 }} onPress={() => router.push("/(app)/net-worth")}>
+              <Text className="font-sans text-xs text-muted-foreground">Net worth →</Text>
               <CurrencyDisplay
                 amountCents={netWorthCents}
                 size="md"
@@ -327,6 +350,43 @@ export default function DashboardScreen() {
             </Card>
           </View>
         </View>
+
+        {/* Quick links to the secondary money screens */}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={{ paddingHorizontal: 16, gap: 8 }}
+          className="mt-4"
+        >
+          {(
+            [
+              { icon: "✨", label: "Ask", href: "/(app)/ask" },
+              { icon: "🎯", label: "Goals", href: "/(app)/goals" },
+              { icon: "💳", label: "Debts", href: "/(app)/debts" },
+              { icon: "📅", label: "Bills", href: "/(app)/bills" },
+              { icon: "🔮", label: "Forecast", href: "/(app)/forecast" },
+              { icon: "📊", label: "Reports", href: "/(app)/reports" },
+              { icon: "📈", label: "Analytics", href: "/(app)/analytics" },
+              { icon: "🔁", label: "Subscriptions", href: "/(app)/subscriptions" },
+              { icon: "💹", label: "Net worth", href: "/(app)/net-worth" },
+            ] as const
+          ).map((l) => (
+            <Pressable
+              key={l.label}
+              accessibilityRole="button"
+              onPress={() => router.push(l.href)}
+              className="flex-row items-center gap-1.5 rounded-full border px-4 active:opacity-70"
+              style={{
+                minHeight: MIN_TOUCH_TARGET - 6,
+                borderColor: colors.border,
+                backgroundColor: colors.surface,
+              }}
+            >
+              <Text>{l.icon}</Text>
+              <Text className="font-sans text-sm font-medium text-foreground">{l.label}</Text>
+            </Pressable>
+          ))}
+        </ScrollView>
 
         {/* Top categories */}
         <View className="mt-5">
@@ -412,6 +472,12 @@ export default function DashboardScreen() {
             )}
           </Card>
         </View>
+
+        {/* Weekly AI insight + win (server-cached weekly; dismiss syncs to web) */}
+        <WeeklyPulse />
+
+        {/* Coach-assigned action items + goal proposals (renders nothing without a coach) */}
+        <CoachTasksCard />
 
         {/* Spending insights — only when the server found something to say */}
         {(insightsQuery.data?.insights.length ?? 0) > 0 ? (

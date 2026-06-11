@@ -69,3 +69,21 @@ export async function getApiUser(): Promise<ApiUser | null> {
   if (!user) return null;
   return { id: user.id, email: user.email ?? "" };
 }
+
+/**
+ * The caller's Supabase session id (`session_id` JWT claim) when the request
+ * carries a bearer token; null on the cookie path or when unverifiable.
+ * Used by the sessions mirrors to mark/protect the caller's own session.
+ */
+export async function getApiCallerSid(): Promise<string | null> {
+  try {
+    const h = await headers();
+    const auth = h.get("authorization");
+    if (!auth?.startsWith("Bearer ")) return null;
+    const { verifyAccessTokenString } = await import("@/lib/auth/jwt-fast");
+    const fast = await verifyAccessTokenString(auth.slice("Bearer ".length).trim());
+    return fast?.sid ?? null;
+  } catch {
+    return null;
+  }
+}

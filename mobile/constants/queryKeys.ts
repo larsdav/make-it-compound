@@ -28,9 +28,20 @@ export const queryKeys = {
     detail: (id: string) => ["debts", id] as const,
   },
   recurring: ["recurring"] as const,
+  paySchedule: ["pay-schedule"] as const,
+  bills: ["bills"] as const,
+  forecast: ["forecast"] as const,
+  sessions: ["sessions"] as const,
+  recoveryCodes: ["recovery-codes"] as const,
+  mfaFactors: ["mfa-factors"] as const,
+  taxSummary: (year: number) => ["tax-summary", year] as const,
+  weeklyInsight: ["insights", "weekly"] as const,
+  weeklyWin: ["wins", "weekly"] as const,
   wealthBuilding: ["wealth-building"] as const,
   spendingInsights: ["insights", "spending"] as const,
   netWorth: ["net-worth"] as const,
+  netWorthHistory: ["net-worth", "history"] as const,
+  netWorthMilestone: ["net-worth", "milestone"] as const,
   reports: {
     all: ["reports"] as const,
     month: (month: string) => ["reports", month] as const,
@@ -54,6 +65,16 @@ export const queryKeys = {
       transactions: (clientId: string, filters: Record<string, string | number | undefined>) =>
         ["coach", "clients", clientId, "transactions", filters] as const,
       notes: (clientId: string) => ["coach", "clients", clientId, "notes"] as const,
+      sessionBrief: (clientId: string) =>
+        ["coach", "clients", clientId, "session-brief"] as const,
+      actionItems: (clientId: string) =>
+        ["coach", "clients", clientId, "action-items"] as const,
+      goalProposals: (clientId: string) =>
+        ["coach", "clients", clientId, "goal-proposals"] as const,
+      cadence: (clientId: string) => ["coach", "clients", clientId, "cadence"] as const,
     },
   },
+  // Client side of coach workflows
+  myActionItems: ["action-items"] as const,
+  myGoalProposals: ["goal-proposals"] as const,
 } as const;

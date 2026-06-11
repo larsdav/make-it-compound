@@ -1,0 +1,158 @@
+import { useMemo } from "react";
+import { RefreshControl, ScrollView, Text, View } from "react-native";
+import { useQuery } from "@tanstack/react-query";
+import { formatCurrency } from "@compound/shared";
+import { api } from "@/lib/api";
+import { queryKeys } from "@/constants/queryKeys";
+import { Screen } from "@/components/layout/Screen";
+import { Header } from "@/components/layout/Header";
+import { Badge, Card, EmptyState, ErrorState, Skeleton } from "@/components/ui";
+import { colors } from "@/constants/colors";
+
+/**
+ * 12-week cash-flow forecast — same lib/forecast-build.ts projection as the
+ * web page (via GET /api/forecast). Mobile renders the default scenario
+ * (no toggles); web remains the place for what-if exploration.
+ */
+export default function ForecastScreen() {
+  const forecast = useQuery({
+    queryKey: queryKeys.forecast,
+    queryFn: api.forecast.get,
+    staleTime: 30 * 60 * 1000,
+  });
+
+  const running = useMemo(() => {
+    const f = forecast.data;
+    if (!f) return [];
+    let bal = f.liquidCents;
+    return f.weeks.map((w) => {
+      const out =
+        w.bills.reduce((s, b) => s + b.cents, 0) +
+        w.plannedExpenses.reduce((s, e) => s + e.cents, 0) +
+        w.goalOutflowCents +
+        w.wealthOutflowCents +
+        w.discretionaryCents;
+      const inn =
+        w.income.reduce((s, i) => s + i.cents, 0) +
+        w.plannedIncome.reduce((s, i) => s + i.cents, 0);
+      bal = bal + inn - out;
+      return { week: w, inCents: inn, outCents: out, balanceCents: bal };
+    });
+  }, [forecast.data]);
+
+  if (forecast.isLoading) {
+    return (
+      <Screen>
+        <Header title="Forecast" />
+        <View className="gap-3 px-4 pt-2">
+          <Skeleton width="100%" height={120} borderRadius={16} />
+          <Skeleton width="100%" height={300} borderRadius={16} />
+        </View>
+      </Screen>
+    );
+  }
+  if (forecast.isError || !forecast.data) {
+    return (
+      <Screen>
+        <Header title="Forecast" />
+        <ErrorState onRetry={() => void forecast.refetch()} />
+      </Screen>
+    );
+  }
+
+  const f = forecast.data;
+  const lowWeeks = running.filter((r) => r.balanceCents < f.lowBalanceCents);
+
+  return (
+    <Screen>
+      <Header title="Forecast" />
+      <ScrollView
+        contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: 32 }}
+        refreshControl={
+          <RefreshControl
+            refreshing={forecast.isRefetching}
+            onRefresh={() => void forecast.refetch()}
+            tintColor={colors.primary}
+          />
+        }
+      >
+        {!f.hasData ? (
+          <EmptyState
+            icon="🔮"
+            title="Not enough history yet"
+            body="The forecast needs a few weeks of transactions to learn your bills, income, and spending rhythm. Check back soon."
+          />
+        ) : (
+          <>
+            <Card>
+              <Text className="font-sans text-xs text-muted-foreground">Liquid cash today</Text>
+              <Text className="font-sans text-2xl font-bold text-foreground">
+                {formatCurrency(f.liquidCents)}
+              </Text>
+              <Text className="mt-1 font-sans text-xs text-muted-foreground">
+                {lowWeeks.length === 0
+                  ? "No low weeks in the next 12 — steady ahead."
+                  : `${lowWeeks.length + f.moreLowWeeks} ${lowWeeks.length + f.moreLowWeeks === 1 ? "week" : "weeks"} could dip below your ${formatCurrency(f.lowBalanceCents, { compact: true })} cushion.`}
+              </Text>
+              {f.wealthContributions.totalMonthlyCents > 0 ? (
+                <Text className="mt-1 font-sans text-xs" style={{ color: colors.success }}>
+                  On pace to set aside{" "}
+                  {formatCurrency(f.wealthContributions.totalMonthlyCents, { compact: true })}/mo
+                  toward your future.
+                </Text>
+              ) : null}
+            </Card>
+
+            {running.map(({ week, inCents, outCents, balanceCents }) => {
+              const low = balanceCents < f.lowBalanceCents;
+              const narrative = f.narratives[week.startDate];
+              return (
+                <Card
+                  key={week.startDate}
+                  style={{ marginTop: 10, ...(low ? { borderWidth: 1, borderColor: colors.warning } : {}) }}
+                >
+                  <View className="flex-row items-center justify-between">
+                    <Text className="font-sans text-sm font-semibold text-foreground">
+                      {week.weekLabel}
+                    </Text>
+                    {low ? <Badge label="Low week" variant="warning" /> : null}
+                  </View>
+                  <View className="mt-2 flex-row justify-between">
+                    <Text className="font-sans text-xs" style={{ color: colors.success }}>
+                      +{formatCurrency(inCents, { compact: true })} in
+                    </Text>
+                    <Text className="font-sans text-xs" style={{ color: colors.danger }}>
+                      −{formatCurrency(outCents, { compact: true })} out
+                    </Text>
+                    <Text
+                      className="font-sans text-xs font-semibold"
+                      style={{ color: low ? colors.warning : colors.foreground }}
+                    >
+                      ends ~{formatCurrency(balanceCents, { compact: true })}
+                    </Text>
+                  </View>
+                  {week.bills.length > 0 ? (
+                    <Text className="mt-2 font-sans text-xs text-muted-foreground" numberOfLines={2}>
+                      {week.bills.map((b) => `${b.icon} ${b.merchant} ${formatCurrency(b.cents, { compact: true })}`).join("  ·  ")}
+                    </Text>
+                  ) : null}
+                  {narrative ? (
+                    <View className="mt-2 rounded-xl px-3 py-2" style={{ backgroundColor: "#FEF3C7" }}>
+                      <Text className="font-sans text-xs" style={{ color: colors.warning }}>
+                        {narrative}
+                      </Text>
+                    </View>
+                  ) : null}
+                </Card>
+              );
+            })}
+            <Text className="mt-4 text-center font-sans text-xs text-muted-foreground">
+              Projection from your recurring bills, income cadence, and typical weekly spending —
+              explore what-if scenarios on the web app.
+            </Text>
+          </>
+        )}
+      </ScrollView>
+    </Screen>
+  );
+}

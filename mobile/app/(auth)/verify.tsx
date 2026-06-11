@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Text, View } from "react-native";
+import { Text, TextInput, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import * as Linking from "expo-linking";
 import * as Sentry from "@sentry/react-native";
+import * as Haptics from "expo-haptics";
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
@@ -13,13 +14,18 @@ import Animated, {
 import { supabase } from "../../lib/supabase";
 import { Button, useToast } from "../../components/ui";
 import { Screen, Header } from "../../components/layout";
+import { colors } from "../../constants/colors";
 
 const RESEND_COOLDOWN_S = 60;
+const CODE_LENGTH = 6;
 
 /**
- * "Check your email" + the deep-link landing pad. The magic link opens
- * compound://auth/verify?token_hash=...&type=magiclink — verified here via
- * verifyOtp. MFA-enrolled users continue to /(auth)/mfa.
+ * "Check your email" + both ways in:
+ * - Deep link: compound://auth/verify?token_hash=...&type=magiclink (tapped on
+ *   this device) — verified via verifyOtp({ token_hash }).
+ * - 6-digit code: the same email shows {{ .Token }} for when it's read on a
+ *   different device (or an emulator) — verified via verifyOtp({ email, token }).
+ * MFA-enrolled users continue to /(auth)/mfa.
  */
 export default function VerifyScreen() {
   const router = useRouter();
@@ -28,6 +34,11 @@ export default function VerifyScreen() {
   const [cooldown, setCooldown] = useState(RESEND_COOLDOWN_S);
   const [verifying, setVerifying] = useState(false);
   const handled = useRef(false);
+
+  const inputs = useRef<(TextInput | null)[]>([]);
+  const [digits, setDigits] = useState<string[]>(Array(CODE_LENGTH).fill(""));
+  const [codeError, setCodeError] = useState(false);
+  const code = digits.join("");
 
   // Pulsing mail icon.
   const scale = useSharedValue(1);
@@ -46,6 +57,16 @@ export default function VerifyScreen() {
     return () => clearTimeout(t);
   }, [cooldown]);
 
+  /** Post-verification routing shared by both paths: TOTP challenge or app. */
+  const completeSignIn = useCallback(async () => {
+    const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+    if (aal?.nextLevel === "aal2" && aal.nextLevel !== aal.currentLevel) {
+      router.replace("/(auth)/mfa");
+    } else {
+      router.replace("/(app)");
+    }
+  }, [router]);
+
   const handleUrl = useCallback(
     async (url: string) => {
       if (handled.current) return;
@@ -62,15 +83,7 @@ export default function VerifyScreen() {
           type: "magiclink",
         });
         if (error) throw error;
-
-        // MFA check: aal2 required but current level aal1 → TOTP challenge.
-        const { data: aal } =
-          await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
-        if (aal?.nextLevel === "aal2" && aal.nextLevel !== aal.currentLevel) {
-          router.replace("/(auth)/mfa");
-        } else {
-          router.replace("/(app)");
-        }
+        await completeSignIn();
       } catch (err) {
         handled.current = false;
         Sentry.captureException(err);
@@ -82,7 +95,7 @@ export default function VerifyScreen() {
         setVerifying(false);
       }
     },
-    [router, toast],
+    [completeSignIn, toast],
   );
 
   // Cold start (app opened by the link) + warm start (already running).
@@ -93,6 +106,66 @@ export default function VerifyScreen() {
     const sub = Linking.addEventListener("url", (event) => void handleUrl(event.url));
     return () => sub.remove();
   }, [handleUrl]);
+
+  const verifyCode = useCallback(
+    async (otp: string) => {
+      if (handled.current || !email) return;
+      handled.current = true;
+      setVerifying(true);
+      try {
+        const { error } = await supabase.auth.verifyOtp({
+          email,
+          token: otp,
+          type: "email",
+        });
+        if (error) {
+          handled.current = false;
+          setCodeError(true);
+          setDigits(Array(CODE_LENGTH).fill(""));
+          inputs.current[0]?.focus();
+          void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+          return;
+        }
+        await completeSignIn();
+      } catch (err) {
+        handled.current = false;
+        Sentry.captureException(err);
+        toast.show({ message: "Couldn't verify your code. Try again.", variant: "error" });
+      } finally {
+        setVerifying(false);
+      }
+    },
+    [completeSignIn, email, toast],
+  );
+
+  const setDigit = (index: number, value: string) => {
+    // Paste support: a 6-char numeric paste into any cell fills all cells.
+    const numeric = value.replace(/\D/g, "");
+    let next: string[];
+    if (numeric.length === CODE_LENGTH) {
+      next = numeric.split("");
+      inputs.current[CODE_LENGTH - 1]?.focus();
+    } else {
+      next = [...digits];
+      next[index] = numeric.slice(-1);
+      if (numeric && index < CODE_LENGTH - 1) inputs.current[index + 1]?.focus();
+    }
+    setDigits(next);
+    setCodeError(false);
+    const full = next.join("");
+    if (full.length === CODE_LENGTH && next.every((d) => d !== "")) {
+      void verifyCode(full);
+    }
+  };
+
+  const onKeyPress = (index: number, key: string) => {
+    if (key === "Backspace" && !digits[index] && index > 0) {
+      inputs.current[index - 1]?.focus();
+      const next = [...digits];
+      next[index - 1] = "";
+      setDigits(next);
+    }
+  };
 
   const resend = async () => {
     if (cooldown > 0 || !email) return;
@@ -110,19 +183,56 @@ export default function VerifyScreen() {
   };
 
   return (
-    <Screen>
+    <Screen keyboardAware>
       <Header title="" />
-      <View className="flex-1 items-center px-8 pt-16">
+      <View className="flex-1 items-center px-8 pt-12">
         <Animated.View style={pulse}>
           <Text className="text-6xl">✉️</Text>
         </Animated.View>
-        <Text className="mt-8 text-center font-sans text-3xl font-bold text-foreground">
+        <Text className="mt-6 text-center font-sans text-3xl font-bold text-foreground">
           Check your email
         </Text>
         <Text className="mt-3 text-center font-sans text-base text-muted-foreground">
-          We sent a sign-in link to{"\n"}
+          We sent a sign-in link and a 6-digit code to{"\n"}
           <Text className="font-semibold text-foreground">{email ?? "your inbox"}</Text>
         </Text>
+
+        {email ? (
+          <View className="mt-8 w-full">
+            <Text className="mb-3 text-center font-sans text-sm text-muted-foreground">
+              Enter the code from the email
+            </Text>
+            <View className="flex-row justify-between">
+              {digits.map((digit, index) => (
+                <TextInput
+                  key={index}
+                  ref={(el) => {
+                    inputs.current[index] = el;
+                  }}
+                  accessibilityLabel={`Digit ${index + 1} of ${CODE_LENGTH}`}
+                  value={digit}
+                  editable={!verifying}
+                  maxLength={CODE_LENGTH} // allow paste; setDigit trims to 1
+                  keyboardType="number-pad"
+                  onChangeText={(value) => setDigit(index, value)}
+                  onKeyPress={({ nativeEvent }) => onKeyPress(index, nativeEvent.key)}
+                  className="h-14 w-12 rounded-xl bg-surface text-center font-sans text-2xl font-semibold text-foreground"
+                  style={{
+                    borderWidth: 1.5,
+                    borderColor: codeError ? colors.danger : digit ? colors.primary : colors.border,
+                    fontFamily: "Inter",
+                  }}
+                />
+              ))}
+            </View>
+            {codeError ? (
+              <Text accessibilityRole="alert" className="mt-3 text-center font-sans text-sm text-danger">
+                That code is incorrect or expired
+              </Text>
+            ) : null}
+          </View>
+        ) : null}
+
         {verifying ? (
           <Text className="mt-6 font-sans text-sm text-muted-foreground">Signing you in…</Text>
         ) : null}
@@ -133,7 +243,7 @@ export default function VerifyScreen() {
             disabled={cooldown > 0}
             onPress={() => void resend()}
           >
-            {cooldown > 0 ? `Resend link (${cooldown}s)` : "Resend link"}
+            {cooldown > 0 ? `Resend email (${cooldown}s)` : "Resend email"}
           </Button>
           <Button variant="ghost" size="md" onPress={() => router.replace("/(auth)/login")}>
             Use a different email

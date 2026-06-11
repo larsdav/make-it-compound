@@ -36,6 +36,9 @@ export async function GET(): Promise<NextResponse> {
       display:         b.merchant,
       monthlyCents,
       frequencyMonths: b.frequencyMonths || 1,
+      // Sub-monthly cadence passthrough (7 = weekly, 14 = biweekly) so
+      // clients can label "Weekly" instead of the pro-rated "Monthly".
+      frequencyDays:   b.frequencyDays ?? null,
       lastSeenDate:    b.lastDate,
       typicalDay:      b.typicalDay,
       category:        b.category ?? null,

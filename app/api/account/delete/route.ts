@@ -33,7 +33,7 @@ export async function POST(req: NextRequest) {
   // Step-up — account deletion is the most destructive action a user can
   // take. Require a fresh MFA proof when an MFA factor is enrolled. Users
   // without MFA still pass the type-to-confirm gate below.
-  const stepUp = await requireRecentMfa({ returnTo: "/app/settings" });
+  const stepUp = await requireRecentMfa({ returnTo: "/app/settings", userId: user.id });
   if (!stepUp.ok) {
     void auditAction({
       userId:  user.id,

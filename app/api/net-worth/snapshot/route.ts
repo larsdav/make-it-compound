@@ -71,19 +71,28 @@ export async function POST(req: NextRequest) {
  * a "vs last month" trend next to the live net-worth number. `current` is
  * null until this month's snapshot has been recorded (mobile POSTs one on
  * launch / pull-to-refresh; web does it fire-and-forget on dashboard render).
+ *
+ * `?history=N` (1–24) additionally returns the last N monthly snapshots
+ * (oldest→newest) — the mobile net-worth screen's trend list. Omitted =
+ * no `history` key, so the dashboard's lean two-row read is unchanged.
  */
-export async function GET() {
+export async function GET(req: NextRequest) {
   const user = await getApiUser();
   if (!user) return unauthorized();
+
+  const historyParam = req.nextUrl.searchParams.get("history");
+  const historyMonths = historyParam
+    ? Math.min(Math.max(Number.parseInt(historyParam, 10) || 0, 0), 24)
+    : 0;
 
   const env = await getEnvAsync();
   try {
     const { results } = await env.DB_CORE
       .prepare(
         `SELECT month, net_worth_cents FROM net_worth_snapshots
-         WHERE user_id = ? ORDER BY month DESC LIMIT 2`,
+         WHERE user_id = ? ORDER BY month DESC LIMIT ?`,
       )
-      .bind(user.id)
+      .bind(user.id, Math.max(2, historyMonths))
       .all<{ month: string; net_worth_cents: number }>();
     const rows = results ?? [];
 
@@ -98,6 +107,14 @@ export async function GET() {
     const body = {
       current:  newestIsCurrent ? toEntry(rows[0]) : null,
       previous: newestIsCurrent ? toEntry(rows[1]) : toEntry(rows[0]),
+      ...(historyMonths > 0
+        ? {
+            history: rows
+              .slice(0, historyMonths)
+              .reverse()
+              .map((r) => ({ month: r.month, netWorthCents: r.net_worth_cents })),
+          }
+        : {}),
     } satisfies NetWorthSnapshotsResponse;
     return NextResponse.json(body);
   } catch (err) {

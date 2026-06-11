@@ -14,8 +14,11 @@ import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useAuthStore } from "@/stores/auth";
 import { useBiometricLock } from "@/hooks/useBiometricLock";
 import { messageForError } from "@/lib/errors/messages";
+import { ensureStepUp } from "@/lib/step-up";
+import { ApiError } from "@/lib/api";
 import { Screen } from "@/components/layout/Screen";
 import { Header } from "@/components/layout/Header";
+import { StepUpSheet } from "@/components/StepUpSheet";
 import { ActionSheet, useToast } from "@/components/ui";
 import { colors } from "@/constants/colors";
 import { MIN_TOUCH_TARGET } from "@/constants/spacing";
@@ -83,6 +86,43 @@ export default function SettingsScreen() {
   const [signOutOpen, setSignOutOpen] = useState(false);
   const [deleteWarnOpen, setDeleteWarnOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [archiveFormatOpen, setArchiveFormatOpen] = useState(false);
+  const [archiveRequesting, setArchiveRequesting] = useState(false);
+  const [stepUpOpen, setStepUpOpen] = useState(false);
+  const [pendingArchiveFormat, setPendingArchiveFormat] = useState<"json" | "csv" | null>(null);
+
+  const requestArchive = async (format: "json" | "csv") => {
+    if (archiveRequesting) return;
+    setArchiveRequesting(true);
+    try {
+      await api.account.requestExport(format);
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      toast.show({
+        message: "Archive queued — you'll get an email with the download link shortly.",
+        variant: "success",
+      });
+      setPendingArchiveFormat(null);
+    } catch (err) {
+      if (err instanceof ApiError && err.code === "step_up_required") {
+        setPendingArchiveFormat(format);
+        setStepUpOpen(true);
+        return;
+      }
+      toast.show({ message: messageForError(err), variant: "error" });
+    } finally {
+      setArchiveRequesting(false);
+    }
+  };
+
+  const startArchive = async (format: "json" | "csv") => {
+    const status = await ensureStepUp();
+    if (status === "needs_code") {
+      setPendingArchiveFormat(format);
+      setStepUpOpen(true);
+      return;
+    }
+    void requestArchive(format);
+  };
 
   const household = useQuery({
     queryKey: queryKeys.household,
@@ -149,6 +189,11 @@ export default function SettingsScreen() {
           right={<Text className="font-sans text-lg text-muted-foreground">›</Text>}
         />
 
+        <SectionTitle>Money</SectionTitle>
+        <Row label="Pay schedule" onPress={() => router.push("/(app)/settings/pay-schedule")} />
+        <Row label="Tax summary" onPress={() => router.push("/(app)/taxes")} />
+        <Row label="Compound calculator" onPress={() => router.push("/(app)/calculator")} />
+
         <SectionTitle>Security</SectionTitle>
         <Row
           label={`${biometric.label} unlock`}
@@ -167,7 +212,11 @@ export default function SettingsScreen() {
         <Row label="Notification preferences" onPress={() => router.push("/(app)/settings/notifications")} />
 
         <SectionTitle>Data</SectionTitle>
-        <Row label={exporting ? "Preparing export..." : "Export my data"} onPress={() => void exportData()} />
+        <Row label={exporting ? "Preparing export..." : "Export this month (CSV)"} onPress={() => void exportData()} />
+        <Row
+          label={archiveRequesting ? "Requesting archive..." : "Request full data archive"}
+          onPress={() => setArchiveFormatOpen(true)}
+        />
         <Row label="Delete my account" danger onPress={() => setDeleteWarnOpen(true)} />
 
         <SectionTitle>Legal</SectionTitle>
@@ -198,6 +247,36 @@ export default function SettingsScreen() {
             },
           },
         ]}
+      />
+      {/* Full-archive format choice (step-up gated server-side) */}
+      <ActionSheet
+        isOpen={archiveFormatOpen}
+        onClose={() => setArchiveFormatOpen(false)}
+        title="Your full archive is generated in the background and emailed to you."
+        actions={[
+          {
+            label: "JSON (machine-readable)",
+            onPress: () => {
+              setArchiveFormatOpen(false);
+              void startArchive("json");
+            },
+          },
+          {
+            label: "CSV (spreadsheets)",
+            onPress: () => {
+              setArchiveFormatOpen(false);
+              void startArchive("csv");
+            },
+          },
+        ]}
+      />
+      <StepUpSheet
+        isOpen={stepUpOpen}
+        onClose={() => setStepUpOpen(false)}
+        actionLabel="export your full data archive"
+        onVerified={() => {
+          if (pendingArchiveFormat) void requestArchive(pendingArchiveFormat);
+        }}
       />
       <ActionSheet
         isOpen={deleteWarnOpen}

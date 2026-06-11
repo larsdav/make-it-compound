@@ -52,7 +52,7 @@ export default function LoginScreen() {
           Sign in to Compound
         </Text>
         <Text className="mb-8 font-sans text-base text-muted-foreground">
-          We&apos;ll email you a secure one-tap sign-in link.
+          We&apos;ll email you a one-tap sign-in link and a 6-digit code.
         </Text>
         <Input
           ref={inputRef}

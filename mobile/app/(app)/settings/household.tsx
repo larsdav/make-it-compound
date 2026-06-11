@@ -1,18 +1,64 @@
-import { ScrollView, Text, View } from "react-native";
-import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { Pressable, ScrollView, Text, View } from "react-native";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import * as Haptics from "expo-haptics";
 import { formatDate } from "@compound/shared";
 import { api } from "@/lib/api";
 import { queryKeys } from "@/constants/queryKeys";
+import { queryClient } from "@/lib/queryClient";
+import { messageForError } from "@/lib/errors/messages";
+import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { Screen } from "@/components/layout/Screen";
 import { Header } from "@/components/layout/Header";
-import { Badge, Card, ErrorState, SkeletonRow } from "@/components/ui";
+import {
+  ActionSheet,
+  Badge,
+  BottomSheet,
+  Button,
+  Card,
+  ErrorState,
+  Input,
+  SkeletonRow,
+  useToast,
+} from "@/components/ui";
 import { colors } from "@/constants/colors";
+import { MIN_TOUCH_TARGET } from "@/constants/spacing";
 
 export default function HouseholdSettingsScreen() {
+  const toast = useToast();
+  const { user } = useCurrentUser();
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const [inviteEmail, setInviteEmail] = useState("");
+  const [removeTarget, setRemoveTarget] = useState<{ userId: string; name: string } | null>(null);
+
   const household = useQuery({
     queryKey: queryKeys.household,
     queryFn: api.household.get,
     staleTime: 15 * 60 * 1000,
+  });
+
+  const invite = useMutation({
+    mutationFn: (email: string) => api.household.invite(email),
+    onSuccess: () => {
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      setInviteOpen(false);
+      setInviteEmail("");
+      toast.show({ message: "Invitation sent.", variant: "success" });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.household });
+    },
+    onError: (err) => toast.show({ message: messageForError(err), variant: "error" }),
+  });
+
+  const removeMember = useMutation({
+    mutationFn: (memberId: string) => api.household.removeMember(memberId),
+    onSuccess: () => {
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.household });
+      // Shared budgets/categories re-scope after a membership change.
+      void queryClient.invalidateQueries({ queryKey: queryKeys.budget.all });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.dashboard });
+    },
+    onError: (err) => toast.show({ message: messageForError(err), variant: "error" }),
   });
 
   if (household.isLoading) {
@@ -36,6 +82,8 @@ export default function HouseholdSettingsScreen() {
   }
 
   const { members, pendingInvites } = household.data;
+  const isOwner = members.find((m) => m.userId === user?.id)?.isOwner ?? false;
+  const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(inviteEmail.trim());
 
   return (
     <Screen>
@@ -63,7 +111,23 @@ export default function HouseholdSettingsScreen() {
                   Joined {formatDate(m.joinedAt)}
                 </Text>
               </View>
-              {m.isOwner ? <Badge label="Owner" variant="info" /> : null}
+              {m.isOwner ? (
+                <Badge label="Owner" variant="info" />
+              ) : isOwner && m.userId !== user?.id ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Remove ${m.fullName ?? m.email}`}
+                  onPress={() =>
+                    setRemoveTarget({ userId: m.userId, name: m.fullName ?? m.email })
+                  }
+                  className="items-center justify-center active:opacity-70"
+                  style={{ minHeight: MIN_TOUCH_TARGET, minWidth: MIN_TOUCH_TARGET }}
+                >
+                  <Text className="font-sans text-sm font-medium" style={{ color: colors.danger }}>
+                    Remove
+                  </Text>
+                </Pressable>
+              ) : null}
             </View>
           ))}
         </Card>
@@ -81,11 +145,66 @@ export default function HouseholdSettingsScreen() {
           </Card>
         ) : null}
 
-        <Text className="mt-4 font-sans text-xs text-muted-foreground">
-          Invite household members from the web app — both of you see shared budgets, categories,
-          and accounts.
+        <View className="mt-4">
+          <Button onPress={() => setInviteOpen(true)}>Invite to household</Button>
+        </View>
+        <Text className="mt-3 font-sans text-xs text-muted-foreground">
+          Household members share budgets, categories, and account visibility — and one
+          subscription covers everyone.
         </Text>
       </ScrollView>
+
+      {/* Invite sheet */}
+      <BottomSheet isOpen={inviteOpen} onClose={() => setInviteOpen(false)} snapPoints={[0.45, 0.9]}>
+        <View className="px-4">
+          <Text className="mb-1 font-sans text-lg font-semibold text-foreground">
+            Invite to your household
+          </Text>
+          <Text className="mb-3 font-sans text-xs text-muted-foreground">
+            They'll get an email invitation; once they accept, you both see the same shared
+            budget.
+          </Text>
+          <Input
+            label="Email"
+            value={inviteEmail}
+            onChangeText={setInviteEmail}
+            placeholder="partner@example.com"
+            inputMode="email"
+            autoCapitalize="none"
+            autoCorrect={false}
+          />
+          <View className="mt-5 pb-6">
+            <Button
+              onPress={() => invite.mutate(inviteEmail.trim())}
+              loading={invite.isPending}
+              disabled={!emailValid}
+            >
+              Send invitation
+            </Button>
+          </View>
+        </View>
+      </BottomSheet>
+
+      {/* Remove confirmation */}
+      <ActionSheet
+        isOpen={removeTarget !== null}
+        onClose={() => setRemoveTarget(null)}
+        title={
+          removeTarget
+            ? `Remove ${removeTarget.name} from the household? They keep their own account; shared visibility ends.`
+            : undefined
+        }
+        actions={[
+          {
+            label: "Remove member",
+            variant: "danger",
+            onPress: () => {
+              if (removeTarget) removeMember.mutate(removeTarget.userId);
+              setRemoveTarget(null);
+            },
+          },
+        ]}
+      />
     </Screen>
   );
 }

@@ -87,24 +87,59 @@
       font-size: 15px;
       color: #64748b;
       line-height: 1.6;
-      margin-bottom: 32px;
+      margin-bottom: 28px;
+    }
+
+    .section {
+      border: 1px solid #2a3040;
+      border-radius: 14px;
+      padding: 24px 20px 20px;
+      text-align: center;
+    }
+
+    .section-mobile {
+      background: rgba(29, 158, 117, 0.07);
+      border-color: rgba(93, 202, 165, 0.30);
+    }
+
+    .badge {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 1.2px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      margin-bottom: 18px;
+    }
+
+    .badge-mobile {
+      color: #5DCAA5;
+      background: rgba(29, 158, 117, 0.14);
+      border: 1px solid rgba(93, 202, 165, 0.35);
+    }
+
+    .badge-web {
+      color: #94a3b8;
+      background: #1d2330;
+      border: 1px solid #2a3040;
     }
 
     .code-label {
       font-size: 13px;
       font-weight: 500;
-      color: #64748b;
+      color: #94a3b8;
       text-align: center;
       margin-bottom: 12px;
     }
 
     .code-box {
       background: #0f1117;
-      border: 1px solid #2a3040;
+      border: 1px solid rgba(93, 202, 165, 0.30);
       border-radius: 12px;
       padding: 22px 16px;
       text-align: center;
-      margin-bottom: 28px;
+      margin-bottom: 14px;
     }
 
     .code {
@@ -116,11 +151,22 @@
       margin-left: 10px;
     }
 
+    .section-note {
+      font-size: 12.5px;
+      color: #64748b;
+      line-height: 1.6;
+    }
+
+    .section-note strong {
+      color: #cbd5e1;
+      font-weight: 600;
+    }
+
     .or-divider {
       display: flex;
       align-items: center;
       gap: 14px;
-      margin-bottom: 24px;
+      margin: 20px 0;
     }
 
     .or-divider .line {
@@ -150,13 +196,13 @@
       text-decoration: none;
       border-radius: 10px;
       letter-spacing: -0.1px;
-      margin-bottom: 32px;
+      margin-bottom: 14px;
     }
 
     .divider {
       height: 1px;
       background: #2a3040;
-      margin-bottom: 24px;
+      margin: 28px 0 24px;
     }
 
     .footer-text {
@@ -182,7 +228,8 @@
     }
 
     @media (max-width: 560px) {
-      .card-body { padding: 28px 24px 24px; }
+      .card-body { padding: 28px 20px 24px; }
+      .section { padding: 20px 14px 16px; }
       .code { font-size: 30px; letter-spacing: 8px; margin-left: 8px; }
     }
   </style>
@@ -206,11 +253,15 @@
       <div class="card-body">
 
         <h1 class="heading">Sign in to Compound</h1>
-        <p class="subheading">Enter this code in the Compound app, or use the button below to sign in on the web. Expires in 10 minutes.</p>
+        <p class="subheading">Pick the option for where you&rsquo;re signing in. Both expire in 10&nbsp;minutes.</p>
 
-        <p class="code-label">Your verification code</p>
-        <div class="code-box">
-          <span class="code">{{ .Token }}</span>
+        <div class="section section-mobile">
+          <span class="badge badge-mobile">&#128241;&nbsp; Mobile app</span>
+          <p class="code-label">Enter this code on the app&rsquo;s sign-in screen</p>
+          <div class="code-box">
+            <span class="code">{{ .Token }}</span>
+          </div>
+          <p class="section-note"><strong>This code works only in the Compound mobile app</strong> — it won&rsquo;t sign you in on the website.</p>
         </div>
 
         <div class="or-divider">
@@ -219,7 +270,11 @@
           <span class="line"></span>
         </div>
 
-        <a href="{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=magiclink&next=/app" class="btn">Sign in on the web →</a>
+        <div class="section">
+          <span class="badge badge-web">&#128187;&nbsp; Web browser</span>
+          <a href="{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=magiclink&next=/app" class="btn">Sign in on the web &rarr;</a>
+          <p class="section-note">No code needed — this button signs you in directly at makeitcompound.com.</p>
+        </div>
 
         <div class="divider"></div>
 
@@ -332,24 +387,59 @@
       font-size: 15px;
       color: #64748b;
       line-height: 1.6;
-      margin-bottom: 32px;
+      margin-bottom: 28px;
+    }
+
+    .section {
+      border: 1px solid #2a3040;
+      border-radius: 14px;
+      padding: 24px 20px 20px;
+      text-align: center;
+    }
+
+    .section-mobile {
+      background: rgba(29, 158, 117, 0.07);
+      border-color: rgba(93, 202, 165, 0.30);
+    }
+
+    .badge {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 1.2px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      margin-bottom: 18px;
+    }
+
+    .badge-mobile {
+      color: #5DCAA5;
+      background: rgba(29, 158, 117, 0.14);
+      border: 1px solid rgba(93, 202, 165, 0.35);
+    }
+
+    .badge-web {
+      color: #94a3b8;
+      background: #1d2330;
+      border: 1px solid #2a3040;
     }
 
     .code-label {
       font-size: 13px;
       font-weight: 500;
-      color: #64748b;
+      color: #94a3b8;
       text-align: center;
       margin-bottom: 12px;
     }
 
     .code-box {
       background: #0f1117;
-      border: 1px solid #2a3040;
+      border: 1px solid rgba(93, 202, 165, 0.30);
       border-radius: 12px;
       padding: 22px 16px;
       text-align: center;
-      margin-bottom: 28px;
+      margin-bottom: 14px;
     }
 
     .code {
@@ -361,11 +451,22 @@
       margin-left: 10px;
     }
 
+    .section-note {
+      font-size: 12.5px;
+      color: #64748b;
+      line-height: 1.6;
+    }
+
+    .section-note strong {
+      color: #cbd5e1;
+      font-weight: 600;
+    }
+
     .or-divider {
       display: flex;
       align-items: center;
       gap: 14px;
-      margin-bottom: 24px;
+      margin: 20px 0;
     }
 
     .or-divider .line {
@@ -395,13 +496,13 @@
       text-decoration: none;
       border-radius: 10px;
       letter-spacing: -0.1px;
-      margin-bottom: 32px;
+      margin-bottom: 14px;
     }
 
     .divider {
       height: 1px;
       background: #2a3040;
-      margin-bottom: 24px;
+      margin: 28px 0 24px;
     }
 
     .footer-text {
@@ -427,7 +528,8 @@
     }
 
     @media (max-width: 560px) {
-      .card-body { padding: 28px 24px 24px; }
+      .card-body { padding: 28px 20px 24px; }
+      .section { padding: 20px 14px 16px; }
       .code { font-size: 30px; letter-spacing: 8px; margin-left: 8px; }
     }
   </style>
@@ -451,11 +553,15 @@
       <div class="card-body">
 
         <h1 class="heading">Confirm your email</h1>
-        <p class="subheading">Welcome to Compound. Enter this code in the app, or use the button below to confirm your email and finish setting up your account. Expires in 10 minutes.</p>
+        <p class="subheading">Welcome to Compound. Pick the option for where you&rsquo;re signing up. Both expire in 10&nbsp;minutes.</p>
 
-        <p class="code-label">Your confirmation code</p>
-        <div class="code-box">
-          <span class="code">{{ .Token }}</span>
+        <div class="section section-mobile">
+          <span class="badge badge-mobile">&#128241;&nbsp; Mobile app</span>
+          <p class="code-label">Enter this code on the app&rsquo;s sign-in screen</p>
+          <div class="code-box">
+            <span class="code">{{ .Token }}</span>
+          </div>
+          <p class="section-note"><strong>This code works only in the Compound mobile app</strong> — it won&rsquo;t confirm your email on the website.</p>
         </div>
 
         <div class="or-divider">
@@ -464,7 +570,11 @@
           <span class="line"></span>
         </div>
 
-       <a href="{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=signup&next=/app/onboarding" class="btn">Confirm &amp; get started →</a>
+        <div class="section">
+          <span class="badge badge-web">&#128187;&nbsp; Web browser</span>
+          <a href="{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=signup&next=/app/onboarding" class="btn">Confirm &amp; get started &rarr;</a>
+          <p class="section-note">No code needed — this button confirms your email and takes you straight to setup.</p>
+        </div>
 
         <div class="divider"></div>
 

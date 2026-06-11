@@ -25,7 +25,7 @@
  * generic auth concept.
  */
 
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { timingSafeEqualStr } from "@/lib/crypto";
 import { logger } from "@/lib/log";
 
@@ -79,6 +79,52 @@ export async function stampStepUp(): Promise<void> {
   });
 }
 
+/**
+ * Bearer-client step-up: mint a header token bound to the user. Issued by
+ * POST /api/auth/step-up after it verifies a fresh `totp` entry in the
+ * access token's `amr` claims; the mobile client replays it as
+ * `x-mic-step-up` on gated calls. User binding (unlike the cookie) because
+ * a header travels with explicit code, not a browser jar.
+ */
+export const STEP_UP_HEADER = "x-mic-step-up";
+
+export async function mintStepUpToken(userId: string): Promise<string | null> {
+  const secret = getSecret();
+  if (!secret) return null;
+  const ts = String(Date.now());
+  const sig = await hmac(secret, `${ts}:${userId}`);
+  return `${ts}.${sig}`;
+}
+
+/** Verify an `x-mic-step-up` header token for `userId` within `maxAgeMs`.
+ *  Returns true when valid; false on any miss (caller falls back to the
+ *  cookie check / redirect flow). */
+async function checkStepUpHeader(userId: string, maxAgeMs: number): Promise<boolean> {
+  const secret = getSecret();
+  if (!secret) return false; // cookie path already no-ops without a secret
+  let raw: string | null = null;
+  try {
+    raw = (await headers()).get(STEP_UP_HEADER);
+  } catch {
+    return false; // outside a request context
+  }
+  if (!raw) return false;
+  const dot = raw.lastIndexOf(".");
+  if (dot < 1) return false;
+  const tsPart = raw.slice(0, dot);
+  const sigPart = raw.slice(dot + 1);
+  const ts = parseInt(tsPart, 10);
+  if (!Number.isFinite(ts)) return false;
+  const expected = await hmac(secret, `${tsPart}:${userId}`);
+  if (!timingSafeEqualStr(expected, sigPart)) {
+    log.warn("step_up_header_denied", { reason: "bad_signature", userId });
+    return false;
+  }
+  if (Date.now() - ts > maxAgeMs) return false;
+  log.info("step_up_header_passed", { userId });
+  return true;
+}
+
 export interface RequireRecentMfaResult {
   ok:         boolean;
   reason?:    "missing" | "expired" | "malformed" | "bad_signature";
@@ -97,7 +143,7 @@ export interface RequireRecentMfaResult {
  * dev/test environments stay unblocked.
  */
 export async function requireRecentMfa(
-  args: { returnTo: string; maxAgeMs?: number },
+  args: { returnTo: string; maxAgeMs?: number; userId?: string },
 ): Promise<RequireRecentMfaResult> {
   const secret = getSecret();
   if (!secret) {
@@ -106,6 +152,12 @@ export async function requireRecentMfa(
   }
 
   const maxAge = args.maxAgeMs ?? DEFAULT_MAX_AGE_MS;
+
+  // Bearer clients can't carry the HttpOnly cookie — accept the header
+  // token (user-bound, minted by POST /api/auth/step-up) as an equal proof.
+  if (args.userId && (await checkStepUpHeader(args.userId, maxAge))) {
+    return { ok: true };
+  }
   const cookieStore = await cookies();
   const raw = cookieStore.get(COOKIE_NAME)?.value;
 

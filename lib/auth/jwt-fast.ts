@@ -37,6 +37,10 @@ interface SupabaseAccessTokenClaims {
   // the join key between Supabase's auth.sessions and our active_sessions
   // mirror in D1.
   session_id?: string;
+  // Authentication-method references — Supabase records each method the
+  // session has passed with a unix-seconds timestamp. The step-up route
+  // reads the `totp` entry to prove "MFA passed recently" over bearer.
+  amr?:        Array<{ method: string; timestamp: number }>;
 }
 
 export interface FastUser {
@@ -44,6 +48,8 @@ export interface FastUser {
   email: string;
   aal:   "aal1" | "aal2";
   sid:   string | null;
+  /** Auth-method references from the token (method + unix-seconds ts). */
+  amr:   Array<{ method: string; timestamp: number }>;
 }
 
 const NEAR_EXPIRY_SECONDS = 30;
@@ -191,6 +197,7 @@ export async function verifyAccessTokenString(token: string): Promise<FastUser |
     email: claims.email ?? "",
     aal:   claims.aal ?? "aal1",
     sid:   claims.session_id ?? null,
+    amr:   Array.isArray(claims.amr) ? claims.amr : [],
   };
 }
 

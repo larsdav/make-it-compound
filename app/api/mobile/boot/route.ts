@@ -128,6 +128,13 @@ export async function GET() {
       trialEndsAt:         subscription.trial_ends_at,
       currentPeriodEndsAt: subscription.current_period_ends_at,
     } : null,
+    // Coach-side billing state (null for non-coaches). The mobile coach
+    // zone shows a lapsed/past-due banner from this — the server still
+    // enforces invite limits regardless.
+    coachSubscription: coachSub ? {
+      status:      coachSub.status,
+      trialEndsAt: coachSub.trial_ends_at,
+    } : null,
     gate:         gateKind,
     gateReason:   gate.allow ? null : gate.reason,
     gateRedirect: gate.allow ? null : gate.redirectTo,

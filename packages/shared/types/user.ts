@@ -40,6 +40,12 @@ export interface MobileBootResponse {
   user:         BootUser;
   profile:      BootProfile | null;
   subscription: BootSubscription | null;
+  /** Coach-side billing state — null for non-coaches. Drives the coach
+   *  zone's lapsed-subscription banner (server still enforces limits). */
+  coachSubscription: {
+    status:      "trialing" | "active" | "past_due" | "cancelled" | "paused";
+    trialEndsAt: string | null;
+  } | null;
   /** Server-computed subscription gate (same `gateForApp` the web
    *  middleware runs). `redirect`/`block` means show the paywall. */
   gate:         "allow" | "redirect" | "block";

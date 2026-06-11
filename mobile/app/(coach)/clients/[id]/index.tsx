@@ -14,6 +14,9 @@ import { queryKeys } from "@/constants/queryKeys";
 import { queryClient } from "@/lib/queryClient";
 import { messageForError } from "@/lib/errors/messages";
 import { clientInitials } from "@/components/ui/ClientCard";
+import { SessionBriefCard } from "@/components/SessionBriefCard";
+import { CoachWorkflows } from "@/components/CoachWorkflows";
+import { sharePdf } from "@/lib/share-pdf";
 import { Screen } from "@/components/layout/Screen";
 import { Header } from "@/components/layout/Header";
 import {
@@ -66,6 +69,23 @@ export default function ClientDetailScreen() {
   const monthParam = `${month}-01`;
   const [messagesOpen, setMessagesOpen] = useState(false);
   const [messageDraft, setMessageDraft] = useState("");
+  const [exporting, setExporting] = useState<"snapshot" | "compliance" | null>(null);
+
+  const exportPdf = async (kind: "snapshot" | "compliance") => {
+    if (exporting) return;
+    setExporting(kind);
+    try {
+      const url =
+        kind === "snapshot"
+          ? api.coach.snapshotPdfUrl(clientId)
+          : api.coach.complianceExportUrl(clientId);
+      await sharePdf(url, `compound-${kind}-${clientId.slice(0, 8)}.pdf`);
+    } catch (err) {
+      toast.show({ message: messageForError(err), variant: "error" });
+    } finally {
+      setExporting(null);
+    }
+  };
 
   const detail = useQuery({
     queryKey: queryKeys.coach.clients.detail(clientId),
@@ -194,6 +214,9 @@ export default function ClientDetailScreen() {
               </View>
             ) : null}
           </Card>
+
+          {/* AI pre-session brief (4h server cache; refresh regenerates) */}
+          <SessionBriefCard clientId={clientId} />
 
           {/* This month summary (read-only) */}
           <Card style={{ marginBottom: 12 }}>
@@ -351,6 +374,34 @@ export default function ClientDetailScreen() {
               </Card>
             ))}
           </View>
+
+          {/* Action items / goal proposals / meeting cadence */}
+          <CoachWorkflows clientId={clientId} />
+
+          {/* PDF exports (Browser Rendering on the server; may take a few seconds) */}
+          <Card style={{ marginBottom: 12 }}>
+            <Text className="font-sans text-base font-semibold text-foreground">Exports</Text>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => void exportPdf("snapshot")}
+              className="mt-1 active:opacity-70"
+              style={{ minHeight: MIN_TOUCH_TARGET, justifyContent: "center" }}
+            >
+              <Text className="font-sans text-sm font-semibold text-primary">
+                {exporting === "snapshot" ? "Preparing snapshot…" : "Client snapshot PDF →"}
+              </Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => void exportPdf("compliance")}
+              className="active:opacity-70"
+              style={{ minHeight: MIN_TOUCH_TARGET, justifyContent: "center" }}
+            >
+              <Text className="font-sans text-sm font-semibold text-primary">
+                {exporting === "compliance" ? "Preparing export…" : "Compliance export PDF →"}
+              </Text>
+            </Pressable>
+          </Card>
 
           {/* Last session note preview */}
           <Card>

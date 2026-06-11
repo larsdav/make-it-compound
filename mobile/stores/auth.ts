@@ -3,6 +3,7 @@ import type { Session } from "@supabase/supabase-js";
 import * as Sentry from "@sentry/react-native";
 import type { MobileBootResponse } from "@compound/shared";
 import { supabase } from "../lib/supabase";
+import { clearStepUpToken } from "../lib/step-up-state";
 
 interface AuthState {
   session: Session | null;
@@ -75,6 +76,7 @@ export const useAuthStore = create<AuthState>((set) => ({
     try {
       await supabase.auth.signOut();
     } finally {
+      clearStepUpToken();
       set({ session: null, boot: null, isCoach: false });
     }
   },

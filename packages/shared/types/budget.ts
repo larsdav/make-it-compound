@@ -21,6 +21,7 @@ export type {
   PayFrequency,
   PayScheduleResponse,
   PayScheduleGetResponse,
+  BillsResponse,
   MonthlyReportResponse,
   MonthlyReportListItem,
   MonthlyReportsListResponse,

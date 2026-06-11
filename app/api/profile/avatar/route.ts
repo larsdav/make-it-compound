@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { createClient } from "@/lib/auth/server";
+import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { invalidateProfileCache } from "@/lib/subscription";
 import { auditAction } from "@/lib/audit";
@@ -14,7 +14,7 @@ const log = logger.child({ module: "api.profile.avatar" });
  * POST /api/profile/avatar — upload + resize + persist user avatar.
  *
  * Flow:
- *   1. Auth (session cookie via Supabase)
+ *   1. Auth (cookie OR bearer via getApiUser — mobile uploads need bearer)
  *   2. Read multipart form, validate type + size
  *   3. Resize to 128x128 WebP via env.IMAGES
  *   4. Write to R2 as `avatars/<userId>-<ts>.webp`
@@ -35,8 +35,7 @@ function badRequest(message: string) {
 }
 
 export async function POST(request: NextRequest) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const user = await getApiUser();
   if (!user) return unauthorized();
 
   const contentType = request.headers.get("content-type") ?? "";
@@ -117,8 +116,7 @@ export async function POST(request: NextRequest) {
 }
 
 export async function DELETE() {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const user = await getApiUser();
   if (!user) return unauthorized();
 
   const env = await getEnvAsync();

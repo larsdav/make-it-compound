@@ -4,6 +4,7 @@ import { Redirect, Tabs } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import { useSession } from "../../hooks/useSession";
 import { useCurrentUser } from "../../hooks/useCurrentUser";
+import { useRealtime } from "../../hooks/useRealtime";
 import { useAuthStore } from "../../stores/auth";
 import { registerForPushNotifications } from "../../lib/push";
 import { messageForError } from "../../lib/errors/messages";
@@ -77,6 +78,9 @@ export default function AppLayout() {
     }
   }, [session, pushRegistered]);
 
+  // Live invalidation socket (NotificationHub DO) — foreground only.
+  useRealtime(Boolean(session) && gate === "allow");
+
   if (!isInitialized) return null; // splash screen holds during init
   if (!session) return <Redirect href="/(auth)" />;
 
@@ -109,9 +113,22 @@ export default function AppLayout() {
       <Tabs.Screen name="transactions" options={{ title: "Transactions" }} />
       <Tabs.Screen name="accounts" options={{ title: "Accounts" }} />
       <Tabs.Screen name="coach" options={{ title: "Coach" }} />
-      {/* settings lives under the tab navigator but gets no tab — reached
-          from the dashboard header. The custom TabBar skips unknown names. */}
+      {/* The screens below live under the tab navigator but get no tab —
+          reached from the dashboard header/quick links. The custom TabBar
+          skips unknown names. */}
       <Tabs.Screen name="settings" options={{ title: "Settings" }} />
+      <Tabs.Screen name="goals" options={{ title: "Goals" }} />
+      <Tabs.Screen name="debts" options={{ title: "Debts" }} />
+      <Tabs.Screen name="reports" options={{ title: "Reports" }} />
+      <Tabs.Screen name="net-worth" options={{ title: "Net worth" }} />
+      <Tabs.Screen name="notifications" options={{ title: "Notifications" }} />
+      <Tabs.Screen name="subscriptions" options={{ title: "Subscriptions" }} />
+      <Tabs.Screen name="bills" options={{ title: "Bills" }} />
+      <Tabs.Screen name="forecast" options={{ title: "Forecast" }} />
+      <Tabs.Screen name="analytics" options={{ title: "Analytics" }} />
+      <Tabs.Screen name="taxes" options={{ title: "Taxes" }} />
+      <Tabs.Screen name="calculator" options={{ title: "Calculator" }} />
+      <Tabs.Screen name="ask" options={{ title: "Ask" }} />
     </Tabs>
   );
 }

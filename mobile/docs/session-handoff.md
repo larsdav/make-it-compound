@@ -47,8 +47,11 @@ Sessions 2 and 3 build product screens on top — **import UI exclusively from
   NativeWind v4 (Tailwind 3 config mirroring the web `@theme` brand tokens),
   Reanimated v4, React Query 5, Zustand 5.
 - **Auth (fully working):** Welcome → Login (magic link) → Verify (deep link
-  `compound://auth/verify`) → optional MFA (6-cell TOTP, paste support,
-  5-failure 30s lockout). Session in `expo-secure-store`; auth gates in
+  `compound://auth/verify` OR 6-digit email code — the magic-link template's
+  `{{ .Token }}` entered on the verify screen via
+  `verifyOtp({ email, token, type: "email" })`; this is the path when the
+  email is read on another device or in the emulator) → optional MFA (6-cell
+  TOTP, paste support, 5-failure 30s lockout). Session in `expo-secure-store`; auth gates in
   `(app)/_layout` and `(coach)/_layout`; coach gate decodes the JWT's
   top-level `role` claim (same claim `lib/middleware/auth.ts` checks).
 - **Design system:** 16 components in `components/ui/` + `Screen`/`Header`/
@@ -465,3 +468,165 @@ remote app-version source, per-profile `EXPO_PUBLIC_API_URL`/`ENV`; Supabase
 EXPO_PUBLIC_* values are expected as EAS project env vars). Gate order in the
 root layout: `UpdateGate > AppLock > Stack` — the kill switch wins over
 everything; the lock covers product data.
+
+---
+
+## Session 4 — web-parity build-out (2026-06-10, evening)
+
+Goal: close every parity gap that was "missing screen over an existing API."
+All built screens follow the new-screen checklist (shared types → queryKeys +
+api.* → Screen wrapper → skeleton/error/empty states → pull-to-refresh →
+44pt targets).
+
+**New screens (all registered as no-tab `Tabs.Screen`s under `(app)`; the
+custom TabBar skips unknown names):**
+
+- `(app)/goals/` — list (progress bars, on-track/behind badges from the
+  server projection) + `[id]` detail (contributions ledger, contribute /
+  withdraw bottom sheet → `POST /api/goals/[id]/contribute`, integer cents,
+  negative = withdrawal). Goal/debt CREATE stays web (noted in parity gaps).
+- `(app)/debts/` — list (total-debt header, payoff-strategy label, APR) +
+  `[id]` detail (payments ledger, log-payment sheet → `POST
+  /api/debts/[id]/pay`).
+- `(app)/reports/` — list + `[month]` reader (headline, health-score delta,
+  in/out/saved, safe-to-spend, biggest win, top categories, goal progress,
+  coach insight, next-month preview) + **Share PDF** via `lib/share-pdf.ts`
+  (expo-file-system `File.downloadFileAsync` with the Bearer header —
+  fetch() can't hand a binary to expo-sharing). `hasPdf` from the list
+  response gates the button. `trackEvent("report_viewed")`.
+- `(app)/net-worth.tsx` — 12-month history bars (plain Views, no chart lib —
+  consistent with the no-Skia decision), assets/debts split from live
+  account balances, milestone banner (`GET /api/milestones/net-worth`,
+  dismiss via `DELETE ?key=`). History comes from the NEW `?history=N`
+  param on `GET /api/net-worth/snapshot` (server change in the same pass;
+  additive optional `history` key, web's lean read unchanged).
+- `(app)/notifications.tsx` — feed over `GET /api/notifications`, optimistic
+  mark-read, tap routes via the existing `routeForPushData` mapping.
+  Dashboard header gained a bell with the boot `unreadCount` badge.
+- `(app)/subscriptions.tsx` — recurring merchants over
+  `/api/insights/recurring` with price-change + possibly-cancelled badges
+  and a normalized monthly total.
+
+**Existing screens extended:**
+
+- **Budget** — rollover/carryover now called out in three places (summary
+  header total, category-card line, category-sheet envelope math line), and
+  a **cover sheet** ("Move money into this envelope" in the category sheet):
+  source-category picker showing remaining-per-envelope, amount, `POST
+  /api/budget/cover`. The stable error codes
+  (`same_category|missing_from|missing_to|insufficient`) were already mapped
+  in `lib/errors/messages.ts`.
+- **Transactions** — "＋" next to search opens a manual-create sheet
+  (description, amount via CurrencyInput, expense/income toggle, date
+  picker, account chips, CategoryPickerSheet, notes → `POST
+  /api/transactions`; amount crosses the wire as a decimal STRING per the
+  server contract, `isIncome` picks the sign).
+- **Coach client dashboard** — `components/SessionBriefCard.tsx`: AI
+  pre-session brief (top insight, days since last session, 3 conversation
+  starters; expandable category alerts / goals / recent wins; ↻ refresh =
+  `?refresh=1`, rate-limited server-side). Fails quiet — the brief is an
+  enhancement, never a blocker.
+- **Dashboard** — quick-links rail (Goals / Debts / Reports / Subscriptions /
+  Net worth) under the stat grid; net-worth stat card now navigates to the
+  net-worth screen.
+
+**Shared/server changes in the same pass:**
+
+- `GET /api/net-worth/snapshot` learned `?history=N` (1–24, clamped);
+  `netWorthSnapshotsResponseSchema` gained the optional `history` array.
+- `sessionBriefSchema`/`sessionBriefResponseSchema` added to
+  `schemas/api/responses.ts` (mirrors `Brief` in
+  `lib/coach/session-brief.ts`) and re-exported through `@compound/shared`.
+- `lib/api.ts` new methods: `transactions.create`, `budget.cover`,
+  `milestones.netWorth/dismissNetWorth`, `reports.pdfUrl`,
+  `coach.getSessionBrief`, `netWorth.snapshots(historyMonths?)`; typed
+  bodies for `goals.contribute` / `debts.pay` (integer cents).
+
+**Gotcha for future sessions:** `npx expo export` regenerates
+`.expo/types/router.d.ts` only partially/unreliably for NEW route files
+(it emitted unnormalized `/goals/index` + literal `[id]` entries, which
+fails typed-route checks). A brief `npx expo start` (then kill it) does the
+full typegen — run that after adding routes, before `npx tsc --noEmit`.
+
+Verification run clean 2026-06-10: `npx tsc --noEmit` (mobile + root),
+`npx vitest run` (48/48), `npx expo export --platform ios`,
+`npx jest packages/shared` (20/20).
+
+---
+
+## Session 5 — full parity pass (2026-06-10, late evening)
+
+Goal: close EVERY remaining buildable gap; web-parity-gaps.md now lists only
+deliberate non-goals. New native deps (require a fresh dev build):
+`expo-image-picker`, `expo-clipboard`.
+
+**New consumer screens:** `(app)/bills.tsx` (recurring bills + income over
+the NEW `GET /api/bills`; cadence labels match web — `frequencyDays` 7/14/15
+wins over `frequencyMonths`, also added to `/api/insights/recurring` +
+`recurringMerchantSchema` as optional passthrough), `(app)/forecast.tsx`
+(12-week projection over the NEW `GET /api/forecast` — the page's ~250-line
+computation moved to `lib/forecast-build.ts`, shared by page + route),
+`(app)/analytics.tsx` (cash-flow trend from reports list + category
+breakdown from budget rows), `(app)/taxes.tsx` (`/api/tax-summary` with year
+pager), `(app)/calculator.tsx` (pure client compound-interest projector),
+`(app)/ask.tsx` (deterministic `/api/ask` chat), `(app)/settings/
+pay-schedule.tsx` (GET/PUT/DELETE `/api/pay-schedule`), `(app)/settings/
+mfa.tsx` (TOTP enroll via supabase-js enroll→challenge→verify, otpauth deep
+link + copyable secret, unenroll, recovery codes status/regenerate).
+
+**Extended:** goals/debts gained create/edit/delete (`GoalFormSheet` /
+`DebtFormSheet`; debt edit reads APR/min-payment from the cached LIST row —
+the lean detail response omits them) + merchant auto-apply rules
+(`LinkRuleSheet` → `POST /api/transaction-links`); dashboard gained
+`WeeklyPulse` (insights/latest + wins/latest, optimistic dismiss synced
+server-side) + `CoachTasksCard` (client side of action items + proposals)
++ a 9-item quick-links rail; settings/household gained invite/remove
+(owner-gated); settings/profile gained avatar upload (`expo-image-picker` →
+multipart `POST /api/profile/avatar` — route migrated from cookie-only
+`createClient` to `getApiUser` so bearer works); settings/security rebuilt
+(session list `GET /api/sessions`, per-row revoke, revoke-others, MFA link);
+settings index gained full-archive export (json/csv, step-up) + Money rows;
+coach client dashboard gained `CoachWorkflows` (action items / proposals /
+cadence) + snapshot/compliance PDF exports; coach layout gained the
+lapsed-subscription banner (boot's new `coachSubscription` field).
+
+**Step-up auth (the P1 platform item):**
+- Server: `verifyAccessTokenString` now surfaces `amr`; `POST
+  /api/auth/step-up` checks the freshest `totp` amr timestamp (≤5 min) and
+  mints a user-bound HMAC token (same secret family as the `mic-mfa-step`
+  cookie); `requireRecentMfa` accepts an optional `userId` and honors the
+  `x-mic-step-up` header as an equal proof. New gated mirrors: `POST
+  /api/account/export`, `DELETE /api/sessions/[id]`, `POST
+  /api/sessions/revoke-others`, `GET|POST /api/auth/recovery-codes`.
+  `getApiCallerSid()` (lib/auth/api-user) reads the bearer token's
+  session_id for current-session detection.
+- Mobile: `lib/step-up.ts` (`ensureStepUp` pre-mints from a fresh login
+  TOTP; `verifyStepUp(code)` runs challengeAndVerify then mints) +
+  `lib/step-up-state.ts` (memory-only token; `lib/api.ts` attaches the
+  header; cleared on sign-out) + `components/StepUpSheet.tsx`. Account
+  deletion now completes IN-APP (the route-to-web fallback is gone).
+
+**Coach workflow mirrors (were Server-Action-only):** coach side `GET/POST
+…/action-items`, `PATCH/DELETE …/action-items/[itemId]`, `GET/POST
+…/goal-proposals`, `DELETE …/goal-proposals/[proposalId]`, `GET/PUT
+…/cadence` (all assertCoachAccess, admin-bypass refused); client side
+`GET /api/action-items`, `PATCH /api/action-items/[id]`, `GET
+/api/goal-proposals`, `POST /api/goal-proposals/[id]` (`{decision}` —
+accept claims-then-inserts the goals row exactly like the web action;
+409 `already_decided`).
+
+**Realtime:** `hooks/useRealtime.ts` — NotificationHub DO socket (token via
+`GET /api/notifications/token`, which already accepted bearer), foreground-
+only (AppState teardown), exponential backoff, maps `invalidate {tables}`
+onto query keys + notification events onto the list/badge. Mounted in the
+consumer layout when `gate === "allow"`.
+
+Verification clean 2026-06-10 ~20:00: mobile `tsc --noEmit` + `vitest run`
+(48/48) + `expo export`; root `tsc --noEmit` + `jest packages/shared`
+(20/20) + root jest over touched areas (159/159) + eslint on all new files.
+
+**Deploy note:** all the new/changed server routes (bills, forecast,
+step-up, sessions, recovery-codes, account/export, action-items,
+goal-proposals, cadence, boot coachSubscription, avatar bearer auth,
+net-worth history, recurring frequencyDays) need a deploy before the
+corresponding mobile screens work against dev/prod.

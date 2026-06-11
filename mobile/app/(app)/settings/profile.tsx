@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import { Pressable, ScrollView, Text, View } from "react-native";
+import { Image, Pressable, ScrollView, Text, View } from "react-native";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
+import * as ImagePicker from "expo-image-picker";
 import { api } from "@/lib/api";
 import { queryKeys } from "@/constants/queryKeys";
 import { queryClient } from "@/lib/queryClient";
@@ -28,6 +29,44 @@ export default function ProfileSettingsScreen() {
   const toast = useToast();
   const [name, setName] = useState<string | null>(null);
   const [timezone, setTimezone] = useState<string | null>(null);
+  const [avatarBusy, setAvatarBusy] = useState(false);
+
+  const pickAvatar = async () => {
+    if (avatarBusy) return;
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ["images"],
+      allowsEditing: true,
+      aspect: [1, 1],
+      quality: 0.9,
+    });
+    const asset = result.assets?.[0];
+    if (result.canceled || !asset) return;
+    setAvatarBusy(true);
+    try {
+      await api.profile.uploadAvatar(asset.uri, asset.mimeType ?? "image/jpeg");
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.profile });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.boot });
+    } catch (err) {
+      toast.show({ message: messageForError(err), variant: "error" });
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
+
+  const removeAvatar = async () => {
+    if (avatarBusy) return;
+    setAvatarBusy(true);
+    try {
+      await api.profile.deleteAvatar();
+      void queryClient.invalidateQueries({ queryKey: queryKeys.profile });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.boot });
+    } catch (err) {
+      toast.show({ message: messageForError(err), variant: "error" });
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
 
   const profile = useQuery({
     queryKey: queryKeys.profile,
@@ -85,6 +124,52 @@ export default function ProfileSettingsScreen() {
     <Screen keyboardAware>
       <Header title="Profile" />
       <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
+        {/* Avatar */}
+        <View className="mb-5 items-center">
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Change profile photo"
+            onPress={() => void pickAvatar()}
+            className="active:opacity-70"
+          >
+            {profile.data.avatarUrl ? (
+              <Image
+                source={{ uri: profile.data.avatarUrl }}
+                style={{ width: 88, height: 88, borderRadius: 44, backgroundColor: colors.muted }}
+              />
+            ) : (
+              <View
+                className="items-center justify-center rounded-full"
+                style={{ width: 88, height: 88, backgroundColor: colors.muted }}
+              >
+                <Text className="font-sans text-3xl font-semibold text-primary">
+                  {(profile.data.fullName ?? profile.data.email)[0]?.toUpperCase() ?? "?"}
+                </Text>
+              </View>
+            )}
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => void pickAvatar()}
+            className="active:opacity-70"
+            style={{ minHeight: MIN_TOUCH_TARGET, justifyContent: "center" }}
+          >
+            <Text className="font-sans text-sm font-semibold text-primary">
+              {avatarBusy ? "Uploading…" : profile.data.avatarUrl ? "Change photo" : "Add a photo"}
+            </Text>
+          </Pressable>
+          {profile.data.avatarUrl ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => void removeAvatar()}
+              className="active:opacity-70"
+              style={{ minHeight: MIN_TOUCH_TARGET, justifyContent: "center" }}
+            >
+              <Text className="font-sans text-xs text-muted-foreground">Remove photo</Text>
+            </Pressable>
+          ) : null}
+        </View>
+
         <Input
           label="Display name"
           value={name ?? ""}

@@ -214,6 +214,9 @@ export const recurringMerchantSchema = z.object({
   display:         z.string(),
   monthlyCents:    z.number(),
   frequencyMonths: z.number(),
+  /** Sub-monthly cadence in days (7 = weekly, 14 = biweekly); null/absent =
+   *  use frequencyMonths. Optional for stored-payload backward compat. */
+  frequencyDays:   z.number().nullable().optional(),
   lastSeenDate:    z.string(),
   typicalDay:      z.number(),
   category:        z.string().nullable(),
@@ -226,6 +229,36 @@ export const recurringMerchantSchema = z.object({
   }).nullable(),
 });
 export const recurringResponseSchema = z.object({ merchants: z.array(recurringMerchantSchema) });
+
+// ── Bills (GET /api/bills) ──────────────────────────────────────────────────
+
+/** Recurring bills + recurring income for the bill-reminders surface —
+ *  the same lib/recurring data the web /app/bills page reads server-side. */
+export const billsResponseSchema = z.object({
+  bills: z.array(z.object({
+    merchant:        z.string(),
+    icon:            z.string(),
+    category:        z.string(),
+    typicalCents:    z.number(),
+    typicalDay:      z.number(),
+    seenThisMonth:   z.boolean(),
+    /** Cadence in months (1 = monthly, 3 = quarterly, 12 = annual). 0 when
+     *  `frequencyDays` is set — prefer that field then (same rule as web). */
+    frequencyMonths: z.number(),
+    /** Sub-monthly cadence in days (7 = weekly, 14 = biweekly, 15 = semi-
+     *  monthly); null for monthly+. */
+    frequencyDays:   z.number().nullable(),
+  })),
+  income: z.array(z.object({
+    source:        z.string(),
+    icon:          z.string(),
+    typicalCents:  z.number(),
+    typicalDay:    z.number(),
+    seenThisMonth: z.boolean(),
+    frequencyDays: z.number().nullable(),
+  })),
+});
+export type BillsResponse = z.infer<typeof billsResponseSchema>;
 
 // ── Notifications ───────────────────────────────────────────────────────────
 
@@ -494,10 +527,43 @@ export const spendingInsightsResponseSchema = z.object({
 // ── Net-worth snapshots (GET /api/net-worth/snapshot) ──────────────────────
 
 /** Latest two monthly snapshots so clients can render a vs-last-month trend.
- *  `current` is this calendar month's row (null until one is recorded). */
+ *  `current` is this calendar month's row (null until one is recorded).
+ *  `history` (oldest→newest, up to 24 rows) is returned only when the
+ *  request passes `?history=N` — the mobile net-worth screen's trend list. */
 export const netWorthSnapshotsResponseSchema = z.object({
   current:  z.object({ month: z.string(), netWorthCents: z.number() }).nullable(),
   previous: z.object({ month: z.string(), netWorthCents: z.number() }).nullable(),
+  history:  z.array(z.object({ month: z.string(), netWorthCents: z.number() })).optional(),
+});
+
+// ── Coach session brief (GET /api/coach/clients/[clientId]/session-brief) ──
+
+/** Mirrors `Brief` in lib/coach/session-brief.ts — the AI pre-session
+ *  summary a coach sees before meeting a client. Amounts are cents. */
+export const sessionBriefSchema = z.object({
+  lastSessionDate:      z.string().nullable(),
+  daysSinceLastSession: z.number().nullable(),
+  budgetHealthScore:    z.number().nullable(),
+  budgetHealthDelta:    z.number().nullable(),
+  topInsight:           z.string(),
+  categoryAlerts:       z.array(z.object({
+    category:    z.string(),
+    status:      z.enum(["over", "under"]),
+    percentDiff: z.number(),
+  })),
+  goalProgress:         z.array(z.object({
+    title:           z.string(),
+    currentAmount:   z.number(),
+    targetAmount:    z.number(),
+    percentComplete: z.number(),
+  })),
+  recentWins:           z.array(z.string()),
+  suggestedTopics:      z.array(z.string()),
+});
+export const sessionBriefResponseSchema = z.object({
+  generatedAt: z.string(),
+  fromCache:   z.boolean(),
+  brief:       sessionBriefSchema,
 });
 
 // ── Inferred types (what the mobile client imports via `import type`) ──────────
@@ -569,3 +635,4 @@ export type SessionNoteCreateResponse    = z.infer<typeof sessionNoteCreateRespo
 export type SpendingInsightResponse      = z.infer<typeof spendingInsightSchema>;
 export type SpendingInsightsResponse     = z.infer<typeof spendingInsightsResponseSchema>;
 export type NetWorthSnapshotsResponse    = z.infer<typeof netWorthSnapshotsResponseSchema>;
+export type SessionBriefResponse         = z.infer<typeof sessionBriefResponseSchema>;

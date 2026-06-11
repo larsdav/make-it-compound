@@ -17,6 +17,9 @@ export interface BudgetCategoryView {
   spentCents: number;
   /** Full envelope: amount + rollover. */
   budgetedCents: number;
+  /** Carryover from last month folded into `budgetedCents`. Omit/0 hides
+   *  the callout on the full variant. */
+  rolloverCents?: number;
   /** Last month's net spend — drives the MoM trend chip on the full
    *  variant. Omit/null hides the chip (no prior-month data). */
   previousMonthSpentCents?: number | null;
@@ -94,6 +97,13 @@ export function CategoryCard({
       <View className="mt-2">
         <BudgetProgressBar spentCents={spentCents} budgetedCents={budgetedCents} />
       </View>
+      {category.rolloverCents ? (
+        <Text className="mt-1 font-sans text-xs text-muted-foreground">
+          {category.rolloverCents > 0
+            ? `↻ includes ${formatCurrency(category.rolloverCents, { compact: true })} carried over from last month`
+            : `↻ ${formatCurrency(Math.abs(category.rolloverCents), { compact: true })} overspend carried from last month`}
+        </Text>
+      ) : null}
       <View className="mt-1.5 flex-row items-center justify-between">
         <View className="flex-row items-center gap-2">
           <Text className="font-sans text-xs text-muted-foreground">{pct}% used</Text>
