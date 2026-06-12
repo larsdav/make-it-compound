@@ -57,6 +57,12 @@ export async function PATCH(req: NextRequest) {
     if (!setup) {
       return apiError(409, "Set up a budget before editing its targets", { code: "setup_missing" });
     }
+    // When the (household-summed) profile take-home is set it is the source
+    // of truth — a setup-income write would be silently shadowed at read
+    // time. Stable code `income_synced`; the UI routes to Settings instead.
+    if (setup.incomeSource === "profile") {
+      return apiError(409, "Your budget income is synced from the take-home income on your profile — update it in Settings", { code: "income_synced" });
+    }
 
     const incomeCents = parsed.data.monthlyIncomeCents;
     if (setup.budgetMethod === "pay_yourself_first") {

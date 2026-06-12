@@ -29,6 +29,7 @@ import {
   refreshEnvelopeRollup,
 } from "@/lib/budget-methods/envelope/setup";
 import { CUSTOM_COLOR_RAMPS } from "@/lib/budget-methods/types";
+import { dbDeactivateBucketLink } from "@/lib/budget-methods/target-links";
 import { requireBudgetOwner } from "@/lib/budget-methods/household";
 
 const log = logger.child({ module: "api.settings.budget.envelope" });
@@ -108,6 +109,10 @@ export async function DELETE(
     if (!deleted) {
       return apiError(404, "That envelope no longer exists", { code: "envelope_not_found" });
     }
+    // An archived envelope can't receive new mappings — retire its goal/debt
+    // link (migration 0099). Already-applied ledger rows stay; un-archiving
+    // does NOT reactivate the link.
+    await dbDeactivateBucketLink(g.core, user.id, "envelope", envelopeId);
     await refreshEnvelopeRollup(g.core, user.id, g.setup.monthlyIncomeCents);
 
     void auditAction({

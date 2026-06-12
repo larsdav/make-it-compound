@@ -221,6 +221,7 @@ describe("computeBudgetSetupStatus — custom arm", () => {
       budgetMethod: "custom",
       setupVersion: 1,
       monthlyIncomeCents: 500_000,
+      incomeSource: "setup",
       methodData: { daytoday_budget_cents: 0, fixed_total_cents: 0, sinking_total_cents: 0 },
       zeroBasedData: { category_count: 0, income_assigned_cents: 0 },
       fiftyThirtyTwentyData: { needs_target_pct: 50, wants_target_pct: 30, savings_target_pct: 20 },

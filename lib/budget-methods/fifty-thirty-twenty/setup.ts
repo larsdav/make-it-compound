@@ -119,11 +119,12 @@ export async function dbUpsertBucketMapping(
     .run();
 }
 
-/** Insert AI mappings without clobbering existing manual ones. */
+/** Insert AI/rule mappings without clobbering existing manual ones. */
 export async function dbInsertAiBucketMappings(
   db: D1Queryable,
   userId: string,
   mappings: Array<{ transactionId: string; bucket: FiftyThirtyTwentyBucket; categoryId: string | null }>,
+  source: Exclude<MappingSource, "manual"> = "ai",
 ): Promise<void> {
   if (mappings.length === 0) return;
   await db.batch(
@@ -131,9 +132,9 @@ export async function dbInsertAiBucketMappings(
       db
         .prepare(
           `INSERT OR IGNORE INTO fifty_thirty_twenty_mappings (id, user_id, transaction_id, bucket, category_id, source)
-           VALUES (?, ?, ?, ?, ?, 'ai')`,
+           VALUES (?, ?, ?, ?, ?, ?)`,
         )
-        .bind(crypto.randomUUID(), userId, m.transactionId, m.bucket, m.categoryId),
+        .bind(crypto.randomUUID(), userId, m.transactionId, m.bucket, m.categoryId, source),
     ),
   );
 }

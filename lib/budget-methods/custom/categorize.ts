@@ -22,6 +22,8 @@
 
 import type { CompoundEnv } from "@/lib/db/env";
 import { isAiOptedOut } from "@/lib/ai/opt-out";
+import { applyMappingRules } from "@/lib/budget-methods/mapping-rules";
+import { applyCategoryLinks } from "@/lib/budget-methods/category-links";
 import { aiBudgetExhausted, recordAiCalls } from "@/lib/ai/budget";
 import { runMappingBatch } from "@/lib/budget-methods/categorize-shared";
 import { logger } from "@/lib/log";
@@ -144,8 +146,6 @@ export async function mapUnmappedToCustomBuckets(
   source: CustomMappingSource = "ai",
 ): Promise<number> {
   if (unmapped.length === 0) return 0;
-  // AI opt-out (Privacy Policy §9) — transactions stay unmapped for manual review.
-  if (await isAiOptedOut(userId, env)) return 0;
   const setup = await dbGetCustomClientSetup(env.DB_CORE, userId);
   if (!setup) return 0;
 
@@ -158,33 +158,62 @@ export async function mapUnmappedToCustomBuckets(
       exampleTransactions: b.example_transactions,
     }));
 
-  const mapped = await mapTransactionsToCustomBuckets(
-    env,
-    unmapped.map((t) => ({ id: t.id, merchant: t.merchant, amountCents: t.amountCents })),
-    buckets,
+  // Deterministic merchant rules first (migration 0097) — replay of the
+  // client's own past assignments, validated against the SNAPSHOT's active
+  // buckets (never the live template). No model involved, so this runs even
+  // for AI-opted-out users; only the remainder goes to the AI batch.
+  const validTargets = new Set(buckets.map((b) => b.id));
+  const ruleMatches = await applyMappingRules(env, userId, "custom", unmapped, validTargets);
+  // Category links (migration 0098) — general where merchant rules are
+  // specific, so they only claim what rules left over.
+  const ruleMappedIds = new Set(ruleMatches.map((m) => m.transactionId));
+  const linkMatches = await applyCategoryLinks(
+    env, userId, "custom", unmapped.filter((t) => !ruleMappedIds.has(t.id)), validTargets,
   );
+  await dbInsertAiCustomMappings(
+    env.DB_CORE, userId,
+    [...ruleMatches, ...linkMatches].map((m) => ({
+      transactionId: m.transactionId,
+      bucketId:      m.targetId,
+      confidence:    1, // deterministic replay of an explicit user decision
+      source:        "rule" as CustomMappingSource,
+    })),
+  );
+  for (const m of linkMatches) ruleMappedIds.add(m.transactionId);
+  const remaining = unmapped.filter((t) => !ruleMappedIds.has(t.id));
 
+  // AI opt-out (Privacy Policy §9) — transactions stay unmapped for manual review.
   const inserts: Array<{ transactionId: string; bucketId: string; confidence: number; source: CustomMappingSource }> = [];
-  for (const [txnId, r] of mapped) {
-    if (r.bucketId) inserts.push({ transactionId: txnId, bucketId: r.bucketId, confidence: r.confidence, source });
+  if (remaining.length > 0 && !(await isAiOptedOut(userId, env))) {
+    const mapped = await mapTransactionsToCustomBuckets(
+      env,
+      remaining.map((t) => ({ id: t.id, merchant: t.merchant, amountCents: t.amountCents })),
+      buckets,
+    );
+
+    for (const [txnId, r] of mapped) {
+      if (r.bucketId) inserts.push({ transactionId: txnId, bucketId: r.bucketId, confidence: r.confidence, source });
+    }
+    // Systemic-degradation signal (Gap 7): a sizeable pass where NOTHING met
+    // the confidence threshold — grouped per method in Sentry. (No merchants.)
+    if (remaining.length >= 10 && inserts.length === 0) {
+      log.error("ai_confidence_degradation", {
+        userId, attempted: remaining.length,
+        err: new Error("custom mapping pass wrote 0 mappings"),
+        fingerprint: ["ai_confidence_degradation", "custom"],
+      });
+    }
+    await dbInsertAiCustomMappings(env.DB_CORE, userId, inserts);
   }
-  // Systemic-degradation signal (Gap 7): a sizeable pass where NOTHING met
-  // the confidence threshold — grouped per method in Sentry. (No merchants.)
-  if (unmapped.length >= 10 && inserts.length === 0) {
-    log.error("ai_confidence_degradation", {
-      userId, attempted: unmapped.length,
-      err: new Error("custom mapping pass wrote 0 mappings"),
-      fingerprint: ["ai_confidence_degradation", "custom"],
-    });
-  }
-  await dbInsertAiCustomMappings(env.DB_CORE, userId, inserts);
-  if (inserts.length > 0) {
+
+  const writtenIds = [...ruleMappedIds, ...inserts.map((i) => i.transactionId)];
+  if (writtenIds.length > 0) {
     // Re-stamp semantic-search metadata for the newly mapped rows
     // (best-effort — never blocks the mapping pass).
     void import("@/lib/budget-methods/mapping")
       .then(({ refreshTransactionEmbeddings }) =>
-        refreshTransactionEmbeddings(env, userId, inserts.map((i) => i.transactionId)))
+        refreshTransactionEmbeddings(env, userId, writtenIds))
       .catch(() => { /* covered by the nightly backfill */ });
   }
-  return inserts.length;
+  return writtenIds.length;
 }

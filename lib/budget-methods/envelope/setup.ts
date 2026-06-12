@@ -28,6 +28,7 @@ import type { CompoundEnv } from "@/lib/db/env";
 import { ledgerForUser } from "@/lib/db/ledger";
 import { getCashflowExcludedCategoryIdsForUsers, transferExclusionClause } from "@/lib/categories/system";
 import { dbUpsertBudgetSetup } from "@/lib/budget-methods/setup";
+import { resolveProfileTakeHomeCents } from "@/lib/budget-methods/income";
 
 /** Lazy-roll back-walk bound: months older than this read as carry_in = 0. */
 export const ROLL_WALKBACK_MONTHS = 12;
@@ -69,7 +70,9 @@ export interface EnvelopeBucketRow {
 }
 
 /** ACTIVE envelopes only — soft-deleted rows are excluded everywhere an
- *  envelope list is shown, summed, or rolled. */
+ *  envelope list is shown, summed, or rolled. Alphabetical: envelopes have
+ *  no user-facing reorder (sort_order is insertion order only), so every
+ *  surface lists them A-Z. */
 export async function dbListEnvelopes(
   db: D1Queryable,
   userId: string,
@@ -78,7 +81,7 @@ export async function dbListEnvelopes(
     .prepare(
       `SELECT id, name, color, monthly_funding_cents, sort_order
        FROM envelope_buckets WHERE user_id = ? AND deleted_at IS NULL
-       ORDER BY sort_order ASC, name ASC`,
+       ORDER BY name COLLATE NOCASE ASC`,
     )
     .bind(userId)
     .all<{ id: string; name: string; color: string | null; monthly_funding_cents: number; sort_order: number }>();
@@ -208,11 +211,16 @@ export async function refreshEnvelopeRollup(
 
   let income = monthlyIncomeCents;
   if (income === undefined) {
-    const setup = await db
-      .prepare(`SELECT monthly_income_cents FROM budget_setup WHERE user_id = ? AND archived_at IS NULL LIMIT 1`)
-      .bind(userId)
-      .first<{ monthly_income_cents: number | null }>();
-    income = setup?.monthly_income_cents ?? null;
+    // Same precedence as the read paths: household-summed profile take-home
+    // wins, else the setup's own stored income (lib/budget-methods/income.ts).
+    const [profileIncome, setup] = await Promise.all([
+      resolveProfileTakeHomeCents(db, userId),
+      db
+        .prepare(`SELECT monthly_income_cents FROM budget_setup WHERE user_id = ? AND archived_at IS NULL LIMIT 1`)
+        .bind(userId)
+        .first<{ monthly_income_cents: number | null }>(),
+    ]);
+    income = profileIncome ?? setup?.monthly_income_cents ?? null;
   }
   await dbUpsertBudgetSetup(db, userId, {
     budgetMethod: "envelope",
@@ -227,7 +235,7 @@ export async function refreshEnvelopeRollup(
 
 // ── Mappings ─────────────────────────────────────────────────────────────────
 
-export type EnvelopeMappingSource = "manual" | "ai";
+export type EnvelopeMappingSource = "manual" | "ai" | "rule";
 
 /** Upsert a transaction→envelope mapping. A manual assign replaces any AI row
  *  (unique index on user_id+transaction_id). */
@@ -250,11 +258,12 @@ export async function dbUpsertEnvelopeMapping(
     .run();
 }
 
-/** Insert AI mappings without clobbering existing manual ones. */
+/** Insert AI/rule mappings without clobbering existing manual ones. */
 export async function dbInsertAiEnvelopeMappings(
   db: D1Queryable,
   userId: string,
   mappings: Array<{ transactionId: string; envelopeId: string }>,
+  source: Exclude<EnvelopeMappingSource, "manual"> = "ai",
 ): Promise<void> {
   if (mappings.length === 0) return;
   await db.batch(
@@ -262,9 +271,9 @@ export async function dbInsertAiEnvelopeMappings(
       db
         .prepare(
           `INSERT OR IGNORE INTO envelope_transaction_mappings (id, user_id, transaction_id, envelope_id, source)
-           VALUES (?, ?, ?, ?, 'ai')`,
+           VALUES (?, ?, ?, ?, ?)`,
         )
-        .bind(crypto.randomUUID(), userId, m.transactionId, m.envelopeId),
+        .bind(crypto.randomUUID(), userId, m.transactionId, m.envelopeId, source),
     ),
   );
 }

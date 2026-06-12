@@ -3,6 +3,7 @@ import { ScrollView, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
+import { formatCurrency } from "@compound/shared";
 import { api } from "@/lib/api";
 import { queryKeys } from "@/constants/queryKeys";
 import { queryClient } from "@/lib/queryClient";
@@ -62,6 +63,10 @@ export default function IncomeUpdateScreen() {
 
   const method = state.data?.method ?? null;
   const invalid = incomeCents === null || incomeCents <= 0;
+  // Optional wire field (server may predate it): 'profile' means the income
+  // is synced from the (household-summed) profile take-home — read-only here,
+  // edited on the Profile screen (the PATCH would 409 `income_synced`).
+  const syncedFromProfile = state.data?.incomeSource === "profile";
 
   return (
     <Screen>
@@ -69,6 +74,29 @@ export default function IncomeUpdateScreen() {
       <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 32 }}>
         {!state.data ? (
           <Card>{[0, 1].map((i) => <SkeletonRow key={i} />)}</Card>
+        ) : syncedFromProfile ? (
+          <>
+            <Card>
+              <Text className="mb-2 font-sans text-sm font-semibold text-foreground">
+                Monthly income
+              </Text>
+              <Text className="font-sans text-2xl font-bold text-foreground">
+                {state.data.monthlyIncomeCents !== null
+                  ? formatCurrency(state.data.monthlyIncomeCents)
+                  : "Not set"}
+              </Text>
+              <Text className="mt-3 font-sans text-xs text-muted-foreground">
+                Synced from the take-home income on your profile — for households, that&apos;s
+                everyone&apos;s take-home combined. Change it there and your budget follows
+                automatically.
+              </Text>
+            </Card>
+            <View className="mt-4">
+              <Button onPress={() => router.push("/(app)/settings/profile")}>
+                Update in Profile
+              </Button>
+            </View>
+          </>
         ) : (
           <>
             <Card>

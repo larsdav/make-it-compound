@@ -125,6 +125,11 @@ export type MethodAwareEvent =
   | "envelope.envelope_added"
   | "envelope.transaction_categorized"
   | "envelope.month_rolled"
+  // Bucket → goal/debt links (envelope + zero-based, migration 0099)
+  | "bucket_link.created"
+  | "bucket_link.removed"
+  | "bucket_link.applied"
+  | "bucket_link.reversed"
   // 50/30/20
   | "fifty_thirty_twenty.preset_selected"
   | "fifty_thirty_twenty.bucket_over_target"
@@ -145,6 +150,9 @@ export type MethodAwareEvent =
   // Dashboard engagement
   | "dashboard.viewed"
   | "dashboard.transaction_reassigned"
+  // Ledger-category → bucket links (single-dropdown unification, migration 0098)
+  | "method.category_link_created"
+  | "method.category_link_removed"
   // Existing-user migration
   | "migration.interstitial_shown"
   | "migration.completed"

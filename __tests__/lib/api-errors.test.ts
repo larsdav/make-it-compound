@@ -72,6 +72,7 @@ describe("stable error codes (mobile contract — never rename)", () => {
       alreadyComplete:     "already_complete",
       staleBuckets:        "stale_buckets",
       ownerOnly:           "owner_only",
+      incomeSynced:        "income_synced",
     });
   });
 

@@ -252,11 +252,14 @@ export async function listAssignableBuckets(
   method: BudgetMethod,
 ): Promise<AssignableBucket[]> {
   switch (method) {
+    // Dynamic, user-named lists are ALPHABETICAL (case-insensitive) — every
+    // picker in the app lists A-Z; only 50/30/20 keeps its semantic
+    // needs/wants/savings order (it IS the 50/30/20).
     case "zero_based": {
       const { results } = await env.DB_CORE
         .prepare(
           `SELECT id, name FROM zero_based_categories
-           WHERE user_id = ? AND deleted_at IS NULL ORDER BY sort_order, name`,
+           WHERE user_id = ? AND deleted_at IS NULL ORDER BY name COLLATE NOCASE`,
         )
         .bind(ownerId)
         .all<{ id: string; name: string }>();
@@ -269,13 +272,14 @@ export async function listAssignableBuckets(
       const setup = await dbGetCustomClientSetup(env.DB_CORE, ownerId);
       return (setup?.snapshot.buckets ?? [])
         .filter((b) => !b.archived)
-        .map((b) => ({ id: b.id, name: b.name }));
+        .map((b) => ({ id: b.id, name: b.name }))
+        .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
     }
     case "envelope": {
       const { results } = await env.DB_CORE
         .prepare(
           `SELECT id, name FROM envelope_buckets
-           WHERE user_id = ? AND deleted_at IS NULL ORDER BY sort_order, name`,
+           WHERE user_id = ? AND deleted_at IS NULL ORDER BY name COLLATE NOCASE`,
         )
         .bind(ownerId)
         .all<{ id: string; name: string }>();

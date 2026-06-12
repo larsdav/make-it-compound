@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
 import { dbGetBudgetSetup, dbIsFirstBudgetSetup } from "@/lib/budget-methods/setup";
+import { resolveProfileTakeHomeCents } from "@/lib/budget-methods/income";
 import OnboardingProgress, { ONBOARDING_PHASES } from "@/components/onboarding/OnboardingProgress";
 import { resolveClientBudgetMethod } from "@/lib/budget-methods/resolve";
 import { needsCoachPlanSelection } from "@/lib/budget-methods/setup-access";
@@ -53,6 +54,12 @@ export default async function ZeroBasedOnboardingPage() {
     dbIsFirstBudgetSetup(env.DB_CORE, user.id),
   ]);
 
+  // Income is profile-synced when the (household-summed) take-home is set —
+  // prefill the income step and render it read-only ("change it in Settings").
+  const profileTakeHome = setup ? null : await resolveProfileTakeHomeCents(env.DB_CORE, user.id);
+  const initialIncomeCents = setup?.monthlyIncomeCents ?? profileTakeHome;
+  const incomeSyncedFromProfile = setup ? setup.incomeSource === "profile" : profileTakeHome !== null;
+
   return (
     <div className="min-h-screen bg-brand-cream dark:bg-ink-900 flex items-start justify-center px-4 py-12">
       <div className="w-full max-w-2xl">
@@ -62,7 +69,8 @@ export default async function ZeroBasedOnboardingPage() {
         <ZeroBasedFlow
           hasPlaid={!!plaidItem}
           coachConnected={!!connection}
-          initialIncomeCents={setup?.monthlyIncomeCents ?? null}
+          initialIncomeCents={initialIncomeCents}
+          incomeSyncedFromProfile={incomeSyncedFromProfile}
           firstSetup={firstSetup}
         />
       </div>

@@ -53,7 +53,8 @@ function key(userId: string): string {
 
 /**
  * Read-through KV cache. Returns ALL of the user's categories (including
- * archived — see module doc) sorted by sort_order. Filter with
+ * archived — see module doc) sorted A-Z by name (every list/picker surface
+ * is alphabetical; sort_order is seed order only). Filter with
  * `activeCategories()` before offering them in a picker.
  */
 export async function getCategoriesForUser(
@@ -78,7 +79,7 @@ export async function getCategoriesForUser(
           OR (household_id IS NOT NULL AND household_id = (
                SELECT household_id FROM profiles WHERE id = ? LIMIT 1
              ))
-       ORDER BY sort_order`,
+       ORDER BY name COLLATE NOCASE`,
     )
     .bind(userId, userId)
     .all<{

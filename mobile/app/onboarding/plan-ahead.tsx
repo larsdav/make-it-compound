@@ -448,19 +448,29 @@ export default function PlanAheadFlowScreen() {
             <CurrencyInput
               valueCents={incomeCents}
               onChangeCents={setIncomeCents}
+              editable={summary.data?.incomeSyncedFromProfile !== true}
               accessibilityLabel="Monthly take-home income"
             />
           </View>
-          <Button
-            variant="secondary"
-            size="sm"
-            loading={saveIncome.isPending}
-            disabled={incomeCents === null || incomeCents <= 0}
-            onPress={() => incomeCents !== null && saveIncome.mutate(incomeCents)}
-          >
-            Update
-          </Button>
+          {summary.data?.incomeSyncedFromProfile !== true ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              loading={saveIncome.isPending}
+              disabled={incomeCents === null || incomeCents <= 0}
+              onPress={() => incomeCents !== null && saveIncome.mutate(incomeCents)}
+            >
+              Update
+            </Button>
+          ) : null}
         </View>
+        {summary.data?.incomeSyncedFromProfile === true ? (
+          <Text className="mt-2 font-sans text-xs text-muted-foreground">
+            Synced from the take-home income on your profile — for households,
+            everyone&apos;s take-home combined. To change it, update your profile in
+            Settings.
+          </Text>
+        ) : null}
 
         {summary.isLoading ? (
           <View className="mt-4">{[0, 1, 2].map((i) => <SkeletonRow key={i} />)}</View>

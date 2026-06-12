@@ -35,6 +35,7 @@ import {
   detectSavingsTransferForUsers,
 } from "@/lib/budget-methods/pay-yourself-first/setup";
 import { buildEnvelopeMonthOverview } from "@/lib/budget-methods/envelope/setup";
+import { applyProfileTakeHome, resolveProfileTakeHomeForUsers } from "@/lib/budget-methods/income";
 import { FIFTY_THIRTY_TWENTY_BUCKETS, type FiftyThirtyTwentyBucket } from "@/lib/budget-methods/types";
 
 const CHUNK = 10;
@@ -95,14 +96,20 @@ export async function buildClientBudgetSummaries(
         .all<{ user_id: string; updated_at: string }>(),
     ]);
 
+    // Effective income overlay: a client's declared (household-summed)
+    // profile take-home wins over the setup's stored income, same as
+    // dbGetBudgetSetup (lib/budget-methods/income.ts).
+    const takeHomeByUser = await resolveProfileTakeHomeForUsers(env.DB_CORE, ids);
+
     const setupByUser = new Map<string, BudgetSetupRow>();
     for (const r of setups.results ?? []) {
-      setupByUser.set(r.user_id, {
+      setupByUser.set(r.user_id, applyProfileTakeHome({
         id:                    r.id,
         userId:                r.user_id,
         budgetMethod:          r.budget_method,
         setupVersion:          r.setup_version,
         monthlyIncomeCents:    r.monthly_income_cents,
+        incomeSource:          r.monthly_income_cents !== null ? "setup" : null,
         methodData:            parseMethodData(r.method_data),
         zeroBasedData:         parseZeroBasedMethodData(r.method_data),
         fiftyThirtyTwentyData: parseFiftyThirtyTwentyMethodData(r.method_data),
@@ -112,7 +119,7 @@ export async function buildClientBudgetSummaries(
         completedAt:           r.completed_at,
         createdAt:             r.created_at,
         updatedAt:             r.updated_at,
-      });
+      }, takeHomeByUser.get(r.user_id) ?? null));
     }
 
     const fixedByUser = new Map<string, string[]>();

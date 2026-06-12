@@ -117,6 +117,11 @@ export default function TransactionDetailScreen() {
         trackEvent("transaction_categorized");
         void queryClient.invalidateQueries({ queryKey: queryKeys.dashboard });
         void queryClient.invalidateQueries({ queryKey: queryKeys.budget.all });
+        // A category link (migration 0098) may have auto-assigned the method
+        // bucket server-side — refresh the method summaries + this detail's
+        // methodBucket fields.
+        void queryClient.invalidateQueries({ queryKey: ["budget-method"] });
+        void queryClient.invalidateQueries({ queryKey: detailKey });
       }
       if (vars.createRule) {
         // The rule back-applies across history server-side — refresh the
@@ -234,6 +239,8 @@ export default function TransactionDetailScreen() {
           transactionId={t.id}
           currentName={t.methodBucket ?? null}
           currentId={t.methodBucketId ?? null}
+          categoryId={t.categoryId}
+          categoryName={category?.name ?? null}
         />
 
         {/* Note */}

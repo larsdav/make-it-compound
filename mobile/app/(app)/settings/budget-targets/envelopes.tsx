@@ -21,6 +21,7 @@ import {
 } from "@/components/ui";
 import { colors } from "@/constants/colors";
 import { MIN_TOUCH_TARGET } from "@/constants/spacing";
+import { BucketLinkSheet } from "@/components/BucketLinkSheet";
 
 function invalidateEnvelopes() {
   void queryClient.invalidateQueries({ queryKey: queryKeys.budgetMethod.envelopeSummary });
@@ -49,8 +50,10 @@ export default function EnvelopeTargetsScreen() {
   const [newName, setNewName] = useState("");
   const [newFundingCents, setNewFundingCents] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
+  const [linkSheetFor, setLinkSheetFor] = useState<string | null>(null);
 
   const envelopes = state.data?.envelope?.envelopes ?? [];
+  const linkSheetEnvelope = envelopes.find((e) => e.id === linkSheetFor) ?? null;
   const fundedTotalCents = envelopes.reduce((sum, e) => sum + e.monthlyFundingCents, 0);
 
   function startEdit(e: { id: string; name: string; monthlyFundingCents: number }) {
@@ -171,6 +174,17 @@ export default function EnvelopeTargetsScreen() {
                         </Button>
                       </View>
                     </View>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Link ${e.name} to a goal or debt`}
+                      onPress={() => { setEditingId(null); setLinkSheetFor(e.id); }}
+                      className="mt-3 items-start justify-center"
+                      style={{ minHeight: MIN_TOUCH_TARGET }}
+                    >
+                      <Text className="font-sans text-sm font-semibold" style={{ color: colors.primary }}>
+                        {e.linkedTarget ? `Linked to ${e.linkedTarget.name} · change` : "Link to a goal or debt"}
+                      </Text>
+                    </Pressable>
                   </Card>
                 ) : (
                   <ReanimatedSwipeable
@@ -198,9 +212,16 @@ export default function EnvelopeTargetsScreen() {
                       className="flex-row items-center justify-between rounded-2xl border border-border bg-surface px-4 active:opacity-80"
                       style={{ minHeight: MIN_TOUCH_TARGET + 12 }}
                     >
-                      <Text className="flex-1 pr-3 font-sans text-base text-foreground" numberOfLines={1}>
-                        {e.name}
-                      </Text>
+                      <View className="flex-1 pr-3">
+                        <Text className="font-sans text-base text-foreground" numberOfLines={1}>
+                          {e.name}
+                        </Text>
+                        {e.linkedTarget ? (
+                          <Text className="font-sans text-xs" style={{ color: colors.primary }} numberOfLines={1}>
+                            → {e.linkedTarget.name}
+                          </Text>
+                        ) : null}
+                      </View>
                       <Text className="font-sans text-base font-semibold text-foreground">
                         {formatCurrency(e.monthlyFundingCents)}
                       </Text>
@@ -259,6 +280,17 @@ export default function EnvelopeTargetsScreen() {
             </Text>
           </View>
         </View>
+      ) : null}
+
+      {linkSheetEnvelope ? (
+        <BucketLinkSheet
+          isOpen
+          onClose={() => setLinkSheetFor(null)}
+          method="envelope"
+          bucketId={linkSheetEnvelope.id}
+          bucketName={linkSheetEnvelope.name}
+          linked={linkSheetEnvelope.linkedTarget ?? null}
+        />
       ) : null}
     </Screen>
   );

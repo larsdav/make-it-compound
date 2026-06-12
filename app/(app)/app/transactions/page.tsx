@@ -19,6 +19,7 @@ import ProactiveHint from "@/components/app/ProactiveHint";
 import { getDismissedHints, HINT_KEYS } from "@/lib/hints";
 import { getMethodPageContext, framedMethod } from "@/lib/budget-methods/page-context";
 import { resolveTransactionMappings, listAssignableBuckets } from "@/lib/budget-methods/mapping";
+import { dbListCategoryLinks } from "@/lib/budget-methods/category-links";
 import { BUDGET_METHOD_INFO } from "@/lib/budget-methods/types";
 
 export const metadata: Metadata = {
@@ -332,17 +333,22 @@ export default async function TransactionsPage({
     pageMethod === "fifty_thirty_twenty" ||
     pageMethod === "custom" ||
     pageMethod === "envelope";
+  // Ledger-category→bucket links (migration 0098) — drive the chip's
+  // "Always put <category> in <bucket>" offer and the auto-assign toast.
+  const categoryLinks: Record<string, string> = {};
   if (isMappingMethod) {
-    const [mappings, options] = await Promise.all([
+    const [mappings, options, links] = await Promise.all([
       resolveTransactionMappings(env, methodCtx.budgetOwnerId, txns.map((t) => t.id))
         .catch(() => new Map<string, { bucketOrCategory: string | null; bucketOrCategoryId: string | null }>()),
       listAssignableBuckets(env, methodCtx.budgetOwnerId, pageMethod).catch(() => []),
+      dbListCategoryLinks(env.DB_CORE, methodCtx.budgetOwnerId, pageMethod).catch(() => []),
     ]);
     for (const [id, m] of mappings) {
       if (m.bucketOrCategory) methodBuckets[id] = m.bucketOrCategory;
       if (m.bucketOrCategoryId) methodBucketIds[id] = m.bucketOrCategoryId;
     }
     methodBucketOptions = options;
+    for (const l of links) categoryLinks[l.categoryId] = l.targetId;
   }
   const methodLabel = pageMethod ? BUDGET_METHOD_INFO[pageMethod].name : null;
 
@@ -591,6 +597,7 @@ export default async function TransactionsPage({
             methodBucketOptions={methodBucketOptions}
             methodKey={isMappingMethod ? pageMethod : null}
             methodLabel={methodLabel}
+            categoryLinks={categoryLinks}
           />
 
           {/* Cursor pagination: forward-only by design (D1 has no native

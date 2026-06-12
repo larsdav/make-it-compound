@@ -2,6 +2,7 @@ import {
   sortCategoriesAlpha,
   partitionByRecent,
   recordRecentCategory,
+  recordRecentPick,
 } from "@/lib/ui/category-sort";
 
 const cat = (id: string, name: string) => ({ id, name });
@@ -134,5 +135,26 @@ describe("recordRecentCategory", () => {
     expect(stored).toHaveLength(3);
     expect(stored[0]).toBe("d");
     expect(stored).not.toContain("a");
+  });
+});
+
+describe("recordRecentPick (per-kind stores)", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it("each kind has its own storage key and list", () => {
+    recordRecentPick("envelopes", "env-1");
+    recordRecentPick("zero-based-categories", "zb-1");
+    recordRecentPick("custom-buckets", "cb-1");
+    expect(JSON.parse(localStorage.getItem("mic:recent-envelopes")!)).toEqual(["env-1"]);
+    expect(JSON.parse(localStorage.getItem("mic:recent-zero-based-categories")!)).toEqual(["zb-1"]);
+    expect(JSON.parse(localStorage.getItem("mic:recent-custom-buckets")!)).toEqual(["cb-1"]);
+    expect(localStorage.getItem("mic:recent-categories")).toBeNull();
+  });
+
+  it("the categories kind keeps the grandfathered key recordRecentCategory uses", () => {
+    recordRecentPick("categories", "groceries");
+    expect(JSON.parse(localStorage.getItem("mic:recent-categories")!)).toEqual(["groceries"]);
   });
 });

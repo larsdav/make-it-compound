@@ -41,6 +41,7 @@ export const CODE_MESSAGES: Record<string, string> = {
   method_unavailable:   "That method isn't available right now.",
   already_complete:     "Your budget setup is already complete.",
   income_missing:       "Add your monthly income first.",
+  income_synced:        "Your budget income comes from the take-home income on your profile — update it there.",
   income_mismatch:      "Your category budgets need to add up to exactly your income.",
   percentages_invalid:  "The three percentages need to add up to exactly 100.",
   allocation_mismatch:  "Your bucket targets need to line up with your income.",
@@ -54,6 +55,9 @@ export const CODE_MESSAGES: Record<string, string> = {
   bucket_not_found:     "That bucket no longer exists. Pull to refresh and try again.",
   setup_not_found:      "Your budget setup couldn't be found. Pull to refresh and try again.",
   method_mismatch:      "That setup belongs to a different budget method.",
+  // Bucket → goal/debt links (migration 0099)
+  target_not_linkable:  "That goal or debt is tied to a connected account and updates automatically — no link needed.",
+  link_not_found:       "That link was already removed. Pull to refresh and try again.",
   // Household invites (Gap 7 — stable slugs from /api/household/invite)
   self_invite:          "You can't invite yourself — enter your partner's email instead.",
   too_many_pending:     "You can share your budget with one partner at a time. Remove a pending invitation before sending another.",

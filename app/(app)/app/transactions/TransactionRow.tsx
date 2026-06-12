@@ -93,6 +93,10 @@ interface Props {
   methodKey?: "zero_based" | "fifty_thirty_twenty" | "custom" | "envelope" | null;
   /** Methodology-neutral method display name (chip tooltip). */
   methodLabel?: string | null;
+  /** Ledger-category→bucket links for the resolved method (migration 0098):
+   *  category_id → bucket target id. Fuels the chip's "Always put <category>
+   *  in <bucket>" offer and the category-change auto-assign toast copy. */
+  categoryLinks?: Record<string, string>;
 }
 
 function fmt(cents: number) {
@@ -114,7 +118,7 @@ export function makeSplitRows(amountCents: number): SplitInput[] {
   ];
 }
 
-export default function TransactionRow({ transaction: t, allCategories, isRecurring, isDuplicate, isSuggestedTransfer, onDelete, ownerLabel, methodBucket, methodBucketId, methodBucketOptions = [], methodKey = null, methodLabel }: Props) {
+export default function TransactionRow({ transaction: t, allCategories, isRecurring, isDuplicate, isSuggestedTransfer, onDelete, ownerLabel, methodBucket, methodBucketId, methodBucketOptions = [], methodKey = null, methodLabel, categoryLinks = {} }: Props) {
   // Read-only mode for rows shared from another household member.
   const readOnly = ownerLabel != null;
   const router = useRouter();
@@ -245,7 +249,14 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
         const successMsg = isWire
           ? `Applied to other ${amt} ${merchantLabel} charges`
           : `Applied to all ${merchantLabel} transactions`;
-        toast.success(`${pickedCat.name} set for this transaction`, {
+        // Category link (migration 0098): the server also assigned the
+        // linked method bucket — say so, so the chip change isn't a surprise.
+        const assigned = (result as { methodAssigned?: string } | null)?.methodAssigned;
+        toast.success(
+          assigned
+            ? `${pickedCat.name} set — also assigned to ${assigned}`
+            : `${pickedCat.name} set for this transaction`,
+          {
           duration: 8000,
           action: {
             label: actionLabel,
@@ -263,7 +274,8 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
               }
             },
           },
-        });
+        },
+        );
       }
     }
     router.refresh();
@@ -443,6 +455,9 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
                 currentId={methodBucketId ?? null}
                 currentName={methodBucket ?? null}
                 readOnly={readOnly}
+                categoryId={categoryId || null}
+                categoryName={cat?.name ?? null}
+                linkedTargetId={categoryId ? categoryLinks[categoryId] ?? null : null}
               />
             )}
             {ownerLabel && (
@@ -477,7 +492,7 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
                 className="text-xs text-violet-700 dark:text-violet-300 font-medium bg-violet-50 dark:bg-violet-950/30 px-1.5 py-0.5 rounded-md"
                 title="Marked as a one-off — left out of your savings-rate and budget-health score so a rare expense doesn't drag them down. Still counts in your spending totals."
               >
-                âŠ˜ One-off
+                ⊘ One-off
               </span>
             )}
             {t.notes && <span className="text-xs text-gray-500 dark:text-ink-50/65 italic truncate max-w-32">{t.notes}</span>}

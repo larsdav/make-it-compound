@@ -91,6 +91,12 @@ export type {
   EnvelopeSetupStateResponse,
   EnvelopeSummaryResponse,
   ClientEnvelopeSummaryResponse,
+  // Ledger-category→bucket links (single-dropdown unification) — 2026-06-12
+  MethodLinksResponse,
+  MethodLinkSaveResponse,
+  // Bucket → goal/debt links (migration 0099) — 2026-06-12
+  MethodBucketLinkedTargetWire,
+  MethodBucketLinkSaveResponse,
 } from "../../../schemas/api/responses";
 
 /** Budget envelope status used by BudgetProgressBar + getBudgetStatus().

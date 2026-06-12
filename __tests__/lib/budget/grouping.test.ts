@@ -60,4 +60,19 @@ describe("groupBudgetRows", () => {
     const groups = groupBudgetRows([row("r1", "Llama Insurance")]);
     expect(group("Other", groups)!.rows.map((r) => r.id)).toEqual(["r1"]);
   });
+
+  test("rows within a group are sorted A-Z by category name", () => {
+    const groups = groupBudgetRows([
+      row("r1", "Restaurants"),
+      row("r2", "Coffee"),
+      row("r3", "Groceries"),
+      row("o1", "Zebra Fund"),
+      row("o2", "auto detailing"),
+    ]);
+    expect(group("Food & Drink", groups)!.rows.map((r) => r.categories!.name))
+      .toEqual(["Coffee", "Groceries", "Restaurants"]);
+    // Case-insensitive in the catch-all too.
+    expect(group("Other", groups)!.rows.map((r) => r.categories!.name))
+      .toEqual(["auto detailing", "Zebra Fund"]);
+  });
 });

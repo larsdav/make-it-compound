@@ -36,6 +36,7 @@ import {
   listCurrentMonthMappedTxnIds,
   refreshZeroBasedRollup,
 } from "@/lib/budget-methods/zero-based/setup";
+import { handleBucketMappingChange, dbDeactivateBucketLink } from "@/lib/budget-methods/target-links";
 import { requireBudgetOwner } from "@/lib/budget-methods/household";
 import type { ZeroBasedCategoryDeleteResponse } from "@/schemas/api/responses";
 
@@ -150,6 +151,17 @@ export async function DELETE(
           return notFound("Target category not found");
         }
         remapped = await dbRemapMappings(core, user.id, mappedTxnIds, parsed.data.reassignTo);
+        // Bucket→target links (migration 0099): moving mappings between
+        // buckets reverses the deleted bucket's auto-applied debt/goal rows
+        // and applies the target bucket's link. Best-effort per txn.
+        for (const txnId of mappedTxnIds) {
+          await handleBucketMappingChange(env, core, user.id, {
+            method:        "zero_based",
+            transactionId: txnId,
+            priorBucketId: categoryId,
+            newBucketId:   parsed.data.reassignTo,
+          });
+        }
         action = "budget_settings.zb_category_deleted_with_remap";
       } else if (parsed.data.orphan === true) {
         orphaned = mappedTxnIds.length;
@@ -165,6 +177,10 @@ export async function DELETE(
 
     const deleted = await dbSoftDeleteZeroBasedCategory(core, user.id, categoryId);
     if (!deleted) return notFound("Category not found");
+    // A deleted bucket can't receive new mappings — retire its target link.
+    // Already-applied ledger rows stay (the spend happened under the link);
+    // restores do NOT reactivate the link.
+    await dbDeactivateBucketLink(core, user.id, "zero_based", categoryId);
     await refreshZeroBasedRollup(core, user.id);
 
     void auditAction({

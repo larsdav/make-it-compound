@@ -372,6 +372,12 @@ export const recurringMerchantSchema = z.object({
     toCents:   z.number(),
     pctDelta:  z.number(),
   }).nullable(),
+  /** Plan-ahead tie-in (2026-06-12): whether this merchant is in the user's
+   *  fixed-bills bucket (same normalized-merchant match as the bills-page
+   *  coverage band). ABSENT for every method except a completed plan_ahead
+   *  setup, and absent on stale rows — `.optional()` so older
+   *  servers/clients degrade. false = the charge eats day-to-day spending. */
+  planAheadCovered: z.boolean().optional(),
 });
 export const recurringResponseSchema = z.object({ merchants: z.array(recurringMerchantSchema) });
 
@@ -674,6 +680,10 @@ export const daytodayAverageResponseSchema = z.object({
 /** GET /api/onboarding/summary */
 export const onboardingSummaryResponseSchema = z.object({
   monthlyIncomeCents:  z.number().nullable(),
+  /** True when the income is synced from the (household-summed) profile
+   *  take-home — the income input renders read-only with a "change it in
+   *  Settings" note. `.optional()` for app builds that predate it. */
+  incomeSyncedFromProfile: z.boolean().optional(),
   fixedTotalCents:     z.number(),
   daytodayBudgetCents: z.number(),
   sinkingTotalCents:   z.number(),
@@ -1149,12 +1159,29 @@ export const budgetMethodRestorableResponseSchema = z.object({
 /** GET /api/onboarding/zero-based/categories — resume support. */
 export const zeroBasedSetupStateResponseSchema = z.object({
   monthlyIncomeCents: z.number().nullable(),
+  /** Synced from the (household-summed) profile take-home — income input is
+   *  read-only in the flow. `.optional()` for older app builds. */
+  incomeSyncedFromProfile: z.boolean().optional(),
   categories: z.array(z.object({
     name:               z.string(),
     group:              z.string(),
     monthlyBudgetCents: z.number(),
     sortOrder:          z.number(),
   })),
+});
+
+/** Bucket → goal/debt link summary shape (migration 0099) — rides on the
+ *  envelope + zero-based summary payloads per bucket. */
+export const methodBucketLinkedTargetSchema = z.object({
+  kind:      z.enum(["debt", "goal"]),
+  id:        z.string(),
+  name:      z.string(),
+  applyMode: z.enum(["full", "fixed", "principal"]),
+});
+
+/** POST /api/settings/budget/method-links — created/replaced link id. */
+export const methodBucketLinkSaveResponseSchema = z.object({
+  id: z.string(),
 });
 
 /** GET /api/zero-based/summary — the zero-based dashboard payload. */
@@ -1172,6 +1199,10 @@ export const zeroBasedSummaryResponseSchema = z.object({
     /** Standing sort position within the group — drives the inline reorder
      *  affordance. `.optional()` so app builds that predate it keep parsing. */
     sortOrder:      z.number().optional(),
+    /** Goal/debt the category is linked to (migration 0099): transactions
+     *  mapped in auto-apply to it. null/absent = not linked. `.optional()`
+     *  so app builds that predate it keep parsing. */
+    linkedTarget:   methodBucketLinkedTargetSchema.nullable().optional(),
   })),
   /** Current-month spend with no category yet (confidence < 0.7 or AI off). */
   unmapped: z.array(z.object({
@@ -1185,6 +1216,9 @@ export const zeroBasedSummaryResponseSchema = z.object({
 /** GET /api/onboarding/envelope/envelopes — resume support (Sprint 7). */
 export const envelopeSetupStateResponseSchema = z.object({
   monthlyIncomeCents: z.number().nullable(),
+  /** Synced from the (household-summed) profile take-home — income input is
+   *  read-only in the flow. `.optional()` for older app builds. */
+  incomeSyncedFromProfile: z.boolean().optional(),
   envelopes: z.array(z.object({
     name:                z.string(),
     color:               z.string().nullable(),
@@ -1215,6 +1249,10 @@ export const envelopeSummaryResponseSchema = z.object({
      *  snapshot) — what the inline edit affordance edits; changes apply from
      *  next month. `.optional()` so app builds that predate it keep parsing. */
     monthlyFundingCents: z.number().optional(),
+    /** Goal/debt the envelope is linked to (migration 0099): transactions
+     *  mapped in auto-apply to it. null/absent = not linked. `.optional()`
+     *  so app builds that predate it keep parsing. */
+    linkedTarget:   methodBucketLinkedTargetSchema.nullable().optional(),
   })),
   /** Current-month spend with no envelope yet (confidence < 0.7 or AI off). */
   unmapped: z.array(z.object({
@@ -1223,6 +1261,26 @@ export const envelopeSummaryResponseSchema = z.object({
     amountCents: z.number(),
     date:        z.string(),
   })),
+});
+
+/** GET /api/method-links — ledger-category→bucket links for the budget's
+ *  resolved method (migration 0098). method null = non-mapping method (PYF /
+ *  plan-ahead / no setup); links is then always empty. */
+export const methodLinksResponseSchema = z.object({
+  method: z.enum(["zero_based", "fifty_thirty_twenty", "custom", "envelope"]).nullable(),
+  links: z.array(z.object({
+    categoryId: z.string(),
+    /** envelope id / zero-based category id / custom bucket id /
+     *  'needs'|'wants'|'savings'. */
+    targetId:   z.string(),
+  })),
+});
+
+/** POST /api/method-links — backApplied = current-month unmapped
+ *  transactions of the category filled at creation time. */
+export const methodLinkSaveResponseSchema = z.object({
+  saved:       z.boolean(),
+  backApplied: z.number(),
 });
 
 /** POST /api/coach/clients/[clientId]/nudge — `reason` is a stable code. */
@@ -1234,6 +1292,9 @@ export const setupNudgeResponseSchema = z.object({
 /** GET /api/onboarding/fifty-thirty-twenty/categories — resume support. */
 export const fiftyThirtyTwentySetupStateResponseSchema = z.object({
   monthlyIncomeCents: z.number().nullable(),
+  /** Synced from the (household-summed) profile take-home — income input is
+   *  read-only in the flow. `.optional()` for older app builds. */
+  incomeSyncedFromProfile: z.boolean().optional(),
   needsTargetPct:     z.number(),
   wantsTargetPct:     z.number(),
   savingsTargetPct:   z.number(),
@@ -1277,6 +1338,9 @@ export const fiftyThirtyTwentySummaryResponseSchema = z.object({
  *  null until the savings-target screen has been saved. */
 export const payYourselfFirstSetupStateResponseSchema = z.object({
   monthlyIncomeCents: z.number().nullable(),
+  /** Synced from the (household-summed) profile take-home — income input is
+   *  read-only in the flow. `.optional()` for older app builds. */
+  incomeSyncedFromProfile: z.boolean().optional(),
   savingsTarget: z.object({
     type:                  pyfTargetTypeSchema,
     value:                 z.number(),
@@ -1300,6 +1364,12 @@ export const budgetTargetsStateResponseSchema = z.object({
   isPartnerView:      z.boolean(),
   ownerName:          z.string().nullable(),
   monthlyIncomeCents: z.number().nullable(),
+  /** Where monthlyIncomeCents came from: 'profile' = synced from the
+   *  (household-summed) take-home income in Settings — the income card is
+   *  read-only and points there; 'setup' = the setup's own stored income
+   *  (inline-editable). `.optional()` so app builds that predate it keep
+   *  parsing (absent ⇒ old inline-edit behavior). */
+  incomeSource: z.enum(["profile", "setup"]).nullable().optional(),
   planAhead: z.object({
     daytodayBudgetCents: z.number(),
     fixedBills: z.array(z.object({
@@ -1337,6 +1407,8 @@ export const budgetTargetsStateResponseSchema = z.object({
       color:               customColorRampSchema.nullable(),
       monthlyFundingCents: z.number(),
       sortOrder:           z.number(),
+      /** Goal/debt link (migration 0099) — `.optional()` for older builds. */
+      linkedTarget:        methodBucketLinkedTargetSchema.nullable().optional(),
     })),
   }).nullable().optional(),
 });
@@ -1420,6 +1492,9 @@ export const customSetupStateResponseSchema = z.object({
   templateDescription: z.string().nullable(),
   coachName:           z.string().nullable(),
   monthlyIncomeCents:  z.number().nullable(),
+  /** Synced from the (household-summed) profile take-home — income input is
+   *  read-only in the flow. `.optional()` for older app builds. */
+  incomeSyncedFromProfile: z.boolean().optional(),
   buckets:             z.array(customTemplateBucketSchema),
   /** Already-saved personalized targets (resume support). */
   existingTargets: z.array(z.object({
@@ -1743,6 +1818,10 @@ export type ZeroBasedSetupStateResponse       = z.infer<typeof zeroBasedSetupSta
 export type ZeroBasedSummaryResponse          = z.infer<typeof zeroBasedSummaryResponseSchema>;
 export type EnvelopeSetupStateResponse        = z.infer<typeof envelopeSetupStateResponseSchema>;
 export type EnvelopeSummaryResponse           = z.infer<typeof envelopeSummaryResponseSchema>;
+export type MethodBucketLinkedTargetWire      = z.infer<typeof methodBucketLinkedTargetSchema>;
+export type MethodBucketLinkSaveResponse      = z.infer<typeof methodBucketLinkSaveResponseSchema>;
+export type MethodLinksResponse               = z.infer<typeof methodLinksResponseSchema>;
+export type MethodLinkSaveResponse            = z.infer<typeof methodLinkSaveResponseSchema>;
 export type FiftyThirtyTwentyBucketWire       = z.infer<typeof fiftyThirtyTwentyBucketSchema>;
 export type ClientFiftyThirtyTwentySummaryResponse = z.infer<typeof clientFiftyThirtyTwentySummarySchema>;
 export type FiftyThirtyTwentySetupStateResponse    = z.infer<typeof fiftyThirtyTwentySetupStateResponseSchema>;

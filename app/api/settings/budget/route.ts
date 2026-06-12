@@ -22,6 +22,7 @@ import { resolveClientBudgetMethod } from "@/lib/budget-methods/resolve";
 import { dbGetBudgetSetup, dbListFixedBills, dbListSinkingFunds } from "@/lib/budget-methods/setup";
 import { dbListFiftyThirtyTwentyCategories } from "@/lib/budget-methods/fifty-thirty-twenty/setup";
 import { dbListEnvelopes } from "@/lib/budget-methods/envelope/setup";
+import { dbListActiveLinksWithTargetNames } from "@/lib/budget-methods/target-links";
 import { CUSTOM_COLOR_RAMPS } from "@/lib/budget-methods/types";
 import type { BudgetTargetsStateResponse } from "@/schemas/api/responses";
 
@@ -45,6 +46,7 @@ export async function GET() {
       isPartnerView:      view.isPartnerView,
       ownerName:          view.ownerName,
       monthlyIncomeCents: setup?.monthlyIncomeCents ?? null,
+      incomeSource:       setup?.incomeSource ?? null,
       planAhead:          null,
       fiftyThirtyTwenty:  null,
       envelope:           null,
@@ -74,7 +76,10 @@ export async function GET() {
     }
 
     if (method === "envelope" && setup) {
-      const envelopes = await dbListEnvelopes(env.DB_CORE, view.budgetOwnerId);
+      const [envelopes, linkedTargets] = await Promise.all([
+        dbListEnvelopes(env.DB_CORE, view.budgetOwnerId),
+        dbListActiveLinksWithTargetNames(env.DB_CORE, view.budgetOwnerId, "envelope"),
+      ]);
       body.envelope = {
         envelopes: envelopes.map((e) => ({
           id:                  e.id,
@@ -84,6 +89,7 @@ export async function GET() {
             : null,
           monthlyFundingCents: e.monthlyFundingCents,
           sortOrder:           e.sortOrder,
+          linkedTarget:        linkedTargets.get(e.id) ?? null,
         })),
       };
     }

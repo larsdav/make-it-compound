@@ -28,6 +28,7 @@ import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
 import { dbGetBudgetSetup, dbUpsertBudgetSetup } from "@/lib/budget-methods/setup";
 import { payYourselfFirstTargetCents, PYF_TARGET_TYPES } from "@/lib/budget-methods/types";
 import { requireBudgetOwner } from "@/lib/budget-methods/household";
+import { resolveProfileTakeHomeCents } from "@/lib/budget-methods/income";
 import type { PayYourselfFirstSetupStateResponse } from "@/schemas/api/responses";
 
 const log = logger.child({ module: "api.onboarding.pay-yourself-first.savings-target" });
@@ -44,8 +45,13 @@ export async function GET() {
     const env = await getEnvAsync();
     const setup = await dbGetBudgetSetup(env.DB_CORE, user.id);
     const md = setup?.budgetMethod === "pay_yourself_first" ? setup.payYourselfFirstData : null;
+    // No setup row yet (fresh entry into the flow): prefill the income step
+    // from the household-summed profile take-home when set; either way tell
+    // the flow when income is profile-synced so the input renders read-only.
+    const profileTakeHome = setup ? null : await resolveProfileTakeHomeCents(env.DB_CORE, user.id);
     const body: PayYourselfFirstSetupStateResponse = {
-      monthlyIncomeCents: setup?.monthlyIncomeCents ?? null,
+      monthlyIncomeCents:      setup?.monthlyIncomeCents ?? profileTakeHome,
+      incomeSyncedFromProfile: setup ? setup.incomeSource === "profile" : profileTakeHome !== null,
       savingsTarget: md && md.savings_target_value > 0
         ? {
             type:                  md.savings_target_type,

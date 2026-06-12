@@ -77,6 +77,44 @@ drains.
 - **Budget methods are first-class.** All budget-method features MUST branch
   on the method ('plan_ahead' | 'zero_based' | 'fifty_thirty_twenty' |
   'custom' | 'pay_yourself_first' | 'envelope'). Never assume a method.
+- **Income resolution is centralized (2026-06-12).** Every method budgets
+  against ONE effective monthly income, resolved at READ time by
+  `lib/budget-methods/income.ts`: the declared profile take-home
+  (`profiles.monthly_income_cents`, Settings → "Monthly Take-Home Income")
+  WINS when set; the setup's own `budget_setup.monthly_income_cents`
+  (entered during onboarding) is the fallback. **For households the
+  effective income is the SUM of every member's declared take-home**
+  (members with NULL/≤0 contribute nothing; any one positive value
+  activates profile sync for the whole budget). Because resolution is
+  read-time, a profile edit or household membership change flows into
+  every surface immediately — there is no sync hook to call and none to
+  forget.
+  - `dbGetBudgetSetup` applies the overlay itself (and so does the coach
+    roster's batched read in `lib/budget-methods/coach-summary.ts` via
+    `resolveProfileTakeHomeForUsers`): `BudgetSetupRow.monthlyIncomeCents`
+    is always the EFFECTIVE income, `incomeSource` says which side won
+    ('profile' | 'setup' | null). Derived method_data VIEWS that depend on
+    income are recomputed in the overlay (PYF `savings_target_cents` when
+    percentage-based + `available_to_spend_cents`; envelope
+    `unfunded_income_cents` = income − funded total). The STORED row keeps
+    whatever income the user entered — the overlay never writes.
+  - **Envelope:** the effective income is the monthly funding pool the
+    envelopes allocate from; unfunded = effective income − Σ funding.
+  - **Editors:** when `incomeSource === 'profile'`, the budget income card
+    (web /app/budget + mobile Budget targets → Income) renders read-only
+    pointing at the profile in Settings, and `PATCH
+    /api/settings/budget/income` rejects with stable code `income_synced`
+    (the write would be shadowed). The profile take-home itself is edited
+    on web Settings and the mobile Profile screen (REST: `PATCH
+    /api/profile` `monthlyIncomeCents`).
+  - **Onboarding:** the income step prefills from the resolved effective
+    income (setup-state GETs + the web flow pages fall back to
+    `resolveProfileTakeHomeCents` when no setup row exists yet) and renders
+    READ-ONLY with a "synced from your profile" note when profile-synced
+    (`incomeSyncedFromProfile` on the setup-state responses) — the step
+    still POSTs the synced value so the stored row matches. This keeps the
+    zero-based/custom completion checks (assigned == income) consistent
+    with what every other surface displays.
 - **Method resolution is centralized.** Feature code MUST use
   `resolveClientBudgetMethod` / `resolveClientBudgetMethodDetailed`
   (`lib/budget-methods/resolve.ts`) — never read `budget_setup.budget_method`
@@ -387,7 +425,16 @@ drains.
   (`lib/budget-methods/zero-based/{categorize,prompts}.ts`). **Confidence
   threshold 0.7**: below it the transaction stays unmapped for manual
   review; at/above it is written as `source='ai'` so coaches can tell
-  model-assigned from user-confirmed. Workers AI prompts are versioned PER
+  model-assigned from user-confirmed. **The prompt always offers an
+  explicit `"none"` abstain option** (zero-based, envelope, custom — NOT
+  50/30/20, whose three buckets are exhaustive by design): the model is
+  told never to force a transaction into the closest match (bank/credit-
+  card payments, transfers, anything unrelated to every name → `"none"`),
+  and the categorizer reads `"none"`/unknown ids as unmapped. Confidence
+  alone is NOT a sufficient abstain channel — small models are
+  systematically over-confident on forced picks (the 2026-06-12 envelope
+  incident: a $570 bank payment mapped to "Internet" at ≥0.7, prompt v1).
+  Workers AI prompts are versioned PER
   METHOD — one template file per method, never a mega-prompt that branches.
   The model call + response parsing are method-agnostic and SHARED
   (`lib/budget-methods/categorize-shared.ts`, all four AI-mapping methods):
@@ -398,6 +445,22 @@ drains.
   envelope `ai_confidence_degradation` incident). Output budget is sized
   for UUID-dense rows (`MAPPING_MAX_TOKENS`); errors log shape-only
   descriptors, never model output (financial PII).
+- **Merchant mapping rules run BEFORE the AI pass** (migration 0097,
+  2026-06-12). Every MANUAL mapping assignment implicitly learns a
+  merchant→target rule (`method_mapping_rules`, last-write-wins per
+  merchant key) and back-applies it to the owner's other CURRENT-MONTH
+  charges; each `mapUnmapped*` entry point replays rules deterministically
+  first (writing `source='rule'`, no model call — works for AI-opted-out
+  users too) and sends only the remainder to the model. Historical months
+  are never back-applied (closed envelope carry math must not shift), and
+  a rule whose target is soft-deleted/archived is a NON-match that falls
+  through to AI — never auto-deleted. Full semantics: §Mapping rules.
+- **Category links run between merchant rules and AI** (migration 0098,
+  2026-06-12): an EXPLICIT ledger-category→bucket link ("Always put Dining
+  in Eating out", offered after a manual assign — never learned silently)
+  makes the category dropdown carry the bucket assignment too, on both
+  category-change write paths and in the lazy pass. The single-dropdown
+  unification. Full semantics: §Category links.
 - **Method-specific dashboards/components live in
   `components/dashboard/<method>/`** (zero-based:
   `components/dashboard/zero-based/ZeroBasedDashboard.tsx`, rendered on
@@ -512,6 +575,16 @@ drains.
   (cross-DB, app-enforced); bucket_id app-enforced (snapshot reason);
   `source` 'manual' | 'ai' | 'rule' | 'override-recat'; nullable
   `confidence`; UNIQUE (user_id, transaction_id).
+- `method_mapping_rules` (0097) — merchant→target rules for the four
+  mapping-based methods, keyed by the BUDGET OWNER's user_id + method.
+  Dual merchant key mirroring `category_rules`: entity_id (+
+  counterparty_entity_id, Plaid Enrich — preferred) with pattern_normalized
+  + amount_cents fallback (amount bound only for payment-network wires).
+  `target_id` is the method's own target (envelope_buckets.id /
+  zero_based_categories.id / custom snapshot bucket id / the literal
+  'needs'|'wants'|'savings') — cross-table, app-enforced. Two partial
+  unique indexes (entity-keyed vs pattern-keyed rows are disjoint). See
+  §Mapping rules.
 - `budget_setup.archived_at` + `archived_reason` (0088, table rebuild) — the
   inline UNIQUE(user_id) became the partial unique index
   `idx_budget_setup_active_user (user_id) WHERE archived_at IS NULL`;
@@ -1001,7 +1074,7 @@ CREATE TABLE envelope_buckets (
   name                  TEXT NOT NULL,
   color                 TEXT,
   monthly_funding_cents INTEGER NOT NULL DEFAULT 0,
-  sort_order            INTEGER NOT NULL DEFAULT 0,
+  sort_order            INTEGER NOT NULL DEFAULT 0,  -- insertion order only; lists render A-Z (dbListEnvelopes ORDER BY name)
   deleted_at            TEXT,            -- soft delete only
   created_at / updated_at
 );
@@ -1020,8 +1093,9 @@ CREATE TABLE envelope_ledger (
 ```
 
 Transaction → envelope mappings reuse the shared mapping-table shape
-(user_id + transaction_id unique, `source` 'manual'|'ai', cross-DB like the
-zero-based/50-30-20 mappings).
+(user_id + transaction_id unique, `source` 'manual'|'ai'|'rule', cross-DB
+like the zero-based/50-30-20 mappings; the column has no CHECK — the value
+set is app-enforced).
 
 ### Roll algorithm (`ensureEnvelopeMonth` in lib/budget-methods/envelope/setup.ts)
 
@@ -1105,6 +1179,197 @@ affordances directly on `EnvelopeDashboard`'s rows on `/app/budget`; mobile
   and the income PATCH does too (keeps `unfunded_income_cents` fresh).
   Codes: `method_mismatch`, `envelope_not_found`, `too_many_envelopes`,
   `owner_only`. Audited as `budget_settings.envelope_{added,updated,archived}`.
+
+## Mapping rules (migration 0097, 2026-06-12)
+
+Merchant→target rule learning for the four mapping-based methods (envelope,
+zero_based, fifty_thirty_twenty, custom). plan_ahead already infers
+deterministically from `fixed_bills`; PYF has no mappings by design — neither
+participates. Implementation: `lib/budget-methods/mapping-rules.ts`; the
+4-pass matcher is SHARED with the category system
+(`lib/categories/match-rule.ts` `matchMerchantRule` — entity+counterparty →
+entity → pattern+amount → pattern-wide with payment-network gating).
+
+- **Learning is implicit and silent.** Every MANUAL assignment through a
+  `/api/<method>/mappings` POST upserts a rule (no checkbox, unlike the
+  category system's explicit `createRule`) — corrections overwrite,
+  last-write-wins per (owner, method, merchant key). Best-effort by
+  contract: a rule hiccup never fails the user's assignment.
+- **Scope is the budget owner** (Gap 2): rules persist under
+  `getBudgetOwnerId`, like the mapping rows themselves — a household
+  partner's assignment teaches the shared budget's rules.
+- **Merchant key mirrors `category_rules`:** entity-keyed when Plaid Enrich
+  populated `merchant_entity_id` (jitter-proof), else
+  `normalizeMerchant()` pattern; payment-network wires (Venmo/Zelle/Cash
+  App/PayPal/Apple Cash) bind to the exact amount, ordinary merchants are
+  merchant-wide. Unusable keys (`!isUsableRuleKey` and no entity) learn
+  nothing.
+- **Apply order: rules BEFORE AI.** Each `mapUnmapped*` entry point replays
+  rules first, persisting hits via the method's `INSERT OR IGNORE` helper
+  as `source='rule'` (manual/AI rows never clobbered), then sends only the
+  remainder to the Workers-AI batch. Deterministic replay of an explicit
+  user decision never goes through a model — and therefore also runs for
+  AI-opted-out users (the opt-out gate moved to the AI remainder only).
+- **Back-apply is CURRENT-MONTH only.** Learning back-applies to the
+  owner's other same-merchant charges dated in the current month
+  (excluding the source transaction). Historical months are never
+  remapped — rewriting them would silently shift closed envelope carry
+  math ("surfaced, never auto-healed"), and gap-period/review semantics
+  stay manual.
+- **Dead targets fall through, rules survive.** At apply time the caller
+  passes its live target set (active envelopes, `deleted_at IS NULL`
+  zero-based categories, the client's SNAPSHOT's active custom buckets —
+  never the live template, the static 50/30/20 keys); a rule pointing at a
+  dead target is a non-match (→ AI) and the rule row is never auto-deleted
+  — restoring the target revives the rule.
+- **Method changes don't touch rules.** Rules key on the method's own
+  target ids, which a method change never deletes (Sprint 5) — they go
+  dormant with the method and are live again after a restore.
+- **A mapping row pointing at a soft-deleted target blocks rule repair.**
+  Such transactions read as unmapped on the dashboards but still hold a
+  row, so the rule's `INSERT OR IGNORE` won't touch them — they stay in
+  manual review (same stance as the AI pass; a manual re-assign upserts).
+- **Analytics:** rule-applied mappings fire the method's
+  `*.transaction_categorized` event with `source: "rule"`, `confidence:
+  null` (zero-based + envelope; 50/30/20 and custom have no per-txn event)
+  — the measure of how much manual review the feature eliminates.
+
+## Category links (migration 0098, 2026-06-12)
+
+Ledger-category→bucket links — the **single-dropdown unification**: the user
+links a LEDGER category to a method bucket once ("Always put Dining in
+Eating out"), and from then on picking that category on a transaction also
+assigns the bucket. The method chip/card becomes display + per-row override
+instead of a second mandatory dropdown. Same four mapping-based methods as
+merchant rules; implementation: `lib/budget-methods/category-links.ts`;
+table `method_category_links` (compound-core), one link per
+(owner, method, ledger category), re-linking overwrites.
+
+- **Creation is EXPLICIT, unlike merchant rules.** A category is far broader
+  than a merchant, so links are never learned silently: after a manual
+  bucket assign on a categorized transaction, the web chip's toast / mobile
+  alert offers "Always put <category> in <bucket>" → `POST
+  /api/method-links { categoryId, targetId }`. No offer when the link
+  already points at the assigned bucket. `DELETE /api/method-links
+  { categoryId }` removes; `GET` lists for the resolved method. The method
+  is always the budget's RESOLVED method server-side — the client never
+  names it (stable codes: `method_not_mapping`, `target_not_found`,
+  `category_not_found`).
+- **Scope is the budget owner** (Gap 2), same as mapping rows and merchant
+  rules; household partners may manage links (read-plus-categorize stance).
+- **Category-change hook (both write paths).** The web Server Action
+  `updateTransactionCategory` and the REST mirror `PATCH
+  /api/transactions/[id]` apply the link after a non-null category write
+  (`applyCategoryLinkForTransaction`, best-effort — never fails the
+  change). The link result REPLACES the row's existing mapping, including a
+  manual one: the category pick is fresh explicit intent, and a later
+  per-row chip override still wins because it is later. Bucket→goal/debt
+  links (0099) are honored — the prior assignment's auto-apply is reversed
+  and the new bucket's applied via `handleBucketMappingChange`. The web
+  toast names the auto-assigned bucket ("Dining set — also assigned to
+  Eating out").
+- **Lazy-pass order: merchant rules → category links → AI.** In each
+  `mapUnmapped*` pass, links match by the transaction's ledger
+  `category_id` on whatever merchant rules left over, written as
+  `source='rule'` via `INSERT OR IGNORE` (manual/AI rows never clobbered),
+  deterministic, AI-opt-out-proof. This is how Plaid-synced transactions
+  (auto-categorized by `category_rules`/AI) flow into buckets with zero
+  taps.
+- **Link-creation back-apply is CURRENT-MONTH, UNMAPPED-ONLY.** Existing
+  manual/AI/rule assignments are never moved; historical months never
+  remapped (same stance as merchant rules); the owner's ledger only — a
+  partner's own transactions are picked up by the lazy pass. Bucket links
+  apply-only for the rows actually written.
+- **Dead targets and archived categories are non-matches, never
+  auto-healed.** Apply paths validate the target against the live list
+  (`listAssignableBuckets`); an archived ledger category is simply never
+  picked again (pickers offer active only). The link row survives both —
+  restoring the target/category revives it. `categories` hard-deletes
+  cascade the link row (FK).
+- **Analytics:** `method.category_link_created` (value = `back_applied`) /
+  `method.category_link_removed`; link-driven mapping writes fire the
+  method's `*.transaction_categorized` with `source: "rule"` where the
+  event exists (zero-based + envelope).
+- **Management UI.** Web: `CategoryLinksCard` on `/app/budget` (below the
+  income section; all four mapping methods, partners included, and custom
+  clients too — links are the client's own categorization config, not
+  coach structure). Lists links "category → bucket" A-Z, re-points via the
+  row's bucket select (POST overwrite), removes (DELETE), adds (active
+  unlinked categories only; archived categories/dead buckets shown pinned
+  "(archived)"). Mobile: Settings → Budget targets → Category links
+  (`category-links.tsx`; bucket options reuse the method summary `?map=0`
+  reads). Removal copy is explicit that existing transactions keep their
+  assignment — a link delete never unmaps anything.
+
+## Bucket → goal/debt links (migration 0099, 2026-06-12)
+
+A budget OWNER links an envelope or zero-based category to a MANUAL goal or
+debt ("Car payment" envelope → the car-loan debt). Every posted transaction
+mapped into the linked bucket auto-applies to the target — a `debt_payments`
+row decrementing `debts.balance_cents` (full / fixed / APR-principal-split
+amount, the merchant-link math from `lib/transaction-links.resolveLinkAmount`)
+or a `savings_goal_contributions` row incrementing
+`goals.current_amount_cents`. Implementation:
+`lib/budget-methods/target-links.ts`; table `method_bucket_target_links`
+(compound-core, one ACTIVE link per (owner, method, bucket), replace
+deactivates the prior row). Envelope + zero-based only — custom is deferred
+(per-client snapshots), 50/30/20's three buckets are too coarse, plan_ahead
+is covered by merchant `transaction_links`, PYF has no mappings by contract.
+
+- **Apply fires on mapping writes, reverse fires on remap-away.** The ONLY
+  entry points are `handleBucketMappingChange` (manual mappings POST routes —
+  which read the PRIOR mapping before the upsert — the category-link
+  transaction hook, and the zero-based delete-with-remap) and
+  `applyBucketLinksForNewMappings` (the lazy rule/link/AI pass + manual-assign
+  back-apply: previously-unmapped txns, apply-only). Reverse-then-apply
+  covers linked→linked, linked→unlinked, and unlinked→linked transitions.
+- **Posted, positive-amount (outflow) transactions only.** Refunds are
+  skipped (v1 — the envelope nets them, the target doesn't). A transaction
+  mapped while PENDING is skipped at mapping time and retro-applied by the
+  **post-sync pass** (`applyBucketLinksAfterSync`, called from
+  `lib/plaid/sync.ts` after the transaction batch): both pending→posted
+  paths keep the ledger row id (in-place promotion / `ON CONFLICT` upsert),
+  so the pass resolves the batch's promoted row ids + posted plaid ids,
+  finds the ones already mapped under the budget owner, and applies —
+  apply-only (a pending txn was never applied, so no reversal can be owed),
+  idempotent on the source-key UNIQUE, gated on the owner having any active
+  link (the common no-links sync adds one D1 read), best-effort like every
+  other apply seam.
+- **Idempotency + the merchant-link collision.** Ledger rows are keyed on
+  the txn's stable `plaid_transaction_id` (ledger `transactions.id` for
+  manual rows) under the SHARED unique indexes from migration 0057, with
+  `INSERT OR IGNORE` — a row already applied by a merchant link is never
+  double-applied. New ledger rows are stamped `applied_via='bucket_link'`;
+  **reversal deletes ONLY those rows** — a merchant-link or manual row is
+  never reversed by a bucket remap.
+- **Reversal does not consult the link table.** It reverses whatever this
+  feature applied (delete row; debt balance += amount, goal progress floored
+  at 0), so it still works after the link was edited/deactivated or the
+  bucket archived. A reversed target that was deleted is a no-op (the ledger
+  row cascaded away with it).
+- **Account-linked targets are never linkable** (derived balance —
+  double-count guard, same rule as `transaction_links`): excluded from the
+  pickers, rejected with 422 `target_not_linkable`. A target deleted AFTER
+  linking deactivates the link lazily at apply time — the mapping write
+  never fails; apply/reverse are best-effort try/catch by contract.
+- **Definition is owner-only** (`requireBudgetOwner`, 403 `owner_only`) via
+  POST/DELETE `/api/settings/budget/method-links` (other stable codes:
+  `method_mismatch`, `bucket_not_found`, `link_not_found`); partners may
+  still categorize, and a partner's mapping write DOES trigger apply/reverse
+  under the owner's user_id (read-plus-categorize stance).
+- **Archiving a linked bucket deactivates its link** (settings DELETE
+  routes); applied ledger rows stay, and restores do NOT reactivate. The
+  zero-based delete-with-remap runs the full reverse-then-apply per moved
+  transaction; the orphan path keeps the applies (the spend happened under
+  the link).
+- **Wire surface:** per-bucket `linkedTarget {kind,id,name,applyMode}`
+  (`.optional()`) on the envelope/zero-based summaries + the envelope
+  targets-state block; a link whose target is gone renders as no link. UI:
+  picker in the inline edit panels (web dashboards / mobile
+  `BucketLinkSheet`), "→ <target>" chip on linked rows.
+- **Analytics:** `bucket_link.created`/`removed` (CRUD route, audited) and
+  `bucket_link.applied`/`reversed` (`amount_cents` as the AE value); no
+  bucket/target names in events — PII.
 
 ## Edge cases
 
@@ -1375,6 +1640,32 @@ Gap 8 + 9 files (2026-06-11):
   `app/(app)/app/transactions/SmartSearchResults.tsx`
 - Tests: `__tests__/lib/budget-methods/mapping.test.ts`
 
+Mapping-rules files (migration 0097, 2026-06-12 — §Mapping rules):
+- `lib/budget-methods/mapping-rules.ts` (`dbLearnMappingRuleAndBackApply`,
+  `applyMappingRules`) · `lib/categories/match-rule.ts` (`matchMerchantRule`
+  generic core, shared with category rules)
+- `app/api/{envelope,zero-based,fifty-thirty-twenty,custom}/mappings/route.ts`
+  (learn on manual assign) ·
+  `lib/budget-methods/{envelope,zero-based,fifty-thirty-twenty,custom}/categorize.ts`
+  (rules-before-AI in each `mapUnmapped*`; `dbInsertAi*Mappings` source param)
+- `src/db/migrations/0097_method_mapping_rules.sql`
+
+Category-links files (migration 0098, 2026-06-12 — §Category links):
+- `lib/budget-methods/category-links.ts` (CRUD, category-change hook,
+  lazy-pass matcher, unmapped-only back-apply) ·
+  `app/api/method-links/route.ts` (GET/POST/DELETE) ·
+  `app/(app)/_actions/transactions.ts` + `app/api/transactions/[id]/route.ts`
+  (category-change hook on both write paths) ·
+  `app/(app)/app/transactions/MethodBucketChip.tsx` (link-offer toast;
+  PickerOptions A-Z + Recent) · `mobile/components/MethodBucketCard.tsx`
+  (link-offer alert) · `mobile/lib/api.ts` `api.budgetMethod.methodLinks` ·
+  `components/budget/targets/CategoryLinksCard.tsx` + `app/(app)/app/budget/page.tsx`
+  (web manager card) ·
+  `mobile/app/(app)/settings/budget-targets/category-links.tsx` (+ index row)
+  (mobile manager screen)
+- `src/db/migrations/0098_method_category_links.sql`
+- Tests: `__tests__/lib/budget-methods/category-links.test.ts`
+
 Gap 11 files (2026-06-11 — snapshot validation + durable re-index; no
 migration needed: `is_archived` already exists and bucket_id never had an FK):
 - `lib/budget-methods/custom/snapshot-validation.ts` (staleSnapshotBuckets,
@@ -1530,7 +1821,10 @@ drive (2026-06-12; the original `/app/settings/budget` page now redirects to
   every save) — plus on `/app/settings/budget-method` as before. Mobile's
   budget-targets index still routes PYF to the Budget method screen.
 - **Income (all methods)**: `PATCH /api/settings/budget/income`
-  (`income_invalid` when ≤ $0; `setup_missing` without an active setup).
+  (`income_invalid` when ≤ $0; `setup_missing` without an active setup;
+  `income_synced` when the income is profile-synced — see the Income
+  resolution invariant; the card then renders read-only with an "Update in
+  Settings" link on web and an "Update in Profile" button on mobile).
   Recompute on save: PYF re-derives `savings_target_cents` +
   `available_to_spend_cents`; envelope re-derives `unfunded_income_cents`
   (`refreshEnvelopeRollup`); 50/30/20 targets stay read-time-derived
@@ -1734,6 +2028,15 @@ Per-surface behavior (web page + REST mirror + mobile screen ship together):
   lib/budget-methods/plan-ahead/bills-coverage.ts — same normalization as
   the mapping inference, so it can't disagree with the method's screens).
   Uncovered bills band: "N bills aren't in your plan".
+- **Subscriptions (`/app/subscriptions` · GET /api/insights/recurring
+  `planAheadCovered` · mobile subscriptions — 2026-06-12).** Plan-ahead
+  only, same coverage helper as Bills: each NON-STALE row gets an
+  "In your plan" (teal) / "Not in plan" (amber — the charge eats
+  day-to-day; web chip links to the plan editor) chip. Stale rows get no
+  chip (coverage is noise on a possibly-cancelled merchant). Wire:
+  optional per-merchant `planAheadCovered` boolean on
+  `recurringMerchantSchema` — ABSENT for every other method, so older
+  servers/clients degrade chip-less.
 - **Settings.** Categories + rules pages (both platforms) show the PYF
   explainer (categories feed analytics/taxes/reports, never the budget).
   The pre-cancellation screen names the user's actual method in "what

@@ -111,5 +111,7 @@ export const queryKeys = {
     targets: ["budget-method", "targets"] as const,
     /** GET /api/analytics/method-lens — analytics method lens card. */
     methodLens: ["budget-method", "method-lens"] as const,
+    /** GET /api/method-links — ledger-category→bucket links (0098). */
+    methodLinks: ["budget-method", "method-links"] as const,
   },
 } as const;

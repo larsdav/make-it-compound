@@ -27,8 +27,11 @@ import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { fmtCentsRound } from "@/lib/format";
 import SetupIncompleteSection from "@/components/errors/SetupIncompleteSection";
+import PickerOptions from "@/components/app/PickerOptions";
+import { recordRecentPick, sortCategoriesAlpha } from "@/lib/ui/category-sort";
 import { useTargetsSavedListener } from "@/components/budget/targets/targets-refresh";
 import { parseDollarsToCents, centsToDollarInput } from "@/components/budget/targets/currency";
+import BucketLinkPicker from "@/components/budget/targets/BucketLinkPicker";
 import type { ZeroBasedSummaryResponse } from "@/schemas/api/responses";
 
 type CategoryRow = ZeroBasedSummaryResponse["categories"][number];
@@ -477,10 +480,26 @@ export default function ZeroBasedDashboard({ canEdit = false }: { canEdit?: bool
                         >
                           Delete
                         </button>
+                        <BucketLinkPicker
+                          method="zero_based"
+                          bucketId={c.id}
+                          linked={c.linkedTarget ?? null}
+                          onSaved={() => load(true)}
+                        />
                       </div>
                     ) : (
                       <div className="flex items-center justify-between text-sm mb-1">
-                        <span className="text-brand-black dark:text-ink-50 truncate">{c.name}</span>
+                        <span className="flex items-center gap-2 min-w-0">
+                          <span className="text-brand-black dark:text-ink-50 truncate">{c.name}</span>
+                          {c.linkedTarget && (
+                            <span
+                              className="text-[11px] font-semibold px-1.5 py-0.5 rounded-full bg-brand-green/10 text-brand-green dark:bg-pine/15 dark:text-mint truncate max-w-[140px]"
+                              title={`Spending here counts toward ${c.linkedTarget.name}`}
+                            >
+                              → {c.linkedTarget.name}
+                            </span>
+                          )}
+                        </span>
                         <span className="flex items-center gap-2 shrink-0">
                           <span className="text-xs text-gray-500 dark:text-ink-50/65">
                             <strong className={c.remainingCents < 0 ? "text-rose-600 dark:text-rose-400" : "text-brand-black dark:text-ink-50"}>
@@ -528,7 +547,7 @@ export default function ZeroBasedDashboard({ canEdit = false }: { canEdit?: bool
                             aria-label="Category to move transactions to"
                             className={`${inputClass} py-1.5`}
                           >
-                            {data.categories.filter((r) => r.id !== c.id).map((r) => (
+                            {sortCategoriesAlpha(data.categories.filter((r) => r.id !== c.id)).map((r) => (
                               <option key={r.id} value={r.id}>{r.name}</option>
                             ))}
                           </select>
@@ -652,13 +671,14 @@ export default function ZeroBasedDashboard({ canEdit = false }: { canEdit?: bool
                   id={`zb-assign-${t.id}`}
                   defaultValue=""
                   disabled={assigning === t.id}
-                  onChange={(e) => void assign(t.id, e.target.value)}
+                  onChange={(e) => {
+                    if (e.target.value) recordRecentPick("zero-based-categories", e.target.value);
+                    void assign(t.id, e.target.value);
+                  }}
                   className="w-40 px-2 py-2 border border-stone-200 dark:border-white/5 rounded-xl text-xs text-brand-black dark:text-ink-50 dark:bg-ink-700 focus:outline-none focus:ring-2 focus:ring-brand-green min-h-[36px]"
                 >
                   <option value="" disabled>Pick a category…</option>
-                  {data.categories.map((c) => (
-                    <option key={c.id} value={c.id}>{c.name}</option>
-                  ))}
+                  <PickerOptions items={data.categories} kind="zero-based-categories" allLabel="All categories" />
                 </select>
               </li>
             ))}

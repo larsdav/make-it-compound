@@ -18,6 +18,7 @@ import { logger } from "@/lib/log";
 import { dbGetBudgetSetup } from "@/lib/budget-methods/setup";
 import { dbGetTemplateForCoach } from "@/lib/budget-methods/custom/templates";
 import { dbGetBucketTargets } from "@/lib/budget-methods/custom/setup";
+import { resolveProfileTakeHomeCents } from "@/lib/budget-methods/income";
 import type { CustomSetupStateResponse } from "@/schemas/api/responses";
 
 const log = logger.child({ module: "api.onboarding.custom.template" });
@@ -52,11 +53,17 @@ export async function GET() {
       return apiError(409, "Your coach hasn't published their custom framework yet", { code: "no_coach_template" });
     }
 
+    // No setup row yet (fresh entry into the flow): prefill the income step
+    // from the household-summed profile take-home when set; either way tell
+    // the flow when income is profile-synced so the input renders read-only.
+    const profileTakeHome = setup ? null : await resolveProfileTakeHomeCents(env.DB_CORE, user.id);
+
     const body: CustomSetupStateResponse = {
       templateName:        template.name,
       templateDescription: template.description,
       coachName:           coachProfile?.display_name ?? null,
-      monthlyIncomeCents:  setup?.monthlyIncomeCents ?? null,
+      monthlyIncomeCents:      setup?.monthlyIncomeCents ?? profileTakeHome,
+      incomeSyncedFromProfile: setup ? setup.incomeSource === "profile" : profileTakeHome !== null,
       buckets: template.buckets
         .filter((b) => !b.isArchived)
         .map((b) => ({

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { fmtCentsRound } from "@/lib/format";
@@ -14,12 +15,18 @@ import { notifyTargetsSaved } from "./targets-refresh";
  * /api/settings/budget/income (the server recomputes method-derived values);
  * zero-based users get the "review your categories" hint, since their
  * category dollars deliberately don't move with income.
+ *
+ * When `incomeSource` is 'profile' the number is synced from the
+ * (household-summed) take-home income on the profile — the card is
+ * read-only here and links to Settings (the PATCH would 409 `income_synced`).
  */
 export default function IncomeSection({
   initialIncomeCents,
+  incomeSource,
   method,
 }: {
   initialIncomeCents: number | null;
+  incomeSource?: "profile" | "setup" | null;
   method: BudgetMethodWire;
 }) {
   const router = useRouter();
@@ -58,6 +65,30 @@ export default function IncomeSection({
     } finally {
       setSaving(false);
     }
+  }
+
+  if (incomeSource === "profile") {
+    return (
+      <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-6">
+        <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">Monthly income</p>
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-lg font-bold text-brand-black dark:text-ink-50">
+            {incomeCents !== null ? fmtCentsRound(incomeCents) : "Not set"}
+          </p>
+          <Link
+            href="/app/settings"
+            className="px-3 py-1.5 rounded-xl text-sm font-semibold text-brand-green dark:text-mint hover:bg-brand-green/10 dark:hover:bg-pine/15 transition-colors min-h-[40px] inline-flex items-center"
+          >
+            Update in Settings
+          </Link>
+        </div>
+        <p className="mt-3 text-sm text-gray-500 dark:text-ink-50/70 leading-relaxed">
+          Synced from the take-home income on your profile — for households, that&apos;s
+          everyone&apos;s take-home combined. Change it in Settings and your budget follows
+          automatically.
+        </p>
+      </div>
+    );
   }
 
   return (

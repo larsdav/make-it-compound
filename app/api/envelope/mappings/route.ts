@@ -15,7 +15,9 @@ import { auditAction } from "@/lib/audit";
 import { trackEvent } from "@/lib/analytics/events";
 import { logger } from "@/lib/log";
 import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
-import { dbUpsertEnvelopeMapping } from "@/lib/budget-methods/envelope/setup";
+import { dbUpsertEnvelopeMapping, dbInsertAiEnvelopeMappings } from "@/lib/budget-methods/envelope/setup";
+import { dbLearnMappingRuleAndBackApply } from "@/lib/budget-methods/mapping-rules";
+import { handleBucketMappingChange, applyBucketLinksForNewMappings } from "@/lib/budget-methods/target-links";
 import { getBudgetOwnerId } from "@/lib/budget-methods/household";
 
 const log = logger.child({ module: "api.envelope.mappings" });
@@ -50,10 +52,55 @@ export async function POST(req: NextRequest) {
       return apiError(404, "Envelope not found", { code: "envelope_not_found" });
     }
 
+    // Bucket→target links (migration 0099): a reassign away from a linked
+    // envelope must reverse its auto-applied debt/goal ledger row, so capture
+    // the prior assignment before the upsert replaces it.
+    const prior = await core
+      .prepare(`SELECT envelope_id FROM envelope_transaction_mappings WHERE user_id = ? AND transaction_id = ?`)
+      .bind(budgetOwnerId, parsed.data.transactionId)
+      .first<{ envelope_id: string }>();
+
     await dbUpsertEnvelopeMapping(core, budgetOwnerId, parsed.data.transactionId, parsed.data.envelopeId, "manual");
+
+    // Auto-apply/reverse against any linked goal/debt — best-effort by
+    // contract (never fails the mapping save), awaited for read-your-writes.
+    await handleBucketMappingChange(env, core, budgetOwnerId, {
+      method:        "envelope",
+      transactionId: parsed.data.transactionId,
+      priorBucketId: prior?.envelope_id ?? null,
+      newBucketId:   parsed.data.envelopeId,
+    });
+    // Learn a merchant rule from this manual assign (migration 0097) and
+    // back-apply it to the rest of the month. Best-effort by contract —
+    // never fails the user's assignment.
+    const ruleMapped: string[] = [];
+    try {
+      const backApplied = await dbLearnMappingRuleAndBackApply(core, env, budgetOwnerId, "envelope", {
+        transactionId: parsed.data.transactionId,
+        targetId:      parsed.data.envelopeId,
+      });
+      await dbInsertAiEnvelopeMappings(
+        core, budgetOwnerId,
+        backApplied.map((m) => ({ transactionId: m.transactionId, envelopeId: m.targetId })),
+        "rule",
+      );
+      for (const m of backApplied) {
+        ruleMapped.push(m.transactionId);
+        trackEvent(env, "envelope.transaction_categorized", {
+          user_id: user.id, source: "rule", confidence: null,
+        });
+      }
+      // Back-apply only touches previously-UNMAPPED txns → apply-only.
+      await applyBucketLinksForNewMappings(
+        env, core, budgetOwnerId, "envelope",
+        backApplied.map((m) => ({ transactionId: m.transactionId, bucketId: m.targetId })),
+      );
+    } catch (err) {
+      log.warn("rule_learn_failed", { userId: user.id, err: String(err) });
+    }
     // Re-stamp the semantic-search metadata with the new envelope (best-effort).
     void import("@/lib/budget-methods/mapping")
-      .then(({ refreshTransactionEmbeddings }) => refreshTransactionEmbeddings(env, budgetOwnerId, [parsed.data.transactionId]))
+      .then(({ refreshTransactionEmbeddings }) => refreshTransactionEmbeddings(env, budgetOwnerId, [parsed.data.transactionId, ...ruleMapped]))
       .catch((err) => log.warn("embedding_refresh_failed", { userId: user.id, err: String(err) }));
     void auditAction({
       userId:       user.id,

@@ -19,13 +19,15 @@ import { isPaymentNetwork } from "@/lib/merchants/variable-spend";
 
 export type MatchType = "exact" | "starts_with" | "contains";
 
-export interface CategoryRule {
+/**
+ * The merchant-key fields the 4-pass matcher reads. Any rule shape carrying
+ * these participates — category_rules here, method_mapping_rules in
+ * lib/budget-methods/mapping-rules.ts (same pass order, one implementation).
+ */
+export interface MerchantRuleKey {
   /** Normalized merchant key (uppercase, prefix-stripped). */
   pattern:     string;
   matchType:   MatchType;
-  /** Category id, NOT name. Callers map id→name when needed. */
-  categoryId:  string;
-  categoryName: string;
   /** null = matches any amount; non-null = exact-cents rule (migration 0019). */
   amountCents: number | null;
   /** Plaid Enrich entity id, migration 0024. When set, this is the preferred
@@ -34,6 +36,12 @@ export interface CategoryRule {
   /** Counterparty entity id for pass-throughs (Venmo + recipient). When set,
    *  the rule matches only that specific (merchant, counterparty) pair. */
   counterpartyEntityId: string | null;
+}
+
+export interface CategoryRule extends MerchantRuleKey {
+  /** Category id, NOT name. Callers map id→name when needed. */
+  categoryId:  string;
+  categoryName: string;
   /** ISO timestamp — used to sort few-shot examples by recency. */
   createdAt:   string | null;
 }
@@ -145,7 +153,7 @@ export interface MatchInput {
  * entity_id on incoming transactions, NEW rules write entity_id and the
  * entity-keyed passes (1-2) take precedence over the legacy passes (3-4).
  */
-export function matchRule(input: MatchInput, rules: CategoryRule[]): CategoryRule | null {
+export function matchMerchantRule<T extends MerchantRuleKey>(input: MatchInput, rules: T[]): T | null {
   // Pass 1 — entity + counterparty. Specifically (entity_id matches AND
   // counterparty_entity_id either matches exactly or is null on the rule
   // when the input has none). Strict pairing.
@@ -183,7 +191,13 @@ export function matchRule(input: MatchInput, rules: CategoryRule[]): CategoryRul
   return null;
 }
 
-function matches(normalizedMerchant: string, rule: CategoryRule): boolean {
+/** Category-typed entry point — the original public name, kept for the
+ *  sync + "Apply rules" callers. Same implementation, narrowed type. */
+export function matchRule(input: MatchInput, rules: CategoryRule[]): CategoryRule | null {
+  return matchMerchantRule(input, rules);
+}
+
+function matches(normalizedMerchant: string, rule: MerchantRuleKey): boolean {
   if (rule.matchType === "exact")        return normalizedMerchant === rule.pattern;
   if (rule.matchType === "starts_with")  return normalizedMerchant.startsWith(rule.pattern);
   return normalizedMerchant.includes(rule.pattern);

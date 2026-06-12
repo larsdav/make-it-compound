@@ -18,6 +18,9 @@
 
 import type { CompoundEnv } from "@/lib/db/env";
 import { isAiOptedOut } from "@/lib/ai/opt-out";
+import { applyMappingRules } from "@/lib/budget-methods/mapping-rules";
+import { applyBucketLinksForNewMappings } from "@/lib/budget-methods/target-links";
+import { applyCategoryLinks } from "@/lib/budget-methods/category-links";
 import { aiBudgetExhausted, recordAiCalls } from "@/lib/ai/budget";
 import { runMappingBatch } from "@/lib/budget-methods/categorize-shared";
 import { trackEvent } from "@/lib/analytics/events";
@@ -123,45 +126,82 @@ export async function mapUnmappedTransactions(
   unmapped: EnvelopeTxnLite[],
 ): Promise<number> {
   if (unmapped.length === 0) return 0;
-  // AI opt-out (Privacy Policy §9) — transactions stay unmapped for manual review.
-  if (await isAiOptedOut(userId, env)) return 0;
   const envelopes = await dbListEnvelopes(env.DB_CORE, userId);
   if (envelopes.length === 0) return 0;
 
-  const mapped = await mapTransactionsToEnvelopes(
-    env,
-    unmapped.map((t) => ({ id: t.id, merchant: t.merchant, amountCents: t.amountCents })),
-    envelopes.map((e) => ({ id: e.id, name: e.name })),
+  // Deterministic merchant rules first (migration 0097) — replay of the
+  // user's own past assignments. No model involved, so this runs even for
+  // AI-opted-out users; only the remainder goes to the AI batch.
+  const validTargets = new Set(envelopes.map((e) => e.id));
+  const ruleMatches = await applyMappingRules(env, userId, "envelope", unmapped, validTargets);
+  // Category links (migration 0098) — general where merchant rules are
+  // specific, so they only claim what rules left over. Still deterministic,
+  // still no model involved.
+  const ruleMappedIds = new Set(ruleMatches.map((m) => m.transactionId));
+  const linkMatches = await applyCategoryLinks(
+    env, userId, "envelope", unmapped.filter((t) => !ruleMappedIds.has(t.id)), validTargets,
   );
-
-  const inserts: Array<{ transactionId: string; envelopeId: string }> = [];
-  for (const [txnId, r] of mapped) {
-    if (r.envelopeId) inserts.push({ transactionId: txnId, envelopeId: r.envelopeId });
-  }
-  // Systemic-degradation signal (Gap 7): a sizeable pass where NOTHING met
-  // the confidence threshold points at the prompt/model failing wholesale.
-  // Grouped per method in Sentry. (No merchants — PII.)
-  if (unmapped.length >= 10 && inserts.length === 0) {
-    log.error("ai_confidence_degradation", {
-      userId, attempted: unmapped.length,
-      err: new Error("envelope mapping pass wrote 0 mappings"),
-      fingerprint: ["ai_confidence_degradation", "envelope"],
-    });
-  }
-  await dbInsertAiEnvelopeMappings(env.DB_CORE, userId, inserts);
-  for (const [, r] of mapped) {
-    if (!r.envelopeId) continue;
+  const deterministic = [...ruleMatches, ...linkMatches];
+  await dbInsertAiEnvelopeMappings(
+    env.DB_CORE, userId,
+    deterministic.map((m) => ({ transactionId: m.transactionId, envelopeId: m.targetId })),
+    "rule",
+  );
+  for (const _m of deterministic) {
     trackEvent(env, "envelope.transaction_categorized", {
-      user_id: userId, source: "ai", confidence: r.confidence,
+      user_id: userId, source: "rule", confidence: null,
     });
   }
-  if (inserts.length > 0) {
+  for (const m of linkMatches) ruleMappedIds.add(m.transactionId);
+  const remaining = unmapped.filter((t) => !ruleMappedIds.has(t.id));
+
+  // AI opt-out (Privacy Policy §9) — transactions stay unmapped for manual review.
+  const inserts: Array<{ transactionId: string; envelopeId: string }> = [];
+  if (remaining.length > 0 && !(await isAiOptedOut(userId, env))) {
+    const mapped = await mapTransactionsToEnvelopes(
+      env,
+      remaining.map((t) => ({ id: t.id, merchant: t.merchant, amountCents: t.amountCents })),
+      envelopes.map((e) => ({ id: e.id, name: e.name })),
+    );
+
+    for (const [txnId, r] of mapped) {
+      if (r.envelopeId) inserts.push({ transactionId: txnId, envelopeId: r.envelopeId });
+    }
+    // Systemic-degradation signal (Gap 7): a sizeable pass where NOTHING met
+    // the confidence threshold points at the prompt/model failing wholesale.
+    // Grouped per method in Sentry. (No merchants — PII.)
+    if (remaining.length >= 10 && inserts.length === 0) {
+      log.error("ai_confidence_degradation", {
+        userId, attempted: remaining.length,
+        err: new Error("envelope mapping pass wrote 0 mappings"),
+        fingerprint: ["ai_confidence_degradation", "envelope"],
+      });
+    }
+    await dbInsertAiEnvelopeMappings(env.DB_CORE, userId, inserts);
+    for (const [, r] of mapped) {
+      if (!r.envelopeId) continue;
+      trackEvent(env, "envelope.transaction_categorized", {
+        user_id: userId, source: "ai", confidence: r.confidence,
+      });
+    }
+  }
+
+  // Bucket→target links (migration 0099): every mapping written above was
+  // for a previously-UNMAPPED transaction → apply-only, no reversals.
+  // Best-effort inside the helper; zero overhead when the user has no links.
+  await applyBucketLinksForNewMappings(env, env.DB_CORE, userId, "envelope", [
+    ...deterministic.map((m) => ({ transactionId: m.transactionId, bucketId: m.targetId })),
+    ...inserts.map((i) => ({ transactionId: i.transactionId, bucketId: i.envelopeId })),
+  ]);
+
+  const writtenIds = [...ruleMappedIds, ...inserts.map((i) => i.transactionId)];
+  if (writtenIds.length > 0) {
     // Re-stamp semantic-search metadata for the newly mapped rows
     // (best-effort — never blocks the mapping pass).
     void import("@/lib/budget-methods/mapping")
       .then(({ refreshTransactionEmbeddings }) =>
-        refreshTransactionEmbeddings(env, userId, inserts.map((i) => i.transactionId)))
+        refreshTransactionEmbeddings(env, userId, writtenIds))
       .catch(() => { /* covered by the nightly backfill */ });
   }
-  return inserts.length;
+  return writtenIds.length;
 }

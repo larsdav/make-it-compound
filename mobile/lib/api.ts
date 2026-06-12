@@ -37,7 +37,10 @@ import type {
   EnvelopeSetupStateResponse,
   EnvelopeSummaryResponse,
   FiftyThirtyTwentySummaryResponse,
+  MethodBucketLinkSaveResponse,
   MethodLensResponse,
+  MethodLinkSaveResponse,
+  MethodLinksResponse,
   MethodPickerResponse,
   OnboardingSummaryResponse,
   PayYourselfFirstSetupStateResponse,
@@ -228,9 +231,12 @@ export interface ProfileResponse {
 
 /** PATCH /api/profile body (subset mobile edits). */
 export interface ProfilePatch {
-  fullName?:          string | null;
-  preferredTimezone?: string | null;
-  householdSize?:     number | null;
+  fullName?:           string | null;
+  preferredTimezone?:  string | null;
+  householdSize?:      number | null;
+  /** Declared monthly take-home (after taxes). Every budget method's income
+   *  syncs from this when set (household-summed) — see budget-targets/income. */
+  monthlyIncomeCents?: number | null;
 }
 
 export interface TransactionListParams {
@@ -790,7 +796,9 @@ export const api = {
     targets: {
       /** Method-aware edit state for the Budget targets screens. */
       state: () => request<BudgetTargetsStateResponse>("/api/settings/budget"),
-      /** Stable codes: income_invalid (≤ $0) | setup_missing | owner_only. */
+      /** Stable codes: income_invalid (≤ $0) | setup_missing | owner_only |
+       *  income_synced (income comes from the profile take-home — edit it
+       *  on the Profile screen instead). */
       updateIncome: (monthlyIncomeCents: number) =>
         request<Json>("/api/settings/budget/income", {
           method: "PATCH",
@@ -863,6 +871,28 @@ export const api = {
       archiveEnvelope: (envelopeId: string) =>
         request<Json>(`/api/settings/budget/envelope/envelopes/${envelopeId}`, {
           method: "DELETE",
+        }),
+      /** Bucket → goal/debt link (migration 0099): transactions mapped into
+       *  the bucket auto-apply to the target; remapping away reverses.
+       *  Owner-only; targets must be manual (no linked account). Stable
+       *  codes: owner_only | method_mismatch | bucket_not_found |
+       *  target_not_linkable | link_not_found. */
+      setBucketLink: (link: {
+        method: "envelope" | "zero_based";
+        bucketId: string;
+        targetKind: "debt" | "goal";
+        targetId: string;
+        applyMode?: "full" | "fixed" | "principal";
+        fixedAmountCents?: number | null;
+      }) =>
+        request<MethodBucketLinkSaveResponse>("/api/settings/budget/method-links", {
+          method: "POST",
+          body: link,
+        }),
+      removeBucketLink: (method: "envelope" | "zero_based", bucketId: string) =>
+        request<Json>("/api/settings/budget/method-links", {
+          method: "DELETE",
+          body: { method, bucketId },
         }),
     },
 
@@ -1002,6 +1032,25 @@ export const api = {
         request<Json>("/api/custom/mappings", {
           method: "POST",
           body: { transactionId, bucketId },
+        }),
+    },
+
+    /** Ledger-category→bucket links (migration 0098) — the single-dropdown
+     *  unification. The method is the budget's RESOLVED method server-side
+     *  (the client never names it). create overwrites (last-write-wins per
+     *  category) and back-applies to the owner's current-month unmapped
+     *  transactions of that category. */
+    methodLinks: {
+      list: () => request<MethodLinksResponse>("/api/method-links"),
+      create: (categoryId: string, targetId: string) =>
+        request<MethodLinkSaveResponse>("/api/method-links", {
+          method: "POST",
+          body: { categoryId, targetId },
+        }),
+      remove: (categoryId: string) =>
+        request<Json>("/api/method-links", {
+          method: "DELETE",
+          body: { categoryId },
         }),
     },
 

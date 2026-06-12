@@ -28,6 +28,7 @@ const HELLIP = c(0x2026); // …
 const BULLET = c(0x2022); // •
 const RARR   = c(0x2192); // →
 const TIMES  = c(0x00D7); // ×
+const CDIV   = c(0x2298); // ⊘
 
 // "â€" prefix — appears for ANY misdecoded CP1252 high-punctuation char
 const Ax = A_HAT + EURO;
@@ -56,6 +57,8 @@ const FIXES = [
   // Multiplication / close: UTF-8 (C3 97) → CP1252 (Ã —)
   [A_TIL_BIG + c(0x2014), TIMES], // EMDASH was already produced by an earlier pass!
   [A_TIL_BIG + c(0x97), TIMES],   // Original form: Ã + 0x97
+  // Circled division slash ⊘: UTF-8 (E2 8A 98) → CP1252 (â Š ˜)
+  [A_HAT + c(0x0160) + c(0x02DC), CDIV],
   // Common accented letters (Latin-1 mojibake: Ã + low byte)
   [A_TIL_BIG + c(0xA9), c(0xE9)], // Ã© → é
   [A_TIL_BIG + c(0xA8), c(0xE8)], // Ã¨ → è

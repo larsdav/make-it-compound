@@ -99,6 +99,9 @@ interface Props {
   methodKey?: "zero_based" | "fifty_thirty_twenty" | "custom" | "envelope" | null;
   /** Methodology-neutral method display name for the chip tooltip. */
   methodLabel?: string | null;
+  /** Ledger-category→bucket links for the resolved method (migration 0098):
+   *  category_id → bucket target id. */
+  categoryLinks?: Record<string, string>;
 }
 
 function fmt(cents: number) {
@@ -116,7 +119,7 @@ function formatDateHeader(iso: string) {
 
 const today = new Date().toISOString().split("T")[0]!;
 
-export default function TransactionList({ grouped, dates, allCategories, recurringSet, accounts, activeMonth: _activeMonth, duplicateIds, currentUserId, memberNames = {}, suggestedTransferIds, methodBuckets = {}, methodBucketIds = {}, methodBucketOptions = [], methodKey = null, methodLabel }: Props) {
+export default function TransactionList({ grouped, dates, allCategories, recurringSet, accounts, activeMonth: _activeMonth, duplicateIds, currentUserId, memberNames = {}, suggestedTransferIds, methodBuckets = {}, methodBucketIds = {}, methodBucketOptions = [], methodKey = null, methodLabel, categoryLinks = {} }: Props) {
   const router = useRouter();
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [selectMode, setSelectMode] = useState(false);
@@ -544,6 +547,7 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
                       methodBucketOptions={methodBucketOptions}
                       methodKey={methodKey}
                       methodLabel={methodLabel ?? null}
+                      categoryLinks={categoryLinks}
                       // onDelete only on rows the current user owns.
                       // Server gates this too — household-shared rows
                       // can't be mutated by anyone but their owner —

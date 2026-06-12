@@ -176,6 +176,19 @@ score, and coach views.
   (0024); contributions sub-resource.
 - Debts — `debts` (0053 debt_payments, 0074 debts_treatment); pay sub-resource
   (`/api/debts/[id]/pay`).
+- **Three writers of the `debt_payments` / `savings_goal_contributions`
+  ledgers:** manual entry (the pay/contribute routes), merchant auto-links
+  (`transaction_links`, 0057 — applied at Plaid sync, never reversed), and
+  bucket→goal/debt links (`method_bucket_target_links`, 0099 — applied when a
+  transaction is mapped into a linked envelope/zero-based category and
+  **REVERSED when it is remapped away**; those rows carry
+  `applied_via='bucket_link'`, the only rows reversal may delete). Both
+  auto-apply writers share the `source_transaction_id` unique indexes
+  (idempotency + cross-system double-apply guard), skip account-linked
+  targets (derived balance), and use `resolveLinkAmount`
+  (full/fixed/APR-principal). Reversal restores the debt balance (uncapped
+  add-back) and floors goal progress at 0. Full contract:
+  [budget-methods.md](budget-methods.md) §Bucket → goal/debt links.
 - `planned_cashflow_events` (0035) — planned (non-recurring) income/expense feeding
   expected-income budgeting + forecast.
 - `pay_schedules` (0078) — per-user paycheck cadence (frequency, anchor date,

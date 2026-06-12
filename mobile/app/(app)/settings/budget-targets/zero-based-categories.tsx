@@ -22,6 +22,7 @@ import {
 } from "@/components/ui";
 import { colors } from "@/constants/colors";
 import { MIN_TOUCH_TARGET } from "@/constants/spacing";
+import { BucketLinkSheet } from "@/components/BucketLinkSheet";
 
 interface PendingDelete {
   categoryId: string;
@@ -62,8 +63,10 @@ export default function ZeroBasedCategoriesScreen() {
   const [newGroup, setNewGroup] = useState("");
   const [newBudgetCents, setNewBudgetCents] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
+  const [linkSheetFor, setLinkSheetFor] = useState<string | null>(null);
 
   const categories = useMemo(() => summary.data?.categories ?? [], [summary.data]);
+  const linkSheetCategory = categories.find((c) => c.id === linkSheetFor) ?? null;
   const groups = useMemo(() => {
     const order: string[] = [];
     for (const c of categories) if (!order.includes(c.group)) order.push(c.group);
@@ -223,6 +226,17 @@ export default function ZeroBasedCategoriesScreen() {
                             </Button>
                           </View>
                         </View>
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={`Link ${c.name} to a goal or debt`}
+                          onPress={() => { setEditingId(null); setLinkSheetFor(c.id); }}
+                          className="mt-3 items-start justify-center"
+                          style={{ minHeight: MIN_TOUCH_TARGET }}
+                        >
+                          <Text className="font-sans text-sm font-semibold" style={{ color: colors.primary }}>
+                            {c.linkedTarget ? `Linked to ${c.linkedTarget.name} · change` : "Link to a goal or debt"}
+                          </Text>
+                        </Pressable>
                       </Card>
                     ) : (
                       <ReanimatedSwipeable
@@ -257,6 +271,11 @@ export default function ZeroBasedCategoriesScreen() {
                             <Text className="font-sans text-xs text-muted-foreground">
                               {formatCurrency(c.spentCents)} spent this month
                             </Text>
+                            {c.linkedTarget ? (
+                              <Text className="font-sans text-xs" style={{ color: colors.primary }} numberOfLines={1}>
+                                → {c.linkedTarget.name}
+                              </Text>
+                            ) : null}
                           </View>
                           <Text className="font-sans text-base font-semibold text-foreground">
                             {formatCurrency(c.budgetCents)}
@@ -389,6 +408,17 @@ export default function ZeroBasedCategoriesScreen() {
             onPress: () => void confirmDelete({ reassignTo: c.id }),
           }))}
       />
+
+      {linkSheetCategory ? (
+        <BucketLinkSheet
+          isOpen
+          onClose={() => setLinkSheetFor(null)}
+          method="zero_based"
+          bucketId={linkSheetCategory.id}
+          bucketName={linkSheetCategory.name}
+          linked={linkSheetCategory.linkedTarget ?? null}
+        />
+      ) : null}
     </Screen>
   );
 }

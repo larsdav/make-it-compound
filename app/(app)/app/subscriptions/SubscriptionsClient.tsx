@@ -241,7 +241,7 @@ function AmountEditor({
 
 export default function SubscriptionsClient({
   subscriptions, totalMonthly, candidates, excludedMerchants, forceIncludedMerchants, creep,
-  dismissedAlerts, alertMonth,
+  dismissedAlerts, alertMonth, planAheadUncovered,
 }: {
   subscriptions:           Subscription[];
   totalMonthly:            number;
@@ -262,6 +262,9 @@ export default function SubscriptionsClient({
   /** YYYY-MM the server evaluated `dismissedAlerts` against — reused when
    *  writing a dismissal so the read and write can't straddle a month flip. */
   alertMonth: string;
+  /** Plan-ahead tie-in: merchants NOT in the fixed-bills bucket. null/absent
+   *  = viewer isn't on a completed plan_ahead setup (no chips at all). */
+  planAheadUncovered?: string[] | null;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -301,6 +304,13 @@ export default function SubscriptionsClient({
   );
 
   const forceIncludedSet = useMemo(() => new Set(forceIncludedMerchants), [forceIncludedMerchants]);
+
+  // Plan-ahead coverage chips (teal = in the fixed-bills bucket, amber = eats
+  // day-to-day — the method's own palette). null = no chips (other methods).
+  const planUncoveredSet = useMemo(
+    () => (planAheadUncovered ? new Set(planAheadUncovered) : null),
+    [planAheadUncovered],
+  );
 
   const filteredCandidates = useMemo(() => {
     const q = pickerFilter.trim().toLowerCase();
@@ -543,6 +553,12 @@ export default function SubscriptionsClient({
             {optimisticSubs.map(sub => {
               const isManual = forceIncludedSet.has(sub.merchant);
               const isBusy = busyMerchant === sub.merchant && pending;
+              // Plan-ahead chip state: null = no chip (other methods or a
+              // stale row — coverage is noise on a possibly-cancelled sub).
+              const planChip: "covered" | "uncovered" | null =
+                planUncoveredSet === null || sub.stale
+                  ? null
+                  : planUncoveredSet.has(sub.merchant) ? "uncovered" : "covered";
               const showStrip =
                 sub.stale ||
                 (!sub.stale && !sub.seenThisMonth && sub.frequencyMonths === 1 && !sub.frequencyDays) ||
@@ -552,7 +568,8 @@ export default function SubscriptionsClient({
                 (!!sub.priceChange && !sub.stale) ||
                 sub.expectedCents !== null ||
                 (sub.amountOutOfBand && !sub.stale) ||
-                sub.plaidStatus !== null;
+                sub.plaidStatus !== null ||
+                planChip !== null;
               return (
                 <div key={sub.merchant} className="px-3 sm:px-5 py-3">
                   {/* Top row: icon + name + amount — always single line */}
@@ -655,6 +672,26 @@ export default function SubscriptionsClient({
                       >
                         ⚠ Off expected
                       </span>
+                    )}
+                    {/* Plan-ahead coverage chip — teal = fixed-bills bucket,
+                        amber = comes out of day-to-day (the method's own
+                        palette; mirrors the bills-page coverage band). */}
+                    {planChip === "covered" && (
+                      <span
+                        className="text-[10px] font-semibold uppercase tracking-wider text-teal-700 dark:text-teal-400 bg-teal-50 dark:bg-teal-950/30 px-2 py-0.5 rounded-full shrink-0"
+                        title="This merchant is in your fixed-bills bucket"
+                      >
+                        In your plan
+                      </span>
+                    )}
+                    {planChip === "uncovered" && (
+                      <Link
+                        href="/app/onboarding/plan-ahead"
+                        className="text-[10px] font-semibold uppercase tracking-wider text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/30 hover:bg-amber-100 dark:hover:bg-amber-900/40 px-2 py-0.5 rounded-full shrink-0 transition-colors"
+                        title="Not in your fixed-bills bucket — this comes out of day-to-day spending. Click to add it to your plan."
+                      >
+                        Not in plan
+                      </Link>
                     )}
 
                     {/* Spacer pushes controls to the right on desktop */}

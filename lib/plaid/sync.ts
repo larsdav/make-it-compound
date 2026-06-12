@@ -800,6 +800,22 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
     log.error("applyTransactionLinks failed", { userId, error: String(err) });
   }
 
+  // Bucket → goal/debt links (migration 0099): a transaction mapped to a
+  // linked envelope/zero-based category while PENDING was skipped at mapping
+  // time — apply it now that this sync posted it (both promotion paths keep
+  // the ledger row id, so the mapping still points at the row). Idempotent
+  // on the source-key UNIQUE; gated on the budget owner having any active
+  // link, so the common case adds one D1 read. Best-effort by contract.
+  try {
+    const { applyBucketLinksAfterSync } = await import("@/lib/budget-methods/target-links");
+    await applyBucketLinksAfterSync(env, userId, {
+      promotedRowIds: pendingPromotions.map((p) => p.existingId),
+      postedPlaidIds: dedupedUsable.filter((t) => !t.pending).map((t) => t.transaction_id),
+    });
+  } catch (err) {
+    log.error("applyBucketLinksAfterSync failed", { userId, error: String(err) });
+  }
+
   return dedupedUsable.length;
 }
 

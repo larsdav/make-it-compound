@@ -122,6 +122,15 @@ export function EnvelopeSection() {
                         {formatCurrency(Math.abs(e.carryInCents), { compact: true })} carried
                       </Text>
                     ) : null}
+                    {e.linkedTarget ? (
+                      <Text
+                        className="font-sans text-[11px] font-semibold"
+                        style={{ color: colors.primary }}
+                        numberOfLines={1}
+                      >
+                        → {e.linkedTarget.name}
+                      </Text>
+                    ) : null}
                   </View>
                   <Text className="font-sans text-xs text-muted-foreground">
                     <Text

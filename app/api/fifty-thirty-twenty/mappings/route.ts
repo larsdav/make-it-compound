@@ -17,7 +17,8 @@ import { auditAction } from "@/lib/audit";
 import { trackEvent } from "@/lib/analytics/events";
 import { logger } from "@/lib/log";
 import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
-import { dbUpsertBucketMapping } from "@/lib/budget-methods/fifty-thirty-twenty/setup";
+import { dbUpsertBucketMapping, dbInsertAiBucketMappings } from "@/lib/budget-methods/fifty-thirty-twenty/setup";
+import { dbLearnMappingRuleAndBackApply } from "@/lib/budget-methods/mapping-rules";
 import { getBudgetOwnerId } from "@/lib/budget-methods/household";
 
 const log = logger.child({ module: "api.fifty-thirty-twenty.mappings" });
@@ -56,9 +57,27 @@ export async function POST(req: NextRequest) {
     }
 
     await dbUpsertBucketMapping(core, budgetOwnerId, parsed.data.transactionId, parsed.data.bucket, categoryId, "manual");
+    // Learn a merchant rule from this manual assign (migration 0097) and
+    // back-apply it to the rest of the month. Best-effort by contract —
+    // never fails the user's assignment.
+    const ruleMapped: string[] = [];
+    try {
+      const backApplied = await dbLearnMappingRuleAndBackApply(core, env, budgetOwnerId, "fifty_thirty_twenty", {
+        transactionId: parsed.data.transactionId,
+        targetId:      parsed.data.bucket,
+      });
+      await dbInsertAiBucketMappings(
+        core, budgetOwnerId,
+        backApplied.map((m) => ({ transactionId: m.transactionId, bucket: parsed.data.bucket, categoryId: null })),
+        "rule",
+      );
+      for (const m of backApplied) ruleMapped.push(m.transactionId);
+    } catch (err) {
+      log.warn("rule_learn_failed", { userId: user.id, err: String(err) });
+    }
     // Re-stamp the semantic-search metadata with the new bucket (best-effort).
     void import("@/lib/budget-methods/mapping")
-      .then(({ refreshTransactionEmbeddings }) => refreshTransactionEmbeddings(env, budgetOwnerId, [parsed.data.transactionId]))
+      .then(({ refreshTransactionEmbeddings }) => refreshTransactionEmbeddings(env, budgetOwnerId, [parsed.data.transactionId, ...ruleMapped]))
       .catch((err) => log.warn("embedding_refresh_failed", { userId: user.id, err: String(err) }));
     void auditAction({
       userId:       user.id,

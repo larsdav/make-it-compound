@@ -18,6 +18,9 @@
 
 import type { CompoundEnv } from "@/lib/db/env";
 import { isAiOptedOut } from "@/lib/ai/opt-out";
+import { applyMappingRules } from "@/lib/budget-methods/mapping-rules";
+import { applyBucketLinksForNewMappings } from "@/lib/budget-methods/target-links";
+import { applyCategoryLinks } from "@/lib/budget-methods/category-links";
 import { aiBudgetExhausted, recordAiCalls } from "@/lib/ai/budget";
 import { runMappingBatch } from "@/lib/budget-methods/categorize-shared";
 import { trackEvent } from "@/lib/analytics/events";
@@ -123,48 +126,84 @@ export async function mapUnmappedTransactions(
   unmapped: ZeroBasedTxnLite[],
 ): Promise<number> {
   if (unmapped.length === 0) return 0;
-  // AI opt-out (Privacy Policy §9) — transactions stay unmapped for manual review.
-  if (await isAiOptedOut(userId, env)) return 0;
   const categories = await dbListZeroBasedCategories(env.DB_CORE, userId);
   if (categories.length === 0) return 0;
 
-  const mapped = await mapTransactionsToCategories(
-    env,
-    unmapped.map((t) => ({ id: t.id, merchant: t.merchant, amountCents: t.amountCents })),
-    categories.map((c) => ({ id: c.id, name: c.name, group: c.categoryGroup })),
+  // Deterministic merchant rules first (migration 0097) — replay of the
+  // user's own past assignments. No model involved, so this runs even for
+  // AI-opted-out users; only the remainder goes to the AI batch.
+  const validTargets = new Set(categories.map((c) => c.id));
+  const ruleMatches = await applyMappingRules(env, userId, "zero_based", unmapped, validTargets);
+  // Category links (migration 0098) — general where merchant rules are
+  // specific, so they only claim what rules left over.
+  const ruleMappedIds = new Set(ruleMatches.map((m) => m.transactionId));
+  const linkMatches = await applyCategoryLinks(
+    env, userId, "zero_based", unmapped.filter((t) => !ruleMappedIds.has(t.id)), validTargets,
   );
-
-  const inserts: Array<{ transactionId: string; categoryId: string }> = [];
-  for (const [txnId, r] of mapped) {
-    if (r.categoryId) inserts.push({ transactionId: txnId, categoryId: r.categoryId });
-  }
-  // Systemic-degradation signal (Gap 7): a sizeable pass where NOTHING met
-  // the confidence threshold points at the prompt/model failing wholesale,
-  // not at individual hard transactions. Grouped per method in Sentry so a
-  // per-method prompt regression is visible. (No merchants — PII.)
-  if (unmapped.length >= 10 && inserts.length === 0) {
-    log.error("ai_confidence_degradation", {
-      userId, attempted: unmapped.length,
-      err: new Error("zero-based mapping pass wrote 0 mappings"),
-      fingerprint: ["ai_confidence_degradation", "zero_based"],
-    });
-  }
-  await dbInsertAiMappings(env.DB_CORE, userId, inserts);
-  for (const [, r] of mapped) {
-    if (!r.categoryId) continue;
+  const deterministic = [...ruleMatches, ...linkMatches];
+  await dbInsertAiMappings(
+    env.DB_CORE, userId,
+    deterministic.map((m) => ({ transactionId: m.transactionId, categoryId: m.targetId })),
+    "rule",
+  );
+  for (const _m of deterministic) {
     trackEvent(env, "zero_based.transaction_categorized", {
-      user_id: userId, source: "ai", confidence: r.confidence,
+      user_id: userId, source: "rule", confidence: null,
     });
   }
-  if (inserts.length > 0) {
+  for (const m of linkMatches) ruleMappedIds.add(m.transactionId);
+  const remaining = unmapped.filter((t) => !ruleMappedIds.has(t.id));
+
+  // AI opt-out (Privacy Policy §9) — transactions stay unmapped for manual review.
+  const inserts: Array<{ transactionId: string; categoryId: string }> = [];
+  if (remaining.length > 0 && !(await isAiOptedOut(userId, env))) {
+    const mapped = await mapTransactionsToCategories(
+      env,
+      remaining.map((t) => ({ id: t.id, merchant: t.merchant, amountCents: t.amountCents })),
+      categories.map((c) => ({ id: c.id, name: c.name, group: c.categoryGroup })),
+    );
+
+    for (const [txnId, r] of mapped) {
+      if (r.categoryId) inserts.push({ transactionId: txnId, categoryId: r.categoryId });
+    }
+    // Systemic-degradation signal (Gap 7): a sizeable pass where NOTHING met
+    // the confidence threshold points at the prompt/model failing wholesale,
+    // not at individual hard transactions. Grouped per method in Sentry so a
+    // per-method prompt regression is visible. (No merchants — PII.)
+    if (remaining.length >= 10 && inserts.length === 0) {
+      log.error("ai_confidence_degradation", {
+        userId, attempted: remaining.length,
+        err: new Error("zero-based mapping pass wrote 0 mappings"),
+        fingerprint: ["ai_confidence_degradation", "zero_based"],
+      });
+    }
+    await dbInsertAiMappings(env.DB_CORE, userId, inserts);
+    for (const [, r] of mapped) {
+      if (!r.categoryId) continue;
+      trackEvent(env, "zero_based.transaction_categorized", {
+        user_id: userId, source: "ai", confidence: r.confidence,
+      });
+    }
+  }
+
+  // Bucket→target links (migration 0099): every mapping written above was
+  // for a previously-UNMAPPED transaction → apply-only, no reversals.
+  // Best-effort inside the helper; zero overhead when the user has no links.
+  await applyBucketLinksForNewMappings(env, env.DB_CORE, userId, "zero_based", [
+    ...deterministic.map((m) => ({ transactionId: m.transactionId, bucketId: m.targetId })),
+    ...inserts.map((i) => ({ transactionId: i.transactionId, bucketId: i.categoryId })),
+  ]);
+
+  const writtenIds = [...ruleMappedIds, ...inserts.map((i) => i.transactionId)];
+  if (writtenIds.length > 0) {
     // Re-stamp semantic-search metadata for the newly mapped rows
     // (best-effort — never blocks the mapping pass).
     void import("@/lib/budget-methods/mapping")
       .then(({ refreshTransactionEmbeddings }) =>
-        refreshTransactionEmbeddings(env, userId, inserts.map((i) => i.transactionId)))
+        refreshTransactionEmbeddings(env, userId, writtenIds))
       .catch(() => { /* covered by the nightly backfill */ });
   }
-  return inserts.length;
+  return writtenIds.length;
 }
 
 /**

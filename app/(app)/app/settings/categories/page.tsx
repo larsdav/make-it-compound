@@ -32,7 +32,7 @@ export default async function CategoriesPage() {
     .prepare(
       `SELECT id, name, icon, color, is_income, kind, flow_role, is_archived, sort_order
        FROM categories WHERE user_id = ?
-       ORDER BY sort_order`,
+       ORDER BY name COLLATE NOCASE`,
     )
     .bind(user.id)
     .all<RawCategory>();

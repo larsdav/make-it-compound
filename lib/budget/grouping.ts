@@ -44,7 +44,8 @@ export function isWealthRow(row: GroupableRow): boolean {
  * excluded from both the name buckets and the "Other" catch-all, so a row never
  * appears twice. The "Future / wealth" group is inserted just before "Other"
  * (only when non-empty). Within a name bucket, the last row for a given name
- * wins (mirrors the original `byName` map semantics).
+ * wins (mirrors the original `byName` map semantics). Rows within every group
+ * are sorted A-Z by category name.
  */
 export function groupBudgetRows<T extends GroupableRow>(
   rows: T[],
@@ -75,6 +76,12 @@ export function groupBudgetRows<T extends GroupableRow>(
     const otherIdx = out.findIndex((g) => g.label === "Other");
     const at = otherIdx === -1 ? out.length : otherIdx;
     out.splice(at, 0, { label: WEALTH_GROUP_LABEL, rows: wealthRows });
+  }
+
+  for (const g of out) {
+    g.rows.sort((a, b) =>
+      (a.categories?.name ?? "").localeCompare(b.categories?.name ?? "", undefined, { sensitivity: "base" }),
+    );
   }
 
   return out;

@@ -149,8 +149,24 @@ export default function BudgetTargetsScreen() {
                 onPress={() => router.push("/(app)/settings/budget-targets/envelopes")}
               />
             ) : null}
+            {/* Category links (migration 0098) — which ledger category
+                auto-assigns which bucket. Mapping-table methods only. */}
+            {s.method === "zero_based" || s.method === "fifty_thirty_twenty" || s.method === "envelope" ? (
+              <Row
+                label="Category links"
+                onPress={() => router.push("/(app)/settings/budget-targets/category-links")}
+              />
+            ) : null}
           </>
         )}
+        {/* Custom clients can't edit structure, but category links are their
+            own categorization config — still manageable. */}
+        {s && !s.isPartnerView && s.method === "custom" && s.setupComplete ? (
+          <Row
+            label="Category links"
+            onPress={() => router.push("/(app)/settings/budget-targets/category-links")}
+          />
+        ) : null}
       </ScrollView>
     </Screen>
   );

@@ -32,6 +32,10 @@ import PayYourselfFirstDashboard from "@/components/dashboard/pay-yourself-first
 import EnvelopeDashboard from "@/components/dashboard/envelope/EnvelopeDashboard";
 import PlanAheadBucketBand from "@/components/budget/plan-ahead/PlanAheadBucketBand";
 import BudgetTargetsSection from "@/components/budget/targets/BudgetTargetsSection";
+import CategoryLinksCard, { type CategoryLinkRow } from "@/components/budget/targets/CategoryLinksCard";
+import { dbListCategoryLinks } from "@/lib/budget-methods/category-links";
+import { listAssignableBuckets } from "@/lib/budget-methods/mapping";
+import { BUDGET_METHOD_INFO } from "@/lib/budget-methods/types";
 
 export const metadata: Metadata = {
   title: "Budget",
@@ -178,6 +182,38 @@ export default async function BudgetPage({
   // Pickers (add-to-budget, targets) offer activeCats only.
   const catById = new Map(allCategories.map((c) => [c.id, c]));
   const activeCats = pickerCategories(allCategories);
+
+  // Category links (migration 0098) — the manager card below the income
+  // section. Mapping-table methods only; partners may manage (the links are
+  // categorization config, read-plus-categorize — rows persist under the
+  // owner server-side).
+  const linkMethod =
+    method === "zero_based" || method === "fifty_thirty_twenty" ||
+    method === "custom" || method === "envelope"
+      ? method
+      : null;
+  let categoryLinkRows: CategoryLinkRow[] = [];
+  let linkBuckets: { id: string; name: string }[] = [];
+  if (linkMethod) {
+    const [links, buckets] = await Promise.all([
+      dbListCategoryLinks(env.DB_CORE, methodCtx.budgetOwnerId, linkMethod).catch(() => []),
+      listAssignableBuckets(env, methodCtx.budgetOwnerId, linkMethod).catch(() => []),
+    ]);
+    const activeIds = new Set(activeCats.map((c) => c.id));
+    const bucketById = new Map(buckets.map((b) => [b.id, b.name]));
+    categoryLinkRows = links.map((l) => {
+      const cat = catById.get(l.categoryId);
+      return {
+        categoryId:       l.categoryId,
+        categoryName:     cat?.name ?? "Unknown category",
+        categoryIcon:     cat?.icon ?? null,
+        categoryArchived: !activeIds.has(l.categoryId),
+        targetId:         l.targetId,
+        targetName:       bucketById.get(l.targetId) ?? null,
+      };
+    }).sort((a, b) => a.categoryName.localeCompare(b.categoryName, undefined, { sensitivity: "base" }));
+    linkBuckets = buckets;
+  }
 
   // Rollover credit: for each category where the user had a budget last
   // month AND that budget had rollover=1, carry forward the leftover
@@ -579,6 +615,18 @@ export default async function BudgetPage({
           reconcile after a save. Renders nothing without a completed
           setup. */}
       <BudgetTargetsSection ctx={methodCtx} />
+
+      {/* Category-links manager (migration 0098): the "one dropdown" rules —
+          which ledger category auto-assigns which bucket. */}
+      {linkMethod && (
+        <CategoryLinksCard
+          method={linkMethod}
+          methodLabel={BUDGET_METHOD_INFO[linkMethod].name}
+          links={categoryLinkRows}
+          categories={activeCats.map((c) => ({ id: c.id, name: c.name, icon: c.icon }))}
+          buckets={linkBuckets}
+        />
+      )}
 
       {/* Classic category tools. For a COMPLETED mapping-table method
           (zero-based / 50/30/20 / custom / envelope) the method section above

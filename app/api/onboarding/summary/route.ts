@@ -23,6 +23,7 @@ import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
 import { dbGetBudgetSetup, dbUpsertBudgetSetup } from "@/lib/budget-methods/setup";
 import type { OnboardingSummaryResponse } from "@/schemas/api/responses";
 import { requireBudgetOwner } from "@/lib/budget-methods/household";
+import { resolveProfileTakeHomeCents } from "@/lib/budget-methods/income";
 
 const log = logger.child({ module: "api.onboarding.summary" });
 
@@ -32,12 +33,9 @@ export async function GET() {
 
   try {
     const env = await getEnvAsync();
-    const [setup, profile, coach] = await Promise.all([
+    const [setup, profileTakeHome, coach] = await Promise.all([
       dbGetBudgetSetup(env.DB_CORE, user.id),
-      env.DB_CORE
-        .prepare("SELECT monthly_income_cents FROM profiles WHERE id = ? LIMIT 1")
-        .bind(user.id)
-        .first<{ monthly_income_cents: number | null }>(),
+      resolveProfileTakeHomeCents(env.DB_CORE, user.id),
       env.DB_CORE
         .prepare("SELECT id FROM coach_connections WHERE customer_id = ? AND status = 'active' LIMIT 1")
         .bind(user.id)
@@ -45,7 +43,7 @@ export async function GET() {
     ]);
 
     const md = setup?.methodData ?? { daytoday_budget_cents: 0, fixed_total_cents: 0, sinking_total_cents: 0 };
-    const income = setup?.monthlyIncomeCents ?? profile?.monthly_income_cents ?? null;
+    const income = setup?.monthlyIncomeCents ?? profileTakeHome;
     const allocated = md.fixed_total_cents + md.daytoday_budget_cents + md.sinking_total_cents;
     const remainder = income !== null ? income - allocated : null;
     const pct = (cents: number) =>
@@ -53,6 +51,7 @@ export async function GET() {
 
     const body: OnboardingSummaryResponse = {
       monthlyIncomeCents:  income,
+      incomeSyncedFromProfile: setup ? setup.incomeSource === "profile" : profileTakeHome !== null,
       fixedTotalCents:     md.fixed_total_cents,
       daytodayBudgetCents: md.daytoday_budget_cents,
       sinkingTotalCents:   md.sinking_total_cents,

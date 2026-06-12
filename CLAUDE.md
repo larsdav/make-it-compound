@@ -497,6 +497,22 @@ spec; these are the short enforce-in-review versions kept in always-on context.
     Never query `budget_setup.budget_method` directly from feature code —
     the resolved method considers coach overrides
     (`coach_connections.budget_method` → own setup row → coach default).
+  - **Income resolution is centralized (2026-06-12).** Every method's
+    effective monthly income resolves at READ time
+    ([lib/budget-methods/income.ts](lib/budget-methods/income.ts)): the
+    declared profile take-home (`profiles.monthly_income_cents`,
+    household-SUMMED across members) wins over
+    `budget_setup.monthly_income_cents`. `dbGetBudgetSetup` (and the coach
+    roster batch read) apply the overlay — `BudgetSetupRow.monthlyIncomeCents`
+    is always the EFFECTIVE income, `incomeSource` says which won, and the
+    income-derived method_data views (PYF target/available-to-spend,
+    envelope unfunded) are recomputed in it. Never read
+    `budget_setup.monthly_income_cents` raw from feature code, and never
+    write an overlaid value back. When `incomeSource === 'profile'` the
+    budget income editors render read-only (PATCH
+    /api/settings/budget/income → 409 `income_synced`) — income is edited
+    on the profile. Detail: [specs/budget-methods.md](specs/budget-methods.md)
+    §Invariants → Income resolution.
   - **Pages frame around the method via `getMethodPageContext` / `framedMethod`**
     ([lib/budget-methods/page-context.ts](lib/budget-methods/page-context.ts))
     — budget, transactions, ask, reports, analytics, forecast, goals, bills,
@@ -532,6 +548,24 @@ spec; these are the short enforce-in-review versions kept in always-on context.
     50/30/20 buckets) — below it transactions stay uncategorized for manual
     review; at/above it they're written as `source='ai'` so coaches can
     spot model-assigned rows. Manual always wins.
+  - **Manual mapping assigns learn a merchant rule** (migration 0097,
+    `method_mapping_rules`, all four mapping-based methods): the
+    `/api/<method>/mappings` POST upserts a rule (last-write-wins) and
+    back-applies it CURRENT-MONTH only; every `mapUnmapped*` replays rules
+    BEFORE the AI batch as `source='rule'` (no model — runs even for
+    AI-opted-out users). A rule whose target is soft-deleted/archived is a
+    non-match that falls through to AI — never auto-deleted, never
+    auto-healed. Detail: [specs/budget-methods.md](specs/budget-methods.md)
+    §Mapping rules.
+  - **Category links are the single-dropdown unification** (migration 0098,
+    `method_category_links`): an EXPLICIT ledger-category→bucket link
+    (created only via the chip/card's post-assign "Always put <category> in
+    <bucket>" offer — never learned silently; a category is broader than a
+    merchant) makes a category pick also assign the bucket on BOTH
+    category-change write paths, and replays in `mapUnmapped*` after
+    merchant rules, before AI (`source='rule'`). Back-apply is
+    current-month, UNMAPPED-only. Detail:
+    [specs/budget-methods.md](specs/budget-methods.md) §Category links.
   - **Feature flags for budget methods are GONE** (Sprint 5): the
     `flag:budget_methodology_*` KV kill-switches were removed and all six
     methods ship live. Do not add new feature flags for budget-method

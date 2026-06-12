@@ -251,11 +251,12 @@ export async function dbUpsertMapping(
     .run();
 }
 
-/** Insert AI mappings without clobbering existing manual ones. */
+/** Insert AI/rule mappings without clobbering existing manual ones. */
 export async function dbInsertAiMappings(
   db: D1Queryable,
   userId: string,
   mappings: Array<{ transactionId: string; categoryId: string }>,
+  source: Exclude<MappingSource, "manual"> = "ai",
 ): Promise<void> {
   if (mappings.length === 0) return;
   await db.batch(
@@ -263,9 +264,9 @@ export async function dbInsertAiMappings(
       db
         .prepare(
           `INSERT OR IGNORE INTO zero_based_transaction_mappings (id, user_id, transaction_id, category_id, source)
-           VALUES (?, ?, ?, ?, 'ai')`,
+           VALUES (?, ?, ?, ?, ?)`,
         )
-        .bind(crypto.randomUUID(), userId, m.transactionId, m.categoryId),
+        .bind(crypto.randomUUID(), userId, m.transactionId, m.categoryId, source),
     ),
   );
 }

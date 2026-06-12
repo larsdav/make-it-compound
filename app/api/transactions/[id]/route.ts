@@ -221,6 +221,21 @@ export async function PATCH(
     }
   }
 
+  // Category link (migration 0098): mirror the web Server Action — when the
+  // budget's method has this ledger category linked to a bucket, the category
+  // pick also assigns the bucket. Best-effort: never fails the PATCH.
+  if (categoryId) {
+    try {
+      const { applyCategoryLinkForTransaction } = await import("@/lib/budget-methods/category-links");
+      const { openWriteSession, flushBookmark } = await import("@/lib/db/server-session");
+      const core = openWriteSession(env.DB_CORE);
+      const linked = await applyCategoryLinkForTransaction(env, core, user.id, id, categoryId);
+      if (linked) await flushBookmark(core);
+    } catch (err) {
+      log.warn("category_link_apply_failed", { userId: user.id, transactionId: id, err });
+    }
+  }
+
   // Mirror the web Server Action: a recategorization, note, or excluded-from-rate
   // change shifts recurring detection, savings-rate, and the dashboard cashflow/
   // prev-month aggregates, so bust the transaction-derived caches. Without this,

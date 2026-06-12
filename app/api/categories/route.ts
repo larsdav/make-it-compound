@@ -71,7 +71,7 @@ export async function GET(req: NextRequest) {
       .prepare(
         `SELECT id, name, icon, color, is_income, kind, flow_role, tax_line, is_archived, created_at
          FROM categories WHERE user_id = ?${archivedFilter}
-         ORDER BY name`,
+         ORDER BY name COLLATE NOCASE`,
       )
       .bind(user.id)
       .all<CategoryRow>();

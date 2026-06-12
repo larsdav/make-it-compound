@@ -16,6 +16,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { fmtCentsRound } from "@/lib/format";
+import PickerOptions from "@/components/app/PickerOptions";
+import { recordRecentPick } from "@/lib/ui/category-sort";
 import TemplateUnavailable from "@/components/errors/TemplateUnavailable";
 import type { CustomColorRampWire, CustomSummaryResponse } from "@/schemas/api/responses";
 
@@ -247,15 +249,20 @@ export default function CustomDashboard() {
                     id={`custom-bucket-${t.id}`}
                     value={t.bucketId ?? ""}
                     disabled={assigning === t.id}
-                    onChange={(e) => void assign(t.id, e.target.value)}
+                    onChange={(e) => {
+                      if (e.target.value) recordRecentPick("custom-buckets", e.target.value);
+                      void assign(t.id, e.target.value);
+                    }}
                     className={`w-40 px-2 py-1.5 rounded-full text-xs font-semibold border-0 focus:outline-none focus:ring-2 focus:ring-brand-green min-h-[36px] appearance-auto ${
                       bucket ? RAMP[bucket.colorRamp].chip : "bg-stone-100 text-gray-600 dark:bg-ink-750 dark:text-ink-50/80"
                     }`}
                   >
                     <option value="" disabled>Pick a bucket…</option>
-                    {assignable.map((b) => (
-                      <option key={b.bucketId} value={b.bucketId}>{b.name}</option>
-                    ))}
+                    <PickerOptions
+                      items={assignable.map((b) => ({ id: b.bucketId, name: b.name }))}
+                      kind="custom-buckets"
+                      allLabel="All buckets"
+                    />
                     {bucket?.archived && (
                       <option value={bucket.bucketId}>{bucket.name} (archived)</option>
                     )}

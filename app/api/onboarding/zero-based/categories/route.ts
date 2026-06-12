@@ -24,6 +24,7 @@ import { dbListZeroBasedCategories, dbReplaceZeroBasedCategories } from "@/lib/b
 import { analyticsZeroBasedGroup, isCustomZeroBasedCategory } from "@/lib/budget-methods/defaults";
 import type { ZeroBasedSetupStateResponse } from "@/schemas/api/responses";
 import { requireBudgetOwner } from "@/lib/budget-methods/household";
+import { resolveProfileTakeHomeCents } from "@/lib/budget-methods/income";
 
 const log = logger.child({ module: "api.onboarding.zero-based.categories" });
 
@@ -37,8 +38,13 @@ export async function GET() {
       dbGetBudgetSetup(env.DB_CORE, user.id),
       dbListZeroBasedCategories(env.DB_CORE, user.id),
     ]);
+    // No setup row yet (fresh entry into the flow): prefill the income step
+    // from the household-summed profile take-home when set; either way tell
+    // the flow when income is profile-synced so the input renders read-only.
+    const profileTakeHome = setup ? null : await resolveProfileTakeHomeCents(env.DB_CORE, user.id);
     const body: ZeroBasedSetupStateResponse = {
-      monthlyIncomeCents: setup?.monthlyIncomeCents ?? null,
+      monthlyIncomeCents:      setup?.monthlyIncomeCents ?? profileTakeHome,
+      incomeSyncedFromProfile: setup ? setup.incomeSource === "profile" : profileTakeHome !== null,
       categories: categories.map((c) => ({
         name:               c.name,
         group:              c.categoryGroup,

@@ -17,7 +17,8 @@ import { auditAction } from "@/lib/audit";
 import { trackEvent } from "@/lib/analytics/events";
 import { logger } from "@/lib/log";
 import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
-import { dbGetCustomClientSetup, dbUpsertCustomMapping } from "@/lib/budget-methods/custom/setup";
+import { dbGetCustomClientSetup, dbUpsertCustomMapping, dbInsertAiCustomMappings } from "@/lib/budget-methods/custom/setup";
+import { dbLearnMappingRuleAndBackApply } from "@/lib/budget-methods/mapping-rules";
 import { getBudgetOwnerId } from "@/lib/budget-methods/household";
 
 const log = logger.child({ module: "api.custom.mappings" });
@@ -49,9 +50,33 @@ export async function POST(req: NextRequest) {
     }
 
     await dbUpsertCustomMapping(core, budgetOwnerId, parsed.data.transactionId, parsed.data.bucketId, "manual", null);
+    // Learn a merchant rule from this manual assign (migration 0097) and
+    // back-apply it to the rest of the month. Best-effort by contract —
+    // never fails the user's assignment. (A rule pointing at an archived
+    // snapshot bucket is learnable but inert: apply-time validation only
+    // accepts live targets.)
+    const ruleMapped: string[] = [];
+    try {
+      const backApplied = await dbLearnMappingRuleAndBackApply(core, env, budgetOwnerId, "custom", {
+        transactionId: parsed.data.transactionId,
+        targetId:      parsed.data.bucketId,
+      });
+      await dbInsertAiCustomMappings(
+        core, budgetOwnerId,
+        backApplied.map((m) => ({
+          transactionId: m.transactionId,
+          bucketId:      m.targetId,
+          confidence:    1, // deterministic replay of an explicit user decision
+          source:        "rule",
+        })),
+      );
+      for (const m of backApplied) ruleMapped.push(m.transactionId);
+    } catch (err) {
+      log.warn("rule_learn_failed", { userId: user.id, err: String(err) });
+    }
     // Re-stamp the semantic-search metadata with the new bucket (best-effort).
     void import("@/lib/budget-methods/mapping")
-      .then(({ refreshTransactionEmbeddings }) => refreshTransactionEmbeddings(env, budgetOwnerId, [parsed.data.transactionId]))
+      .then(({ refreshTransactionEmbeddings }) => refreshTransactionEmbeddings(env, budgetOwnerId, [parsed.data.transactionId, ...ruleMapped]))
       .catch((err) => log.warn("embedding_refresh_failed", { userId: user.id, err: String(err) }));
     void auditAction({
       userId:       user.id,

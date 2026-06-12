@@ -25,6 +25,7 @@ import {
   dbListZeroBasedCategories,
 } from "@/lib/budget-methods/zero-based/setup";
 import { mapUnmappedTransactions } from "@/lib/budget-methods/zero-based/categorize";
+import { dbListActiveLinksWithTargetNames } from "@/lib/budget-methods/target-links";
 import type { ZeroBasedSummaryResponse } from "@/schemas/api/responses";
 
 const log = logger.child({ module: "api.zero-based.summary" });
@@ -75,6 +76,8 @@ export async function GET(req: NextRequest) {
 
     const incomeReceivedCents = await computeIncomeReceivedForUser(budgetOwnerId, env, monthStart);
     const incomeAssignedCents = categories.reduce((sum, c) => sum + c.monthlyBudgetCents, 0);
+    // Goal/debt links (migration 0099) — name-joined for the linked chip.
+    const linkedTargets = await dbListActiveLinksWithTargetNames(env.DB_CORE, budgetOwnerId, "zero_based");
 
     const body: ZeroBasedSummaryResponse = {
       monthlyIncomeCents: setup.monthlyIncomeCents,
@@ -90,6 +93,7 @@ export async function GET(req: NextRequest) {
           spentCents:     spent,
           remainingCents: c.monthlyBudgetCents - spent,
           sortOrder:      c.sortOrder,
+          linkedTarget:   linkedTargets.get(c.id) ?? null,
         };
       }),
       unmapped: spend.unmapped.slice(0, 50),

@@ -10,7 +10,7 @@
  * caller discards anything below CONFIDENCE_THRESHOLD.
  */
 
-export const ZERO_BASED_PROMPT_VERSION = 1;
+export const ZERO_BASED_PROMPT_VERSION = 2;
 
 export interface ZeroBasedPromptCategory {
   id: string;
@@ -54,15 +54,15 @@ export function buildZeroBasedMappingPrompt(
     .map((t) => `${t.id} | ${t.merchant} | $${(t.amountCents / 100).toFixed(2)}`)
     .join("\n");
 
-  return `Match each spending transaction to the single best budget category from the user's list.
+  return `Match each spending transaction to the single best budget category from the user's list, or to none.
 
 Categories (category_id | group > name):
 ${catLines}
 
 For each transaction output one JSON object:
-{"id":"<transaction id>","category_id":"<category_id from the list>","confidence":<0.0-1.0>}
+{"id":"<transaction id>","category_id":"<category_id from the list, or none>","confidence":<0.0-1.0>}
 
-confidence is YOUR certainty the category is right: 0.9+ for an obvious match (a grocery store to Groceries), 0.5 or lower when you are guessing. Use ONLY category_id values from the list above. Wrap the whole output in a JSON array. No prose.
+If a transaction does not clearly belong to one of the categories above, output "category_id":"none" — NEVER force it into the closest category. Bank or credit-card payments, transfers, and anything unrelated to every category name are "none". confidence is YOUR certainty the category is right: 0.9+ for an obvious match (a grocery store to Groceries), 0.5 or lower when you are guessing. Use ONLY category_id values from the list above or "none". Wrap the whole output in a JSON array. No prose.
 
 Transactions (id | merchant | amount):
 ${txnLines}`;

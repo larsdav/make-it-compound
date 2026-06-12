@@ -122,6 +122,9 @@ export type AuditAction =
   | "budget_setup.method.selected"
   | "budget_setup.zero_based_categories.saved"
   | "zero_based.mapping.saved"
+  // Ledger-category→bucket links (migration 0098)
+  | "method_link.saved"
+  | "method_link.deleted"
   // Envelope (Sprint 7)
   | "budget_setup.envelopes.saved"
   | "envelope.mapping.saved"
@@ -147,6 +150,9 @@ export type AuditAction =
   | "budget_settings.envelope_added"
   | "budget_settings.envelope_updated"
   | "budget_settings.envelope_archived"
+  // Bucket → goal/debt links (migration 0099)
+  | "method_bucket_link.created"
+  | "method_bucket_link.removed"
   // Customer-initiated method change (Sprint 5)
   | "budget_setup.method_changed"
   | "method_change.blocked_by_coach"
@@ -309,6 +315,8 @@ export type ResourceType =
   | "coach_connection"
   | "zero_based_transaction_mapping"
   | "envelope_transaction_mapping"
+  | "method_bucket_target_link"
+  | "method_category_link"
   | "fifty_thirty_twenty_mapping"
   | "custom_method_template"
   | "custom_method_mapping"

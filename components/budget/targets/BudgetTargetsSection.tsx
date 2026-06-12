@@ -46,6 +46,7 @@ export default function BudgetTargetsSection({ ctx }: { ctx: MethodPageContext }
   return (
     <IncomeSection
       initialIncomeCents={ctx.setup.monthlyIncomeCents}
+      incomeSource={ctx.setup.incomeSource}
       method={ctx.method}
     />
   );

@@ -69,7 +69,7 @@ function MerchantRow({
           <Text className="font-sans text-[11px] text-muted-foreground">/mo</Text>
         </View>
       </View>
-      {(merchant.priceChange || merchant.stale) ? (
+      {(merchant.priceChange || merchant.stale || merchant.planAheadCovered !== undefined) ? (
         <View className="mt-2 flex-row gap-1.5">
           {merchant.priceChange ? (
             <Badge
@@ -78,6 +78,16 @@ function MerchantRow({
             />
           ) : null}
           {merchant.stale ? <Badge label="Possibly cancelled" variant="default" /> : null}
+          {/* Plan-ahead coverage chip (web subscriptions-page mirror) —
+              server sends planAheadCovered only for a completed plan_ahead
+              setup and only on non-stale rows; "Not in plan" = the charge
+              comes out of day-to-day spending. */}
+          {merchant.planAheadCovered === true ? (
+            <Badge label="In your plan" variant="success" />
+          ) : null}
+          {merchant.planAheadCovered === false ? (
+            <Badge label="Not in plan" variant="warning" />
+          ) : null}
         </View>
       ) : null}
     </Card>

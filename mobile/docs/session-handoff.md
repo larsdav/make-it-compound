@@ -1640,3 +1640,100 @@ editors and are available to mobile if/when it mirrors:
 `envelopes[].monthlyFundingCents` on GET /api/envelope/summary and
 `categories[].sortOrder` on GET /api/zero-based/summary
 (specs/budget-methods.md §Budget targets editor).
+
+## 2026-06-12 — Plan-ahead coverage chips on the subscriptions surface
+
+Mirrors the bills-page coverage band onto the subscriptions list, per row:
+plan-ahead users with a completed setup see "In your plan" / "Not in plan"
+chips on each non-stale subscription (web `/app/subscriptions` + mobile
+subscriptions screen). Wire: new optional `planAheadCovered` boolean on
+`recurringMerchantSchema` (GET /api/insights/recurring) — absent for every
+other method and on stale rows; same `computePlanAheadBillsCoverage` helper
+as GET /api/bills. Mobile renders Badge variant success/warning in
+`mobile/app/(app)/subscriptions.tsx` (spec: budget-methods.md §Method-aware
+page surfaces → Subscriptions).
+
+## 2026-06-12 — Pickers/lists alphabetized + per-kind "Recent" groups (web)
+
+All web pickers now list A-Z with a "Recent" MRU group on top, per picker
+kind (`lib/ui/category-sort.ts` `useRecentPicks`/`recordRecentPick`,
+rendered by `components/app/PickerOptions.tsx`): categories (existing),
+envelopes, zero-based categories, custom buckets. Lists are alphabetical
+too: `dbListEnvelopes` now orders `name COLLATE NOCASE` (so the mobile
+EnvelopeSection rows + its assign sheet are A-Z server-side with no app
+change), the categories REST GET orders `name COLLATE NOCASE` (mobile
+CategoryPickerSheet + settings list already consume it), and the classic
+budget page sorts rows A-Z within each group. Zero-based categories keep
+their user-controlled sortOrder (explicit reorder UI); custom buckets keep
+coach template order on card grids.
+
+DEFERRED (mobile): a "Recent" MRU group in the mobile pickers
+(CategoryPickerSheet, EnvelopeSection assign sheet). The sheets are
+searchable and now alphabetical, so recents are a smaller win than on web
+dropdowns; needs a small persisted MRU store (NOT secure-store-sensitive)
+if mirrored later.
+
+## 2026-06-12 — Budget income syncs from profile take-home (all methods)
+
+Effective monthly income is now resolved at READ time (web
+`lib/budget-methods/income.ts`): the declared profile take-home
+(`profiles.monthly_income_cents`, household-SUMMED across members) wins
+over `budget_setup.monthly_income_cents`. Mobile impact, all mirrored:
+
+- `BudgetTargetsStateResponse` gained optional `incomeSource`
+  ('profile'|'setup'|null); when 'profile' the budget-targets Income screen
+  renders the synced value read-only with an "Update in Profile" button
+  (PATCH would 409 `income_synced`, message added to
+  `lib/errors/messages.ts`).
+- The Profile screen now edits `monthlyIncomeCents` (CurrencyInput; PATCH
+  /api/profile already supported it) and invalidates budget-method +
+  dashboard queries on save so synced income refreshes immediately.
+- Onboarding setup-state responses gained optional
+  `incomeSyncedFromProfile`; all six method income steps prefill from it
+  and render the CurrencyInput non-editable with a "synced from your
+  profile" note when true.
+- Dashboard/summary numbers (PYF available-to-spend, envelope unfunded,
+  50/30/20 dollar targets, coach roster) flow from the server overlay — no
+  further app change needed.
+
+## 2026-06-12 — Merchant mapping rules for the four mapping methods (server-side only)
+
+Manual transaction→bucket assignments (envelope / zero-based / 50-30-20 /
+custom) now implicitly learn a merchant rule (`method_mapping_rules`,
+migration 0097): the rule back-applies to the rest of the current month on
+save, and every summary read replays rules BEFORE the AI pass as
+`source='rule'` (spec: specs/budget-methods.md §Mapping rules).
+
+Mobile impact: NONE — the app calls the same `/api/<method>/mappings` POST
+and `/api/<method>/summary` GET, so it inherits learning and rule replay
+with no app change. Mapping `source` values the app may see now include
+`'rule'` (alongside `'manual'`/`'ai'`); anywhere that flags "AI-categorized"
+off `source === 'ai'` keeps working unchanged (rule rows are deterministic
+replays of the user's own assignment — no badge needed).
+
+## 2026-06-12 — Category links (single-dropdown unification, migration 0098)
+
+A ledger-category→bucket link ("Always put Dining in Eating out") makes a
+category pick also assign the method bucket — the category picker becomes
+the one dropdown; the bucket card stays as display + per-row override
+(spec: specs/budget-methods.md §Category links).
+
+Mobile changes shipped in this slice:
+- `api.budgetMethod.methodLinks` (list/create/remove → /api/method-links)
+  + `queryKeys.budgetMethod.methodLinks`; wire shapes
+  `MethodLinksResponse` / `MethodLinkSaveResponse` re-exported via
+  `@compound/shared`.
+- `MethodBucketCard` offers an "Always put <category> in <bucket>?" alert
+  after a manual assign (skipped when the link already matches) and now
+  sorts dynamic bucket lists A-Z (50/30/20 keeps needs/wants/savings).
+  The transaction detail screen passes the row's category and invalidates
+  budget-method + detail queries after a category PATCH so a link-driven
+  auto-assign shows up immediately.
+- Server-side auto-assign on category change comes free through the
+  existing PATCH /api/transactions/[id] mirror.
+
+Follow-up (same day): link-management UI shipped on both platforms —
+web `CategoryLinksCard` on /app/budget, mobile Settings → Budget targets →
+Category links (`category-links.tsx`, entry row in the budget-targets
+index; custom clients get the row too — links are their own categorization
+config, not coach structure).

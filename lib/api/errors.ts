@@ -74,6 +74,9 @@ export const METHOD_ERROR_CODES = {
   staleBuckets:        "stale_buckets",
   /** 403 — household partners follow the owner's budget; owner-only mutation. */
   ownerOnly:           "owner_only",
+  /** 409 — budget income is synced from the profile take-home (household-
+   *  summed); edit it in Settings, not on the setup. */
+  incomeSynced:        "income_synced",
 } as const;
 
 /** Stable error codes for household-invite creation and redemption (Gap 7). */

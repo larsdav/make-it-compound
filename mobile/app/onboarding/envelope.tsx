@@ -144,11 +144,21 @@ export default function EnvelopeFlowScreen() {
           {setupState.isLoading ? (
             <SkeletonRow />
           ) : (
-            <CurrencyInput
-              valueCents={incomeCents}
-              onChangeCents={setIncomeCents}
-              accessibilityLabel="Monthly take-home income"
-            />
+            <>
+              <CurrencyInput
+                valueCents={incomeCents}
+                onChangeCents={setIncomeCents}
+                editable={setupState.data?.incomeSyncedFromProfile !== true}
+                accessibilityLabel="Monthly take-home income"
+              />
+              {setupState.data?.incomeSyncedFromProfile === true ? (
+                <Text className="mt-3 font-sans text-xs text-muted-foreground">
+                  Synced from the take-home income on your profile — for households,
+                  everyone&apos;s take-home combined. To change it, update your profile in
+                  Settings.
+                </Text>
+              ) : null}
+            </>
           )}
         </ScrollView>
         <View className="px-6 pb-6">

@@ -29,6 +29,7 @@ import {
   ensureEnvelopeMonth,
 } from "@/lib/budget-methods/envelope/setup";
 import { mapUnmappedTransactions } from "@/lib/budget-methods/envelope/categorize";
+import { dbListActiveLinksWithTargetNames } from "@/lib/budget-methods/target-links";
 import type { EnvelopeSummaryResponse } from "@/schemas/api/responses";
 
 const log = logger.child({ module: "api.envelope.summary" });
@@ -72,6 +73,8 @@ export async function GET(req: NextRequest) {
     }
 
     const carryByEnvelope = new Map(ledgerRows.map((r) => [r.envelopeId, r]));
+    // Goal/debt links (migration 0099) — name-joined for the linked chip.
+    const linkedTargets = await dbListActiveLinksWithTargetNames(env.DB_CORE, budgetOwnerId, "envelope");
     const body: EnvelopeSummaryResponse = {
       month:              monthStart,
       monthlyIncomeCents: setup.monthlyIncomeCents,
@@ -94,6 +97,7 @@ export async function GET(req: NextRequest) {
           // Standing funding (NOT the frozen month snapshot) — the inline
           // editor's value; changes apply from next month.
           monthlyFundingCents: e.monthlyFundingCents,
+          linkedTarget:        linkedTargets.get(e.id) ?? null,
         };
       }),
       unmapped: spend.unmapped.slice(0, 50),

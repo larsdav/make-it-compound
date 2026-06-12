@@ -187,6 +187,19 @@ fund names and zero-based group names are allowlisted against the presets in
   `ensureEnvelopeMonth` actually materialized new ledger rows — at most once
   per month in practice; `negative_carry_count` is the strict-carry health
   signal).
+- **Bucket → goal/debt links (migration 0099):** `bucket_link.created` /
+  `bucket_link.removed` (POST/DELETE `/api/settings/budget/method-links`,
+  owner-only; dimensions method + target_kind + apply_mode, no bucket/target
+  names — PII); `bucket_link.applied` / `bucket_link.reversed` (the
+  auto-apply seam in `lib/budget-methods/target-links.ts`, fired per ledger
+  row written or reversed by a mapping change; `amount_cents` rides double1
+  so applied volume is SUM-able).
+- **Category links (migration 0098):** `method.category_link_created` /
+  `method.category_link_removed` (POST/DELETE `/api/method-links`;
+  dimension method only — no category/bucket names, PII; `back_applied`
+  rides double1 on create so fill volume is SUM-able). Link-driven mapping
+  writes reuse `zero_based.transaction_categorized` /
+  `envelope.transaction_categorized` with `source: "rule"`.
 - **Pay Yourself First (Sprint 6):** `pyf.target_set` (savings-target route —
   `target_pct` is always the percentage view so fixed/percentage targets stay
   comparable), `pyf.savings_transfer_detected` + `pyf.over_available` (the

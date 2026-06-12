@@ -25,6 +25,7 @@ function setupRow(overrides: Partial<BudgetSetupRow> = {}): BudgetSetupRow {
     budgetMethod: "plan_ahead",
     setupVersion: 1,
     monthlyIncomeCents: 500_000,
+    incomeSource: "setup",
     methodData: { daytoday_budget_cents: 100_000, fixed_total_cents: 200_000, sinking_total_cents: 50_000 },
     zeroBasedData: { category_count: 0, income_assigned_cents: 0 },
     fiftyThirtyTwentyData: { needs_target_pct: 50, wants_target_pct: 30, savings_target_pct: 20 },

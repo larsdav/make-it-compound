@@ -12,6 +12,7 @@ import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized } from "@/lib/api-error";
 import { getRecurringBillsForUser } from "@/lib/recurring";
+import { computePlanAheadBillsCoverage } from "@/lib/budget-methods/plan-ahead/bills-coverage";
 import type { RecurringResponse } from "@/schemas/api/responses";
 
 const DAYS_PER_MONTH = 30.4375;
@@ -22,6 +23,18 @@ export async function GET(): Promise<Response> {
 
   const env = await getEnvAsync();
   const bills = await getRecurringBillsForUser(user.id, env);
+
+  // Plan-ahead tie-in: per-row "in your plan" chip data (same coverage
+  // helper as GET /api/bills, active rows only). Null for every other
+  // method / no completed setup. Best-effort.
+  const planCoverage = await computePlanAheadBillsCoverage(
+    env,
+    user.id,
+    bills.filter((b) => !b.stale),
+  ).catch(() => null);
+  const uncoveredSet = planCoverage
+    ? new Set(planCoverage.uncovered.map((u) => u.merchant))
+    : null;
 
   const merchants = bills.map((b) => {
     // Normalise to a /month figure: sub-monthly bills (weekly/biweekly) are
@@ -51,6 +64,11 @@ export async function GET(): Promise<Response> {
             pctDelta:  b.priceChange.pctUp,
           }
         : null,
+      // Absent for non-plan-ahead users and on stale rows (chip is noise on
+      // a possibly-cancelled merchant).
+      ...(uncoveredSet !== null && !b.stale
+        ? { planAheadCovered: !uncoveredSet.has(b.merchant) }
+        : {}),
     };
   });
 

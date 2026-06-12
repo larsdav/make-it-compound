@@ -413,6 +413,7 @@ CREATE TABLE IF NOT EXISTS debt_payments (
   amount_cents    INTEGER NOT NULL,
   note            TEXT,
   source_transaction_id TEXT,   -- migration 0057; plaid_transaction_id of the auto-applied source txn (idempotency)
+  applied_via     TEXT,         -- migration 0099; NULL = manual/merchant-link row, 'bucket_link' = bucket→target auto-apply (only these are reversible)
   paid_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 CREATE INDEX IF NOT EXISTS idx_debt_payments_debt
@@ -942,6 +943,90 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_envelope_mappings_user_txn
 CREATE INDEX IF NOT EXISTS idx_envelope_mappings_user_env
   ON envelope_transaction_mappings(user_id, envelope_id);
 
+-- Merchant→bucket mapping rules (migration 0097). Learned implicitly on every
+-- MANUAL mapping assignment (last-write-wins per merchant key); applied
+-- BEFORE the lazy AI pass, writing mapping rows with source='rule'. Keyed by
+-- the BUDGET OWNER's user_id (Gap 2 — mappings persist under the owner).
+-- target_id is the method's own target (envelope_buckets.id /
+-- zero_based_categories.id / custom snapshot bucket id / 'needs'|'wants'|
+-- 'savings') — cross-table, app-enforced; a dead target is a NON-match at
+-- apply time, never auto-deleted.
+CREATE TABLE IF NOT EXISTS method_mapping_rules (
+  id                     TEXT PRIMARY KEY,
+  user_id                TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  method                 TEXT NOT NULL
+                           CHECK (method IN ('envelope','zero_based','fifty_thirty_twenty','custom')),
+  pattern                TEXT NOT NULL,   -- raw merchant (display/debug)
+  pattern_normalized     TEXT,            -- normalizeMerchant() key
+  amount_cents           INTEGER,         -- payment-network exact-amount binding; NULL = any
+  entity_id              TEXT,            -- Plaid Enrich entity (preferred match key)
+  counterparty_entity_id TEXT,
+  target_id              TEXT NOT NULL,
+  created_at             TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at             TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_mmr_owner_method_entity
+  ON method_mapping_rules (user_id, method, entity_id, COALESCE(counterparty_entity_id, ''))
+  WHERE entity_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_mmr_owner_method_pattern
+  ON method_mapping_rules (user_id, method, pattern_normalized, COALESCE(amount_cents, -1))
+  WHERE entity_id IS NULL;
+CREATE INDEX IF NOT EXISTS idx_mmr_owner_method
+  ON method_mapping_rules (user_id, method);
+
+-- Ledger-category→bucket links (migration 0098). Created EXPLICITLY (the
+-- chip's post-assign "Always put <category> in <bucket>" affordance,
+-- last-write-wins per category); picking that ledger category on a
+-- transaction then also assigns the bucket, and the lazy mapping pass
+-- applies links AFTER merchant rules, BEFORE the AI batch (source='rule').
+-- Keyed by the BUDGET OWNER's user_id (Gap 2). target_id semantics match
+-- method_mapping_rules; a dead target or archived category is a NON-match
+-- at apply time, never auto-deleted.
+CREATE TABLE IF NOT EXISTS method_category_links (
+  id          TEXT PRIMARY KEY,
+  user_id     TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  method      TEXT NOT NULL
+                CHECK (method IN ('envelope','zero_based','fifty_thirty_twenty','custom')),
+  category_id TEXT NOT NULL REFERENCES categories(id) ON DELETE CASCADE,
+  target_id   TEXT NOT NULL,
+  created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  UNIQUE (user_id, method, category_id)
+);
+
+-- Bucket → goal/debt links (migration 0099). Linking an envelope or
+-- zero-based category to a MANUAL goal/debt auto-applies transactions mapped
+-- into the bucket (debt_payments / savings_goal_contributions row with
+-- applied_via='bucket_link' + balance update, amount math shared with
+-- transaction_links) and REVERSES the apply when the transaction is remapped
+-- away. One ACTIVE link per (owner, method, bucket); replacing deactivates
+-- the prior row. Archiving a linked bucket deactivates its link (restores do
+-- NOT reactivate). Account-linked targets are never linkable (derived
+-- balance — double-count guard). Keyed by the BUDGET OWNER's user_id (Gap 2).
+CREATE TABLE IF NOT EXISTS method_bucket_target_links (
+  id                 TEXT PRIMARY KEY,
+  user_id            TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  method             TEXT NOT NULL
+                       CHECK (method IN ('envelope','zero_based')),
+  -- envelope_buckets.id | zero_based_categories.id — app-enforced.
+  bucket_id          TEXT NOT NULL,
+  target_kind        TEXT NOT NULL
+                       CHECK (target_kind IN ('debt','goal')),
+  -- debts.id / goals.id — app-enforced (a deleted target deactivates the
+  -- link at apply time, never fails the mapping write).
+  target_id          TEXT NOT NULL,
+  apply_mode         TEXT NOT NULL DEFAULT 'full'
+                       CHECK (apply_mode IN ('full','fixed','principal')),
+  fixed_amount_cents INTEGER,
+  active             INTEGER NOT NULL DEFAULT 1,
+  created_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_bucket_target_link_active
+  ON method_bucket_target_links (user_id, method, bucket_id) WHERE active = 1;
+CREATE INDEX IF NOT EXISTS idx_bucket_target_link_target
+  ON method_bucket_target_links (target_kind, target_id);
+
 -- ── coach_connections: per-client budget-method override ──────────────────
 -- Applied via src/db/migrations/0084_coach_methodology_settings.sql.
 -- ALTER TABLE coach_connections ADD COLUMN budget_method TEXT;
@@ -973,6 +1058,7 @@ CREATE TABLE IF NOT EXISTS savings_goal_contributions (
   amount_cents    INTEGER NOT NULL,
   note            TEXT,
   source_transaction_id TEXT,   -- migration 0057; plaid_transaction_id of the auto-applied source txn (idempotency)
+  applied_via     TEXT,         -- migration 0099; NULL = manual/merchant-link row, 'bucket_link' = bucket→target auto-apply (only these are reversible)
   contributed_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 CREATE INDEX IF NOT EXISTS idx_goal_contributions_goal

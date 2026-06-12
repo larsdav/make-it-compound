@@ -29,6 +29,7 @@ import { analyticsEnvelopeName, isCustomEnvelopeName } from "@/lib/budget-method
 import { CUSTOM_COLOR_RAMPS } from "@/lib/budget-methods/types";
 import type { EnvelopeSetupStateResponse } from "@/schemas/api/responses";
 import { requireBudgetOwner } from "@/lib/budget-methods/household";
+import { resolveProfileTakeHomeCents } from "@/lib/budget-methods/income";
 
 const log = logger.child({ module: "api.onboarding.envelope.envelopes" });
 
@@ -42,8 +43,13 @@ export async function GET() {
       dbGetBudgetSetup(env.DB_CORE, user.id),
       dbListEnvelopes(env.DB_CORE, user.id),
     ]);
+    // No setup row yet (fresh entry into the flow): prefill the income step
+    // from the household-summed profile take-home when set; either way tell
+    // the flow when income is profile-synced so the input renders read-only.
+    const profileTakeHome = setup ? null : await resolveProfileTakeHomeCents(env.DB_CORE, user.id);
     const body: EnvelopeSetupStateResponse = {
-      monthlyIncomeCents: setup?.monthlyIncomeCents ?? null,
+      monthlyIncomeCents:      setup?.monthlyIncomeCents ?? profileTakeHome,
+      incomeSyncedFromProfile: setup ? setup.incomeSource === "profile" : profileTakeHome !== null,
       envelopes: envelopes.map((e) => ({
         name:                e.name,
         color:               e.color,

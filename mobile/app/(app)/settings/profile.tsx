@@ -9,7 +9,7 @@ import { queryClient } from "@/lib/queryClient";
 import { messageForError } from "@/lib/errors/messages";
 import { Screen } from "@/components/layout/Screen";
 import { Header } from "@/components/layout/Header";
-import { Button, ErrorState, Input, useToast } from "@/components/ui";
+import { Button, CurrencyInput, ErrorState, Input, useToast } from "@/components/ui";
 import { FormSkeleton } from "@/components/skeletons";
 import { colors } from "@/constants/colors";
 import { MIN_TOUCH_TARGET } from "@/constants/spacing";
@@ -30,6 +30,8 @@ export default function ProfileSettingsScreen() {
   const toast = useToast();
   const [name, setName] = useState<string | null>(null);
   const [timezone, setTimezone] = useState<string | null>(null);
+  const [incomeCents, setIncomeCents] = useState<number | null>(null);
+  const [incomeTouched, setIncomeTouched] = useState(false);
   const [avatarBusy, setAvatarBusy] = useState(false);
 
   const pickAvatar = async () => {
@@ -79,6 +81,7 @@ export default function ProfileSettingsScreen() {
     if (profile.data && name === null) {
       setName(profile.data.fullName ?? "");
       setTimezone(profile.data.preferredTimezone);
+      setIncomeCents(profile.data.monthlyIncomeCents);
     }
   }, [profile.data, name]);
 
@@ -87,12 +90,20 @@ export default function ProfileSettingsScreen() {
       api.profile.update({
         fullName: (name ?? "").trim() || null,
         preferredTimezone: timezone,
+        // Only send when edited — null clears it (budgets fall back to the
+        // income entered at setup).
+        ...(incomeTouched ? { monthlyIncomeCents: incomeCents } : {}),
       }),
     onSuccess: () => {
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       toast.show({ message: "Profile saved.", variant: "success" });
       void queryClient.invalidateQueries({ queryKey: queryKeys.profile });
       void queryClient.invalidateQueries({ queryKey: queryKeys.boot });
+      // Budget income syncs from the profile take-home — refresh every
+      // method surface so the new number shows immediately.
+      void queryClient.invalidateQueries({ queryKey: queryKeys.budgetMethod.targets });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.dashboard });
+      void queryClient.invalidateQueries({ queryKey: ["budget-method"] });
     },
     onError: (err) => toast.show({ message: messageForError(err), variant: "error" }),
   });
@@ -179,6 +190,24 @@ export default function ProfileSettingsScreen() {
           <Text className="mt-1 font-sans text-xs text-muted-foreground">
             Email changes go through a verification flow on the web app.
           </Text>
+        </View>
+
+        <View className="mt-4">
+          <Text className="mb-1 font-sans text-sm font-medium text-foreground">
+            Monthly take-home income
+          </Text>
+          <Text className="mb-2 font-sans text-xs text-muted-foreground">
+            After taxes, optional. When set, every budget method uses it as your monthly
+            income — for households, everyone&apos;s take-home is combined.
+          </Text>
+          <CurrencyInput
+            valueCents={incomeCents}
+            onChangeCents={(cents) => {
+              setIncomeTouched(true);
+              setIncomeCents(cents);
+            }}
+            accessibilityLabel="Monthly take-home income"
+          />
         </View>
 
         <Text className="mb-1 mt-5 font-sans text-sm font-medium text-foreground">Timezone</Text>

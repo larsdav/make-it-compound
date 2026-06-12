@@ -185,8 +185,8 @@ export const methodEventSchemas = {
   }),
   "zero_based.transaction_categorized": z.object({
     user_id:    uuid,
-    source:     z.enum(["ai", "manual"]),
-    confidence: z.number().min(0).max(1).nullable(), // null = manual
+    source:     z.enum(["ai", "manual", "rule"]),
+    confidence: z.number().min(0).max(1).nullable(), // null = manual/rule
   }),
   // No bulk clear-review endpoint exists today (mappings are saved one at a
   // time) — schema reserved for when one ships.
@@ -206,8 +206,8 @@ export const methodEventSchemas = {
   }),
   "envelope.transaction_categorized": z.object({
     user_id:    uuid,
-    source:     z.enum(["ai", "manual"]),
-    confidence: z.number().min(0).max(1).nullable(), // null = manual
+    source:     z.enum(["ai", "manual", "rule"]),
+    confidence: z.number().min(0).max(1).nullable(), // null = manual/rule
   }),
   // Fired by the summary read when a month roll materializes new ledger rows
   // (deduped naturally — the roll inserts once per month).
@@ -215,6 +215,33 @@ export const methodEventSchemas = {
     user_id:              uuid,
     envelopes:            z.number().int().min(1),
     negative_carry_count: z.number().int().min(0),
+  }),
+
+  // ── Bucket → goal/debt links (envelope + zero-based) ─────────────────────
+  // created/removed fire from the link CRUD route (owner-only); applied/
+  // reversed fire from the auto-apply seam in lib/budget-methods/
+  // target-links.ts on mapping changes. No bucket or target names — PII.
+  "bucket_link.created": z.object({
+    user_id:     uuid,
+    method:      budgetMethod,
+    target_kind: z.enum(["debt", "goal"]),
+    apply_mode:  z.enum(["full", "fixed", "principal"]),
+  }),
+  "bucket_link.removed": z.object({
+    user_id: uuid,
+    method:  budgetMethod,
+  }),
+  "bucket_link.applied": z.object({
+    user_id:      uuid,
+    method:       budgetMethod,
+    target_kind:  z.enum(["debt", "goal"]),
+    amount_cents: z.number().int().min(0),
+  }),
+  "bucket_link.reversed": z.object({
+    user_id:      uuid,
+    method:       budgetMethod,
+    target_kind:  z.enum(["debt", "goal"]),
+    amount_cents: z.number().int().min(0),
   }),
 
   // ── 50/30/20 ──────────────────────────────────────────────────────────────
@@ -320,6 +347,20 @@ export const methodEventSchemas = {
     method:  budgetMethod,
   }),
 
+  // ── Ledger-category → bucket links (migration 0098) ─────────────────────
+  // The single-dropdown unification: picking the linked ledger category on a
+  // transaction also assigns the method bucket. back_applied = current-month
+  // unmapped transactions filled at creation time.
+  "method.category_link_created": z.object({
+    user_id:      uuid,
+    method:       budgetMethod,
+    back_applied: z.number().int().min(0),
+  }),
+  "method.category_link_removed": z.object({
+    user_id: uuid,
+    method:  budgetMethod,
+  }),
+
   // ── Existing-user migration ───────────────────────────────────────────────
   "migration.interstitial_shown": z.object({
     user_id: uuid,
@@ -361,6 +402,9 @@ const VALUE_FIELDS: Partial<Record<MethodEventName, string>> = {
   "zero_based.uncategorized_cleared":    "transactions_categorized",
   "envelope.transaction_categorized":    "confidence",
   "envelope.month_rolled":               "negative_carry_count",
+  "bucket_link.applied":                 "amount_cents",
+  "bucket_link.reversed":                "amount_cents",
+  "method.category_link_created":        "back_applied",
   "fifty_thirty_twenty.bucket_over_target": "over_by_pct",
   "custom.template_created":             "bucket_count",
   "custom.template_updated":             "bucket_count",

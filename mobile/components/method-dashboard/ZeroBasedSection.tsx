@@ -122,9 +122,20 @@ export function ZeroBasedSection() {
                 return (
                   <View key={c.id} className="mb-2">
                     <View className="flex-row items-center justify-between">
-                      <Text className="flex-1 font-sans text-sm text-foreground" numberOfLines={1}>
-                        {c.name}
-                      </Text>
+                      <View className="flex-1 flex-row items-center gap-1.5">
+                        <Text className="font-sans text-sm text-foreground" numberOfLines={1}>
+                          {c.name}
+                        </Text>
+                        {c.linkedTarget ? (
+                          <Text
+                            className="font-sans text-[11px] font-semibold"
+                            style={{ color: colors.primary }}
+                            numberOfLines={1}
+                          >
+                            → {c.linkedTarget.name}
+                          </Text>
+                        ) : null}
+                      </View>
                       <Text className="font-sans text-xs text-muted-foreground">
                         <Text
                           className="font-bold"

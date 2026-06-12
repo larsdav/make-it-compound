@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Pressable, ScrollView, Text, View } from "react-native";
+import { Alert, Pressable, ScrollView, Text, View } from "react-native";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
 import { api } from "../lib/api";
@@ -25,6 +25,10 @@ interface Props {
    *  null/undefined = unmapped or an older server). */
   currentName?: string | null;
   currentId?: string | null;
+  /** The transaction's ledger category — fuels the "Always put <category>
+   *  in <bucket>" link offer (migration 0098) after a manual assign. */
+  categoryId?: string | null;
+  categoryName?: string | null;
 }
 
 /**
@@ -39,7 +43,7 @@ interface Props {
  * mapping layer only. The server writes under the budget owner (Gap 2), so
  * household partners may assign too.
  */
-export function MethodBucketCard({ transactionId, currentName, currentId }: Props) {
+export function MethodBucketCard({ transactionId, currentName, currentId, categoryId, categoryName }: Props) {
   const toast = useToast();
   const { method, methodName, isSetupComplete } = useBudgetMethod();
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -51,6 +55,49 @@ export function MethodBucketCard({ transactionId, currentName, currentId }: Prop
       ? method
       : null;
   const enabled = mappingMethod !== null && isSetupComplete;
+
+  // Ledger-category→bucket links (migration 0098): used to skip the "Always
+  // put <category> in <bucket>" offer when the link already exists.
+  const links = useQuery({
+    queryKey: queryKeys.budgetMethod.methodLinks,
+    queryFn: () => api.budgetMethod.methodLinks.list(),
+    staleTime: 5 * 60 * 1000,
+    enabled: enabled && !!categoryId,
+  });
+
+  const createLink = useMutation({
+    mutationFn: ({ catId, bucketId }: { catId: string; bucketId: string; bucketName: string }) =>
+      api.budgetMethod.methodLinks.create(catId, bucketId),
+    onSuccess: (data, vars) => {
+      toast.show({
+        message:
+          data.backApplied > 0
+            ? `Linked — ${data.backApplied} more this month moved to ${vars.bucketName}.`
+            : `Linked — picking that category now also assigns ${vars.bucketName}.`,
+        variant: "success",
+      });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.budgetMethod.methodLinks });
+      void queryClient.invalidateQueries({ queryKey: ["budget-method"] });
+    },
+    onError: (err) => toast.show({ message: messageForError(err), variant: "error" }),
+  });
+
+  function offerLink(picked: { id: string; name: string }) {
+    if (!categoryId || !categoryName) return;
+    const existing = links.data?.links.find((l) => l.categoryId === categoryId);
+    if (existing?.targetId === picked.id) return;
+    Alert.alert(
+      `Always put ${categoryName} in ${picked.name}?`,
+      `From now on, setting a transaction's category to ${categoryName} also assigns it to ${picked.name} — one dropdown instead of two.`,
+      [
+        { text: "Not now", style: "cancel" },
+        {
+          text: "Always",
+          onPress: () => createLink.mutate({ catId: categoryId, bucketId: picked.id, bucketName: picked.name }),
+        },
+      ],
+    );
+  }
 
   // Cheap summary read (?map=0 — no AI mapping pass) for the bucket options.
   // Shares the dashboard section's query key, so a cached summary is reused.
@@ -87,11 +134,14 @@ export function MethodBucketCard({ transactionId, currentName, currentId }: Prop
       }
     },
     onMutate: ({ id, name }) => setOptimistic({ id, name }),
-    onSuccess: () => {
+    onSuccess: (_data, vars) => {
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
       trackEvent("transaction_categorized", { method: mappingMethod ?? "unknown" });
       void queryClient.invalidateQueries({ queryKey: ["budget-method"] });
       void queryClient.invalidateQueries({ queryKey: queryKeys.transactions.all });
+      // Single-dropdown offer (migration 0098): one tap makes the category
+      // picker carry this assignment from now on.
+      offerLink(vars);
     },
     onError: (err) => {
       setOptimistic(null);
@@ -122,6 +172,13 @@ export function MethodBucketCard({ transactionId, currentName, currentId }: Prop
     case "fifty_thirty_twenty":
       options = Object.entries(FIFTY_THIRTY_TWENTY_LABELS).map(([id, name]) => ({ id, name }));
       break;
+  }
+  // Dynamic, user-named lists render ALPHABETICALLY (every picker in the app
+  // lists A-Z); 50/30/20 keeps its semantic needs/wants/savings order.
+  if (mappingMethod !== "fifty_thirty_twenty") {
+    options = [...options].sort((a, b) =>
+      a.name.localeCompare(b.name, undefined, { sensitivity: "base" }),
+    );
   }
 
   const shownId = optimistic?.id ?? currentId ?? null;

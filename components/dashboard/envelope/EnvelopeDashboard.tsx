@@ -24,8 +24,11 @@ import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { fmtCentsRound } from "@/lib/format";
 import SetupIncompleteSection from "@/components/errors/SetupIncompleteSection";
+import PickerOptions from "@/components/app/PickerOptions";
+import { recordRecentPick } from "@/lib/ui/category-sort";
 import { useTargetsSavedListener } from "@/components/budget/targets/targets-refresh";
 import { parseDollarsToCents, centsToDollarInput } from "@/components/budget/targets/currency";
+import BucketLinkPicker from "@/components/budget/targets/BucketLinkPicker";
 import type { EnvelopeSummaryResponse } from "@/schemas/api/responses";
 
 function barColor(spent: number, available: number): string {
@@ -345,6 +348,12 @@ export default function EnvelopeDashboard({ canEdit = false }: { canEdit?: boole
                   <p className="basis-full text-xs text-gray-500 dark:text-ink-50/65">
                     Funding changes start next month — this month&apos;s envelope keeps the amount it opened with.
                   </p>
+                  <BucketLinkPicker
+                    method="envelope"
+                    bucketId={e.id}
+                    linked={e.linkedTarget ?? null}
+                    onSaved={() => load(true)}
+                  />
                 </div>
               ) : (
                 <div className="flex items-center justify-between text-sm mb-1">
@@ -360,6 +369,14 @@ export default function EnvelopeDashboard({ canEdit = false }: { canEdit?: boole
                         title={e.carryInCents > 0 ? "Carried in from last month" : "Overspent last month — carried in"}
                       >
                         {e.carryInCents > 0 ? "+" : "−"}{fmtCentsRound(Math.abs(e.carryInCents))} carried
+                      </span>
+                    )}
+                    {e.linkedTarget && (
+                      <span
+                        className="text-[11px] font-semibold px-1.5 py-0.5 rounded-full bg-brand-green/10 text-brand-green dark:bg-pine/15 dark:text-mint truncate max-w-[140px]"
+                        title={`Spending here counts toward ${e.linkedTarget.name}`}
+                      >
+                        → {e.linkedTarget.name}
                       </span>
                     )}
                   </span>
@@ -417,13 +434,14 @@ export default function EnvelopeDashboard({ canEdit = false }: { canEdit?: boole
                   id={`env-assign-${t.id}`}
                   defaultValue=""
                   disabled={assigning === t.id}
-                  onChange={(e) => void assign(t.id, e.target.value)}
+                  onChange={(e) => {
+                    if (e.target.value) recordRecentPick("envelopes", e.target.value);
+                    void assign(t.id, e.target.value);
+                  }}
                   className="w-40 px-2 py-2 border border-stone-200 dark:border-white/5 rounded-xl text-xs text-brand-black dark:text-ink-50 dark:bg-ink-700 focus:outline-none focus:ring-2 focus:ring-brand-green min-h-[36px]"
                 >
                   <option value="" disabled>Pick an envelope…</option>
-                  {data.envelopes.map((e) => (
-                    <option key={e.id} value={e.id}>{e.name}</option>
-                  ))}
+                  <PickerOptions items={data.envelopes} kind="envelopes" allLabel="All envelopes" />
                 </select>
               </li>
             ))}

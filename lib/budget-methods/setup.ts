@@ -14,6 +14,7 @@ import type { CompoundEnv } from "@/lib/db/env";
 import { ledgerForUser } from "@/lib/db/ledger";
 import { getCashflowExcludedCategoryIdsForUsers, transferExclusionClause } from "@/lib/categories/system";
 import { normalizeMerchant } from "@/lib/merchants/normalize";
+import { applyProfileTakeHome, resolveProfileTakeHomeCents } from "@/lib/budget-methods/income";
 import {
   customMethodDataSchema,
   envelopeMethodDataSchema,
@@ -39,7 +40,14 @@ export interface BudgetSetupRow {
   userId: string;
   budgetMethod: BudgetMethod;
   setupVersion: number;
+  /** EFFECTIVE monthly income: the household-summed profile take-home when
+   *  set (resolved at read time — lib/budget-methods/income.ts), else the
+   *  income entered at setup. `incomeSource` says which won. */
   monthlyIncomeCents: number | null;
+  /** 'profile' = synced from profiles.monthly_income_cents (household-summed,
+   *  edited in Settings); 'setup' = the setup's own stored income; null =
+   *  neither set. */
+  incomeSource: "profile" | "setup" | null;
   /** Plan Ahead view of method_data — meaningful only when budgetMethod === 'plan_ahead'. */
   methodData: PlanAheadMethodData;
   /** Zero-based view of method_data — meaningful only when budgetMethod === 'zero_based'. */
@@ -122,14 +130,15 @@ export function parsePayYourselfFirstMethodData(raw: string | null): PayYourself
 // subscription (un-cancelled or expired on reactivation). Neither appears in
 // active views.
 export async function dbGetBudgetSetup(db: D1Queryable, userId: string): Promise<BudgetSetupRow | null> {
-  const row = await db
-    .prepare(
-      `SELECT id, user_id, budget_method, setup_version, monthly_income_cents,
-              method_data, completed_at, created_at, updated_at
-       FROM budget_setup WHERE user_id = ? AND archived_at IS NULL AND cancelled_at IS NULL LIMIT 1`,
-    )
-    .bind(userId)
-    .first<{
+  const [row, profileTakeHomeCents] = await Promise.all([
+    db
+      .prepare(
+        `SELECT id, user_id, budget_method, setup_version, monthly_income_cents,
+                method_data, completed_at, created_at, updated_at
+         FROM budget_setup WHERE user_id = ? AND archived_at IS NULL AND cancelled_at IS NULL LIMIT 1`,
+      )
+      .bind(userId)
+      .first<{
       id: string;
       user_id: string;
       budget_method: BudgetMethod;
@@ -139,14 +148,17 @@ export async function dbGetBudgetSetup(db: D1Queryable, userId: string): Promise
       completed_at: string | null;
       created_at: string;
       updated_at: string;
-    }>();
+    }>(),
+    resolveProfileTakeHomeCents(db, userId),
+  ]);
   if (!row) return null;
-  return {
+  return applyProfileTakeHome({
     id:                 row.id,
     userId:             row.user_id,
     budgetMethod:       row.budget_method,
     setupVersion:       row.setup_version,
     monthlyIncomeCents: row.monthly_income_cents,
+    incomeSource:       row.monthly_income_cents !== null ? "setup" : null,
     methodData:            parseMethodData(row.method_data),
     zeroBasedData:         parseZeroBasedMethodData(row.method_data),
     fiftyThirtyTwentyData: parseFiftyThirtyTwentyMethodData(row.method_data),
@@ -156,7 +168,7 @@ export async function dbGetBudgetSetup(db: D1Queryable, userId: string): Promise
     completedAt:           row.completed_at,
     createdAt:             row.created_at,
     updatedAt:             row.updated_at,
-  };
+  }, profileTakeHomeCents);
 }
 
 /**

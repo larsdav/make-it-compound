@@ -86,11 +86,15 @@ export default function EnvelopeFlow({
   hasPlaid,
   coachConnected,
   initialIncomeCents,
+  incomeSyncedFromProfile = false,
   firstSetup = false,
 }: {
   hasPlaid: boolean;
   coachConnected: boolean;
   initialIncomeCents: number | null;
+  /** Income comes from the (household-summed) profile take-home — the income
+   *  input renders read-only with a "change it in Settings" note. */
+  incomeSyncedFromProfile?: boolean;
   /** First-ever budget setup (new-user onboarding) — the summary screen is
    *  the whole flow's completion moment and gets the celebration framing. */
   firstSetup?: boolean;
@@ -264,8 +268,15 @@ export default function EnvelopeFlow({
             placeholder="$0.00"
             value={incomeStr}
             onChange={(e) => setIncomeStr(e.target.value)}
-            className={`${inputCls} text-lg font-semibold mb-8`}
+            readOnly={incomeSyncedFromProfile}
+            className={`${inputCls} text-lg font-semibold ${incomeSyncedFromProfile ? "mb-3 opacity-80" : "mb-8"}`}
           />
+          {incomeSyncedFromProfile && (
+            <p className="text-sm text-gray-500 dark:text-ink-50/65 mb-8">
+              Synced from the take-home income on your profile — for households, everyone&apos;s
+              combined. To change it, update your profile in Settings.
+            </p>
+          )}
           <div className="flex justify-end">
             <button type="button" onClick={() => void saveIncome()} disabled={saving} className={primaryBtnCls}>
               {saving ? "Saving…" : "Save & continue"}

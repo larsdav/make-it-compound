@@ -10,6 +10,7 @@ import { getHouseholdKey, getHouseholdReadScope, householdScopeSql } from "@/lib
 import { invalidateRecurringCaches } from "@/lib/recurring";
 import { resolveManualCategoryId } from "@/lib/transfers/auto-tag";
 import { canLearnRule, dbLearnCategoryRuleAndBackApply } from "@/lib/mutations";
+import { applyCategoryLinkForTransaction } from "@/lib/budget-methods/category-links";
 import { uuid as uuidSchema } from "@/schemas/primitives";
 import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
 import { ledgerForUser } from "@/lib/db/ledger";
@@ -88,6 +89,19 @@ export async function updateTransactionCategory(
     }
   }
 
+  // Category link (migration 0098): when the budget's method has this ledger
+  // category linked to a bucket, the category pick also assigns the bucket —
+  // the single-dropdown contract. Best-effort: never fails the change.
+  let methodAssigned: string | undefined;
+  if (category_id) {
+    try {
+      const linked = await applyCategoryLinkForTransaction(env, core, user.id, id, category_id);
+      if (linked) methodAssigned = linked.targetName;
+    } catch {
+      // Link application is an optimization — the lazy mapping pass covers it.
+    }
+  }
+
   // Recurring caches read merchant×month groupings; a recategorization
   // can change the icon/color shown alongside a recurring entry. Cheap
   // to bust here so the dashboard reflects the change on next render.
@@ -97,7 +111,7 @@ export async function updateTransactionCategory(
   revalidatePath("/app/transactions");
   revalidatePath("/app/budget");
   revalidatePath("/app");
-  return {};
+  return { methodAssigned };
 }
 
 export async function updateTransactionNote(id: string, notes: string) {

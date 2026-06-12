@@ -198,8 +198,16 @@ export default function CustomFlowScreen() {
           <CurrencyInput
             valueCents={incomeCents}
             onChangeCents={setIncomeCents}
+            editable={template?.incomeSyncedFromProfile !== true}
             accessibilityLabel="Monthly take-home income"
           />
+          {template?.incomeSyncedFromProfile === true ? (
+            <Text className="mt-3 font-sans text-xs text-muted-foreground">
+              Synced from the take-home income on your profile — for households,
+              everyone&apos;s take-home combined. To change it, update your profile in
+              Settings.
+            </Text>
+          ) : null}
         </ScrollView>
         <View className="px-6 pb-6">
           <Button

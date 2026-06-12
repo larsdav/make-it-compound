@@ -1,0 +1,611 @@
+/**
+ * Bucket → goal/debt links (migration 0099) — the apply/reverse engine in
+ * lib/budget-methods/target-links.ts. Stateful fake-D1: tracks links, debts,
+ * goals, both ledger tables (with the shared source_transaction_id UNIQUE
+ * from migration 0057), and ledger transactions, so the tests pin the END
+ * STATE (balances + ledger rows), not just call shapes.
+ *
+ * resolveLinkAmount's math is pinned in __tests__/lib/transaction-links.test.ts
+ * — these tests cover the wiring, idempotency, reversal, and the
+ * merchant-link collision (applied_via discriminator).
+ */
+
+import {
+  applyBucketLink,
+  applyBucketLinksAfterSync,
+  applyBucketLinksForNewMappings,
+  dbDeactivateBucketLink,
+  dbUpsertBucketLink,
+  handleBucketMappingChange,
+  reverseBucketLinkApplication,
+  type BucketTargetLink,
+} from "@/lib/budget-methods/target-links";
+import type { CompoundEnv } from "@/lib/db/env";
+
+const USER = "00000000-0000-0000-0000-000000000001";
+
+interface LinkRow {
+  id: string; user_id: string; method: string; bucket_id: string;
+  target_kind: "debt" | "goal"; target_id: string;
+  apply_mode: string; fixed_amount_cents: number | null; active: number;
+}
+interface LedgerRow {
+  id: string; target_id: string; amount_cents: number;
+  source_transaction_id: string; applied_via: string | null;
+}
+
+interface State {
+  links: LinkRow[];
+  debts: Map<string, { balance_cents: number; apr_basis_points: number; account_id: string | null }>;
+  goals: Map<string, { current_amount_cents: number; account_id: string | null }>;
+  debtPayments: LedgerRow[];
+  goalContribs: LedgerRow[];
+  txns: Map<string, { plaid_transaction_id: string | null; amount_cents: number; pending: number }>;
+  envelopeMappings: Array<{ transaction_id: string; envelope_id: string }>;
+}
+
+function emptyState(): State {
+  return {
+    links: [], debts: new Map(), goals: new Map(),
+    debtPayments: [], goalContribs: [], txns: new Map(),
+    envelopeMappings: [],
+  };
+}
+
+function fakeEnv(state: State): CompoundEnv {
+  function exec(sql: string, args: unknown[]): { first: unknown; all: unknown[]; changes: number } {
+    // ── method_bucket_target_links ──────────────────────────────────────────
+    if (sql.includes("SELECT DISTINCT method FROM method_bucket_target_links")) {
+      const [userId] = args as [string];
+      const methods = [...new Set(state.links.filter((l) => l.user_id === userId && l.active === 1).map((l) => l.method))];
+      return { first: null, all: methods.map((m) => ({ method: m })), changes: 0 };
+    }
+    if (sql.includes("SELECT 1 AS one FROM method_bucket_target_links")) {
+      const [userId, method] = args as [string, string];
+      const hit = state.links.some((l) => l.user_id === userId && l.method === method && l.active === 1);
+      return { first: hit ? { one: 1 } : null, all: [], changes: 0 };
+    }
+    if (sql.includes("FROM method_bucket_target_links") && sql.includes("bucket_id IN")) {
+      const [userId, method, ...bucketIds] = args as [string, string, ...string[]];
+      const rows = state.links.filter(
+        (l) => l.user_id === userId && l.method === method && l.active === 1 && bucketIds.includes(l.bucket_id),
+      );
+      return { first: rows[0] ?? null, all: rows, changes: 0 };
+    }
+    if (sql.includes("FROM method_bucket_target_links l")) {
+      // name-joined summary read — not exercised here
+      return { first: null, all: [], changes: 0 };
+    }
+    if (sql.includes("FROM method_bucket_target_links")) {
+      const [userId, method] = args as [string, string];
+      const rows = state.links.filter((l) => l.user_id === userId && l.method === method && l.active === 1);
+      return { first: rows[0] ?? null, all: rows, changes: 0 };
+    }
+    if (sql.includes("UPDATE method_bucket_target_links")) {
+      const [userId, method, bucketId] = args as [string, string, string];
+      let changes = 0;
+      for (const l of state.links) {
+        if (l.user_id === userId && l.method === method && l.bucket_id === bucketId && l.active === 1) {
+          l.active = 0; changes++;
+        }
+      }
+      return { first: null, all: [], changes };
+    }
+    if (sql.includes("INSERT INTO method_bucket_target_links")) {
+      const [id, userId, method, bucketId, targetKind, targetId, applyMode, fixedAmountCents] =
+        args as [string, string, string, string, "debt" | "goal", string, string, number | null];
+      state.links.push({
+        id, user_id: userId, method, bucket_id: bucketId, target_kind: targetKind,
+        target_id: targetId, apply_mode: applyMode, fixed_amount_cents: fixedAmountCents, active: 1,
+      });
+      return { first: null, all: [], changes: 1 };
+    }
+
+    // ── ledger transactions ─────────────────────────────────────────────────
+    if (sql.includes("plaid_transaction_id IN")) {
+      const [, ...plaidIds] = args as [string, ...string[]];
+      const rows: Array<{ id: string }> = [];
+      for (const [id, t] of state.txns) {
+        if (t.pending === 0 && t.plaid_transaction_id && plaidIds.includes(t.plaid_transaction_id)) {
+          rows.push({ id });
+        }
+      }
+      return { first: rows[0] ?? null, all: rows, changes: 0 };
+    }
+    if (sql.includes("FROM transactions")) {
+      const [, txnId] = args as [string, string];
+      const t = state.txns.get(txnId);
+      return {
+        first: t ? { id: txnId, plaid_transaction_id: t.plaid_transaction_id, amount_cents: t.amount_cents, pending: t.pending } : null,
+        all: [], changes: 0,
+      };
+    }
+
+    // ── envelope mappings (post-sync lookup) ────────────────────────────────
+    if (sql.includes("FROM envelope_transaction_mappings")) {
+      const [, ...txnIds] = args as [string, ...string[]];
+      const rows = state.envelopeMappings
+        .filter((m) => txnIds.includes(m.transaction_id))
+        .map((m) => ({ transaction_id: m.transaction_id, bucket_id: m.envelope_id }));
+      return { first: rows[0] ?? null, all: rows, changes: 0 };
+    }
+    if (sql.includes("FROM zero_based_transaction_mappings")) {
+      return { first: null, all: [], changes: 0 };
+    }
+
+    // ── debts ────────────────────────────────────────────────────────────────
+    if (sql.includes("FROM debts WHERE")) {
+      const [debtId] = args as [string];
+      const d = state.debts.get(debtId);
+      return { first: d ? { ...d } : null, all: [], changes: 0 };
+    }
+    if (sql.includes("UPDATE debts SET balance_cents = MAX(0, balance_cents - ")) {
+      const [cents, debtId] = args as [number, string];
+      const d = state.debts.get(debtId);
+      if (d) d.balance_cents = Math.max(0, d.balance_cents - cents);
+      return { first: null, all: [], changes: d ? 1 : 0 };
+    }
+    if (sql.includes("UPDATE debts SET balance_cents = balance_cents + ")) {
+      const [cents, debtId] = args as [number, string];
+      const d = state.debts.get(debtId);
+      if (d) d.balance_cents += cents;
+      return { first: null, all: [], changes: d ? 1 : 0 };
+    }
+
+    // ── goals ────────────────────────────────────────────────────────────────
+    if (sql.includes("FROM goals WHERE")) {
+      const [goalId] = args as [string];
+      const g = state.goals.get(goalId);
+      return { first: g ? { account_id: g.account_id } : null, all: [], changes: 0 };
+    }
+    if (sql.includes("UPDATE goals SET current_amount_cents = MAX(0, current_amount_cents - ")) {
+      const [cents, goalId] = args as [number, string];
+      const g = state.goals.get(goalId);
+      if (g) g.current_amount_cents = Math.max(0, g.current_amount_cents - cents);
+      return { first: null, all: [], changes: g ? 1 : 0 };
+    }
+    if (sql.includes("UPDATE goals SET current_amount_cents = current_amount_cents + ")) {
+      const [cents, goalId] = args as [number, string];
+      const g = state.goals.get(goalId);
+      if (g) g.current_amount_cents += cents;
+      return { first: null, all: [], changes: g ? 1 : 0 };
+    }
+
+    // ── debt_payments ────────────────────────────────────────────────────────
+    if (sql.includes("INSERT OR IGNORE INTO debt_payments")) {
+      const [id, debtId, , , amountCents, , sourceKey, appliedVia] =
+        args as [string, string, string, string | null, number, string, string, string];
+      // Shared UNIQUE on source_transaction_id (migration 0057) — across BOTH
+      // writers, regardless of applied_via.
+      if (state.debtPayments.some((p) => p.source_transaction_id === sourceKey)) {
+        return { first: null, all: [], changes: 0 };
+      }
+      state.debtPayments.push({ id, target_id: debtId, amount_cents: amountCents, source_transaction_id: sourceKey, applied_via: appliedVia });
+      return { first: null, all: [], changes: 1 };
+    }
+    if (sql.includes("DELETE FROM debt_payments")) {
+      const [id] = args as [string];
+      const before = state.debtPayments.length;
+      state.debtPayments = state.debtPayments.filter((p) => p.id !== id);
+      return { first: null, all: [], changes: before - state.debtPayments.length };
+    }
+    if (sql.includes("FROM debt_payments")) {
+      const [sourceKey, , appliedVia] = args as [string, string, string];
+      const row = state.debtPayments.find(
+        (p) => p.source_transaction_id === sourceKey && p.applied_via === appliedVia,
+      );
+      return { first: row ? { id: row.id, debt_id: row.target_id, amount_cents: row.amount_cents } : null, all: [], changes: 0 };
+    }
+
+    // ── savings_goal_contributions ───────────────────────────────────────────
+    if (sql.includes("INSERT OR IGNORE INTO savings_goal_contributions")) {
+      const [id, goalId, , , amountCents, , sourceKey, appliedVia] =
+        args as [string, string, string, string | null, number, string, string, string];
+      if (state.goalContribs.some((p) => p.source_transaction_id === sourceKey)) {
+        return { first: null, all: [], changes: 0 };
+      }
+      state.goalContribs.push({ id, target_id: goalId, amount_cents: amountCents, source_transaction_id: sourceKey, applied_via: appliedVia });
+      return { first: null, all: [], changes: 1 };
+    }
+    if (sql.includes("DELETE FROM savings_goal_contributions")) {
+      const [id] = args as [string];
+      const before = state.goalContribs.length;
+      state.goalContribs = state.goalContribs.filter((p) => p.id !== id);
+      return { first: null, all: [], changes: before - state.goalContribs.length };
+    }
+    if (sql.includes("FROM savings_goal_contributions")) {
+      const [sourceKey, , appliedVia] = args as [string, string, string];
+      const row = state.goalContribs.find(
+        (p) => p.source_transaction_id === sourceKey && p.applied_via === appliedVia,
+      );
+      return { first: row ? { id: row.id, goal_id: row.target_id, amount_cents: row.amount_cents } : null, all: [], changes: 0 };
+    }
+
+    // Household-scope lookups (getHouseholdKey on a KV miss) — solo user.
+    if (sql.includes("profiles")) return { first: { household_id: null }, all: [], changes: 0 };
+    return { first: null, all: [], changes: 0 };
+  }
+
+  const db = {
+    prepare(sql: string) {
+      return {
+        bind(...args: unknown[]) {
+          return {
+            async first() { return exec(sql, args).first; },
+            async all()   { return { results: exec(sql, args).all }; },
+            async run()   { const r = exec(sql, args); return { meta: { changes: r.changes } }; },
+          };
+        },
+      };
+    },
+  };
+  const kv = { get: async () => null, put: async () => undefined, delete: async () => undefined };
+  return { DB_CORE: db, DB_LEDGER: db, KV_CACHE: kv } as unknown as CompoundEnv;
+}
+
+function link(overrides: Partial<BucketTargetLink> = {}): BucketTargetLink {
+  return {
+    id: "l1", method: "envelope", bucketId: "b1", targetKind: "debt",
+    targetId: "d1", applyMode: "full", fixedAmountCents: null, ...overrides,
+  };
+}
+
+function core(env: CompoundEnv) {
+  return env.DB_CORE as unknown as Parameters<typeof applyBucketLink>[1];
+}
+
+describe("applyBucketLink", () => {
+  it("debt full mode: writes a bucket_link payment and decrements the balance", async () => {
+    const state = emptyState();
+    state.debts.set("d1", { balance_cents: 50_000, apr_basis_points: 0, account_id: null });
+    state.txns.set("t1", { plaid_transaction_id: "plaid-1", amount_cents: 12_345, pending: 0 });
+    const env = fakeEnv(state);
+
+    const res = await applyBucketLink(env, core(env), USER, null, link(), "t1");
+
+    expect(res).toEqual({ applied: true, appliedCents: 12_345 });
+    expect(state.debts.get("d1")!.balance_cents).toBe(50_000 - 12_345);
+    expect(state.debtPayments).toHaveLength(1);
+    expect(state.debtPayments[0]).toMatchObject({
+      source_transaction_id: "plaid-1", applied_via: "bucket_link", amount_cents: 12_345,
+    });
+  });
+
+  it("goal full mode: writes a contribution and increments progress", async () => {
+    const state = emptyState();
+    state.goals.set("g1", { current_amount_cents: 1_000, account_id: null });
+    state.txns.set("t1", { plaid_transaction_id: "plaid-1", amount_cents: 5_000, pending: 0 });
+    const env = fakeEnv(state);
+
+    const res = await applyBucketLink(env, core(env), USER, null, link({ targetKind: "goal", targetId: "g1" }), "t1");
+
+    expect(res.applied).toBe(true);
+    expect(state.goals.get("g1")!.current_amount_cents).toBe(6_000);
+    expect(state.goalContribs[0]).toMatchObject({ applied_via: "bucket_link", amount_cents: 5_000 });
+  });
+
+  it("is idempotent: a second apply of the same transaction is a no-op", async () => {
+    const state = emptyState();
+    state.debts.set("d1", { balance_cents: 50_000, apr_basis_points: 0, account_id: null });
+    state.txns.set("t1", { plaid_transaction_id: "plaid-1", amount_cents: 10_000, pending: 0 });
+    const env = fakeEnv(state);
+
+    await applyBucketLink(env, core(env), USER, null, link(), "t1");
+    const second = await applyBucketLink(env, core(env), USER, null, link(), "t1");
+
+    expect(second.applied).toBe(false);
+    expect(state.debts.get("d1")!.balance_cents).toBe(40_000); // decremented ONCE
+    expect(state.debtPayments).toHaveLength(1);
+  });
+
+  it("skips pending transactions and refunds (non-positive amounts)", async () => {
+    const state = emptyState();
+    state.debts.set("d1", { balance_cents: 50_000, apr_basis_points: 0, account_id: null });
+    state.txns.set("pending", { plaid_transaction_id: "p", amount_cents: 1_000, pending: 1 });
+    state.txns.set("refund",  { plaid_transaction_id: "r", amount_cents: -1_000, pending: 0 });
+    const env = fakeEnv(state);
+
+    expect((await applyBucketLink(env, core(env), USER, null, link(), "pending")).applied).toBe(false);
+    expect((await applyBucketLink(env, core(env), USER, null, link(), "refund")).applied).toBe(false);
+    expect(state.debtPayments).toHaveLength(0);
+    expect(state.debts.get("d1")!.balance_cents).toBe(50_000);
+  });
+
+  it("skips account-linked targets (derived balance — double-count guard)", async () => {
+    const state = emptyState();
+    state.debts.set("d1", { balance_cents: 50_000, apr_basis_points: 0, account_id: "acct-1" });
+    state.txns.set("t1", { plaid_transaction_id: "p1", amount_cents: 1_000, pending: 0 });
+    const env = fakeEnv(state);
+
+    expect((await applyBucketLink(env, core(env), USER, null, link(), "t1")).applied).toBe(false);
+    expect(state.debtPayments).toHaveLength(0);
+  });
+
+  it("manual transaction (NULL plaid id) falls back to the ledger id as source key", async () => {
+    const state = emptyState();
+    state.debts.set("d1", { balance_cents: 50_000, apr_basis_points: 0, account_id: null });
+    state.txns.set("manual-1", { plaid_transaction_id: null, amount_cents: 2_000, pending: 0 });
+    const env = fakeEnv(state);
+
+    await applyBucketLink(env, core(env), USER, null, link(), "manual-1");
+    expect(state.debtPayments[0]!.source_transaction_id).toBe("manual-1");
+  });
+
+  it("missing target deactivates the link and never throws", async () => {
+    const state = emptyState();
+    state.links.push({
+      id: "l1", user_id: USER, method: "envelope", bucket_id: "b1",
+      target_kind: "debt", target_id: "gone", apply_mode: "full", fixed_amount_cents: null, active: 1,
+    });
+    state.txns.set("t1", { plaid_transaction_id: "p1", amount_cents: 1_000, pending: 0 });
+    const env = fakeEnv(state);
+
+    const res = await applyBucketLink(env, core(env), USER, null, link({ targetId: "gone" }), "t1");
+    expect(res.applied).toBe(false);
+    expect(state.links[0]!.active).toBe(0);
+  });
+
+  it("does not double-apply a transaction the merchant-link system already applied", async () => {
+    const state = emptyState();
+    state.debts.set("d1", { balance_cents: 50_000, apr_basis_points: 0, account_id: null });
+    state.txns.set("t1", { plaid_transaction_id: "plaid-1", amount_cents: 10_000, pending: 0 });
+    // Pre-existing merchant-link row (applied_via NULL) on the shared UNIQUE key.
+    state.debtPayments.push({
+      id: "merchant-row", target_id: "d1", amount_cents: 10_000,
+      source_transaction_id: "plaid-1", applied_via: null,
+    });
+    const env = fakeEnv(state);
+
+    const res = await applyBucketLink(env, core(env), USER, null, link(), "t1");
+    expect(res.applied).toBe(false);
+    expect(state.debts.get("d1")!.balance_cents).toBe(50_000); // untouched
+    expect(state.debtPayments).toHaveLength(1);
+  });
+});
+
+describe("reverseBucketLinkApplication", () => {
+  it("debt: deletes the bucket_link row and restores the balance", async () => {
+    const state = emptyState();
+    state.debts.set("d1", { balance_cents: 40_000, apr_basis_points: 0, account_id: null });
+    state.debtPayments.push({
+      id: "p1", target_id: "d1", amount_cents: 10_000,
+      source_transaction_id: "plaid-1", applied_via: "bucket_link",
+    });
+    const env = fakeEnv(state);
+
+    const res = await reverseBucketLinkApplication(env, core(env), USER, "envelope", "plaid-1");
+    expect(res).toEqual({ reversed: true, reversedCents: 10_000 });
+    expect(state.debts.get("d1")!.balance_cents).toBe(50_000);
+    expect(state.debtPayments).toHaveLength(0);
+  });
+
+  it("goal: deletes the row and floors progress at 0", async () => {
+    const state = emptyState();
+    state.goals.set("g1", { current_amount_cents: 3_000, account_id: null });
+    state.goalContribs.push({
+      id: "c1", target_id: "g1", amount_cents: 5_000,
+      source_transaction_id: "plaid-1", applied_via: "bucket_link",
+    });
+    const env = fakeEnv(state);
+
+    const res = await reverseBucketLinkApplication(env, core(env), USER, "envelope", "plaid-1");
+    expect(res.reversed).toBe(true);
+    expect(state.goals.get("g1")!.current_amount_cents).toBe(0); // floored
+  });
+
+  it("NEVER reverses a merchant-link row (applied_via NULL)", async () => {
+    const state = emptyState();
+    state.debts.set("d1", { balance_cents: 40_000, apr_basis_points: 0, account_id: null });
+    state.debtPayments.push({
+      id: "merchant-row", target_id: "d1", amount_cents: 10_000,
+      source_transaction_id: "plaid-1", applied_via: null,
+    });
+    const env = fakeEnv(state);
+
+    const res = await reverseBucketLinkApplication(env, core(env), USER, "envelope", "plaid-1");
+    expect(res.reversed).toBe(false);
+    expect(state.debtPayments).toHaveLength(1);
+    expect(state.debts.get("d1")!.balance_cents).toBe(40_000);
+  });
+
+  it("no-ops when the row is already gone (target cascade)", async () => {
+    const env = fakeEnv(emptyState());
+    const res = await reverseBucketLinkApplication(env, core(env), USER, "envelope", "plaid-1");
+    expect(res.reversed).toBe(false);
+  });
+});
+
+describe("handleBucketMappingChange", () => {
+  function seeded(): State {
+    const state = emptyState();
+    state.debts.set("d1", { balance_cents: 50_000, apr_basis_points: 0, account_id: null });
+    state.goals.set("g1", { current_amount_cents: 0, account_id: null });
+    state.txns.set("t1", { plaid_transaction_id: "plaid-1", amount_cents: 10_000, pending: 0 });
+    state.links.push(
+      { id: "l1", user_id: USER, method: "envelope", bucket_id: "b1", target_kind: "debt", target_id: "d1", apply_mode: "full", fixed_amount_cents: null, active: 1 },
+      { id: "l2", user_id: USER, method: "envelope", bucket_id: "b2", target_kind: "goal", target_id: "g1", apply_mode: "full", fixed_amount_cents: null, active: 1 },
+    );
+    return state;
+  }
+
+  it("unlinked→linked applies only", async () => {
+    const state = seeded();
+    const env = fakeEnv(state);
+    await handleBucketMappingChange(env, core(env), USER, {
+      method: "envelope", transactionId: "t1", priorBucketId: null, newBucketId: "b1",
+    });
+    expect(state.debts.get("d1")!.balance_cents).toBe(40_000);
+    expect(state.debtPayments).toHaveLength(1);
+  });
+
+  it("linked→unlinked reverses only", async () => {
+    const state = seeded();
+    const env = fakeEnv(state);
+    await handleBucketMappingChange(env, core(env), USER, {
+      method: "envelope", transactionId: "t1", priorBucketId: null, newBucketId: "b1",
+    });
+    await handleBucketMappingChange(env, core(env), USER, {
+      method: "envelope", transactionId: "t1", priorBucketId: "b1", newBucketId: "b-unlinked",
+    });
+    expect(state.debts.get("d1")!.balance_cents).toBe(50_000);
+    expect(state.debtPayments).toHaveLength(0);
+  });
+
+  it("linked→linked reverses the old target and applies the new one", async () => {
+    const state = seeded();
+    const env = fakeEnv(state);
+    await handleBucketMappingChange(env, core(env), USER, {
+      method: "envelope", transactionId: "t1", priorBucketId: null, newBucketId: "b1",
+    });
+    await handleBucketMappingChange(env, core(env), USER, {
+      method: "envelope", transactionId: "t1", priorBucketId: "b1", newBucketId: "b2",
+    });
+    expect(state.debts.get("d1")!.balance_cents).toBe(50_000);      // restored
+    expect(state.goals.get("g1")!.current_amount_cents).toBe(10_000); // applied
+    expect(state.debtPayments).toHaveLength(0);
+    expect(state.goalContribs).toHaveLength(1);
+  });
+
+  it("no-ops when prior === new", async () => {
+    const state = seeded();
+    const env = fakeEnv(state);
+    await handleBucketMappingChange(env, core(env), USER, {
+      method: "envelope", transactionId: "t1", priorBucketId: "b1", newBucketId: "b1",
+    });
+    expect(state.debtPayments).toHaveLength(0);
+  });
+
+  it("reverses a prior apply even after its link was deactivated", async () => {
+    const state = seeded();
+    const env = fakeEnv(state);
+    await handleBucketMappingChange(env, core(env), USER, {
+      method: "envelope", transactionId: "t1", priorBucketId: null, newBucketId: "b1",
+    });
+    // Owner removes the link, THEN remaps the transaction away.
+    await dbDeactivateBucketLink(core(env), USER, "envelope", "b1");
+    await dbDeactivateBucketLink(core(env), USER, "envelope", "b2");
+    await handleBucketMappingChange(env, core(env), USER, {
+      method: "envelope", transactionId: "t1", priorBucketId: "b1", newBucketId: "b2",
+    });
+    expect(state.debts.get("d1")!.balance_cents).toBe(50_000); // still reversed
+    expect(state.goalContribs).toHaveLength(0);                // no new apply (link gone)
+  });
+
+  it("never throws on a broken transaction fetch", async () => {
+    const state = seeded();
+    const env = fakeEnv(state);
+    await expect(
+      handleBucketMappingChange(env, core(env), USER, {
+        method: "envelope", transactionId: "missing-txn", priorBucketId: null, newBucketId: "b1",
+      }),
+    ).resolves.toBeUndefined();
+    expect(state.debtPayments).toHaveLength(0);
+  });
+});
+
+describe("applyBucketLinksForNewMappings", () => {
+  it("applies only the mappings whose bucket has an active link", async () => {
+    const state = emptyState();
+    state.debts.set("d1", { balance_cents: 50_000, apr_basis_points: 0, account_id: null });
+    state.txns.set("t1", { plaid_transaction_id: "p1", amount_cents: 1_000, pending: 0 });
+    state.txns.set("t2", { plaid_transaction_id: "p2", amount_cents: 2_000, pending: 0 });
+    state.links.push({
+      id: "l1", user_id: USER, method: "zero_based", bucket_id: "cat-1",
+      target_kind: "debt", target_id: "d1", apply_mode: "full", fixed_amount_cents: null, active: 1,
+    });
+    const env = fakeEnv(state);
+
+    await applyBucketLinksForNewMappings(env, core(env), USER, "zero_based", [
+      { transactionId: "t1", bucketId: "cat-1" },
+      { transactionId: "t2", bucketId: "cat-unlinked" },
+    ]);
+    expect(state.debtPayments).toHaveLength(1);
+    expect(state.debts.get("d1")!.balance_cents).toBe(49_000);
+  });
+
+  it("no-ops on an empty mapping list", async () => {
+    const state = emptyState();
+    const env = fakeEnv(state);
+    await applyBucketLinksForNewMappings(env, core(env), USER, "envelope", []);
+    expect(state.debtPayments).toHaveLength(0);
+  });
+});
+
+describe("applyBucketLinksAfterSync (pending→posted gap)", () => {
+  function seeded(): State {
+    const state = emptyState();
+    state.debts.set("d1", { balance_cents: 50_000, apr_basis_points: 0, account_id: null });
+    state.links.push({
+      id: "l1", user_id: USER, method: "envelope", bucket_id: "b1",
+      target_kind: "debt", target_id: "d1", apply_mode: "full", fixed_amount_cents: null, active: 1,
+    });
+    // Mapped while pending — the mapping-time apply was skipped.
+    state.txns.set("t1", { plaid_transaction_id: "plaid-pending", amount_cents: 10_000, pending: 1 });
+    state.envelopeMappings.push({ transaction_id: "t1", envelope_id: "b1" });
+    return state;
+  }
+
+  it("applies a mapped transaction once sync promotes it to posted", async () => {
+    const state = seeded();
+    const env = fakeEnv(state);
+
+    // Pre-post: mapping-time apply skipped (pinned by the pending-skip test).
+    // Sync promotes the row in place (same ledger id, new plaid id).
+    state.txns.set("t1", { plaid_transaction_id: "plaid-posted", amount_cents: 10_000, pending: 0 });
+    await applyBucketLinksAfterSync(env, USER, { promotedRowIds: ["t1"], postedPlaidIds: [] });
+
+    expect(state.debts.get("d1")!.balance_cents).toBe(40_000);
+    expect(state.debtPayments).toHaveLength(1);
+    expect(state.debtPayments[0]!.source_transaction_id).toBe("plaid-posted");
+  });
+
+  it("resolves the /sync modified path by posted plaid id", async () => {
+    const state = seeded();
+    const env = fakeEnv(state);
+    state.txns.set("t1", { plaid_transaction_id: "plaid-pending", amount_cents: 10_000, pending: 0 });
+
+    await applyBucketLinksAfterSync(env, USER, { promotedRowIds: [], postedPlaidIds: ["plaid-pending"] });
+    expect(state.debtPayments).toHaveLength(1);
+  });
+
+  it("re-syncing an already-applied transaction is a no-op", async () => {
+    const state = seeded();
+    const env = fakeEnv(state);
+    state.txns.set("t1", { plaid_transaction_id: "plaid-posted", amount_cents: 10_000, pending: 0 });
+
+    await applyBucketLinksAfterSync(env, USER, { promotedRowIds: ["t1"], postedPlaidIds: [] });
+    await applyBucketLinksAfterSync(env, USER, { promotedRowIds: [], postedPlaidIds: ["plaid-posted"] });
+
+    expect(state.debts.get("d1")!.balance_cents).toBe(40_000); // decremented ONCE
+    expect(state.debtPayments).toHaveLength(1);
+  });
+
+  it("does nothing for unmapped posted transactions or when no links exist", async () => {
+    const state = seeded();
+    state.links[0]!.active = 0; // no active links → early-out
+    state.txns.set("t1", { plaid_transaction_id: "p", amount_cents: 10_000, pending: 0 });
+    const env = fakeEnv(state);
+
+    await applyBucketLinksAfterSync(env, USER, { promotedRowIds: ["t1"], postedPlaidIds: ["p"] });
+    expect(state.debtPayments).toHaveLength(0);
+  });
+});
+
+describe("dbUpsertBucketLink", () => {
+  it("replaces the bucket's active link (one active per bucket)", async () => {
+    const state = emptyState();
+    const env = fakeEnv(state);
+    const c = core(env);
+    await dbUpsertBucketLink(c, USER, {
+      method: "envelope", bucketId: "b1", targetKind: "debt", targetId: "d1",
+      applyMode: "full", fixedAmountCents: null,
+    });
+    await dbUpsertBucketLink(c, USER, {
+      method: "envelope", bucketId: "b1", targetKind: "goal", targetId: "g1",
+      applyMode: "fixed", fixedAmountCents: 5_000,
+    });
+    const active = state.links.filter((l) => l.active === 1);
+    expect(active).toHaveLength(1);
+    expect(active[0]).toMatchObject({ target_kind: "goal", target_id: "g1", fixed_amount_cents: 5_000 });
+  });
+});

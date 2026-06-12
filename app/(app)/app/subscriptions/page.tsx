@@ -11,6 +11,7 @@ import { getRecurringOverridesForUser } from "@/lib/recurring-overrides";
 import { getRecurringBillsForUser, recurringMonthlyEquivalentCents } from "@/lib/recurring";
 import { normalizeMerchant } from "@/lib/merchants/normalize";
 import { computeSubscriptionCreep } from "@/lib/subscriptions/creep";
+import { computePlanAheadBillsCoverage } from "@/lib/budget-methods/plan-ahead/bills-coverage";
 import SubscriptionsClient from "./SubscriptionsClient";
 import HelpHint from "@/components/ui/HelpHint";
 import ProactiveHint from "@/components/app/ProactiveHint";
@@ -98,6 +99,21 @@ export default async function SubscriptionsPage() {
   const totalMonthly = subscriptions
     .filter((sub) => !sub.stale)
     .reduce((s, sub) => s + monthlyEquivalentCents(sub), 0);
+
+  // Plan-ahead tie-in (mirrors the bills-page coverage band, but per row):
+  // which subscriptions the fixed-bills bucket covers. A recurring charge
+  // NOT in the plan quietly eats the day-to-day bucket, so each row gets an
+  // "In your plan" / "Not in plan" chip. Null for every other method / no
+  // completed setup. Best-effort. Same data on GET /api/insights/recurring
+  // (`planAheadCovered`) for mobile.
+  const planCoverage = await computePlanAheadBillsCoverage(
+    env,
+    user.id,
+    bills.filter((b) => !b.stale),
+  ).catch(() => null);
+  const planAheadUncovered = planCoverage
+    ? planCoverage.uncovered.map((u) => u.merchant)
+    : null;
 
   // Candidates: merchants the user has spent on at least once but that
   // aren't currently on the subscription list. We only need merchant
@@ -290,6 +306,7 @@ export default async function SubscriptionsPage() {
         creep={creep}
         dismissedAlerts={dismissedAlerts}
         alertMonth={alertMonth}
+        planAheadUncovered={planAheadUncovered}
       />
     </PageShell>
   );

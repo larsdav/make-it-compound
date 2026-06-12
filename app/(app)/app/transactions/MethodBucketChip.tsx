@@ -9,11 +9,23 @@
  * specs/budget-methods.md). Categories stay the ledger taxonomy underneath;
  * this only writes the METHOD layer. Partner view may assign (Gap 2 —
  * read-plus-categorize): the server writes the row under the budget owner.
+ *
+ * Single-dropdown unification (migration 0098): after a manual assign on a
+ * categorized transaction, a toast offers "Always put <category> in
+ * <bucket>" — accepting creates a category link so the CATEGORY dropdown
+ * becomes the only control this pairing ever needs again (the chip stays as
+ * display + per-row override).
+ *
+ * Options render through PickerOptions (A-Z + "Recent" group) for the
+ * dynamic-list methods; 50/30/20 keeps its semantic needs/wants/savings
+ * order.
  */
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import PickerOptions from "@/components/app/PickerOptions";
+import { recordRecentPick, type RecentPickKind } from "@/lib/ui/category-sort";
 
 export type MappingMethod = "zero_based" | "fifty_thirty_twenty" | "custom" | "envelope";
 
@@ -25,12 +37,29 @@ const ENDPOINTS: Record<MappingMethod, { url: string; key: string }> = {
   envelope:             { url: "/api/envelope/mappings",             key: "envelopeId" },
 };
 
+/** Recent-picks store kind per method; 50/30/20's three fixed buckets keep
+ *  their canonical order with no Recent group. */
+const PICKER_KIND: Record<MappingMethod, RecentPickKind | null> = {
+  zero_based:          "zero-based-categories",
+  fifty_thirty_twenty: null,
+  custom:              "custom-buckets",
+  envelope:            "envelopes",
+};
+
+const ALL_LABELS: Record<MappingMethod, string> = {
+  zero_based:          "All categories",
+  fifty_thirty_twenty: "All buckets",
+  custom:              "All buckets",
+  envelope:            "All envelopes",
+};
+
 interface Props {
   transactionId: string;
   method:        MappingMethod;
   /** Methodology-neutral method display name (tooltip copy). */
   methodLabel:   string | null;
-  /** Assignable buckets (active only) — empty disables the picker. */
+  /** Assignable buckets (active only, A-Z from the server) — empty disables
+   *  the picker. */
   options:       { id: string; name: string }[];
   /** Current assignment target id (null = unmapped / needs review). */
   currentId:     string | null;
@@ -39,9 +68,16 @@ interface Props {
   currentName:   string | null;
   /** Household-shared rows from other members render display-only. */
   readOnly?:     boolean;
+  /** The transaction's ledger category — fuels the "Always put <category>
+   *  in <bucket>" link offer after a manual assign. */
+  categoryId?:   string | null;
+  categoryName?: string | null;
+  /** Existing link target for this category (no offer when it already
+   *  points at the assigned bucket). */
+  linkedTargetId?: string | null;
 }
 
-export default function MethodBucketChip({ transactionId, method, methodLabel, options, currentId, currentName, readOnly }: Props) {
+export default function MethodBucketChip({ transactionId, method, methodLabel, options, currentId, currentName, readOnly, categoryId, categoryName, linkedTargetId }: Props) {
   const router = useRouter();
   const [saving, setSaving] = useState(false);
   // Optimistic label so the chip updates before router.refresh() lands.
@@ -49,6 +85,31 @@ export default function MethodBucketChip({ transactionId, method, methodLabel, o
 
   const shownId   = optimistic?.id ?? currentId ?? "";
   const shownName = optimistic?.name ?? currentName;
+  const pickerKind = PICKER_KIND[method];
+
+  async function createLink(catId: string, catName: string, picked: { id: string; name: string }) {
+    try {
+      const res = await fetch("/api/method-links", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ categoryId: catId, targetId: picked.id }),
+      });
+      if (!res.ok) {
+        toast.error("Could not save the link");
+        return;
+      }
+      const body = (await res.json().catch(() => null)) as { backApplied?: number } | null;
+      const filled = body?.backApplied ?? 0;
+      toast.success(
+        filled > 0
+          ? `Linked — ${catName} now fills ${picked.name} (${filled} more this month updated)`
+          : `Linked — picking ${catName} now also assigns ${picked.name}`,
+      );
+      router.refresh();
+    } catch {
+      toast.error("Couldn't reach the server. Please try again.");
+    }
+  }
 
   async function assign(bucketId: string) {
     if (!bucketId || bucketId === shownId) return;
@@ -67,6 +128,19 @@ export default function MethodBucketChip({ transactionId, method, methodLabel, o
         setOptimistic(null);
         toast.error("Could not update the budget assignment");
         return;
+      }
+      if (pickerKind) recordRecentPick(pickerKind, bucketId);
+      // Single-dropdown offer: when the row has a ledger category that isn't
+      // already linked to this bucket, one tap makes the category dropdown
+      // carry the assignment from now on.
+      if (categoryId && categoryName && linkedTargetId !== picked.id) {
+        toast.success(`Assigned to ${picked.name}`, {
+          duration: 8000,
+          action: {
+            label: `Always put ${categoryName} in ${picked.name}`,
+            onClick: () => { void createLink(categoryId, categoryName, picked); },
+          },
+        });
       }
       router.refresh();
     } catch {
@@ -116,9 +190,13 @@ export default function MethodBucketChip({ transactionId, method, methodLabel, o
         {shownId !== "" && !options.some((o) => o.id === shownId) && (
           <option value={shownId}>{shownName ?? "Archived bucket"}</option>
         )}
-        {options.map((o) => (
-          <option key={o.id} value={o.id}>{o.name}</option>
-        ))}
+        {pickerKind ? (
+          <PickerOptions items={options} kind={pickerKind} allLabel={ALL_LABELS[method]} />
+        ) : (
+          options.map((o) => (
+            <option key={o.id} value={o.id}>{o.name}</option>
+          ))
+        )}
       </select>
     </span>
   );

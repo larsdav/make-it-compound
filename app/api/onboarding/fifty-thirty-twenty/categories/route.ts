@@ -25,6 +25,7 @@ import {
 } from "@/lib/budget-methods/fifty-thirty-twenty/setup";
 import type { FiftyThirtyTwentySetupStateResponse } from "@/schemas/api/responses";
 import { requireBudgetOwner } from "@/lib/budget-methods/household";
+import { resolveProfileTakeHomeCents } from "@/lib/budget-methods/income";
 
 const log = logger.child({ module: "api.onboarding.fifty-thirty-twenty.categories" });
 
@@ -39,8 +40,13 @@ export async function GET() {
       dbListFiftyThirtyTwentyCategories(env.DB_CORE, user.id),
     ]);
     const md = setup?.fiftyThirtyTwentyData ?? { needs_target_pct: 50, wants_target_pct: 30, savings_target_pct: 20 };
+    // No setup row yet (fresh entry into the flow): prefill the income step
+    // from the household-summed profile take-home when set; either way tell
+    // the flow when income is profile-synced so the input renders read-only.
+    const profileTakeHome = setup ? null : await resolveProfileTakeHomeCents(env.DB_CORE, user.id);
     const body: FiftyThirtyTwentySetupStateResponse = {
-      monthlyIncomeCents: setup?.monthlyIncomeCents ?? null,
+      monthlyIncomeCents:      setup?.monthlyIncomeCents ?? profileTakeHome,
+      incomeSyncedFromProfile: setup ? setup.incomeSource === "profile" : profileTakeHome !== null,
       needsTargetPct:     md.needs_target_pct,
       wantsTargetPct:     md.wants_target_pct,
       savingsTargetPct:   md.savings_target_pct,
