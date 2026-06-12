@@ -31,11 +31,11 @@ describe("gateForApp", () => {
     }
   });
 
-  it("redirects cancelled users to /app/settings/billing (reactivation card)", () => {
+  it("redirects cancelled users to /app/reactivate (post-cancellation landing)", () => {
     const r = gateForApp({ status: "cancelled", current_period_ends_at: null });
     expect(r.allow).toBe(false);
     if (!r.allow) {
-      expect(r.redirectTo).toBe("/app/settings/billing");
+      expect(r.redirectTo).toBe("/app/reactivate");
       expect(r.reason).toBe("cancelled");
     }
   });
@@ -57,7 +57,9 @@ describe("gateForApp", () => {
     );
     expect(r.allow).toBe(false);
     if (!r.allow) {
-      expect(r.redirectTo).toBe("/app/settings/billing");
+      // Gap 5: fully-lapsed users land on the dedicated post-cancellation
+      // page (setup-saved messaging + inline checkout), not the billing wall.
+      expect(r.redirectTo).toBe("/app/reactivate");
       expect(r.reason).toBe("cancelled");
     }
   });
@@ -238,15 +240,19 @@ describe("gateForApp — household bundling", () => {
   });
 
   it("owners are unaffected — no member flag, gated by their own sub", () => {
-    // Owner with a cancelled sub still goes to billing (reactivation), not the
+    // Owner with a cancelled sub goes to /app/reactivate (Gap 5), not the
     // coverage-ended page. Middleware never sets isHouseholdMember for owners.
     const r = gateForApp({ status: "cancelled" }, {});
     expect(r.allow).toBe(false);
-    if (!r.allow) expect(r.redirectTo).toBe("/app/settings/billing");
+    if (!r.allow) expect(r.redirectTo).toBe("/app/reactivate");
   });
 
   it("coverage-ended page is always reachable while gated", () => {
     expect(isPathAlwaysAllowed("/app/household-coverage-ended")).toBe(true);
+  });
+
+  it("reactivate page is always reachable while gated", () => {
+    expect(isPathAlwaysAllowed("/app/reactivate")).toBe(true);
   });
 });
 

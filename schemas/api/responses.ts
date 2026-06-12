@@ -844,6 +844,26 @@ export const budgetMethodRestoreResponseSchema = z.object({
   redirectTo:   z.string(),
 });
 
+/** GET /api/budget-method/restorable — the restore-offer interstitial's data
+ *  (mobile mirror of what /app/onboarding/[method]/restore-offer renders
+ *  server-side). `restorable` is null when the caller's ACTIVE setup has no
+ *  client-restorable archived predecessor for the same method. */
+export const budgetMethodRestorableResponseSchema = z.object({
+  /** The active (incomplete) setup's method the offer applies to — null when
+   *  there is no active setup (the offer doesn't apply). */
+  method: budgetMethodSchema.nullable(),
+  restorable: z.object({
+    /** budget_setup row id — POST /api/budget-method/restore body. */
+    archivedSetupId: z.string(),
+    archivedAt:      z.string(),
+    /** Pre-built one-line recap of the archived setup (method-specific). */
+    summaryLine:     z.string(),
+    /** Custom only: the coach's template has changed/gone since the archive —
+     *  the snapshot still works but may look different. */
+    templateWarning: z.boolean(),
+  }).nullable(),
+});
+
 /** GET /api/onboarding/zero-based/categories — resume support. */
 export const zeroBasedSetupStateResponseSchema = z.object({
   monthlyIncomeCents: z.number().nullable(),
@@ -1053,6 +1073,11 @@ export const coachClientSchema = z.object({
    *  reviewed or when never changed. .optional() per the mobile
    *  backward-compat rule. */
   methodChangedAt: z.string().nullable().optional(),
+  /** When the client's subscription ended (Gap 5) — the coaching connection
+   *  is soft-paused (data preserved) and the card shows a "Subscription
+   *  ended" badge until they reactivate. .optional() per the mobile
+   *  backward-compat rule. */
+  subscriptionEndedAt: z.string().nullable().optional(),
   /** Household sharing (Gap 2): present when the client shares their budget
    *  with household members — the coach sees ONE client card with a
    *  "Household" badge, never a second card for the partner. .optional()
@@ -1263,6 +1288,7 @@ export type BudgetMethodSettingsResponse      = z.infer<typeof budgetMethodSetti
 export type BudgetMethodChangeResponse        = z.infer<typeof budgetMethodChangeResponseSchema>;
 export type BudgetMethodInitializeResponse    = z.infer<typeof budgetMethodInitializeResponseSchema>;
 export type BudgetMethodRestoreResponse       = z.infer<typeof budgetMethodRestoreResponseSchema>;
+export type BudgetMethodRestorableResponse    = z.infer<typeof budgetMethodRestorableResponseSchema>;
 export type ZeroBasedSetupStateResponse       = z.infer<typeof zeroBasedSetupStateResponseSchema>;
 export type ZeroBasedSummaryResponse          = z.infer<typeof zeroBasedSummaryResponseSchema>;
 export type FiftyThirtyTwentyBucketWire       = z.infer<typeof fiftyThirtyTwentyBucketSchema>;

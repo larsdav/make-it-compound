@@ -103,12 +103,58 @@ export const colorsDark: Record<ColorToken, string> = {
 
 export type ColorToken = keyof typeof colorsLight;
 
+// ── Budget-method palettes (Gap 3, 2026-06-11) ─────────────────────────────
+// Mirrors the web Tailwind families the method dashboards use. The
+// three-bucket palette (teal = fixed, amber = day-to-day, coral = sinking)
+// is the Plan Ahead method's own — never reuse it elsewhere (CLAUDE.md).
+// Style-prop only (no NativeWind classes), so no tailwind.config mirror.
+
+export type CustomRamp =
+  | "teal" | "amber" | "coral" | "purple" | "pink" | "blue" | "green" | "gray";
+
+const methodColorsLight = {
+  /** Plan Ahead three-bucket palette. */
+  bucketFixed:    "#14B8A6", // teal-500
+  bucketDaytoday: "#F59E0B", // amber-500
+  bucketSinking:  "#FB7185", // rose-400 ("coral")
+  /** Zero-based / generic pace bars (emerald / amber / rose — web parity). */
+  paceOk:   "#10B981",
+  paceWarn: "#FBBF24",
+  paceOver: "#F43F5E",
+  /** 50/30/20 bucket accents (semantic, NOT the three-bucket palette). */
+  needs:   lightTokens.brandPrimary,
+  wants:   "#F59E0B", // amber-500
+  savings: "#0EA5E9", // sky-500
+} as const;
+
+const methodColorsDark: Record<keyof typeof methodColorsLight, string> = {
+  ...methodColorsLight,
+  needs: "#34D399", // emerald-400 — web dark accent (evergreen fails on ink)
+};
+
+export type MethodColorToken = keyof typeof methodColorsLight;
+
+/** Custom-method bucket color ramps (server sends the ramp KEY — render via
+ *  this map, never a hex from the wire). Same hues both themes. */
+export const customRampColors: Record<CustomRamp, string> = {
+  teal:   "#14B8A6",
+  amber:  "#F59E0B",
+  coral:  "#FB7185",
+  purple: "#A855F7",
+  pink:   "#EC4899",
+  blue:   "#0EA5E9",
+  green:  "#10B981",
+  gray:   sharedBrand.sage,
+};
+
 let active: Record<ColorToken, string> = colorsLight;
+let activeMethod: Record<MethodColorToken, string> = methodColorsLight;
 
 /** Called by ThemeProvider only — flips the token set the dynamic `colors`
  *  object resolves against. */
 export function setActiveColorTheme(theme: "light" | "dark"): void {
   active = theme === "dark" ? colorsDark : colorsLight;
+  activeMethod = theme === "dark" ? methodColorsDark : methodColorsLight;
 }
 
 /** Theme-dynamic token object — see file header. Property reads resolve
@@ -119,6 +165,19 @@ export const colors: Record<ColorToken, string> = (() => {
     Object.defineProperty(dynamic, key, {
       enumerable: true,
       get: () => active[key],
+    });
+  }
+  return dynamic;
+})();
+
+/** Theme-dynamic budget-method palette — same getter pattern as `colors`
+ *  (read inside render; never snapshot into a module-level constant). */
+export const methodColors: Record<MethodColorToken, string> = (() => {
+  const dynamic = {} as Record<MethodColorToken, string>;
+  for (const key of Object.keys(methodColorsLight) as MethodColorToken[]) {
+    Object.defineProperty(dynamic, key, {
+      enumerable: true,
+      get: () => activeMethod[key],
     });
   }
   return dynamic;

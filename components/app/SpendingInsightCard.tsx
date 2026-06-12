@@ -13,6 +13,7 @@
 import { useEffect, useRef, useState } from "react";
 import { fetchJson } from "@/lib/fetch-json";
 import { useFocusTrap } from "@/lib/hooks/useFocusTrap";
+import AIUnavailableCard from "@/components/errors/AIUnavailableCard";
 
 type InsightType = "spending" | "savings" | "debt" | "wins" | "general";
 
@@ -94,7 +95,13 @@ export function SpendingInsightCard({ initialData }: { initialData?: Insight }) 
     );
   }
 
-  if (error || !data) {
+  // Generation failed (Gap 7): quiet temporary state, retried automatically
+  // on the next page load — distinct from the genuinely-empty first-sync case.
+  if (error) {
+    return <AIUnavailableCard variant="quiet" />;
+  }
+
+  if (!data) {
     return (
       <div className="rounded-2xl border border-dashed border-stone-300 dark:border-white/5 bg-transparent p-5 sm:p-6 h-full min-h-[200px] flex items-center justify-center text-center">
         <p className="text-xs text-gray-500 dark:text-ink-50/65">Your first insight lands once your transactions sync.</p>

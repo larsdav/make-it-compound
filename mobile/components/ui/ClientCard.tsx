@@ -3,6 +3,7 @@ import type { CoachClient } from "@compound/shared";
 import { formatDate, parseApiDate } from "@compound/shared";
 import { Card } from "./Card";
 import { Badge } from "./Badge";
+import { ClientMethodSummary } from "./ClientMethodSummary";
 import { colors } from "../../constants/colors";
 
 export interface ClientCardProps {
@@ -77,6 +78,8 @@ export function ClientCard({ client, variant = "compact", onPress }: ClientCardP
               {client.fullName ?? "Client"}
             </Text>
             {client.household?.hasPartner ? <Badge label="Household" variant="info" /> : null}
+            {client.methodChangedAt ? <Badge label="Method changed" variant="warning" /> : null}
+            {client.subscriptionEndedAt ? <Badge label="Subscription ended" variant="default" /> : null}
             {needsReauth ? (
               <Text accessibilityLabel="Bank connection needs attention" className="text-base">
                 ⚠️
@@ -86,6 +89,8 @@ export function ClientCard({ client, variant = "compact", onPress }: ClientCardP
           <Text className="mt-0.5 font-sans text-xs text-muted-foreground">
             {lastSessionLabel(client.lastSessionAt)}
           </Text>
+          {/* Method-aware budget rollup — absent on pre-deploy servers. */}
+          {client.budgetSummary ? <ClientMethodSummary summary={client.budgetSummary} /> : null}
           {variant === "expanded" ? (
             <View className="mt-1.5 flex-row items-center gap-2">
               {client.planTier ? (

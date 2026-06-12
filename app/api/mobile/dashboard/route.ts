@@ -289,7 +289,7 @@ export async function GET() {
     // Same engagement event the web dashboard RSC fires — one PK-indexed
     // read for the method; is_partner = household member who isn't the owner.
     const setupRow = await env.DB_CORE
-      .prepare("SELECT budget_method FROM budget_setup WHERE user_id = ? AND archived_at IS NULL LIMIT 1")
+      .prepare("SELECT budget_method FROM budget_setup WHERE user_id = ? AND archived_at IS NULL AND cancelled_at IS NULL LIMIT 1")
       .bind(scope.ownerId ?? user.id)
       .first<{ budget_method: string }>()
       .catch(() => null);

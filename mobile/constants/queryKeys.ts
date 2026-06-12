@@ -80,4 +80,22 @@ export const queryKeys = {
   // Client side of coach workflows
   myActionItems: ["action-items"] as const,
   myGoalProposals: ["goal-proposals"] as const,
+  // Budget methods (Gap 3)
+  budgetMethod: {
+    /** GET /api/budget-method — the useBudgetMethod() hook's source. */
+    settings: ["budget-method"] as const,
+    /** GET /api/onboarding/method — picker cards. */
+    picker: ["budget-method", "picker"] as const,
+    /** GET /api/budget-method/restorable — restore-offer data. */
+    restorable: ["budget-method", "restorable"] as const,
+    zeroBasedSummary: ["budget-method", "zero-based", "summary"] as const,
+    zeroBasedSetupState: ["budget-method", "zero-based", "setup"] as const,
+    fiftyThirtyTwentySummary: ["budget-method", "fifty-thirty-twenty", "summary"] as const,
+    fiftyThirtyTwentySetupState: ["budget-method", "fifty-thirty-twenty", "setup"] as const,
+    customSummary: ["budget-method", "custom", "summary"] as const,
+    customSetupState: ["budget-method", "custom", "setup"] as const,
+    detectedFixedBills: ["budget-method", "plan-ahead", "detected-bills"] as const,
+    daytodayAverage: ["budget-method", "plan-ahead", "daytoday-average"] as const,
+    planAheadSummary: ["budget-method", "plan-ahead", "summary"] as const,
+  },
 } as const;

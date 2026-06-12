@@ -237,6 +237,7 @@ export default function SettingsScreen() {
         />
 
         <SectionTitle>Money</SectionTitle>
+        <Row label="Budget method" onPress={() => router.push("/(app)/settings/budget-method")} />
         <Row label="Categories" onPress={() => router.push("/(app)/settings/categories")} />
         <Row label="Auto-categorization rules" onPress={() => router.push("/(app)/settings/rules")} />
         <Row label="Pay schedule" onPress={() => router.push("/(app)/settings/pay-schedule")} />

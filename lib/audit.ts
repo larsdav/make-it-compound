@@ -93,6 +93,7 @@ export type AuditAction =
   | "plaid.history_backfill"
   // Household (Gap 2 — invite/remove/leave membership changes)
   | "household.invite_sent"
+  | "household.invite_expired"
   | "household.member_removed"
   | "household.member_left"
   // Profile / settings
@@ -120,6 +121,7 @@ export type AuditAction =
   | "fifty_thirty_twenty.mapping.saved"
   // Customer-initiated method change (Sprint 5)
   | "budget_setup.method_changed"
+  | "method_change.blocked_by_coach"
   | "budget_setup.restored"
   // Forced restore over coach-removed snapshot buckets (Gap 11)
   | "budget_setup.restored_with_stale_buckets"
@@ -163,6 +165,7 @@ export type AuditAction =
   | "subscription.paused"
   | "subscription.resumed"
   | "subscription.payment_failed"
+  | "subscription.reactivated"
   // Coach connections
   | "coach.connected"
   | "coach.disconnected"

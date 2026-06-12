@@ -34,6 +34,8 @@ import { trackEvent } from "@/lib/analytics/events";
 import ProactiveHint from "@/components/app/ProactiveHint";
 import { getCachedInsight } from "@/lib/ai/insight-cache";
 import { getSeededHealthScore } from "@/lib/health-score-seed";
+import { captureException } from "@/lib/observability";
+import HouseholdInviteError from "@/components/errors/HouseholdInviteError";
 import ZeroBasedDashboard from "@/components/dashboard/zero-based/ZeroBasedDashboard";
 import FiftyThirtyTwentyDashboard from "@/components/dashboard/fifty-thirty-twenty/FiftyThirtyTwentyDashboard";
 import CustomDashboard from "@/components/dashboard/custom/CustomDashboard";
@@ -46,9 +48,16 @@ export const metadata: Metadata = {
 
 type CatRow = { id: string; name: string; icon: string; color: string; is_income: boolean };
 
-export default async function AppDashboard() {
+export default async function AppDashboard({
+  searchParams,
+}: {
+  searchParams?: Promise<{ household_invite_error?: string }>;
+}) {
   const user = await getRequestUser();
   const userId = user?.id ?? "";
+  // Set by the post-login redirect when a household-invite redemption failed
+  // mid-callback (Gap 7) — renders the explanation banner once, below.
+  const inviteError = (await searchParams)?.household_invite_error ?? null;
 
   if (!userId) {
     return null;
@@ -122,22 +131,25 @@ export default async function AppDashboard() {
   // a completed zero-based setup, the method's dashboard view renders below
   // the stat strip. (Display keys off the setup row; the full resolver is
   // for onboarding routing.)
-  // NOTE: always filter archived_at IS NULL — archived rows are historical
-  // setups from method changes and must not appear in active views
+  // NOTE: active = archived_at IS NULL AND cancelled_at IS NULL — archived
+  // rows are method-change history; cancelled rows belong to a lapsed
+  // subscription (cleared or expired by the reactivation lifecycle).
   // Household partner view (Gap 2): the setup row read here — and every
   // method surface it gates — belongs to the BUDGET OWNER. For solo users and
   // owners budgetOwnerId === userId, so nothing changes.
   const budgetSetupP = env.DB_CORE
-    .prepare("SELECT budget_method, completed_at, method_data FROM budget_setup WHERE user_id = ? AND archived_at IS NULL LIMIT 1")
+    .prepare("SELECT budget_method, completed_at, method_data FROM budget_setup WHERE user_id = ? AND archived_at IS NULL AND cancelled_at IS NULL LIMIT 1")
     .bind(budgetView.budgetOwnerId)
     .first<{ budget_method: string; completed_at: string | null; method_data: string | null }>();
 
   // Existing-user migration guard (migration 0089): role + the one-time
   // welcome-back prompt stamp, read alongside the setup row. One PK read.
+  // reactivated_at/last_active_method drive the 24h post-reactivation
+  // welcome-back banner (Gap 5) — same PK read, no extra query.
   const migrationGuardP = env.DB_CORE
-    .prepare("SELECT role, setup_prompted_at FROM profiles WHERE id = ? LIMIT 1")
+    .prepare("SELECT role, setup_prompted_at, reactivated_at, last_active_method FROM profiles WHERE id = ? LIMIT 1")
     .bind(userId)
-    .first<{ role: string | null; setup_prompted_at: string | null }>()
+    .first<{ role: string | null; setup_prompted_at: string | null; reactivated_at: string | null; last_active_method: string | null }>()
     .catch(() => null);
 
   const goalsResP = env.DB_CORE.prepare(
@@ -243,6 +255,24 @@ export default async function AppDashboard() {
     if (guardTarget) redirect(guardTarget);
   }
 
+  // METHOD_NOT_IMPLEMENTED (Gap 7): a COMPLETED setup whose stored method
+  // isn't a supported value is a data-integrity issue — log it (grouped per
+  // method string in Sentry) and show the "needs to be reset" card below
+  // instead of a silently method-less dashboard. Not a redirect: the picker
+  // bounces completed setups back here, and the settings change flow is the
+  // correct repair path (it archives the broken row properly).
+  const methodUnsupported =
+    !!budgetSetupRow?.completed_at &&
+    !(BUDGET_METHODS as readonly string[]).includes(budgetSetupRow.budget_method);
+  if (methodUnsupported && budgetSetupRow) {
+    captureException(new Error("budget_setup has unsupported method"), {
+      source:      "app/dashboard",
+      userId,
+      fingerprint: ["method_not_implemented", budgetSetupRow.budget_method],
+      extra:       { method: budgetSetupRow.budget_method },
+    });
+  }
+
   // Method-aware engagement event. is_partner = household member viewing the
   // owner's shared budget; method null = setup still in progress.
   trackEvent(env, "dashboard.viewed", {
@@ -253,6 +283,28 @@ export default async function AppDashboard() {
         : null,
     is_partner: scope.isShared && scope.ownerId !== null && scope.ownerId !== userId,
   });
+
+  // Post-reactivation welcome-back banner (Gap 5): first 24h after a
+  // resubscribe. The Plaid-reconnect prompt rides on it when the cancellation
+  // revoked all Items (reconnect happens on /app/accounts via Plaid Link).
+  const reactivatedAtMs = migrationGuardRow?.reactivated_at
+    ? Date.parse(migrationGuardRow.reactivated_at)
+    : NaN;
+  const justReactivated =
+    Number.isFinite(reactivatedAtMs) && now.getTime() - reactivatedAtMs < 24 * 3_600_000;
+  const reactivatedMethodName = (() => {
+    const raw = budgetSetupRow?.budget_method ?? migrationGuardRow?.last_active_method;
+    return raw && (BUDGET_METHODS as readonly string[]).includes(raw)
+      ? BUDGET_METHOD_INFO[raw as (typeof BUDGET_METHODS)[number]].name
+      : null;
+  })();
+  const reactivationNeedsPlaid = justReactivated
+    ? !(await env.DB_CORE
+        .prepare("SELECT 1 AS hit FROM plaid_items WHERE user_id = ? AND status != 'disconnected' LIMIT 1")
+        .bind(userId)
+        .first<{ hit: number }>()
+        .catch(() => null))
+    : false;
 
   const showZeroBased = budgetSetupRow?.budget_method === "zero_based" && !!budgetSetupRow.completed_at;
   const showFiftyThirtyTwenty = budgetSetupRow?.budget_method === "fifty_thirty_twenty" && !!budgetSetupRow.completed_at;
@@ -358,6 +410,11 @@ export default async function AppDashboard() {
   if (!hasData) {
     return (
       <div className="max-w-2xl mx-auto px-6 py-20 text-center">
+        {inviteError && (
+          <div className="mb-8 text-left">
+            <HouseholdInviteError reason={inviteError} />
+          </div>
+        )}
         <div className="w-16 h-16 rounded-2xl bg-brand-green/10 text-brand-green flex items-center justify-center mx-auto mb-5">
           <svg className="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M3 21h18M5 21V10m4 11V10m6 11V10m4 11V10M3 10l9-7 9 7" />
@@ -382,6 +439,10 @@ export default async function AppDashboard() {
     <PageShell width="wide" className="space-y-6">
       <PageHeader eyebrow="Money" title="Dashboard" />
 
+      {/* ── Household-invite redemption failure (Gap 7) — redemption runs
+            silently in the auth callback, so the explanation lands here ── */}
+      {inviteError && <HouseholdInviteError reason={inviteError} />}
+
       {/* ── Household partner view indicator (Gap 2) — prevents confusion
             when a partner logs in and sees the shared household budget ── */}
       {budgetView.isPartnerView && (
@@ -393,6 +454,31 @@ export default async function AppDashboard() {
             You&apos;re viewing {budgetView.ownerName ? <strong className="font-semibold text-brand-black dark:text-ink-50">{budgetView.ownerName}&apos;s</strong> : "your household's"} budget
             — shared with you as a household member.
           </p>
+        </div>
+      )}
+
+      {/* ── Post-reactivation welcome back (Gap 5; first 24h) ── */}
+      {justReactivated && (
+        <div className="rounded-2xl border border-emerald-200 dark:border-emerald-400/30 bg-emerald-50 dark:bg-ink-800 p-5">
+          <h2 className="text-base font-bold text-brand-black dark:text-ink-50">
+            Welcome back!{" "}
+            {reactivatedMethodName
+              ? `Your ${reactivatedMethodName} setup has been restored.`
+              : "Your account is active again."}
+          </h2>
+          {reactivationNeedsPlaid && (
+            <div className="mt-3 flex flex-col sm:flex-row sm:items-center gap-3">
+              <p className="text-sm text-gray-600 dark:text-ink-50/80 leading-relaxed">
+                Reconnect your bank accounts to resume transaction tracking.
+              </p>
+              <Link
+                href="/app/accounts"
+                className="inline-flex items-center justify-center px-4 py-2 min-h-11 rounded-lg bg-brand-green dark:bg-pine-deep text-white text-sm font-semibold hover:bg-brand-green/90 transition-colors shrink-0"
+              >
+                Reconnect
+              </Link>
+            </div>
+          )}
         </div>
       )}
 
@@ -435,6 +521,25 @@ export default async function AppDashboard() {
         <BudgetHealthScore initialData={seededHealthScore ?? undefined} />
         <SpendingInsightCard initialData={seededInsight ?? undefined} />
       </div>
+
+      {/* ── Unsupported stored method (Gap 7) — needs a reset ── */}
+      {methodUnsupported && !budgetView.isPartnerView && (
+        <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-6" role="alert">
+          <h2 className="text-lg font-bold text-brand-black dark:text-ink-50">
+            Your budget method needs to be reset
+          </h2>
+          <p className="text-sm text-gray-500 dark:text-ink-50/65 leading-relaxed mt-1">
+            Something about your budget setup is out of date. Choose a method to continue —
+            your transactions and accounts are unaffected.
+          </p>
+          <Link
+            href="/app/settings/budget-method"
+            className="inline-block mt-4 px-4 py-2 rounded-xl text-sm font-semibold bg-brand-green dark:bg-pine-deep text-white hover:opacity-90 transition-opacity"
+          >
+            Choose a method
+          </Link>
+        </div>
+      )}
 
       {/* ── Mid-method-change setup state (Sprint 5) ── */}
       {setupInProgressMethod && (

@@ -54,7 +54,7 @@ async function emitOnboardingAbandoned(env: BudgetMethodEventsEnv): Promise<void
     const { results } = await env.DB_CORE
       .prepare(
         `SELECT user_id, budget_method, created_at FROM budget_setup
-         WHERE completed_at IS NULL AND archived_at IS NULL
+         WHERE completed_at IS NULL AND archived_at IS NULL AND cancelled_at IS NULL
            AND created_at >= ? AND created_at < ?
          LIMIT ?`,
       )
@@ -114,7 +114,7 @@ async function emitMigrationAbandoned(env: BudgetMethodEventsEnv): Promise<void>
            AND p.setup_completed_migration = 0
            AND NOT EXISTS (
              SELECT 1 FROM budget_setup bs
-             WHERE bs.user_id = p.id AND bs.archived_at IS NULL
+             WHERE bs.user_id = p.id AND bs.archived_at IS NULL AND bs.cancelled_at IS NULL
                AND bs.completed_at IS NOT NULL
            )
          LIMIT ?`,

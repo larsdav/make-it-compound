@@ -1,28 +1,36 @@
 /**
- * Post-cancellation win-back email sequence.
+ * Post-cancellation re-engagement email sequence (Gap 5).
  *
  * Runs daily from the 09:00 UTC dispatcher (see queue-consumer.ts). Targets
  * PAID consumer subscriptions that were cancelled (stripe_subscription_id
  * IS NOT NULL — trial lapses already get the trial day-7 email) and are
  * still cancelled:
  *
- *   • Day 7  → "We kept your data safe"
- *   • Day 30 → "Your budget is still here" (only if not resubscribed —
- *               a resubscribe flips the row off `cancelled`, which drops
- *               the user from the candidate scan naturally)
+ *   • Day 1  → "Your Compound setup is saved" (the key retention hook,
+ *               stated once, no guilt)
+ *   • Day 7  → AI-personalized check-in: one specific, positive observation
+ *               about the budget they left behind (from the cancelled
+ *               budget_setup row's method_data — no Plaid fetch, the Items
+ *               are revoked). Falls back to a generic check-in when the AI
+ *               call fails or the user opted out of AI processing.
+ *   • Day 30 → "Still here if you need us" — brief, warm, final. After this
+ *               the user leaves the sequence entirely.
  *
- * Same exact-date window as the trial sequence: a missed cron day skips
- * that cohort rather than double-sending. Dedup mirrors trial-emails —
+ * Suppression comes free from the candidate scan:
+ *   • Resubscribed → subscriptions.status flips off `cancelled` and the user
+ *     drops out before day 7 / day 30 send.
+ *   • Unsubscribed → notification_preferences.product_updates_enabled = 0
+ *     (set by the one-click List-Unsubscribe endpoint) excludes them.
+ *   • Household members covered by their owner's live subscription and
+ *     accounts scheduled for deletion are excluded as before.
+ *
+ * Same exact-date window as the trial sequence: a missed cron day skips that
+ * cohort rather than double-sending. Dedup mirrors trial-emails —
  * notification_log rows typed `reengagement` with email_subject
- * `winback:<stage>:…` (the CHECK constraint on notification_type doesn't
- * include a winback value; reengagement is semantically accurate).
- *
- * Exclusions: household members covered by their owner's live subscription
- * (they still have access — "come back" would be nonsense) and accounts
- * scheduled for deletion.
+ * `winback:<stage>:…`.
  */
 
-import type { D1Database, Queue } from "@cloudflare/workers-types";
+import type { Ai, D1Database, Queue } from "@cloudflare/workers-types";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "cron.winback" });
@@ -30,26 +38,33 @@ const log = logger.child({ module: "cron.winback" });
 interface WinbackEnv {
   DB_CORE:     D1Database;
   EMAIL_QUEUE: Queue<unknown>;
+  AI:          Ai;
 }
 
-type Stage = "day_7" | "day_30";
+type Stage = "day_1" | "day_7" | "day_30";
 
 const STAGE_OFFSET_DAYS: Record<Stage, number> = {
+  day_1:  1,
   day_7:  7,
   day_30: 30,
 };
 
 const STAGE_SUBJECT: Record<Stage, string> = {
-  day_7:  "We kept your data safe",
-  day_30: "Your budget is still here",
+  day_1:  "Your Compound setup is saved",
+  day_7:  "Quick check-in from Compound",
+  day_30: "Still here if you need us",
 };
 
 interface Candidate {
-  user_id:   string;
-  full_name: string | null;
+  user_id:            string;
+  full_name:          string | null;
+  last_active_method: string | null;
+  ai_opt_out:         number;
 }
 
 const PAGE = 500;
+
+const AI_MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
 
 async function alreadySent(db: D1Database, userId: string, stage: Stage): Promise<boolean> {
   const row = await db
@@ -72,15 +87,17 @@ async function pickCandidates(env: WinbackEnv, stage: Stage, cursor: string): Pr
   const nowIso = new Date().toISOString();
   const { results } = await env.DB_CORE
     .prepare(
-      `SELECT s.user_id, p.full_name
+      `SELECT s.user_id, p.full_name, p.last_active_method, p.ai_opt_out
        FROM subscriptions s
        JOIN profiles p ON p.id = s.user_id
+       LEFT JOIN notification_preferences np ON np.user_id = s.user_id
        LEFT JOIN households h ON h.id = p.household_id AND h.owner_id <> p.id
        LEFT JOIN subscriptions os ON os.user_id = h.owner_id
        WHERE s.status = 'cancelled'
          AND s.stripe_subscription_id IS NOT NULL
          AND s.cancelled_at LIKE ?
          AND p.deletion_scheduled_at IS NULL
+         AND COALESCE(np.product_updates_enabled, 1) = 1
          AND NOT (
            h.id IS NOT NULL
            AND (
@@ -97,6 +114,55 @@ async function pickCandidates(env: WinbackEnv, stage: Stage, cursor: string): Pr
   return results ?? [];
 }
 
+/**
+ * Day-7 personalization: ONE specific, positive observation about the budget
+ * the user left behind, generated from the cancelled setup row's stored
+ * method_data only (Plaid is revoked — there is nothing fresh to fetch).
+ * Returns null on any failure or thin data; the email then falls back to the
+ * generic setup-save copy. Never called for AI-opted-out users.
+ */
+async function generateDay7Observation(env: WinbackEnv, userId: string): Promise<string | null> {
+  try {
+    const setup = await env.DB_CORE
+      .prepare(
+        `SELECT budget_method, method_data, monthly_income_cents FROM budget_setup
+         WHERE user_id = ? AND archived_at IS NULL AND cancelled_at IS NOT NULL LIMIT 1`,
+      )
+      .bind(userId)
+      .first<{ budget_method: string; method_data: string | null; monthly_income_cents: number | null }>();
+    if (!setup?.method_data || setup.method_data === "{}") return null;
+
+    // Cap the JSON we feed the model — method_data is small by design, but a
+    // custom snapshot can be a few KB.
+    const dataSnippet = setup.method_data.slice(0, 4_000);
+
+    const out = (await env.AI.run(AI_MODEL, {
+      messages: [
+        {
+          role: "system",
+          content:
+            "You write one warm, specific, positive sentence about a person's saved budget for a check-in email. " +
+            "Use ONLY facts present in the JSON. Mention one concrete number or named item (a fund, a category, a target) " +
+            "framed as progress they made. Amounts in the JSON are integer cents — convert to dollars. " +
+            "No greeting, no sign-off, no advice, no second sentence. If the data is too thin to say anything specific, reply exactly: NONE",
+        },
+        {
+          role: "user",
+          content: `Budget method: ${setup.budget_method}\nMonthly income cents: ${setup.monthly_income_cents ?? "unknown"}\nSetup data JSON: ${dataSnippet}`,
+        },
+      ],
+      max_tokens: 120,
+    })) as { response?: string };
+
+    const text = out.response?.trim() ?? "";
+    if (!text || /^NONE\b/i.test(text) || text.length < 20 || text.length > 300) return null;
+    return text;
+  } catch (err) {
+    log.warn("day7_observation_failed", { userId, err });
+    return null;
+  }
+}
+
 async function sendStage(env: WinbackEnv, stage: Stage): Promise<number> {
   let cursor = "";
   let sent = 0;
@@ -108,12 +174,21 @@ async function sendStage(env: WinbackEnv, stage: Stage): Promise<number> {
         if (await alreadySent(env.DB_CORE, c.user_id, stage)) continue;
         const firstName = (c.full_name?.split(" ")[0] ?? "there").trim() || "there";
 
+        // Day-7 AI personalization — gated on the AI opt-out flag
+        // (lib/ai/opt-out.ts contract: opted-out users get the
+        // deterministic fallback copy, their data never enters a prompt).
+        const observation =
+          stage === "day_7" && c.ai_opt_out !== 1
+            ? await generateDay7Observation(env, c.user_id)
+            : null;
+
         await env.EMAIL_QUEUE.send({
           type:    "winback",
           stage,
           userId:  c.user_id,
           firstName,
           subject: STAGE_SUBJECT[stage],
+          ...(observation ? { observation } : {}),
         });
 
         await env.DB_CORE
@@ -142,9 +217,10 @@ async function sendStage(env: WinbackEnv, stage: Stage): Promise<number> {
 }
 
 export async function runWinbackCron(env: WinbackEnv): Promise<void> {
-  const [d7, d30] = await Promise.all([
+  const [d1, d7, d30] = await Promise.all([
+    sendStage(env, "day_1"),
     sendStage(env, "day_7"),
     sendStage(env, "day_30"),
   ]);
-  log.info("winback_complete", { day_7: d7, day_30: d30 });
+  log.info("winback_complete", { day_1: d1, day_7: d7, day_30: d30 });
 }

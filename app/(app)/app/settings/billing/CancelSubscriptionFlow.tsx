@@ -26,9 +26,18 @@ type Step = "reason" | "pause" | "confirm" | "done" | "paused";
 interface Props {
   /** Pre-formatted end-of-period date for display, if known. */
   endsAtFormatted: string | null;
+  /** Opener label — defaults to the billing page's quiet link text. */
+  openerLabel?: string;
+  /** "link" (billing page default) or "button" (the /app/settings/cancel
+   *  pre-cancellation screen's single action). */
+  openerVariant?: "link" | "button";
 }
 
-export default function CancelSubscriptionFlow({ endsAtFormatted }: Props) {
+export default function CancelSubscriptionFlow({
+  endsAtFormatted,
+  openerLabel = "Cancel subscription",
+  openerVariant = "link",
+}: Props) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [step, setStep] = useState<Step>("reason");
@@ -111,9 +120,13 @@ export default function CancelSubscriptionFlow({ endsAtFormatted }: Props) {
         ref={openerRef}
         type="button"
         onClick={() => setOpen(true)}
-        className="text-sm text-gray-500 dark:text-ink-50/65 underline underline-offset-2 hover:text-rose-700 dark:hover:text-rose-400 min-h-11 px-2"
+        className={
+          openerVariant === "button"
+            ? "px-5 py-2.5 min-h-11 rounded-lg bg-rose-600 text-white text-sm font-semibold hover:bg-rose-700"
+            : "text-sm text-gray-500 dark:text-ink-50/65 underline underline-offset-2 hover:text-rose-700 dark:hover:text-rose-400 min-h-11 px-2"
+        }
       >
-        Cancel subscription
+        {openerLabel}
       </button>
 
       {open && (

@@ -164,6 +164,17 @@ export async function mapUnmappedTransactions(
   for (const [txnId, r] of mapped) {
     if (r.categoryId) inserts.push({ transactionId: txnId, categoryId: r.categoryId });
   }
+  // Systemic-degradation signal (Gap 7): a sizeable pass where NOTHING met
+  // the confidence threshold points at the prompt/model failing wholesale,
+  // not at individual hard transactions. Grouped per method in Sentry so a
+  // per-method prompt regression is visible. (No merchants — PII.)
+  if (unmapped.length >= 10 && inserts.length === 0) {
+    log.error("ai_confidence_degradation", {
+      userId, attempted: unmapped.length,
+      err: new Error("zero-based mapping pass wrote 0 mappings"),
+      fingerprint: ["ai_confidence_degradation", "zero_based"],
+    });
+  }
   await dbInsertAiMappings(env.DB_CORE, userId, inserts);
   for (const [, r] of mapped) {
     if (!r.categoryId) continue;

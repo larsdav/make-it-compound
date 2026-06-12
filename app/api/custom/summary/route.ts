@@ -15,6 +15,7 @@ import { type NextRequest } from "next/server";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized, notFound, serverError } from "@/lib/api-error";
+import { captureException } from "@/lib/observability";
 import { jsonPrivate } from "@/lib/http-cache";
 import { logger } from "@/lib/log";
 import { buildCustomMonthSummary } from "@/lib/budget-methods/custom/summary";
@@ -39,7 +40,36 @@ export async function GET(req: NextRequest) {
     const monthStart = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}-01`;
 
     let summary = await buildCustomMonthSummary(env, budgetOwnerId, monthStart);
-    if (!summary) return notFound("No custom budget setup");
+    if (!summary) {
+      // The dashboard only requests this for clients whose method is custom
+      // with a COMPLETED setup — no summary means the snapshot/template is
+      // gone underneath them (Gap 7 data-integrity case). Log it with the
+      // coach so support can chase the right account; the client UI shows
+      // the contact-your-coach state on this 404.
+      const [setup, conn] = await Promise.all([
+        env.DB_CORE
+          .prepare(
+            `SELECT completed_at FROM budget_setup
+             WHERE user_id = ? AND archived_at IS NULL AND budget_method = 'custom' LIMIT 1`,
+          )
+          .bind(budgetOwnerId)
+          .first<{ completed_at: string | null }>(),
+        env.DB_CORE
+          .prepare("SELECT coach_id FROM coach_connections WHERE customer_id = ? AND status = 'active' LIMIT 1")
+          .bind(budgetOwnerId)
+          .first<{ coach_id: string }>(),
+      ]);
+      // Only an integrity issue when a COMPLETED custom setup has no summary
+      // behind it — a stray request from a non-custom user is just a 404.
+      if (setup?.completed_at) {
+        captureException(new Error("custom summary missing for custom-method client"), {
+          source: "api/custom/summary",
+          userId: budgetOwnerId,
+          extra:  { coachId: conn?.coach_id ?? null },
+        });
+      }
+      return notFound("No custom budget setup");
+    }
 
     // Lazy AI pass over whatever is still unmapped, then re-aggregate.
     const skipMapping = req.nextUrl.searchParams.get("map") === "0";

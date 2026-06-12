@@ -124,6 +124,13 @@ mobile dashboard, no Server Action behind them):
 | net-worth milestone banner | `GET /api/milestones/net-worth` (+ `DELETE ?key=` to dismiss) — mobile surfaces it on the net-worth screen. Shape `netWorthMilestoneResponseSchema`. |
 | coach session brief (web client page card) | `GET /api/coach/clients/[clientId]/session-brief` (`?refresh=1` regenerates; 4h KV cache; 10/min rate limit per pair). Shape `sessionBriefResponseSchema`. Mobile card: `mobile/components/SessionBriefCard.tsx` on the client dashboard. |
 | `/app/reports` + `ReportsList` (monthly reports list/detail) | `GET /api/reports/monthly?limit=` (list, shape `monthlyReportsListResponseSchema`, each item carries `hasPdf`) · `GET /api/reports/monthly/[month]` (full report) · `GET /api/reports/monthly/[month]/pdf` (streams the cron-rendered PDF from R2; 404 if none). Mobile screen: `apps/mobile/app/(app)/reports.tsx`. |
+| restore-offer interstitial (`/app/onboarding/[method]/restore-offer`, server-rendered) | `GET /api/budget-method/restorable` — the active (incomplete) setup's method + its restorable archived predecessor (`{ archivedSetupId, archivedAt, summaryLine, templateWarning } \| null`); recap built by the shared `lib/budget-methods/restore-summary.ts`. Shape `budgetMethodRestorableResponseSchema`. Mobile screen: `mobile/app/onboarding/restore-offer.tsx`. |
+
+**Budget-method surface is REST-first** (Sprints 1–5 shipped no Server
+Actions): the picker/setup/summary/mapping/change/restore routes are
+documented in [budget-methods.md](budget-methods.md) and consumed verbatim
+by the mobile flows under `mobile/app/onboarding/` + the dashboard sections
+in `mobile/components/method-dashboard/` (Gap 3, 2026-06-11).
 
 ## API conventions (all `/api/*`)
 

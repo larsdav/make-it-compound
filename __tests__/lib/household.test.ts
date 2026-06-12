@@ -15,6 +15,12 @@ jest.mock("@/lib/cf-context", () => ({
   getEnv:      () => env,
   getEnvAsync: () => Promise.resolve(env),
 }));
+// The expired-invite path audit-logs (Gap 7) via a dynamic import — keep it
+// inert so redemption tests don't depend on the audit writer's internals.
+jest.mock("@/lib/audit", () => ({
+  auditAction:   jest.fn().mockResolvedValue(undefined),
+  writeAuditLog: jest.fn().mockResolvedValue(undefined),
+}));
 
 import {
   getUserHousehold,
@@ -288,6 +294,7 @@ describe("redeemHouseholdInvitation — household size cap", () => {
   it("rejects redemption when the household is already at MAX_HOUSEHOLD_MEMBERS", async () => {
     dbCore._stmt.first
       .mockResolvedValueOnce(validInvite)                          // invitation lookup
+      .mockResolvedValueOnce({ household_id: null })               // already-in-household check (Gap 7)
       .mockResolvedValueOnce({ cnt: MAX_HOUSEHOLD_MEMBERS });      // occupancy count — full
 
     const result = await redeemHouseholdInvitation("raw-token", "new-member", env as never);
@@ -301,6 +308,7 @@ describe("redeemHouseholdInvitation — household size cap", () => {
   it("allows redemption when the household has room", async () => {
     dbCore._stmt.first
       .mockResolvedValueOnce(validInvite)                          // invitation lookup
+      .mockResolvedValueOnce({ household_id: null })               // already-in-household check (Gap 7)
       .mockResolvedValueOnce({ cnt: MAX_HOUSEHOLD_MEMBERS - 1 });  // occupancy count — one slot left
     // memberSub lookup (Stripe cancel path) falls through to the default null.
 
@@ -309,5 +317,30 @@ describe("redeemHouseholdInvitation — household size cap", () => {
     expect(result.ok).toBe(true);
     // Membership was written (invitation accepted + profile.household_id set).
     expect(dbCore.batch).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects a redeemer who is already in a different household (Gap 7)", async () => {
+    dbCore._stmt.first
+      .mockResolvedValueOnce(validInvite)                          // invitation lookup
+      .mockResolvedValueOnce({ household_id: "hh-other" });        // already a member elsewhere
+
+    const result = await redeemHouseholdInvitation("raw-token", "new-member", env as never);
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.code).toBe("already_in_household");
+    expect(dbCore.batch).not.toHaveBeenCalled();
+  });
+
+  it("returns the stable expired code for a dead invite (Gap 7)", async () => {
+    dbCore._stmt.first.mockResolvedValueOnce({
+      ...validInvite,
+      expires_at: new Date(Date.now() - 86_400_000).toISOString(), // -1 day
+    });
+
+    const result = await redeemHouseholdInvitation("raw-token", "new-member", env as never);
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.code).toBe("expired");
+    expect(dbCore.batch).not.toHaveBeenCalled();
   });
 });

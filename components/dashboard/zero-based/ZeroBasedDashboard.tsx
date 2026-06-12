@@ -15,6 +15,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { fmtCentsRound } from "@/lib/format";
+import SetupIncompleteSection from "@/components/errors/SetupIncompleteSection";
 import type { ZeroBasedSummaryResponse } from "@/schemas/api/responses";
 
 function barColor(spent: number, budget: number): string {
@@ -88,6 +89,13 @@ export default function ZeroBasedDashboard() {
         </div>
       </section>
     );
+  }
+
+  // Completed setup but the category table is empty (Gap 7) — the summary
+  // route logs the integrity hit; here we show "finish your setup" instead
+  // of an all-zero budget that looks broken.
+  if (data.categories.length === 0) {
+    return <SetupIncompleteSection reason="missing_data" continueHref="/app/onboarding/zero-based" />;
   }
 
   const expected = data.monthlyIncomeCents ?? data.incomeAssignedCents;

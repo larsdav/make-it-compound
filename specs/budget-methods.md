@@ -122,13 +122,30 @@ drains.
   do not add new feature flags for budget-method features. Access control is
   `coach_settings.allow_client_choice` + `coach_connections.budget_method`
   where needed.
-- **Active setup = `budget_setup WHERE archived_at IS NULL` (Sprint 5).**
-  Every `budget_setup` query MUST carry this filter — archived rows are
-  historical setups from method changes and must never appear in active
-  views (dashboard, coach rollups, onboarding resume, completion stamps).
-  One ACTIVE row per user is enforced by the partial unique index
-  `idx_budget_setup_active_user`; `dbUpsertBudgetSetup` targets
-  `ON CONFLICT(user_id) WHERE archived_at IS NULL`.
+- **Active setup = `budget_setup WHERE archived_at IS NULL AND cancelled_at
+  IS NULL` (Sprint 5 + Gap 5).** Every user-visible `budget_setup` read MUST
+  carry both filters — archived rows are historical setups from method
+  changes; `cancelled_at` (migration 0092) marks a setup belonging to a
+  cancelled subscription (preserved, restorable for 12 months, see
+  Cancellation below) and must never appear in active views (dashboard,
+  coach rollups, onboarding resume, completion stamps). Both stamps can
+  coexist (a user who changed method, then cancelled). One current row per
+  user is enforced by the partial unique index `idx_budget_setup_active_user
+  (user_id) WHERE archived_at IS NULL` — a cancelled row still OCCUPIES that
+  slot (deliberate: nothing can create a second setup while cancelled), so
+  SLOT-management writes (`dbUpsertBudgetSetup`'s
+  `ON CONFLICT(user_id) WHERE archived_at IS NULL`, `changeBudgetMethod`'s
+  active-row lookup) filter on `archived_at` only; they're unreachable by
+  cancelled (gated-out) users anyway.
+- **Cancellation stamps, never deletes (Gap 5).** On
+  `customer.subscription.deleted`, `applyCancellationLifecycle`
+  (`lib/billing/cancellation-lifecycle.ts`) sets `cancelled_at` on the
+  current setup, snapshots the method to `profiles.last_active_method` (read
+  by `/app/reactivate` + the dashboard welcome-back banner), and leaves
+  every method raw-data table intact. Reactivation within 12 months clears
+  `cancelled_at` (pure un-cancel); past 12 months the row is archived with
+  `archived_reason = 'expired'` and the user re-onboards fresh. Full flow:
+  [specs/subscriptions-and-billing.md](subscriptions-and-billing.md).
 - **Method changes archive, never delete (Sprint 5).** A change stamps
   `archived_at` + `archived_reason` ('method_change' for client-initiated,
   'coach_reset' for the coach forceReset, 'abandoned' for the incomplete
@@ -148,7 +165,13 @@ drains.
   `not_restorable`; it would bypass the coach's decision), and incomplete
   archived setups never produce an offer (restart clean instead). Restore
   also requires the active setup to be incomplete (409 `already_complete`)
-  and on the same method (400 `method_mismatch`). A CUSTOM restore whose
+  and on the same method (400 `method_mismatch`). Setups archived more than
+  **12 months ago are expired** (Gap 7, `RESTORE_MAX_AGE_DAYS` in
+  lib/budget-methods/method-change.ts): `findRestorableSetup` excludes them
+  (no restore offer — "start fresh" is the only path) and a direct restore
+  POST returns 403 with the stable code `setup_expired` (the offer UI swaps
+  to the `SetupExpired` state if the page sat open across the boundary). A
+  CUSTOM restore whose
   snapshot references buckets the coach has since removed from the live
   template returns 409 `stale_buckets` (stale bucket names in `issues`) until
   the client acknowledges with `force: true` (Gap 11) — the restore then
@@ -168,10 +191,16 @@ drains.
 - **Self-serve change is gated by `allow_client_choice` (Sprint 5).** A
   coached client whose coach has choice OFF gets the coach-managed message
   ("bring it up in your next session" — no button, no ticket) and the API
-  rejects with the stable code `coach_controls_method` (403). A flip to OFF
+  rejects with the stable code `coach_controls_method` (403). The rejection
+  is EXPECTED behavior — never logged to Sentry, but audited as
+  `method_change.blocked_by_coach` (Gap 7) so support can see repeated
+  attempts against a coach-managed method. A flip to OFF
   after a completed change never reverts it — only NEW attempts are blocked.
   Other stable codes: `same_method`, and restore's `not_found` /
-  `not_restorable` / `method_mismatch` / `already_complete`.
+  `not_restorable` / `setup_expired` / `method_mismatch` /
+  `already_complete`. The full code constants live in
+  `lib/api/errors.ts` (`METHOD_ERROR_CODES`) with the Zod schema for the
+  `{ error, code?, issues? }` wire shape.
 - **Coach visibility on client changes (Sprint 5):** the change flags
   `coach_connections.method_changed_at` + `method_changed_reviewed = 0`
   (roster banner "changed methods on [date] — review recommended", dismissed
@@ -459,6 +488,12 @@ drains.
   `idx_budget_setup_active_user (user_id) WHERE archived_at IS NULL`;
   archived_reason CHECKed 'method_change' | 'coach_reset' | 'user_request' |
   'abandoned'. Plus `idx_budget_setup_user` for archived-history lookups.
+- `budget_setup.cancelled_at` (0092, table rebuild) — subscription
+  cancellation stamp, orthogonal to archived_at; 'expired' added to the
+  archived_reason CHECK (a cancelled setup that aged past the 12-month
+  restore window at reactivation). Same migration adds
+  `profiles.last_active_method` / `reactivated_at` / `reactivation_count`
+  and `coach_connections.inactive_at` (client-cancellation soft-pause).
 - `budget_method_history` (0088) — id, user_id FK profiles CASCADE,
   from_method (NULL on first setup and restores), to_method, changed_by
   (CHECKed 'user' | 'coach'), budget_setup_id (the row archived by the
@@ -693,6 +728,16 @@ back 409 `stale_buckets` (Gap 11): the actions component shows the coach-
 removed bucket names in an amber warning and swaps the primary button to
 "Restore anyway", which re-POSTs with `{ force: true }`.
 
+The interstitial's data has a REST mirror for mobile (Gap 3, 2026-06-11):
+`GET /api/budget-method/restorable` → `BudgetMethodRestorableResponse`
+`{ method, restorable: { archivedSetupId, archivedAt, summaryLine,
+templateWarning } | null }` — the active (incomplete) setup's method plus
+its restorable predecessor; `restorable` is null when no offer applies
+(no active setup, setup already complete, or nothing restorable). The
+one-line recap is built by the shared
+`lib/budget-methods/restore-summary.ts` `summarizeRestorableSetup` (used by
+the web page AND the route, so the two surfaces can't drift).
+
 **Existing-user migration (`/app/welcome-back`)** — the dashboard guard sends
 a consumer with no active setup row here on their first method-less `/app`
 load (later loads go to the method picker). The page stamps
@@ -839,6 +884,39 @@ reviewed).
 - Migration: transient D1 failure on the guard read → fail open to the
   dashboard (never a redirect off a failed read); the welcome-back page
   re-validates everything itself, so a stale redirect self-corrects.
+
+## Error states (Gap 7)
+
+Shared error UI lives in `components/errors/` (`MethodNotSetError`,
+`AIUnavailableCard`, `SetupIncompleteSection`, `HouseholdInviteError`,
+`CoachManagedMethod`, `TemplateUnavailable`, `SetupExpired`) — plain-English
+headline (never the word "error"), a reason when safe, a clear next action;
+never a stack trace or internal code slug. The `{ error, code?, issues? }`
+wire shape is pinned by `apiErrorResponseSchema` in `lib/api/errors.ts`
+(with `METHOD_ERROR_CODES` / `HOUSEHOLD_INVITE_ERROR_CODES` constants).
+Sentry decisions live with the CALLERS; `captureException`/`log.error`
+accept a `fingerprint: string[]` field that overrides stack-trace grouping
+(applied in both the consumer-worker capture and the main→consumer
+`/__sentry-forward` path).
+
+| State | User sees | Sentry |
+|---|---|---|
+| Method not set (new user) | Dashboard guard redirects to onboarding; settings card shows `MethodNotSetError` | No — expected |
+| Completed setup with unsupported `budget_method` | Dashboard "needs to be reset" card → settings change flow (the repair path; the picker would bounce a completed setup) | Yes — `['method_not_implemented', method]` |
+| `MethodNotImplementedError` in AI summaries | Session prep: 503 `ai_unavailable` → "Unable to generate prep" + retry; consumer surfaces: neutral fallback | Yes — `['method_not_implemented', method]` |
+| AI summary generation fails | Consumer: quiet `AIUnavailableCard` (auto-retries next load); coach slide-over: retry variant | Yes — `['ai_summary_failure', method]` |
+| AI mapping pass writes 0 of ≥10 candidates | Existing "Needs a category" manual list | Yes — `['ai_confidence_degradation', method]` (systemic prompt-degradation signal) |
+| Zero-based setup complete but 0 categories | `SetupIncompleteSection` ("finish your setup") in place of the method section | Yes — integrity (only when completed) |
+| Custom template missing mid-onboarding (coach connected) | `TemplateUnavailable` full screen, "Message your coach" CTA (no silent bounce to the picker; no-coach still redirects) | Yes — coachId + clientId |
+| Custom summary 404 for a completed custom client | Dashboard `TemplateUnavailable`; coach roster shows the "Custom template missing — action needed" badge (derived: method custom + setupComplete + no custom rollup) | Yes — coachId + clientId |
+| Method change blocked by coach | `coach_controls_method` toast / `CoachManagedMethod` settings copy | No — audited `method_change.blocked_by_coach` |
+| Restore >12 months old | No offer; direct POST 403 `setup_expired` → `SetupExpired` ("start fresh") | No — expected |
+| Restore of a coach reset | 403 `not_restorable` | No — expected |
+| Household invite expired / redeemed / full / own / already-in-household | Silent redemption failure carries `?household_invite_error=<code>` to `/app`, which renders the `HouseholdInviteError` banner; invite POST returns the same stable codes | No — expired is audited `household.invite_expired` |
+
+Household redemption also enforces **one household at a time** (Gap 7): a
+redeemer whose profile already carries a different `household_id` is rejected
+with `already_in_household` — no silent household hop.
 
 ## Implementing files
 

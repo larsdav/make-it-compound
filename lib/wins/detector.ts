@@ -182,13 +182,22 @@ async function goalContributionWin(
   env:    WinDetectorDeps,
 ): Promise<DetectedWin | null> {
   const weekStart = mondayOfThisWeek();
-  const { contribSc } = await resolveScope(userId, env);
+  const { contribSc, householdId } = await resolveScope(userId, env);
+  // sharedResourceWhere emits unqualified columns and a variable bind count
+  // (2 with a household, 1 without). Both `savings_goal_contributions` and
+  // `goals` carry household_id/user_id, so qualify to `c.` to avoid an
+  // ambiguous-column error, and keep the placeholder count in lockstep with
+  // contribSc.binds — hardcoding the two-? form crashed solo users with
+  // "Wrong number of parameter bindings".
+  const scopeWhere = householdId
+    ? "(c.household_id = ? OR (c.household_id IS NULL AND c.user_id = ?))"
+    : "c.user_id = ?";
   const { results } = await env.DB_CORE
     .prepare(
       `SELECT c.amount_cents, c.note, g.name, g.type
        FROM savings_goal_contributions c
        JOIN goals g ON g.id = c.goal_id
-       WHERE (c.household_id = ? OR (c.household_id IS NULL AND c.user_id = ?))
+       WHERE ${scopeWhere}
          AND c.contributed_at >= ?
        ORDER BY c.amount_cents DESC LIMIT 1`,
     )

@@ -83,11 +83,15 @@ runs off the request path so user requests never block.
 - `trial-emails.ts`, `stale-items.ts`, `meeting-cadence.ts`, `wins.ts`,
   `enrich-drain.ts` (≤250/day), `fund-metrics-drain.ts`, `audit-integrity.ts`,
   `heartbeat.ts`, `alert-email.ts`.
-- `winback.ts` — `runWinbackCron`, daily in the 09:00 UTC dispatcher: win-back
-  emails to paid-then-cancelled consumers at +7d ("We kept your data safe") and
-  +30d via EMAIL_QUEUE (`type:"winback"`). Dedup via `notification_log`
-  (`winback:<stage>:%`); resubscribed/household-covered/deletion-scheduled
-  users excluded. The daily 02:00 cron additionally archives cancelled coaches'
+- `winback.ts` — `runWinbackCron`, daily in the 09:00 UTC dispatcher (Gap 5):
+  re-engagement emails to paid-then-cancelled consumers at +1d ("Your Compound
+  setup is saved"), +7d (AI-personalized check-in — one positive observation
+  generated via Workers AI from the cancelled setup's stored method_data;
+  generic fallback on AI failure or `ai_opt_out`), and +30d ("Still here if
+  you need us" — final) via EMAIL_QUEUE (`type:"winback"`). Dedup via
+  `notification_log` (`winback:<stage>:%`); resubscribed (status no longer
+  `cancelled`), unsubscribed (`product_updates_enabled = 0`),
+  household-covered, and deletion-scheduled users excluded. The daily 02:00 cron additionally archives cancelled coaches'
   `session_notes` to R2 at 90 days (`archiveCancelledCoachSessionNotes`).
 
 ### Main worker

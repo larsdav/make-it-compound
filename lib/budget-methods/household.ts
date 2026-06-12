@@ -67,7 +67,7 @@ export const getBudgetView = cache(async function getBudgetView(
   const { results } = await env.DB_CORE
     .prepare(
       `SELECT user_id FROM budget_setup
-       WHERE user_id IN (?, ?) AND archived_at IS NULL`,
+       WHERE user_id IN (?, ?) AND archived_at IS NULL AND cancelled_at IS NULL`,
     )
     .bind(userId, scope.ownerId)
     .all<{ user_id: string }>();

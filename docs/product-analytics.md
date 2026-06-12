@@ -77,7 +77,10 @@ covers single, bulk and resend-free creation paths), `coach_client_invitation_ac
 `subscription_upgraded`/`subscription_downgraded` on plan change (consumer:
 monthly↔annual; coach: starter<growth<pro rank); `subscription_cancelled` on
 `customer.subscription.deleted`; `subscription_payment_failed` on
-`invoice.payment_failed`.
+`invoice.payment_failed`; `subscription_reactivated` (Gap 5) when a consumer
+subscription transitions back to active/trialing from a locally-cancelled row
+(metadata: `expired` — saved setup past the 12-month window —
+and `needs_plaid_reconnect`).
 
 **Ask Compound:** `ask_off_topic` — fired in `lib/ai/ask.ts` when the classify
 step returns `intent:"off_topic"` and the request short-circuits (no answer

@@ -163,11 +163,22 @@ type EmailQueueMessage =
   | { type: "win_of_week"; userId: string; firstName: string; subject: string; winTitle: string; winNarrative: string; unsubToken: string }
   | { type: "monthly_report"; userId: string; firstName: string; subject: string; report: unknown; month: string; unsubToken: string }
   | { type: "trial_email"; userId: string; firstName: string; subject: string; stage: "day_4" | "day_6" | "day_7" }
-  // Post-cancellation win-back sequence (src/workers/cron/winback.ts):
-  | { type: "winback"; userId: string; firstName: string; subject: string; stage: "day_7" | "day_30" }
+  // Post-cancellation re-engagement sequence (src/workers/cron/winback.ts).
+  // `observation` is the day-7 AI-personalized line (one positive fact about
+  // the saved budget); absent = render the generic fallback copy.
+  | { type: "winback"; userId: string; firstName: string; subject: string; stage: "day_1" | "day_7" | "day_30"; observation?: string }
   // Sent by the Stripe webhook when a coach's subscription actually ends —
   // one per active client. Deliberately reason-free.
   | { type: "coach_cancelled_client_notice"; userId: string; coachName: string }
+  // Client-subscription lifecycle notices to the COACH (userId = coach id;
+  // lib/billing/cancellation-lifecycle.ts). First name only, no reason.
+  | { type: "client_cancelled"; userId: string; clientName: string }
+  | { type: "client_reactivated"; userId: string; clientName: string }
+  // Household-owner subscription lifecycle notices to MEMBERS (userId =
+  // member id). Access itself is revoked/restored by gateForApp bundling —
+  // these only explain what happened.
+  | { type: "household_owner_cancelled"; userId: string; ownerName: string }
+  | { type: "household_access_restored"; userId: string; ownerName: string }
   // Annual-renewal reminder (Terms §10b ARL compliance) — transactional, no
   // unsubscribe header by design.
   | { type: "renewal_reminder"; userId: string; firstName: string; renewsAt: string; amountUsd: number };
@@ -930,13 +941,34 @@ ${footerHtml}
         ),
       };
     case "winback": {
-      const body = msg.stage === "day_7"
-        ? `You cancelled your Compound subscription last week — no hard feelings. Just so you know: your budget, categories, goals, and transaction history are all exactly where you left them. Resubscribe any time at the same price and pick up where you left off.`
-        : `It's been a month since you left Compound. Your budget and history are still safe and waiting — one click and you're back in, at the same price as before.`;
+      // Day 1: state the retention hook once, no guilt. Day 7: the AI
+      // observation when the cron produced one, else a generic check-in.
+      // Day 30: brief, warm, final — the user leaves the sequence after this.
+      const paragraphs =
+        msg.stage === "day_1"
+          ? [
+              `Your subscription has ended, but your budget setup is saved. If you come back within 12 months, you can restore your full setup right where you left off.`,
+            ]
+          : msg.stage === "day_7"
+          ? msg.observation
+            ? [
+                escapeHtml(msg.observation),
+                `That progress is saved and waiting — resubscribe any time within 12 months and pick up right where you left off.`,
+              ]
+            : [
+                `Just checking in — your budget, categories, goals, and transaction history are all exactly where you left them. Resubscribe any time within 12 months and pick up where you left off.`,
+              ]
+          : [
+              `Just a note — your Compound setup is still saved and your door is always open. No pressure.`,
+              `If life got expensive or complicated, that's exactly when a budget is most useful.`,
+            ];
+      const ctaLabel = msg.stage === "day_30" ? "Come back" : "Reactivate";
       return {
-        subject: msg.subject,
+        subject: msg.stage === "day_7" && msg.observation
+          ? `${msg.subject}: ${msg.observation.slice(0, 60)}${msg.observation.length > 60 ? "…" : ""}`
+          : msg.subject,
         html: wrap(
-          `<p>Hey ${escapeHtml(msg.firstName)},</p><p>${body}</p><p><a href="${siteUrl}/app/settings/billing" style="display:inline-block;padding:12px 20px;background:#085041;color:#fff;text-decoration:none;border-radius:12px;font-weight:600">Reactivate my account</a></p>`,
+          `<p>Hi ${escapeHtml(msg.firstName)},</p>${paragraphs.map((p) => `<p>${p}</p>`).join("")}<p><a href="${siteUrl}/app/reactivate" style="display:inline-block;padding:12px 20px;background:#085041;color:#fff;text-decoration:none;border-radius:12px;font-weight:600">${ctaLabel} →</a></p><p style="color:#6b7280;font-size:13px">— The Compound team</p>`,
           unsubToken ? unsubFooterDb(unsubToken, "product_updates", siteUrl) : "",
         ),
       };
@@ -952,6 +984,34 @@ ${footerHtml}
         ),
       };
     }
+    case "client_cancelled":
+      return {
+        subject: "A client's subscription has ended",
+        html: wrap(
+          `<p>${escapeHtml(msg.clientName)}'s subscription has ended. Their data is preserved — nothing was deleted.</p><p>Their card in your dashboard now shows a "Subscription ended" badge. If they resubscribe, your coaching connection will be restored automatically.</p><p><a href="${siteUrl}/coach" style="display:inline-block;padding:12px 20px;background:#085041;color:#fff;text-decoration:none;border-radius:12px;font-weight:600">Open your dashboard</a></p>`,
+        ),
+      };
+    case "client_reactivated":
+      return {
+        subject: "A client is back on Compound",
+        html: wrap(
+          `<p>Good news — ${escapeHtml(msg.clientName)} has resubscribed to Compound. Your coaching connection is active again and their saved budget setup has been restored.</p><p><a href="${siteUrl}/coach" style="display:inline-block;padding:12px 20px;background:#085041;color:#fff;text-decoration:none;border-radius:12px;font-weight:600">Open your dashboard</a></p>`,
+        ),
+      };
+    case "household_owner_cancelled":
+      return {
+        subject: "Your shared budget access is paused",
+        html: wrap(
+          `<p>${escapeHtml(msg.ownerName)}'s subscription has ended. Your access to the shared budget has been paused.</p><p>If they resubscribe, your access will be restored automatically. You can also start a subscription of your own any time.</p><p><a href="${siteUrl}/pricing" style="display:inline-block;padding:12px 20px;background:#085041;color:#fff;text-decoration:none;border-radius:12px;font-weight:600">See plans</a></p>`,
+        ),
+      };
+    case "household_access_restored":
+      return {
+        subject: "Your shared budget access is back",
+        html: wrap(
+          `<p>${escapeHtml(msg.ownerName)} has resubscribed to Compound — your access to the shared budget has been restored. Welcome back!</p><p><a href="${siteUrl}/app" style="display:inline-block;padding:12px 20px;background:#085041;color:#fff;text-decoration:none;border-radius:12px;font-weight:600">Open your dashboard</a></p>`,
+        ),
+      };
     case "coach_cancelled_client_notice":
       return {
         subject: "An update about your coaching connection",
@@ -1168,11 +1228,17 @@ async function handleSentryForward(request: Request, env: ConsumerEnv): Promise<
     if (mod) tags.module = mod;
     const uid = body.fields && typeof body.fields.userId === "string" ? body.fields.userId : undefined;
     const user = uid ? { id: uid } : undefined;
+    // Explicit grouping key forwarded from the main worker (Gap 7) — e.g.
+    // ['ai_summary_failure', method] groups AI failures per budget method.
+    const rawFp = body.fields?.fingerprint;
+    const fingerprint = Array.isArray(rawFp) && rawFp.every((f) => typeof f === "string")
+      ? (rawFp as string[])
+      : undefined;
 
     const synth = new Error(body.err.msg ?? body.event);
     synth.name  = body.err.name ?? "Error";
     if (body.err.stack) synth.stack = body.err.stack;
-    Sentry.captureException(synth, { level: "error", tags, extra: body.fields ?? {}, user });
+    Sentry.captureException(synth, { level: "error", tags, extra: body.fields ?? {}, user, fingerprint });
   } catch (err) {
     log.warn("sentry_forward_failed", { evt: body.event, err: err instanceof Error ? err.message : String(err) });
   }

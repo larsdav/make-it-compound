@@ -34,6 +34,31 @@ export const CODE_MESSAGES: Record<string, string> = {
   missing_from:         "Pick a category to move money from.",
   missing_to:           "Pick a category to move money to.",
   insufficient:         "That category doesn't have enough left to cover this.",
+  // Budget methods (Gap 3 — stable slugs from the method/setup routes)
+  owner_only:           "Your partner manages this budget — they can make this change.",
+  method_locked:        "Your coach has chosen your budgeting method.",
+  coach_controls_method: "Your coach manages your budget method — bring it up in your next session.",
+  method_unavailable:   "That method isn't available right now.",
+  already_complete:     "Your budget setup is already complete.",
+  income_missing:       "Add your monthly income first.",
+  income_mismatch:      "Your category budgets need to add up to exactly your income.",
+  percentages_invalid:  "The three percentages need to add up to exactly 100.",
+  allocation_mismatch:  "Your bucket targets need to line up with your income.",
+  targets_invalid:      "One of the bucket targets didn't look right. Reload and try again.",
+  no_coach_template:    "Your coach hasn't published their custom framework yet.",
+  not_restorable:       "That setup can't be restored.",
+  setup_expired:        "Your previous setup has expired — it's been more than 12 months. Start fresh with a new setup.",
+  same_method:          "That's already your budget method.",
+  stale_buckets:        "Your coach's framework has changed since you last used it.",
+  category_not_found:   "That category no longer exists. Pull to refresh and try again.",
+  bucket_not_found:     "That bucket no longer exists. Pull to refresh and try again.",
+  setup_not_found:      "Your budget setup couldn't be found. Pull to refresh and try again.",
+  method_mismatch:      "That setup belongs to a different budget method.",
+  // Household invites (Gap 7 — stable slugs from /api/household/invite)
+  self_invite:          "You can't invite yourself — enter your partner's email instead.",
+  too_many_pending:     "You can share your budget with one partner at a time. Remove a pending invitation before sending another.",
+  household_full:       "This household is full, so a new invite can't be sent or accepted.",
+  already_in_household: "You're already sharing a budget. You can only be in one household at a time.",
 };
 
 /**

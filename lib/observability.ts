@@ -31,6 +31,11 @@ export interface ObservabilityContext {
   userId?:    string | null;
   /** Route or component name, e.g. "api/coach/stripe/checkout". */
   source?:    string;
+  /** Explicit Sentry grouping key. Use when the stack trace is the WRONG
+   *  grouping axis — e.g. AI summary failures group per budget method
+   *  (['ai_summary_failure', method]) so a Plan Ahead prompt regression is
+   *  visible separately from a zero-based one (Gap 7). */
+  fingerprint?: string[];
   /** Free-form extra fields. Will be JSON-stringified — keep it small. */
   extra?:     Record<string, unknown>;
 }
@@ -50,6 +55,7 @@ export function captureException(err: unknown, context: ObservabilityContext = {
     source:    context.source ?? "unknown",
     userId:    context.userId ?? null,
     requestId: context.requestId,
+    fingerprint: context.fingerprint,
     error:     err instanceof Error ? { name: err.name, message: err.message, stack: err.stack } : { value: err },
     extra:     context.extra,
   };
@@ -67,6 +73,7 @@ export function captureMessage(message: string, level: LogLevel = "info", contex
     source:    context.source ?? "unknown",
     userId:    context.userId ?? null,
     requestId: context.requestId,
+    fingerprint: context.fingerprint,
     message,
     extra:     context.extra,
   };

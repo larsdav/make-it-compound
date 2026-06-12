@@ -49,6 +49,26 @@ export type {
   MethodPickerResponse,
   ZeroBasedSetupStateResponse,
   ZeroBasedSummaryResponse,
+  // Budget methods (50/30/20 + method-aware AI) — Sprint 3, 2026-06-11
+  FiftyThirtyTwentyBucketWire,
+  ClientFiftyThirtyTwentySummaryResponse,
+  FiftyThirtyTwentySetupStateResponse,
+  FiftyThirtyTwentySummaryResponse,
+  // Budget methods (custom coach-defined) — Sprint 4, 2026-06-11
+  CustomTargetTypeWire,
+  CustomColorRampWire,
+  CustomMappingSourceWire,
+  CustomTemplateBucketWire,
+  ClientCustomSummaryResponse,
+  CoachCustomTemplateResponse,
+  CustomSetupStateResponse,
+  CustomSummaryResponse,
+  // Budget methods (customer-initiated method change) — Sprint 5, 2026-06-11
+  BudgetMethodSettingsResponse,
+  BudgetMethodChangeResponse,
+  BudgetMethodInitializeResponse,
+  BudgetMethodRestoreResponse,
+  BudgetMethodRestorableResponse,
 } from "../../../schemas/api/responses";
 
 /** Budget envelope status used by BudgetProgressBar + getBudgetStatus().

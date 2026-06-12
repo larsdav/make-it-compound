@@ -6,7 +6,7 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { getAppBundlingState } from "@/lib/coach/bundling";
 import BillingPortalButton from "./BillingPortalButton";
 import CheckoutButtons from "./CheckoutButtons";
-import CancelSubscriptionFlow, { ResumeSubscriptionButton } from "./CancelSubscriptionFlow";
+import { ResumeSubscriptionButton } from "./CancelSubscriptionFlow";
 import { AnnualUpsellBanner } from "@/components/app/AnnualUpsellBanner";
 import { getUserHousehold, getHouseholdMembers } from "@/lib/household";
 
@@ -373,7 +373,14 @@ export default async function BillingPage({
             <BillingPortalButton />
             {!isPendingCancellation && sub?.status !== "paused" && sub?.stripe_subscription_id && (
               <div className="mt-4 pt-4 border-t border-stone-100 dark:border-white/8">
-                <CancelSubscriptionFlow endsAtFormatted={endsAtFormatted ?? (sub?.current_period_ends_at ? new Date(sub.current_period_ends_at).toLocaleDateString("en-US", { timeZone: tz }) : null)} />
+                {/* Pre-cancellation screen (Gap 5): states what's lost and what's
+                    kept before the reason/pause/confirm flow. */}
+                <Link
+                  href="/app/settings/cancel"
+                  className="text-sm text-gray-500 dark:text-ink-50/65 underline underline-offset-2 hover:text-rose-700 dark:hover:text-rose-400 min-h-11 inline-flex items-center px-2"
+                >
+                  Cancel subscription
+                </Link>
               </div>
             )}
           </>

@@ -129,6 +129,12 @@ function forwardToSentry(
     : typeof rest.userId === "number" ? String(rest.userId)
     : undefined;
   const user = userId ? { id: userId } : undefined;
+  // Explicit grouping key (Gap 7): a `fingerprint: string[]` log field
+  // overrides stack-trace grouping — e.g. AI summary failures group per
+  // budget method so per-method prompt regressions are visible.
+  const fingerprint = Array.isArray(rest.fingerprint) && rest.fingerprint.every((f) => typeof f === "string")
+    ? (rest.fingerprint as string[])
+    : undefined;
 
   const work = (async () => {
     try {
@@ -143,12 +149,12 @@ function forwardToSentry(
 
       if (Sentry && Sentry.getClient()) {
         if (rawErr instanceof Error) {
-          Sentry.captureException(rawErr, { level: "error", tags, extra: rest, user });
+          Sentry.captureException(rawErr, { level: "error", tags, extra: rest, user, fingerprint });
         } else {
           const detail = stringifyErr(rawErr);
           const synth = new Error(`${event}: ${detail}`);
           synth.name = "LoggedError";
-          Sentry.captureException(synth, { level: "error", tags, extra: { ...rest, originalErr: detail }, user });
+          Sentry.captureException(synth, { level: "error", tags, extra: { ...rest, originalErr: detail }, user, fingerprint });
         }
         return;
       }

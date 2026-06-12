@@ -23,6 +23,7 @@ import { invalidateCategoriesForHousehold } from "@/lib/categories-cache";
 import { invalidateGateCache, invalidateProfileCache } from "@/lib/subscription";
 import { trackEvent } from "@/lib/analytics/events";
 import { logger } from "@/lib/log";
+import type { HouseholdInviteErrorCode } from "@/lib/api/errors";
 
 const log = logger.child({ module: "lib.household" });
 
@@ -183,6 +184,9 @@ export async function ensureHousehold(
 export interface InviteResult {
   ok:     boolean;
   reason?: string;
+  /** Stable machine-readable slug (Gap 7) — clients and the post-login
+   *  redemption banner branch on this, never on `reason` text. */
+  code?:  HouseholdInviteErrorCode;
 }
 
 /**
@@ -201,7 +205,7 @@ export async function createHouseholdInvitation(
 ): Promise<InviteResult> {
   // Can't invite yourself
   if (invitedEmail.toLowerCase() === ownerEmail.toLowerCase()) {
-    return { ok: false, reason: "You cannot invite yourself." };
+    return { ok: false, reason: "You cannot invite yourself.", code: "self_invite" };
   }
 
   const householdId = await ensureHousehold(ownerId, householdName, env);
@@ -216,7 +220,7 @@ export async function createHouseholdInvitation(
     .first<{ cnt: number }>();
 
   if ((pendingCount?.cnt ?? 0) >= 5) {
-    return { ok: false, reason: "Too many pending invitations. Revoke one before sending another." };
+    return { ok: false, reason: "Too many pending invitations. Revoke one before sending another.", code: "too_many_pending" };
   }
 
   // Reject if the household is already at capacity. Counts non-owner members;
@@ -232,7 +236,7 @@ export async function createHouseholdInvitation(
     .bind(householdId, ownerId)
     .first<{ cnt: number }>();
   if ((memberCount?.cnt ?? 0) >= MAX_HOUSEHOLD_MEMBERS - 1) {
-    return { ok: false, reason: `Household is full (max ${MAX_HOUSEHOLD_MEMBERS} including you).` };
+    return { ok: false, reason: `Household is full (max ${MAX_HOUSEHOLD_MEMBERS} including you).`, code: "household_full" };
   }
 
   const token     = crypto.randomUUID().replace(/-/g, "");
@@ -298,10 +302,34 @@ export async function redeemHouseholdInvitation(
     .bind(tokenHash)
     .first<{ id: string; household_id: string; invited_by: string; expires_at: string; accepted_at: string | null; created_at: string }>();
 
-  if (!inv) return { ok: false, reason: "Invalid invitation token." };
-  if (inv.accepted_at) return { ok: false, reason: "Invitation already redeemed." };
-  if (new Date(inv.expires_at) < new Date()) return { ok: false, reason: "Invitation has expired." };
-  if (inv.invited_by === userId) return { ok: false, reason: "Owner cannot accept their own invitation." };
+  if (!inv) return { ok: false, reason: "Invalid invitation token.", code: "invalid_token" };
+  if (inv.accepted_at) return { ok: false, reason: "Invitation already redeemed.", code: "already_redeemed" };
+  if (new Date(inv.expires_at) < new Date()) {
+    // Expected lifecycle event, not an error — audit only (Gap 7), so support
+    // can see "user clicked a dead link" without a Sentry issue.
+    const { auditAction } = await import("@/lib/audit");
+    void auditAction({
+      userId,
+      action:       "household.invite_expired",
+      resourceType: "household",
+      resourceId:   inv.household_id,
+      success:      false,
+      metadata:     { invitation_id: inv.id, expired_at: inv.expires_at },
+    });
+    return { ok: false, reason: "Invitation has expired.", code: "expired" };
+  }
+  if (inv.invited_by === userId) return { ok: false, reason: "Owner cannot accept their own invitation.", code: "own_invite" };
+
+  // One household at a time (Gap 7): a user already sharing a budget can't
+  // silently hop households by redeeming a second invite — they must leave
+  // their current household first.
+  const existing = await env.DB_CORE
+    .prepare("SELECT household_id FROM profiles WHERE id = ? LIMIT 1")
+    .bind(userId)
+    .first<{ household_id: string | null }>();
+  if (existing?.household_id && existing.household_id !== inv.household_id) {
+    return { ok: false, reason: "You're already in a household.", code: "already_in_household" };
+  }
 
   // Capacity re-check (the real enforcement point — see MAX_HOUSEHOLD_MEMBERS).
   // The invite-time check counts current members, but pending invites don't

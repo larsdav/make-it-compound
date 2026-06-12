@@ -434,9 +434,21 @@ spec; these are the short enforce-in-review versions kept in always-on context.
   deterministic fallback. Gate map + rationale: [specs/ai-features.md](specs/ai-features.md).
   Admin toggles it from `/admin/users` (audited).
 - **API error shape.** All NEW `/api/*` routes MUST return `{ error, code?, issues? }`
-  via the `apiError()` helper in `lib/api-error.ts`. Migration of the legacy
+  via the `apiError()` helper in `lib/api-error.ts`. The wire shape is pinned
+  by `apiErrorResponseSchema` in [lib/api/errors.ts](lib/api/errors.ts) (Gap 7),
+  which also holds the stable method-system + household-invite code constants —
+  codes are part of the mobile contract, never rename one. Migration of the legacy
   routes is incremental — convert as you touch them (14 remain as of 2026-06-09;
   see docs/codebase-audit-2026-06-09.md §1.4 — webhooks/beacons stay bespoke).
+- **Method-system error states (Gap 7).** Shared error UI lives in
+  `components/errors/` (MethodNotSetError, AIUnavailableCard,
+  SetupIncompleteSection, HouseholdInviteError, CoachManagedMethod,
+  TemplateUnavailable, SetupExpired) — plain-English headline, clear next
+  action, never a stack trace or code slug. Sentry grouping for AI/method
+  failures is per-METHOD via the `fingerprint: string[]` log field
+  (`['ai_summary_failure', method]`, `['method_not_implemented', method]`,
+  `['ai_confidence_degradation', method]`). Full state→UI→Sentry table:
+  [specs/budget-methods.md](specs/budget-methods.md) §Error states.
 - **User-facing error copy lives in [lib/errors/messages.ts](lib/errors/messages.ts).**
   Never return a raw provider/D1 error (`err.message`) or a code slug
   (`insert_failed`) to a user — log the detail, return a constant. Messages
@@ -569,10 +581,14 @@ spec; these are the short enforce-in-review versions kept in always-on context.
 
   Sprint 5 rules (customer-initiated method change — detail:
   [specs/budget-methods.md](specs/budget-methods.md)):
-  - **Active setup = `budget_setup WHERE archived_at IS NULL`.** Every query
-    on `budget_setup` requires this filter — no exceptions. One ACTIVE row
-    per user is enforced by a partial unique index (migration 0088); the
-    upsert targets `ON CONFLICT(user_id) WHERE archived_at IS NULL`.
+  - **Active setup = `budget_setup WHERE archived_at IS NULL AND
+    cancelled_at IS NULL`.** Every user-visible `budget_setup` read requires
+    BOTH filters (`cancelled_at` is the Gap-5 subscription-cancellation
+    stamp, migration 0092). One current row per user is enforced by a
+    partial unique index on `archived_at IS NULL` only — a cancelled row
+    deliberately keeps the slot, so SLOT-management writes (the upsert's
+    `ON CONFLICT(user_id) WHERE archived_at IS NULL`, method-change's
+    active-row lookup) filter on `archived_at` alone.
   - **Method changes archive, never delete.** The `archived_at` +
     `archived_reason` ('method_change' | 'coach_reset' | 'user_request' |
     'abandoned') pattern is the only acceptable way to retire a setup. Hard
@@ -585,6 +601,8 @@ spec; these are the short enforce-in-review versions kept in always-on context.
     No data migration, no re-onboarding. Only `archived_reason =
     'method_change'` + completed setups are client-restorable — restoring a
     'coach_reset' would bypass the coach's decision (403 `not_restorable`).
+    Setups archived **more than 12 months ago are expired** (Gap 7): no
+    restore offer, direct POST → 403 `setup_expired`, "start fresh" only.
   - **`budget_method_history` is append-only.** Never update or delete its
     rows — it is the complete record of every method change (and restore:
     `from_method` NULL) for support and analytics.
@@ -593,6 +611,29 @@ spec; these are the short enforce-in-review versions kept in always-on context.
     the abandoned method's categories. They're flagged for review via the
     `gap_review_from/to` marker in method_data (dismissible dashboard hint)
     — never remapped automatically.
+
+  Gap 5 rules (cancellation/churn/reactivation — detail:
+  [specs/subscriptions-and-billing.md](specs/subscriptions-and-billing.md)):
+  - **Cancellation stamps, never deletes.** `customer.subscription.deleted`
+    runs `applyCancellationLifecycle`
+    ([lib/billing/cancellation-lifecycle.ts](lib/billing/cancellation-lifecycle.ts)):
+    `budget_setup.cancelled_at` stamped, method snapshotted to
+    `profiles.last_active_method`, coach connection soft-paused
+    (`coach_connections.inactive_at`), coach + household members emailed. NO
+    method-data rows are ever deleted on cancellation.
+  - **Reactivation restores within 12 months** (`RESTORE_WINDOW_DAYS`):
+    cancelled→active/trialing transition clears `cancelled_at`, bumps
+    `profiles.reactivated_at`/`reactivation_count` (24h dashboard
+    welcome-back banner + Plaid-reconnect prompt), un-pauses the coach
+    connection. Past 12 months the setup archives as `'expired'` and the
+    user re-onboards fresh.
+  - **Gated cancelled users land on `/app/reactivate`** (always-allowed),
+    not the billing wall; the pre-cancellation screen is
+    `/app/settings/cancel` (what's lost / what's kept — no dark patterns).
+  - **Re-engagement emails are cron-driven** (winback day 1/7/30; day 7 is
+    AI-personalized from stored method_data, gated on `ai_opt_out`) — never
+    enqueue scheduled emails from the webhook; the cron's candidate scan is
+    what suppresses resubscribed/unsubscribed users.
 - **Budget-threshold alerts must match the budget page's envelope math.** The
   proactive alert detector ([lib/budget/threshold-alerts.ts](lib/budget/threshold-alerts.ts),
   called from `incrementalSync`) MUST compute the envelope as `amount_cents +

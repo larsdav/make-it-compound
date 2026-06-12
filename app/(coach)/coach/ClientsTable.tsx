@@ -33,9 +33,23 @@ export interface ClientRow {
   /** When the client changed their own budget method and the coach hasn't
    *  dismissed the review banner yet (Sprint 5); null once reviewed. */
   methodChangedAt: string | null;
+  /** When the client's subscription ended (Gap 5) — connection soft-paused,
+   *  data preserved; cleared automatically when they reactivate. */
+  subscriptionEndedAt: string | null;
   /** Household sharing (Gap 2): one card per household — the badge shows
    *  the coach works with both partners through this single client. */
   household: { hasPartner: boolean; partnerName: string | null };
+}
+
+function SubscriptionEndedBadge() {
+  return (
+    <span
+      title="This client's subscription has ended. Their data is preserved; if they resubscribe, the connection restores automatically."
+      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-stone-100 text-stone-600 dark:bg-ink-750 dark:text-ink-50/65 border border-stone-200/70 dark:border-white/8 whitespace-nowrap align-middle"
+    >
+      Subscription ended
+    </span>
+  );
 }
 
 function HouseholdBadge({ clientName, partnerName }: { clientName: string | null; partnerName: string | null }) {
@@ -51,6 +65,24 @@ function HouseholdBadge({ clientName, partnerName }: { clientName: string | null
         <path d="M10 2 2.5 8.5V17a1 1 0 0 0 1 1H8v-5h4v5h4.5a1 1 0 0 0 1-1V8.5L10 2Z" />
       </svg>
       Household
+    </span>
+  );
+}
+
+/** True when a custom-method client's COMPLETED setup has no summary behind
+ *  it — the coach's template/snapshot is missing (Gap 7). The client side
+ *  shows "contact your coach"; this badge tells the coach they're the fix. */
+function customTemplateMissing(summary: ClientBudgetSummaryResponse | null): boolean {
+  return !!summary && summary.method === "custom" && summary.setupComplete && !summary.custom;
+}
+
+function CustomTemplateMissingBadge() {
+  return (
+    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300 border border-rose-200/70 dark:border-rose-900/40 whitespace-nowrap">
+      <svg viewBox="0 0 20 20" fill="currentColor" className="h-3 w-3" aria-hidden="true">
+        <path fillRule="evenodd" d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625l6.28-10.875ZM10 6a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 10 6Zm0 9a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clipRule="evenodd" />
+      </svg>
+      Custom template missing — action needed
     </span>
   );
 }
@@ -232,7 +264,9 @@ export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
                     </Link>
                   </div>
                   <div className="flex flex-wrap items-center gap-2 mt-3">
+                    {c.subscriptionEndedAt && <SubscriptionEndedBadge />}
                     <SetupStatusBadge summary={c.budgetSummary} />
+                    {customTemplateMissing(c.budgetSummary) && <CustomTemplateMissingBadge />}
                     <BudgetBadge health={c.budgetHealth} budgetedCents={c.budgetedCents} spentCents={c.spentCents} />
                     <PlaidBadge status={c.plaidStatus} />
                     {stale && (
@@ -323,6 +357,9 @@ export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
                       {c.household.hasPartner && (
                         <span className="ml-2"><HouseholdBadge clientName={c.fullName} partnerName={c.household.partnerName} /></span>
                       )}
+                      {c.subscriptionEndedAt && (
+                        <span className="ml-2"><SubscriptionEndedBadge /></span>
+                      )}
                     </td>
                     <td className="px-6 py-4 text-sm text-gray-500 dark:text-ink-50/65">
                       {c.lastActiveAt ? fmtDate(c.lastActiveAt) : <span className="text-gray-500 dark:text-ink-50/65">Never</span>}
@@ -340,6 +377,7 @@ export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
                     <td className="px-6 py-4 text-sm">
                       <div className="flex flex-col gap-1.5">
                         <SetupStatusBadge summary={c.budgetSummary} />
+                        {customTemplateMissing(c.budgetSummary) && <CustomTemplateMissingBadge />}
                         {isPlanAhead && c.budgetSummary?.planAhead && <ThreeBucketBar summary={c.budgetSummary} />}
                         {isZeroBased && c.budgetSummary?.zeroBased && <ZeroBasedMiniBars summary={c.budgetSummary} />}
                         {isFiftyThirtyTwenty && c.budgetSummary?.fiftyThirtyTwenty && <FiftyThirtyTwentyMiniRings summary={c.budgetSummary} />}

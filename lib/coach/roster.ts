@@ -178,6 +178,7 @@ export async function buildCoachRoster(coachId: string): Promise<CoachRoster> {
       lastSessionAt: lastNoteByUser.get(c.customerId) ?? null,
       budgetSummary: budgetSummaries.get(c.customerId)?.summary,
       methodChangedAt: c.methodChangedAt,
+      subscriptionEndedAt: c.subscriptionEndedAt,
       household: {
         hasPartner:  partners.length > 0,
         partnerName: partners[0]?.full_name ?? null,

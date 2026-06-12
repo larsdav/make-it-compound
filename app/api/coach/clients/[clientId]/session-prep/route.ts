@@ -80,7 +80,9 @@ export async function POST(
       prep = await generateSessionPrep(env, user.id, clientId);
     } catch (err) {
       if (err instanceof MethodNotImplementedError) {
-        log.warn("method_not_implemented", { clientId, method: err.method });
+        // Data-integrity signal — an unsupported value reached the resolver.
+        // Grouped per method in Sentry (Gap 7).
+        log.error("method_not_implemented", { clientId, method: err.method, err, fingerprint: ["method_not_implemented", err.method] });
         trackEvent(env, "coach.session_prep_generated", {
           coach_id: user.id, client_id: clientId,
           method: err.method, success: false, was_cached: false,

@@ -116,6 +116,17 @@ export default function ClientDetailScreen() {
     onError: (err) => toast.show({ message: messageForError(err), variant: "error" }),
   });
 
+  // Dismiss the "client changed their method — review recommended" banner
+  // (Sprint 5; clears methodChangedAt on the roster + detail).
+  const acknowledgeMethodChange = useMutation({
+    mutationFn: () => api.coach.acknowledgeMethodChange(clientId),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.coach.clients.detail(clientId) });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.coach.clients.all });
+    },
+    onError: (err) => toast.show({ message: messageForError(err), variant: "error" }),
+  });
+
   // The CLIENT's categories (per-user ids — the coach's own list can never
   // resolve them; see /api/coach/clients/[clientId]/categories).
   const catById = useMemo(
@@ -200,6 +211,25 @@ export default function ClientDetailScreen() {
                 <Text className="font-sans text-xs" style={{ color: colors.warning }}>
                   ⚠️ Client&apos;s bank connection needs attention — remind them to reconnect.
                 </Text>
+              </View>
+            ) : null}
+            {client.methodChangedAt ? (
+              <View className="mt-3 rounded-xl px-3 py-2" style={{ backgroundColor: colors.warningSurface }}>
+                <Text className="font-sans text-xs text-foreground">
+                  This client changed their budget method on {formatDate(client.methodChangedAt)} —
+                  a check-in is recommended.
+                </Text>
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={acknowledgeMethodChange.isPending}
+                  onPress={() => acknowledgeMethodChange.mutate()}
+                  className="mt-1 self-start active:opacity-70"
+                  style={{ minHeight: 32, justifyContent: "center" }}
+                >
+                  <Text className="font-sans text-xs font-semibold text-primary">
+                    {acknowledgeMethodChange.isPending ? "Dismissing…" : "Got it — dismiss"}
+                  </Text>
+                </Pressable>
               </View>
             ) : null}
           </Card>

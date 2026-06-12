@@ -170,6 +170,15 @@ export async function mapUnmappedToBuckets(
   for (const [txnId, r] of mapped) {
     if (r.bucket) inserts.push({ transactionId: txnId, bucket: r.bucket, categoryId: r.categoryId });
   }
+  // Systemic-degradation signal (Gap 7): a sizeable pass where NOTHING met
+  // the confidence threshold — grouped per method in Sentry. (No merchants.)
+  if (unmapped.length >= 10 && inserts.length === 0) {
+    log.error("ai_confidence_degradation", {
+      userId, attempted: unmapped.length,
+      err: new Error("50/30/20 mapping pass wrote 0 mappings"),
+      fingerprint: ["ai_confidence_degradation", "fifty_thirty_twenty"],
+    });
+  }
   await dbInsertAiBucketMappings(env.DB_CORE, userId, inserts);
   if (inserts.length > 0) {
     // Re-stamp semantic-search metadata for the newly mapped rows

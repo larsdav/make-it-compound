@@ -21,8 +21,8 @@ export default function ConnectBankScreen() {
   const [failed, setFailed] = useState(false);
 
   const goNext = () => {
-    setStep("build-budget");
-    router.push("/onboarding/build-budget");
+    setStep("method");
+    router.push("/onboarding/method");
   };
 
   const skip = () => {

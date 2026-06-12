@@ -64,6 +64,7 @@ export type CompoundEvent =
   | "subscription_paused"
   | "subscription_resumed"
   | "subscription_payment_failed"
+  | "subscription_reactivated"
   | "annual_plan_selected"
   | "monthly_plan_selected"
   // Auth

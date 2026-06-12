@@ -22,6 +22,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { fmtCentsRound } from "@/lib/format";
+import AIUnavailableCard from "@/components/errors/AIUnavailableCard";
 import type {
   ClientBudgetMethodUpdateResponse,
   ClientBudgetSetupResponse,
@@ -1114,18 +1115,7 @@ function SessionPrepSlideOver({
           </div>
         )}
 
-        {state === "failed" && (
-          <div className="text-center py-10">
-            <p className="text-sm text-gray-500 dark:text-ink-50/65 mb-4">Unable to generate prep.</p>
-            <button
-              type="button"
-              onClick={retry}
-              className="px-4 py-2 rounded-xl bg-brand-green dark:bg-pine-deep text-white text-sm font-semibold hover:opacity-90 min-h-[40px]"
-            >
-              Retry
-            </button>
-          </div>
-        )}
+        {state === "failed" && <AIUnavailableCard variant="retry" onRetry={retry} />}
 
         {state === "ready" && prep && (
           <div className="space-y-5">

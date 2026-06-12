@@ -8,6 +8,7 @@ import { calcPercentUsed, getBudgetStatus, formatCurrency } from "@compound/shar
 import { api } from "@/lib/api";
 import { queryKeys } from "@/constants/queryKeys";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { useBudgetMethod } from "@/hooks/useBudgetMethod";
 import { usePlaidLink } from "@/hooks/usePlaidLink";
 import { messageForError } from "@/lib/errors/messages";
 import { queryClient } from "@/lib/queryClient";
@@ -15,6 +16,7 @@ import { Screen } from "@/components/layout/Screen";
 import { DashboardSkeleton } from "@/components/skeletons";
 import { WeeklyPulse } from "@/components/WeeklyPulse";
 import { CoachTasksCard } from "@/components/CoachTasksCard";
+import { MethodSection } from "@/components/method-dashboard";
 import {
   Button,
   Card,
@@ -43,6 +45,12 @@ const LIABILITY_TYPES = new Set(["credit", "loan"]);
 // sign-in to a different account within one launch).
 let snapshotRecordedForUser: string | null = null;
 
+// Existing-user migration guard (mobile mirror of the web /app → /app/
+// welcome-back redirect): a consumer with NO budget method gets routed to
+// the one-time interstitial — once per user per launch; afterwards the
+// dashboard shows the choose-method card instead (never a redirect loop).
+let welcomeBackShownForUser: string | null = null;
+
 const STATUS_COLOR = {
   under: colors.primary,
   warning: colors.warning,
@@ -60,6 +68,7 @@ export default function DashboardScreen() {
   const router = useRouter();
   const toast = useToast();
   const { user, profile, unreadCount } = useCurrentUser();
+  const budgetMethod = useBudgetMethod();
   const { openPlaidLink } = usePlaidLink();
   const [nudgeDismissedAt, setNudgeDismissedAt] = useState<number | null>(null);
   const [nudgeLoaded, setNudgeLoaded] = useState(false);
@@ -116,6 +125,19 @@ export default function DashboardScreen() {
     // Intentionally keyed on data presence only — one write per launch.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dashboard.data]);
+
+  // Existing-user migration: no budget method at all → the one-time
+  // welcome-back interstitial (web parity). Once per user per launch;
+  // partners never see it (they follow the owner's budget).
+  useEffect(() => {
+    if (budgetMethod.isLoading || budgetMethod.isError) return;
+    if (budgetMethod.method !== null || budgetMethod.isSharedBudget) return;
+    if (!profile || profile.onboardingCompletedAt === null) return; // new users go through onboarding
+    const userId = user?.id ?? "unknown";
+    if (welcomeBackShownForUser === userId) return;
+    welcomeBackShownForUser = userId;
+    router.push("/onboarding/welcome-back");
+  }, [budgetMethod.isLoading, budgetMethod.isError, budgetMethod.method, budgetMethod.isSharedBudget, profile, user?.id, router]);
 
   // Background-refetch when the app foregrounds with stale data.
   useEffect(() => {
@@ -177,6 +199,13 @@ export default function DashboardScreen() {
   const pctUsed = calcPercentUsed(d.totalSpentCents, d.totalBudgetedCents);
   const arcColor = STATUS_COLOR[getBudgetStatus(d.totalSpentCents, d.totalBudgetedCents)];
   const firstName = profile?.fullName?.split(" ")[0] ?? null;
+  // Methods with their own dashboard section replace the envelope-style
+  // "Top categories" block (web parity: the three-bucket method IS the
+  // standard envelope view; the other methods render their section instead).
+  const hasMethodSection =
+    budgetMethod.isSetupComplete &&
+    budgetMethod.method !== null &&
+    budgetMethod.method !== "plan_ahead";
   const showNudge =
     nudgeLoaded &&
     !d.hasCoach &&
@@ -235,6 +264,19 @@ export default function DashboardScreen() {
             <Text className="text-2xl">⚙️</Text>
           </Pressable>
         </View>
+
+        {/* Household partner view (Gap 2): following the owner's budget. */}
+        {budgetMethod.isSharedBudget ? (
+          <View className="mx-4 mb-2 rounded-2xl px-4 py-2.5" style={{ backgroundColor: colors.muted }}>
+            <Text className="font-sans text-xs text-muted-foreground">
+              👥 Viewing{" "}
+              {budgetMethod.sharedBudgetOwnerName
+                ? `${budgetMethod.sharedBudgetOwnerName}'s`
+                : "your partner's"}{" "}
+              budget — you share one plan
+            </Text>
+          </View>
+        ) : null}
 
         {/* Monthly summary */}
         <View className="px-4">
@@ -380,7 +422,13 @@ export default function DashboardScreen() {
           ))}
         </ScrollView>
 
-        {/* Top categories */}
+        {/* Method-aware budget section (zero-based / 50-30-20 / custom; also
+            the setup-in-progress + choose-method cards). */}
+        <MethodSection />
+
+        {/* Top categories — the envelope view; replaced by the method
+            section for methods that have their own. */}
+        {hasMethodSection ? null : (
         <View className="mt-5">
           <Text className="mb-2 px-4 font-sans text-base font-semibold text-foreground">
             Top categories
@@ -428,6 +476,7 @@ export default function DashboardScreen() {
             </ScrollView>
           )}
         </View>
+        )}
 
         {/* Recent transactions */}
         <View className="mt-5 px-4">

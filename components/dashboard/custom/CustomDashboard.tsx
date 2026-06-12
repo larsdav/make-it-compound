@@ -16,6 +16,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { fmtCentsRound } from "@/lib/format";
+import TemplateUnavailable from "@/components/errors/TemplateUnavailable";
 import type { CustomColorRampWire, CustomSummaryResponse } from "@/schemas/api/responses";
 
 /** Design-system ramp → Tailwind families (matches the coach builder). */
@@ -75,12 +76,21 @@ function BucketCard({ b, compact }: { b: BucketRow; compact: boolean }) {
 export default function CustomDashboard() {
   const [data, setData] = useState<CustomSummaryResponse | null>(null);
   const [failed, setFailed] = useState(false);
+  // 404 from the summary = the client's custom setup/snapshot is gone even
+  // though their method is custom (Gap 7) — a coach-side problem the client
+  // can't retry their way out of, so it gets the contact-your-coach state
+  // instead of the transient-failure card. The server logs the integrity hit.
+  const [setupMissing, setSetupMissing] = useState(false);
   const [assigning, setAssigning] = useState<string | null>(null);
 
   const load = useCallback((skipMapping: boolean) => {
     fetch(`/api/custom/summary${skipMapping ? "?map=0" : ""}`)
-      .then((r) => (r.ok ? (r.json() as Promise<CustomSummaryResponse>) : Promise.reject(new Error(String(r.status)))))
-      .then((d) => { setData(d); setFailed(false); })
+      .then((r) => {
+        if (r.status === 404) { setSetupMissing(true); return null; }
+        if (!r.ok) throw new Error(String(r.status));
+        return r.json() as Promise<CustomSummaryResponse>;
+      })
+      .then((d) => { if (d) { setData(d); setFailed(false); } })
       .catch(() => setFailed(true));
   }, []);
 
@@ -99,6 +109,10 @@ export default function CustomDashboard() {
     } finally {
       setAssigning(null);
     }
+  }
+
+  if (setupMissing) {
+    return <TemplateUnavailable reason="dashboard" />;
   }
 
   if (failed) {

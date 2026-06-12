@@ -46,7 +46,12 @@ interface ActiveSetupLite {
 }
 
 // NOTE: always filter archived_at IS NULL — archived rows are historical
-// setups from method changes and must not appear in active views
+// setups from method changes and must not appear in active views.
+// Deliberately does NOT filter cancelled_at: this helper manages the
+// one-active-row SLOT (partial unique index WHERE archived_at IS NULL), which
+// a cancelled setup still occupies. User-visible "active setup" reads
+// (dbGetBudgetSetup and friends) additionally require cancelled_at IS NULL;
+// method changes can't be reached by a cancelled (gated-out) user anyway.
 async function getActiveSetupLite(db: D1Queryable, userId: string): Promise<ActiveSetupLite | null> {
   return db
     .prepare(
@@ -134,6 +139,18 @@ export async function changeBudgetMethod(
   };
 }
 
+/** Archived setups older than this are NOT restorable (Gap 7) — a year-old
+ *  budget no longer reflects the user's life, so offering it back wholesale
+ *  does more harm than re-onboarding. The offer simply doesn't appear
+ *  (findRestorableSetup filters), and a direct restore POST gets 403
+ *  `setup_expired`. */
+export const RESTORE_MAX_AGE_DAYS = 365;
+
+function isRestoreExpired(archivedAt: string, now = Date.now()): boolean {
+  const archivedMs = Date.parse(archivedAt);
+  return Number.isFinite(archivedMs) && now - archivedMs > RESTORE_MAX_AGE_DAYS * 86_400_000;
+}
+
 export interface RestorableSetup {
   id: string;
   budgetMethod: BudgetMethod;
@@ -148,7 +165,9 @@ export interface RestorableSetup {
  * Most recently archived, client-restorable setup for a method: archived by a
  * client-initiated change ('method_change' — coach resets are intentional and
  * never client-restorable) and COMPLETED (an abandoned mid-onboarding setup
- * isn't worth restoring; the user just restarts clean).
+ * isn't worth restoring; the user just restarts clean). Setups archived more
+ * than RESTORE_MAX_AGE_DAYS ago are excluded — the restore-offer interstitial
+ * never appears for them ("start fresh" is the only path).
  */
 export async function findRestorableSetup(
   db: D1Queryable,
@@ -173,7 +192,7 @@ export async function findRestorableSetup(
       completed_at: string;
       archived_at: string;
     }>();
-  if (!row) return null;
+  if (!row || isRestoreExpired(row.archived_at)) return null;
   return {
     id: row.id,
     budgetMethod: row.budget_method,
@@ -187,6 +206,7 @@ export async function findRestorableSetup(
 export type RestoreError =
   | "not_found"          // no such archived row for this user
   | "not_restorable"     // archived for a reason other than 'method_change' (e.g. coach_reset)
+  | "expired"            // archived more than RESTORE_MAX_AGE_DAYS ago (Gap 7)
   | "method_mismatch"    // archived row's method ≠ the active (incomplete) setup's method
   | "already_complete";  // active setup is complete — nothing to restore over
 
@@ -254,6 +274,9 @@ export async function restoreArchivedSetup(
   if (!target) return { ok: false, error: "not_found" };
   if (target.archived_reason !== "method_change" || !target.completed_at) {
     return { ok: false, error: "not_restorable" };
+  }
+  if (isRestoreExpired(target.archived_at)) {
+    return { ok: false, error: "expired" };
   }
 
   const active = await getActiveSetupLite(db, userId);

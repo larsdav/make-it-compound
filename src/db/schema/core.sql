@@ -808,19 +808,31 @@ CREATE TABLE IF NOT EXISTS pay_schedules (
 -- shared concepts (fixed_bills, sinking_funds for Plan Ahead;
 -- zero_based_categories for zero-based) get real tables.
 -- Behavioral contract: specs/budget-methods.md.
+-- Rebuilt by migrations 0088 (archive pattern — method changes stamp
+-- archived_at/archived_reason instead of deleting) and 0092 (cancellation —
+-- cancelled_at stamps subscription cancellation; 'expired' reason added).
+-- A row is ACTIVE only when archived_at IS NULL AND cancelled_at IS NULL.
 CREATE TABLE IF NOT EXISTS budget_setup (
   id                   TEXT PRIMARY KEY,
-  user_id              TEXT NOT NULL UNIQUE REFERENCES profiles(id) ON DELETE CASCADE,
+  user_id              TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
   budget_method        TEXT NOT NULL
                          CHECK (budget_method IN ('plan_ahead','zero_based','fifty_thirty_twenty','custom')),
   setup_version        INTEGER NOT NULL DEFAULT 1,
   monthly_income_cents INTEGER,
   method_data          TEXT NOT NULL DEFAULT '{}',
   completed_at         TEXT,
+  archived_at          TEXT,
+  archived_reason      TEXT
+                         CHECK (archived_reason IS NULL
+                                OR archived_reason IN ('method_change','coach_reset','user_request','abandoned','expired')),
+  cancelled_at         TEXT,
   created_at           TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   updated_at           TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 CREATE INDEX IF NOT EXISTS idx_budget_setup_method ON budget_setup(budget_method);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_budget_setup_active_user
+  ON budget_setup(user_id) WHERE archived_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_budget_setup_user ON budget_setup(user_id);
 
 CREATE TABLE IF NOT EXISTS sinking_funds (
   id                          TEXT PRIMARY KEY,
@@ -883,6 +895,15 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_zb_mappings_user_txn ON zero_based_transac
 -- ── coach_connections: per-client budget-method override ──────────────────
 -- Applied via src/db/migrations/0084_coach_methodology_settings.sql.
 -- ALTER TABLE coach_connections ADD COLUMN budget_method TEXT;
+
+-- ── cancellation/reactivation flow (migration 0092) ───────────────────────
+-- profiles: method snapshot at cancellation + reactivation bookkeeping.
+-- ALTER TABLE profiles ADD COLUMN last_active_method TEXT;
+-- ALTER TABLE profiles ADD COLUMN reactivated_at TEXT;
+-- ALTER TABLE profiles ADD COLUMN reactivation_count INTEGER NOT NULL DEFAULT 0;
+-- coach_connections: client cancellation soft-pauses the connection
+-- (cleared on reactivation; coach dashboard shows "Subscription ended").
+-- ALTER TABLE coach_connections ADD COLUMN inactive_at TEXT;
 
 -- ── goals: extend with visual + family-share fields ───────────────────────
 -- These columns are applied via src/db/migrations/0017_goals_visual_family_coach_extras.sql.

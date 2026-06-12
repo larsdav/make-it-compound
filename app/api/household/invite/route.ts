@@ -14,19 +14,19 @@ const schema = z.object({
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
   const user = await getApiUser();
-  if (!user) return apiError(401, "Unauthorized");
+  if (!user) return apiError(401, "Unauthorized", { code: "unauthorized" });
 
   // Rate limit: 5 invitations per user per hour
   const rl = rateLimit(`household-invite:${user.id}`, 5, 60 * 60 * 1000);
   if (!rl.allowed) {
-    return apiError(429, "Too many invitations. Try again later.");
+    return apiError(429, "Too many invitations. Try again later.", { code: "rate_limited" });
   }
 
   let body: z.infer<typeof schema>;
   try {
     body = schema.parse(await request.json());
   } catch {
-    return apiError(400, "Invalid request body");
+    return apiError(400, "Invalid request body", { code: "bad_request" });
   }
 
   const env = await getEnvAsync();
@@ -49,7 +49,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   );
 
   if (!result.ok) {
-    return apiError(400, result.reason ?? "Could not send invitation");
+    return apiError(400, result.reason ?? "Could not send invitation", { code: result.code });
   }
 
   void auditAction({

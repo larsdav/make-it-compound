@@ -134,6 +134,16 @@ Rules:
   is named but never interpreted). A method without generators raises
   `MethodNotImplementedError` — surfaced as the generic "Unable to generate"
   state, never a raw error.
+- **AI failures are Sentry-grouped per METHOD, not per stack (Gap 7).**
+  `lib/ai/summaries/index.ts` and the session-prep route log failures with
+  `fingerprint: ['ai_summary_failure', method]` (and
+  `['method_not_implemented', method]`), so a Plan Ahead prompt regression
+  surfaces separately from a zero-based one. The per-method categorizers
+  additionally emit `['ai_confidence_degradation', method]` when a mapping
+  pass of ≥10 candidates writes zero mappings (systemic prompt failure, not
+  individual hard transactions). The `fingerprint` log field is honored by
+  both the consumer-worker capture path and `/__sentry-forward`
+  (specs/budget-methods.md §Error states).
 - **Output shapes are method-agnostic** (`SessionPrepOutput` etc. in
   `shared/types.ts`); method-specific styling lives in each method's prompt,
   which includes negative examples so one method's output never borrows

@@ -1,0 +1,71 @@
+/**
+ * useBudgetMethod — the one way mobile components learn the user's budget
+ * method. Backed by GET /api/budget-method (the same resolved answer the web
+ * settings card renders: coach override → own setup → coach default), so no
+ * component ever hardcodes a method string or queries setup state another way.
+ *
+ * Foreground refetch: a method can change on the web while the app is open
+ * (or a coach can reset it) — the dashboard must re-render on return. A
+ * single module-level AppState listener invalidates the query on foreground
+ * with the data marked stale, so every mounted consumer refreshes together.
+ */
+
+import { AppState } from "react-native";
+import { useQuery } from "@tanstack/react-query";
+import type { BudgetMethodWire } from "@compound/shared";
+import { api } from "../lib/api";
+import { queryClient } from "../lib/queryClient";
+import { queryKeys } from "../constants/queryKeys";
+
+const STALE_MS = 5 * 60 * 1000;
+
+let foregroundListenerInstalled = false;
+function installForegroundListener(): void {
+  if (foregroundListenerInstalled) return;
+  foregroundListenerInstalled = true;
+  AppState.addEventListener("change", (state) => {
+    if (state === "active") {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.budgetMethod.settings });
+    }
+  });
+}
+
+export interface BudgetMethodState {
+  /** Resolved method — null when the user has never picked one. */
+  method: BudgetMethodWire | null;
+  /** Methodology-neutral display name ("Three buckets", …). */
+  methodName: string | null;
+  isSetupComplete: boolean;
+  /** False = the coach manages the method (no self-serve change UI). */
+  allowClientChoice: boolean;
+  coachName: string | null;
+  /** Household partner view (Gap 2): the caller follows the owner's budget. */
+  isSharedBudget: boolean;
+  sharedBudgetOwnerName: string | null;
+  isLoading: boolean;
+  isError: boolean;
+  refetch: () => void;
+}
+
+export function useBudgetMethod(): BudgetMethodState {
+  installForegroundListener();
+
+  const query = useQuery({
+    queryKey: queryKeys.budgetMethod.settings,
+    queryFn: api.budgetMethod.settings,
+    staleTime: STALE_MS,
+  });
+
+  return {
+    method: query.data?.method ?? null,
+    methodName: query.data?.methodName ?? null,
+    isSetupComplete: Boolean(query.data?.setupCompletedAt),
+    allowClientChoice: query.data?.allowClientChoice ?? false,
+    coachName: query.data?.coachName ?? null,
+    isSharedBudget: query.data?.isSharedBudget ?? false,
+    sharedBudgetOwnerName: query.data?.sharedBudgetOwnerName ?? null,
+    isLoading: query.isLoading,
+    isError: query.isError,
+    refetch: () => void query.refetch(),
+  };
+}

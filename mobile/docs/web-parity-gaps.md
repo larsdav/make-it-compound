@@ -38,6 +38,14 @@ invite/remove, pay-schedule editor, notification prefs, security: biometric
 lock, MFA enrollment/unenroll + recovery codes, session list/revoke/
 revoke-others, month CSV export, full data archive (step-up), in-app account
 deletion (step-up)), onboarding, legal re-accept gate, UpdateGate, AppLock.
+**Budget methods (Gap 3, 2026-06-11):** method picker + welcome-back
+migration interstitial, all four onboarding flows (three-bucket / zero-based
+/ 50-30-20 / custom), method-aware dashboard sections with manual
+transaction mapping, setup-in-progress + choose-method cards, household
+partner-view banner, settings → Budget method (self-serve change flow,
+coach-managed + partner messages), restore-offer screen (incl. custom
+stale-bucket force path), coach client-card method rollups + method-changed
+banner with acknowledge.
 
 **Coach:** roster + health, client dashboard (AI session brief, action items
 assign/done/dismiss, goal proposals propose/withdraw, meeting cadence,
@@ -60,11 +68,15 @@ socket, native push, kill switch, biometric lock.
 | Client-side coach sharing controls (granular) | Mobile has connect/disconnect; the granular sharing matrix is a rare, deliberate decision better made on a big screen |
 | Settings → Data import surface | Pairs with CSV import (above) |
 | Household coverage-ended flow | Edge billing state; web handles the resolution flow, mobile shows the standard paywall |
+| Cancellation + reactivation screens (`/app/settings/cancel`, `/app/reactivate`, dashboard welcome-back banner — Gap 5) | Same App Store IAP constraint as checkout: cancellation/resubscription are payment flows handled on the web; mobile keeps its "manage billing on the web" subscription screen. The coach-side "Subscription ended" client badge IS mirrored (ClientCard) |
 | Retirement holdings + projection | Web-only per the 2026-06-10 deferral note — `app/api/funds/*` shapes unverified; revisit when verified |
 | Email change | Verification round-trip handled by the web flow (noted in the profile screen) |
 | Coach insights dashboard / outreach / bulk invites / onboarding checklist / profile-branding-billing / application flow | Desktop practice-management workflows; mobile links out where relevant |
 | Subscriptions attention cards (creep / price-hike / possibly-cancelled rollups) + their month-scoped dismissal | Mobile surfaces the same signals as per-row badges on each merchant row; the summary rollup cards are a wide-screen presentation layer (2026-06-11 one-row dismissable-cards change) |
 | Admin panel, blog/resources, Sanity Studio | Not product surfaces |
+| Post-restore gap-review hint (dashboard "transactions need review" banner) | The gap range lives in `budget_setup.method_data` (`gap_review_from/to`), read server-side by the web RSC dashboard — no REST surface exposes it yet. Everything else about restore IS mirrored (Gap 3, 2026-06-11); add an optional field to a summary/boot response if product wants the hint on mobile |
+| Coach custom template builder + per-client override editor + methodology settings | Desktop practice-management workflows (same bucket as the coach insights dashboard above); the coach REST routes exist if product demands them on mobile |
+| Method-scoped semantic transaction search ("smart matches" affordance) | `POST /api/app/transactions/search` exists and is mobile-ready; the affordance is deferred until the web UX settles — plain FTS search is already on mobile |
 
 ## Notes for future changes
 

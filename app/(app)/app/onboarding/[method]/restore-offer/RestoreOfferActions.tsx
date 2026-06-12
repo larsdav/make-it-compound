@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import SetupExpired from "@/components/errors/SetupExpired";
 import type { BudgetMethodRestoreResponse } from "@/schemas/api/responses";
 
 /**
@@ -19,13 +20,16 @@ import type { BudgetMethodRestoreResponse } from "@/schemas/api/responses";
 export default function RestoreOfferActions({
   archivedSetupId,
   startFreshHref,
+  methodName,
 }: {
   archivedSetupId: string;
   startFreshHref: string;
+  methodName: string;
 }) {
   const router = useRouter();
   const [restoring, setRestoring] = useState(false);
   const [staleBucketNames, setStaleBucketNames] = useState<string[] | null>(null);
+  const [expired, setExpired] = useState(false);
 
   async function handleRestore(force: boolean) {
     if (restoring) return;
@@ -45,6 +49,14 @@ export default function RestoreOfferActions({
           setRestoring(false);
           return;
         }
+        // The offer UI never shows setups past the 12-month cutoff, so this
+        // only fires when the page sat open across the boundary (Gap 7) —
+        // swap the actions for the "start fresh" path.
+        if (res.status === 403 && data?.code === "setup_expired") {
+          setExpired(true);
+          setRestoring(false);
+          return;
+        }
         toast.error(data?.error ?? "Couldn't restore your previous setup. Please try again.");
         setRestoring(false);
         return;
@@ -55,6 +67,10 @@ export default function RestoreOfferActions({
       toast.error("Couldn't reach the server. Please try again.");
       setRestoring(false);
     }
+  }
+
+  if (expired) {
+    return <SetupExpired methodName={methodName} startFreshHref={startFreshHref} />;
   }
 
   return (

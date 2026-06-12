@@ -7,6 +7,8 @@ import { resolveClientBudgetMethodDetailed } from "@/lib/budget-methods/resolve"
 import { getBudgetView } from "@/lib/budget-methods/household";
 import { customAvailabilityForClient } from "@/lib/budget-methods/availability";
 import { BUDGET_METHODS, BUDGET_METHOD_INFO } from "@/lib/budget-methods/types";
+import CoachManagedMethod from "@/components/errors/CoachManagedMethod";
+import MethodNotSetError from "@/components/errors/MethodNotSetError";
 import BudgetMethodChanger from "./BudgetMethodChanger";
 
 export const metadata: Metadata = {
@@ -44,7 +46,13 @@ export default async function BudgetMethodSettingsPage() {
     customAvailabilityForClient(env, user.id),
   ]);
 
-  const currentMethod = setup?.budgetMethod ?? resolved.method;
+  // Gap 7 hardening: tolerate an unsupported stored method (data-integrity
+  // case the dashboard logs) — treat it as a fully-changeable current method
+  // with a fallback display name so this page stays the repair path.
+  const rawMethod = setup?.budgetMethod ?? resolved.method;
+  const methodSupported = !!rawMethod && (BUDGET_METHODS as readonly string[]).includes(rawMethod);
+  const currentMethod = methodSupported ? rawMethod : null;
+  const hasSetup = !!rawMethod;
   const coachName = connection?.full_name ?? null;
   const coachManaged = !resolved.allowClientChoice;
 
@@ -66,15 +74,19 @@ export default async function BudgetMethodSettingsPage() {
         <h1 className="text-2xl font-bold text-brand-black dark:text-ink-50">Budget Method</h1>
       </div>
 
+      {!hasSetup ? (
+        <MethodNotSetError reason={view.isPartnerView ? "partner_view" : "no_method"} />
+      ) : (
       <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-6">
-        {currentMethod ? (
           <>
             <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">Current Method</p>
             <p className="text-lg font-bold text-brand-black dark:text-ink-50">
-              {BUDGET_METHOD_INFO[currentMethod].name}
+              {currentMethod ? BUDGET_METHOD_INFO[currentMethod].name : "Needs to be reset"}
             </p>
             <p className="text-sm text-gray-500 dark:text-ink-50/65 leading-relaxed mt-1">
-              {BUDGET_METHOD_INFO[currentMethod].description}
+              {currentMethod
+                ? BUDGET_METHOD_INFO[currentMethod].description
+                : "Your current setup is out of date — pick a method below to continue. Your transactions and accounts are unaffected."}
             </p>
             {setup?.completedAt ? (
               <p className="text-xs text-gray-400 mt-2">
@@ -97,33 +109,17 @@ export default async function BudgetMethodSettingsPage() {
                   household owner can change the budget method.
                 </p>
               ) : coachManaged ? (
-                <p className="text-sm text-gray-500 dark:text-ink-50/65 leading-relaxed">
-                  {coachName ? `${coachName} manages` : "Your coach manages"} your budget
-                  method. If you&apos;d like to try a different approach, bring it up in
-                  your next session.
-                </p>
+                <CoachManagedMethod coachName={coachName} reason="settings" />
               ) : (
                 <BudgetMethodChanger
-                  currentMethodName={BUDGET_METHOD_INFO[currentMethod].name}
+                  currentMethodName={currentMethod ? BUDGET_METHOD_INFO[currentMethod].name : "your current setup"}
                   methods={otherMethods}
                 />
               )}
             </div>
           </>
-        ) : (
-          <>
-            <p className="text-sm text-gray-500 dark:text-ink-50/65 leading-relaxed">
-              You haven&apos;t chosen a budget method yet. Pick one to start your setup.
-            </p>
-            <a
-              href="/app/onboarding/method"
-              className="inline-block mt-4 text-sm font-semibold text-brand-green dark:text-emerald-400 hover:underline"
-            >
-              Choose a method →
-            </a>
-          </>
-        )}
       </div>
+      )}
     </div>
   );
 }

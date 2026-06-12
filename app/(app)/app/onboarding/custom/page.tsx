@@ -6,6 +6,8 @@ import { dbGetBudgetSetup } from "@/lib/budget-methods/setup";
 import { resolveClientBudgetMethod } from "@/lib/budget-methods/resolve";
 import { coachHasActiveCustomTemplate } from "@/lib/budget-methods/availability";
 import { needsCoachPlanSelection } from "@/lib/budget-methods/setup-access";
+import { captureException } from "@/lib/observability";
+import TemplateUnavailable from "@/components/errors/TemplateUnavailable";
 import CustomFlow from "./CustomFlow";
 
 export const metadata: Metadata = {
@@ -52,11 +54,22 @@ export default async function CustomOnboardingPage() {
   if (resolvedMethod === "zero_based") redirect("/app/onboarding/zero-based");
   if (resolvedMethod === "fifty_thirty_twenty") redirect("/app/onboarding/fifty-thirty-twenty");
 
-  // Custom is coach-defined: no coach or no active template → back to the picker.
-  const templateReady = connection
-    ? await coachHasActiveCustomTemplate(env, connection.coach_id)
-    : false;
-  if (!templateReady) redirect("/app/onboarding/method");
+  // Custom is coach-defined. No coach at all → custom simply isn't available;
+  // back to the picker. Coach connected but their template is missing/
+  // deactivated (deleted mid-onboarding — Gap 7) → the client can't fix
+  // that, so show the contact-your-coach state instead of a silent bounce,
+  // and log it: a coach-assigned custom client with no template is a
+  // coach-config/data issue worth a Sentry issue.
+  if (!connection) redirect("/app/onboarding/method");
+  const templateReady = await coachHasActiveCustomTemplate(env, connection.coach_id);
+  if (!templateReady) {
+    captureException(new Error("custom template unavailable during onboarding"), {
+      source: "app/onboarding/custom",
+      userId: user.id,
+      extra:  { coachId: connection.coach_id },
+    });
+    return <TemplateUnavailable reason="onboarding" fullScreen />;
+  }
 
   return (
     <div className="min-h-screen bg-brand-cream dark:bg-ink-900 flex items-start justify-center px-4 py-12">

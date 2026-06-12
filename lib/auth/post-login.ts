@@ -247,7 +247,14 @@ export async function completePostAuth(
         const env = await getEnvAsync();
         const hResult = await redeemHouseholdInvitation(householdToken, user.id, env);
         if (!hResult.ok) {
-          log.warn("household_invite_rejected", { userId: user.id, reason: hResult.reason });
+          log.warn("household_invite_rejected", { userId: user.id, reason: hResult.reason, code: hResult.code });
+          // Redemption is silent (it runs mid-callback), so carry the stable
+          // code to the dashboard, which renders the HouseholdInviteError
+          // banner (Gap 7) instead of dropping the user in with no explanation.
+          if (next === "/app" || next.startsWith("/app?")) {
+            const sep = next.includes("?") ? "&" : "?";
+            next = `${next}${sep}household_invite_error=${encodeURIComponent(hResult.code ?? "invalid_token")}`;
+          }
         }
       }
     } catch (err) {

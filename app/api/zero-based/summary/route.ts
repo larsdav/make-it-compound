@@ -14,6 +14,7 @@ import { type NextRequest } from "next/server";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized, notFound, serverError } from "@/lib/api-error";
+import { captureException } from "@/lib/observability";
 import { jsonPrivate } from "@/lib/http-cache";
 import { logger } from "@/lib/log";
 import { dbGetBudgetSetup } from "@/lib/budget-methods/setup";
@@ -47,6 +48,16 @@ export async function GET(req: NextRequest) {
     const monthStart = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}-01`;
 
     const categories = await dbListZeroBasedCategories(env.DB_CORE, budgetOwnerId);
+    // Data-integrity check (Gap 7): a COMPLETED zero-based setup with no
+    // categories means the setup row and its method tables disagree. The
+    // dashboard shows its "finish your setup" card; this log is the signal
+    // to investigate. An incomplete setup with no categories is normal.
+    if (setup.completedAt && categories.length === 0) {
+      captureException(new Error("zero-based setup complete but no categories"), {
+        source: "api/zero-based/summary",
+        userId: budgetOwnerId,
+      });
+    }
     let spend = (await computeZeroBasedSpendForUsers([budgetOwnerId], env, monthStart)).get(budgetOwnerId)
       ?? { spentByCategory: new Map<string, number>(), unmapped: [], sourceByTxn: new Map() };
 

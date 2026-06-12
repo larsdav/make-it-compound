@@ -221,6 +221,22 @@ describe("findRestorableSetup", () => {
     ]);
     expect(await findRestorableSetup(db, USER, "plan_ahead")).toBeNull();
   });
+
+  it("excludes setups archived more than 12 months ago (Gap 7 expiry)", async () => {
+    const old = new Date(Date.now() - 400 * 86_400_000).toISOString();
+    const { db } = fakeDb([
+      { id: "ancient", budget_method: "plan_ahead", completed_at: "2024-01-01T00:00:00Z", archived_at: old, archived_reason: "method_change" },
+    ]);
+    expect(await findRestorableSetup(db, USER, "plan_ahead")).toBeNull();
+  });
+
+  it("still returns a setup archived just inside 12 months", async () => {
+    const recent = new Date(Date.now() - 300 * 86_400_000).toISOString();
+    const { db } = fakeDb([
+      { id: "fine", budget_method: "plan_ahead", completed_at: "2025-09-01T00:00:00Z", archived_at: recent, archived_reason: "method_change" },
+    ]);
+    expect((await findRestorableSetup(db, USER, "plan_ahead"))?.id).toBe("fine");
+  });
 });
 
 describe("restoreArchivedSetup", () => {
@@ -288,6 +304,15 @@ describe("restoreArchivedSetup", () => {
   it("rejects an unknown id with not_found", async () => {
     const { db } = restoreScenario();
     expect(await restoreArchivedSetup(db, USER, "nope")).toEqual({ ok: false, error: "not_found" });
+  });
+
+  it("rejects a setup archived more than 12 months ago with expired (Gap 7)", async () => {
+    const old = new Date(Date.now() - 400 * 86_400_000).toISOString();
+    const { db } = fakeDb([
+      { id: "ancient", budget_method: "plan_ahead", completed_at: "2024-01-01T00:00:00Z", archived_at: old, archived_reason: "method_change" },
+      { id: "attempt", budget_method: "plan_ahead", completed_at: null },
+    ]);
+    expect(await restoreArchivedSetup(db, USER, "ancient")).toEqual({ ok: false, error: "expired" });
   });
 });
 

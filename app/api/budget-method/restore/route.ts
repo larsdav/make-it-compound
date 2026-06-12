@@ -13,6 +13,10 @@
  *   404 `not_found`        — no such archived setup for this user
  *   403 `not_restorable`   — archived by a coach reset (or never completed);
  *                            restoring would bypass the coach's decision
+ *   403 `setup_expired`    — archived more than 12 months ago (Gap 7); the
+ *                            offer UI never shows these, so this only fires
+ *                            on a direct/stale POST — "start fresh" is the
+ *                            only path forward
  *   400 `method_mismatch`  — target method ≠ the active incomplete setup's
  *   409 `already_complete` — the new setup was already completed
  *   409 `stale_buckets`    — (custom only, Gap 11) the snapshot references
@@ -100,6 +104,8 @@ export async function POST(req: NextRequest) {
           return apiError(404, "We couldn't find that previous setup", { code: "not_found" });
         case "not_restorable":
           return apiError(403, "That setup can't be restored", { code: "not_restorable" });
+        case "expired":
+          return apiError(403, "That setup is more than 12 months old and can't be restored", { code: "setup_expired" });
         case "method_mismatch":
           return apiError(400, "That setup is for a different budget method", { code: "method_mismatch" });
         case "already_complete":

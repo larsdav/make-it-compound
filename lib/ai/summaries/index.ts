@@ -101,8 +101,12 @@ export async function generateSpendingSummary(
       }
     }
   } catch (err) {
-    if (!(err instanceof MethodNotImplementedError)) {
-      log.error("spending_summary_failed", { userId, err });
+    // Sentry grouping is per-METHOD, not per-stack (Gap 7) — a Plan Ahead
+    // prompt regression must surface separately from a zero-based one.
+    if (err instanceof MethodNotImplementedError) {
+      log.error("method_not_implemented", { userId, method: err.method, kind: err.kind, err, fingerprint: ["method_not_implemented", err.method] });
+    } else {
+      log.error("spending_summary_failed", { userId, method, err, fingerprint: ["ai_summary_failure", method ?? "none"] });
     }
   }
   // Method-neutral generator — also the degrade path when the method-specific
@@ -151,8 +155,10 @@ export async function generateAnomalyNarration(
       return await generatorsFor("anomaly-narration", resolvedMethod).anomalyNarration(env, signal);
     }
   } catch (err) {
-    if (!(err instanceof MethodNotImplementedError)) {
-      log.error("anomaly_narration_failed", { userId, err });
+    if (err instanceof MethodNotImplementedError) {
+      log.error("method_not_implemented", { userId, method: err.method, kind: err.kind, err, fingerprint: ["method_not_implemented", err.method] });
+    } else {
+      log.error("anomaly_narration_failed", { userId, method: resolvedMethod, err, fingerprint: ["ai_summary_failure", resolvedMethod ?? "none"] });
     }
   }
   return narrateAnomaly(
@@ -195,8 +201,10 @@ export async function generateReengagement(
       return copy;
     }
   } catch (err) {
-    if (!(err instanceof MethodNotImplementedError)) {
-      log.error("reengagement_failed", { userId, err });
+    if (err instanceof MethodNotImplementedError) {
+      log.error("method_not_implemented", { userId, method: err.method, kind: err.kind, err, fingerprint: ["method_not_implemented", err.method] });
+    } else {
+      log.error("reengagement_failed", { userId, err, fingerprint: ["ai_summary_failure", "reengagement"] });
     }
   }
   return generateReengagementEmail(userId, env);

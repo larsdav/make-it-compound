@@ -2,16 +2,10 @@ import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
-import {
-  dbGetBudgetSetup,
-  parseCustomMethodData,
-  parseFiftyThirtyTwentyMethodData,
-  parseMethodData,
-  parseZeroBasedMethodData,
-} from "@/lib/budget-methods/setup";
-import { findRestorableSetup, type RestorableSetup } from "@/lib/budget-methods/method-change";
+import { dbGetBudgetSetup } from "@/lib/budget-methods/setup";
+import { findRestorableSetup } from "@/lib/budget-methods/method-change";
+import { summarizeRestorableSetup } from "@/lib/budget-methods/restore-summary";
 import { BUDGET_METHOD_INFO, METHOD_ONBOARDING_PATH, type BudgetMethod } from "@/lib/budget-methods/types";
-import { fmtCentsRound } from "@/lib/format";
 import RestoreOfferActions from "./RestoreOfferActions";
 
 export const metadata: Metadata = {
@@ -57,7 +51,7 @@ export default async function RestoreOfferPage(ctx: { params: Promise<{ method: 
   if (!restorable) redirect(onboardingPath);
 
   const methodName = BUDGET_METHOD_INFO[method].name;
-  const { summaryLine, templateWarning } = await buildSummary(env, user.id, method, restorable);
+  const { summaryLine, templateWarning } = await summarizeRestorableSetup(env, user.id, method, restorable);
 
   const lastUsed = new Date(restorable.archivedAt).toLocaleDateString("en-US", {
     month: "long", day: "numeric", year: "numeric", timeZone: "UTC",
@@ -95,73 +89,10 @@ export default async function RestoreOfferPage(ctx: { params: Promise<{ method: 
         <RestoreOfferActions
           archivedSetupId={restorable.id}
           startFreshHref={onboardingPath}
+          methodName={methodName}
         />
       </div>
     </div>
   );
 }
 
-async function buildSummary(
-  env: Awaited<ReturnType<typeof getEnvAsync>>,
-  userId: string,
-  method: BudgetMethod,
-  restorable: RestorableSetup,
-): Promise<{ summaryLine: string; templateWarning: boolean }> {
-  const income = restorable.monthlyIncomeCents;
-  const incomePart = income !== null ? ` · Income: ${fmtCentsRound(income)}/month` : "";
-
-  if (method === "plan_ahead") {
-    const md = parseMethodData(restorable.methodDataRaw);
-    const funds = await env.DB_CORE
-      .prepare("SELECT COUNT(*) AS n FROM sinking_funds WHERE user_id = ?")
-      .bind(userId)
-      .first<{ n: number }>();
-    const n = funds?.n ?? 0;
-    return {
-      summaryLine: `Fixed bills: ${fmtCentsRound(md.fixed_total_cents)}/month · Day-to-day: ${fmtCentsRound(md.daytoday_budget_cents)}/month · ${n} sinking fund${n === 1 ? "" : "s"}`,
-      templateWarning: false,
-    };
-  }
-  if (method === "zero_based") {
-    const md = parseZeroBasedMethodData(restorable.methodDataRaw);
-    return {
-      summaryLine: `${md.category_count} categor${md.category_count === 1 ? "y" : "ies"}${incomePart}`,
-      templateWarning: false,
-    };
-  }
-  if (method === "fifty_thirty_twenty") {
-    const md = parseFiftyThirtyTwentyMethodData(restorable.methodDataRaw);
-    return {
-      summaryLine: `${md.needs_target_pct}% / ${md.wants_target_pct}% / ${md.savings_target_pct}% split${incomePart}`,
-      templateWarning: false,
-    };
-  }
-
-  // Custom: template name from the client's snapshot; warn when the coach's
-  // template has since been deleted or deactivated (the snapshot still works).
-  const md = parseCustomMethodData(restorable.methodDataRaw);
-  const snapshot = await env.DB_CORE
-    .prepare("SELECT template_snapshot FROM custom_method_client_setup WHERE user_id = ? LIMIT 1")
-    .bind(userId)
-    .first<{ template_snapshot: string | null }>();
-  let templateName = "Custom plan";
-  try {
-    const parsed: unknown = JSON.parse(snapshot?.template_snapshot ?? "null");
-    if (parsed && typeof parsed === "object" && typeof (parsed as { name?: unknown }).name === "string") {
-      templateName = (parsed as { name: string }).name;
-    }
-  } catch { /* snapshot unreadable → generic label */ }
-
-  let templateWarning = true;
-  if (md.template_id) {
-    const live = await env.DB_CORE
-      .prepare("SELECT is_active FROM custom_method_templates WHERE id = ? LIMIT 1")
-      .bind(md.template_id)
-      .first<{ is_active: number }>();
-    templateWarning = !live || live.is_active !== 1;
-  }
-  return {
-    summaryLine: `${templateName} · ${md.bucket_count} bucket${md.bucket_count === 1 ? "" : "s"}`,
-    templateWarning,
-  };
-}

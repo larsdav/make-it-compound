@@ -200,6 +200,7 @@ export default async function CoachDashboardPage() {
       spentCents:    spent,
       budgetSummary: budgetSummaries.get(c.customerId)?.summary ?? null,
       methodChangedAt: c.methodChangedAt,
+      subscriptionEndedAt: c.subscriptionEndedAt,
       household: (() => {
         const hhId = householdByUser.get(c.customerId);
         const partners = hhId

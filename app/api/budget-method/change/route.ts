@@ -78,6 +78,15 @@ export async function POST(req: NextRequest) {
     ]);
 
     if (connection && !resolved.allowClientChoice) {
+      // Expected behavior, not an error (no Sentry) — but audited so support
+      // can see a client repeatedly trying to change a coach-managed method.
+      void auditAction({
+        userId:       user.id,
+        action:       "method_change.blocked_by_coach",
+        resourceType: "budget_setup",
+        success:      false,
+        metadata:     { coach_id: connection.coach_id, requested_method: newMethod },
+      });
       return apiError(403, "Your coach manages your budget method", { code: "coach_controls_method" });
     }
     if (newMethod === "custom" && !(await customAvailableForClient(env, user.id))) {

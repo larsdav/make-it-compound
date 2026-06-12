@@ -17,9 +17,12 @@ consumer app and that households share one subscription.
 - **Every `/app/*` request runs `gateForApp()`** over both the `subscriptions`
   and `coach_subscriptions` rows for the user. Active statuses: `trialing`,
   `active` → allow. `past_due` → redirect `/app/settings/billing` with banner.
-  `cancelled` / `paused` → redirect `/pricing`.
-- **`/app/onboarding` and `/app/settings/billing` are always reachable** even when
-  gated, so users can finish setup or fix payment.
+  `cancelled` (past period end) → redirect `/app/reactivate` (Gap 5
+  post-cancellation landing: setup-saved messaging + inline checkout).
+  `paused` → redirect `/pricing`.
+- **`/app/onboarding`, `/app/settings/billing`, `/app/reactivate`, and
+  `/app/household-coverage-ended` are always reachable** even when gated, so
+  users can finish setup, fix payment, or resubscribe without a redirect loop.
 - **Coach plans bundle the consumer app.** An `active`/`trialing`
   `coach_subscriptions` row grants `/app/*` regardless of consumer-sub state.
   Coach trial expiry is honored the same way as a consumer trial. Marketing must
@@ -65,9 +68,31 @@ consumer app and that households share one subscription.
   (consumer pause flow) even though Stripe keeps the status `active`.
 - `customer.subscription.deleted` → mark cancelled **and** call
   `revokeAllUserPlaidItems(userId, reason)` to stop paying Plaid per-item for a
-  cancelled customer. Coach branch additionally runs
+  cancelled customer, then run `applyCancellationLifecycle`
+  (`lib/billing/cancellation-lifecycle.ts`, Gap 5): stamp
+  `budget_setup.cancelled_at` on the active setup (NO method data deleted —
+  fixed_bills/sinking_funds/zero-based/50-30-20/custom/mapping rows all stay),
+  snapshot the method to `profiles.last_active_method`, soft-pause the active
+  coach connection (`coach_connections.inactive_at`, NOT removed), queue a
+  `client_cancelled` email to the coach and a `household_owner_cancelled`
+  email to each household member, and write a hash-chained
+  `subscription.cancelled` audit row. Coach branch additionally runs
   `endCoachClientRelationships` (connections → removed, pending invitations →
   revoked, client notification emails queued).
+- **Reactivation (Gap 5).** When a consumer subscription transitions back to
+  `active`/`trialing` from a locally-`cancelled` row (typically a fresh
+  `customer.subscription.created` after checkout), the upsert handler runs
+  `applyReactivationLifecycle`: within 12 months
+  (`RESTORE_WINDOW_DAYS = 365`) it clears `cancelled_at` (pure un-cancel — no
+  data migration, no re-onboarding); past 12 months it archives the stale
+  setup with `archived_reason = 'expired'` and clears `last_active_method`,
+  so the user starts fresh at the method picker. Either way it bumps
+  `profiles.reactivated_at` / `reactivation_count` (drives the 24h dashboard
+  welcome-back banner + Plaid-reconnect prompt), clears
+  `coach_connections.inactive_at` (queuing `client_reactivated` to the
+  coach), queues `household_access_restored` to household members, writes a
+  `subscription.reactivated` audit row, and fires the
+  `subscription_reactivated` analytics event.
 - `invoice.payment_succeeded` → bump `current_period_ends_at`; send renewed email
   on `billing_reason=subscription_cycle`.
 - `invoice.payment_failed` → set `past_due`; send payment-failed email; fire
@@ -82,8 +107,16 @@ consumer app and that households share one subscription.
   `/coach/settings/billing`. Coach plan is selected at `/coach/onboarding`.
 
 ### In-app cancellation flow (consumer)
-- UI: `CancelSubscriptionFlow` on `/app/settings/billing` — reason capture →
-  pause offer → confirmation. Portal cancel still works but captures no reason.
+- **Pre-cancellation screen (Gap 5): `/app/settings/cancel`** — linked from the
+  billing page, one screen, no dark patterns. States what's lost (Plaid
+  connections removed; coach connection paused; partner loses access when the
+  user owns a household) and what's kept (budget setup + transaction history,
+  restorable for 12 months), then a single "Continue to cancel" action into
+  `CancelSubscriptionFlow`. Users with nothing cancellable bounce back to
+  billing.
+- UI: `CancelSubscriptionFlow` (opened from `/app/settings/cancel`) — reason
+  capture → pause offer → confirmation. Portal cancel still works but captures
+  no reason.
 - **Reason is stored BEFORE the Stripe call.** `POST /api/stripe/cancel`
   validates `{ reason, details? }` (Zod, `lib/billing/cancellation.ts`), writes
   a hash-chained `subscription.cancel_requested` row to compound-audit via
@@ -103,16 +136,25 @@ consumer app and that households share one subscription.
   Plaid items untouched). Stripe auto-resumes at `resumes_at`;
   `POST /api/stripe/resume` (billing page button — always reachable) clears it
   early.
-- **Win-back emails:** daily `runWinbackCron`
+- **Re-engagement emails (Gap 5):** daily `runWinbackCron`
   (`src/workers/cron/winback.ts`, 09:00 UTC dispatcher) emails paid-then-
-  cancelled users at +7 days ("We kept your data safe") and +30 days, via
-  EMAIL_QUEUE (`type: "winback"`, marketing → List-Unsubscribe). Dedup via
-  `notification_log` `winback:<stage>:%`; resubscribed users drop out because
-  their row is no longer `cancelled`. Household-covered members and
-  deletion-scheduled accounts are excluded.
-- **Resubscription restores everything** — cancel never deletes data (only
-  account deletion does); checkout from the billing page reactivates against
-  the same user row.
+  cancelled users at +1 day ("Your Compound setup is saved" — the retention
+  hook, no guilt), +7 days (AI-personalized check-in: ONE positive observation
+  generated from the cancelled setup's stored `method_data` only — Plaid is
+  revoked, nothing fresh is fetched; falls back to generic copy on AI failure
+  or when `profiles.ai_opt_out = 1`), and +30 days ("Still here if you need
+  us" — final; the user leaves the sequence). Via EMAIL_QUEUE
+  (`type: "winback"`, marketing → List-Unsubscribe). Dedup via
+  `notification_log` `winback:<stage>:%`. Suppression: resubscribed users drop
+  out (row no longer `cancelled`); unsubscribed users are excluded
+  (`notification_preferences.product_updates_enabled = 0`); household-covered
+  members and deletion-scheduled accounts are excluded.
+- **Resubscription restores everything within 12 months** — cancel never
+  deletes data (only account deletion does); checkout from `/app/reactivate`
+  or the billing page reactivates against the same user row and the webhook's
+  reactivation lifecycle un-cancels the saved setup (see Webhook events
+  above). Past 12 months the saved setup expires (`archived_reason =
+  'expired'`) and the user re-onboards fresh.
 
 ### In-app cancellation flow (coach)
 - UI: `CancelCoachPlanFlow` on `/coach/settings?tab=billing` — impact warning

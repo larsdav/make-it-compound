@@ -18,7 +18,7 @@ export default function OnboardingCompleteScreen() {
   const toast = useToast();
   const bankConnected = useOnboardingStore((s) => s.bankConnected);
   const acceptedTerms = useOnboardingStore((s) => s.acceptedTerms);
-  const budgetCategoryCount = useOnboardingStore((s) => s.budgetCategoryCount);
+  const methodName = useOnboardingStore((s) => s.methodName);
   const reset = useOnboardingStore((s) => s.reset);
 
   // Simple scale + fade entrance (no Lottie dependency).
@@ -61,7 +61,7 @@ export default function OnboardingCompleteScreen() {
             {bankConnected ? "✓ Bank connected" : "⏭ Bank skipped — connect anytime from Accounts"}
           </Text>
           <Text className="font-sans text-base text-foreground">
-            ✓ {budgetCategoryCount} budget {budgetCategoryCount === 1 ? "category" : "categories"} created
+            ✓ {methodName ? `${methodName} budget set up` : "Budget set up"}
           </Text>
         </View>
         <View className="mt-10">

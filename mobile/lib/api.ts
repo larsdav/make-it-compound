@@ -17,8 +17,25 @@ import type {
   AccountsResponse,
   AskResponse,
   BillsResponse,
+  BudgetMethodChangeResponse,
+  BudgetMethodInitializeResponse,
+  BudgetMethodRestorableResponse,
+  BudgetMethodRestoreResponse,
+  BudgetMethodSettingsResponse,
+  BudgetMethodWire,
   BudgetsResponse,
   BudgetPutBody,
+  CustomSetupStateResponse,
+  CustomSummaryResponse,
+  DaytodayAverageResponse,
+  DetectedFixedBillsResponse,
+  FiftyThirtyTwentyBucketWire,
+  FiftyThirtyTwentySetupStateResponse,
+  FiftyThirtyTwentySummaryResponse,
+  MethodPickerResponse,
+  OnboardingSummaryResponse,
+  ZeroBasedSetupStateResponse,
+  ZeroBasedSummaryResponse,
   CategoriesResponse,
   CategoryRulesResponse,
   CoachClientsResponse,
@@ -649,11 +666,163 @@ export const api = {
   },
 
   onboarding: {
-    /** Marks onboarding complete; first call MUST carry acceptedTerms (the
-     *  mobile flow has no separate accept-terms step — the server records
-     *  legal acceptance inline). */
+    /** Marks ACCOUNT onboarding complete (profiles.onboarding_completed_at);
+     *  first call MUST carry acceptedTerms (the mobile flow has no separate
+     *  accept-terms step — the server records legal acceptance inline).
+     *  Budget-method setup completion is separate (the method flows below). */
     complete: (acceptedTerms: boolean) =>
       request<Json>("/api/onboarding/complete", { method: "POST", body: { acceptedTerms } }),
+  },
+
+  // ── Budget methods (Gap 3 — REST-first surface from Sprints 1–5) ─────────
+  budgetMethod: {
+    /** The consumer's resolved method + setup state — useBudgetMethod()'s
+     *  source (settings card + dashboard routing + partner view). */
+    settings: () => request<BudgetMethodSettingsResponse>("/api/budget-method"),
+    /** Method picker cards (locked custom carries `unavailableReason`). */
+    picker: () => request<MethodPickerResponse>("/api/onboarding/method"),
+    /** New-user selection — creates the budget_setup row (completed_at NULL).
+     *  Stable codes: method_unavailable | method_locked | already_complete |
+     *  owner_only. */
+    select: (budgetMethod: BudgetMethodWire) =>
+      request<{ saved: boolean; budgetMethod: BudgetMethodWire }>("/api/onboarding/method", {
+        method: "POST",
+        body: { budgetMethod },
+      }),
+    /** Existing-user migration (welcome-back interstitial) — same gating as
+     *  select but audited separately. */
+    initialize: (budgetMethod: BudgetMethodWire) =>
+      request<BudgetMethodInitializeResponse>("/api/budget-method/initialize", {
+        method: "POST",
+        body: { budgetMethod },
+      }),
+    /** Archive the current setup and start the new method. Stable codes:
+     *  coach_controls_method (403) | same_method | method_unavailable. */
+    change: (budgetMethod: BudgetMethodWire) =>
+      request<BudgetMethodChangeResponse>("/api/budget-method/change", {
+        method: "POST",
+        body: { budgetMethod },
+      }),
+    /** Restore-offer data for the active (incomplete) setup's method. */
+    restorable: () =>
+      request<BudgetMethodRestorableResponse>("/api/budget-method/restorable"),
+    /** Un-archive a prior completed setup. Stable codes: not_found |
+     *  not_restorable | method_mismatch | already_complete | stale_buckets
+     *  (custom, 409 — re-POST with force after the user confirms). */
+    restore: (archivedSetupId: string, force = false) =>
+      request<BudgetMethodRestoreResponse>("/api/budget-method/restore", {
+        method: "POST",
+        body: { archivedSetupId, force },
+      }),
+
+    planAhead: {
+      /** Recurring charges detected from the ledger — candidate fixed bills. */
+      detectedFixedBills: () =>
+        request<DetectedFixedBillsResponse>("/api/onboarding/fixed-bills"),
+      saveFixedBills: (bills: { merchantName: string; amountCents: number; dueDay: number | null }[]) =>
+        request<Json>("/api/onboarding/fixed-bills", { method: "POST", body: { bills } }),
+      daytodayAverage: () =>
+        request<DaytodayAverageResponse>("/api/onboarding/daytoday-average"),
+      saveDaytodayBudget: (daytodayBudgetCents: number) =>
+        request<Json>("/api/onboarding/daytoday-budget", {
+          method: "POST",
+          body: { daytodayBudgetCents },
+        }),
+      saveSinkingFunds: (
+        funds: { name: string; monthlyContributionCents: number; annualTargetCents: number }[],
+      ) => request<Json>("/api/onboarding/sinking-funds", { method: "POST", body: { funds } }),
+      summary: () => request<OnboardingSummaryResponse>("/api/onboarding/summary"),
+      saveIncome: (monthlyIncomeCents: number) =>
+        request<Json>("/api/onboarding/summary", { method: "POST", body: { monthlyIncomeCents } }),
+      complete: () =>
+        request<Json>("/api/onboarding/plan-ahead/complete", { method: "POST", body: {} }),
+    },
+
+    zeroBased: {
+      saveIncome: (monthlyIncomeCents: number) =>
+        request<Json>("/api/onboarding/zero-based/income", {
+          method: "POST",
+          body: { monthlyIncomeCents },
+        }),
+      setupState: () =>
+        request<ZeroBasedSetupStateResponse>("/api/onboarding/zero-based/categories"),
+      saveCategories: (
+        categories: { name: string; group: string; monthlyBudgetCents: number; sortOrder: number }[],
+      ) =>
+        request<Json>("/api/onboarding/zero-based/categories", {
+          method: "POST",
+          body: { categories },
+        }),
+      /** Stable codes: income_missing | income_mismatch (assigned ≠ income). */
+      complete: () =>
+        request<Json>("/api/onboarding/zero-based/complete", { method: "POST", body: {} }),
+      /** Dashboard payload; the GET runs the lazy AI mapping pass —
+       *  `skipMapping` (?map=0) for the cheap re-read after a manual assign. */
+      summary: (skipMapping = false) =>
+        request<ZeroBasedSummaryResponse>(`/api/zero-based/summary${skipMapping ? "?map=0" : ""}`),
+      mapTransaction: (transactionId: string, categoryId: string) =>
+        request<Json>("/api/zero-based/mappings", {
+          method: "POST",
+          body: { transactionId, categoryId },
+        }),
+    },
+
+    fiftyThirtyTwenty: {
+      saveIncome: (monthlyIncomeCents: number) =>
+        request<Json>("/api/onboarding/fifty-thirty-twenty/income", {
+          method: "POST",
+          body: { monthlyIncomeCents },
+        }),
+      /** INTEGER percentages that must sum to exactly 100 (stable code
+       *  percentages_invalid). */
+      savePercentages: (needsPct: number, wantsPct: number, savingsPct: number) =>
+        request<Json>("/api/onboarding/fifty-thirty-twenty/percentages", {
+          method: "POST",
+          body: { needsPct, wantsPct, savingsPct },
+        }),
+      setupState: () =>
+        request<FiftyThirtyTwentySetupStateResponse>("/api/onboarding/fifty-thirty-twenty/categories"),
+      saveCategories: (
+        categories: { bucket: FiftyThirtyTwentyBucketWire; name: string; sortOrder: number }[],
+      ) =>
+        request<Json>("/api/onboarding/fifty-thirty-twenty/categories", {
+          method: "POST",
+          body: { categories },
+        }),
+      complete: () =>
+        request<Json>("/api/onboarding/fifty-thirty-twenty/complete", { method: "POST", body: {} }),
+      summary: (skipMapping = false) =>
+        request<FiftyThirtyTwentySummaryResponse>(
+          `/api/fifty-thirty-twenty/summary${skipMapping ? "?map=0" : ""}`,
+        ),
+      mapTransaction: (transactionId: string, bucket: FiftyThirtyTwentyBucketWire) =>
+        request<Json>("/api/fifty-thirty-twenty/mappings", {
+          method: "POST",
+          body: { transactionId, bucket },
+        }),
+    },
+
+    custom: {
+      /** The coach's active template framed for setup (409 no_coach_template
+       *  when the caller has no qualifying coach). */
+      setupState: () => request<CustomSetupStateResponse>("/api/onboarding/custom/template"),
+      saveIncome: (monthlyIncomeCents: number) =>
+        request<Json>("/api/onboarding/custom/income", {
+          method: "POST",
+          body: { monthlyIncomeCents },
+        }),
+      /** Stable codes: income_missing | targets_invalid | allocation_mismatch |
+       *  no_coach_template. */
+      complete: (targets: { bucketId: string; targetValueCents: number }[]) =>
+        request<Json>("/api/onboarding/custom/complete", { method: "POST", body: { targets } }),
+      summary: (skipMapping = false) =>
+        request<CustomSummaryResponse>(`/api/custom/summary${skipMapping ? "?map=0" : ""}`),
+      mapTransaction: (transactionId: string, bucketId: string) =>
+        request<Json>("/api/custom/mappings", {
+          method: "POST",
+          body: { transactionId, bucketId },
+        }),
+    },
   },
 
   stripe: {
@@ -872,6 +1041,13 @@ export const api = {
       request<{ ok: boolean }>(`/api/coach/clients/${clientId}/cadence`, {
         method: "PUT",
         body: body as Json,
+      }),
+    /** Dismiss the "client changed their method — review recommended" banner
+     *  (clears the roster's methodChangedAt for this client). */
+    acknowledgeMethodChange: (clientId: string) =>
+      request<{ acknowledged: boolean }>(`/api/coach/clients/${clientId}/acknowledge-method-change`, {
+        method: "POST",
+        body: {},
       }),
     /** Email a client invitation (plan-limit enforced server-side; stable
      *  error codes: client_limit_reached | no_active_coach_subscription |

@@ -95,6 +95,9 @@ export interface ConnectedCustomer {
   /** When the client changed their own budget method and the coach hasn't
    *  dismissed the review banner yet (Sprint 5); null once reviewed. */
   methodChangedAt: string | null;
+  /** When the client's subscription ended (Gap 5) — the connection is
+   *  soft-paused, not removed; cleared automatically on reactivation. */
+  subscriptionEndedAt: string | null;
 }
 
 export async function listConnectedCustomers(coachId: string): Promise<ConnectedCustomer[]> {
@@ -102,7 +105,7 @@ export async function listConnectedCustomers(coachId: string): Promise<Connected
   const { results } = await env.DB_CORE
     .prepare(
       `SELECT cc.id, cc.customer_id, cc.accepted_at, cc.created_at,
-              cc.method_changed_at, cc.method_changed_reviewed,
+              cc.method_changed_at, cc.method_changed_reviewed, cc.inactive_at,
               p.full_name
        FROM coach_connections cc
        LEFT JOIN profiles p ON p.id = cc.customer_id
@@ -117,6 +120,7 @@ export async function listConnectedCustomers(coachId: string): Promise<Connected
       created_at: string;
       method_changed_at: string | null;
       method_changed_reviewed: number;
+      inactive_at: string | null;
       full_name: string | null;
     }>();
 
@@ -127,6 +131,7 @@ export async function listConnectedCustomers(coachId: string): Promise<Connected
     connectedAt: row.accepted_at ?? row.created_at,
     methodChangedAt:
       row.method_changed_at && row.method_changed_reviewed === 0 ? row.method_changed_at : null,
+    subscriptionEndedAt: row.inactive_at,
   }));
 }
 

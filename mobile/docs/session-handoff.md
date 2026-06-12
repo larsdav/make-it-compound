@@ -1190,3 +1190,117 @@ the "Viewing [owner]'s budget" banner on the dashboard (web shows it on
 /app; mobile needs the budget-method screens first), and the managed-by-owner
 message on the future budget-method settings card (read isSharedBudget /
 sharedBudgetOwnerName from GET /api/budget-method).
+
+
+### Gap 5 — cancellation / churn / reactivation (shipped 2026-06-11)
+
+Subscription cancellation now stamps `budget_setup.cancelled_at` (data
+preserved, restorable for 12 months), soft-pauses the coach connection
+(`coach_connections.inactive_at`), and reactivation un-cancels it all —
+lifecycle in `lib/billing/cancellation-lifecycle.ts`, driven entirely by the
+Stripe webhook. Gated cancelled users now redirect to `/app/reactivate`
+(the mobile boot route's `gateRedirect` reflects this).
+
+Mobile shipped now:
+- `CoachClientResponse.subscriptionEndedAt` (optional) → "Subscription ended"
+  badge on ClientCard (connection is paused, not removed; clears on
+  reactivation).
+
+Web-only by design (see web-parity-gaps.md): the `/app/settings/cancel`
+pre-cancellation screen, `/app/reactivate` landing, and the dashboard
+welcome-back banner — all payment flows under the App Store IAP constraint;
+mobile keeps its "manage billing on the web" subscription screen.
+
+---
+
+# Gap 3 — Method-aware mobile app (2026-06-11)
+
+**Every "Mobile UI deferred" budget-method note above (Sprints 1–5, Gaps
+2/8/9, existing-user migration) is now SHIPPED**, except the items
+explicitly rationale-listed in [web-parity-gaps.md](web-parity-gaps.md)
+(post-restore gap-review hint — no REST field; coach template builder /
+override editor / methodology settings — desktop workflows; semantic-search
+affordance). The surface was already REST-first, so this was UI-only on
+mobile plus ONE new server route.
+
+**Server (web repo):** NEW `GET /api/budget-method/restorable`
+(`budgetMethodRestorableResponseSchema` — active setup's method + restorable
+predecessor `{ archivedSetupId, archivedAt, summaryLine, templateWarning }`);
+the recap builder was extracted to `lib/budget-methods/restore-summary.ts`
+and is shared with the web restore-offer page. `packages/shared/types/
+budget.ts` now re-exports all Sprint 3–5 wire types (50/30/20, custom,
+settings/change/initialize/restore/restorable). **Needs a deploy to both
+envs before the mobile restore-offer screen lights up** (everything else
+rides routes deployed with Sprints 1–5).
+
+**Mobile architecture:**
+- `hooks/useBudgetMethod.ts` — THE one way components learn the method
+  (GET /api/budget-method: resolved method, setupCompletedAt,
+  allowClientChoice, coachName, isSharedBudget). Module-level AppState
+  listener invalidates it on foreground (method can change on web while the
+  app is open). Never hardcode a method string in component logic; routing
+  maps live in `constants/budgetMethods.ts` (METHOD_FLOW_ROUTE,
+  METHOD_LABEL, METHOD_UNAVAILABLE_COPY).
+- `constants/colors.ts` gained theme-dynamic `methodColors` (three-bucket
+  teal/amber/coral — Plan Ahead's own palette, never reuse; zero-based pace
+  emerald/amber/rose; 50/30/20 needs/wants/savings accents) and
+  `customRampColors` (the 8 design-system ramps the custom wire keys into —
+  never render hex from the wire).
+- **Onboarding** (expo-router routes, replacing the old hardcoded
+  `build-budget.tsx`, now DELETED): `onboarding/method.tsx` (picker;
+  coach-locked/already-chosen methods skip it via useBudgetMethod),
+  `welcome-back.tsx` (migration interstitial → POST
+  /api/budget-method/initialize), one multi-step flow per method —
+  `plan-ahead.tsx` (detected fixed bills → day-to-day w/ 3-mo average →
+  sinking funds w/ suggested presets → income + summary),
+  `zero-based.tsx` (income → grouped category budgets w/ assigned-vs-income
+  meter, complete blocked until balanced to zero), `fifty-thirty-twenty.tsx`
+  (income → integer percentage steppers + presets, sum must be exactly 100 →
+  bucket examples → review), `custom.tsx` (coach template intro → income →
+  per-bucket targets w/ coach-derived prefill + allocation validation; 409
+  no_coach_template → friendly exit to the picker), and `restore-offer.tsx`
+  (restore vs start-fresh; custom 409 stale_buckets → warning + "Restore
+  anyway" force re-POST). Flow exit = `hooks/useFinishMethodSetup.ts`: new
+  users → the celebration screen (which still POSTs
+  /api/onboarding/complete — ACCOUNT onboarding is separate from budget
+  setup), everyone else → dashboard. `stores/onboarding.ts` steps are now
+  welcome → connect-bank → method → complete. The preset lists in the
+  plan-ahead/zero-based flows mirror `lib/budget-methods/defaults.ts`
+  (server analytics allowlist) — keep in lockstep.
+- **Dashboard** (`(app)/index.tsx`): `components/method-dashboard/
+  MethodSection.tsx` routes on useBudgetMethod — zero-based / 50-30-20 /
+  custom render their section (mirroring the web `components/dashboard/
+  [method]/` components, incl. manual mapping: zero-based unmapped queue →
+  category BottomSheet, 50/30/20 + custom recent-transaction rows → bucket
+  reassign; all POST the method's /mappings route and invalidate the
+  summary). plan_ahead renders NOTHING extra — web parity: the three-bucket
+  method IS the standard envelope dashboard — and the Top-categories block
+  is hidden for the other methods (their section replaces it). Incomplete
+  setup → SetupInProgressCard (Continue setup); no method →
+  once-per-launch redirect to welcome-back (module-level guard, mirrors
+  web's setup_prompted_at gate) then a ChooseMethodCard; partner view
+  (Gap 2) → "Viewing [owner]'s budget" banner, and setup cards are
+  suppressed (partners can't run setup — owner_only).
+- **Settings** → Money → "Budget method" (`settings/budget-method.tsx`):
+  current-method card; partner message (isSharedBudget) > coach-managed
+  message (!allowClientChoice) > change panel (picker cards minus current,
+  archive warning, confirm → POST change → restore-offer when
+  hasPriorSetupForNewMethod else the flow). No optimistic method switch —
+  an offline failure leaves the current method untouched.
+- **Coach:** `components/ui/ClientMethodSummary.tsx` on ClientCard — per-
+  method rollup variants (plan-ahead three-bucket mini bar, zero-based
+  over-budget counts + largest overrun, 50/30/20 actual/target pcts, custom
+  template name + top-bucket dots) + "Awaiting setup" badge; "Method
+  changed" badge on the card and a dismissible banner on the client
+  dashboard (`POST .../acknowledge-method-change`, new
+  `api.coach.acknowledgeMethodChange`).
+- **Categorization decision:** the transaction-detail screen keeps the
+  regular category picker (web parity — method mapping lives on the method
+  dashboards, not the transactions surface; zero-based/50-30-20/custom
+  mappings are separate tables from `transactions.category_id`).
+
+Verified 2026-06-11: mobile `tsc --noEmit` 0 errors, `vitest run` 48/48,
+`expo lint` 0 errors, `expo export --platform ios` green (typed routes
+regenerated via a brief `expo start` per the known gotcha); root `tsc` 0
+errors, jest (shared + budget-methods + budget-method API: 148/148), eslint
+clean on changed web files.

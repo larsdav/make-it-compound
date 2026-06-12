@@ -106,7 +106,7 @@ describe("GET /api/mobile/boot", () => {
     expect((json.subscription as Record<string, unknown>).status).toBe("trialing");
   });
 
-  it("gate=redirect with /app/settings/billing when sub is cancelled and no coach sub", async () => {
+  it("gate=redirect with /app/reactivate when sub is cancelled and no coach sub", async () => {
     subMock.mockResolvedValue({
       id: "s1", user_id: USER_A,
       stripe_customer_id: null, stripe_subscription_id: null,
@@ -118,8 +118,9 @@ describe("GET /api/mobile/boot", () => {
     const { GET } = await import("@/app/api/mobile/boot/route");
     const json = await (await GET()).json() as Record<string, unknown>;
     expect(json.gate).toBe("redirect");
-    // Cancelled users → settings/billing (re-activation card), not /pricing.
-    expect(json.gateRedirect).toBe("/app/settings/billing");
+    // Cancelled users → /app/reactivate (Gap 5 post-cancellation landing),
+    // not /pricing.
+    expect(json.gateRedirect).toBe("/app/reactivate");
     expect(json.gateReason).toBe("cancelled");
   });
 

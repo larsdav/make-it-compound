@@ -139,12 +139,14 @@ async function handleSubscriptionUpsert(sub: Stripe.Subscription, isCreated: boo
   const status = sub.pause_collection ? "paused" : statusFromStripe(sub.status);
 
   const env = await getEnvAsync();
-  // Resolve the user + prior cancel state in one read so we can both upsert by
-  // user_id and detect a fresh cancel-at-period-end (no→yes) for the admin alert.
+  // Resolve the user + prior state in one read so we can upsert by user_id,
+  // detect a fresh cancel-at-period-end (no→yes) for the admin alert, and
+  // detect a reactivation (locally cancelled → active/trialing) for the
+  // setup-restore lifecycle.
   const existingRow = await env.DB_CORE
-    .prepare("SELECT user_id, plan, cancel_at_period_end FROM subscriptions WHERE stripe_customer_id = ? LIMIT 1")
+    .prepare("SELECT user_id, plan, status, cancel_at_period_end FROM subscriptions WHERE stripe_customer_id = ? LIMIT 1")
     .bind(customerId)
-    .first<{ user_id: string; plan: string | null; cancel_at_period_end: number | null }>();
+    .first<{ user_id: string; plan: string | null; status: string; cancel_at_period_end: number | null }>();
   const metaUserId = (sub.metadata?.mic_user_id as string | undefined) ?? null;
   const userId     = existingRow?.user_id ?? metaUserId;
   if (!userId) {
@@ -221,6 +223,21 @@ async function handleSubscriptionUpsert(sub: Stripe.Subscription, isCreated: boo
   // Fan out to household members — they ride on this (owner's) consumer sub.
   const { invalidateHouseholdGateCaches } = await import("@/lib/subscription");
   await invalidateHouseholdGateCaches(env, userId);
+
+  // Reactivation: the user resubscribed after a full cancellation (the local
+  // row was `cancelled`; this event flips it back to active/trialing —
+  // typically a fresh customer.subscription.created from a new checkout).
+  // Restores the saved budget setup (or expires it past 12 months), clears
+  // the paused coach connection, and notifies household members.
+  if (existingRow?.status === "cancelled" && (status === "active" || status === "trialing")) {
+    const { applyReactivationLifecycle } = await import("@/lib/billing/cancellation-lifecycle");
+    const reactivation = await applyReactivationLifecycle(env, userId);
+    track(env, "subscription_reactivated", {
+      userId,
+      planTier: plan,
+      metadata: { expired: String(reactivation.expired), needs_plaid_reconnect: String(reactivation.needsPlaidReconnect) },
+    });
+  }
 
   if (newlyScheduledCancel) {
     await notifyAdminOfScheduledCancel({
@@ -402,6 +419,13 @@ async function handleSubscriptionDeleted(sub: Stripe.Subscription) {
       .catch((err) => {
         log.error("plaid_revocation_failed", { err });
       });
+
+    // Cancellation lifecycle (Gap 5): stamp budget_setup.cancelled_at (data
+    // preserved, never deleted), snapshot the method for /app/reactivate,
+    // soft-pause the coach connection, notify coach + household members.
+    // The day-1/7/30 re-engagement emails come from the daily winback cron.
+    const { applyCancellationLifecycle } = await import("@/lib/billing/cancellation-lifecycle");
+    await applyCancellationLifecycle(env, subRow.user_id);
 
     const { data: userRes } = await admin.auth.admin.getUserById(subRow.user_id);
     const email = userRes?.user?.email;

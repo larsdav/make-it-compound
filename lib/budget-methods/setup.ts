@@ -93,14 +93,16 @@ export function parseCustomMethodData(raw: string | null): CustomMethodData {
   return result.success ? result.data : { template_id: null, bucket_count: 0 };
 }
 
-// NOTE: always filter archived_at IS NULL — archived rows are historical
-// setups from method changes and must not appear in active views
+// NOTE: active = archived_at IS NULL AND cancelled_at IS NULL — archived rows
+// are historical setups from method changes; cancelled rows belong to a lapsed
+// subscription (un-cancelled or expired on reactivation). Neither appears in
+// active views.
 export async function dbGetBudgetSetup(db: D1Queryable, userId: string): Promise<BudgetSetupRow | null> {
   const row = await db
     .prepare(
       `SELECT id, user_id, budget_method, setup_version, monthly_income_cents,
               method_data, completed_at, created_at, updated_at
-       FROM budget_setup WHERE user_id = ? AND archived_at IS NULL LIMIT 1`,
+       FROM budget_setup WHERE user_id = ? AND archived_at IS NULL AND cancelled_at IS NULL LIMIT 1`,
     )
     .bind(userId)
     .first<{

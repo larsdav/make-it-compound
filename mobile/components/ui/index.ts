@@ -31,6 +31,7 @@ export { AccountCard, type AccountCardProps, type AccountView, type AccountHealt
 export { CoachCard, CoachAvatar, type CoachCardProps } from "./CoachCard";
 // ── Session 3 additions (coach zone) ──
 export { ClientCard, clientInitials, type ClientCardProps } from "./ClientCard";
+export { ClientMethodSummary, type ClientMethodSummaryProps } from "./ClientMethodSummary";
 export { NoteCard, type NoteCardProps } from "./NoteCard";
 export { InsightCard, type InsightCardProps } from "./InsightCard";
 export { TrendChip, type TrendChipProps } from "./TrendChip";

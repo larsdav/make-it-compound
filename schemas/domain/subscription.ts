@@ -69,7 +69,7 @@ export type GateDecision =
   | { allow: true }
   | {
       allow: false;
-      redirectTo: "/pricing" | "/app/settings/billing" | "/app/household-coverage-ended";
+      redirectTo: "/pricing" | "/app/settings/billing" | "/app/household-coverage-ended" | "/app/reactivate";
       reason: string;
     };
 
@@ -158,7 +158,7 @@ export function gateForApp(
   // must have lapsed (handled above) — send them to the coverage-ended page
   // instead of the generic /pricing or billing destinations.
   const deny = (
-    redirectTo: "/pricing" | "/app/settings/billing",
+    redirectTo: "/pricing" | "/app/settings/billing" | "/app/reactivate",
     reason: string,
   ): GateDecision =>
     options.isHouseholdMember
@@ -202,8 +202,10 @@ export function gateForApp(
     }
     // Cancelled users have an existing account — sending them to /pricing
     // forces them to re-discover their login and figure out how to come back.
-    // /app/settings/billing renders a "Welcome back" reactivation card instead.
-    return deny("/app/settings/billing", "cancelled");
+    // /app/reactivate is the dedicated post-cancellation state: it explains
+    // that their setup is saved (12-month restore window) and links into the
+    // billing page's checkout to resubscribe.
+    return deny("/app/reactivate", "cancelled");
   }
   return deny("/pricing", subscription.status);
 }
@@ -215,6 +217,8 @@ const ALWAYS_ALLOWED_PREFIXES = [
   // A gated household member is redirected here — it must remain reachable
   // while gated or the redirect would loop.
   "/app/household-coverage-ended",
+  // Post-cancellation landing — same loop-avoidance requirement.
+  "/app/reactivate",
 ] as const;
 
 export function isPathAlwaysAllowed(pathname: string): boolean {

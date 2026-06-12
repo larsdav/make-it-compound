@@ -78,7 +78,9 @@ consumer app but runs separate billing, RLS surfaces, and role logic.
 - `client_invitations` — coach→client onboarding tokens (7-day expiry,
   service-role write).
 - `coach_connections` — `(customer_id, coach_id, status)`; partial unique index
-  enforces one active coach per customer.
+  enforces one active coach per customer. `inactive_at` (0092, Gap 5) —
+  client-subscription cancellation soft-pauses the connection (status stays
+  `active`, data preserved); cleared automatically on reactivation.
 - `coach_access_log` — append-only audit of coach data accesses; client can read
   their own.
 - Extensions: `coach_action_items` (0028b), `coach_messages` (0030),
@@ -203,6 +205,16 @@ so web and mobile can't drift).
   both partners). The coaching relationship stays with the household owner's
   `user_id` — the partner sees coach surfaces read-only through the shared
   budget, and inviting them separately is blocked (see Client invitation).
+- **Client cancellation soft-pauses, never removes (Gap 5).** When a CLIENT's
+  consumer subscription ends, the connection is NOT deleted or `removed` —
+  `coach_connections.inactive_at` is stamped, the coach gets a
+  `client_cancelled` email ("data is preserved; the connection restores if
+  they resubscribe"), and the client card shows a "Subscription ended" badge
+  (web ClientsTable + mobile ClientCard via the roster's optional
+  `subscriptionEndedAt`). On reactivation `inactive_at` clears, the coach
+  gets `client_reactivated`, and the card returns to normal. (Lifecycle:
+  `lib/billing/cancellation-lifecycle.ts`; detail:
+  [specs/subscriptions-and-billing.md](subscriptions-and-billing.md).)
 
 ### Client invitation
 1. Coach at `/coach/invite` enters client email + optional message.
