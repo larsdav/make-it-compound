@@ -1091,8 +1091,8 @@ envelope leg of the status ladder.
 
 ### Post-setup edits (2026-06-12)
 
-Envelope joins the Budget-targets editor (web: inline on `/app/budget` via
-`EnvelopeTargetsEditor` in `components/budget/targets/`; mobile
+Envelope joins the Budget-targets editor (web: inline edit/archive/add
+affordances directly on `EnvelopeDashboard`'s rows on `/app/budget`; mobile
 `settings/budget-targets/envelopes`, reached from the Budget tab):
 - `POST /api/settings/budget/envelope/envelopes` adds one envelope (joins
   the carry chain at carry_in = 0 on the next lazy roll; cap 50 active,
@@ -1483,15 +1483,32 @@ INLINE on the budget surface — one place to edit, next to the numbers they
 drive (2026-06-12; the original `/app/settings/budget` page now redirects to
 `/app/budget` and its settings-nav row is gone).**
 
-- **Web**: `BudgetTargetsSection` (async RSC in `components/budget/targets/`)
-  renders an "Edit budget targets" disclosure on `/app/budget` below the
-  method dashboard — income card + the method's editor. Renders nothing
-  without a completed setup. The editors broadcast a
+- **Web (2026-06-12 — editing lives IN the dashboards, no separate edit
+  section)**: each method dashboard/band takes a `canEdit` prop — true only
+  on the `/app/budget` render for the budget owner with a completed setup
+  (the home-dashboard renders, partner view, and custom stay read-only).
+  With `canEdit`, every method line item carries inline Edit/Delete and the
+  list carries an add affordance: envelopes (rename/funding/archive + "+
+  Add envelope" in the header), zero-based categories (rename/budget/
+  reorder/soft-delete with the orphan flow + per-group "+ Add category" +
+  "+ Add a group" + the advisory left-to-assign footer), 50/30/20 ("Edit
+  split" sliders on the rings + a "Manage categories" clean-replace section
+  below the transactions), Plan Ahead (per-bucket Edit panels on the band
+  rows — day-to-day input, bills + funds per-line editors), PYF (Edit on
+  the savings block). `BudgetTargetsSection` (RSC in
+  `components/budget/targets/`) is now just the monthly-income card plus
+  the partner-view / coach-managed-custom notices; it renders nothing
+  without a completed setup. The income card broadcasts a
   `compound:budget-targets-saved` window event (`targets-refresh.ts`) on
-  every successful save; the self-fetching method dashboards
-  (zero-based / 50/30/20 / envelope / PYF) listen and refetch (`?map=0`) so
-  the page reconciles in place. Plan Ahead's server-rendered bucket band
-  reconciles via `router.refresh()` from its editor + the income card.
+  save; the self-fetching method dashboards (zero-based / 50/30/20 /
+  envelope / PYF) listen and refetch (`?map=0`). Plan Ahead's bucket band
+  totals are server props, so its inline saves `router.refresh()`.
+  Dashboard mutations refetch their own summary directly. Two summary wire
+  fields were ADDED (`.optional()` — mobile contract safe) to carry edit
+  state: `monthlyFundingCents` per envelope on `/api/envelope/summary`
+  (standing funding ≠ the frozen month snapshot) and `sortOrder` per
+  category on `/api/zero-based/summary`; 50/30/20 percentages/categories
+  and Plan Ahead bills/funds arrive as server props from the page.
 - **Mobile**: the `(app)/settings/budget-targets/` screens (index +
   per-section editors) are reached from an "Edit budget targets" row on the
   Budget tab (rendered only with a completed setup + resolved method); the
@@ -1506,12 +1523,12 @@ drive (2026-06-12; the original `/app/settings/budget` page now redirects to
   coach-side editing is Sprint 4/Gap 11. Household partners (Gap 2) get a
   read-only notice; every write route carries `requireBudgetOwner`
   (`owner_only`).
-- **Pay Yourself First**: the savings target is editable inline on web
-  (`PayYourselfFirstTargetEditor` → the onboarding
-  `POST /api/onboarding/pay-yourself-first/savings-target`, which has no
-  already-complete guard and recomputes both derived values on every save) —
-  plus on `/app/settings/budget-method` as before. Mobile's budget-targets
-  index still routes PYF to the Budget method screen.
+- **Pay Yourself First**: the savings target is editable inline on web (the
+  Edit affordance on `PayYourselfFirstDashboard`'s savings block → the
+  onboarding `POST /api/onboarding/pay-yourself-first/savings-target`,
+  which has no already-complete guard and recomputes both derived values on
+  every save) — plus on `/app/settings/budget-method` as before. Mobile's
+  budget-targets index still routes PYF to the Budget method screen.
 - **Income (all methods)**: `PATCH /api/settings/budget/income`
   (`income_invalid` when ≤ $0; `setup_missing` without an active setup).
   Recompute on save: PYF re-derives `savings_target_cents` +
@@ -1571,10 +1588,15 @@ Gap 13 files (2026-06-12):
   `.../plan-ahead/daytoday` · `.../fifty-thirty-twenty/{percentages,categories}`
   · `.../zero-based/categories[/​[categoryId]]` ·
   `app/api/zero-based/mappings/route.ts` (deleted_at guard)
-- Web UI: `components/budget/targets/{BudgetTargetsSection,IncomeSection,PlanAheadTargetsEditor,FiftyThirtyTwentyTargetsEditor,ZeroBasedTargetsEditor,EnvelopeTargetsEditor,PayYourselfFirstTargetEditor}.tsx`
+- Web UI: inline `canEdit` editing in
+  `components/dashboard/{envelope/EnvelopeDashboard,zero-based/ZeroBasedDashboard,fifty-thirty-twenty/FiftyThirtyTwentyDashboard,pay-yourself-first/PayYourselfFirstDashboard}.tsx`
+  + `components/budget/plan-ahead/PlanAheadBucketBand.tsx`, plus
+  `components/budget/targets/{BudgetTargetsSection,IncomeSection}.tsx`
   + `targets-refresh.ts` + `currency.ts`, rendered from
-  `app/(app)/app/budget/page.tsx`; `app/(app)/app/settings/budget/page.tsx`
-  is now a redirect to `/app/budget`
+  `app/(app)/app/budget/page.tsx` (the standalone `*TargetsEditor`
+  components were folded into the dashboards and deleted 2026-06-12);
+  `app/(app)/app/settings/budget/page.tsx` is now a redirect to
+  `/app/budget`
 - Mobile: `mobile/app/(app)/settings/budget-targets/{index,income,plan-ahead-daytoday,plan-ahead-bills,plan-ahead-funds,fifty-thirty-twenty-percentages,fifty-thirty-twenty-categories,zero-based-categories}.tsx`
   · `mobile/lib/api.ts` (`budgetMethod.targets.*`, ApiError `body`) ·
   `mobile/constants/queryKeys.ts` (`budgetMethod.targets`) · the
@@ -1657,7 +1679,25 @@ Per-surface behavior (web page + REST mirror + mobile screen ship together):
   show a per-row method-bucket chip resolved via
   `resolveTransactionMappings` keyed on the budget OWNER. Plan-ahead
   (inference-only) and PYF (no transaction metadata, by design) show
-  nothing. Wire: optional `methodBucket` on `transactionSchema`.
+  nothing. Wire: optional `methodBucket` + `methodBucketId` (the assignment
+  TARGET — zero-based category id / envelope id / custom bucket id / the
+  50/30/20 bucket key) on `transactionSchema`; the single-txn GET mirrors
+  both.
+- **Inline bucket assignment from the transactions surface (2026-06-12).**
+  The chip is an inline PICKER on web
+  (`app/(app)/app/transactions/MethodBucketChip.tsx`) and the mobile
+  transaction detail gets a "Budget assignment" card
+  (`mobile/components/MethodBucketCard.tsx`) — both POST the method's
+  existing mappings route (manual wins over AI; partner view may assign,
+  Gap 2 — the row persists under the owner). Assignable options come from
+  `listAssignableBuckets` (lib/budget-methods/mapping.ts) on web — ACTIVE
+  buckets only (soft-deleted zero-based categories / envelopes and archived
+  custom snapshot buckets can't receive new mappings; their historical
+  mappings still resolve) — and from the method summary payloads on mobile.
+  An unmapped row shows an "Assign" affordance; a row mapped to an archived
+  bucket pins it in the picker. Categories remain the ledger taxonomy
+  underneath — the picker writes the METHOD layer only, never
+  `transactions.category_id` (the `kind`/aggregate contract is untouched).
 - **Ask (`POST /api/ask`).** The answer prompt gets one method-context line
   (`methodContextLine` in lib/ai/ask.ts — method name + key numbers) and
   the system message instructs method-vocabulary framing. The response

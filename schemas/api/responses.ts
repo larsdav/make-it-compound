@@ -68,6 +68,11 @@ export const transactionSchema = z.object({
    *  without per-transaction mappings (plan-ahead, PYF), or an older
    *  server. Optional so existing stored fixtures and older servers parse. */
   methodBucket: z.string().nullable().optional(),
+  /** The assignment TARGET id behind methodBucket — zero-based category id,
+   *  envelope id, custom bucket id, or the 50/30/20 bucket key
+   *  ('needs'|'wants'|'savings'). Preselects the manual bucket picker.
+   *  Optional for the same wire-compat reasons as methodBucket. */
+  methodBucketId: z.string().nullable().optional(),
 });
 export const transactionsResponseSchema = z.object({
   transactions: z.array(transactionSchema),
@@ -1164,6 +1169,9 @@ export const zeroBasedSummaryResponseSchema = z.object({
     budgetCents:    z.number(),
     spentCents:     z.number(),
     remainingCents: z.number(),
+    /** Standing sort position within the group — drives the inline reorder
+     *  affordance. `.optional()` so app builds that predate it keep parsing. */
+    sortOrder:      z.number().optional(),
   })),
   /** Current-month spend with no category yet (confidence < 0.7 or AI off). */
   unmapped: z.array(z.object({
@@ -1203,6 +1211,10 @@ export const envelopeSummaryResponseSchema = z.object({
     availableCents: z.number(),
     spentCents:     z.number(),
     remainingCents: z.number(),
+    /** STANDING monthly funding (≠ fundedCents, the month's frozen ledger
+     *  snapshot) — what the inline edit affordance edits; changes apply from
+     *  next month. `.optional()` so app builds that predate it keep parsing. */
+    monthlyFundingCents: z.number().optional(),
   })),
   /** Current-month spend with no envelope yet (confidence < 0.7 or AI off). */
   unmapped: z.array(z.object({

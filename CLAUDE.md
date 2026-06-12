@@ -402,8 +402,16 @@ spec; these are the short enforce-in-review versions kept in always-on context.
   onboarding/deletion) are correctness-critical; cosmetic columns tolerate the
   5-min TTL but should still bust. (Detail: [specs/auth-and-sessions.md](specs/auth-and-sessions.md).)
 - **Category-cache invalidation.** After any create/update/delete/archive of a
-  category, call `invalidateCategoriesForUser(userId, env)` (KV `categories:<userId>:v3`,
+  category, call `invalidateCategoriesForUser(userId, env)` (KV `categories:<userId>:v4`,
   in [lib/categories-cache.ts](lib/categories-cache.ts)).
+- **Archived categories resolve, never offer (2026-06-12).** The categories
+  cache (v4) INCLUDES archived rows: id→name/icon resolution for historical
+  transactions must keep working after an archive, or every old transaction
+  in that category renders "Uncategorized" (the 2026-06-12 incident). Surfaces
+  that OFFER categories (pickers, budget add, AI prompt lists, NEW-transaction
+  AI/rule candidate queries) filter to active via `pickerCategories()` /
+  `getActiveCategoriesForScope()` (web) or `!c.archivedAt` (mobile). Never
+  build an id-lookup map from an active-only list.
 - **Dashboard-aggregate cache invalidation.** The dashboard's 6-month cash-flow
   trend + prior-3-month category spend are KV-cached (household-scoped,
   month-keyed, 6h TTL, in [lib/dashboard-agg-cache.ts](lib/dashboard-agg-cache.ts))
@@ -670,10 +678,15 @@ spec; these are the short enforce-in-review versions kept in always-on context.
     the Sprint-6 gap where 'pay_yourself_first' was never added to any CHECK,
     making PYF setup INSERTs fail at the DB level).
 
-  Gap 13 rules (post-setup target edits — inline on /app/budget via
-  `components/budget/targets/BudgetTargetsSection`, 2026-06-12; the old
-  /app/settings/budget route redirects there. Detail:
-  [specs/budget-methods.md](specs/budget-methods.md) §Budget targets editor):
+  Gap 13 rules (post-setup target edits — inline ON the method dashboards on
+  /app/budget via their `canEdit` prop: per-line edit/delete + an add
+  affordance at the top of each list; owner-only, and only on /app/budget —
+  the home-page renders stay read-only. The income card + partner/custom
+  notices remain in `components/budget/targets/BudgetTargetsSection`; the
+  standalone `*TargetsEditor` components were folded into the dashboards and
+  deleted 2026-06-12. The old /app/settings/budget route redirects there.
+  Detail: [specs/budget-methods.md](specs/budget-methods.md) §Budget targets
+  editor):
   - **Zero-based categories are soft-deleted post-setup** (migration 0094
     `deleted_at`) — never hard-delete one outside the onboarding
     clean-replace; mappings stay in place and the spend aggregation reads

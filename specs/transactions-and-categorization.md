@@ -34,7 +34,21 @@ be confused.
   with a different one.
 - **Category cache invalidation is mandatory.** After any create/update/delete/
   archive of a category, call `invalidateCategoriesForUser(userId, env)`
-  (KV `categories:<userId>:v3`). Active contract in CLAUDE.md.
+  (KV `categories:<userId>:v4`). Active contract in CLAUDE.md.
+- **Archived categories RESOLVE, but are never OFFERED (2026-06-12).** Archiving
+  is the non-destructive retire path: historical transactions keep their
+  `category_id`, so id→name/icon resolution MUST keep working — the categories
+  cache (v4) includes archived rows, `getCategoriesForScope` returns the full
+  un-deduped household union for lookup maps, and the transaction row pins the
+  current archived category in its select as "(archived)". Surfaces that OFFER
+  categories filter to active: web pickers via `pickerCategories()` /
+  `getActiveCategoriesForScope()`, mobile via `!c.archivedAt`, and the
+  NEW-transaction assignment paths (Plaid sync AI candidates, recurring-stream
+  PFC auto-categorization, default-rule re-seed) query
+  `WHERE is_archived = 0`. Building an id-lookup from an active-only list is
+  the bug that rendered every archived-category transaction "Uncategorized"
+  (2026-06-12 incident). Archive/unarchive is audited (`settings.update`,
+  `op: archive|unarchive`) from BOTH the web action and the REST mirror.
 - **Transaction writes bust the dashboard-aggregate cache.** The dashboard's
   6-month cash-flow trend + prior-3-month category spend are KV-cached
   (`lib/dashboard-agg-cache.ts`, household-scoped, month-keyed, 6h TTL). Any
@@ -155,7 +169,9 @@ be confused.
 - `lib/categories/system.ts` — `transferExclusionClause`, transfer category ids;
   `lib/categories/flow-role.ts` — `kind`/`flow_role` mapping
 - `lib/categories-cache.ts` — `invalidateCategoriesForUser` + KV key
-  `categories:<userId>:v3` (the `v3` bump is because `flow_role` was added)
+  `categories:<userId>:v4` (`v3` added `flow_role`; `v4` includes archived
+  rows — resolve-vs-offer split via `pickerCategories` /
+  `getActiveCategoriesForScope`)
 - `lib/dashboard-agg-cache.ts` — KV-cached dashboard cash-flow + prev-3-month
   aggregates (`dash-cf:`/`dash-prevagg:` keys); busted via
   `invalidateRecurringCaches`

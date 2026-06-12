@@ -98,7 +98,25 @@ export async function GET(
     .first<TransactionRow>();
 
   if (!row) return notFound("Transaction not found");
-  return NextResponse.json(serialize(row));
+
+  // Method bucket (parity with the list route): the detail screen's manual
+  // bucket picker needs the current assignment. Mapping rows persist under
+  // the budget OWNER's user_id (Gap 2). Best-effort — never fails the GET.
+  const body = serialize(row);
+  try {
+    const { getMethodPageContext, framedMethod } = await import("@/lib/budget-methods/page-context");
+    const methodCtx = await getMethodPageContext(env, user.id);
+    const method = framedMethod(methodCtx);
+    if (method === "zero_based" || method === "fifty_thirty_twenty" || method === "custom" || method === "envelope") {
+      const { resolveTransactionMapping } = await import("@/lib/budget-methods/mapping");
+      const m = await resolveTransactionMapping(env, methodCtx.budgetOwnerId, id);
+      body.methodBucket = m?.bucketOrCategory ?? null;
+      body.methodBucketId = m?.bucketOrCategoryId ?? null;
+    }
+  } catch (err) {
+    log.warn("method_bucket_resolve_failed", { userId: user.id, err });
+  }
+  return NextResponse.json(body);
 }
 
 export async function PATCH(

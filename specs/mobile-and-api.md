@@ -66,7 +66,7 @@ action has a parallel REST mirror backed by the same shared SQL helper.
 | `bulkUpdateTransactionCategory` | `POST /api/transactions/bulk` `{op:"categorize",ids,categoryId}` |
 | `bulkDeleteTransactions` | `POST /api/transactions/bulk` `{op:"delete",ids}` |
 | `createCategory` | `POST /api/categories` (accepts `color`; `flowRole` sets the wealth-building tag; server forces `kind='transfer'` when set — lib/categories/flow-role) |
-| `updateCategory` / `archiveCategory` | `PATCH /api/categories/[categoryId]` (`archived` field folds both; `color`, `kind`, and `flowRole` editable — a non-null `flowRole` wins over any requested `kind` (same transfer enforcement); setting `kind` keeps `is_income` in lockstep). `GET /api/categories` returns `color` (added 2026-06-10 — mobile renders per-category colors) and takes `?includeArchived=1` for the mobile categories manager |
+| `updateCategory` / `archiveCategory` | `PATCH /api/categories/[categoryId]` (`archived` field folds both; `color`, `kind`, and `flowRole` editable — a non-null `flowRole` wins over any requested `kind` (same transfer enforcement); setting `kind` keeps `is_income` in lockstep; archive/unarchive is audited from BOTH the web action and this mirror). `GET /api/categories` returns `color` (added 2026-06-10 — mobile renders per-category colors) and takes `?includeArchived=1`. Mobile's `api.categories.list` fetches WITH `includeArchived=1` (2026-06-12): archived categories must resolve name/icon for historical transactions; mobile pickers filter `!c.archivedAt` before offering (the resolve-vs-offer rule — specs/transactions-and-categorization.md) |
 | `createCategoryRule` | `POST /api/category-rules` — shared validation + upsert SQL in `lib/mutations/category-rules.ts` (`prepareRuleInput` rejects unusable patterns and payment-network wildcards with stable codes `unusable_pattern` / `wire_needs_amount`) |
 | `deleteCategoryRule` | `DELETE /api/category-rules/[ruleId]` — household-aware scope + seeded-default tombstone (migration 0075) shared via `dbDeleteCategoryRule` |
 | `applyCategorizationRules` | `POST /api/category-rules/apply` — BOTH call `lib/categories/apply-rules.applyCategorizationRulesForUser` (same `matchRule` engine as Plaid sync; busts txn-derived caches; returns `{applied}`) |
@@ -131,8 +131,11 @@ mobile dashboard, no Server Action behind them):
 
 **Method-aware page framing (2026-06-12 — full table in
 [budget-methods.md](budget-methods.md) §Method-aware page surfaces)** rides
-existing mirrors via OPTIONAL fields: `transactionSchema.methodBucket`
-(GET /api/transactions), `askResponseSchema.method/methodName` (POST
+existing mirrors via OPTIONAL fields: `transactionSchema.methodBucket` +
+`methodBucketId` (GET /api/transactions list AND the single-txn GET; the id
+is the assignment TARGET preselecting the manual bucket picker — web chip
+`MethodBucketChip`, mobile detail card `MethodBucketCard`; see
+budget-methods.md §Inline bucket assignment), `askResponseSchema.method/methodName` (POST
 /api/ask), `monthlyReportResponseSchema.method/methodName/methodSummary`,
 `billsResponseSchema.planAheadCoverage`, the forecast payload's
 `methodCommitments`, and `budgetMethodSettingsResponseSchema`'s

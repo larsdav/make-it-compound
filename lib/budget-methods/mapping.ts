@@ -38,6 +38,12 @@ export interface TransactionMapping {
   /** FK into the method's mapping table (or the matched fixed_bill id for
    *  plan_ahead); null when unmapped / inferred day-to-day. */
   methodSpecificId: string | null;
+  /** The assignment TARGET id — zero-based category id, envelope id, custom
+   *  bucket id, or the 50/30/20 bucket key ('needs'|'wants'|'savings').
+   *  Null when unmapped or for methods without an assignable target
+   *  (plan_ahead's inference, PYF). This is what an assignment picker
+   *  preselects; methodSpecificId is the mapping ROW, not the target. */
+  bucketOrCategoryId: string | null;
 }
 
 // D1 binds at most 100 parameters per statement — chunk IN(...) lists with
@@ -76,7 +82,7 @@ export async function resolveTransactionMappings(
   // Default every id to "method known, not mapped" — per-method lookups
   // below overwrite the mapped ones.
   for (const id of transactionIds) {
-    out.set(id, { method, bucketOrCategory: null, methodSpecificId: null });
+    out.set(id, { method, bucketOrCategory: null, methodSpecificId: null, bucketOrCategoryId: null });
   }
 
   switch (method) {
@@ -109,6 +115,7 @@ export async function resolveTransactionMappings(
             method,
             bucketOrCategory: billId ? "Fixed bills" : "Day-to-day",
             methodSpecificId: billId,
+            bucketOrCategoryId: null, // inferred, not assignable
           });
         }
       }
@@ -120,15 +127,15 @@ export async function resolveTransactionMappings(
         const ph = ids.map(() => "?").join(",");
         const { results } = await env.DB_CORE
           .prepare(
-            `SELECT m.id, m.transaction_id, c.name
+            `SELECT m.id, m.transaction_id, m.category_id, c.name
              FROM zero_based_transaction_mappings m
              JOIN zero_based_categories c ON c.id = m.category_id
              WHERE m.user_id = ? AND m.transaction_id IN (${ph})`,
           )
           .bind(userId, ...ids)
-          .all<{ id: string; transaction_id: string; name: string }>();
+          .all<{ id: string; transaction_id: string; category_id: string; name: string }>();
         for (const r of results ?? []) {
-          out.set(r.transaction_id, { method, bucketOrCategory: r.name, methodSpecificId: r.id });
+          out.set(r.transaction_id, { method, bucketOrCategory: r.name, methodSpecificId: r.id, bucketOrCategoryId: r.category_id });
         }
       }
       break;
@@ -150,6 +157,7 @@ export async function resolveTransactionMappings(
             method,
             bucketOrCategory: FIFTY_THIRTY_TWENTY_LABELS[r.bucket] ?? r.bucket,
             methodSpecificId: r.id,
+            bucketOrCategoryId: r.bucket,
           });
         }
       }
@@ -179,6 +187,7 @@ export async function resolveTransactionMappings(
             method,
             bucketOrCategory: bucketNames.get(r.bucket_id) ?? "Archived bucket",
             methodSpecificId: r.id,
+            bucketOrCategoryId: r.bucket_id,
           });
         }
       }
@@ -201,15 +210,15 @@ export async function resolveTransactionMappings(
         const ph = ids.map(() => "?").join(",");
         const { results } = await env.DB_CORE
           .prepare(
-            `SELECT m.id, m.transaction_id, b.name
+            `SELECT m.id, m.transaction_id, m.envelope_id, b.name
              FROM envelope_transaction_mappings m
              JOIN envelope_buckets b ON b.id = m.envelope_id
              WHERE m.user_id = ? AND m.transaction_id IN (${ph})`,
           )
           .bind(userId, ...ids)
-          .all<{ id: string; transaction_id: string; name: string }>();
+          .all<{ id: string; transaction_id: string; envelope_id: string; name: string }>();
         for (const r of results ?? []) {
-          out.set(r.transaction_id, { method, bucketOrCategory: r.name, methodSpecificId: r.id });
+          out.set(r.transaction_id, { method, bucketOrCategory: r.name, methodSpecificId: r.id, bucketOrCategoryId: r.envelope_id });
         }
       }
       break;
@@ -217,6 +226,65 @@ export async function resolveTransactionMappings(
   }
 
   return out;
+}
+
+/** One assignable bucket/category option for a mapping-table method. */
+export interface AssignableBucket {
+  /** zero-based category id, envelope id, custom bucket id, or the
+   *  50/30/20 bucket key ('needs'|'wants'|'savings'). */
+  id:   string;
+  name: string;
+}
+
+/**
+ * The buckets a transaction can be manually assigned to under the given
+ * (already-resolved) method — active only (soft-deleted zero-based
+ * categories / envelopes and archived custom snapshot buckets can't
+ * receive NEW mappings; historical mappings to them still resolve above).
+ * Methods without an assignable target (plan_ahead, PYF) return [].
+ *
+ * `ownerId` is the budget owner (Gap 2) — the same user_id the mapping
+ * POST routes write under.
+ */
+export async function listAssignableBuckets(
+  env: CompoundEnv,
+  ownerId: string,
+  method: BudgetMethod,
+): Promise<AssignableBucket[]> {
+  switch (method) {
+    case "zero_based": {
+      const { results } = await env.DB_CORE
+        .prepare(
+          `SELECT id, name FROM zero_based_categories
+           WHERE user_id = ? AND deleted_at IS NULL ORDER BY sort_order, name`,
+        )
+        .bind(ownerId)
+        .all<{ id: string; name: string }>();
+      return results ?? [];
+    }
+    case "fifty_thirty_twenty":
+      return (Object.keys(FIFTY_THIRTY_TWENTY_LABELS) as FiftyThirtyTwentyBucket[])
+        .map((k) => ({ id: k, name: FIFTY_THIRTY_TWENTY_LABELS[k] }));
+    case "custom": {
+      const setup = await dbGetCustomClientSetup(env.DB_CORE, ownerId);
+      return (setup?.snapshot.buckets ?? [])
+        .filter((b) => !b.archived)
+        .map((b) => ({ id: b.id, name: b.name }));
+    }
+    case "envelope": {
+      const { results } = await env.DB_CORE
+        .prepare(
+          `SELECT id, name FROM envelope_buckets
+           WHERE user_id = ? AND deleted_at IS NULL ORDER BY sort_order, name`,
+        )
+        .bind(ownerId)
+        .all<{ id: string; name: string }>();
+      return results ?? [];
+    }
+    case "plan_ahead":
+    case "pay_yourself_first":
+      return [];
+  }
 }
 
 /** Single-transaction convenience form (the Gap 9 contract signature). */

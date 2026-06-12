@@ -89,6 +89,7 @@ export async function GET(req: NextRequest) {
           budgetCents:    c.monthlyBudgetCents,
           spentCents:     spent,
           remainingCents: c.monthlyBudgetCents - spent,
+          sortOrder:      c.sortOrder,
         };
       }),
       unmapped: spend.unmapped.slice(0, 50),

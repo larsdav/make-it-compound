@@ -18,7 +18,7 @@ import SuggestedTransfersCard from "./SuggestedTransfersCard";
 import ProactiveHint from "@/components/app/ProactiveHint";
 import { getDismissedHints, HINT_KEYS } from "@/lib/hints";
 import { getMethodPageContext, framedMethod } from "@/lib/budget-methods/page-context";
-import { resolveTransactionMappings } from "@/lib/budget-methods/mapping";
+import { resolveTransactionMappings, listAssignableBuckets } from "@/lib/budget-methods/mapping";
 import { BUDGET_METHOD_INFO } from "@/lib/budget-methods/types";
 
 export const metadata: Metadata = {
@@ -322,22 +322,27 @@ export default async function TransactionsPage({
   // and PYF deliberately has no per-transaction method metadata — both skip.
   const methodCtx = await getMethodPageContext(env, userId);
   const pageMethod = framedMethod(methodCtx);
-  let methodBuckets: Record<string, string> = {};
-  if (
+  const methodBuckets: Record<string, string> = {};
+  // Current assignment TARGET ids (what the chip's picker preselects) and
+  // the assignable options — both empty for non-mapping methods.
+  const methodBucketIds: Record<string, string> = {};
+  let methodBucketOptions: { id: string; name: string }[] = [];
+  const isMappingMethod =
     pageMethod === "zero_based" ||
     pageMethod === "fifty_thirty_twenty" ||
     pageMethod === "custom" ||
-    pageMethod === "envelope"
-  ) {
-    const mappings = await resolveTransactionMappings(
-      env,
-      methodCtx.budgetOwnerId,
-      txns.map((t) => t.id),
-    ).catch(() => new Map<string, { bucketOrCategory: string | null }>());
-    methodBuckets = {};
+    pageMethod === "envelope";
+  if (isMappingMethod) {
+    const [mappings, options] = await Promise.all([
+      resolveTransactionMappings(env, methodCtx.budgetOwnerId, txns.map((t) => t.id))
+        .catch(() => new Map<string, { bucketOrCategory: string | null; bucketOrCategoryId: string | null }>()),
+      listAssignableBuckets(env, methodCtx.budgetOwnerId, pageMethod).catch(() => []),
+    ]);
     for (const [id, m] of mappings) {
       if (m.bucketOrCategory) methodBuckets[id] = m.bucketOrCategory;
+      if (m.bucketOrCategoryId) methodBucketIds[id] = m.bucketOrCategoryId;
     }
+    methodBucketOptions = options;
   }
   const methodLabel = pageMethod ? BUDGET_METHOD_INFO[pageMethod].name : null;
 
@@ -582,6 +587,9 @@ export default async function TransactionsPage({
             memberNames={memberNames}
             suggestedTransferIds={suggestedTransferIds}
             methodBuckets={methodBuckets}
+            methodBucketIds={methodBucketIds}
+            methodBucketOptions={methodBucketOptions}
+            methodKey={isMappingMethod ? pageMethod : null}
             methodLabel={methodLabel}
           />
 

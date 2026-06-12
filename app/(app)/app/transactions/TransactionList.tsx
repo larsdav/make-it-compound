@@ -89,6 +89,14 @@ interface Props {
    *  it's assigned to (zero-based category, 50/30/20 bucket, custom bucket).
    *  Empty for plan-ahead / PYF / no-method users. */
   methodBuckets?: Record<string, string>;
+  /** transaction id → current assignment TARGET id (preselects the chip's
+   *  picker; absent = unmapped). */
+  methodBucketIds?: Record<string, string>;
+  /** Assignable buckets for the viewer's method (active only). Non-empty
+   *  makes the chip an inline picker (manual wins over AI). */
+  methodBucketOptions?: { id: string; name: string }[];
+  /** The resolved mapping-table method, null otherwise. */
+  methodKey?: "zero_based" | "fifty_thirty_twenty" | "custom" | "envelope" | null;
   /** Methodology-neutral method display name for the chip tooltip. */
   methodLabel?: string | null;
 }
@@ -108,7 +116,7 @@ function formatDateHeader(iso: string) {
 
 const today = new Date().toISOString().split("T")[0]!;
 
-export default function TransactionList({ grouped, dates, allCategories, recurringSet, accounts, activeMonth: _activeMonth, duplicateIds, currentUserId, memberNames = {}, suggestedTransferIds, methodBuckets = {}, methodLabel }: Props) {
+export default function TransactionList({ grouped, dates, allCategories, recurringSet, accounts, activeMonth: _activeMonth, duplicateIds, currentUserId, memberNames = {}, suggestedTransferIds, methodBuckets = {}, methodBucketIds = {}, methodBucketOptions = [], methodKey = null, methodLabel }: Props) {
   const router = useRouter();
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [selectMode, setSelectMode] = useState(false);
@@ -532,6 +540,9 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
                       isDuplicate={duplicateIds?.has(t.id) ?? false}
                       isSuggestedTransfer={suggestedTransferIds?.has(t.id) ?? false}
                       methodBucket={methodBuckets[t.id] ?? null}
+                      methodBucketId={methodBucketIds[t.id] ?? null}
+                      methodBucketOptions={methodBucketOptions}
+                      methodKey={methodKey}
                       methodLabel={methodLabel ?? null}
                       // onDelete only on rows the current user owns.
                       // Server gates this too — household-shared rows

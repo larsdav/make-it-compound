@@ -14,6 +14,7 @@ import {
 import type { SplitInput } from "@/app/(app)/actions";
 import MerchantAvatar from "@/components/app/MerchantAvatar";
 import CategoryOptions from "@/components/app/CategoryOptions";
+import MethodBucketChip from "./MethodBucketChip";
 import { normalizeMerchant } from "@/lib/merchants/normalize";
 import { isPaymentNetwork } from "@/lib/merchants/variable-spend";
 import { recordRecentCategory } from "@/lib/ui/category-sort";
@@ -83,6 +84,13 @@ interface Props {
    *  under the viewer's budget method (zero-based category, 50/30/20
    *  bucket, custom bucket). Null = unmapped or method without mappings. */
   methodBucket?: string | null;
+  /** Current assignment TARGET id (preselects the chip picker). */
+  methodBucketId?: string | null;
+  /** Assignable buckets (active only) — non-empty turns the chip into an
+   *  inline picker (manual wins over AI). */
+  methodBucketOptions?: { id: string; name: string }[];
+  /** The resolved mapping-table method; null hides the chip entirely. */
+  methodKey?: "zero_based" | "fifty_thirty_twenty" | "custom" | "envelope" | null;
   /** Methodology-neutral method display name (chip tooltip). */
   methodLabel?: string | null;
 }
@@ -106,7 +114,7 @@ export function makeSplitRows(amountCents: number): SplitInput[] {
   ];
 }
 
-export default function TransactionRow({ transaction: t, allCategories, isRecurring, isDuplicate, isSuggestedTransfer, onDelete, ownerLabel, methodBucket, methodLabel }: Props) {
+export default function TransactionRow({ transaction: t, allCategories, isRecurring, isDuplicate, isSuggestedTransfer, onDelete, ownerLabel, methodBucket, methodBucketId, methodBucketOptions = [], methodKey = null, methodLabel }: Props) {
   // Read-only mode for rows shared from another household member.
   const readOnly = ownerLabel != null;
   const router = useRouter();
@@ -426,13 +434,16 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
             )}
             {t.pending && <span className="text-xs text-amber-600 font-medium">Pending</span>}
             {isRecurring && <span className="text-xs text-blue-500 font-medium">↻ Recurring</span>}
-            {methodBucket && (
-              <span
-                className="text-xs font-medium px-1.5 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-400/10 text-emerald-700 dark:text-emerald-400"
-                title={methodLabel ? `${methodLabel} budget: assigned to ${methodBucket}` : `Assigned to ${methodBucket}`}
-              >
-                {methodBucket}
-              </span>
+            {methodKey && (methodBucket || methodBucketOptions.length > 0) && (
+              <MethodBucketChip
+                transactionId={t.id}
+                method={methodKey}
+                methodLabel={methodLabel ?? null}
+                options={methodBucketOptions}
+                currentId={methodBucketId ?? null}
+                currentName={methodBucket ?? null}
+                readOnly={readOnly}
+              />
             )}
             {ownerLabel && (
               <span

@@ -1429,6 +1429,16 @@ PYF shipped with full mobile parity in the same change (no deferral):
 - **Deviation from the Gap-13 brief**: web uses ▲/▼ buttons instead of drag
   handles for ZB reorder (PATCH sortOrder is the contract; drag infra wasn't
   worth adding); mobile omits manual reorder for now (same endpoint ready).
+- **Entry point moved (2026-06-12)**: targets are edited FROM the Budget tab
+  — an "Edit budget targets" row on `(app)/budget.tsx` (rendered with a
+  completed setup + resolved method) opens the budget-targets index; the
+  Settings → Money row was removed. Mirrors web, where the editors render
+  inline on `/app/budget` (`components/budget/targets/BudgetTargetsSection`)
+  and `/app/settings/budget` is now a redirect. The screens' file paths are
+  unchanged (`(app)/settings/budget-targets/` — the URL segment is
+  invisible to users). PYF on web also gained an inline savings-target
+  editor; mobile keeps routing PYF to the Budget method screen (already
+  editable there).
 
 # Web onboarding seam fix (2026-06-12) — no mobile change required
 
@@ -1590,3 +1600,43 @@ counterpart and no parity-gaps row. All four were closed in one pass:
 Specs updated: mobile-and-api.md (mirror map rows), budgets-goals-debts.md,
 transactions-and-categorization.md; web-parity-gaps.md inventory notes the
 additions.
+
+## 2026-06-12 — Archived-category resolution + inline method-bucket assignment
+
+- **Archived categories resolve (resolve-vs-offer rule).** `api.categories.list`
+  now fetches `?includeArchived=1` — archived categories must keep labelling
+  their historical transactions (an active-only lookup map rendered them
+  "Uncategorized", the 2026-06-12 prod incident). Every screen builds its
+  `catById` from the FULL list; pickers (`CategoryPickerSheet`, filter chips,
+  budget rows) filter `!c.archivedAt` before OFFERING. `listAll` is now a
+  deprecated alias of `list`. Web mirror: categories KV cache v4 +
+  `pickerCategories()` (specs/transactions-and-categorization.md).
+- **Budget-assignment card on the transaction detail screen**
+  (`components/MethodBucketCard.tsx`): for the four mapping-table methods,
+  shows the row's method bucket (new optional `methodBucket` /
+  `methodBucketId` wire fields on the txn list AND single-txn GET) and lets
+  the user assign/correct via the existing `api.budgetMethod.*.mapTransaction`
+  routes (manual wins over AI; partner may assign — Gap 2). Options come from
+  the method summary (`summary(true)` — cheap `?map=0` read, shares the
+  dashboard section's query key). Renders nothing for plan-ahead/PYF/
+  incomplete setup. Web mirror: `MethodBucketChip` inline picker on the
+  transactions list (specs/budget-methods.md §Inline bucket assignment).
+
+## 2026-06-12 — Web budget-target editing moved inline (mobile mirror deferred)
+
+Web folded the budget-targets editors INTO the method dashboards on
+/app/budget (per-line edit/delete + add at the top of each list via a
+`canEdit` prop on EnvelopeDashboard / ZeroBasedDashboard /
+FiftyThirtyTwentyDashboard / PlanAheadBucketBand /
+PayYourselfFirstDashboard; the standalone `*TargetsEditor` components were
+deleted, BudgetTargetsSection is now just the income card + partner/custom
+notices). **Endpoints, error codes, and the mobile screens are unchanged** —
+mobile keeps its `(app)/settings/budget-targets/*` editor screens reached
+from the Budget tab. Mirroring the inline-row editing pattern into the
+mobile dashboard sections is DEFERRED: dedicated editor screens are the
+native-platform idiom for multi-field forms, and the data contract didn't
+change. Two `.optional()` summary fields were added for the web inline
+editors and are available to mobile if/when it mirrors:
+`envelopes[].monthlyFundingCents` on GET /api/envelope/summary and
+`categories[].sortOrder` on GET /api/zero-based/summary
+(specs/budget-methods.md §Budget targets editor).

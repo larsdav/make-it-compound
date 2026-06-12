@@ -91,6 +91,9 @@ export async function GET(req: NextRequest) {
           availableCents: funded + carryIn,
           spentCents:     spent,
           remainingCents: funded + carryIn - spent,
+          // Standing funding (NOT the frozen month snapshot) — the inline
+          // editor's value; changes apply from next month.
+          monthlyFundingCents: e.monthlyFundingCents,
         };
       }),
       unmapped: spend.unmapped.slice(0, 50),

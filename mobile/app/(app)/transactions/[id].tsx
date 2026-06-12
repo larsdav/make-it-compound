@@ -19,6 +19,7 @@ import { messageForError } from "@/lib/errors/messages";
 import { Screen } from "@/components/layout/Screen";
 import { Header } from "@/components/layout/Header";
 import { CategoryPickerSheet } from "@/components/CategoryPickerSheet";
+import { MethodBucketCard } from "@/components/MethodBucketCard";
 import {
   Badge,
   Button,
@@ -225,6 +226,15 @@ export default function TransactionDetailScreen() {
             </Pressable>
           ) : null}
         </Card>
+
+        {/* Method bucket assignment (mapping-table methods only — the card
+            renders nothing for plan-ahead/PYF/no-method). Mirrors the web
+            transactions-list chip; manual wins over AI. */}
+        <MethodBucketCard
+          transactionId={t.id}
+          currentName={t.methodBucket ?? null}
+          currentId={t.methodBucketId ?? null}
+        />
 
         {/* Note */}
         <Card style={{ marginBottom: 12 }}>

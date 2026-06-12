@@ -195,6 +195,7 @@ export async function GET(req: NextRequest) {
       createdAt:    r.created_at,
       excludedFromRate: r.excluded_from_rate === 1,
       methodBucket: methodBuckets.get(r.id)?.bucketOrCategory ?? null,
+      methodBucketId: methodBuckets.get(r.id)?.bucketOrCategoryId ?? null,
     })),
     nextCursor,
   } satisfies TransactionsResponse;

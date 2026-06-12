@@ -23,6 +23,8 @@ import HelpHint from "@/components/ui/HelpHint";
 import ProactiveHint from "@/components/app/ProactiveHint";
 import { getDismissedHints, HINT_KEYS } from "@/lib/hints";
 import { getMethodPageContext, framedMethod } from "@/lib/budget-methods/page-context";
+import { dbListFixedBills, dbListSinkingFunds } from "@/lib/budget-methods/setup";
+import { dbListFiftyThirtyTwentyCategories } from "@/lib/budget-methods/fifty-thirty-twenty/setup";
 import ZeroBasedDashboard from "@/components/dashboard/zero-based/ZeroBasedDashboard";
 import FiftyThirtyTwentyDashboard from "@/components/dashboard/fifty-thirty-twenty/FiftyThirtyTwentyDashboard";
 import CustomDashboard from "@/components/dashboard/custom/CustomDashboard";
@@ -72,6 +74,12 @@ export default async function BudgetPage({
   const methodCtx = await getMethodPageContext(env, user.id);
   const method = framedMethod(methodCtx);
 
+  // Inline target editing lives in the method dashboards themselves
+  // (2026-06-12) — owner-only (Gap 2: partners are read-plus-categorize; the
+  // API enforces `owner_only` regardless). Custom stays read-only via
+  // CustomDashboard (coach-managed structure).
+  const canEditTargets = !!methodCtx.setup && methodCtx.setupComplete && !methodCtx.isPartnerView;
+
   if (method === "pay_yourself_first") {
     return (
       <PageShell width="standard" className="space-y-6">
@@ -94,9 +102,9 @@ export default async function BudgetPage({
             You&apos;re viewing {methodCtx.ownerName ?? "your household owner"}&apos;s budget.
           </p>
         )}
-        <PayYourselfFirstDashboard />
-        {/* Inline target editing — the sole editing surface for method
-            targets (income + savings target for PYF). */}
+        {/* Savings-target editing is inline in the dashboard's savings
+            block; the income card below covers the other number. */}
+        <PayYourselfFirstDashboard canEdit={canEditTargets} />
         <BudgetTargetsSection ctx={methodCtx} />
       </PageShell>
     );
@@ -503,23 +511,73 @@ export default async function BudgetPage({
           dashboard uses (idempotent lazy AI mapping included). Plan-ahead
           gets its three-bucket plan band; the classic envelope grid below
           IS that method's day-to-day surface. Envelope math is untouched —
-          lib/budget/threshold-alerts.ts mirrors it. */}
-      {method === "zero_based" && <ZeroBasedDashboard />}
-      {method === "fifty_thirty_twenty" && <FiftyThirtyTwentyDashboard />}
+          lib/budget/threshold-alerts.ts mirrors it.
+
+          Target editing is INLINE here (2026-06-12; /app/settings/budget
+          redirects to this page): canEdit puts per-line edit/delete + an
+          add affordance directly on each method's rows — owner-only, and
+          only on this page (the home-dashboard renders stay read-only). */}
+      {method === "zero_based" && <ZeroBasedDashboard canEdit={canEditTargets} />}
+      {method === "fifty_thirty_twenty" && (
+        <FiftyThirtyTwentyDashboard
+          canEdit={canEditTargets}
+          initialPercentages={
+            canEditTargets && methodCtx.setup
+              ? {
+                  needs:   methodCtx.setup.fiftyThirtyTwentyData.needs_target_pct,
+                  wants:   methodCtx.setup.fiftyThirtyTwentyData.wants_target_pct,
+                  savings: methodCtx.setup.fiftyThirtyTwentyData.savings_target_pct,
+                }
+              : undefined
+          }
+          initialCategories={
+            canEditTargets
+              ? (await dbListFiftyThirtyTwentyCategories(env.DB_CORE, methodCtx.budgetOwnerId)).map((c) => ({
+                  id:        c.id,
+                  bucket:    c.bucket,
+                  name:      c.name,
+                  sortOrder: c.sortOrder,
+                }))
+              : undefined
+          }
+        />
+      )}
       {method === "custom" && <CustomDashboard />}
-      {method === "envelope" && <EnvelopeDashboard />}
+      {method === "envelope" && <EnvelopeDashboard canEdit={canEditTargets} />}
       {method === "plan_ahead" && methodCtx.setup && (
         <PlanAheadBucketBand
           data={methodCtx.setup.methodData}
           monthlyIncomeCents={methodCtx.setup.monthlyIncomeCents}
+          canEdit={canEditTargets}
+          initialBills={
+            canEditTargets
+              ? (await dbListFixedBills(env.DB_CORE, methodCtx.budgetOwnerId)).map((b) => ({
+                  id:           b.id,
+                  merchantName: b.merchantName,
+                  amountCents:  b.amountCents,
+                  dueDay:       b.dueDay,
+                }))
+              : undefined
+          }
+          initialFunds={
+            canEditTargets
+              ? (await dbListSinkingFunds(env.DB_CORE, methodCtx.budgetOwnerId)).map((f) => ({
+                  id:                       f.id,
+                  name:                     f.name,
+                  monthlyContributionCents: f.monthlyContributionCents,
+                  annualTargetCents:        f.annualTargetCents,
+                  savedToDateCents:         f.savedToDateCents,
+                }))
+              : undefined
+          }
         />
       )}
 
-      {/* Inline target editing (2026-06-12) — the sole editing surface for
-          income + method targets; /app/settings/budget redirects here. The
-          editors broadcast targets-refresh events so the self-fetching
-          method dashboards above reconcile after a save. Renders nothing
-          without a completed setup. */}
+      {/* Income card + read-only notices (partner view / coach-managed
+          custom). Method targets are edited inline on the dashboards above;
+          the income card broadcasts targets-refresh events so they
+          reconcile after a save. Renders nothing without a completed
+          setup. */}
       <BudgetTargetsSection ctx={methodCtx} />
 
       {/* Classic category tools. For a COMPLETED mapping-table method

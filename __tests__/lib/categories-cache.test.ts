@@ -3,16 +3,22 @@
  *
  * Contracts:
  *   - getCategoriesForUser: cache HIT returns parsed data without querying D1
- *   - getCategoriesForUser: cache MISS queries D1, filters archived, stores in KV
+ *   - getCategoriesForUser: cache MISS queries D1, INCLUDES archived rows
+ *     (v4 — resolve-vs-offer rule), stores in KV
  *   - getCategoriesForUser: handles corrupted KV JSON gracefully
  *   - invalidateCategoriesForUser: deletes the KV key
- *   - getCategoriesForScope: deduplicates by case-insensitive name
+ *   - getCategoriesForScope: full un-deduped union (resolution list)
+ *   - getActiveCategoriesForScope: active only, deduplicated by
+ *     case-insensitive name (picker list)
  *   - getCategoriesForScope: empty userIds returns empty list
  */
 
 import {
   getCategoriesForUser,
   getCategoriesForScope,
+  getActiveCategoriesForScope,
+  activeCategories,
+  pickerCategories,
   invalidateCategoriesForUser,
 } from "@/lib/categories-cache";
 import { createMockEnv } from "../../__mocks__/cfEnvMock";
@@ -57,7 +63,7 @@ describe("getCategoriesForUser", () => {
     expect(env.DB_CORE.prepare).not.toHaveBeenCalled();
   });
 
-  it("queries D1 on cache MISS, filters archived rows, and caches result", async () => {
+  it("queries D1 on cache MISS, INCLUDES archived rows (flagged), and caches result", async () => {
     env.DB_CORE._stmt.all.mockResolvedValue({
       success: true, meta: {},
       results: [
@@ -68,12 +74,17 @@ describe("getCategoriesForUser", () => {
 
     const result = await getCategoriesForUser(USER_A, env as never);
 
-    // Archived row must be excluded
-    expect(result).toHaveLength(1);
-    expect(result[0]!.name).toBe("Groceries");
+    // Archived rows are INCLUDED (v4): historical transactions must still
+    // resolve their category name/icon after an archive. Offering surfaces
+    // filter via activeCategories/pickerCategories instead.
+    expect(result).toHaveLength(2);
+    const archived = result.find((c) => c.id === "cat-002")!;
+    expect(archived.is_archived).toBe(true);
+    const active = result.find((c) => c.id === "cat-001")!;
+    expect(active.is_archived).toBe(false);
     // KV must have been populated
     expect(env.KV_CACHE.put).toHaveBeenCalledWith(
-      `categories:${USER_A}:v3`,
+      `categories:${USER_A}:v4`,
       expect.any(String),
       expect.objectContaining({ expirationTtl: expect.any(Number) }),
     );
@@ -115,17 +126,35 @@ describe("getCategoriesForUser", () => {
     expect(env.DB_CORE.prepare).toHaveBeenCalled();
   });
 
-  it("uses the correct KV key (categories:userId:v3)", async () => {
+  it("uses the correct KV key (categories:userId:v4)", async () => {
     env.DB_CORE._stmt.all.mockResolvedValue({ success: true, meta: {}, results: [] });
     await getCategoriesForUser(USER_A, env as never);
-    expect(env.KV_CACHE.get).toHaveBeenCalledWith(`categories:${USER_A}:v3`);
+    expect(env.KV_CACHE.get).toHaveBeenCalledWith(`categories:${USER_A}:v4`);
   });
 });
 
 describe("invalidateCategoriesForUser", () => {
   it("deletes the correct KV key", async () => {
     await invalidateCategoriesForUser(USER_A, env as never);
-    expect(env.KV_CACHE.delete).toHaveBeenCalledWith(`categories:${USER_A}:v3`);
+    expect(env.KV_CACHE.delete).toHaveBeenCalledWith(`categories:${USER_A}:v4`);
+  });
+});
+
+describe("activeCategories / pickerCategories", () => {
+  const list = [
+    { id: "a-1", name: "Groceries", icon: "", color: "", is_income: false, is_archived: false },
+    { id: "a-2", name: "Old",       icon: "", color: "", is_income: false, is_archived: true },
+    { id: "b-1", name: "groceries", icon: "", color: "", is_income: false, is_archived: false },
+  ];
+
+  it("activeCategories drops archived rows only", () => {
+    const out = activeCategories(list);
+    expect(out.map((c) => c.id)).toEqual(["a-1", "b-1"]);
+  });
+
+  it("pickerCategories drops archived AND dedups by case-insensitive name", () => {
+    const out = pickerCategories(list);
+    expect(out.map((c) => c.id)).toEqual(["a-1"]);
   });
 });
 
@@ -135,15 +164,16 @@ describe("getCategoriesForScope", () => {
     expect(result).toEqual([]);
   });
 
-  it("deduplicates categories by case-insensitive name across household members", async () => {
-    // Both USER_A and USER_B have a "Groceries" category — the scope should
-    // collapse them to one entry, using USER_A's copy (first-wins by user order).
+  it("returns the FULL un-deduped union — same-named categories from both members keep their ids", async () => {
+    // Resolution contract: a household member's transactions reference THEIR
+    // category ids — dropping a same-named duplicate from the lookup list
+    // would render that member's rows "Uncategorized".
     const userACats = JSON.stringify([
-      { id: "a-groceries", name: "Groceries", icon: "🛒", color: "#green", is_income: false },
+      { id: "a-groceries", name: "Groceries", icon: "🛒", color: "#green", is_income: false, is_archived: false },
     ]);
     const userBCats = JSON.stringify([
-      { id: "b-groceries", name: "Groceries", icon: "🛒", color: "#blue", is_income: false }, // duplicate name
-      { id: "b-dining",    name: "Dining",    icon: "🍽", color: "#red",  is_income: false },
+      { id: "b-groceries", name: "Groceries", icon: "🛒", color: "#blue", is_income: false, is_archived: false },
+      { id: "b-dining",    name: "Dining",    icon: "🍽", color: "#red",  is_income: false, is_archived: true },
     ]);
     env.KV_CACHE.get
       .mockResolvedValueOnce(userACats)  // USER_A
@@ -151,25 +181,29 @@ describe("getCategoriesForScope", () => {
 
     const result = await getCategoriesForScope([USER_A, USER_B], env as never);
 
-    // Groceries deduped → 1 unique; Dining is unique → total 2
-    expect(result).toHaveLength(2);
-    const names = result.map((c) => c.name);
-    expect(names).toContain("Groceries");
-    expect(names).toContain("Dining");
-    // First user's Groceries wins
-    const groceries = result.find((c) => c.name === "Groceries")!;
-    expect(groceries.id).toBe("a-groceries");
+    // No dedup, archived included — all three rows resolve by id.
+    expect(result.map((c) => c.id)).toEqual(["a-groceries", "b-groceries", "b-dining"]);
   });
+});
 
-  it("is case-insensitive when deduplicating (GROCERIES vs groceries)", async () => {
-    const userACats = JSON.stringify([{ id: "a-1", name: "GROCERIES", icon: "", color: "", is_income: false }]);
-    const userBCats = JSON.stringify([{ id: "b-1", name: "groceries", icon: "", color: "", is_income: false }]);
+describe("getActiveCategoriesForScope", () => {
+  it("dedups by case-insensitive name and drops archived (picker list)", async () => {
+    const userACats = JSON.stringify([
+      { id: "a-1", name: "GROCERIES", icon: "", color: "", is_income: false, is_archived: false },
+      { id: "a-2", name: "Old",       icon: "", color: "", is_income: false, is_archived: true },
+    ]);
+    const userBCats = JSON.stringify([
+      { id: "b-1", name: "groceries", icon: "", color: "", is_income: false, is_archived: false },
+      { id: "b-2", name: "Dining",    icon: "", color: "", is_income: false, is_archived: false },
+    ]);
     env.KV_CACHE.get
       .mockResolvedValueOnce(userACats)
       .mockResolvedValueOnce(userBCats);
 
-    const result = await getCategoriesForScope([USER_A, USER_B], env as never);
-    expect(result).toHaveLength(1);
-    expect(result[0]!.id).toBe("a-1"); // USER_A's copy wins
+    const result = await getActiveCategoriesForScope([USER_A, USER_B], env as never);
+
+    // GROCERIES/groceries collapse to USER_A's copy (first-wins); the
+    // archived "Old" is never offered.
+    expect(result.map((c) => c.id)).toEqual(["a-1", "b-2"]);
   });
 });

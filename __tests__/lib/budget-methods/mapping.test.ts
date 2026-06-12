@@ -98,8 +98,9 @@ describe("resolveTransactionMappings", () => {
       USER,
       ["t1", "t2"],
     );
-    expect(map.get("t1")).toEqual({ method: "plan_ahead", bucketOrCategory: "Fixed bills", methodSpecificId: "fb1" });
-    expect(map.get("t2")).toEqual({ method: "plan_ahead", bucketOrCategory: "Day-to-day", methodSpecificId: null });
+    // plan_ahead is inference-only: bucketOrCategoryId stays null (not assignable).
+    expect(map.get("t1")).toEqual({ method: "plan_ahead", bucketOrCategory: "Fixed bills", methodSpecificId: "fb1", bucketOrCategoryId: null });
+    expect(map.get("t2")).toEqual({ method: "plan_ahead", bucketOrCategory: "Day-to-day", methodSpecificId: null, bucketOrCategoryId: null });
   });
 
   it("zero_based: mapped rows carry the category name; unmapped keep the method", async () => {
@@ -111,8 +112,8 @@ describe("resolveTransactionMappings", () => {
       USER,
       ["t1", "t2"],
     );
-    expect(map.get("t1")).toEqual({ method: "zero_based", bucketOrCategory: "Dining out", methodSpecificId: "m1" });
-    expect(map.get("t2")).toEqual({ method: "zero_based", bucketOrCategory: null, methodSpecificId: null });
+    expect(map.get("t1")).toEqual(expect.objectContaining({ method: "zero_based", bucketOrCategory: "Dining out", methodSpecificId: "m1" }));
+    expect(map.get("t2")).toEqual({ method: "zero_based", bucketOrCategory: null, methodSpecificId: null, bucketOrCategoryId: null });
   });
 
   it("fifty_thirty_twenty: bucket codes map to display labels", async () => {
@@ -124,7 +125,8 @@ describe("resolveTransactionMappings", () => {
       USER,
       ["t1"],
     );
-    expect(map.get("t1")).toEqual({ method: "fifty_thirty_twenty", bucketOrCategory: "Savings", methodSpecificId: "m1" });
+    // bucketOrCategoryId carries the raw bucket key — the picker's value.
+    expect(map.get("t1")).toEqual({ method: "fifty_thirty_twenty", bucketOrCategory: "Savings", methodSpecificId: "m1", bucketOrCategoryId: "savings" });
   });
 
   it("custom: bucket names resolve from the snapshot, incl. archived buckets", async () => {
