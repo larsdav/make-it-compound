@@ -35,7 +35,7 @@ import type {
 } from "@/schemas/api/responses";
 
 const METHOD_LABEL: Record<string, string> = {
-  plan_ahead:          "Three buckets",
+  plan_ahead:          "Three Buckets",
   zero_based:          "Zero-based",
   fifty_thirty_twenty: "50/30/20",
   custom:              "Custom",

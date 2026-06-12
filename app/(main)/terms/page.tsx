@@ -10,7 +10,7 @@ export const metadata: Metadata = {
 
 import { TERMS_VERSION, COACH_AGREEMENT_VERSION } from "@/lib/legal/versions";
 
-const LAST_UPDATED = "June 11, 2026";
+const LAST_UPDATED = "June 12, 2026";
 const CONTACT_EMAIL = "hello@makeitcompound.com";
 
 export default function Terms() {
@@ -928,14 +928,21 @@ export default function Terms() {
             <h3>13.4 Subscription, billing, and client limits</h3>
             <p>
               Compound for Coaches is sold on three monthly subscription
-              tiers (Starter $49 / Growth $99 / Pro $199) which set the
+              tiers (Starter $79 / Growth $159 / Pro $299) which set the
               maximum number of clients a coach may have actively connected
-              at any one time. Plans renew automatically until cancelled. We
-              use Stripe as our payment processor; you authorise charges via
-              the Stripe Customer Portal. Subscription fees are non-refundable
-              except where required by law. Your own Compound app is included
-              for the duration of an active subscription — you are not billed
-              the consumer fee separately while your coach subscription is
+              at any one time. Each tier includes an allotment of sponsored
+              client seats (Starter 10 / Growth 30 / Pro 60): a sponsored
+              seat covers a connected client&apos;s consumer subscription so
+              that client is not billed the consumer fee while the
+              sponsorship is active. Additional sponsored seats beyond the
+              allotment are billed per seat at the rate shown on the pricing
+              page. Plans renew
+              automatically until cancelled. We use Stripe as our payment
+              processor; you authorise charges via the Stripe Customer
+              Portal. Subscription fees are non-refundable except where
+              required by law. Your own Compound app is included for the
+              duration of an active subscription — you are not billed the
+              consumer fee separately while your coach subscription is
               active.
             </p>
 

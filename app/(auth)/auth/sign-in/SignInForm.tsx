@@ -20,9 +20,12 @@ type Status = "idle" | "loading" | "sent" | "error";
 export default function SignInForm({
   nextPath,
   initialError,
+  initialMode = "link",
 }: {
   nextPath?: string;
   initialError?: string;
+  /** "password" reopens the password panel after a failed POST /auth/password. */
+  initialMode?: "link" | "password";
 }) {
   // Start in the error state when the server passed us a redirect-time
   // error (e.g. from /auth/callback). Without this the error block at
@@ -30,6 +33,7 @@ export default function SignInForm({
   // "error", which the page would otherwise never enter from a cold load.
   const [status, setStatus] = useState<Status>(initialError ? "error" : "idle");
   const [errorMsg, setErrorMsg] = useState(initialError ?? "");
+  const [mode, setMode] = useState<"link" | "password">(initialMode);
   const siteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
   const [captchaToken, setCaptchaToken] = useState<string | null>(() =>
     !siteKey ? "dev" : null,
@@ -94,6 +98,82 @@ export default function SignInForm({
     );
   }
 
+  // Password mode is a NATIVE form POST to /auth/password — no JS handler.
+  // The route sets the session cookies and redirects (or bounces back to
+  // /login?error=…&mode=password). Native submission keeps password sign-in
+  // working even when hydration is broken (Next 16.2.6 dev issue).
+  if (mode === "password") {
+    return (
+      <form method="POST" action="/auth/password" className="space-y-4">
+        <input type="hidden" name="next" value={nextPath ?? "/app"} />
+        <div>
+          <label htmlFor="email" className="block text-xs font-semibold text-brand-black uppercase tracking-wider mb-1.5">
+            Email address
+          </label>
+          <input
+            id="email"
+            name="email"
+            type="email"
+            autoComplete="email"
+            required
+            className="w-full px-4 py-3 rounded-xl border border-stone-200 text-brand-black placeholder:text-gray-400 text-sm focus:outline-none focus:ring-2 focus:ring-brand-green focus:border-transparent"
+          />
+        </div>
+        <div>
+          <label htmlFor="password" className="block text-xs font-semibold text-brand-black uppercase tracking-wider mb-1.5">
+            Password
+          </label>
+          <input
+            id="password"
+            name="password"
+            type="password"
+            autoComplete="current-password"
+            required
+            minLength={1}
+            className="w-full px-4 py-3 rounded-xl border border-stone-200 text-brand-black placeholder:text-gray-400 text-sm focus:outline-none focus:ring-2 focus:ring-brand-green focus:border-transparent"
+          />
+        </div>
+
+        {errorMsg && (
+          <p className="text-sm text-rose-600 bg-rose-50 border border-rose-200 rounded-xl px-4 py-3" role="alert">
+            {errorMsg}
+          </p>
+        )}
+
+        {siteKey && (
+          <Turnstile
+            siteKey={siteKey}
+            // The widget injects the cf-turnstile-response hidden input the
+            // route handler verifies; no token state needed for native POST.
+            onError={() => {
+              setErrorMsg("Couldn't load the verification challenge. Refresh the page and try again.");
+            }}
+            options={{ theme: "light" }}
+          />
+        )}
+
+        <button
+          type="submit"
+          className="w-full bg-brand-green dark:bg-pine-deep text-white font-bold py-3.5 px-6 rounded-xl hover:bg-emerald-800 dark:hover:bg-evergreen transition-colors text-sm"
+        >
+          Sign in →
+        </button>
+
+        <button
+          type="button"
+          onClick={() => { setMode("link"); setErrorMsg(""); }}
+          className="w-full text-xs text-gray-500 hover:text-brand-green transition-colors text-center"
+        >
+          Email me a sign-in link instead
+        </button>
+        <p className="text-[11px] text-gray-400 text-center leading-relaxed">
+          Forgot your password? Sign in with an email link, then set a new one
+          in Settings → Security.
+        </p>
+      </form>
+    );
+  }
+
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
       <div>
@@ -154,6 +234,14 @@ export default function SignInForm({
         ) : (
           "Send sign-in link →"
         )}
+      </button>
+
+      <button
+        type="button"
+        onClick={() => { setMode("password"); setErrorMsg(""); setStatus("idle"); }}
+        className="w-full text-xs text-gray-500 hover:text-brand-green transition-colors text-center"
+      >
+        Use a password instead
       </button>
     </form>
   );

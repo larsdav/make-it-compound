@@ -16,6 +16,8 @@
  * dates so users see the same version they're being asked to accept.
  */
 
-export const TERMS_VERSION           = "2026-06-11";
+// 2026-06-12: coach tier fee change ($79/$159/$299) + sponsored client seats
+// added to §13.4 — substantive (fee change) → Terms + Coach Agreement bumped.
+export const TERMS_VERSION           = "2026-06-12";
 export const PRIVACY_VERSION         = "2026-06-11";
-export const COACH_AGREEMENT_VERSION = "2026-06-11";
+export const COACH_AGREEMENT_VERSION = "2026-06-12";

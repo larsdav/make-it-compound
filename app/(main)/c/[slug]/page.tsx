@@ -4,6 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getPublicCoachBySlug } from "@/lib/coach/slug";
 import { r2Url } from "@/lib/r2-public-url";
+import { TRIAL_DAYS } from "@/schemas/domain/subscription";
 
 interface Params {
   slug: string;
@@ -138,7 +139,7 @@ export default async function PublicCoachLandingPage({
             </h2>
             <p className="text-sm text-gray-600 mb-3 leading-relaxed">
               Sign up for Compound and your coach will be connected automatically — no codes to copy,
-              no extra steps. Free 7-day trial, $12/month after.
+              no extra steps. Free {TRIAL_DAYS}-day trial, $12/month after.
             </p>
             <p className="text-xs text-gray-400 mb-5 leading-relaxed">
               Connecting gives your coach <strong>read-only</strong> access to your budgets, transactions, and accounts. They cannot make changes to your data. You can disconnect at any time from your settings.
@@ -170,7 +171,7 @@ export default async function PublicCoachLandingPage({
             </h2>
             <p className="text-sm text-gray-600 mb-5 leading-relaxed">
               This coach has paused new connections. You can still start with Compound on your
-              own — a free 7-day trial, $12/month after — and connect a coach whenever you&apos;re
+              own — a free {TRIAL_DAYS}-day trial, $12/month after — and connect a coach whenever you&apos;re
               ready{coach.bookingUrl ? ", or reach out to them directly below" : ""}.
             </p>
             <div className="flex flex-col sm:flex-row gap-3">

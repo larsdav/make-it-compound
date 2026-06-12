@@ -2,15 +2,29 @@
 
 ## Purpose
 
-Authentication is magic-link only (no passwords), handled by Supabase. The
+Authentication is magic-link first (an optional password is a second door —
+see "Sign-in (password)"), handled by Supabase. The
 middleware enforces session validity, idle/absolute lifetime caps, and human
 verification (Turnstile) on every protected request. Optional TOTP MFA adds a
 second factor. A short-lived KV profile cache backs the per-request gate.
 
 ## Invariants
 
-- **Magic link only.** No passwords. Supabase generates, delivers, and manages
+- **Magic link is the default.** Supabase generates, delivers, and manages
   the session. New users are routed through `/app/onboarding` before the app.
+  A password is an OPTIONAL second door (set at signup or in Settings →
+  Security) — it never replaces the link, and link sign-in always works.
+- **Password policy (2026-06-12): more than 10 characters + lowercase +
+  uppercase + digit + symbol.** Canonical source
+  `packages/shared/utils/password.ts`, exact web mirror
+  `lib/auth/password-policy.ts` (jest sync guard
+  `packages/shared/__tests__/password-policy-sync.test.ts`). Enforced
+  server-side via `accountPasswordSchema` (`lib/auth/password-schema.ts`) on
+  every path that SETS a password; sign-IN never applies it (passwords set
+  under an older policy must keep working). Both platforms render the live
+  requirements checklist (`components/auth/PasswordRequirements.tsx` web,
+  `mobile/components/PasswordRequirements.tsx`) wherever a new password is
+  entered.
 - **Identity comes from the server session.** `await getUser()` (cookie) or the
   bearer-JWT path in `lib/auth/api-user.ts`. NEVER trust a `user_id` from a body
   or URL param. This is the single most important security invariant — see
@@ -82,6 +96,48 @@ second factor. A short-lived KV profile cache backs the per-request gate.
    auth paths. Event→call-site map: docs/product-analytics.md.
 6. If an invite cookie is present, `/auth/callback` consumes it and redeems the
    coach/household invitation (see [coach-platform.md](coach-platform.md)).
+
+### Sign-in (password — optional, 2026-06-12)
+1. Magic link remains the DEFAULT; a password is an optional second door a
+   user sets at signup or in Settings → Security (`setPasswordAction`,
+   step-up gated, audit `auth.password_set`; mobile sets it via
+   `supabase.auth.updateUser` on its Security screen). New passwords must
+   meet the shared policy (see Invariants) and the UI shows the live
+   requirements checklist.
+   - **Signup with a password:** `/signup` has the same link/password toggle
+     as `/login`. `signupWithPassword` (sign-in actions) calls
+     `supabase.auth.signUp` — Supabase still sends a CONFIRMATION email
+     through `/auth/confirm`, so both signup modes end on "check your
+     inbox". Same `signup:*` rate-limit buckets + app-layer Turnstile as the
+     magic-link signup; an already-registered email returns the same
+     success-shaped response (anti-enumeration). Signup is a web-only
+     surface (mobile has no account-creation screen).
+   - **Changing an existing password requires the CURRENT password.**
+     Whether one exists is tracked in `user_metadata.has_password`, stamped
+     by every set path (`setPasswordAction`, `signupWithPassword`, the
+     mobile mutation). Verification uses a throwaway non-persisting
+     supabase-js client (`signInWithPassword`) so the live session is never
+     rotated — web verifies server-side (KV rate-limited, 5 attempts per
+     window, `pwd_verify:user:<id>`); mobile verifies on-device via
+     `verifyCurrentPassword` in `mobile/lib/supabase.ts`. First-time set
+     (no flag) skips the check, then stamps the flag.
+2. `/login` → "Use a password instead" → a NATIVE form POST to
+   `/auth/password` (no Server Action — keeps password sign-in working even
+   with broken hydration). Same app-layer Turnstile gate + KV rate limits
+   (10/IP, 5/email per 15 min, `pwd:*` keys) as the magic-link actions;
+   failures hit `detectFailedLoginBurst`.
+3. On success the route runs the SAME `completePostAuth` bootstrap as
+   `/auth/callback` + `/auth/confirm` (profile bootstrap, session mirror,
+   invite redemption, MFA gate) — password sign-ins must never bypass it.
+4. Failures redirect to `/login?error=<code>&mode=password` with stable
+   codes in `AUTH_LINK_ERRORS`: `invalid_credentials` (same code for
+   wrong-password AND unknown-email — anti-enumeration),
+   `password_rate_limited`, `captcha_failed`.
+5. **There is NO "forgot password" email flow by design** — recovery is
+   "sign in with a magic link, then set a new password in settings". Don't
+   add a reset-token flow without revisiting the phishing surface.
+6. Mobile mirrors with `supabase.auth.signInWithPassword` on the login
+   screen (no Turnstile on mobile, per the captcha architecture).
 
 ### Per-request gate (middleware)
 1. Read Supabase session; if none → redirect to login (or 404 for coach/admin).

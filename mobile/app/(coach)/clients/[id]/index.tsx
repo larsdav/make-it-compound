@@ -116,6 +116,24 @@ export default function ClientDetailScreen() {
     onError: (err) => toast.show({ message: messageForError(err), variant: "error" }),
   });
 
+  // Sponsor / stop sponsoring this client's consumer subscription
+  // (sponsored seats, 2026-06-12). trackEvent is server-side on this path.
+  const toggleSponsorship = useMutation({
+    mutationFn: (sponsor: boolean) =>
+      sponsor ? api.coach.sponsorClient(clientId) : api.coach.revokeSponsorship(clientId),
+    onSuccess: (_res, sponsor) => {
+      toast.show({
+        message: sponsor
+          ? "Seat sponsored — this client's subscription is covered by your plan."
+          : "Sponsorship ended. They keep access for 14 days.",
+        variant: "success",
+      });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.coach.clients.detail(clientId) });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.coach.seats });
+    },
+    onError: (err) => toast.show({ message: messageForError(err), variant: "error" }),
+  });
+
   // Dismiss the "client changed their method — review recommended" banner
   // (Sprint 5; clears methodChangedAt on the roster + detail).
   const acknowledgeMethodChange = useMutation({
@@ -394,6 +412,48 @@ export default function ClientDetailScreen() {
               </Card>
             ))}
           </View>
+
+          {/* Sponsored seat (2026-06-12 repricing) — covers this client's
+              consumer subscription with one of the coach plan's seats.
+              Fields are optional on the wire: hide entirely on old servers. */}
+          {detail.data?.seatUsage && (
+            <Card style={{ marginBottom: 12 }}>
+              <View className="flex-row items-center justify-between">
+                <Text className="font-sans text-base font-semibold text-foreground">
+                  Sponsored seat
+                </Text>
+                <Badge
+                  label={detail.data.sponsoredSeat ? "Covered by you" : "Client pays"}
+                  variant={detail.data.sponsoredSeat ? "success" : "default"}
+                />
+              </View>
+              <Text className="font-sans text-sm text-muted-foreground mt-1">
+                {detail.data.sponsoredSeat
+                  ? "This client's subscription is covered by your plan. Ending it gives them a 14-day grace period."
+                  : `Cover this client's subscription with one of your seats (${detail.data.seatUsage.activeSeats} of ${detail.data.seatUsage.includedSeats} included used).`}
+              </Text>
+              {!detail.data.sponsoredSeat &&
+                detail.data.seatUsage.activeSeats + 1 > detail.data.seatUsage.includedSeats && (
+                <Text className="font-sans text-xs text-muted-foreground mt-1">
+                  Included seats are full — this adds a seat at $
+                  {detail.data.seatUsage.overageUnitUsd}/mo.
+                </Text>
+              )}
+              <View style={{ marginTop: 10 }}>
+                <Button
+                  variant={detail.data.sponsoredSeat ? "secondary" : "primary"}
+                  loading={toggleSponsorship.isPending}
+                  disabled={
+                    toggleSponsorship.isPending ||
+                    (!detail.data.sponsoredSeat && !detail.data.seatUsage.canSponsorMore)
+                  }
+                  onPress={() => toggleSponsorship.mutate(!detail.data?.sponsoredSeat)}
+                >
+                  {detail.data.sponsoredSeat ? "Stop sponsoring" : "Sponsor this client"}
+                </Button>
+              </View>
+            </Card>
+          )}
 
           {/* Action items / goal proposals / meeting cadence */}
           <CoachWorkflows clientId={clientId} />

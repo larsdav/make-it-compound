@@ -1,8 +1,8 @@
 /**
  * Subscription helpers — server-side only.
  *
- *   • ensureSubscription(userId) — idempotently creates a 7-day free trial
- *     row if the user has no subscription.
+ *   • ensureSubscription(userId) — idempotently creates a TRIAL_DAYS free
+ *     trial row if the user has no subscription.
  *   • getSubscription(userId)    — D1 read of the current row.
  *   • gateForApp(subscription)   — pure function (re-exported from
  *     schemas/domain/subscription).
@@ -70,6 +70,11 @@ export interface GateCacheShape {
   // (the 5 min TTL flushes them shortly regardless).
   householdOwnerSub?: GateRow;
   isHouseholdMember?: boolean;
+  // Coach-sponsored seat coverage (sponsored_seats, migration 0100). Same
+  // legacy-entry caveat: undefined reads as false. Sponsor/revoke/lapse paths
+  // bust the client's gate key via invalidateGateCache.
+  sponsorCovered?:    boolean;
+  isSponsoredClient?: boolean;
 }
 
 const GATE_CACHE_PREFIX = "sub-gate:";

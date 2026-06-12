@@ -33,16 +33,12 @@ export default async function CustomOnboardingPage() {
   if (!user) redirect("/login");
 
   const env = await getEnvAsync();
-  const [profile, setup, plaidItem, resolvedMethod, connection] = await Promise.all([
+  const [profile, setup, resolvedMethod, connection] = await Promise.all([
     env.DB_CORE
       .prepare("SELECT role FROM profiles WHERE id = ? LIMIT 1")
       .bind(user.id)
       .first<{ role: string | null }>(),
     dbGetBudgetSetup(env.DB_CORE, user.id),
-    env.DB_CORE
-      .prepare("SELECT id FROM plaid_items WHERE user_id = ? AND status != 'disconnected' LIMIT 1")
-      .bind(user.id)
-      .first<{ id: string }>(),
     resolveClientBudgetMethod(env, user.id),
     env.DB_CORE
       .prepare("SELECT coach_id FROM coach_connections WHERE customer_id = ? AND status = 'active' LIMIT 1")
@@ -88,7 +84,6 @@ export default async function CustomOnboardingPage() {
             changes/restores reuse this route without the new-user chrome. */}
         {firstSetup && <OnboardingProgress phase={ONBOARDING_PHASES.setup} />}
         <CustomFlow
-          hasPlaid={!!plaidItem}
           initialIncomeCents={initialIncomeCents}
           incomeSyncedFromProfile={incomeSyncedFromProfile}
           firstSetup={firstSetup}

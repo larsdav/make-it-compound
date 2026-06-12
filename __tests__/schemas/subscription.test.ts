@@ -99,8 +99,8 @@ describe("subscriptionSchema", () => {
 });
 
 describe("trial constants", () => {
-  it("TRIAL_DAYS is 7 per spec", () => {
-    expect(TRIAL_DAYS).toBe(7);
+  it("TRIAL_DAYS is 34 per spec (full month-roll guarantee, 2026-06-12)", () => {
+    expect(TRIAL_DAYS).toBe(34);
   });
 
   it("TRIAL_REMINDER_DAYS_BEFORE is 3 per spec", () => {

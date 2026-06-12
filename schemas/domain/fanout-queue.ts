@@ -67,6 +67,13 @@ export type FanoutQueueMessage =
       // week (idempotent via ON CONFLICT (user_id, week_start)).
       weekStart: string;
       runDate:   string;
+    }
+  | {
+      kind:    "weekly_digest";
+      userId:  string;
+      // Run timestamp — the digest window is the 7 days before this date;
+      // frozen at producer time so a retry composes the same week.
+      runDate: string;
     };
 
 export const FANOUT_QUEUE_NAME = "compound-fanout-queue";

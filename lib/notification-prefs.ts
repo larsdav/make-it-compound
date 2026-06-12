@@ -38,6 +38,8 @@ export interface NotificationPrefsRow {
   inappBudgetAlertsEnabled:    boolean;
   /** Warning-tier %, 50–100. 100 = over-budget only, no early warning. */
   budgetAlertThresholdPct:     number;
+  /** Sunday money-story digest, bell + push (migration 0101). */
+  weeklyDigestEnabled:         boolean;
 }
 
 /** All channels enabled — used as the fallback for a missing row or a read error. */
@@ -57,6 +59,7 @@ export const DEFAULT_NOTIFICATION_PREFS: NotificationPrefsRow = {
   productUpdatesEnabled:     true,
   inappBudgetAlertsEnabled:  true,
   budgetAlertThresholdPct:   90,
+  weeklyDigestEnabled:       true,
 };
 
 interface RawPrefsRow {
@@ -75,6 +78,7 @@ interface RawPrefsRow {
   product_updates_enabled:      number;
   inapp_budget_alerts_enabled:  number;
   budget_alert_threshold_pct:   number;
+  weekly_digest_enabled:        number;
 }
 
 const SELECT_COLS =
@@ -84,7 +88,8 @@ const SELECT_COLS =
    email_anomaly_enabled, email_reauth_enabled, email_bill_reminders_enabled,
    inapp_monthly_report_enabled,
    newsletter_enabled, product_updates_enabled,
-   inapp_budget_alerts_enabled, budget_alert_threshold_pct`;
+   inapp_budget_alerts_enabled, budget_alert_threshold_pct,
+   weekly_digest_enabled`;
 
 function hydrate(r: RawPrefsRow): NotificationPrefsRow {
   return {
@@ -105,6 +110,7 @@ function hydrate(r: RawPrefsRow): NotificationPrefsRow {
     // Clamp to the valid 50–100 window; fall back to the 90 default on a
     // null/garbage value so the detector never divides by a nonsense threshold.
     budgetAlertThresholdPct:   clampThresholdPct(r.budget_alert_threshold_pct),
+    weeklyDigestEnabled:       !!r.weekly_digest_enabled,
   };
 }
 

@@ -10,6 +10,7 @@ import ShareButtons from "@/components/blog/ShareButtons";
 import JsonLd from "@/components/seo/JsonLd";
 import TableOfContents, { type TocEntry } from "@/components/blog/TableOfContents";
 import { SITE_URL } from "@/lib/constants";
+import { TRIAL_DAYS } from "@/schemas/domain/subscription";
 
 function slugify(text: string): string {
   return text
@@ -438,7 +439,7 @@ export default async function BlogPost({
                   Put what you just read into practice.
                 </h3>
                 <p className="text-sm text-gray-600 leading-relaxed mb-4">
-                  Start a 7-day free trial of Compound — connect your bank, build a real budget, and watch your numbers come to life.
+                  Start a {TRIAL_DAYS}-day free trial of Compound — connect your bank, build a real budget, and watch your numbers come to life.
                 </p>
                 <Button href="/signup" variant="secondary" size="sm" className="w-full">
                   Try Compound Free

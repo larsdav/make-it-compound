@@ -3,6 +3,7 @@ import PageHero from "@/components/layout/PageHero";
 import Accordion from "@/components/ui/Accordion";
 import Button from "@/components/ui/Button";
 import { SOCIAL_LINKS } from "@/lib/constants";
+import { TRIAL_DAYS } from "@/schemas/domain/subscription";
 
 export const metadata: Metadata = {
   alternates: { canonical: "/contact" },
@@ -136,7 +137,7 @@ const faqs = [
   {
     question: "Can I use Compound just for myself?",
     answer:
-      "Yes. Compound is a complete budgeting app on its own — start a 7-day free trial at $12/month. The coach features are entirely separate.",
+      `Yes. Compound is a complete budgeting app on its own — start a ${TRIAL_DAYS}-day free trial at $12/month. The coach features are entirely separate.`,
   },
   {
     question: "Is my financial data secure?",

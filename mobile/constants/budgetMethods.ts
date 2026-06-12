@@ -24,7 +24,7 @@ export const METHOD_FLOW_ROUTE: Record<BudgetMethodWire, Href> = {
  *  side) for surfaces that only have the enum (coach roster rollups).
  *  Client-facing copy never uses trademarked method names. */
 export const METHOD_LABEL: Record<BudgetMethodWire, string> = {
-  plan_ahead:          "Three buckets",
+  plan_ahead:          "Three Buckets",
   zero_based:          "Zero-based",
   fifty_thirty_twenty: "50/30/20",
   custom:              "Custom",

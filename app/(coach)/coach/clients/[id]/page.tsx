@@ -18,6 +18,11 @@ import MessageThread from "@/components/coach/MessageThread";
 import RealtimeMount from "@/components/portal/RealtimeMount";
 import GoalProposalsPanel from "@/components/coach/GoalProposalsPanel";
 import CadencePanel from "@/components/coach/CadencePanel";
+import SponsorshipPanel from "@/components/coach/SponsorshipPanel";
+import { getSeatUsage, isSponsoredByCoach } from "@/lib/coach/sponsorship";
+import AssignmentsPanel from "@/components/coach/AssignmentsPanel";
+import SessionNavBar from "@/components/coach/SessionNavBar";
+import { listAssignmentsForCoach } from "@/lib/coach/assignments";
 
 export const metadata: Metadata = {
   title: "Client · Coach View",
@@ -64,7 +69,7 @@ export default async function CoachClientPage({
   // Action items DO render for admin bypass (read-only — server actions
   // refuse writes from admin), so they parallel-fetch unconditionally.
   const env = await getEnvAsync();
-  const [notes, actionItems, messages, clientProfile, goalProposals, cadence] = await Promise.all([
+  const [notes, actionItems, messages, clientProfile, goalProposals, cadence, seatUsage, sponsored, assignments] = await Promise.all([
     access.isAdminBypass
       ? Promise.resolve([] as Awaited<ReturnType<typeof listSessionNotes>>)
       : listSessionNotes(user.id, customerId),
@@ -79,6 +84,9 @@ export default async function CoachClientPage({
       .catch(() => null),
     listCoachGoalProposals(user.id, customerId).catch(() => []),
     getCadence(user.id, customerId).catch(() => null),
+    getSeatUsage(user.id).catch(() => null),
+    isSponsoredByCoach(user.id, customerId).catch(() => false),
+    listAssignmentsForCoach(user.id, customerId).catch(() => []),
   ]);
 
   return (
@@ -93,7 +101,22 @@ export default async function CoachClientPage({
         />
       </div>
       <aside className="lg:sticky lg:top-20 self-start space-y-4">
+        <SessionNavBar customerId={customerId} readOnly={!!access.isAdminBypass} />
+        {seatUsage && (
+          <SponsorshipPanel
+            customerId={customerId}
+            initialSponsored={sponsored}
+            initialUsage={seatUsage}
+            readOnly={!!access.isAdminBypass}
+          />
+        )}
         <ActionItemsPanel customerId={customerId} initialItems={actionItems} />
+
+        <AssignmentsPanel
+          customerId={customerId}
+          initialAssignments={assignments}
+          readOnly={!!access.isAdminBypass}
+        />
 
         <GoalProposalsPanel
           customerId={customerId}

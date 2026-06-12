@@ -53,6 +53,9 @@ import type {
   CategoryRulesResponse,
   CoachClientsResponse,
   CoachClientDetailResponse,
+  CoachSeatUsageResponse,
+  SponsorshipMutationResponse,
+  AssignmentsResponse,
   CoachDirectoryResponse,
   CoachMessagesResponse,
   CoachMessageSendResponse,
@@ -1170,6 +1173,23 @@ export const api = {
       }),
   },
 
+  assignments: {
+    /** Homework the caller's coach assigned to THEM (dismissed hidden). */
+    list: () => request<AssignmentsResponse>("/api/assignments"),
+    /** Flip done/open. */
+    setStatus: (id: string, status: "open" | "done") =>
+      request<{ ok: boolean }>(`/api/assignments/${id}`, {
+        method: "PATCH",
+        body: { status },
+      }),
+    /** Write/replace the response note the coach sees. */
+    setNote: (id: string, clientNote: string) =>
+      request<{ ok: boolean }>(`/api/assignments/${id}`, {
+        method: "PATCH",
+        body: { clientNote },
+      }),
+  },
+
   goalProposals: {
     /** Open proposals from the caller's coach. */
     list: () => request<{ proposals: GoalProposal[] }>("/api/goal-proposals"),
@@ -1234,6 +1254,45 @@ export const api = {
       request<SessionBriefResponse>(
         `/api/coach/clients/${clientId}/session-brief${refresh ? "?refresh=1" : ""}`,
       ),
+    /** Sponsored-seat usage for the signed-in coach (plan allotment, active
+     *  seats, overage count + unit price). */
+    getSeats: () => request<CoachSeatUsageResponse>("/api/coach/seats"),
+    /** Homework assignments for one client (coach view, incl. dismissed). */
+    getAssignments: (clientId: string) =>
+      request<AssignmentsResponse>(`/api/coach/clients/${clientId}/assignments`),
+    /** Assign homework (title + markdown body + optional YYYY-MM-DD due date). */
+    createAssignment: (clientId: string, input: { title: string; body?: string | null; dueDate?: string | null }) =>
+      request<{ id: string }>(`/api/coach/clients/${clientId}/assignments`, {
+        method: "POST",
+        body: input,
+      }),
+    /** Edit homework fields. */
+    updateAssignment: (
+      clientId: string,
+      assignmentId: string,
+      patch: { title?: string; body?: string | null; dueDate?: string | null },
+    ) =>
+      request<{ ok: boolean }>(`/api/coach/clients/${clientId}/assignments/${assignmentId}`, {
+        method: "PATCH",
+        body: patch,
+      }),
+    /** Soft-dismiss homework (hides from the client; never hard-deletes). */
+    dismissAssignment: (clientId: string, assignmentId: string) =>
+      request<{ ok: boolean }>(`/api/coach/clients/${clientId}/assignments/${assignmentId}`, {
+        method: "DELETE",
+      }),
+    /** Sponsor a connected client's consumer subscription (consumes a seat).
+     *  Stable error codes: no_active_coach_subscription, not_connected_client,
+     *  already_sponsored, seat_billing_unavailable. */
+    sponsorClient: (clientId: string) =>
+      request<SponsorshipMutationResponse>(`/api/coach/clients/${clientId}/sponsorship`, {
+        method: "POST",
+      }),
+    /** Revoke a sponsorship (client keeps access for the 14-day grace). */
+    revokeSponsorship: (clientId: string) =>
+      request<SponsorshipMutationResponse>(`/api/coach/clients/${clientId}/sponsorship`, {
+        method: "DELETE",
+      }),
     /** Coach-private session notes, newest first. */
     getNotes: (clientId: string) =>
       request<SessionNotesResponse>(`/api/coach/clients/${clientId}/notes`),

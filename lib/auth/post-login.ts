@@ -191,7 +191,7 @@ export async function completePostAuth(
       log.error("ensureProfile_failed", { userId: user.id, err });
     }
 
-    // Bootstrap a 7-day free trial for new self-serve customers. Idempotent —
+    // Bootstrap a TRIAL_DAYS free trial for new self-serve customers. Idempotent —
     // existing users (including the grandfathered legacy_free cohort) keep
     // their current row. We block on this so the subsequent middleware
     // subscription check sees the new row instead of bouncing to /pricing.

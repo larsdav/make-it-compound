@@ -40,6 +40,7 @@ export type CompoundEvent =
   | "ask_off_topic"
   // Coach platform
   | "coach_directory_viewed"
+  | "coach_directory_contextual_nudge"
   | "coach_intro_booked"
   | "coach_connected"
   | "coach_applied"
@@ -48,6 +49,10 @@ export type CompoundEvent =
   | "coach_client_invitation_accepted"
   | "coach_session_note_created"
   | "coach_client_dashboard_viewed"
+  // Sponsored client seats (2026-06-12 repricing)
+  | "coach_seat_sponsored"
+  | "coach_seat_revoked"
+  | "coach_seats_lapsed"
   // Sharing / engagement
   | "share_link_created"
   | "share_link_viewed"

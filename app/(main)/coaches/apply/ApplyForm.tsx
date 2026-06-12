@@ -59,7 +59,7 @@ function RadioCard(props: {
  *  questions are optional: they pre-configure the coach's settings on
  *  approval and never block the application. */
 const METHOD_OPTIONS: Array<{ value: string; label: string; description: string }> = [
-  { value: "plan_ahead",          label: "Three buckets",  description: "Fixed bills, day-to-day spending, and savings set aside for big expenses." },
+  { value: "plan_ahead",          label: "Three Buckets",  description: "Fixed bills, day-to-day spending, and savings set aside for big expenses." },
   { value: "zero_based",          label: "Zero-based",     description: "Every dollar of income assigned to a category until nothing is left over." },
   { value: "fifty_thirty_twenty", label: "50/30/20",       description: "Needs, wants, and savings at a fixed ratio." },
   { value: "custom",              label: "Custom / My own framework", description: "You'll be able to build it into Compound after approval." },

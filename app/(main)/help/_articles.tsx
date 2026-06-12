@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
+import { TRIAL_DAYS } from "@/schemas/domain/subscription";
 
 /**
  * Help center article catalog. Each article is plain JSX so authoring is
@@ -371,7 +372,7 @@ export const ARTICLES: HelpArticle[] = [
         </p>
         <h3>The Free Trial</h3>
         <p>
-          Every new account gets a 7-day free trial automatically — no credit
+          Every new account gets a {TRIAL_DAYS}-day free trial automatically — no credit
           card required to start. The trial gives you full access to every
           feature. We&apos;ll send a reminder a few days before it ends so you
           can decide whether to subscribe.
@@ -480,7 +481,7 @@ export const ARTICLES: HelpArticle[] = [
         </ul>
         <h3>Authentication</h3>
         <ul>
-          <li>No passwords — sign-in is via magic link or 6-digit code sent to your email.</li>
+          <li>Sign-in is via magic link sent to your email by default. An account password is optional (more than 10 characters with mixed case, a number, and a symbol required) — and changing it requires the current one.</li>
           <li>Two-factor authentication (TOTP) available to every user.</li>
           <li>Step-up re-verification required for destructive actions (account deletion, regenerating recovery codes, signing out all devices).</li>
           <li>Active sessions are visible to you and individually revokable.</li>

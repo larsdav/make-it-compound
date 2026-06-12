@@ -17,6 +17,7 @@ import { jsonPrivate } from "@/lib/http-cache";
 import { assertCoachAccess, logCoachAccess } from "@/lib/coach/access";
 import { buildCoachRoster } from "@/lib/coach/roster";
 import { listSessionNotes } from "@/lib/coach/session-notes";
+import { getSeatUsage, isSponsoredByCoach } from "@/lib/coach/sponsorship";
 import { logger } from "@/lib/log";
 import type { CoachClientDetailResponse } from "@/schemas/api/responses";
 
@@ -36,9 +37,11 @@ export async function GET(
   if (!access.ok || access.isAdminBypass) return notFound();
 
   try {
-    const [roster, notes] = await Promise.all([
+    const [roster, notes, sponsoredSeat, seatUsage] = await Promise.all([
       buildCoachRoster(user.id),
       listSessionNotes(user.id, clientId, { limit: 1 }),
+      isSponsoredByCoach(user.id, clientId).catch(() => false),
+      getSeatUsage(user.id).catch(() => undefined),
     ]);
     const client = roster.clients.find((c) => c.clientId === clientId);
     if (!client) return notFound();
@@ -61,6 +64,8 @@ export async function GET(
             createdAt:   latest.created_at,
           }
         : null,
+      sponsoredSeat,
+      seatUsage,
     } satisfies CoachClientDetailResponse;
     return jsonPrivate(body);
   } catch (err) {

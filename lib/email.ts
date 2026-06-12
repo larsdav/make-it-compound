@@ -4,6 +4,8 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { currentPeriodMonth } from "@/lib/admin/metrics";
 import { escapeHtml } from "@/lib/html";
 import { logger } from "@/lib/log";
+import { TRIAL_DAYS } from "@/schemas/domain/subscription";
+import { COACH_PLANS } from "@/lib/coach/plans";
 
 const log = logger.child({ module: "email" });
 
@@ -373,7 +375,7 @@ export function sendTrialEndingEmail(email: string, trialEndIso: string | null, 
     email,
     `Your ${SITE_NAME} trial ends ${dateStr}`,
     "Your free trial is ending soon",
-    `<p style="margin:0 0 16px;font-size:15px;color:#5B7567;line-height:1.6">Your 7-day free trial ends on <strong>${dateStr}</strong>. Add a payment method to keep your account active and avoid losing access to your budget and connected accounts.</p>`,
+    `<p style="margin:0 0 16px;font-size:15px;color:#5B7567;line-height:1.6">Your ${TRIAL_DAYS}-day free trial ends on <strong>${dateStr}</strong>. Add a payment method to keep your account active and avoid losing access to your budget and connected accounts.</p>`,
     `${SITE_URL}/app/settings/billing`,
     "Add payment method",
     `trial-ending/${email}/${trialEndIso?.slice(0, 7) ?? new Date().toISOString().slice(0, 7)}`,
@@ -650,9 +652,7 @@ export async function sendCoachApprovedEmail(input: {
      </ol>
      <p style="margin:0 0 16px;font-size:15px;color:#5B7567;line-height:1.6">Pick a plan to unlock your dashboard:</p>
      <ul style="margin:0 0 16px;padding-left:20px;font-size:14px;color:#5B7567;line-height:1.6">
-       <li>Starter — $49/mo, up to 10 clients</li>
-       <li>Growth — $99/mo, up to 30 clients</li>
-       <li>Pro — $199/mo, Unlimited Clients</li>
+       ${COACH_PLANS.map((p) => `<li>${p.name} — $${p.priceUsd}/mo, ${p.clients} — the Compound app included for every one of them</li>`).join("\n       ")}
      </ul>`,
     // Route through magic-link sign-in — the applicant has no session yet, and
     // /coach/onboarding 404s for unauthenticated callers (anti-enumeration in
@@ -777,9 +777,7 @@ export async function sendCoachActivationReminderEmail(input: {
     `Hey ${firstName} — pick a plan to get started`,
     `<p style="margin:0 0 16px;font-size:15px;color:#5B7567;line-height:1.6">You were approved as a coach ${input.daysApproved} days ago but haven't picked a plan yet. The dashboard is one click away.</p>
      <ul style="margin:0 0 16px;padding-left:20px;font-size:14px;color:#5B7567;line-height:1.6">
-       <li><strong>Starter — $49/mo</strong>, up to 10 clients</li>
-       <li><strong>Growth — $99/mo</strong>, up to 30 clients</li>
-       <li><strong>Pro — $199/mo</strong>, Unlimited Clients</li>
+       ${COACH_PLANS.map((p) => `<li><strong>${p.name} — $${p.priceUsd}/mo</strong>, ${p.clients}</li>`).join("\n       ")}
      </ul>
      <p style="margin:0 0 16px;font-size:15px;color:#5B7567;line-height:1.6">Your plan covers your own Compound app — so you can run the tool on your own money while you onboard your first client.</p>`,
     // Sign-in first — see note in sendCoachApprovedEmail. A coach returning

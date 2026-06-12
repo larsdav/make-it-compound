@@ -316,7 +316,7 @@ drains.
   inside that method's own flows. The trademarked name "Plan Ahead Method"
   (Financial Coach Academy) MUST NOT appear in client-facing UI or email.
   Picker/settings cards use the shared `BUDGET_METHOD_INFO` copy
-  ("Three buckets", "Zero-based", …).
+  ("Three Buckets", "Zero-based", …).
 - **`method_data` JSON column pattern.** Method-specific fields live in
   `budget_setup.method_data` — Plan Ahead: `daytoday_budget_cents`,
   `fixed_total_cents`, `sinking_total_cents`; zero-based summary stats:

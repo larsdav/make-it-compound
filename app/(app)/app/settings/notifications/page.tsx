@@ -37,6 +37,7 @@ export default async function NotificationsSettingsPage() {
     productUpdatesEnabled:     p.productUpdatesEnabled,
     inappBudgetAlertsEnabled:  p.inappBudgetAlertsEnabled,
     budgetAlertThresholdPct:   p.budgetAlertThresholdPct,
+    weeklyDigestEnabled:       p.weeklyDigestEnabled,
   };
 
   return (

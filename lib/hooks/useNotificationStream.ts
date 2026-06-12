@@ -85,6 +85,14 @@ export function useNotificationStream(cb: Callbacks): void {
           } else if (parsed.type === "dismiss") {
             const id = (parsed.payload as { id?: string })?.id;
             if (id) cbRef.current.onDismiss?.(id);
+          } else if (parsed.type === "session_nav") {
+            // Live session mode (2026-06-12): the coach directed this
+            // client's app to a screen. SessionFollowListener (mounted in
+            // the (app) layout) shows the follow prompt / auto-follows.
+            const nav = parsed.payload as { path?: string; coachName?: string | null } | undefined;
+            if (nav?.path) {
+              window.dispatchEvent(new CustomEvent("mic:session-nav", { detail: nav }));
+            }
           } else if (parsed.type === "invalidate") {
             // Fan out to any RealtimeMount listening on the window. Done as
             // an event rather than another callback so multiple consumers

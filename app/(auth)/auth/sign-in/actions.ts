@@ -8,6 +8,7 @@ import { rateLimitKv } from "@/lib/rate-limit";
 import { detectFailedLoginBurst } from "@/lib/anomaly";
 import { AUTH_RATE_LIMIT_WINDOW_MS } from "@/lib/constants";
 import { requestMagicLinkSchema } from "@/schemas/api";
+import { accountPasswordSchema } from "@/lib/auth/password-schema";
 import { verifyTurnstileToken } from "@/lib/turnstile";
 import { track } from "@/lib/analytics/track";
 import { logger } from "@/lib/log";
@@ -106,6 +107,110 @@ export async function requestSignupMagicLink(input: { email: string; redirectTo:
   log.info("signup_otp_accepted");
   // Anonymous by design — we don't know the userId yet and the email is PII.
   track(env, "magic_link_sent", { metadata: { surface: "signup" } });
+  return {};
+}
+
+/**
+ * Self-serve signup with a password (2026-06-12) — the second door on
+ * /signup, mirroring the link/password toggle on /login. Creates the auth
+ * user via supabase.auth.signUp; Supabase still sends a CONFIRMATION email
+ * (clicking it lands in /auth/confirm like the magic-link path), so the
+ * "check your inbox" UX is identical — the user just also has a password
+ * for every sign-in after that.
+ *
+ * Password policy is the shared accountPasswordSchema (>10 chars + all four
+ * character classes — see lib/auth/password-policy.ts). `has_password` is
+ * stamped into user_metadata so a later change in Settings → Security
+ * requires the current password. Same rate limits + app-layer Turnstile as
+ * the magic-link signup. Anti-enumeration: signUp on an already-registered
+ * email returns an obfuscated success from Supabase — we surface the same
+ * "check your inbox" state either way.
+ */
+export async function signupWithPassword(input: {
+  email: string;
+  password: string;
+  redirectTo: string;
+  captchaToken?: string;
+}) {
+  const parsed = requestMagicLinkSchema.safeParse({
+    email: input.email,
+    redirectTo: input.redirectTo,
+    captchaToken: input.captchaToken,
+  });
+  if (!parsed.success) return { error: "Invalid request." };
+  const parsedPassword = accountPasswordSchema.safeParse(input.password);
+  if (!parsedPassword.success) {
+    return { error: parsedPassword.error.issues[0]?.message ?? "Invalid password." };
+  }
+
+  const { email, redirectTo, captchaToken } = parsed.data;
+
+  const headerStore = await headers();
+  const ip =
+    headerStore.get("cf-connecting-ip") ??
+    headerStore.get("x-forwarded-for")?.split(",")[0]?.trim() ??
+    "unknown";
+
+  // Same buckets as the magic-link signup — one combined budget for both doors.
+  const env = await getEnvAsync();
+  const ipLimit = await rateLimitKv(env.KV_CACHE, `signup:ip:${ip}`, 10, AUTH_RATE_LIMIT_WINDOW_MS);
+  if (!ipLimit.allowed) {
+    void detectFailedLoginBurst({ ip, userAgent: headerStore.get("user-agent") });
+    return { error: "Too many requests. Please wait a few minutes and try again." };
+  }
+  const emailLimit = await rateLimitKv(env.KV_CACHE, `signup:email:${email.toLowerCase()}`, 5, AUTH_RATE_LIMIT_WINDOW_MS);
+  if (!emailLimit.allowed) {
+    return { error: "Too many requests. Please wait a few minutes and try again." };
+  }
+
+  const captcha = await verifyTurnstileToken(captchaToken, env.TURNSTILE_SECRET_KEY, ip);
+  if (!captcha.ok) {
+    log.warn("signup_password_captcha_failed", { codes: captcha.codes });
+    return { error: captcha.error };
+  }
+
+  const supabase = await createClient();
+  log.info("signup_password_calling", { emailPrefix: email.slice(0, 3) });
+  const { error } = await supabase.auth.signUp({
+    email,
+    password: parsedPassword.data,
+    options: {
+      emailRedirectTo: redirectTo,
+      data: { has_password: true },
+    },
+  });
+
+  if (error) {
+    const status = (error as { status?: number }).status ?? null;
+    const code   = (error as { code?: string }).code ?? null;
+    const isRateLimit =
+      status === 429 ||
+      code === "over_email_send_rate_limit" ||
+      code === "over_request_rate_limit" ||
+      /for security purposes/i.test(error.message ?? "");
+
+    log.error("signup_password_rejected", { message: error.message, status, code, isRateLimit });
+
+    if (isRateLimit) {
+      const secMatch = error.message?.match(/(\d+)\s*seconds?/i);
+      const minMatch = error.message?.match(/(\d+)\s*minutes?/i);
+      const retryAfterSec =
+        secMatch ? parseInt(secMatch[1]!, 10)
+        : minMatch ? parseInt(minMatch[1]!, 10) * 60
+        : null;
+      return {
+        error: error.message ?? "Too many requests. Please try again in a moment.",
+        code:  "rate_limited",
+        retryAfterSec: retryAfterSec ?? undefined,
+      };
+    }
+    // Mask "already registered" along with everything else — anti-enumeration.
+    if (/already (registered|exists)/i.test(error.message ?? "")) return {};
+    return { error: "Something went wrong. Please try again." };
+  }
+
+  log.info("signup_password_accepted");
+  track(env, "magic_link_sent", { metadata: { surface: "signup_password" } });
   return {};
 }
 

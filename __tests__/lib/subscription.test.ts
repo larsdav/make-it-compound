@@ -20,12 +20,15 @@ import {
   getSubscription,
   invalidateHouseholdGateCaches,
 } from "@/lib/subscription";
+import { TRIAL_DAYS } from "@/schemas/domain/subscription";
 
 const dbCore = env.DB_CORE as unknown as MockD1;
 const kv = env.KV_CACHE as unknown as { delete: jest.Mock };
 
 const NOW_ISH = Date.now();
-const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
+// Derived from the canonical constant so a trial-length change can't
+// silently break these assertions.
+const TRIAL_LENGTH_MS = TRIAL_DAYS * 24 * 60 * 60 * 1000;
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -58,7 +61,7 @@ describe("ensureSubscription", () => {
       user_id: "user-1",
       plan: "free_trial",
       status: "trialing",
-      trial_ends_at: new Date(NOW_ISH + SEVEN_DAYS_MS).toISOString(),
+      trial_ends_at: new Date(NOW_ISH + TRIAL_LENGTH_MS).toISOString(),
     };
     // First SELECT → null (no row), INSERT succeeds, second SELECT → inserted.
     dbCore._stmt.first
@@ -71,13 +74,13 @@ describe("ensureSubscription", () => {
     expect(dbCore._stmt.run).toHaveBeenCalledTimes(1);
   });
 
-  it("sets trial_ends_at ~7 days in the future", async () => {
+  it("sets trial_ends_at ~TRIAL_DAYS in the future", async () => {
     const before = Date.now();
     dbCore._stmt.first
       .mockResolvedValueOnce(null) // no existing
       .mockResolvedValueOnce({     // re-fetch after insert
         id: "x", user_id: "user-1", plan: "free_trial", status: "trialing",
-        trial_ends_at: new Date(before + SEVEN_DAYS_MS).toISOString(),
+        trial_ends_at: new Date(before + TRIAL_LENGTH_MS).toISOString(),
       });
 
     await ensureSubscription("user-1");
@@ -92,8 +95,8 @@ describe("ensureSubscription", () => {
         (a: unknown) => typeof a === "string" && /^\d{4}-\d{2}-\d{2}T/.test(a),
       ) as string,
     ).getTime();
-    expect(trialEnds).toBeGreaterThan(before + SEVEN_DAYS_MS - 5_000);
-    expect(trialEnds).toBeLessThan(before + SEVEN_DAYS_MS + 5_000);
+    expect(trialEnds).toBeGreaterThan(before + TRIAL_LENGTH_MS - 5_000);
+    expect(trialEnds).toBeLessThan(before + TRIAL_LENGTH_MS + 5_000);
   });
 
   it("handles race condition — duplicate insert returns existing row", async () => {

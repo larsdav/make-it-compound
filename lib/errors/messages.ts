@@ -37,6 +37,11 @@ export const AUTH_LINK_ERRORS: Record<string, string> = {
   link_cross_browser: "Open the email in the same browser where you requested the link. If your mail app previews links, open it in a real browser tab and request a new one below.",
   link_state_lost:    "Your browser dropped the secure session for that link. Open this page in a normal (non-incognito) tab in the same browser, then request a new one.",
   missing_code:       "The sign-in link was incomplete. Please request a new one.",
+  // Password sign-in (POST /auth/password). Deliberately the same message
+  // for wrong-password and unknown-email — anti-enumeration.
+  invalid_credentials:   "That email and password don't match. Try again, or sign in with an email link instead.",
+  password_rate_limited: "Too many sign-in attempts. Wait a few minutes and try again, or use an email link.",
+  captcha_failed:        "We couldn't verify you're human. Refresh the page and try again.",
 };
 
 export const AUTH_ERRORS = {

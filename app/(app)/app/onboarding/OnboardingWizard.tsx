@@ -464,8 +464,6 @@ export default function OnboardingWizard({ email, profile, hasAccounts, initialS
                   />
                   <button
                     onClick={() => {
-                      // Record the skip server-side (audit + funnel event);
-                      // non-blocking — the wizard moves on into budget setup.
                       void skipOnboardingPlaid();
                       void finishOnboarding();
                     }}

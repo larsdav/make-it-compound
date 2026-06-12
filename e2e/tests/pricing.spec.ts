@@ -6,7 +6,7 @@
  * Stripe price IDs is caught before it reaches production.
  *
  * Source of truth for amounts:
- *   - Coach tiers:     $49 (Starter), $99 (Growth), $199 (Pro)  — hardcoded on 3 pages
+ *   - Coach tiers:     $79 (Starter), $159 (Growth), $299 (Pro)  — from lib/coach/plans.ts
  *   - Individual:      $12/mo, $99/yr  — from pricing-constants.ts
  *
  * All tests run against next dev (no CF bindings needed).
@@ -21,19 +21,19 @@ test.describe("Home page — pricing section (#pricing)", () => {
     await page.goto("/#pricing");
   });
 
-  test("shows the Starter coach tier at $49", async ({ page }) => {
+  test("shows the Starter coach tier at $79", async ({ page }) => {
     const section = page.locator("#pricing");
-    await expect(section.getByText(/\$49/)).toBeVisible();
+    await expect(section.getByText(/\$79/)).toBeVisible();
   });
 
-  test("shows the Growth coach tier at $99", async ({ page }) => {
+  test("shows the Growth coach tier at $159", async ({ page }) => {
     const section = page.locator("#pricing");
-    await expect(section.getByText(/\$99/).first()).toBeVisible();
+    await expect(section.getByText(/\$159/).first()).toBeVisible();
   });
 
-  test("shows the Pro coach tier at $199", async ({ page }) => {
+  test("shows the Pro coach tier at $299", async ({ page }) => {
     const section = page.locator("#pricing");
-    await expect(section.getByText(/\$199/)).toBeVisible();
+    await expect(section.getByText(/\$299/)).toBeVisible();
   });
 
   test("shows Starter, Growth, and Pro tier names", async ({ page }) => {
@@ -68,10 +68,10 @@ test.describe("/pricing page", () => {
     await expect(page.locator("h1, h2").first()).toBeVisible();
   });
 
-  test("shows all three coach tier prices: $49, $99, $199", async ({ page }) => {
-    await expect(page.getByText(/\$49/)).toBeVisible();
-    await expect(page.getByText(/\$99/).first()).toBeVisible();
-    await expect(page.getByText(/\$199/)).toBeVisible();
+  test("shows all three coach tier prices: $79, $159, $299", async ({ page }) => {
+    await expect(page.getByText(/\$79/)).toBeVisible();
+    await expect(page.getByText(/\$159/).first()).toBeVisible();
+    await expect(page.getByText(/\$299/)).toBeVisible();
   });
 
   test("Growth tier is marked as most popular", async ({ page }) => {
@@ -109,9 +109,9 @@ test.describe("/for-coaches page — pricing section", () => {
   });
 
   test("shows all three coach tier prices", async ({ page }) => {
-    await expect(page.getByText(/\$49/).first()).toBeVisible();
-    await expect(page.getByText(/\$99/).first()).toBeVisible();
-    await expect(page.getByText(/\$199/).first()).toBeVisible();
+    await expect(page.getByText(/\$79/).first()).toBeVisible();
+    await expect(page.getByText(/\$159/).first()).toBeVisible();
+    await expect(page.getByText(/\$299/).first()).toBeVisible();
   });
 
   test("coach CTA links to /coaches/apply", async ({ page }) => {
@@ -134,11 +134,11 @@ test.describe("Coach price consistency across pages", () => {
   ] as const;
 
   for (const { name, url } of pages) {
-    test(`${name} shows $49, $99, and $199`, async ({ page }) => {
+    test(`${name} shows $79, $159, and $299`, async ({ page }) => {
       await page.goto(url);
-      await expect(page.getByText(/\$49/).first()).toBeVisible();
-      await expect(page.getByText(/\$99/).first()).toBeVisible();
-      await expect(page.getByText(/\$199/).first()).toBeVisible();
+      await expect(page.getByText(/\$79/).first()).toBeVisible();
+      await expect(page.getByText(/\$159/).first()).toBeVisible();
+      await expect(page.getByText(/\$299/).first()).toBeVisible();
     });
   }
 });

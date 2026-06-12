@@ -5,6 +5,7 @@ import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
 import MfaPanel from "../MfaPanel";
 import SessionsPanel from "../SessionsPanel";
+import PasswordPanel from "../PasswordPanel";
 import { getActiveSessionsForCurrentUser } from "../sessions-actions";
 
 export const metadata: Metadata = {
@@ -24,6 +25,11 @@ export default async function SecuritySettingsPage() {
         <Suspense fallback={<Skeleton />}>
           <MfaSection />
         </Suspense>
+        <div className="border-t border-stone-100 dark:border-white/8 pt-6">
+          {/* has_password is stamped by setPasswordAction / password-mode
+              signup — it decides whether a change requires the current one. */}
+          <PasswordPanel hasPassword={user.user_metadata?.has_password === true} />
+        </div>
         <div className="border-t border-stone-100 dark:border-white/8 pt-6">
           <Suspense fallback={<Skeleton />}>
             <SessionsSection />

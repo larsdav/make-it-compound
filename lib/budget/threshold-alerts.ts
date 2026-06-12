@@ -216,8 +216,97 @@ export async function checkBudgetThresholds(userId: string, env: CompoundEnv): P
         actionUrl: tier === "over" ? `/app/budget?cover=${b.category_id}` : "/app/budget",
         metadata: { categoryId: b.category_id, spentCents: spent, limitCents: envelope, pct },
       });
+
+      // Contextual find-a-coach nudge (2026-06-12): a category going OVER in
+      // 3+ of the last 4 months is exactly the moment a human helps more
+      // than another alert. Best-effort — never let it break the alert path.
+      if (tier === "over") {
+        await maybeCoachNudge(env, userId, b.category_id, name, month).catch((err) =>
+          log.warn("coach_nudge_failed", { userId, err }),
+        );
+      }
     }
   } catch (err) {
     log.error("threshold_check_failed", { userId, err });
+  }
+}
+
+// ── Contextual find-a-coach nudge ───────────────────────────────────────────
+//
+// Trigger: the same category has hit the OVER tier in ≥3 of the last 4
+// months (counted from the threshold alerts' own deterministic notification
+// ids — `budget-over-<categoryId>-<YYYY-MM>` — so no new bookkeeping table).
+// Skipped for users already connected to a coach, and for users who
+// dismissed it (KV `coach_nudge_dismissed:<userId>`, dismiss-is-forever like
+// the PYF upgrade prompt). notify()'s deterministic-id mode makes it
+// once-ever per category. This is the consumer→coach flywheel signal —
+// measure it via the `coach_directory_contextual_nudge` event.
+
+/** Months (YYYY-MM) covering the trailing `n` months including `month`. */
+function trailingMonths(month: string, n: number): string[] {
+  const [y, m] = month.split("-").map(Number);
+  const out: string[] = [];
+  for (let i = 0; i < n; i++) {
+    const idx = (y! * 12 + (m! - 1)) - i;
+    out.push(`${Math.floor(idx / 12)}-${String((idx % 12) + 1).padStart(2, "0")}`);
+  }
+  return out;
+}
+
+const COACH_NUDGE_MONTHS_WINDOW = 4;
+const COACH_NUDGE_MONTHS_REQUIRED = 3;
+
+async function maybeCoachNudge(
+  env: CompoundEnv,
+  userId: string,
+  categoryId: string,
+  categoryName: string,
+  month: string,
+): Promise<void> {
+  // Dismiss-is-forever.
+  const dismissed = await env.KV_CACHE.get(`coach_nudge_dismissed:${userId}`);
+  if (dismissed) return;
+
+  // Already coached → the coach IS the intervention.
+  const connected = await env.DB_CORE
+    .prepare("SELECT 1 AS x FROM coach_connections WHERE customer_id = ? AND status = 'active' LIMIT 1")
+    .bind(userId)
+    .first<{ x: number }>();
+  if (connected) return;
+
+  // ≥3 of the trailing 4 months over in this category (incl. this one).
+  const months = trailingMonths(month, COACH_NUDGE_MONTHS_WINDOW);
+  const ids = months.map((m) => budgetAlertDedupeId("over", categoryId, m));
+  const placeholders = ids.map(() => "?").join(",");
+  const countRow = await env.DB_NOTIFS
+    .prepare(`SELECT COUNT(*) AS n FROM notifications WHERE user_id = ? AND id IN (${placeholders})`)
+    .bind(userId, ...ids)
+    .first<{ n: number }>();
+  if ((countRow?.n ?? 0) < COACH_NUDGE_MONTHS_REQUIRED) return;
+
+  // notify()'s dedup returns the id even for an already-seen row, so check
+  // existence ourselves to fire the analytics event exactly once.
+  const already = await env.DB_NOTIFS
+    .prepare("SELECT 1 AS x FROM notifications WHERE user_id = ? AND id = ? LIMIT 1")
+    .bind(userId, `coach-nudge-${categoryId}`)
+    .first<{ x: number }>();
+  if (already) return;
+
+  const sent = await notify({
+    userId,
+    type: "system",
+    dedupeId: `coach-nudge-${categoryId}`,
+    title: `Want a second set of eyes on ${categoryName}?`,
+    body: `${categoryName} has gone over budget ${COACH_NUDGE_MONTHS_REQUIRED}+ months running. Sometimes a human helps more than another alert — Compound coaches offer free intro calls.`,
+    actionUrl: "/app/find-a-coach",
+    metadata: { subtype: "coach_nudge", categoryId },
+  });
+
+  if (sent) {
+    const { track } = await import("@/lib/analytics/track");
+    track(env as never, "coach_directory_contextual_nudge", {
+      userId,
+      metadata: { monthsOver: String(countRow?.n ?? 0) },
+    });
   }
 }

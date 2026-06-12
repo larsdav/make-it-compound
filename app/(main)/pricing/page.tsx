@@ -11,7 +11,7 @@ import {
 
 export const metadata: Metadata = {
   title: "Pricing — Compound for Coaches",
-  description: "Coach plans from $49/mo. Your subscription covers your own Compound app and gives you read-only access to every client.",
+  description: "Coach plans from $79/mo with the client app included. Your subscription covers your own Compound app and gives you read-only access to every client.",
   alternates: { canonical: "/pricing" },
 };
 

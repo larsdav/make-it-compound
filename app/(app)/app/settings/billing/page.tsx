@@ -9,6 +9,7 @@ import CheckoutButtons from "./CheckoutButtons";
 import { ResumeSubscriptionButton } from "./CancelSubscriptionFlow";
 import { AnnualUpsellBanner } from "@/components/app/AnnualUpsellBanner";
 import { getUserHousehold, getHouseholdMembers } from "@/lib/household";
+import { getSponsorshipForClient } from "@/lib/coach/sponsorship";
 
 export const metadata: Metadata = {
   title: "Billing",
@@ -40,7 +41,7 @@ export default async function BillingPage({
   if (!user) redirect("/login");
 
   const env = await getEnvAsync();
-  const [sub, annualDismissed, bundling, householdProfile] = await Promise.all([
+  const [sub, annualDismissed, bundling, householdProfile, sponsorship] = await Promise.all([
     env.DB_CORE
       .prepare(
         `SELECT plan, status, trial_ends_at, current_period_ends_at, stripe_customer_id,
@@ -65,6 +66,7 @@ export default async function BillingPage({
       .bind(user.id)
       .first<{ household_id: string | null; household_role: string | null; preferred_timezone: string | null }>()
       .catch(() => null),
+    getSponsorshipForClient(user.id).catch(() => null),
   ]);
 
   // Pin billing dates to the user's timezone so they match the trial-ending /
@@ -116,6 +118,38 @@ export default async function BillingPage({
               See pricing
             </Link>
             .
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  // Coach-sponsored client — access is covered by the coach's seat. Show a
+  // notice instead of subscription management UI (mirrors the household
+  // branch). A sponsored client with their OWN active sub still sees the
+  // normal management UI below so they can cancel their personal billing.
+  if (sponsorship?.covering && sponsorship.status === "active" && sub?.status !== "active") {
+    return (
+      <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-4 py-8 space-y-6">
+        <div>
+          <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Settings</p>
+          <h1 className="text-2xl font-bold text-brand-black dark:text-ink-50">Billing &amp; Subscription</h1>
+        </div>
+
+        <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-6">
+          <div className="flex items-center justify-between mb-2">
+            <h2 className="text-sm font-bold text-brand-black dark:text-ink-50">
+              Covered by your coach
+            </h2>
+            <span className={`text-xs px-2 py-0.5 rounded-full border ${TONE_CLS.ok}`}>
+              Active
+            </span>
+          </div>
+          <p className="text-sm text-gray-600 dark:text-ink-50/80 leading-relaxed">
+            Your Compound access is active — it&apos;s sponsored by{" "}
+            {sponsorship.coachName ?? "your coach"}, so there&apos;s nothing to
+            pay here. If the sponsorship ever ends you&apos;ll keep access for
+            14 days and can subscribe individually any time.
           </p>
         </div>
       </div>

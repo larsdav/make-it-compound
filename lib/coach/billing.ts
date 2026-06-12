@@ -3,9 +3,9 @@
  *
  * Three Stripe products map to internal plans:
  *
- *   starter  $49/mo   10 clients      STRIPE_COACH_STARTER_PRICE_ID
- *   growth   $99/mo   30 clients      STRIPE_COACH_GROWTH_PRICE_ID
- *   pro      $199/mo  unlimited       STRIPE_COACH_PRO_PRICE_ID
+ *   starter  $79/mo   10 clients      STRIPE_COACH_STARTER_PRICE_ID
+ *   growth   $159/mo  30 clients      STRIPE_COACH_GROWTH_PRICE_ID
+ *   pro      $299/mo  unlimited       STRIPE_COACH_PRO_PRICE_ID
  *
  * The Stripe webhook handler in app/api/webhooks/stripe upserts
  * coach_subscriptions rows whenever a coach's subscription changes. Reads
@@ -22,11 +22,11 @@ import type { CoachSubscriptionPlan, SubscriptionStatus } from "@/lib/types/db";
 /**
  * Free-trial length for coach plans, in days.
  *
- * Longer than the consumer trial (`TRIAL_DAYS` = 7) on purpose: a coach's
- * value only materialises after they invite clients, those clients sign up,
- * connect a bank via Plaid, and accumulate enough transaction history for the
- * dashboard/insights to populate — realistically 2–4 weeks. A 7-day coach
- * trial routinely expired before the coach ever saw a populated dashboard.
+ * Sized so a coach's value has time to materialise: they invite clients,
+ * those clients sign up, connect a bank via Plaid, and accumulate enough
+ * transaction history for the dashboard/insights to populate — realistically
+ * 2–4 weeks. (The consumer trial is `TRIAL_DAYS` = 34 for the same
+ * see-a-full-month-cycle reason.)
  */
 export const COACH_TRIAL_DAYS = 30;
 

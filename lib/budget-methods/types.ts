@@ -40,7 +40,7 @@ export const BUDGET_METHOD_INFO: Record<BudgetMethod, {
   goodFor: string;
 }> = {
   plan_ahead: {
-    name:        "Three buckets",
+    name:        "Three Buckets",
     description: "Split your income into fixed bills, day-to-day spending, and savings set aside for big expenses.",
     goodFor:     "Good for people who want structure without tracking every dollar.",
   },

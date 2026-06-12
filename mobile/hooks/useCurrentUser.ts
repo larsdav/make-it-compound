@@ -30,6 +30,7 @@ export function useCurrentUser() {
     profile: query.data?.profile ?? null,
     subscription: query.data?.subscription ?? null,
     coachSubscription: query.data?.coachSubscription ?? null,
+    sponsorship: query.data?.sponsorship ?? null,
     gate: query.data?.gate ?? null,
     staleLegalDocs: query.data?.staleLegalDocs ?? [],
     unreadCount: query.data?.unreadCount ?? 0,

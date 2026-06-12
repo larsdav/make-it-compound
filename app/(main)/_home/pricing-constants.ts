@@ -21,7 +21,9 @@ export const PRICE_ANNUAL_SAVINGS_PCT = Math.round(
 /** Absolute dollar savings of annual vs. 12× monthly. Drives the badge copy. */
 export const PRICE_ANNUAL_SAVINGS_USD = PRICE_MONTHLY_USD * 12 - PRICE_ANNUAL_USD;
 
-export const TRIAL_DAYS = 7;
+// Re-exported from the canonical definition so marketing copy can never
+// drift from the trial the auth callback actually provisions.
+export { TRIAL_DAYS } from "@/schemas/domain/subscription";
 
 /**
  * Coach (B2B) subscription tiers for the marketing plan grid (home `/`,

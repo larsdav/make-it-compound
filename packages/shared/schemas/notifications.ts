@@ -32,6 +32,9 @@ export const notificationPreferencesSchema = z.object({
   productUpdatesEnabled:     z.boolean(),
   inappBudgetAlertsEnabled:  z.boolean(),
   budgetAlertThresholdPct:   z.number().int(),
+  /** Sunday money-story digest (migration 0101). Optional so an app build
+   *  shipping before the server deploy parses older responses. */
+  weeklyDigestEnabled:       z.boolean().optional(),
 });
 export type NotificationPreferences = z.infer<typeof notificationPreferencesSchema>;
 

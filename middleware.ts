@@ -566,6 +566,12 @@ export async function middleware(request: NextRequest) {
       | { status: "trialing" | "active" | "past_due" | "cancelled" | "paused"; trial_ends_at: string | null }
       | null = null;
     let isHouseholdMember = false;
+    // Coach-sponsored seat coverage (sponsored_seats, migration 0100). A
+    // covered client passes the gate without their own consumer sub; a
+    // previously-sponsored client whose seat ended routes to
+    // /app/sponsorship-ended instead of /pricing.
+    let sponsorCovered    = false;
+    let isSponsoredClient = false;
     // Distinguishes "profile genuinely null" (new row, etc.) from "the lookup
     // threw" (D1 blip, binding race). The onboarding/coach/admin gates below
     // must fail OPEN on a thrown lookup — otherwise a transient D1 error
@@ -681,6 +687,8 @@ export async function middleware(request: NextRequest) {
         coachSubscription = cachedGate.coachSub;
         householdOwnerSub = cachedGate.householdOwnerSub ?? null;
         isHouseholdMember = cachedGate.isHouseholdMember ?? false;
+        sponsorCovered    = cachedGate.sponsorCovered ?? false;
+        isSponsoredClient = cachedGate.isSponsoredClient ?? false;
       } else {
         subscription = (gateResults[0] as {
           status: "trialing" | "active" | "past_due" | "cancelled" | "paused";
@@ -715,6 +723,26 @@ export async function middleware(request: NextRequest) {
           }
         }
 
+        // Coach-sponsored seat coverage. One indexed read on the cache-miss
+        // path only; the latest row decides (active → covered; ended → the
+        // pure grace predicate). sponsor/revoke/lapse writes bust this
+        // user's gate key, so a 5-min-stale entry can't outlive a change.
+        if (isAppRoute) {
+          const seatRow = await env.DB_CORE
+            .prepare(
+              "SELECT status, ended_at FROM sponsored_seats " +
+              "WHERE client_user_id = ? ORDER BY started_at DESC LIMIT 1",
+            )
+            .bind(user.id)
+            .first<{ status: string; ended_at: string | null }>()
+            .catch(() => null);
+          if (seatRow) {
+            isSponsoredClient = true;
+            const { sponsorshipCovers } = await import("@/schemas/domain/subscription");
+            sponsorCovered = sponsorshipCovers(seatRow);
+          }
+        }
+
         // Backfill the cache (fire-and-forget) so the next request hits KV.
         // Note: when isAppRoute=false we don't read coach_subscriptions, so
         // we store null for it; an /app/* request shortly after will repopulate.
@@ -723,6 +751,8 @@ export async function middleware(request: NextRequest) {
           coachSub:          isAppRoute ? coachSubscription : null,
           householdOwnerSub: isAppRoute ? householdOwnerSub : null,
           isHouseholdMember: isAppRoute ? isHouseholdMember : false,
+          sponsorCovered:    isAppRoute ? sponsorCovered : false,
+          isSponsoredClient: isAppRoute ? isSponsoredClient : false,
         });
       }
     } catch (err) {
@@ -821,6 +851,8 @@ export async function middleware(request: NextRequest) {
         coachSubscription,
         householdOwnerSubscription: householdOwnerSub,
         isHouseholdMember,
+        sponsorCovered,
+        isSponsoredClient,
       });
 
       if (!decision.allow && !isPathAlwaysAllowed(pathname)) {

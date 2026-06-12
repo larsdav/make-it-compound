@@ -1294,6 +1294,53 @@ export const setupNudgeResponseSchema = z.object({
   reason: z.enum(["rate_limited"]).optional(),
 });
 
+/**
+ * Sponsored client seats (2026-06-12 repricing). Usage block returned by
+ * GET /api/coach/seats and by the sponsor/revoke mutations.
+ */
+export const coachSeatUsageSchema = z.object({
+  plan:           z.enum(["starter", "growth", "pro"]).nullable(),
+  includedSeats:  z.number().int(),
+  activeSeats:    z.number().int(),
+  overageSeats:   z.number().int(),
+  overageUnitUsd: z.number(),
+  canSponsorMore: z.boolean(),
+});
+
+/** POST/DELETE /api/coach/clients/[clientId]/sponsorship. */
+export const sponsorshipMutationResponseSchema = z.object({
+  sponsored: z.boolean(),
+  usage:     coachSeatUsageSchema,
+});
+
+/** Coach homework assignment (migration 0102) — coach + client surfaces. */
+export const assignmentSchema = z.object({
+  id:          z.string(),
+  coachId:     z.string(),
+  clientId:    z.string(),
+  title:       z.string(),
+  body:        z.string().nullable(),
+  dueDate:     z.string().nullable(),
+  status:      z.enum(["open", "done", "dismissed"]),
+  clientNote:  z.string().nullable(),
+  completedAt: z.string().nullable(),
+  createdAt:   z.string(),
+  updatedAt:   z.string(),
+});
+
+/** GET /api/coach/clients/[clientId]/assignments + GET /api/assignments. */
+export const assignmentsResponseSchema = z.object({
+  assignments: z.array(assignmentSchema),
+});
+
+/** Client-side sponsorship state (folded into billing surfaces). */
+export const clientSponsorshipSchema = z.object({
+  status:    z.enum(["active", "revoked", "lapsed"]),
+  coachName: z.string().nullable(),
+  endedAt:   z.string().nullable(),
+  covering:  z.boolean(),
+});
+
 /** GET /api/onboarding/fifty-thirty-twenty/categories — resume support. */
 export const fiftyThirtyTwentySetupStateResponseSchema = z.object({
   monthlyIncomeCents: z.number().nullable(),
@@ -1627,6 +1674,12 @@ export const coachClientDetailResponseSchema = z.object({
     preview:     z.string(),
     createdAt:   z.string(),
   }).nullable(),
+  /** True when the viewing coach actively sponsors this client's consumer
+   *  subscription (sponsored seats, 2026-06-12). Optional so an app build
+   *  shipping before the server deploy degrades gracefully. */
+  sponsoredSeat: z.boolean().optional(),
+  /** Seat usage snapshot for the sponsor toggle (optional — same reason). */
+  seatUsage: coachSeatUsageSchema.optional(),
 });
 
 // ── Coach: session notes (GET/POST .../notes, PATCH/DELETE .../notes/[id]) ──
@@ -1849,6 +1902,11 @@ export type CustomSetupStateResponse          = z.infer<typeof customSetupStateR
 export type CustomSummaryResponse             = z.infer<typeof customSummaryResponseSchema>;
 export type CustomTemplateOverrideResponse    = z.infer<typeof customTemplateOverrideResponseSchema>;
 export type SetupNudgeResponse           = z.infer<typeof setupNudgeResponseSchema>;
+export type CoachSeatUsageResponse       = z.infer<typeof coachSeatUsageSchema>;
+export type SponsorshipMutationResponse  = z.infer<typeof sponsorshipMutationResponseSchema>;
+export type ClientSponsorshipResponse    = z.infer<typeof clientSponsorshipSchema>;
+export type AssignmentResponse           = z.infer<typeof assignmentSchema>;
+export type AssignmentsResponse          = z.infer<typeof assignmentsResponseSchema>;
 export type SessionPrepResponse          = z.infer<typeof sessionPrepResponseSchema>;
 export type CoachClientResponse          = z.infer<typeof coachClientSchema>;
 export type CoachClientsResponse         = z.infer<typeof coachClientsResponseSchema>;

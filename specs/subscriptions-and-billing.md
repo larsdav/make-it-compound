@@ -4,7 +4,7 @@
 
 Two parallel Stripe-billed surfaces gate access to the app: consumer
 subscriptions (`subscriptions`, $12/mo or $99/yr) and coach subscriptions
-(`coach_subscriptions`, $49/$99/$199/mo). A single gate function, `gateForApp`,
+(`coach_subscriptions`, $79/$159/$299/mo). A single gate function, `gateForApp`,
 decides `/app/*` access from BOTH rows, honoring that coach plans bundle the
 consumer app and that households share one subscription.
 
@@ -36,6 +36,17 @@ consumer app and that households share one subscription.
   defined ONCE in `lib/coach/plans.ts` (`COACH_PLANS`). Consumer display prices
   live in `app/(main)/_home/pricing-constants.ts`. Stripe is the billing truth —
   displayed amounts MUST match the live Stripe price the env var points to.
+- **The consumer trial is local, card-free, and `TRIAL_DAYS` = 34 days**
+  (2026-06-12; was 7). `ensureSubscription` bootstraps a D1-only
+  `free_trial`/`trialing` row at first auth (the one exception to
+  webhook-only writes — there is no Stripe object behind it). Checkout NEVER
+  passes `trial_period_days` (no second trial). Expiry is enforced by
+  `gateForApp` (authoritative) + the daily trial-emails cron (flips the row).
+  The 34-day length guarantees every trialer crosses at least one
+  calendar-month boundary — a budget app only proves itself over a full
+  money cycle. The canonical constant is
+  `schemas/domain/subscription.ts:TRIAL_DAYS`; marketing re-exports it via
+  `pricing-constants.ts`; copy interpolates it (never hardcode the number).
 
 ## Data model
 
@@ -48,17 +59,77 @@ consumer app and that households share one subscription.
 - `webhook_events` (compound-audit) — idempotency ledger (`payload_hash`).
 - Stripe price env vars: `STRIPE_MONTHLY_PRICE_ID`, `STRIPE_ANNUAL_PRICE_ID`,
   `STRIPE_COACH_STARTER_PRICE_ID`, `STRIPE_COACH_GROWTH_PRICE_ID`,
-  `STRIPE_COACH_PRO_PRICE_ID`.
+  `STRIPE_COACH_PRO_PRICE_ID`, `STRIPE_COACH_SEAT_PRICE_ID` (sponsored-seat
+  add-on).
 
-### Plans
+### Plans (2026-06-12 repricing — sponsored seats included)
 
-| Plan | Price/mo | Cap | Env var |
-|---|---|---|---|
-| Individual monthly | $12 | — | `STRIPE_MONTHLY_PRICE_ID` |
-| Individual annual | $99/yr | — | `STRIPE_ANNUAL_PRICE_ID` |
-| Coach Starter | $49 | 10 clients | `STRIPE_COACH_STARTER_PRICE_ID` |
-| Coach Growth | $99 | 30 clients | `STRIPE_COACH_GROWTH_PRICE_ID` |
-| Coach Pro | $199 | unlimited (100k index cap) | `STRIPE_COACH_PRO_PRICE_ID` |
+| Plan | Price/mo | Connection cap | Sponsored seats included | Env var |
+|---|---|---|---|---|
+| Individual monthly | $12 | — | — | `STRIPE_MONTHLY_PRICE_ID` |
+| Individual annual | $99/yr | — | — | `STRIPE_ANNUAL_PRICE_ID` |
+| Coach Starter | $79 | 10 clients | 10 | `STRIPE_COACH_STARTER_PRICE_ID` |
+| Coach Growth | $159 | 30 clients | 30 | `STRIPE_COACH_GROWTH_PRICE_ID` |
+| Coach Pro | $299 | unlimited (100k index cap) | 60 | `STRIPE_COACH_PRO_PRICE_ID` |
+
+Seats beyond the included allotment bill at `COACH_SEAT_OVERAGE_USD` ($6/seat/
+mo, floor $4 — see the COGS note in `lib/coach/plans.ts`) as a quantity on the
+`STRIPE_COACH_SEAT_PRICE_ID` price attached to the coach's subscription.
+(No legacy-price grandfathering: there were no paying coaches at the
+2026-06-12 repricing.)
+
+### Sponsored seats (2026-06-12)
+
+A sponsored seat covers a connected client's consumer subscription. Single
+implementation: [lib/coach/sponsorship.ts](../lib/coach/sponsorship.ts);
+table `sponsored_seats` in compound-core (migration 0100 — gate reads it on
+every cache miss, so it does NOT live in compound-sessions).
+
+**Invariants:**
+- **One active sponsorship per client** (partial unique index on
+  `client_user_id WHERE status='active'`) — a client is never double-covered.
+- **Coverage is a third gate source.** `gateForApp` allows a covered client
+  regardless of their own `subscriptions` row (`sponsorCovered` option; the
+  pure predicate `sponsorshipCovers` lives in
+  `schemas/domain/subscription.ts` so middleware imports stay edge-light).
+  Coverage = `status='active'`, OR ended (`revoked`/`lapsed`) within the
+  **14-day grace window** (`SPONSORSHIP_GRACE_DAYS`) from `ended_at`.
+- **Rows are never deleted** — revoke/lapse stamp `status` + `ended_at`.
+  `revoked` = coach choice; `lapsed` = coach subscription ended (the Stripe
+  webhook's coach-deleted branch calls `lapseSponsorshipsForCoach`).
+- **Within the included allotment, Stripe is never touched.** Only overage
+  seats (active seats − `includedSponsoredSeats`) bill, as a quantity on the
+  seat price (`syncSeatOverage`). Overage requires a real Stripe
+  subscription — a locally-provisioned coach trial can sponsor only up to
+  the allotment (`seat_billing_unavailable` beyond it). A failed Stripe sync
+  on sponsor ROLLS BACK the seat (never cover a client we can't bill for);
+  on revoke it's best-effort (failure costs the coach, never the client).
+- **Every status change busts the client's gate cache**
+  (`invalidateGateCache`); a coach-sub status flip also busts all sponsored
+  clients' gates (`invalidateSponsoredClientGates`, called from the webhook
+  upsert).
+- **A multi-item Stripe subscription resolves its plan by price
+  classification, not item order** (`primaryPriceId` skips the seat item).
+- **Gated previously-sponsored clients land on `/app/sponsorship-ended`**
+  (always-allowed), not /pricing — data is kept; they can subscribe
+  individually or get re-sponsored.
+- A sponsored client who also self-pays keeps the normal billing UI so they
+  can cancel their own subscription; sponsorship simply makes the renewal
+  unnecessary.
+
+**Surfaces:** coach client detail (web `SponsorshipPanel` + mobile section,
+driven by optional `sponsoredSeat`/`seatUsage` fields on
+`CoachClientDetailResponse`), coach settings billing tab (seat meter, GET
+`/api/coach/seats`), consumer billing settings + mobile subscription screen
+("Covered by your coach", boot `sponsorship` optional field),
+`/app/sponsorship-ended`. Mutations: Server Actions in
+`app/(coach)/coach/clients/[id]/sponsorship.actions.ts` + REST mirror
+`POST/DELETE /api/coach/clients/[clientId]/sponsorship` — both call the same
+lib helpers. **Stable codes** (`SPONSORSHIP_ERROR_CODES`):
+`no_active_coach_subscription | not_connected_client | already_sponsored |
+seat_billing_unavailable | not_sponsored`. Analytics:
+`coach_seat_sponsored/revoked/seats_lapsed`; audit:
+`coach.seat_sponsored/seat_revoked/seats_lapsed`.
 
 ## Flows
 

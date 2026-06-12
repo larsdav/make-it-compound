@@ -136,6 +136,10 @@ const optionalSchema = z.object({
   STRIPE_COACH_STARTER_PRICE_ID:      z.string().startsWith("price_").optional(),
   STRIPE_COACH_GROWTH_PRICE_ID:       z.string().startsWith("price_").optional(),
   STRIPE_COACH_PRO_PRICE_ID:          z.string().startsWith("price_").optional(),
+  // Sponsored-seat add-on price (quantity-billed at COACH_SEAT_OVERAGE_USD
+  // per seat beyond the plan's included allotment). Unset = overage seat
+  // billing unavailable; sponsoring past the included seats is blocked.
+  STRIPE_COACH_SEAT_PRICE_ID:         z.string().startsWith("price_").optional(),
 
   // Health-check shared secret. Sent as `x-health-token` by the uptime
   // monitor and CI smoke test; requests without a matching value get 404

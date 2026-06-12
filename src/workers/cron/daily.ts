@@ -22,6 +22,7 @@ import type {
 import { emitBudgetMethodAnalytics } from "./budget-method-events";
 import { checkCostThresholds } from "./cost-alerts";
 import { checkCronHeartbeats } from "./heartbeat";
+import { sendAdminAlert } from "./alert-email";
 import { sendFanoutBatch } from "./fanout-producer";
 import { checkAuditChainIntegrity } from "./audit-integrity";
 import { runEnrichDrainCron } from "./enrich-drain";
@@ -156,6 +157,7 @@ export async function runDailyCron(env: DailyCronEnv): Promise<void> {
     checkAuditChainIntegrity(env),
     notifyUpcomingBills(env),
     notifyCoachesWithoutSubscription(env),
+    notifyStaleCoachApplications(env),
     retryTransferPairing(env),
     runEnrichDrainCron(env as unknown as import("@/lib/db/env").CompoundEnv),
     refreshD1QueryPlanner(env),
@@ -363,6 +365,75 @@ async function notifyCoachesWithoutSubscription(env: DailyCronEnv): Promise<void
     log.info("coach_activation_enqueued", { coaches: pending.length });
   } catch (err) {
     log.error("coach_activation_failed", { err });
+  }
+}
+
+// ── Stale coach-application escalation ──────────────────────────────────────
+//
+// The apply form + received email promise a review "within 2 business days".
+// This task backstops that SLA: any application still pending 36+ hours after
+// submission triggers one admin escalation email (aggregate, with a link to
+// the review queue). Dedup via KV — one escalation per application, ever;
+// 36h rather than 48h so the admin still has a working day of headroom
+// before the promise is broken.
+
+const APPLICATION_SLA_ESCALATION_HOURS = 36;
+
+async function notifyStaleCoachApplications(env: DailyCronEnv): Promise<void> {
+  try {
+    const cutoff = new Date(
+      Date.now() - APPLICATION_SLA_ESCALATION_HOURS * 3_600_000,
+    ).toISOString();
+    // Uses idx_coach_profiles_pending_submitted (partial index on pending).
+    const { results } = await env.DB_CORE
+      .prepare(
+        `SELECT id, display_name, submitted_at
+           FROM coach_profiles
+          WHERE application_status = 'pending'
+            AND submitted_at IS NOT NULL
+            AND submitted_at <= ?
+          ORDER BY submitted_at ASC
+          LIMIT 200`,
+      )
+      .bind(cutoff)
+      .all<{ id: string; display_name: string; submitted_at: string }>();
+
+    if (!results?.length) return;
+
+    const stale: typeof results = [];
+    for (const row of results) {
+      const already = await env.KV_CACHE.get(`coach:application_sla_escalation:${row.id}`);
+      if (!already) stale.push(row);
+    }
+    if (stale.length === 0) return;
+
+    const rows = stale
+      .map((r) => {
+        const hours = Math.round((Date.now() - Date.parse(r.submitted_at)) / 3_600_000);
+        return `<li style="margin:0 0 6px">${r.display_name} — pending ${hours}h (submitted ${r.submitted_at.slice(0, 10)})</li>`;
+      })
+      .join("");
+    await sendAdminAlert(
+      env,
+      "coach-applications",
+      `${stale.length} coach application${stale.length === 1 ? "" : "s"} pending past the review SLA`,
+      `<p>The apply flow promises a decision within 2 business days. These applications have been pending ${APPLICATION_SLA_ESCALATION_HOURS}+ hours:</p>
+       <ul style="padding-left:18px">${rows}</ul>
+       <p><a href="https://makeitcompound.com/admin/coaches/applications">Review the queue →</a></p>`,
+      "Sent by the daily cron. Dedup: one escalation per application, ever.",
+    );
+
+    // Mark AFTER the send so a Resend failure retries tomorrow.
+    for (const row of stale) {
+      await env.KV_CACHE.put(
+        `coach:application_sla_escalation:${row.id}`,
+        new Date().toISOString(),
+        { expirationTtl: 90 * 86_400 },
+      );
+    }
+    log.info("coach_application_sla_escalated", { applications: stale.length });
+  } catch (err) {
+    log.error("coach_application_sla_failed", { err });
   }
 }
 

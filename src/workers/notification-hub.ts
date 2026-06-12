@@ -32,7 +32,7 @@ declare const WebSocketPair: {
 };
 
 interface OutgoingMessage {
-  type: "notification" | "mark_read" | "dismiss" | "ping" | "invalidate";
+  type: "notification" | "mark_read" | "dismiss" | "ping" | "invalidate" | "session_nav";
   payload?: unknown;
 }
 
@@ -85,6 +85,20 @@ export class NotificationHub {
         return new Response("missing invalidate.tables", { status: 400 });
       }
       this.broadcast({ type: "invalidate", payload: { tables: body.invalidate.tables } });
+      return new Response("ok");
+    }
+
+    // ── Live session navigation (coach → client, 2026-06-12) ───────────────
+    // A coach in session mode directs the client's open app to a screen.
+    // View-state only — never data; the coach zone stays read-only.
+    if (url.pathname === "/session-nav" && request.method === "POST") {
+      const body = await request.json().catch(() => null) as {
+        sessionNav?: { path: string; coachName: string | null };
+      } | null;
+      if (!body?.sessionNav?.path) {
+        return new Response("missing sessionNav.path", { status: 400 });
+      }
+      this.broadcast({ type: "session_nav", payload: body.sessionNav });
       return new Response("ok");
     }
 

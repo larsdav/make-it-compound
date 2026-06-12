@@ -93,3 +93,23 @@ export const HOUSEHOLD_INVITE_ERROR_CODES = {
 
 export type HouseholdInviteErrorCode =
   (typeof HOUSEHOLD_INVITE_ERROR_CODES)[keyof typeof HOUSEHOLD_INVITE_ERROR_CODES];
+
+/**
+ * Stable error codes for coach-sponsored client seats (2026-06-12 repricing).
+ * Mirrors `SponsorErrorCode` in lib/coach/sponsorship.ts — never rename.
+ */
+export const SPONSORSHIP_ERROR_CODES = {
+  /** 403 — coach sub isn't active/trialing. */
+  noActiveCoachSubscription: "no_active_coach_subscription",
+  /** 400 — the target isn't an actively-connected client of this coach. */
+  notConnectedClient:        "not_connected_client",
+  /** 409 — the client already has an active sponsorship (any coach). */
+  alreadySponsored:          "already_sponsored",
+  /** 409 — overage seat needed but seat billing isn't configured / no Stripe sub. */
+  seatBillingUnavailable:    "seat_billing_unavailable",
+  /** 404 — revoke called for a client this coach doesn't sponsor. */
+  notSponsored:              "not_sponsored",
+} as const;
+
+export type SponsorshipErrorCode =
+  (typeof SPONSORSHIP_ERROR_CODES)[keyof typeof SPONSORSHIP_ERROR_CODES];

@@ -32,7 +32,7 @@ import { NextResponse } from "next/server";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { getSubscription } from "@/lib/subscription";
-import { gateForApp } from "@/schemas/domain/subscription";
+import { gateForApp, sponsorshipCovers } from "@/schemas/domain/subscription";
 import { countUnread } from "@/lib/notifications";
 import { getStaleLegalDocs } from "@/lib/legal/reaccept";
 import { unauthorized, serverError } from "@/lib/api-error";
@@ -67,9 +67,10 @@ export async function GET() {
   let subscription: Awaited<ReturnType<typeof getSubscription>> | null;
   let coachSub:     CoachSubLite | null;
   let unread:       number;
+  let seatRow:      { status: string; ended_at: string | null } | null;
 
   try {
-    [profile, subscription, coachSub, unread] = await Promise.all([
+    [profile, subscription, coachSub, unread, seatRow] = await Promise.all([
       env.DB_CORE
         .prepare(
           `SELECT full_name, avatar_r2_key, onboarding_completed_at,
@@ -95,6 +96,15 @@ export async function GET() {
           trial_ends_at: row.trial_ends_at,
         }) : null),
       countUnread(user.id),
+      // Coach-sponsored seat coverage (migration 0100) — mirrors the web
+      // middleware's gate input so a sponsored client boots into the app.
+      env.DB_CORE
+        .prepare(
+          "SELECT status, ended_at FROM sponsored_seats " +
+          "WHERE client_user_id = ? ORDER BY started_at DESC LIMIT 1",
+        )
+        .bind(user.id)
+        .first<{ status: string; ended_at: string | null }>(),
     ]);
   } catch (err) {
     log.error("fanout_failed", { userId: user.id, err });
@@ -106,7 +116,11 @@ export async function GET() {
     trial_ends_at: subscription.trial_ends_at,
   } : null;
 
-  const gate = gateForApp(subForGate, { coachSubscription: coachSub });
+  const gate = gateForApp(subForGate, {
+    coachSubscription: coachSub,
+    sponsorCovered:    seatRow ? sponsorshipCovers(seatRow) : false,
+    isSponsoredClient: !!seatRow,
+  });
   const gateKind: "allow" | "redirect" =
     gate.allow ? "allow" : "redirect";
 
@@ -135,6 +149,15 @@ export async function GET() {
       status:      coachSub.status,
       trialEndsAt: coachSub.trial_ends_at,
     } : null,
+    // Coach-sponsored seat coverage (2026-06-12). Optional field — older
+    // app builds ignore it. Coach name resolved lazily only when a row exists.
+    sponsorship: seatRow
+      ? await (async () => {
+          const { getSponsorshipForClient } = await import("@/lib/coach/sponsorship");
+          const s = await getSponsorshipForClient(user.id).catch(() => null);
+          return s ? { status: s.status, coachName: s.coachName, covering: s.covering } : null;
+        })()
+      : null,
     gate:         gateKind,
     gateReason:   gate.allow ? null : gate.reason,
     gateRedirect: gate.allow ? null : gate.redirectTo,

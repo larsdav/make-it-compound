@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
 import { getCoachSubscriptionState, COACH_PLAN_DISPLAY } from "@/lib/coach/billing";
+import { getSeatUsage } from "@/lib/coach/sponsorship";
 import CoachProfileForm from "./CoachProfileForm";
 import AcceptingClientsToggle from "./AcceptingClientsToggle";
 import CoachAvatarUpload from "@/components/coach/CoachAvatarUpload";
@@ -45,7 +46,7 @@ export default async function CoachSettingsPage({
   const env = await getEnvAsync();
   const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "https://makeitcompound.com";
 
-  const [rawProfile, sub, publicSlug, branding, cancelState, clientCountRow] = await Promise.all([
+  const [rawProfile, sub, publicSlug, branding, cancelState, clientCountRow, seatUsage] = await Promise.all([
     env.DB_CORE
       .prepare(
         // connection_code lives on profiles, not coach_profiles — migration 0070
@@ -87,6 +88,7 @@ export default async function CoachSettingsPage({
       .bind(user.id)
       .first<{ n: number }>()
       .catch(() => null),
+    getSeatUsage(user.id).catch(() => null),
   ]);
 
   const isPendingCancel = (cancelState?.cancel_at_period_end ?? 0) === 1;
@@ -236,6 +238,24 @@ export default async function CoachSettingsPage({
             </div>
           )}
 
+          {sub.hasActive && seatUsage && (
+            <section className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-6">
+              <p className="text-xs uppercase tracking-wider text-gray-500 dark:text-ink-50/65 font-semibold mb-1">Sponsored Client Seats</p>
+              <p className="text-2xl font-bold text-brand-black dark:text-ink-50">
+                {seatUsage.activeSeats} <span className="text-base font-medium text-gray-500 dark:text-ink-50/65">of {seatUsage.includedSeats} included</span>
+              </p>
+              <p className="text-sm text-gray-600 dark:text-ink-50/80 mt-1">
+                Each seat covers a client&apos;s Compound subscription — they never see a bill.
+                {seatUsage.overageSeats > 0
+                  ? ` You're using ${seatUsage.overageSeats} extra seat${seatUsage.overageSeats === 1 ? "" : "s"} at $${seatUsage.overageUnitUsd}/mo each.`
+                  : ` Beyond ${seatUsage.includedSeats}, extra seats are $${seatUsage.overageUnitUsd}/mo each.`}
+              </p>
+              <p className="text-xs text-gray-500 dark:text-ink-50/65 mt-2">
+                Sponsor or stop sponsoring from each client&apos;s page.
+              </p>
+            </section>
+          )}
+
           <BillingActions hasActiveSub={sub.hasActive} currentPlan={sub.plan} />
 
           {sub.hasActive && !isPendingCancel && cancelState?.stripe_subscription_id && (
@@ -248,7 +268,8 @@ export default async function CoachSettingsPage({
           )}
 
           <p className="text-xs text-gray-500 dark:text-ink-50/65">
-            Your clients&apos; consumer subscriptions are billed separately through their own accounts.
+            Clients you don&apos;t sponsor pay for their own consumer subscriptions
+            through their own accounts.
           </p>
         </div>
       )}

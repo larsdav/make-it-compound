@@ -18,7 +18,7 @@ const PLAN_LABEL: Record<string, string> = {
 
 export default function SubscriptionSettingsScreen() {
   const toast = useToast();
-  const { subscription } = useCurrentUser();
+  const { subscription, sponsorship } = useCurrentUser();
   const [opening, setOpening] = useState(false);
 
   const openPortal = async () => {
@@ -44,6 +44,21 @@ export default function SubscriptionSettingsScreen() {
     <Screen>
       <Header title="Subscription" />
       <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
+        {sponsorship?.covering && (
+          <Card style={{ marginBottom: 12 }}>
+            <View className="flex-row items-center justify-between">
+              <Text className="font-sans text-base font-semibold text-foreground">
+                Covered by your coach
+              </Text>
+              <Badge label="Active" variant="success" />
+            </View>
+            <Text className="mt-2 font-sans text-sm text-muted-foreground">
+              {sponsorship.coachName ?? "Your coach"} sponsors your Compound
+              subscription — there&apos;s nothing to pay here. If the sponsorship
+              ever ends, you keep access for 14 days and can subscribe any time.
+            </Text>
+          </Card>
+        )}
         <Card>
           {subscription ? (
             <>

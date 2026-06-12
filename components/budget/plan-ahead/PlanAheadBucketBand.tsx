@@ -46,6 +46,9 @@ const ghostButtonClass =
 const addLinkClass =
   "px-3 py-1.5 rounded-xl text-sm font-semibold text-brand-green dark:text-mint hover:bg-brand-green/10 dark:hover:bg-pine/15 transition-colors min-h-[36px]";
 
+const fieldLabelClass =
+  "block text-[11px] font-semibold text-gray-400 dark:text-ink-50/45 mb-1";
+
 interface BillDraft {
   id: string;
   merchantName: string;
@@ -341,6 +344,7 @@ export default function PlanAheadBucketBand({
                         type="text"
                         value={b.merchantName}
                         onChange={(e) => updateBill(b.id, { merchantName: e.target.value })}
+                        placeholder="Bill name"
                         aria-label="Bill name"
                         className={`${inputClass} flex-1 min-w-[10rem]`}
                       />
@@ -403,35 +407,45 @@ export default function PlanAheadBucketBand({
                 <ul className="space-y-3">
                   {funds.map((f) => (
                     <li key={f.id}>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <input
-                          type="text"
-                          value={f.name}
-                          onChange={(e) => updateFund(f.id, { name: e.target.value })}
-                          aria-label="Fund name"
-                          className={`${inputClass} flex-1 min-w-[10rem]`}
-                        />
-                        <div className="relative">
-                          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-gray-400">$</span>
+                      <div className="flex flex-wrap items-end gap-2">
+                        <div className="flex-1 min-w-[10rem]">
+                          <label htmlFor={`band-fund-name-${f.id}`} className={fieldLabelClass}>Fund name</label>
                           <input
+                            id={`band-fund-name-${f.id}`}
                             type="text"
-                            inputMode="decimal"
-                            value={f.contributionInput}
-                            onChange={(e) => updateFund(f.id, { contributionInput: e.target.value })}
-                            aria-label="Monthly contribution in dollars"
-                            className={`${inputClass} w-28 pl-7`}
+                            value={f.name}
+                            onChange={(e) => updateFund(f.id, { name: e.target.value })}
+                            placeholder="Fund name"
+                            className={`${inputClass} w-full`}
                           />
                         </div>
-                        <div className="relative">
-                          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-gray-400">$</span>
-                          <input
-                            type="text"
-                            inputMode="decimal"
-                            value={f.targetInput}
-                            onChange={(e) => updateFund(f.id, { targetInput: e.target.value })}
-                            aria-label="Annual target in dollars"
-                            className={`${inputClass} w-28 pl-7`}
-                          />
+                        <div>
+                          <label htmlFor={`band-fund-monthly-${f.id}`} className={fieldLabelClass}>Monthly</label>
+                          <div className="relative">
+                            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-gray-400">$</span>
+                            <input
+                              id={`band-fund-monthly-${f.id}`}
+                              type="text"
+                              inputMode="decimal"
+                              value={f.contributionInput}
+                              onChange={(e) => updateFund(f.id, { contributionInput: e.target.value })}
+                              className={`${inputClass} w-28 pl-7`}
+                            />
+                          </div>
+                        </div>
+                        <div>
+                          <label htmlFor={`band-fund-target-${f.id}`} className={fieldLabelClass}>Annual target</label>
+                          <div className="relative">
+                            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-gray-400">$</span>
+                            <input
+                              id={`band-fund-target-${f.id}`}
+                              type="text"
+                              inputMode="decimal"
+                              value={f.targetInput}
+                              onChange={(e) => updateFund(f.id, { targetInput: e.target.value })}
+                              className={`${inputClass} w-28 pl-7`}
+                            />
+                          </div>
                         </div>
                         <button
                           type="button"

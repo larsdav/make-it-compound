@@ -51,6 +51,14 @@ export interface MobileBootResponse {
   gate:         "allow" | "redirect" | "block";
   gateReason:   string | null;
   gateRedirect: string | null;
+  /** Coach-sponsored seat coverage (sponsored seats, 2026-06-12). Optional
+   *  so app builds shipped before the server deploy degrade gracefully;
+   *  null/absent = never sponsored. `covering` = passes the gate now. */
+  sponsorship?: {
+    status:    "active" | "revoked" | "lapsed";
+    coachName: string | null;
+    covering:  boolean;
+  } | null;
   /** Legal documents the user accepted on a now-superseded version — same
    *  staleness rule as the web middleware's /app/legal/reaccept gate. Non-
    *  empty means the client MUST block and re-accept via

@@ -15,6 +15,8 @@ import SpendingAnomaliesCard from "@/components/app/SpendingAnomaliesCard";
 import CoachActionItemsCard from "@/components/app/CoachActionItemsCard";
 import CoachGoalProposalCard from "@/components/app/CoachGoalProposalCard";
 import { listForClient as listClientActionItems } from "@/lib/coach/action-items";
+import { listAssignmentsForClient } from "@/lib/coach/assignments";
+import HomeworkCard from "@/components/app/HomeworkCard";
 import { listOpenForClient as listClientGoalProposals } from "@/lib/coach/goal-proposals";
 import GettingStartedChecklist from "@/components/app/GettingStartedChecklist";
 import ProactiveHint from "@/components/app/ProactiveHint";
@@ -85,21 +87,22 @@ export default async function DashboardBelowFold({
   coachConnectionRowP, coachNudgeDismissedP,
   hasCategoryRuleRowP, getStartedRowP, dismissedHintsP,
 }: BelowFoldProps) {
-  // Coach action items + goal proposals — kicked off here; both resolve to
-  // empty arrays when the client has no active coach connection.
+  // Coach action items + goal proposals + homework — kicked off here; all
+  // resolve to empty arrays when the client has no active coach connection.
   const coachActionItemsPromise   = listClientActionItems(userId).catch(() => []);
   const coachGoalProposalsPromise = listClientGoalProposals(userId).catch(() => []);
+  const homeworkPromise           = listAssignmentsForClient(userId).catch(() => []);
 
   const [
     recentTxnsRaw, cashFlowAgg, prevAggRaw, roundupWindowTxns, wealthBuilding,
     coachConnectionRow, coachNudgeDismissed,
     hasCategoryRuleRow, getStartedRow, dismissedHints,
-    coachActionItems, coachGoalProposals,
+    coachActionItems, coachGoalProposals, homework,
   ] = await Promise.all([
     recentTxnsP, cashFlowAggP, prevAggRawP, roundupWindowTxnsP, wealthBuildingP,
     coachConnectionRowP, coachNudgeDismissedP,
     hasCategoryRuleRowP, getStartedRowP, dismissedHintsP,
-    coachActionItemsPromise, coachGoalProposalsPromise,
+    coachActionItemsPromise, coachGoalProposalsPromise, homeworkPromise,
   ]);
 
   const hasConnectedCoach = !!coachConnectionRow;
@@ -337,6 +340,12 @@ export default async function DashboardBelowFold({
       {/* ── Coach action items ── */}
       <CoachActionItemsCard
         initialItems={coachActionItems}
+        coachName={coachActionItemsCoachName}
+      />
+
+      {/* ── Coach homework (assignments with content + a response note) ── */}
+      <HomeworkCard
+        initialAssignments={homework}
         coachName={coachActionItemsCoachName}
       />
 

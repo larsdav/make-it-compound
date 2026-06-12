@@ -21,6 +21,7 @@ const GROUPS: { title: string; items: { key: BoolPref; label: string; hint?: str
     title: "Push & in-app",
     items: [
       { key: "inappBudgetAlertsEnabled", label: "Budget alerts", hint: "When a category nears or passes its envelope" },
+      { key: "weeklyDigestEnabled", label: "Weekly digest", hint: "Sunday recap of your week with money" },
       { key: "inappPlaidEnabled", label: "Bank connection issues", hint: "Reconnect needed / sync problems" },
       { key: "inappAnomalyEnabled", label: "Unusual spending" },
       { key: "inappMonthlyReportEnabled", label: "Monthly report ready" },
@@ -124,7 +125,10 @@ export function NotificationPreferencesScreen() {
                   ) : null}
                 </View>
                 <Switch
-                  value={data[item.key]}
+                  // `?? true` — optional fields (weeklyDigestEnabled) default
+                  // ON, matching the server's opt-out model, when talking to
+                  // an older server that doesn't return them yet.
+                  value={data[item.key] ?? true}
                   onValueChange={(value) => update.mutate({ [item.key]: value })}
                   trackColor={{ true: colors.primary }}
                 />

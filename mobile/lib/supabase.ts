@@ -20,7 +20,12 @@ if (!url || !anonKey) {
   );
 }
 
-export const supabase = createClient(url, anonKey, {
+// Narrowed copies — the throw above guarantees these, but TS control-flow
+// narrowing doesn't reach into function bodies (verifyCurrentPassword).
+const supabaseUrl: string = url;
+const supabaseAnonKey: string = anonKey;
+
+export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
   auth: {
     storage: Platform.OS === "web" ? undefined : ExpoSecureStoreAdapter,
     autoRefreshToken: true,
@@ -29,6 +34,21 @@ export const supabase = createClient(url, anonKey, {
     detectSessionInUrl: false,
   },
 });
+
+/**
+ * Verify the user's CURRENT password without touching the live session —
+ * a throwaway non-persisting client signs in and is discarded. Used by the
+ * change-password flow on Settings → Security (mirrors the web
+ * setPasswordAction's server-side check). Returns true when the password
+ * is correct.
+ */
+export async function verifyCurrentPassword(email: string, password: string): Promise<boolean> {
+  const bare = createClient(supabaseUrl, supabaseAnonKey, {
+    auth: { autoRefreshToken: false, persistSession: false },
+  });
+  const { error } = await bare.auth.signInWithPassword({ email, password });
+  return !error;
+}
 
 /**
  * Current access token for `Authorization: Bearer` API calls, or null when

@@ -132,6 +132,15 @@ score, and coach views.
   (dedup `budget-<tier>-pyf-<YYYY-MM>`, same prefs + tier math, spend from the
   PYF dashboard's own helper) — see
   [budget-methods.md](budget-methods.md) §Method-aware system surfaces.
+  **Contextual find-a-coach nudge (2026-06-12):** when the SAME category hits
+  the `over` tier in ≥3 of the trailing 4 months (counted from the alerts' own
+  deterministic notification ids — no extra bookkeeping), `maybeCoachNudge`
+  drops ONE `system` notification (subtype `coach_nudge`, deterministic id
+  `coach-nudge-<categoryId>`, once-ever per category) deep-linking to
+  `/app/find-a-coach`. Skipped for users with an active coach connection and
+  for users who dismissed it (KV `coach_nudge_dismissed:<userId>`,
+  dismiss-is-forever). Fires the `coach_directory_contextual_nudge` event
+  exactly once — this is the consumer→coach flywheel conversion signal.
 - **Pay-period overlay is additive — it never re-keys budgets.** A user's
   `pay_schedules` row (per-user, `frequency` + `anchor_date` + optional
   `amount_cents`) drives the budget page's "this paycheck" card via the pure

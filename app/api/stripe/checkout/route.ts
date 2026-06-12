@@ -83,7 +83,7 @@ export async function POST(req: NextRequest) {
         // signup is the one and only trial. A subscriptions row already exists
         // for every user who reaches Checkout (ensureSubscription runs at
         // first auth), so passing trial_period_days here would give them a
-        // second 7-day window on top of the no-card local trial.
+        // second TRIAL_DAYS window on top of the no-card local trial.
 
         metadata: {
           mic_user_id: user.id,

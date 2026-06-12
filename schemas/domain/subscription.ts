@@ -58,7 +58,10 @@ export type SubscriptionRecord = z.infer<typeof subscriptionSchema>;
 
 // ── Trial constants ───────────────────────────────────────────────────────────
 
-export const TRIAL_DAYS                = 7;
+// 34 days (was 7 until 2026-06-12): a budget app only proves itself across a
+// full money cycle — paycheck in, bills out, first month-roll. 34 days
+// guarantees every trialer sees at least one calendar-month boundary.
+export const TRIAL_DAYS                = 34;
 export const TRIAL_REMINDER_DAYS_BEFORE = 3;
 
 // ── Middleware gate ──────────────────────────────────────────────────────────
@@ -69,9 +72,33 @@ export type GateDecision =
   | { allow: true }
   | {
       allow: false;
-      redirectTo: "/pricing" | "/app/settings/billing" | "/app/household-coverage-ended" | "/app/reactivate";
+      redirectTo: "/pricing" | "/app/settings/billing" | "/app/household-coverage-ended" | "/app/sponsorship-ended" | "/app/reactivate";
       reason: string;
     };
+
+// ── Coach sponsorship (sponsored seats, migration 0100) ─────────────────────
+// Pure helpers kept here (not lib/coach/sponsorship.ts) so middleware can
+// import them at the edge without dragging in the Stripe SDK.
+
+/** Days a client keeps app access after a sponsorship ends. */
+export const SPONSORSHIP_GRACE_DAYS = 14;
+
+/**
+ * Whether a sponsorship row currently covers its client.
+ *
+ *   active                                  → covered (a dead coach sub is a
+ *     transient state — the Stripe webhook lapses rows promptly, and the
+ *     grace window applies from that moment)
+ *   revoked/lapsed within the grace window  → covered
+ */
+export function sponsorshipCovers(
+  row: { status: string; ended_at: string | null },
+  now: Date = new Date(),
+): boolean {
+  if (row.status === "active") return true;
+  if (!row.ended_at) return false;
+  return new Date(row.ended_at).getTime() + SPONSORSHIP_GRACE_DAYS * 86_400_000 > now.getTime();
+}
 
 /**
  * Map a subscription row to a routing decision.
@@ -118,6 +145,16 @@ export function gateForApp(
       trial_ends_at?: string | null;
     } | null;
     isHouseholdMember?: boolean;
+    /**
+     * Coach-sponsored seat coverage (sponsored_seats, migration 0100).
+     * `sponsorCovered` = an active (or in-grace) sponsorship covers this
+     * user right now → allow, regardless of their own consumer row.
+     * `isSponsoredClient` = the user has a sponsorship history; when their
+     * own sub also denies, route them to /app/sponsorship-ended so the
+     * messaging reflects that it was the coach's seat that ended.
+     */
+    sponsorCovered?:    boolean;
+    isSponsoredClient?: boolean;
     now?: Date;
   } = {},
 ): GateDecision {
@@ -153,17 +190,26 @@ export function gateForApp(
     }
   }
 
+  // Coach-sponsored seat — a covered client passes regardless of their own
+  // consumer row (same OR semantics as the coach + household bundles).
+  if (options.sponsorCovered) {
+    return { allow: true };
+  }
+
   // From here the decision is driven by the member's own subscription. If
   // it denies access and the caller is a household member, the owner's sub
   // must have lapsed (handled above) — send them to the coverage-ended page
-  // instead of the generic /pricing or billing destinations.
+  // instead of the generic /pricing or billing destinations. Same for a
+  // previously-sponsored client whose seat ended (past grace).
   const deny = (
     redirectTo: "/pricing" | "/app/settings/billing" | "/app/reactivate",
     reason: string,
   ): GateDecision =>
     options.isHouseholdMember
       ? { allow: false, redirectTo: "/app/household-coverage-ended", reason: "household_coverage_lapsed" }
-      : { allow: false, redirectTo, reason };
+      : options.isSponsoredClient
+        ? { allow: false, redirectTo: "/app/sponsorship-ended", reason: "sponsorship_lapsed" }
+        : { allow: false, redirectTo, reason };
 
   if (!subscription) {
     return deny("/pricing", "no_subscription");
@@ -217,6 +263,9 @@ const ALWAYS_ALLOWED_PREFIXES = [
   // A gated household member is redirected here — it must remain reachable
   // while gated or the redirect would loop.
   "/app/household-coverage-ended",
+  // A gated previously-sponsored client is redirected here — same
+  // loop-avoidance requirement.
+  "/app/sponsorship-ended",
   // Post-cancellation landing — same loop-avoidance requirement.
   "/app/reactivate",
 ] as const;

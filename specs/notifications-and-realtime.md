@@ -146,6 +146,32 @@ Server Action, (3) on success rely on the action's `revalidatePath()` +
 `router.refresh()` if needed, (4) on error roll back + `toast.error`. Reference:
 `TransactionRow.handleCategoryChange`.
 
+## Weekly digest (2026-06-12)
+
+The Sunday "your week with money" recap —
+[src/workers/cron/weekly-digest.ts](../src/workers/cron/weekly-digest.ts),
+fired by the 09:00 UTC dispatcher on `dayOfWeek === 0` (per the dispatcher's
+rule it is NOT a new wrangler cron entry), fanned out as `weekly_digest`
+messages.
+
+- **Deterministic — no model call.** Composes from data other jobs already
+  produced: week-over-week spend (household-scoped, transfer-excluded,
+  one-offs INCLUDED — it's a story, not a budget judgment, so it deliberately
+  does NOT use `budgetSpendExclusionClause`), top category (id→name lookup
+  that resolves archived rows), Monday's budget-health score + delta, and
+  Friday's win. No `ai_opt_out` gate needed.
+- **Quiet weeks are skipped** (zero spend → no digest). Hollow digests are
+  worse than silence — same principle as the wins cron.
+- **Delivery follows the bill-reminders pattern:** direct
+  `weekly_digest_enabled` pref check (migration 0101, opt-out default ON,
+  toggle on both platforms' notification settings), a `system`-type
+  notification row with `metadata.subtype = "weekly_digest"`, deterministic
+  id `weekly_digest_<sha(user|week)>` + INSERT OR IGNORE, push
+  (`deliverNotification`) only on first insert — a queue retry never
+  double-sends.
+- The prefs wire field `weeklyDigestEnabled` is `.optional()` in the shared
+  schema (older app builds parse old responses; mobile renders `?? true`).
+
 ## Edge cases & rationale
 
 - **`pushInvalidate` is post-commit only** — pushing before commit would refresh

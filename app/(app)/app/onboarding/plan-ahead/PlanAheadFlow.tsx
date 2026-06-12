@@ -12,7 +12,6 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { PlaidLinkButton } from "@/components/plaid/PlaidLinkButton";
 import { logClientError } from "@/lib/log-client";
 import { GENERIC_ERRORS } from "@/lib/errors/messages";
 import { fmtCentsRound } from "@/lib/format";
@@ -30,6 +29,19 @@ const inputCls  = "w-full px-3 py-2.5 border border-stone-200 dark:border-white/
 const labelCls  = "block text-xs font-semibold text-gray-500 dark:text-ink-50/65 uppercase tracking-wider mb-1.5";
 const primaryBtnCls   = "px-6 py-2.5 rounded-xl bg-brand-green dark:bg-pine-deep text-white text-sm font-semibold hover:opacity-90 disabled:opacity-50 min-h-[44px]";
 const secondaryBtnCls = "px-4 py-2.5 rounded-xl border border-stone-200 dark:border-white/8 text-sm font-semibold text-gray-600 dark:text-ink-50/80 hover:border-brand-green min-h-[44px]";
+
+const SLIDER_STEP_CENTS = 1000;
+
+/** Day-to-day slider bounds: 50–150% of the 3-month average, unless that band
+ *  is too narrow to hold a useful number of $10 steps (a fresh account with no
+ *  history averages ~$0, leaving the thumb with nowhere to go) — then fall
+ *  back to a generic $0–$5,000 range. */
+function sliderBoundsFor(averageCents: number): { min: number; max: number } {
+  const min = Math.round(averageCents * 0.5);
+  const max = Math.round(averageCents * 1.5);
+  if (max - min < SLIDER_STEP_CENTS * 10) return { min: 0, max: 500_000 };
+  return { min, max };
+}
 
 function parseDollars(value: string): number | null {
   const n = parseFloat(value.replace(/[$,]/g, ""));
@@ -70,17 +82,14 @@ interface FundDraft {
 const SUGGESTED_FUNDS = SUGGESTED_SINKING_FUNDS;
 
 export default function PlanAheadFlow({
-  hasPlaid,
   firstSetup = false,
 }: {
-  hasPlaid: boolean;
   /** First-ever budget setup (new-user onboarding) — the summary screen is
    *  the whole flow's completion moment and gets the celebration framing. */
   firstSetup?: boolean;
 }) {
   const router = useRouter();
-  // Screen 1 is skipped automatically when a bank is already connected.
-  const [step, setStep] = useState(hasPlaid ? 1 : 0);
+  const [step, setStep] = useState(1);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -95,6 +104,7 @@ export default function PlanAheadFlow({
   const avgRequested = useRef(false);
   const avgLoading = average === null;
   const [daytodayCents, setDaytodayCents] = useState<number | null>(null);
+  const slider = average === null ? null : sliderBoundsFor(average.averageCents);
 
   // ── Screen 4 state ──
   const [funds, setFunds] = useState<FundDraft[]>([]);
@@ -296,29 +306,7 @@ export default function PlanAheadFlow({
         <p className="mb-4 text-sm text-rose-600 dark:text-rose-400" role="alert">{error}</p>
       )}
 
-      {/* ── Screen 1: connect accounts ── */}
-      {step === 0 && (
-        <div>
-          <h1 className="text-2xl font-bold text-brand-black dark:text-ink-50 mb-2">Connect your accounts</h1>
-          <p className="text-sm text-gray-500 dark:text-ink-50/65 mb-6">
-            Link your bank so we can find your recurring bills and spending patterns automatically.
-            Your credentials never touch our servers.
-          </p>
-          <div className="flex items-center gap-3">
-            <PlaidLinkButton
-              mode="create"
-              label="Connect with Plaid"
-              className={primaryBtnCls}
-              onLinked={() => setStep(1)}
-            />
-            <button type="button" className={secondaryBtnCls} onClick={() => setStep(1)}>
-              Skip for now
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* ── Screen 2: confirm fixed bills ── */}
+      {/* ── Screen 1: confirm fixed bills ── */}
       {step === 1 && (
         <div>
           <h1 className="text-2xl font-bold text-brand-black dark:text-ink-50 mb-2">Confirm your fixed bills</h1>
@@ -432,7 +420,7 @@ export default function PlanAheadFlow({
             <div className="h-32 rounded-xl bg-stone-100 dark:bg-ink-700 animate-pulse mb-6" role="status" aria-label="Calculating your average" />
           )}
 
-          {!avgLoading && average !== null && daytodayCents !== null && (
+          {!avgLoading && average !== null && daytodayCents !== null && slider !== null && (
             <>
               <div className="rounded-xl bg-stone-50 dark:bg-ink-750 p-5 mb-6 text-center">
                 <p className={labelCls}>Your 3-month average</p>
@@ -448,9 +436,9 @@ export default function PlanAheadFlow({
               <input
                 id="daytoday-slider"
                 type="range"
-                min={Math.round(average.averageCents * 0.5)}
-                max={Math.max(Math.round(average.averageCents * 1.5), 100)}
-                step={1000}
+                min={slider.min}
+                max={slider.max}
+                step={SLIDER_STEP_CENTS}
                 value={daytodayCents}
                 onChange={(e) => setDaytodayCents(Number(e.target.value))}
                 className="w-full accent-brand-green mb-2 min-h-[44px]"

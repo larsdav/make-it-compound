@@ -34,6 +34,7 @@ import { runStaleItemDetector } from "./cron/stale-items";
 import { runWeeklyScoreCron } from "./cron/weekly-score";
 import { runNudgeCron } from "./cron/nudge";
 import { runWinsCron } from "./cron/wins";
+import { runWeeklyDigestCron } from "./cron/weekly-digest";
 import { runMonthlyReportCron } from "./cron/monthly-report";
 import { runTrialEmailSequence } from "./cron/trial-emails";
 import { runWinbackCron } from "./cron/winback";
@@ -332,7 +333,9 @@ const consumerWorker = {
         if (dayOfMonth === 1) {
           jobs.push(runMonthlyReportCron(env));
         }
-        if (dayOfWeek === 1) {                         // Monday
+        if (dayOfWeek === 0) {                         // Sunday
+          jobs.push(runWeeklyDigestCron(env));         // "your week with money"
+        } else if (dayOfWeek === 1) {                  // Monday
           jobs.push(runStaleItemDetector(env));
           jobs.push(runWeeklyScoreCron(env));
         } else if (dayOfWeek === 3) {                  // Wednesday
@@ -1144,21 +1147,25 @@ async function handleInternalPush(request: Request, env: ConsumerEnv, ctx: Execu
     userId?: string;
     notification?: NotificationForPush;
     invalidate?: { tables: string[] };
+    sessionNav?: { path: string; coachName: string | null };
   } | null;
-  if (!body?.userId || (!body.notification && !body.invalidate)) {
+  if (!body?.userId || (!body.notification && !body.invalidate && !body.sessionNav)) {
     return new Response("bad body", { status: 400 });
   }
 
   const id = env.NOTIFICATION_HUB.idFromName(body.userId);
   const stub = env.NOTIFICATION_HUB.get(id);
 
-  // Two push shapes:
-  //   • notification → DO /push     → broadcast `{type:"notification", payload}`
-  //   • invalidate   → DO /invalidate → broadcast `{type:"invalidate", payload}`
-  const path = body.notification ? "/push" : "/invalidate";
+  // Three push shapes:
+  //   • notification → DO /push        → broadcast `{type:"notification", payload}`
+  //   • invalidate   → DO /invalidate  → broadcast `{type:"invalidate", payload}`
+  //   • sessionNav   → DO /session-nav → broadcast `{type:"session_nav", payload}`
+  const path = body.notification ? "/push" : body.sessionNav ? "/session-nav" : "/invalidate";
   const payload = body.notification
     ? { notification: body.notification }
-    : { invalidate: body.invalidate };
+    : body.sessionNav
+      ? { sessionNav: body.sessionNav }
+      : { invalidate: body.invalidate };
   const res = await stub.fetch(`https://do${path}`, {
     method: "POST",
     headers: { "content-type": "application/json" },

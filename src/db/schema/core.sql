@@ -221,6 +221,30 @@ CREATE TABLE IF NOT EXISTS coach_subscriptions (
 );
 CREATE INDEX IF NOT EXISTS idx_coach_subs_status ON coach_subscriptions(status);
 
+-- ── sponsored_seats (migration 0100) ────────────────────────────────────────
+-- Coach-sponsored client seats: while a row is 'active' and the sponsoring
+-- coach's subscription is live, the client passes the /app/* gate without
+-- their own consumer subscription (third coverage source in gateForApp).
+-- 'revoked' = coach turned it off; 'lapsed' = coach sub ended. Clients keep
+-- access for a 14-day grace after ended_at. Historical rows are retained.
+CREATE TABLE IF NOT EXISTS sponsored_seats (
+  id              TEXT PRIMARY KEY,
+  coach_id        TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  client_user_id  TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  status          TEXT NOT NULL DEFAULT 'active'
+                    CHECK (status IN ('active','revoked','lapsed')),
+  started_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  ended_at        TEXT,
+  created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_sponsored_seats_client_active
+  ON sponsored_seats(client_user_id)
+  WHERE status = 'active';
+CREATE INDEX IF NOT EXISTS idx_sponsored_seats_coach_active
+  ON sponsored_seats(coach_id)
+  WHERE status = 'active';
+
 -- ── coach_connections ───────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS coach_connections (
   id          TEXT PRIMARY KEY,
@@ -752,6 +776,8 @@ CREATE TABLE IF NOT EXISTS notification_preferences (
   inapp_budget_alerts_enabled INTEGER NOT NULL DEFAULT 1,   -- bell/push: category crossed its budget threshold
   budget_alert_threshold_pct INTEGER NOT NULL DEFAULT 90    -- warning tier %, 50–100 (100 = over-budget only)
     CHECK (budget_alert_threshold_pct BETWEEN 50 AND 100),
+  -- Added by migration 0101 (opt-out model: 1 = subscribed).
+  weekly_digest_enabled INTEGER NOT NULL DEFAULT 1,         -- bell/push: Sunday money-story digest
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );

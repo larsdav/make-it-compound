@@ -31,7 +31,7 @@ test.describe("Home page", () => {
     // Either scrolled in-page to #pricing or navigated to /pricing
     const url = page.url();
     const hasPricingInPage =
-      (await page.getByText(/\$49|Starter/i).count()) > 0;
+      (await page.getByText(/\$79|Starter/i).count()) > 0;
     expect(url.includes("pricing") || hasPricingInPage).toBe(true);
   });
 });

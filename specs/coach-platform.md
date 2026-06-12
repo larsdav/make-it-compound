@@ -85,6 +85,44 @@ consumer app but runs separate billing, RLS surfaces, and role logic.
   their own.
 - Extensions: `coach_action_items` (0028b), `coach_messages` (0030),
   `coach_goal_proposals` (0031), `meeting_cadence` (0032), `coach_branding` (0033).
+- **Live session mode (2026-06-12)** — during a call the coach pushes an
+  ALLOWLISTED /app screen (`SESSION_NAV_TARGETS` in
+  `lib/coach/session-nav.ts` — never settings/billing/security) to the
+  client's open tabs. Transport rides the existing NotificationHub DO
+  (`session_nav` broadcast via `pushSessionNav` in lib/realtime.ts +
+  the consumer's `__notify-internal` third shape) — no new Durable Object.
+  Coach UI: `SessionNavBar` on the client detail page (server action
+  `pushSessionNavAction`, coach-only via assertCoachAccess, admin bypass
+  refused, 30/min KV rate limit, audit `coach.session_nav_pushed`). Client
+  UI: `SessionFollowListener` in the (app) layout — first push shows a
+  consent toast ("Follow along"), later pushes auto-follow for that tab;
+  the path is re-validated client-side against /app. **View-state only,
+  never data** — the coach zone stays read-only on client data. Mobile
+  client-follow is deferred (mobile/docs/session-handoff.md).
+- **White-label co-branding (Pro tier)** — `lib/coach/branding.ts`: logo +
+  tagline (≤80 chars) on the connected client's portal sidebar (read-gated
+  to Pro; data survives a downgrade). 2026-06-12: the client snapshot PDF
+  also co-brands (band eyebrow = practice name, footer = "Prepared by
+  <coach> · Powered by Compound") via the optional `coachBrand` input on
+  `renderClientSnapshotHtml` — same Pro gate, best-effort (a branding read
+  failure exports plain Compound branding), skipped for admin bypass. Scope
+  is deliberately CO-branding, not full white-label (no custom domains, no
+  app reskin).
+- `coach_assignments` (0102, 2026-06-12) — between-session HOMEWORK: like an
+  action item but with CONTENT (markdown `body` ≤20k chars — the lesson /
+  instructions) plus a client-writable `client_note` response. Access model
+  mirrors action items exactly: coach writes title/body/due/dismiss
+  (soft-dismiss only — `status='dismissed'` hides it from the client, rows
+  are never hard-deleted); the CLIENT can only flip `open<->done` and write
+  `client_note` (lib/coach/assignments.ts double-scopes every path; admin
+  bypass is read/write-refused like session notes). Surfaces: coach client
+  detail `AssignmentsPanel` + dashboard `HomeworkCard` (web), REST mirrors
+  `GET/POST /api/coach/clients/[clientId]/assignments`,
+  `PATCH/DELETE .../assignments/[assignmentId]`, client
+  `GET /api/assignments` + `PATCH /api/assignments/[id]`
+  (`{status}` or `{clientNote}`). Mobile screens deferred with a note in
+  mobile/docs/session-handoff.md (API methods + queryKeys are wired). V1 is
+  text homework — video/curriculum stays on Teachable (Out of Scope holds).
 - `coach_messages` — lightweight threaded coach↔client chat (see Messaging
   flow below). Plaintext on purpose (routine check-ins; anything sensitive
   belongs in the encrypted `session_notes`). `(coach_id, client_id,
@@ -152,6 +190,14 @@ consumer app but runs separate billing, RLS surfaces, and role logic.
    once if 7+ days approved with no active sub. Queries `WHERE
    application_status='approved'` — pending applicants are never targeted. Dedup via
    KV `coach:activation_reminder:<coachId>` (1-year TTL — one reminder ever).
+10. **Review-SLA escalation cron** (`notifyStaleCoachApplications`, daily cron,
+    2026-06-12): the apply form + received email promise a decision within 2
+    business days; any application still `pending` 36+ hours after
+    `submitted_at` triggers ONE aggregate admin escalation email
+    (`sendAdminAlert`, tag `coach-applications`) linking to
+    `/admin/coaches/applications`. Dedup via KV
+    `coach:application_sla_escalation:<coachId>` (90-day TTL, written only
+    after a successful send so failures retry next day).
 
 **Self-approval guard:** `approveCoachApplication` returns an error if
 `applicantId === approvedById`. This is enforced in `lib/coach/applications.ts` as

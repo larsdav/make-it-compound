@@ -19,6 +19,8 @@ import { unauthorized, notFound, serverError, badRequest } from "@/lib/api-error
 import { assertCoachAccess } from "@/lib/coach/access";
 import { renderHtmlToPdf } from "@/lib/pdf/render";
 import { renderClientSnapshotHtml } from "@/lib/pdf/templates";
+import { getBrandingForCoach } from "@/lib/coach/branding";
+import { getCoachSubscriptionState } from "@/lib/coach/billing";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "api.coach.clients.snapshot-pdf" });
@@ -70,7 +72,27 @@ export async function POST(
   if (!parsed.success) return badRequest(parsed.error.issues[0]?.message ?? "Invalid input");
 
   const env = await getEnvAsync();
-  const html = renderClientSnapshotHtml(parsed.data);
+
+  // Pro-tier co-branding (white-label): the coach's practice name + tagline
+  // on the band + footer. Same gating as the client-portal sidebar
+  // (lib/coach/branding) — non-Pro coaches get plain Compound branding.
+  // Best-effort: a branding read failure must never block the export.
+  let coachBrand: { name: string; tagline: string | null } | null = null;
+  if (!access.isAdminBypass) {
+    try {
+      const sub = await getCoachSubscriptionState(user.id);
+      if (sub.hasActive && sub.plan === "pro") {
+        const branding = await getBrandingForCoach(user.id);
+        if (branding) {
+          coachBrand = { name: branding.displayName, tagline: branding.brandTagline };
+        }
+      }
+    } catch {
+      // fall through to plain branding
+    }
+  }
+
+  const html = renderClientSnapshotHtml({ ...parsed.data, coachBrand });
 
   try {
     const pdf = await renderHtmlToPdf(env, html, { format: "Letter" });

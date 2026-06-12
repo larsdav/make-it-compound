@@ -104,8 +104,15 @@ function statusFromStripe(s: Stripe.Subscription.Status): SubscriptionStatus {
 }
 
 function primaryPriceId(sub: Stripe.Subscription): string | null {
-  const item = sub.items?.data?.[0];
-  return item?.price?.id ?? null;
+  const items = sub.items?.data ?? [];
+  // A coach subscription may carry a second, quantity-billed item for
+  // sponsored-seat overage (STRIPE_COACH_SEAT_PRICE_ID). The PLAN item is
+  // the one that classifies as consumer/coach — prefer it over item order.
+  for (const item of items) {
+    const id = item?.price?.id ?? null;
+    if (id && subscriptionKindForPriceId(id) !== "unknown") return id;
+  }
+  return items[0]?.price?.id ?? null;
 }
 
 async function userIdForCustomer(stripeCustomerId: string): Promise<string | null> {
@@ -388,6 +395,12 @@ async function handleSubscriptionDeleted(sub: Stripe.Subscription) {
         planTier: coachRow.plan ?? "",
       });
       await endCoachClientRelationships(coachRow.coach_id);
+      // Sponsored seats lapse with the coach subscription — each client gets
+      // the 14-day grace window, then routes to /app/sponsorship-ended.
+      const { lapseSponsorshipsForCoach } = await import("@/lib/coach/sponsorship");
+      await lapseSponsorshipsForCoach(coachRow.coach_id).catch((err) =>
+        log.error("sponsorship_lapse_failed", { coachId: coachRow.coach_id, err }),
+      );
     }
     return;
   }
@@ -617,6 +630,10 @@ async function upsertCoachSubscription(
     .run();
   const { invalidateGateCache } = await import("@/lib/subscription");
   await invalidateGateCache(env.KV_CACHE, coachId);
+  // A coach-sub status flip also flips their sponsored clients' coverage —
+  // bust those clients' gate caches so the change lands within one request.
+  const { invalidateSponsoredClientGates } = await import("@/lib/coach/sponsorship");
+  await invalidateSponsoredClientGates(coachId).catch(() => {});
 
   if (isCreated) {
     track(env, "subscription_started", { userId: coachId, coachId, planTier: coachPlan });

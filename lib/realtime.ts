@@ -45,14 +45,31 @@ export async function pushInvalidate(
   tables: ReadonlyArray<InvalidateTable>,
 ): Promise<void> {
   if (tables.length === 0) return;
+  return pushToHub(userId, { invalidate: { tables: Array.from(tables) } });
+}
 
+/**
+ * Live session navigation (2026-06-12): a coach in session mode directs the
+ * client's open app to a screen. The client sees a follow prompt (or
+ * auto-follows once they opted in for the session) — view-state only, never
+ * data. Same fire-and-forget transport as pushInvalidate.
+ */
+export async function pushSessionNav(
+  clientUserId: string,
+  path: string,
+  coachName: string | null,
+): Promise<void> {
+  return pushToHub(clientUserId, { sessionNav: { path, coachName } });
+}
+
+async function pushToHub(
+  userId: string,
+  shape: { invalidate?: { tables: string[] }; sessionNav?: { path: string; coachName: string | null } },
+): Promise<void> {
   const secret = process.env.JOBS_TRIGGER_SECRET;
   if (!secret) return;
 
-  const body = JSON.stringify({
-    userId,
-    invalidate: { tables: Array.from(tables) },
-  });
+  const body = JSON.stringify({ userId, ...shape });
   const headers = {
     "content-type": "application/json",
     "x-jobs-secret": secret,

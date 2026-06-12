@@ -430,6 +430,18 @@ spec; these are the short enforce-in-review versions kept in always-on context.
   `invalidateRecurringCaches` (folded in); a category `flow_role` change busts it
   via `invalidateCategoriesForUser` (folded in) — so the same two helpers you
   already call for those mutations cover it.
+- **Sponsored-seat coverage (2026-06-12).** Coach plans include sponsored
+  client seats (10/30/60; overage $6/seat via `STRIPE_COACH_SEAT_PRICE_ID`).
+  `sponsored_seats` (compound-core, migration 0100) is a THIRD gate source in
+  `gateForApp` (after coach + household bundles) with a 14-day grace after
+  revoke/lapse. Every sponsorship status change MUST call
+  `invalidateGateCache(env.KV_CACHE, clientUserId)`; coach-sub status changes
+  must also call `invalidateSponsoredClientGates(coachId)` (the Stripe webhook
+  does). Rows are never deleted (revoke/lapse stamp `ended_at`); within the
+  included allotment Stripe is never touched — only overage syncs a seat-item
+  quantity (`syncSeatOverage`). Stable codes in `SPONSORSHIP_ERROR_CODES` —
+  never rename. Detail: [specs/subscriptions-and-billing.md](specs/subscriptions-and-billing.md)
+  §Sponsored seats.
 - **Coach-directory cache invalidation.** GET `/api/coaches/directory` results are
   KV-cached shared across users (non-personalized payload, ~10min, keyed by
   specialty/cursor/limit, in [lib/coach/directory-cache.ts](lib/coach/directory-cache.ts)).
@@ -869,10 +881,11 @@ STRIPE_WEBHOOK_SECRET_PREVIOUS=      # Set only during a webhook-secret rotation
 STRIPE_MONTHLY_PRICE_ID=             # price_... created in Stripe Dashboard
 STRIPE_ANNUAL_PRICE_ID=              # price_... created in Stripe Dashboard
 
-# Compound for Coaches — three B2B coach price IDs
-STRIPE_COACH_STARTER_PRICE_ID=       # $49/mo — up to 10 clients
-STRIPE_COACH_GROWTH_PRICE_ID=        # $99/mo — up to 30 clients
-STRIPE_COACH_PRO_PRICE_ID=           # $199/mo — unlimited clients
+# Compound for Coaches — B2B coach price IDs (2026-06-12 repricing; sponsored seats included)
+STRIPE_COACH_STARTER_PRICE_ID=       # $79/mo — up to 10 clients, 10 sponsored seats included
+STRIPE_COACH_GROWTH_PRICE_ID=        # $159/mo — up to 30 clients, 30 sponsored seats included
+STRIPE_COACH_PRO_PRICE_ID=           # $299/mo — unlimited clients, 60 sponsored seats included
+STRIPE_COACH_SEAT_PRICE_ID=          # Sponsored-seat add-on, quantity-billed at $6/seat/mo beyond the included allotment (COACH_SEAT_OVERAGE_USD in lib/coach/plans.ts; floor $4 — COGS note there). Unset = overage sponsorship blocked.
 
 # Market data (investment projections)
 FMP_API_KEY=                         # Financial Modeling Prep key. Optional — used as fallback to Yahoo Finance via /stable/profile when Yahoo returns empty. Without it, Yahoo failures surface as "data unavailable" in the projection card. Free Basic tier (250 calls/day) is sufficient.

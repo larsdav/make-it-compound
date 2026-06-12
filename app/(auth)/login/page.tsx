@@ -16,9 +16,9 @@ export const metadata: Metadata = {
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ next?: string; error?: string; eid?: string }>;
+  searchParams: Promise<{ next?: string; error?: string; eid?: string; mode?: string }>;
 }) {
-  const { next, error: errorCode, eid } = await searchParams;
+  const { next, error: errorCode, eid, mode } = await searchParams;
 
   // Copy lives in lib/errors/messages.ts so every auth surface shows the
   // same words for the same failure.
@@ -35,7 +35,11 @@ export default async function LoginPage({
           Enter your email and we&apos;ll send you a sign-in link.
         </p>
 
-        <SignInForm nextPath={next} initialError={initialError} />
+        <SignInForm
+          nextPath={next}
+          initialError={initialError}
+          initialMode={mode === "password" ? "password" : "link"}
+        />
 
         <p className="text-xs text-gray-500 mt-8 text-center leading-relaxed">
           New here?{" "}

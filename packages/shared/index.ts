@@ -6,4 +6,5 @@ export * from "./utils/dates";
 export * from "./utils/budget";
 export * from "./utils/bills";
 export * from "./utils/payoff";
+export * from "./utils/password";
 export * from "./noteTemplates";

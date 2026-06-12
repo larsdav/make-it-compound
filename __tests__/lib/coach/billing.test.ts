@@ -52,9 +52,9 @@ describe("clientLimitForPlan", () => {
 });
 
 describe("COACH_PLAN_DISPLAY", () => {
-  it("matches the documented pricing (49/99/199 USD)", () => {
-    expect(COACH_PLAN_DISPLAY.starter.priceUsd).toBe(49);
-    expect(COACH_PLAN_DISPLAY.growth.priceUsd).toBe(99);
-    expect(COACH_PLAN_DISPLAY.pro.priceUsd).toBe(199);
+  it("matches the documented pricing (79/159/299 USD, 2026-06-12 repricing)", () => {
+    expect(COACH_PLAN_DISPLAY.starter.priceUsd).toBe(79);
+    expect(COACH_PLAN_DISPLAY.growth.priceUsd).toBe(159);
+    expect(COACH_PLAN_DISPLAY.pro.priceUsd).toBe(299);
   });
 });

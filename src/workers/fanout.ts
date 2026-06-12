@@ -105,6 +105,14 @@ async function dispatchFanout(msg: FanoutQueueMessage, env: FanoutEnv): Promise<
         env as unknown as Parameters<typeof winOneUser>[2],
       );
     }
+    case "weekly_digest": {
+      const { digestOneUser } = await import("./cron/weekly-digest");
+      return digestOneUser(
+        msg.userId,
+        msg.runDate,
+        env as unknown as Parameters<typeof digestOneUser>[2],
+      );
+    }
   }
 }
 

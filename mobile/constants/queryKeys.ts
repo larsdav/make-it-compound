@@ -39,6 +39,8 @@ export const queryKeys = {
   bills: ["bills"] as const,
   forecast: ["forecast"] as const,
   sessions: ["sessions"] as const,
+  /** supabase user_metadata.has_password — gates the current-password field. */
+  hasPassword: ["auth", "has-password"] as const,
   recoveryCodes: ["recovery-codes"] as const,
   mfaFactors: ["mfa-factors"] as const,
   taxSummary: (year: number) => ["tax-summary", year] as const,
@@ -60,6 +62,8 @@ export const queryKeys = {
   household: ["household"] as const,
   coach: {
     mine: ["coach", "mine"] as const,
+    /** GET /api/coach/seats — sponsored-seat usage for the signed-in coach. */
+    seats: ["coach", "seats"] as const,
     /** GET /api/coach/onboarding/progress — post-approval checklist. */
     onboarding: ["coach", "onboarding"] as const,
     directory: (specialty?: string) => ["coach", "directory", specialty ?? "all"] as const,
@@ -81,11 +85,13 @@ export const queryKeys = {
       goalProposals: (clientId: string) =>
         ["coach", "clients", clientId, "goal-proposals"] as const,
       cadence: (clientId: string) => ["coach", "clients", clientId, "cadence"] as const,
+      assignments: (clientId: string) => ["coach", "clients", clientId, "assignments"] as const,
     },
   },
   // Client side of coach workflows
   myActionItems: ["action-items"] as const,
   myGoalProposals: ["goal-proposals"] as const,
+  myAssignments: ["assignments"] as const,
   // Budget methods (Gap 3)
   budgetMethod: {
     /** GET /api/budget-method — the useBudgetMethod() hook's source. */

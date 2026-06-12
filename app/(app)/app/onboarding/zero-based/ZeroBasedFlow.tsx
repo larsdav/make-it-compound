@@ -15,7 +15,6 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { PlaidLinkButton } from "@/components/plaid/PlaidLinkButton";
 import { logClientError } from "@/lib/log-client";
 import { GENERIC_ERRORS } from "@/lib/errors/messages";
 import { fmtCentsRound } from "@/lib/format";
@@ -76,13 +75,11 @@ function defaultDrafts(): CategoryDraft[] {
 }
 
 export default function ZeroBasedFlow({
-  hasPlaid,
   coachConnected,
   initialIncomeCents,
   incomeSyncedFromProfile = false,
   firstSetup = false,
 }: {
-  hasPlaid: boolean;
   coachConnected: boolean;
   initialIncomeCents: number | null;
   /** Income comes from the (household-summed) profile take-home — the income
@@ -93,7 +90,7 @@ export default function ZeroBasedFlow({
   firstSetup?: boolean;
 }) {
   const router = useRouter();
-  const [step, setStep] = useState(hasPlaid ? 1 : 0);
+  const [step, setStep] = useState(1);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -268,29 +265,7 @@ export default function ZeroBasedFlow({
         <p className="mb-4 text-sm text-rose-600 dark:text-rose-400" role="alert">{error}</p>
       )}
 
-      {/* ── Screen 1: connect accounts ── */}
-      {step === 0 && (
-        <div>
-          <h1 className="text-2xl font-bold text-brand-black dark:text-ink-50 mb-2">Connect your accounts</h1>
-          <p className="text-sm text-gray-500 dark:text-ink-50/65 mb-6">
-            Link your bank so we can match your spending to your categories automatically.
-            Your credentials never touch our servers.
-          </p>
-          <div className="flex items-center gap-3">
-            <PlaidLinkButton
-              mode="create"
-              label="Connect with Plaid"
-              className={primaryBtnCls}
-              onLinked={() => setStep(1)}
-            />
-            <button type="button" className={secondaryBtnCls} onClick={() => setStep(1)}>
-              Skip for now
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* ── Screen 2: income ── */}
+      {/* ── Screen 1: income ── */}
       {step === 1 && (
         <div>
           <h1 className="text-2xl font-bold text-brand-black dark:text-ink-50 mb-2">What do you take home each month?</h1>

@@ -144,3 +144,27 @@ CREATE UNIQUE INDEX IF NOT EXISTS coach_meeting_cadences_pair_unique
   ON coach_meeting_cadences (coach_id, client_id);
 CREATE INDEX IF NOT EXISTS coach_meeting_cadences_next_session_idx
   ON coach_meeting_cadences (next_session_at);
+
+-- ── coach_assignments (migration 0102) ──────────────────────────────────────
+-- Between-session homework: titled, markdown-bodied tasks with a client-
+-- writable response note. Coach writes everything except client_note;
+-- client flips status + writes client_note only. All access mediated
+-- through lib/coach/assignments.ts (double-scoped, like action items).
+CREATE TABLE IF NOT EXISTS coach_assignments (
+  id            TEXT PRIMARY KEY,
+  coach_id      TEXT NOT NULL,
+  client_id     TEXT NOT NULL,
+  title         TEXT NOT NULL,
+  body          TEXT,
+  due_date      TEXT,
+  status        TEXT NOT NULL DEFAULT 'open'
+                  CHECK (status IN ('open','done','dismissed')),
+  client_note   TEXT,
+  completed_at  TEXT,
+  created_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS idx_coach_assignments_coach_client
+  ON coach_assignments(coach_id, client_id, status);
+CREATE INDEX IF NOT EXISTS idx_coach_assignments_client
+  ON coach_assignments(client_id, status);

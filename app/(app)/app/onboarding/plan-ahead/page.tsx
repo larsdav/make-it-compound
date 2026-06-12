@@ -27,16 +27,12 @@ export default async function PlanAheadOnboardingPage() {
   if (!user) redirect("/login");
 
   const env = await getEnvAsync();
-  const [profile, setup, plaidItem] = await Promise.all([
+  const [profile, setup] = await Promise.all([
     env.DB_CORE
       .prepare("SELECT role FROM profiles WHERE id = ? LIMIT 1")
       .bind(user.id)
       .first<{ role: string | null }>(),
     dbGetBudgetSetup(env.DB_CORE, user.id),
-    env.DB_CORE
-      .prepare("SELECT id FROM plaid_items WHERE user_id = ? AND status != 'disconnected' LIMIT 1")
-      .bind(user.id)
-      .first<{ id: string }>(),
   ]);
 
   if (await needsCoachPlanSelection(profile?.role, user.id)) redirect("/coach/onboarding");
@@ -55,7 +51,7 @@ export default async function PlanAheadOnboardingPage() {
         {/* First-time onboarding continues the wizard's progress story; method
             changes/restores reuse this route without the new-user chrome. */}
         {firstSetup && <OnboardingProgress phase={ONBOARDING_PHASES.setup} />}
-        <PlanAheadFlow hasPlaid={!!plaidItem} firstSetup={firstSetup} />
+        <PlanAheadFlow firstSetup={firstSetup} />
       </div>
     </div>
   );

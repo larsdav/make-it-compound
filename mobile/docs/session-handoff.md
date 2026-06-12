@@ -1737,3 +1737,28 @@ web `CategoryLinksCard` on /app/budget, mobile Settings → Budget targets →
 Category links (`category-links.tsx`, entry row in the budget-targets
 index; custom clients get the row too — links are their own categorization
 config, not coach structure).
+
+---
+
+## 2026-06-12 — Pending mobile work (deferred with rationale)
+
+The 2026-06-12 web changes shipped with their REST mirrors + mobile API
+methods, but two SCREENS are deferred to the next mobile session:
+
+1. **Homework (coach_assignments).** `api.assignments.*` (client) and
+   `api.coach.getAssignments/createAssignment/updateAssignment/
+   dismissAssignment` (coach) + `queryKeys.myAssignments` /
+   `queryKeys.coach.clients.assignments` are wired; build (a) a client
+   "Homework" card mirroring web `components/app/HomeworkCard.tsx` (toggle
+   done, response note, body expand) and (b) a coach compose/list section
+   mirroring `components/coach/AssignmentsPanel.tsx`. Deferred only for
+   session-scope; no design blockers.
+2. **Live session mode (SessionRoom).** Client "follow the coach's view"
+   join — see specs/coach-platform.md §Session mode. Coach side stays
+   web-only by design (drives from the desktop during a call); the client
+   join-and-follow is mobile-relevant. Deferred until the web v1 stabilizes.
+
+Already mirrored (no work needed): sponsored seats (coach toggle + client
+"covered by your coach" notice), password sign-in (login screen + Security
+screen set/change), weekly digest (settings toggle; delivery is push/bell),
+contextual coach nudge (server-side notification — bell renders it).

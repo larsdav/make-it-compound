@@ -16,6 +16,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { updateBranding } from "@/app/(coach)/coach/settings/branding.actions";
 import BrandLogoUpload from "@/components/coach/BrandLogoUpload";
+import { COACH_PLAN_BY_KEY } from "@/lib/coach/plans";
 
 interface Props {
   isPro:          boolean;
@@ -62,7 +63,7 @@ export default function BrandingCard({ isPro, initialTagline, initialLogoKey }: 
       {!isPro && (
         <div className="bg-stone-50 dark:bg-ink-750 border border-stone-200 dark:border-white/5 rounded-xl p-4 mb-4">
           <p className="text-sm text-gray-600 dark:text-ink-50/80 mb-2">
-            Upgrade to <strong className="text-brand-green dark:text-emerald-400">Pro ($199/mo)</strong> to enable white-label.
+            Upgrade to <strong className="text-brand-green dark:text-emerald-400">Pro (${COACH_PLAN_BY_KEY.pro.priceUsd}/mo)</strong> to enable white-label.
           </p>
           <Link href="/coach/settings?tab=billing" className="text-xs font-semibold text-brand-green dark:text-emerald-400 underline">
             View plans →

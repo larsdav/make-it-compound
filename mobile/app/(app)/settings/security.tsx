@@ -14,7 +14,10 @@ import { useBiometricLock } from "@/hooks/useBiometricLock";
 import { Screen } from "@/components/layout/Screen";
 import { Header } from "@/components/layout/Header";
 import { StepUpSheet } from "@/components/StepUpSheet";
-import { Badge, Button, Card, SkeletonRow, useToast } from "@/components/ui";
+import { Badge, Button, Card, Input, SkeletonRow, useToast } from "@/components/ui";
+import { PasswordRequirements } from "@/components/PasswordRequirements";
+import { passwordMeetsPolicy } from "@compound/shared";
+import { supabase, verifyCurrentPassword } from "@/lib/supabase";
 import { colors } from "@/constants/colors";
 import { MIN_TOUCH_TARGET } from "@/constants/spacing";
 
@@ -64,6 +67,67 @@ export default function SecuritySettingsScreen() {
     },
     [toast],
   );
+
+  const [passwordOpen, setPasswordOpen] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+
+  // Whether a password already exists (user_metadata.has_password, stamped
+  // on every set) — changing one requires the current password, mirroring
+  // the web setPasswordAction.
+  const hasPassword = useQuery({
+    queryKey: queryKeys.hasPassword,
+    queryFn: async () =>
+      (await supabase.auth.getUser()).data.user?.user_metadata?.has_password === true,
+    staleTime: 60 * 1000,
+  });
+
+  const resetPasswordForm = () => {
+    setPasswordOpen(false);
+    setCurrentPassword("");
+    setNewPassword("");
+    setConfirmPassword("");
+  };
+
+  const savePassword = useMutation({
+    mutationFn: async ({ current, next }: { current: string; next: string }) => {
+      const { data } = await supabase.auth.getUser();
+      const email = data.user?.email;
+      if (data.user?.user_metadata?.has_password === true) {
+        if (!email || !(await verifyCurrentPassword(email, current))) {
+          throw new Error("wrong_current_password");
+        }
+      }
+      const { error } = await supabase.auth.updateUser({
+        password: next,
+        // Stamp that a password now exists — future changes require it.
+        data: { has_password: true },
+      });
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      toast.show({ message: "Password saved. You can now sign in with it.", variant: "success" });
+      resetPasswordForm();
+      void queryClient.invalidateQueries({ queryKey: queryKeys.hasPassword });
+    },
+    onError: (err) => {
+      toast.show({
+        message:
+          err instanceof Error && err.message === "wrong_current_password"
+            ? "Current password is incorrect."
+            : "Couldn't set the password. Pick a different one and try again.",
+        variant: "error",
+      });
+    },
+  });
+
+  const passwordSaveDisabled =
+    !passwordMeetsPolicy(newPassword) ||
+    confirmPassword !== newPassword ||
+    confirmPassword.length === 0 ||
+    (hasPassword.data === true && currentPassword.length === 0);
 
   const revoke = useMutation({
     mutationFn: (id: string) => api.sessions.revoke(id),
@@ -142,6 +206,92 @@ export default function SecuritySettingsScreen() {
               Manage two-factor & recovery codes →
             </Text>
           </Pressable>
+        </Card>
+
+        {/* Optional password (2026-06-12) — unlocks the "use a password"
+            door on web /login and this app's login screen. Magic link
+            always keeps working; recovery = sign in with a link, set a new
+            password here. */}
+        <Card style={{ marginBottom: 12 }}>
+          <Text className="font-sans text-base font-semibold text-foreground">Password</Text>
+          <Text className="mt-1 font-sans text-sm text-muted-foreground">
+            Optional — set a password to sign in without the email round-trip.
+          </Text>
+          {passwordOpen ? (
+            <View className="mt-3">
+              {hasPassword.data === true ? (
+                <View className="mb-3">
+                  <Input
+                    label="Current password"
+                    secureTextEntry
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    autoComplete="current-password"
+                    value={currentPassword}
+                    onChangeText={setCurrentPassword}
+                  />
+                </View>
+              ) : null}
+              <Input
+                label="New password"
+                secureTextEntry
+                autoCapitalize="none"
+                autoCorrect={false}
+                autoComplete="new-password"
+                value={newPassword}
+                onChangeText={setNewPassword}
+              />
+              <PasswordRequirements password={newPassword} />
+              <View className="mt-3">
+                <Input
+                  label="Repeat new password"
+                  secureTextEntry
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  autoComplete="new-password"
+                  value={confirmPassword}
+                  onChangeText={setConfirmPassword}
+                />
+              </View>
+              {confirmPassword.length > 0 && confirmPassword !== newPassword ? (
+                <Text className="mt-1 font-sans text-xs" style={{ color: colors.danger }}>
+                  Passwords don&apos;t match yet.
+                </Text>
+              ) : null}
+              <View className="mt-3 flex-row gap-2">
+                <View className="flex-1">
+                  <Button
+                    variant="primary"
+                    loading={savePassword.isPending}
+                    disabled={passwordSaveDisabled}
+                    onPress={() =>
+                      void runGated(() =>
+                        savePassword.mutate({ current: currentPassword, next: newPassword }),
+                      )
+                    }
+                  >
+                    Save
+                  </Button>
+                </View>
+                <View className="flex-1">
+                  <Button variant="ghost" onPress={resetPasswordForm}>
+                    Cancel
+                  </Button>
+                </View>
+              </View>
+            </View>
+          ) : (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setPasswordOpen(true)}
+              className="mt-2 active:opacity-70"
+              style={{ minHeight: MIN_TOUCH_TARGET, justifyContent: "center" }}
+            >
+              <Text className="font-sans text-sm font-semibold text-primary">
+                {hasPassword.data === true ? "Change password →" : "Set a password →"}
+              </Text>
+            </Pressable>
+          )}
         </Card>
 
         {/* Active sessions */}
