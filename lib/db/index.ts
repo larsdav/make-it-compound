@@ -19,6 +19,3 @@ export { AdminDB } from "./admin-db";
 export type { AdminPrincipal } from "./admin-db";
 
 export { CacheService } from "./cache-service";
-
-export { LedgerRouter } from "./ledger-router";
-export type { LedgerShard } from "./ledger-router";

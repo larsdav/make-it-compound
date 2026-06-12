@@ -1,5 +1,6 @@
 -- compound-ledger D1 schema (current shard)
--- Holds: transactions only. Highest-volume table — sharded by LedgerRouter.
+-- Holds: transactions only. Highest-volume table — access goes through the
+-- lib/db/ledger.ts seam (ledgerForUser; user-hash BUCKET_MAP when sharded).
 --
 -- Cross-DB FKs are NOT enforced by D1. user_id, account_id, category_id all
 -- reference compound-core; integrity is maintained by the app layer.

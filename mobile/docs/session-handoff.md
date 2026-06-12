@@ -986,3 +986,75 @@ client panel. Also deferred on BOTH platforms: drag-based reassignment of
 dollars between zero-based categories mid-month (web shows data + manual
 transaction mapping only; category budgets are currently editable only by
 redoing setup).
+
+### Budget methods — Sprint 3: 50/30/20 + method-aware AI (2026-06-11)
+
+Sprint 3 shipped on web + REST (spec: `specs/budget-methods.md` +
+`specs/ai-features.md`; migration 0086 core). REST-first again — mobile
+consumes the same routes when built:
+
+- 50/30/20 setup: `POST /api/onboarding/fifty-thirty-twenty/income`,
+  `POST .../percentages` (INTEGER pcts summing to exactly 100; stable code
+  `percentages_invalid`), `GET/POST .../categories`
+  (`FiftyThirtyTwentySetupStateResponse`; GET = resume incl. percentages),
+  `POST .../complete` (codes `income_missing`, `percentages_invalid`).
+- 50/30/20 dashboard: `GET /api/fifty-thirty-twenty/summary`
+  (`FiftyThirtyTwentySummaryResponse`; runs the lazy AI bucket-mapping pass,
+  `?map=0` skips), `POST /api/fifty-thirty-twenty/mappings`
+  (`{ transactionId, bucket, categoryId? }`; code `category_not_found`).
+  Dollar targets are server-derived from income × pct — never compute or
+  cache them client-side from stale data.
+- Coach: roster `budgetSummary` gains optional `fiftyThirtyTwenty`
+  (`ClientFiftyThirtyTwentySummaryResponse` — target/actual pcts +
+  `mostOffTargetBucket`); the budget-setup detail gains an optional
+  `fiftyThirtyTwenty` sub-object; `SessionPrepResponse` gains optional
+  `method` (render as a badge on the session-prep sheet — CLAUDE.md rule:
+  AI-summary UI always shows the framing method).
+- Availability is the KV flag `flag:budget_methodology_fifty_thirty_twenty`
+  (server-side; clients read the filtered `availableMethods`).
+
+**Mobile UI deferred (follow-up):** 5-screen 50/30/20 setup flow (mirror
+`app/(app)/app/onboarding/fifty-thirty-twenty/FiftyThirtyTwentyFlow.tsx` —
+slider redistribution math is shared-able from
+`lib/budget-methods/fifty-thirty-twenty/percentages.ts` if lifted to
+`@compound/shared`), 50/30/20 dashboard section (mirror
+`components/dashboard/fifty-thirty-twenty/FiftyThirtyTwentyDashboard.tsx`),
+coach client-card mini rings, and the session-prep method badge.
+
+### Budget methods — Sprint 4: custom coach-defined method (2026-06-11)
+
+Sprint 4 shipped on web + REST (spec: `specs/budget-methods.md`; migration
+0087 core). REST-first again — mobile consumes the same routes when built:
+
+- Coach template builder: `GET/POST /api/coach/settings/methodology/custom`
+  (`CoachCustomTemplateResponse`; POST returns non-blocking `warnings`;
+  stable codes `duplicate_bucket_names`, `percentage_sum_exceeded`,
+  `target_value_invalid`, `method_unavailable`). Bucket ids MUST round-trip
+  on edit (id-stable saves keep mappings/targets attached).
+- Custom setup: `GET /api/onboarding/custom/template`
+  (`CustomSetupStateResponse`; 409 `no_coach_template` when no coach/active
+  template), `POST /api/onboarding/custom/income`,
+  `POST /api/onboarding/custom/complete` (`{ targets: [{bucketId,
+  targetValueCents}] }`; codes `income_missing`, `targets_invalid`,
+  `allocation_mismatch`, `no_coach_template`).
+- Custom dashboard: `GET /api/custom/summary` (`CustomSummaryResponse`;
+  lazy AI pass, `?map=0` skips; bucket colors are server-resolved — render
+  the `colorRamp` key with the design-system ramp map, never hex),
+  `POST /api/custom/mappings` (`{ transactionId, bucketId }`; codes
+  `setup_not_found`, `bucket_not_found`).
+- Coach: roster `budgetSummary` gains optional `custom`
+  (`ClientCustomSummaryResponse` — template name, over/under counts,
+  `mostOffTargetBucket`, top-3 buckets); budget-setup detail gains an
+  optional `custom` sub-object (full snapshot buckets — feeds the override
+  editor); `POST /api/coach/clients/[clientId]/custom-template-override`
+  (full template body; kicks off 30-day recategorization + client email).
+- Availability: KV flag `flag:budget_methodology_custom` AND the client's
+  coach having an active template — clients just read the picker's
+  `available` booleans (the server folds both gates in).
+
+**Mobile UI deferred (follow-up):** coach custom template builder screen,
+5-screen custom setup flow (mirror
+`app/(app)/app/onboarding/custom/CustomFlow.tsx`), custom dashboard section
+(mirror `components/dashboard/custom/CustomDashboard.tsx` — adaptive 2-3 /
+4-6 / 7+ bucket layouts), coach client-card custom mini-chips, and the
+per-client template override editor.

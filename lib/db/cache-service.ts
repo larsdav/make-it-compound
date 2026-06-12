@@ -76,10 +76,6 @@ export class CacheService {
     return "health:metadata";
   }
 
-  static ledgerRegistryKey() {
-    return "ledger:db:registry";
-  }
-
   static maintenanceKey() {
     return "app:maintenance:active";
   }

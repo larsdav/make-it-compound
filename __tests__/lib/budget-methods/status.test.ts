@@ -6,6 +6,7 @@
 
 import {
   computeBudgetSetupStatus,
+  parseFiftyThirtyTwentyMethodData,
   parseMethodData,
   parseZeroBasedMethodData,
   type BudgetSetupRow,
@@ -26,6 +27,8 @@ function setupRow(overrides: Partial<BudgetSetupRow> = {}): BudgetSetupRow {
     monthlyIncomeCents: 500_000,
     methodData: { daytoday_budget_cents: 100_000, fixed_total_cents: 200_000, sinking_total_cents: 50_000 },
     zeroBasedData: { category_count: 0, income_assigned_cents: 0 },
+    fiftyThirtyTwentyData: { needs_target_pct: 50, wants_target_pct: 30, savings_target_pct: 20 },
+    customData: { template_id: null, bucket_count: 0 },
     completedAt: isoDaysAgo(10),
     createdAt: isoDaysAgo(12),
     updatedAt: isoDaysAgo(10),
@@ -154,6 +157,48 @@ describe("computeBudgetSetupStatus", () => {
       }),
     ).toBe("on_track");
   });
+
+  // ── 50/30/20 (income 500_000: needs target 250_000, wants 150_000, savings 100_000) ──
+
+  it("returns over_budget for a 50/30/20 client with a bucket > target × 1.05", () => {
+    expect(
+      computeBudgetSetupStatus({
+        setup: setupRow({ budgetMethod: "fifty_thirty_twenty" }),
+        ...healthyInputs,
+        fiftyThirtyTwentySpendByBucket: { needs: 100_000, wants: 158_000, savings: 0 }, // wants > 150_000 × 1.05
+      }),
+    ).toBe("over_budget");
+  });
+
+  it("50/30/20 stays on_track at exactly the 5% tolerance boundary", () => {
+    expect(
+      computeBudgetSetupStatus({
+        setup: setupRow({ budgetMethod: "fifty_thirty_twenty" }),
+        ...healthyInputs,
+        fiftyThirtyTwentySpendByBucket: { needs: 262_500, wants: 150_000, savings: 0 }, // needs == 250_000 × 1.05
+      }),
+    ).toBe("on_track");
+  });
+
+  it("the 50/30/20 check never fires without income (targets underivable)", () => {
+    expect(
+      computeBudgetSetupStatus({
+        setup: setupRow({ budgetMethod: "fifty_thirty_twenty", monthlyIncomeCents: null }),
+        ...healthyInputs,
+        fiftyThirtyTwentySpendByBucket: { needs: 999_999, wants: 999_999, savings: 999_999 },
+      }),
+    ).toBe("on_track");
+  });
+
+  it("the Plan Ahead day-to-day check never fires for a 50/30/20 client", () => {
+    expect(
+      computeBudgetSetupStatus({
+        setup: setupRow({ budgetMethod: "fifty_thirty_twenty" }),
+        ...healthyInputs,
+        daytodayActualCents: 999_999,
+      }),
+    ).toBe("on_track");
+  });
 });
 
 describe("parseMethodData", () => {
@@ -197,5 +242,39 @@ describe("parseZeroBasedMethodData", () => {
     expect(
       parseZeroBasedMethodData(JSON.stringify({ daytoday_budget_cents: 7, category_count: 2, income_assigned_cents: 9 })),
     ).toEqual({ category_count: 2, income_assigned_cents: 9 });
+  });
+});
+
+describe("parseFiftyThirtyTwentyMethodData", () => {
+  it("parses a stored percentage payload", () => {
+    expect(
+      parseFiftyThirtyTwentyMethodData(JSON.stringify({ needs_target_pct: 60, wants_target_pct: 20, savings_target_pct: 20 })),
+    ).toEqual({ needs_target_pct: 60, wants_target_pct: 20, savings_target_pct: 20 });
+  });
+
+  it("defaults missing fields to the classic 50/30/20 and tolerates corrupt JSON", () => {
+    expect(parseFiftyThirtyTwentyMethodData(JSON.stringify({ needs_target_pct: 70 }))).toEqual({
+      needs_target_pct: 70,
+      wants_target_pct: 30,
+      savings_target_pct: 20,
+    });
+    expect(parseFiftyThirtyTwentyMethodData("{not json")).toEqual({
+      needs_target_pct: 50,
+      wants_target_pct: 30,
+      savings_target_pct: 20,
+    });
+    expect(parseFiftyThirtyTwentyMethodData(null)).toEqual({
+      needs_target_pct: 50,
+      wants_target_pct: 30,
+      savings_target_pct: 20,
+    });
+  });
+
+  it("rejects float percentages (integers-only rule) via the default fallback", () => {
+    expect(parseFiftyThirtyTwentyMethodData(JSON.stringify({ needs_target_pct: 50.5 }))).toEqual({
+      needs_target_pct: 50,
+      wants_target_pct: 30,
+      savings_target_pct: 20,
+    });
   });
 });

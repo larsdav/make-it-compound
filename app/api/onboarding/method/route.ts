@@ -23,7 +23,7 @@ import { logger } from "@/lib/log";
 import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
 import { dbUpsertBudgetSetup } from "@/lib/budget-methods/setup";
 import { resolveClientBudgetMethodDetailed } from "@/lib/budget-methods/resolve";
-import { getAvailableBudgetMethods } from "@/lib/budget-methods/availability";
+import { customAvailableForClient, getAvailableBudgetMethods } from "@/lib/budget-methods/availability";
 import { BUDGET_METHODS, BUDGET_METHOD_INFO } from "@/lib/budget-methods/types";
 import type { MethodPickerResponse } from "@/schemas/api/responses";
 
@@ -35,9 +35,10 @@ export async function GET() {
 
   try {
     const env = await getEnvAsync();
-    const [available, resolved] = await Promise.all([
+    const [available, resolved, customForClient] = await Promise.all([
       getAvailableBudgetMethods(env),
       resolveClientBudgetMethodDetailed(env, user.id),
+      customAvailableForClient(env, user.id),
     ]);
     const body: MethodPickerResponse = {
       methods: BUDGET_METHODS.map((method) => ({
@@ -45,7 +46,9 @@ export async function GET() {
         name:        BUDGET_METHOD_INFO[method].name,
         description: BUDGET_METHOD_INFO[method].description,
         goodFor:     BUDGET_METHOD_INFO[method].goodFor,
-        available:   available.includes(method),
+        // Custom is coach-defined: it also needs a connected coach with an
+        // active template, not just the rollout flag.
+        available:   method === "custom" ? customForClient : available.includes(method),
       })),
       coachRecommended: resolved.allowClientChoice ? resolved.coachDefault : null,
     };
@@ -77,6 +80,9 @@ export async function POST(req: NextRequest) {
     ]);
     if (!available.includes(parsed.data.budgetMethod)) {
       return apiError(400, "That method isn't available yet", { code: "method_unavailable" });
+    }
+    if (parsed.data.budgetMethod === "custom" && !(await customAvailableForClient(env, user.id))) {
+      return apiError(400, "The custom method requires a coach with a published framework", { code: "method_unavailable" });
     }
     if (!resolved.allowClientChoice) {
       return apiError(403, "Your coach has chosen your budgeting method", { code: "method_locked" });

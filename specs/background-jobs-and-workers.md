@@ -59,7 +59,10 @@ runs off the request path so user requests never block.
   retention sweeps, `checkD1Sizes`, Plaid orphan detection,
   `notifyCoachesWithoutSubscription`, cost checks. (One pass, no separate retention
   worker.)
-- `cost-alerts.ts` — `checkCostThresholds`, `checkHouseholdPlaidCost`.
+- `cost-alerts.ts` — `checkCostThresholds`, `checkHouseholdPlaidCost`, and
+  `checkArchiveStall` (alerts when the nightly ledger archive stalls 2+
+  nights against a backlog, or its `metrics:archiveHealth` KV record goes
+  48h+ stale — a stalled archive otherwise looks like organic ledger growth).
 - `weekly-score.ts` — weekly budget-health score (narrative is LAZY, not generated
   here).
 - `nudge.ts` — mid-month nudge. `monthly-report.ts` — monthly report email. Also

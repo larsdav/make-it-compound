@@ -571,9 +571,52 @@ export const clientZeroBasedSummarySchema = z.object({
   })),
 });
 
-/** Per-client rollup on the coach roster. `planAhead` / `zeroBased` are
- *  present only for their own method — the shape supports future methods
- *  without breaking the contract. */
+export const fiftyThirtyTwentyBucketSchema = z.enum(["needs", "wants", "savings"]);
+
+/** 50/30/20 roster rollup — present only when method === 'fifty_thirty_twenty'.
+ *  Actual percentages are of monthly income; null income → null pcts. */
+export const clientFiftyThirtyTwentySummarySchema = z.object({
+  monthlyIncomeCents: z.number().nullable(),
+  needsTargetPct:     z.number(),
+  wantsTargetPct:     z.number(),
+  savingsTargetPct:   z.number(),
+  needsActualPct:     z.number().nullable(),
+  wantsActualPct:     z.number().nullable(),
+  savingsActualPct:   z.number().nullable(),
+  /** Bucket with the largest |actual − target| delta, null when no income. */
+  mostOffTargetBucket: fiftyThirtyTwentyBucketSchema.nullable(),
+});
+
+export const customTargetTypeSchema = z.enum(["fixed_amount", "percentage", "untargeted"]);
+export const customColorRampSchema  = z.enum(["teal", "amber", "coral", "purple", "pink", "blue", "green", "gray"]);
+export const customMappingSourceSchema = z.enum(["manual", "ai", "rule", "override-recat"]);
+
+/** Custom roster rollup — present only when method === 'custom'. Bucket
+ *  names are the coach's own; deltas compare month actual vs the client's
+ *  effective $ target (untargeted buckets are excluded from over/under). */
+export const clientCustomSummarySchema = z.object({
+  templateName:       z.string(),
+  bucketCount:        z.number(),
+  bucketsOverTarget:  z.number(),
+  bucketsUnderTarget: z.number(),
+  mostOffTargetBucket: z.object({
+    name:       z.string(),
+    deltaCents: z.number(),
+    /** Δ as % of the target; null when the target is 0. */
+    deltaPct:   z.number().nullable(),
+  }).nullable(),
+  /** Top 3 buckets by target $ — drives the client-card mini-cards. */
+  topBuckets: z.array(z.object({
+    name:        z.string(),
+    colorRamp:   customColorRampSchema,
+    targetCents: z.number().nullable(),
+    actualCents: z.number(),
+  })),
+});
+
+/** Per-client rollup on the coach roster. `planAhead` / `zeroBased` /
+ *  `fiftyThirtyTwenty` / `custom` are present only for their own method — the
+ *  shape supports future methods without breaking the contract. */
 export const clientBudgetSummarySchema = z.object({
   method:           budgetMethodSchema.nullable(),
   setupComplete:    z.boolean(),
@@ -587,6 +630,8 @@ export const clientBudgetSummarySchema = z.object({
     remainderCents:      z.number().nullable(),
   }).optional(),
   zeroBased: clientZeroBasedSummarySchema.optional(),
+  fiftyThirtyTwenty: clientFiftyThirtyTwentySummarySchema.optional(),
+  custom: clientCustomSummarySchema.optional(),
 });
 
 /** GET /api/coach/clients/[clientId]/budget-setup — method-aware detail. */
@@ -613,6 +658,38 @@ export const clientBudgetSetupResponseSchema = z.object({
       spentCents:  z.number(),
     })),
     categoriesOverBudget: z.number(),
+  }).optional(),
+  fiftyThirtyTwenty: z.object({
+    buckets: z.array(z.object({
+      bucket:      fiftyThirtyTwentyBucketSchema,
+      targetPct:   z.number(),
+      targetCents: z.number().nullable(),
+      actualCents: z.number(),
+      actualPct:   z.number().nullable(),
+    })),
+    /** Current-month spend with no bucket yet (awaiting AI/manual review). */
+    unmappedCount: z.number(),
+  }).optional(),
+  /** Custom-method detail: the client's SNAPSHOT buckets (full shape so the
+   *  coach's per-client override editor can prefill) with month actuals. */
+  custom: z.object({
+    templateName:        z.string(),
+    templateDescription: z.string().nullable(),
+    buckets: z.array(z.object({
+      id:                  z.string(),
+      name:                z.string(),
+      description:         z.string().nullable(),
+      targetType:          customTargetTypeSchema,
+      targetValue:         z.number().nullable(),
+      exampleTransactions: z.array(z.string()),
+      colorRamp:           customColorRampSchema,
+      sortOrder:           z.number(),
+      archived:            z.boolean(),
+      /** Client's effective $ target (personalized > coach-derived). */
+      targetCents: z.number().nullable(),
+      actualCents: z.number(),
+    })),
+    unmappedCount: z.number(),
   }).optional(),
   /** Per-client method override on the coach connection (null = none).
    *  .optional() per the mobile backward-compat rule. */
@@ -693,6 +770,131 @@ export const setupNudgeResponseSchema = z.object({
   reason: z.enum(["rate_limited"]).optional(),
 });
 
+/** GET /api/onboarding/fifty-thirty-twenty/categories — resume support. */
+export const fiftyThirtyTwentySetupStateResponseSchema = z.object({
+  monthlyIncomeCents: z.number().nullable(),
+  needsTargetPct:     z.number(),
+  wantsTargetPct:     z.number(),
+  savingsTargetPct:   z.number(),
+  categories: z.array(z.object({
+    bucket:    fiftyThirtyTwentyBucketSchema,
+    name:      z.string(),
+    sortOrder: z.number(),
+  })),
+});
+
+/** GET /api/fifty-thirty-twenty/summary — the 50/30/20 dashboard payload.
+ *  $ targets are derived from income × stored pct at read time (never
+ *  persisted), so an income change is reflected immediately. */
+export const fiftyThirtyTwentySummaryResponseSchema = z.object({
+  monthlyIncomeCents: z.number().nullable(),
+  totalSpentCents:    z.number(),
+  buckets: z.array(z.object({
+    bucket:      fiftyThirtyTwentyBucketSchema,
+    targetPct:   z.number(),
+    /** Null when income is unknown — UI shows percentages only. */
+    targetCents: z.number().nullable(),
+    actualCents: z.number(),
+    /** Actual spend as % of monthly income; null when income is unknown. */
+    actualPct:   z.number().nullable(),
+  })),
+  /** Recent current-month transactions (newest first, capped) with their
+   *  bucket pill; bucket null = awaiting AI/manual review. */
+  transactions: z.array(z.object({
+    id:          z.string(),
+    merchant:    z.string(),
+    amountCents: z.number(),
+    date:        z.string(),
+    bucket:      fiftyThirtyTwentyBucketSchema.nullable(),
+    source:      z.enum(["manual", "ai", "rule"]).nullable(),
+  })),
+});
+
+// ── Budget methods (Sprint 4: custom method) ────────────────────────────────
+
+/** A coach-template bucket on the wire (builder + onboarding surfaces). */
+export const customTemplateBucketSchema = z.object({
+  id:                  z.string(),
+  name:                z.string(),
+  description:         z.string().nullable(),
+  targetType:          customTargetTypeSchema,
+  /** Cents when fixed_amount, integer % when percentage, null untargeted. */
+  targetValue:         z.number().nullable(),
+  exampleTransactions: z.array(z.string()),
+  colorRamp:           customColorRampSchema,
+  sortOrder:           z.number(),
+  archived:            z.boolean(),
+});
+
+/** GET/POST /api/coach/settings/methodology/custom — the coach's template.
+ *  `template` null = not created yet. POST echoes the saved template plus
+ *  any non-blocking warnings (missing examples, similar bucket names). */
+export const coachCustomTemplateResponseSchema = z.object({
+  template: z.object({
+    id:          z.string(),
+    name:        z.string(),
+    description: z.string().nullable(),
+    isActive:    z.boolean(),
+    buckets:     z.array(customTemplateBucketSchema),
+  }).nullable(),
+  warnings: z.array(z.string()).optional(),
+});
+
+/** GET /api/onboarding/custom/template — the coach's active template framed
+ *  for the client's onboarding flow, plus resume state. */
+export const customSetupStateResponseSchema = z.object({
+  templateName:        z.string(),
+  templateDescription: z.string().nullable(),
+  coachName:           z.string().nullable(),
+  monthlyIncomeCents:  z.number().nullable(),
+  buckets:             z.array(customTemplateBucketSchema),
+  /** Already-saved personalized targets (resume support). */
+  existingTargets: z.array(z.object({
+    bucketId:         z.string(),
+    targetValueCents: z.number(),
+  })),
+});
+
+/** GET /api/custom/summary — the custom dashboard payload. Buckets come from
+ *  the client's snapshot (coach edits don't cascade), colors from the live
+ *  template when the bucket still exists there (the one cascading field). */
+export const customSummaryResponseSchema = z.object({
+  templateName:       z.string(),
+  monthlyIncomeCents: z.number().nullable(),
+  totalSpentCents:    z.number(),
+  /** Income minus all effective targets — the "unallocated" virtual bucket.
+   *  Null when income is unknown. */
+  unallocatedCents:   z.number().nullable(),
+  buckets: z.array(z.object({
+    bucketId:    z.string(),
+    name:        z.string(),
+    description: z.string().nullable(),
+    colorRamp:   customColorRampSchema,
+    /** Client's effective $ target (personalized > coach-derived). */
+    targetCents: z.number().nullable(),
+    actualCents: z.number(),
+    txnCount:    z.number(),
+    archived:    z.boolean(),
+  })),
+  /** Recent current-month transactions (newest first, capped) with their
+   *  bucket pill; bucketId null = awaiting AI/manual review. */
+  transactions: z.array(z.object({
+    id:          z.string(),
+    merchant:    z.string(),
+    amountCents: z.number(),
+    date:        z.string(),
+    bucketId:    z.string().nullable(),
+    source:      customMappingSourceSchema.nullable(),
+  })),
+});
+
+/** POST /api/coach/clients/[clientId]/custom-template-override */
+export const customTemplateOverrideResponseSchema = z.object({
+  saved:           z.boolean(),
+  /** True when the 30-day recategorization job was kicked off. */
+  recategorizing:  z.boolean(),
+});
+
 /** POST /api/coach/clients/[clientId]/session-prep */
 export const sessionPrepResponseSchema = z.object({
   headline:           z.string(),
@@ -700,6 +902,9 @@ export const sessionPrepResponseSchema = z.object({
   suggestedQuestions: z.array(z.string()),
   wins:               z.array(z.string()),
   fromCache:          z.boolean(),
+  /** Budget method the prep was framed in (UI badge). .optional() per the
+   *  mobile backward-compat rule; null = client has no method yet. */
+  method:             budgetMethodSchema.nullable().optional(),
 });
 
 // ── Coach: client roster (GET /api/coach/clients) ──────────────────────────
@@ -923,6 +1128,19 @@ export type ClientBudgetMethodUpdateResponse  = z.infer<typeof clientBudgetMetho
 export type MethodPickerResponse              = z.infer<typeof methodPickerResponseSchema>;
 export type ZeroBasedSetupStateResponse       = z.infer<typeof zeroBasedSetupStateResponseSchema>;
 export type ZeroBasedSummaryResponse          = z.infer<typeof zeroBasedSummaryResponseSchema>;
+export type FiftyThirtyTwentyBucketWire       = z.infer<typeof fiftyThirtyTwentyBucketSchema>;
+export type ClientFiftyThirtyTwentySummaryResponse = z.infer<typeof clientFiftyThirtyTwentySummarySchema>;
+export type FiftyThirtyTwentySetupStateResponse    = z.infer<typeof fiftyThirtyTwentySetupStateResponseSchema>;
+export type FiftyThirtyTwentySummaryResponse       = z.infer<typeof fiftyThirtyTwentySummaryResponseSchema>;
+export type CustomTargetTypeWire              = z.infer<typeof customTargetTypeSchema>;
+export type CustomColorRampWire               = z.infer<typeof customColorRampSchema>;
+export type CustomMappingSourceWire           = z.infer<typeof customMappingSourceSchema>;
+export type CustomTemplateBucketWire          = z.infer<typeof customTemplateBucketSchema>;
+export type ClientCustomSummaryResponse       = z.infer<typeof clientCustomSummarySchema>;
+export type CoachCustomTemplateResponse       = z.infer<typeof coachCustomTemplateResponseSchema>;
+export type CustomSetupStateResponse          = z.infer<typeof customSetupStateResponseSchema>;
+export type CustomSummaryResponse             = z.infer<typeof customSummaryResponseSchema>;
+export type CustomTemplateOverrideResponse    = z.infer<typeof customTemplateOverrideResponseSchema>;
 export type SetupNudgeResponse           = z.infer<typeof setupNudgeResponseSchema>;
 export type SessionPrepResponse          = z.infer<typeof sessionPrepResponseSchema>;
 export type CoachClientResponse          = z.infer<typeof coachClientSchema>;

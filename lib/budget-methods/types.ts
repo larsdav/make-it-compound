@@ -13,10 +13,11 @@ import { z } from "zod";
 export const BUDGET_METHODS = ["plan_ahead", "zero_based", "fifty_thirty_twenty", "custom"] as const;
 export type BudgetMethod = (typeof BUDGET_METHODS)[number];
 
-/** Methods a user can actually be onboarded onto today. 50/30/20 and custom
- *  exist in the vocabulary (CHECK constraints, picker "coming soon" cards)
- *  but have no setup flow yet. */
-export const IMPLEMENTED_METHODS = ["plan_ahead", "zero_based"] as const satisfies readonly BudgetMethod[];
+/** Methods a user can actually be onboarded onto today. All four are
+ *  implemented as of Sprint 4; custom additionally requires the client's
+ *  coach to have an ACTIVE custom template (gated in availability + the
+ *  /app/onboarding/custom page), not just the KV flag. */
+export const IMPLEMENTED_METHODS = ["plan_ahead", "zero_based", "fifty_thirty_twenty", "custom"] as const satisfies readonly BudgetMethod[];
 
 /** Methodology-neutral display copy shared by the consumer picker and the
  *  coach settings cards. Plain language only — no trademarked method names. */
@@ -49,8 +50,10 @@ export const BUDGET_METHOD_INFO: Record<BudgetMethod, {
 
 /** Onboarding-flow route per implemented method. */
 export const METHOD_ONBOARDING_PATH: Record<(typeof IMPLEMENTED_METHODS)[number], string> = {
-  plan_ahead: "/app/onboarding/plan-ahead",
-  zero_based: "/app/onboarding/zero-based",
+  plan_ahead:          "/app/onboarding/plan-ahead",
+  zero_based:          "/app/onboarding/zero-based",
+  fifty_thirty_twenty: "/app/onboarding/fifty-thirty-twenty",
+  custom:              "/app/onboarding/custom",
 };
 
 export interface PlanAheadMethodData {
@@ -69,6 +72,59 @@ export interface ZeroBasedMethodData {
 export const zeroBasedMethodDataSchema = z.object({
   category_count:        z.number().int().nonnegative().default(0),
   income_assigned_cents: z.number().int().nonnegative().default(0),
+});
+
+export const FIFTY_THIRTY_TWENTY_BUCKETS = ["needs", "wants", "savings"] as const;
+export type FiftyThirtyTwentyBucket = (typeof FIFTY_THIRTY_TWENTY_BUCKETS)[number];
+
+/** 50/30/20 view of method_data: the three target percentages, stored as
+ *  INTEGERS summing to exactly 100 (CLAUDE.md rule — no float arithmetic at
+ *  the API boundary). Dollar targets are DERIVED from monthly_income_cents at
+ *  read time, never cached in the database, so an income change recomputes
+ *  them automatically. */
+export interface FiftyThirtyTwentyMethodData {
+  needs_target_pct: number;
+  wants_target_pct: number;
+  savings_target_pct: number;
+}
+
+export const fiftyThirtyTwentyMethodDataSchema = z.object({
+  needs_target_pct:   z.number().int().min(0).max(100).default(50),
+  wants_target_pct:   z.number().int().min(0).max(100).default(30),
+  savings_target_pct: z.number().int().min(0).max(100).default(20),
+});
+
+/** Per-bucket dollar target derived from income × stored percentage.
+ *  Null income → null targets (UI shows percentages only). */
+export function fiftyThirtyTwentyTargetCents(
+  monthlyIncomeCents: number | null,
+  pct: number,
+): number | null {
+  if (monthlyIncomeCents === null) return null;
+  return Math.round((monthlyIncomeCents * pct) / 100);
+}
+
+// ── Custom method (Sprint 4) ────────────────────────────────────────────────
+
+export const CUSTOM_TARGET_TYPES = ["fixed_amount", "percentage", "untargeted"] as const;
+export type CustomTargetType = (typeof CUSTOM_TARGET_TYPES)[number];
+
+/** Design-system color ramps a coach can pick for a custom bucket. Keys map
+ *  to Tailwind families in the UI components (never hardcoded hex). */
+export const CUSTOM_COLOR_RAMPS = ["teal", "amber", "coral", "purple", "pink", "blue", "green", "gray"] as const;
+export type CustomColorRamp = (typeof CUSTOM_COLOR_RAMPS)[number];
+
+/** Custom view of method_data: a pointer to the coach template the client's
+ *  snapshot came from plus a fast-lookup bucket count. The bucket structure
+ *  itself lives in custom_method_client_setup.template_snapshot. */
+export interface CustomMethodData {
+  template_id: string | null;
+  bucket_count: number;
+}
+
+export const customMethodDataSchema = z.object({
+  template_id:  z.string().nullable().default(null),
+  bucket_count: z.number().int().nonnegative().default(0),
 });
 
 /** Tolerant parser for the stored method_data JSON — missing fields default

@@ -544,6 +544,29 @@ export async function sendClientSetupResetEmail(input: {
 }
 
 /**
+ * Sent to a client when their coach customizes the custom-method template
+ * for them (per-client snapshot override, Sprint 4). Their bucket structure
+ * changed in place — no setup redo needed; recent transactions are re-sorted
+ * automatically.
+ */
+export async function sendClientTemplateUpdatedEmail(input: {
+  clientEmail: string;
+  clientName:  string | null;
+  coachName:   string;
+}): Promise<void> {
+  const firstName = (input.clientName ?? "there").split(" ")[0];
+  await billingEmail(
+    input.clientEmail,
+    `${input.coachName} updated your budget plan`,
+    `Hi ${escapeHtml(firstName ?? "there")}`,
+    `<p style="margin:0 0 16px;font-size:15px;color:#5B7567;line-height:1.6">${escapeHtml(input.coachName)} adjusted the buckets in your budget plan. Your recent transactions are being re-sorted into the updated buckets automatically — take a look when you have a moment.</p>`,
+    `${SITE_URL}/app`,
+    "See my updated plan →",
+    `template-updated/${input.clientEmail}/${new Date().toISOString().slice(0, 10)}`,
+  );
+}
+
+/**
  * Sent to the coach the moment a connected client completes budget setup.
  * The CTA deep-links to the client's row on the coach dashboard.
  */

@@ -126,12 +126,13 @@ resource. Models used: `@cf/mistral/mistral-7b-instruct-v0.1`,
 
 ## Ledger Shard History
 
-| Shard Name | Database ID | Date Range | Status |
+| Shard Name | Database ID | Buckets | Status |
 |---|---|---|---|
-| compound-ledger | `9de7edc2-1172-496d-92ea-0cffe3f0071a` | 2026-05-19 → present | current |
+| compound-ledger | `9de7edc2-1172-496d-92ea-0cffe3f0071a` | 0–255 (all) | current |
 
-New rows added here automatically by the LedgerRouter cron when a new shard
-is provisioned. Procedure documented in `docs/cloudflare-migration.md`.
+Sharding is a user-hash bucket split through `lib/db/ledger.ts` (`BUCKET_MAP`).
+Add a row here by hand when a shard is provisioned. Procedure:
+`docs/ledger-sharding-runbook.md`.
 
 ## Cron Triggers
 
@@ -156,13 +157,10 @@ is provisioned. Procedure documented in `docs/cloudflare-migration.md`.
 
 - Terraform is intentionally not used at this stage. Re-evaluate when team
   size > 1 or infra complexity meaningfully grows.
-- To add a new ledger shard manually:
-  1. `wrangler d1 create compound-ledger-<n>`
-  2. Add binding `DB_LEDGER_<n>` to `wrangler.jsonc`
-  3. Apply schema with `wrangler d1 execute ... --file=src/db/schema/ledger.sql`
-  4. Update KV registry key `ledger:db:registry`
-  5. Add row to Ledger Shard History above
-  6. Commit `infra: provision compound-ledger-<n>`
+- To add a new ledger shard, follow `docs/ledger-sharding-runbook.md` (provision
+  → schema → bindings + `LedgerEnv`/`allLedgerShards` → backfill → `BUCKET_MAP`
+  flip → delta → delete). Add a row to Ledger Shard History above and commit
+  `infra: provision compound-ledger-<n>`.
 - All secrets via `wrangler secret put`. Never commit secret values.
 - Preview KV namespace ID is used automatically by wrangler for
   `wrangler dev` local development.

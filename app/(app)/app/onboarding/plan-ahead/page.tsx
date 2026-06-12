@@ -43,6 +43,7 @@ export default async function PlanAheadOnboardingPage() {
   // Sprint 2: a client resolved onto a different method goes to its flow.
   const resolvedMethod = await resolveClientBudgetMethod(env, user.id);
   if (resolvedMethod === "zero_based") redirect("/app/onboarding/zero-based");
+  if (resolvedMethod === "fifty_thirty_twenty") redirect("/app/onboarding/fifty-thirty-twenty");
 
   return (
     <div className="min-h-screen bg-brand-cream dark:bg-ink-900 flex items-start justify-center px-4 py-12">

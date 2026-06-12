@@ -123,10 +123,6 @@ describe("CacheService — static key helpers", () => {
     expect(CacheService.healthMetadataKey()).toBe("health:metadata");
   });
 
-  it("ledgerRegistryKey returns a fixed key", () => {
-    expect(CacheService.ledgerRegistryKey()).toBe("ledger:db:registry");
-  });
-
   it("maintenanceKey returns a fixed key", () => {
     expect(CacheService.maintenanceKey()).toBe("app:maintenance:active");
   });
@@ -155,7 +151,6 @@ describe("CacheService — static key helpers", () => {
       CacheService.coachPublicProfileKey("c"),
       CacheService.jwksKey(),
       CacheService.healthMetadataKey(),
-      CacheService.ledgerRegistryKey(),
       CacheService.maintenanceKey(),
     ];
     for (const key of keys) {

@@ -46,10 +46,13 @@ them safe and cheap.
 | Feature | Model | Where | Cached? |
 |---|---|---|---|
 | Transaction auto-categorization | `llama-3.1-8b-instruct-fast` (guided JSON via `response_format`) | Plaid queue consumer | Gateway 7d |
-| Weekly spending insight | `llama-3.1-8b-instruct-fast` | Dashboard (`lib/ai/insights.ts`) | KV 7d |
+| Weekly spending insight | `llama-3.1-8b-instruct-fast` | Dashboard — **method-routed** via `generateSpendingSummary` (`lib/ai/summaries/`); method-neutral fallback `lib/ai/insights.ts` | KV 7d |
 | Forecast narrative | `llama-3.1-8b-instruct-fast` | `/app/forecast` low weeks | KV 7d |
-| Anomaly narration | `llama-3.1-8b-instruct-fast` | Notification + email | No |
-| Re-engagement email copy | `llama-3.1-8b-instruct-fast` | Email queue consumer | KV 7d |
+| Anomaly narration | `llama-3.1-8b-instruct-fast` | Notification + email — **method-routed** via `generateAnomalyNarration` (`lib/ai/summaries/`); neutral fallback `lib/ai/anomaly-narration.ts` | No |
+| Re-engagement email copy | `llama-3.1-8b-instruct-fast` | Email queue consumer — **method-routed** via `generateReengagement` (`lib/ai/summaries/`); neutral fallback `lib/ai/reengage.ts` | KV per (user, week) 2d |
+| Coach session prep | `gpt-oss-120b` (`AI_MODELS.reasoning`) | `POST /api/coach/clients/[id]/session-prep` slide-over — **method-routed** via `generateSessionPrep` (`lib/ai/summaries/`) | KV 4h per (client, month) |
+| Zero-based transaction mapping | `llama-3.1-8b-instruct-fast` (guided JSON) | Lazy on `GET /api/zero-based/summary` | Gateway 7d |
+| 50/30/20 bucket mapping | `llama-3.1-8b-instruct-fast` (guided JSON) | Lazy on `GET /api/fifty-thirty-twenty/summary` | Gateway 7d |
 | Budget-health narrative | `llama-3.2-3b-instruct` | **Lazy** on first health-score read (`lib/ai/health-narrative.ts`) | DB per user/week |
 | Mid-month nudge subject | `llama-3.2-3b-instruct` | Nudge cron → email | No |
 | Monthly report narrative | `llama-3.1-8b-instruct-fast` | Monthly-report cron → email + `/app/reports` | No |
@@ -62,10 +65,40 @@ them safe and cheap.
 | Sanity content search | `bge-base-en-v1.5` + Vectorize | Marketing site search | Vectorize index |
 | Teen budget summary | `llama-3.1-8b-instruct-fast` | Family share link | KV 1mo |
 
+## Method-aware summaries (`lib/ai/summaries/` — Sprint 3)
+
+Four AI surfaces — spending summary, coach session prep, anomaly narration,
+re-engagement email — are routed by the client's resolved budget method
+(`resolveClientBudgetMethod`). Feature code calls ONLY the public API in
+`lib/ai/summaries/index.ts` (`generateSessionPrep`, `generateSpendingSummary`,
+`generateAnomalyNarration`, `generateReengagement`); the router dispatches to
+`lib/ai/summaries/<method>/{session-prep,spending-summary,anomaly-narration,re-engagement}.ts`.
+Rules:
+
+- **Adding a method = adding a folder** with the four standard generators and
+  registering it in `router.ts`. All four methods are registered as of
+  Sprint 4 (custom: `lib/ai/summaries/custom/`, which prompts with the
+  client's SNAPSHOT bucket names + descriptions + examples and references
+  buckets by their coach-given names — a bucket with no description/examples
+  is named but never interpreted). A method without generators raises
+  `MethodNotImplementedError` — surfaced as the generic "Unable to generate"
+  state, never a raw error.
+- **Output shapes are method-agnostic** (`SessionPrepOutput` etc. in
+  `shared/types.ts`); method-specific styling lives in each method's prompt,
+  which includes negative examples so one method's output never borrows
+  another's vocabulary.
+- **Method = null falls back to the method-neutral generators**
+  (`lib/ai/{insights,anomaly-narration,reengage}.ts`) so users without a
+  budget setup keep the pre-Sprint-3 experience; anomaly + re-engagement also
+  degrade there on any routing failure (they must always deliver copy).
+- **Any UI showing a method-routed summary shows a method badge** — the
+  session-prep response carries `method` and the slide-over renders it.
+
 ## Edge cases & rationale
 
-- **The live "weekly spending insight" is `lib/ai/insights.ts` (`generateInsight`)**
-  — NOT the deleted `spending-summary.ts`. Don't confuse them.
+- **The live "weekly spending insight" entry point is `generateSpendingSummary`
+  (`lib/ai/summaries/`)**, with `lib/ai/insights.ts` (`generateInsight`) as the
+  method-neutral generator — NOT the long-deleted `spending-summary.ts`.
 - **`/app/taxes` uses local `TAX_LINES` constants + manual routes**, never an AI
   suggester. No coach SAVE path ever calls a session-note summarizer — the
   note-summary feature is read-only (lazy `GET .../summary`, owning coach only,

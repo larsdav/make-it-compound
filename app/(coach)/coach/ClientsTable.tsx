@@ -8,6 +8,8 @@ import { fmtCentsRound } from "@/lib/format";
 import { nudgeClient } from "./actions";
 import {
   ClientBudgetDetailPanel,
+  CustomMiniCards,
+  FiftyThirtyTwentyMiniRings,
   SetupNudgeButton,
   SetupStatusBadge,
   ThreeBucketBar,
@@ -221,11 +223,14 @@ export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
                   </div>
                   {c.budgetSummary &&
                     ((c.budgetSummary.method === "plan_ahead" && c.budgetSummary.planAhead) ||
-                     (c.budgetSummary.method === "zero_based" && c.budgetSummary.zeroBased)) && (
+                     (c.budgetSummary.method === "zero_based" && c.budgetSummary.zeroBased) ||
+                     (c.budgetSummary.method === "fifty_thirty_twenty" && c.budgetSummary.fiftyThirtyTwenty) ||
+                     (c.budgetSummary.method === "custom" && c.budgetSummary.custom)) && (
                     <div className="flex items-center gap-3 mt-3">
-                      {c.budgetSummary.method === "plan_ahead"
-                        ? <ThreeBucketBar summary={c.budgetSummary} />
-                        : <ZeroBasedMiniBars summary={c.budgetSummary} />}
+                      {c.budgetSummary.method === "plan_ahead" && <ThreeBucketBar summary={c.budgetSummary} />}
+                      {c.budgetSummary.method === "zero_based" && <ZeroBasedMiniBars summary={c.budgetSummary} />}
+                      {c.budgetSummary.method === "fifty_thirty_twenty" && <FiftyThirtyTwentyMiniRings summary={c.budgetSummary} />}
+                      {c.budgetSummary.method === "custom" && <CustomMiniCards summary={c.budgetSummary} />}
                       <button
                         type="button"
                         onClick={() => setExpandedId((prev) => (prev === c.customerId ? null : c.customerId))}
@@ -242,7 +247,7 @@ export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
                     </div>
                   )}
                   {expandedId === c.customerId &&
-                    (c.budgetSummary?.method === "plan_ahead" || c.budgetSummary?.method === "zero_based") && (
+                    (c.budgetSummary?.method === "plan_ahead" || c.budgetSummary?.method === "zero_based" || c.budgetSummary?.method === "fifty_thirty_twenty") && (
                     <ClientBudgetDetailPanel
                       clientId={c.customerId}
                       clientName={c.fullName}
@@ -275,7 +280,9 @@ export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
                 const sessionOverdue = c.nextSessionAt && new Date(c.nextSessionAt) <= new Date();
                 const isPlanAhead = c.budgetSummary?.method === "plan_ahead";
                 const isZeroBased = c.budgetSummary?.method === "zero_based";
-                const hasMethodDetail = isPlanAhead || isZeroBased;
+                const isFiftyThirtyTwenty = c.budgetSummary?.method === "fifty_thirty_twenty";
+                const isCustom = c.budgetSummary?.method === "custom";
+                const hasMethodDetail = isPlanAhead || isZeroBased || isFiftyThirtyTwenty || isCustom;
                 const expanded = expandedId === c.customerId;
                 return (
                   <Fragment key={c.customerId}>
@@ -301,6 +308,8 @@ export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
                         <SetupStatusBadge summary={c.budgetSummary} />
                         {isPlanAhead && c.budgetSummary?.planAhead && <ThreeBucketBar summary={c.budgetSummary} />}
                         {isZeroBased && c.budgetSummary?.zeroBased && <ZeroBasedMiniBars summary={c.budgetSummary} />}
+                        {isFiftyThirtyTwenty && c.budgetSummary?.fiftyThirtyTwenty && <FiftyThirtyTwentyMiniRings summary={c.budgetSummary} />}
+                        {isCustom && c.budgetSummary?.custom && <CustomMiniCards summary={c.budgetSummary} />}
                         {c.budgetSummary && !c.budgetSummary.setupComplete && (
                           <SetupNudgeButton clientId={c.customerId} />
                         )}

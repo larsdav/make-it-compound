@@ -8,15 +8,25 @@
  */
 
 import type { CompoundEnv } from "@/lib/db/env";
-import type { ClientBudgetSummaryResponse, ClientZeroBasedSummaryResponse } from "@/schemas/api/responses";
+import type {
+  ClientBudgetSummaryResponse,
+  ClientCustomSummaryResponse,
+  ClientFiftyThirtyTwentySummaryResponse,
+  ClientZeroBasedSummaryResponse,
+} from "@/schemas/api/responses";
 import {
   computeBudgetSetupStatus,
   computeMonthActualsForUsers,
+  parseCustomMethodData,
+  parseFiftyThirtyTwentyMethodData,
   parseMethodData,
   parseZeroBasedMethodData,
   type BudgetSetupRow,
 } from "@/lib/budget-methods/setup";
 import { computeZeroBasedSpendForUsers } from "@/lib/budget-methods/zero-based/setup";
+import { computeFiftyThirtyTwentySpendForUsers, emptyBucketSpend } from "@/lib/budget-methods/fifty-thirty-twenty/setup";
+import { buildCustomMonthSummary } from "@/lib/budget-methods/custom/summary";
+import { FIFTY_THIRTY_TWENTY_BUCKETS, type FiftyThirtyTwentyBucket } from "@/lib/budget-methods/types";
 
 const CHUNK = 10;
 
@@ -76,16 +86,18 @@ export async function buildClientBudgetSummaries(
     const setupByUser = new Map<string, BudgetSetupRow>();
     for (const r of setups.results ?? []) {
       setupByUser.set(r.user_id, {
-        id:                 r.id,
-        userId:             r.user_id,
-        budgetMethod:       r.budget_method,
-        setupVersion:       r.setup_version,
-        monthlyIncomeCents: r.monthly_income_cents,
-        methodData:         parseMethodData(r.method_data),
-        zeroBasedData:      parseZeroBasedMethodData(r.method_data),
-        completedAt:        r.completed_at,
-        createdAt:          r.created_at,
-        updatedAt:          r.updated_at,
+        id:                    r.id,
+        userId:                r.user_id,
+        budgetMethod:          r.budget_method,
+        setupVersion:          r.setup_version,
+        monthlyIncomeCents:    r.monthly_income_cents,
+        methodData:            parseMethodData(r.method_data),
+        zeroBasedData:         parseZeroBasedMethodData(r.method_data),
+        fiftyThirtyTwentyData: parseFiftyThirtyTwentyMethodData(r.method_data),
+        customData:            parseCustomMethodData(r.method_data),
+        completedAt:           r.completed_at,
+        createdAt:             r.created_at,
+        updatedAt:             r.updated_at,
       });
     }
 
@@ -157,6 +169,89 @@ export async function buildClientBudgetSummaries(
       }
     }
 
+    // 50/30/20 enrichment for the chunk's 50/30/20 clients only.
+    const fttUserIds = ids.filter((uid) => setupByUser.get(uid)?.budgetMethod === "fifty_thirty_twenty");
+    const fttByUser = new Map<string, ClientFiftyThirtyTwentySummaryResponse>();
+    const fttSpendByUser = new Map<string, Record<FiftyThirtyTwentyBucket, number>>();
+    if (fttUserIds.length > 0) {
+      const fttSpend = await computeFiftyThirtyTwentySpendForUsers(fttUserIds, env, monthStart);
+      for (const uid of fttUserIds) {
+        const setup = setupByUser.get(uid)!;
+        const md = setup.fiftyThirtyTwentyData;
+        const income = setup.monthlyIncomeCents;
+        const spent = fttSpend.get(uid)?.spentByBucket ?? emptyBucketSpend();
+        fttSpendByUser.set(uid, spent);
+        const targetPct = { needs: md.needs_target_pct, wants: md.wants_target_pct, savings: md.savings_target_pct };
+        const actualPct = (bucket: FiftyThirtyTwentyBucket): number | null =>
+          income !== null && income > 0 ? Math.round((spent[bucket] / income) * 100) : null;
+        let mostOffTargetBucket: FiftyThirtyTwentyBucket | null = null;
+        let largestDelta = -1;
+        for (const bucket of FIFTY_THIRTY_TWENTY_BUCKETS) {
+          const actual = actualPct(bucket);
+          if (actual === null) continue;
+          const delta = Math.abs(actual - targetPct[bucket]);
+          if (delta > largestDelta) {
+            largestDelta = delta;
+            mostOffTargetBucket = bucket;
+          }
+        }
+        fttByUser.set(uid, {
+          monthlyIncomeCents: income,
+          needsTargetPct:     targetPct.needs,
+          wantsTargetPct:     targetPct.wants,
+          savingsTargetPct:   targetPct.savings,
+          needsActualPct:     actualPct("needs"),
+          wantsActualPct:     actualPct("wants"),
+          savingsActualPct:   actualPct("savings"),
+          mostOffTargetBucket,
+        });
+      }
+    }
+
+    // Custom enrichment for the chunk's custom-method clients only. Reuses
+    // the same shared month-summary the client dashboard renders from.
+    const customUserIds = ids.filter((uid) => setupByUser.get(uid)?.budgetMethod === "custom");
+    const customByUser = new Map<string, ClientCustomSummaryResponse>();
+    const customOverByUser = new Map<string, number>();
+    for (const uid of customUserIds) {
+      const s = await buildCustomMonthSummary(env, uid, monthStart);
+      if (!s) continue;
+      customOverByUser.set(uid, s.bucketsOverTarget);
+      const active = s.buckets.filter((b) => !b.bucket.archived);
+      let underCount = 0;
+      let mostOff: ClientCustomSummaryResponse["mostOffTargetBucket"] = null;
+      let largestAbsDelta = -1;
+      for (const b of active) {
+        if (b.targetCents === null) continue;
+        if (b.actualCents < b.targetCents) underCount += 1;
+        const delta = b.actualCents - b.targetCents;
+        if (Math.abs(delta) > largestAbsDelta) {
+          largestAbsDelta = Math.abs(delta);
+          mostOff = {
+            name:       b.bucket.name,
+            deltaCents: delta,
+            deltaPct:   b.targetCents > 0 ? Math.round((delta / b.targetCents) * 100) : null,
+          };
+        }
+      }
+      customByUser.set(uid, {
+        templateName:       s.clientSetup.snapshot.name,
+        bucketCount:        active.length,
+        bucketsOverTarget:  s.bucketsOverTarget,
+        bucketsUnderTarget: underCount,
+        mostOffTargetBucket: mostOff,
+        topBuckets: [...active]
+          .sort((a, b) => (b.targetCents ?? 0) - (a.targetCents ?? 0))
+          .slice(0, 3)
+          .map((b) => ({
+            name:        b.bucket.name,
+            colorRamp:   b.bucket.color_ramp,
+            targetCents: b.targetCents,
+            actualCents: b.actualCents,
+          })),
+      });
+    }
+
     const actuals = await computeMonthActualsForUsers(ids, fixedByUser, env, monthStart);
 
     for (const uid of ids) {
@@ -167,7 +262,9 @@ export async function buildClientBudgetSummaries(
         daytodayActualCents:   act.daytodayActualCents,
         sinkingFundUpdatedAts: sinkingByUser.get(uid) ?? [],
         lastTransactionAt:     act.lastTransactionAt,
-        zeroBasedCategoriesOverBudget: zbByUser.get(uid)?.categoriesOverBudget ?? 0,
+        zeroBasedCategoriesOverBudget:  zbByUser.get(uid)?.categoriesOverBudget ?? 0,
+        fiftyThirtyTwentySpendByBucket: fttSpendByUser.get(uid),
+        customBucketsOverTarget:        customOverByUser.get(uid) ?? 0,
       });
 
       const summary: ClientBudgetSummaryResponse = {
@@ -191,6 +288,12 @@ export async function buildClientBudgetSummaries(
       }
       if (setup?.budgetMethod === "zero_based") {
         summary.zeroBased = zbByUser.get(uid);
+      }
+      if (setup?.budgetMethod === "fifty_thirty_twenty") {
+        summary.fiftyThirtyTwenty = fttByUser.get(uid);
+      }
+      if (setup?.budgetMethod === "custom") {
+        summary.custom = customByUser.get(uid);
       }
       out.set(uid, { summary, lastTransactionAt: act.lastTransactionAt });
     }

@@ -110,9 +110,16 @@ export type AuditAction =
   | "budget_setup.method.selected"
   | "budget_setup.zero_based_categories.saved"
   | "zero_based.mapping.saved"
+  // 50/30/20 (Sprint 3)
+  | "budget_setup.fifty_thirty_twenty_percentages.saved"
+  | "budget_setup.fifty_thirty_twenty_categories.saved"
+  | "fifty_thirty_twenty.mapping.saved"
   // Coach methodology (Sprint 2)
   | "coach.settings.methodology.updated"
   | "coach.client.budget_method.updated"
+  | "coach.custom_method.updated"
+  | "coach.custom_method.client_override"
+  | "custom_method.mapping.saved"
   // Legal acceptance (versioned). The corresponding profiles row carries
   // the durable {kind}_accepted_at + {kind}_version columns; this audit
   // entry is the tamper-evident proof of when/what was accepted.
@@ -248,7 +255,11 @@ export type ResourceType =
   | "budget_setup"
   | "coach_settings"
   | "coach_connection"
-  | "zero_based_transaction_mapping";
+  | "zero_based_transaction_mapping"
+  | "fifty_thirty_twenty_mapping"
+  | "custom_method_template"
+  | "custom_method_mapping"
+  | "custom_method_client_setup";
 
 export interface AuditEntry {
   userId: string | null;

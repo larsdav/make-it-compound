@@ -40,7 +40,7 @@ const eslintConfig = defineConfig([
       // Any NEW direct `env.DB_LEDGER` access is a regression that would silently
       // bypass BUCKET_MAP. Matches property access only, so the binding's TYPE
       // declarations (DB_LEDGER: D1Database) and DB_LEDGER_ID are unaffected;
-      // lib/db/ledger.ts, ledger-router.ts, and tests are exempt (overrides below).
+      // lib/db/ledger.ts and tests are exempt (overrides below).
       "no-restricted-syntax": ["error", {
         selector: "MemberExpression[property.name='DB_LEDGER']",
         message:
@@ -49,9 +49,9 @@ const eslintConfig = defineConfig([
     },
   },
   {
-    // The ledger resolver + the (currently-unused) date-range router are the
-    // ONE place raw DB_LEDGER access is correct — they ARE the seam.
-    files: ["lib/db/ledger.ts", "lib/db/ledger-router.ts"],
+    // The ledger resolver is the ONE place raw DB_LEDGER access is correct —
+    // it IS the seam.
+    files: ["lib/db/ledger.ts"],
     rules: { "no-restricted-syntax": "off" },
   },
   {

@@ -1,15 +1,25 @@
-# Budget Methods (Sprint 1: Plan Ahead · Sprint 2: coach methodology + zero-based)
+# Budget Methods (Sprint 1: Plan Ahead · Sprint 2: coach methodology + zero-based · Sprint 3: 50/30/20 + method-aware AI · Sprint 4: custom coach-defined method)
 
 Budget methods make the budgeting *methodology* a first-class concept: one
 `budget_setup` row per user records which method they budget with, with
 method-specific fields in a JSON column and queryable shared concepts
-(fixed bills, sinking funds, zero-based categories) in their own tables.
+(fixed bills, sinking funds, zero-based categories, 50/30/20 example
+categories) in their own tables.
 Sprint 1 shipped the three-bucket plan (fixed bills / day-to-day spending /
 sinking funds) and its flow at `/app/onboarding/plan-ahead`. Sprint 2 adds
 coach-level methodology settings (default + per-client override), the
 zero-based method (`/app/onboarding/zero-based` + dashboard view + AI
 transaction mapping), the consumer method picker, and method-carrying coach
-invites.
+invites. Sprint 3 adds the 50/30/20 method
+(`/app/onboarding/fifty-thirty-twenty` + ring dashboard + AI bucket mapping +
+coach mini-ring card) and the method-aware AI summary system
+(`lib/ai/summaries/` — session prep, spending summary, anomaly narration,
+re-engagement, all routed by the client's resolved method; detail in
+[specs/ai-features.md](ai-features.md)). Sprint 4 adds the custom method —
+a coach-DEFINED framework: the coach builds a bucket template at
+`/coach/settings/methodology/custom`, clients onboard at
+`/app/onboarding/custom` against a SNAPSHOT of it, with dynamic AI bucket
+mapping, a per-client template override, and custom AI summary generators.
 
 ## Invariants
 
@@ -34,12 +44,21 @@ invites.
   and new direct connections inherit the new default. Invites SNAPSHOT the
   coach's settings at creation (`client_invitations.budget_method` +
   `allow_client_choice`).
-- **Zero-based availability is a KV kill-switch**, not a feature_flags row
-  (that system was removed): `flag:budget_methodology_zero_based` = `"1"` in
-  `KV_CACHE` enables it; unset/anything else = disabled (fail closed).
-  The flag gates NEW entry only (picker options, coach settings options,
-  flow entry); existing zero-based users keep functioning if it's flipped
-  off (`lib/budget-methods/availability.ts`).
+- **Zero-based, 50/30/20, and custom availability are KV kill-switches**, not
+  feature_flags rows (that system was removed):
+  `flag:budget_methodology_zero_based` / `flag:budget_methodology_fifty_thirty_twenty`
+  / `flag:budget_methodology_custom`
+  = `"1"` in `KV_CACHE` enables; unset/anything else = disabled (fail
+  closed). The flags gate NEW entry only (picker options, coach settings
+  options, flow entry); existing users on a flagged method keep functioning
+  if it's flipped off (`lib/budget-methods/availability.ts`).
+- **Custom has a SECOND availability gate:** beyond the flag, a client can
+  be onboarded onto (or defaulted/assigned to) custom only when their coach
+  has an ACTIVE `custom_method_templates` row
+  (`coachHasActiveCustomTemplate` / `customAvailableForClient`). No coach or
+  no active template → the picker shows custom as unavailable and
+  `/app/onboarding/custom` redirects to the method picker; the API rejects
+  with `method_unavailable` / `no_coach_template`.
 - **Methodology-neutral UI language by default.** Client-facing copy says
   "your budget", "your setup", "your plan". Method-internal terms are fine
   inside that method's own flows. The trademarked name "Plan Ahead Method"
@@ -50,10 +69,92 @@ invites.
   `budget_setup.method_data` — Plan Ahead: `daytoday_budget_cents`,
   `fixed_total_cents`, `sinking_total_cents`; zero-based summary stats:
   `category_count`, `income_assigned_cents` (the categories themselves are
-  rows in `zero_based_categories`). Parsed tolerantly (`parseMethodData` /
-  `parseZeroBasedMethodData`): missing/corrupt fields read as 0, never
-  throw. `dbUpsertBudgetSetup` merges patches over the RAW stored JSON so
-  one method's writes never inject the other method's zero-fields.
+  rows in `zero_based_categories`); 50/30/20: `needs_target_pct`,
+  `wants_target_pct`, `savings_target_pct`. Parsed tolerantly
+  (`parseMethodData` / `parseZeroBasedMethodData` /
+  `parseFiftyThirtyTwentyMethodData`): missing/corrupt fields read as 0 (or
+  the classic 50/30/20 defaults), never throw. Custom: `template_id` +
+  `bucket_count` (`parseCustomMethodData`; the bucket structure itself lives
+  in `custom_method_client_setup.template_snapshot`). `dbUpsertBudgetSetup`
+  merges patches over the RAW stored JSON so one method's writes never
+  inject another method's fields.
+- **50/30/20 percentages are INTEGERS summing to exactly 100.** The sliders
+  redistribute proportionally with a rounding fix-up
+  (`lib/budget-methods/fifty-thirty-twenty/percentages.ts`); the API rejects
+  any other sum with the stable code `percentages_invalid` (percentages
+  route AND the complete route re-check). No float arithmetic at the API
+  boundary — `Math.round()` before persisting.
+- **50/30/20 dollar targets are DERIVED at read time** —
+  `fiftyThirtyTwentyTargetCents(monthly_income_cents, pct)` — and never
+  stored, so an income change recomputes them everywhere instantly. Null
+  income → null targets (UI shows percentages only; the over-budget status
+  check is skipped).
+- **50/30/20 mapping is bucket-first.** `fifty_thirty_twenty_mappings`
+  (UNIQUE user_id+transaction_id) assigns a transaction to one of the three
+  buckets; `category_id` is an optional soft link to the user's example
+  categories (ON DELETE SET NULL) — a transaction with a bucket but no
+  category still counts toward the bucket's actual. Manual always wins (AI
+  inserts `INSERT OR IGNORE`; manual upserts over AI). AI mapping is LAZY on
+  the summary read with the same caps + 0.7 confidence threshold as
+  zero-based, via the method's own prompt file
+  (`lib/budget-methods/fifty-thirty-twenty/{categorize,prompts}.ts`); an
+  unknown category_id from the model degrades to bucket-only.
+- **Custom clients run on a TEMPLATE SNAPSHOT, never the live template.**
+  Completing custom setup copies the coach's template + non-archived buckets
+  into `custom_method_client_setup.template_snapshot` (JSON, zod-validated by
+  `templateSnapshotSchema`). Every client surface — dashboard, AI mapping,
+  AI summaries, coach detail — reads the snapshot, so a coach editing their
+  template never changes an existing client's structure. The ONE cascading
+  field is `color_ramp`: purely visual, read live by id
+  (`bucketsWithLiveColors`) when the bucket still exists on the template.
+- **Per-client override rewrites the snapshot for THAT client only**
+  (`POST /api/coach/clients/[clientId]/custom-template-override`). The
+  global template is untouched. Removed buckets with mappings stay in the
+  snapshot as `archived` ("Archived bucket" label); the client's personalized
+  targets survive except for buckets whose target definition the coach
+  changed (those rows are cleared so the new coach target takes effect).
+  Side effects: the last 30 days of NON-manual mappings are recategorized
+  against the new buckets (fire-and-forget, written as
+  `source='override-recat'`, historical mappings never deleted) and the
+  client is emailed (`sendClientTemplateUpdatedEmail`). Audit:
+  `coach.custom_method.client_override` with the bucket-level diff.
+- **Custom buckets are archived, never deleted, once mapped.** Both the
+  global template save and the per-client override soft-archive
+  (`is_archived` / snapshot `archived`) any removed bucket that
+  `custom_method_mappings` references; only unmapped buckets hard-delete.
+  Archived buckets render with an "Archived bucket" label and are excluded
+  from new snapshots, AI mapping, and the assignable pill list.
+- **Custom bucket ids are STABLE across edits.** The builder round-trips
+  bucket ids; the save matches by id (mappings + client targets stay
+  attached); payload buckets without an id are inserts.
+- **Custom effective targets:** the client's personalized
+  `custom_method_bucket_targets` row wins; otherwise derive from the coach's
+  bucket (`fixed_amount` cents, or `percentage × monthly_income_cents`,
+  derived at read time — never stored); untargeted buckets without a
+  personal target have no target. Allocation rule at completion: all buckets
+  targeted → targets must sum EXACTLY to income (`allocation_mismatch`);
+  any untargeted bucket → positive remainder allowed (the dashboard's
+  "unallocated" virtual bucket), over-allocation rejected.
+- **Custom AI mapping is fully dynamic per client** — the prompt lists the
+  SNAPSHOT buckets' names + descriptions + example transactions, and the
+  guided-JSON response format enum-constrains `bucket_id` to the client's
+  real bucket ids (`lib/budget-methods/custom/{categorize,prompts}.ts`).
+  **Confidence threshold 0.7 default, 0.8 when the chosen bucket has NO
+  example transactions** (less context → demand more certainty). Below
+  threshold → unmapped for manual review; near-misses (within 0.05) are
+  logged (`near_threshold_discard`, no PII) as threshold-tuning data.
+  Manual always wins; lazy mapping on the summary read (`?map=0` skips).
+- **Custom AI summaries reference buckets by their coach-given names.**
+  The four generators in `lib/ai/summaries/custom/` feed bucket name +
+  description + examples into the prompt; a bucket with neither description
+  nor examples is referenced by NAME ONLY and the model is told not to
+  assume what it represents. Never another method's vocabulary.
+- **Method-aware AI summaries route through `lib/ai/summaries/` ONLY.**
+  Session prep, spending summary, anomaly narration, and re-engagement copy
+  resolve the client's method and dispatch to
+  `lib/ai/summaries/<method>/`; output shapes are method-agnostic; any UI
+  showing a routed summary shows a method badge (the session-prep slide-over
+  badge). Full contract: [specs/ai-features.md](ai-features.md).
 - **One `budget_setup` row per user** (UNIQUE user_id); all writes via
   `dbUpsertBudgetSetup`.
 - **The zero-based invariant: assigned == income, exactly.** The categories
@@ -86,9 +187,11 @@ invites.
   `not_started` (no row) → `in_progress` (row, `completed_at IS NULL`) →
   `over_budget` (Plan Ahead: month's day-to-day actual >
   `daytoday_budget_cents × 1.05`, skipped at target 0; zero-based: any
-  category's month spend > its budget) → `needs_attention` (any sinking fund
-  `updated_at` ≥ 30 days old, OR last transaction ≥ 14 days old or none
-  ever) → `on_track`.
+  category's month spend > its budget; 50/30/20: any bucket's month spend >
+  its derived $ target × 1.05, skipped when income is null; custom: any
+  bucket's month spend > its effective target × 1.05, untargeted buckets
+  never count) → `needs_attention` (any sinking fund `updated_at` ≥ 30 days
+  old, OR last transaction ≥ 14 days old or none ever) → `on_track`.
 - **Coach surfaces are read-only on setup data, with ONE sanctioned
   exception:** the explicit method change with `forceReset` on
   `POST /api/coach/clients/[clientId]/budget-method`. It soft-resets the
@@ -102,15 +205,18 @@ invites.
 - **All setup writes are audit-logged** (Sprint 1 actions plus
   `budget_setup.method.selected`, `budget_setup.zero_based_categories.saved`,
   `zero_based.mapping.saved`, `coach.settings.methodology.updated`,
-  `coach.client.budget_method.updated`).
+  `coach.client.budget_method.updated`; Sprint 4:
+  `coach.custom_method.updated`, `coach.custom_method.client_override`,
+  `custom_method.mapping.saved`).
 - **Roster wire contract:** `budgetSummary` stays `.optional()`; `planAhead`
-  / `zeroBased` sub-objects are present only for their own method.
+  / `zeroBased` / `fiftyThirtyTwenty` / `custom` sub-objects are present only
+  for their own method.
 - Sprint 1 invariants unchanged: setup-nudge KV rate limit (`rate_limited`),
   first-completion-only coach email (both methods' complete routes),
   day-to-day actual via `computeMonthActualsForUsers`, clean-replace screen
   saves.
 
-## Data model (`compound-core` 0083 + 0084; `compound-sessions` 0085)
+## Data model (`compound-core` 0083 + 0084 + 0086 + 0087; `compound-sessions` 0085)
 
 - `budget_setup`, `sinking_funds`, `fixed_bills` — Sprint 1 (0083).
 - `coach_settings` (0084) — coach_id UNIQUE FK profiles,
@@ -126,6 +232,34 @@ invites.
   (user_id, transaction_id).
 - `client_invitations.budget_method` + `allow_client_choice` (0085,
   compound-sessions) — snapshot at invite creation.
+- `fifty_thirty_twenty_categories` (0086) — id, user_id, bucket (CHECKed
+  needs|wants|savings), name, sort_order. Example categories: AI-mapping
+  hints + optional sub-category labels, NOT envelope budgets. Clean-replaced
+  by the onboarding save.
+- `fifty_thirty_twenty_mappings` (0086) — transaction_id is the LEDGER row
+  id (cross-DB, app-enforced); bucket CHECKed; category_id nullable FK with
+  SET NULL; `source` 'manual' | 'ai' | 'rule'; UNIQUE (user_id,
+  transaction_id).
+- `custom_method_templates` (0087) — id, coach_id FK profiles, name,
+  description, is_active. ONE active template per coach (partial unique
+  index on coach_id WHERE is_active = 1).
+- `custom_method_buckets` (0087) — id, template_id FK CASCADE, name,
+  description, target_type (CHECKed fixed_amount|percentage|untargeted),
+  target_value (cents / integer % / NULL), example_transactions (JSON string
+  array — AI hints), color_ramp (design-system ramp key:
+  teal|amber|coral|purple|pink|blue|green|gray), sort_order, is_archived
+  (soft delete — see invariant).
+- `custom_method_client_setup` (0087) — UNIQUE user_id, template_id FK,
+  template_snapshot (JSON copy of template + buckets at setup/override
+  time — the client's source of truth).
+- `custom_method_bucket_targets` (0087) — UNIQUE (user_id, bucket_id);
+  the client's personalized $ target per bucket. bucket_id is
+  APPLICATION-ENFORCED (no FK — per-client override buckets exist only in
+  that client's snapshot).
+- `custom_method_mappings` (0087) — transaction_id is the LEDGER row id
+  (cross-DB, app-enforced); bucket_id app-enforced (snapshot reason);
+  `source` 'manual' | 'ai' | 'rule' | 'override-recat'; nullable
+  `confidence`; UNIQUE (user_id, transaction_id).
 
 ## Flows
 
@@ -168,16 +302,109 @@ lazy AI mapping pass (`?map=0` skips it after a manual assign).
 Reassigning dollars between categories mid-month is deferred (tracked in
 mobile/docs/session-handoff.md).
 
+**50/30/20 setup (`/app/onboarding/fifty-thirty-twenty`)** — single client
+component, 5 internal steps (gated like the other flows + the 50/30/20 flag
+for NEW entry; mid-setup users may continue if the flag flips off):
+1. *Connect accounts* — same as the other methods (skipped/skippable).
+2. *Income* — `POST .../income` (monthly take-home, ≥ $0.01).
+3. *Percentages* — three sliders (integers, always summing to 100 via
+   proportional redistribution), presets ("Classic 50/30/20", "Aggressive
+   saver 60/20/20", "Debt focus 50/20/30", implicit Custom), live $ readouts
+   derived from income, plain-language bucket helper copy →
+   `POST .../percentages` (rejects non-100 with `percentages_invalid`).
+4. *Category examples* — per-bucket default chips (8 needs / 7 wants /
+   5 savings) the user can remove, add to, or move between buckets
+   (dropdown) → `GET`/`POST .../categories` (GET = resume incl. saved
+   percentages; ≥ 1 category required — they seed the AI mapper).
+5. *Summary* — three target rings ($ centered, % below) →
+   `POST .../complete` (re-verifies income + sum==100, stamps completed_at,
+   first-completion coach email) → `/app`.
+
+**50/30/20 dashboard** — `/app` renders `FiftyThirtyTwentyDashboard`
+(self-fetch `GET /api/fifty-thirty-twenty/summary`) for completed 50/30/20
+users: three bucket rings (outer ring = target, inner fill = actual progress,
+status color green &lt;90% / amber 90–110% / coral &gt;110% of target), a stacked
+actual-distribution bar ("am I balanced?"), and the recent-transaction list
+with a colored bucket pill per row — changing the pill posts
+`POST /api/fifty-thirty-twenty/mappings` (manual wins over AI). The summary
+GET runs the lazy AI bucket-mapping pass (`?map=0` skips it after a manual
+assign).
+
+**Custom template builder (`/coach/settings/methodology/custom`)** — coach/
+admin-gated + custom flag; linked from the methodology settings page.
+Two panels: template metadata (framework name, client-facing description,
+active toggle) and the bucket builder (HTML5 drag-to-reorder; per bucket:
+name, helper description, target type fixed $/% of income/none, target
+value, example-transaction chips with a 3+ recommendation, design-system
+color-ramp picker, delete). Hard validation: ≥ 2 buckets, unique names
+(case-insensitive), percentage buckets sum ≤ 100, coherent target values
+(`validateTemplateInput` codes `duplicate_bucket_names`,
+`percentage_sum_exceeded`, `target_value_invalid`, `too_few_buckets`).
+Soft warnings (returned, non-blocking): buckets without examples, similar
+bucket names ("Savings" vs "Save" — containment or ≥ 70% shared prefix).
+"Preview as client" renders a read-only mock of the onboarding allocation
+screen (sample $5,000 income) — no save. Backed by
+`GET/POST /api/coach/settings/methodology/custom` (POST = atomic template +
+buckets upsert in one D1 batch; audited `coach.custom_method.updated`).
+Saving never cascades onto existing clients (snapshots; color excepted).
+
+**Custom setup (`/app/onboarding/custom`)** — single client component,
+5 internal steps (gated like the other flows + the custom flag for NEW entry
++ the active-coach-template gate, which redirects to the picker when unmet):
+1. *Connect accounts* — same as the other methods (skipped/skippable).
+2. *Income* — `POST /api/onboarding/custom/income` (monthly take-home,
+   ≥ $0.01; method stamped 'custom').
+3. *Introduction* — "Your coach uses [Template name]" + the coach's own
+   description + "Here's how it works" bucket list (color dots, helper
+   text). Data: `GET /api/onboarding/custom/template` (live coach template +
+   resume state; 409 `no_coach_template` when unavailable).
+4. *Bucket allocations* — per bucket: name (large), description (helper),
+   coach's target framing (fixed $ shown and prefilled editable; % shown
+   with the computed $ from the client's income; untargeted = optional
+   input), running Income / Total assigned / Remaining footer
+   (color-coded). All-targeted templates must reach exactly $0 remaining;
+   any untargeted bucket allows a positive remainder (becomes the
+   dashboard's "unallocated" virtual bucket); over-allocation blocked.
+5. *Summary* — bucket cards in the coach's colors with the chosen targets +
+   "0% used", coach badge → `POST /api/onboarding/custom/complete`
+   (re-validates against the ACTIVE template, snapshots it into
+   `custom_method_client_setup`, replaces `custom_method_bucket_targets`,
+   stamps method_data {template_id, bucket_count} + completed_at,
+   first-completion coach email) → `/app`.
+
+**Custom dashboard** — `/app` renders `CustomDashboard` (self-fetch
+`GET /api/custom/summary`) for completed custom users. Layout adapts to the
+coach's bucket count: 2–3 side-by-side cards, 4–6 grid, 7+ compact list.
+Per bucket card: name in the bucket's color ramp, effective target $,
+actual $ this month, progress bar, transaction count. Header shows the
+template name + the unallocated amount when positive. Recent transactions
+carry a colored bucket pill — changing it posts `POST /api/custom/mappings`
+(manual wins over AI; archived buckets stay selectable for historical
+re-labeling). The summary GET runs the lazy AI pass (`?map=0` skips).
+
 **Coach methodology settings (`/coach/settings/methodology`)** — radio cards
 + client-choice toggle backed by `GET/POST /api/coach/settings/methodology`
 (role-gated coach/admin; POST validates the default against available
-methods; audited). Linked from the settings tab strip.
+methods; defaulting to custom additionally requires the coach's active
+template; audited). Linked from the settings tab strip; links on to the
+custom builder when the flag is enabled.
 
 **Per-client override** — the roster detail panel
 (`ClientBudgetDetailPanel`) shows a "Budget method" row with an Edit form;
 changing methods on a setup-complete client surfaces the redo warning and an
 opt-in reset checkbox → `POST .../budget-method` (gate: real active
-connection, admin bypass refused).
+connection, admin bypass refused; assigning custom requires the coach's
+active template).
+
+**Per-client custom template override** — for custom-method clients the
+detail panel adds a "Customize template for this client" editor prefilled
+from the client's SNAPSHOT (full bucket shape rides on the `custom`
+sub-object of `GET .../budget-setup`). The coach can rename buckets, change
+targets/descriptions/examples/colors, and add or remove buckets for this
+client only → `POST .../custom-template-override` (full template+buckets
+body, same validation as the global endpoint). On save: snapshot rewritten,
+changed-target personal rows cleared, 30-day recategorization kicked off
+(status copy "recategorizing their recent transactions…"), client emailed.
 
 **Coach invites** — `createCoachInvitation` snapshots coach_settings into
 the invitation; `redeemInvitation` stamps `coach_connections.budget_method`
@@ -189,6 +416,25 @@ clients (per-chunk: categories + `computeZeroBasedSpendForUsers`) with
 income, category count, over-budget count, largest overrun, and top-3
 groups by budget (the client-card mini-bars). The detail endpoint
 (`GET .../budget-setup`) gains the `zeroBased` sub-object + `methodOverride`.
+Sprint 3: 50/30/20 clients get a `fiftyThirtyTwenty` roster sub-object
+(income, three target + actual percentages, `mostOffTargetBucket` = largest
+|actual − target| delta) rendered as three mini rings + an off-target badge
+(`FiftyThirtyTwentyMiniRings`), and a detail sub-object (per-bucket
+target/actual cents + pct, unmapped count) in the accordion panel.
+Sprint 4: custom clients get a `custom` roster sub-object (template name,
+bucket count, buckets over/under target, `mostOffTargetBucket` = largest
+|actual − target| with delta cents + pct, top-3 buckets by target $)
+rendered as colored mini-chips + an off-target badge (`CustomMiniCards`),
+and a detail sub-object (full snapshot buckets with effective target +
+actual, unmapped count) feeding both the read view and the override editor.
+
+**Method-aware session prep (Sprint 3)** — the slide-over's
+`POST .../session-prep` delegates to `generateSessionPrep`
+(`lib/ai/summaries/`), which routes to the resolved method's prompt template
+(Plan Ahead: bucket framing; zero-based: category-$ framing; 50/30/20:
+percentage framing). The response carries `method` (`.optional()` on the
+wire) and the slide-over shows it as a badge. KV cache 4h per
+(client, month); pre-Sprint-3 cached entries parse with `method: null`.
 
 ## Edge cases
 
@@ -211,6 +457,42 @@ groups by budget (the client-card mini-bars). The detail endpoint
   client cannot submit or complete.
 - AI budget exhausted / model failure → transactions stay unmapped (manual
   picker still works); the dashboard never blocks on AI.
+- Slider rounding (50.0 + 30.0 + 20.0 ≠ 100 float drift) → impossible by
+  construction: percentages are integers and `redistributePercentages`
+  normalizes the sum to exactly 100 on every move; the server re-checks.
+- Custom percentages that don't sum to 100 → continue disabled client-side +
+  server 400 `percentages_invalid`.
+- Income changes after 50/30/20 setup → dollar targets recompute on the fly
+  (derived, never stored).
+- 50/30/20 transaction with a bucket but no category → counts toward the
+  bucket's actual; just not sub-labeled in the UI.
+- Method-specific AI generator missing (none today — all four methods are
+  registered as of Sprint 4) → `MethodNotImplementedError` from the
+  summaries router; session prep surfaces the generic "Unable to generate"
+  503 `ai_unavailable`; anomaly / re-engagement / spending summary fall back
+  to the method-neutral generators (they must always deliver copy).
+- Coach edits template after clients completed setup → existing clients keep
+  their `template_snapshot`; only NEW setups see the change (color excepted).
+- Coach deletes a bucket with mapped transactions → soft-archived only;
+  historical mappings stay resolvable; UI shows "Archived bucket".
+- Template marked inactive mid-use → existing clients unaffected; new
+  signups blocked (`no_coach_template`); the builder warns the coach.
+- Bucket with 0 example transactions → AI maps on name + description only
+  with the threshold raised to 0.8.
+- Two similar bucket names ("Savings" / "Save") → builder warning at save
+  time (non-blocking).
+- Client edits a coach target during onboarding → respected; stored in
+  `custom_method_bucket_targets`, never written back to the template.
+- AI confidence 0.69 (just under threshold) → left unmapped, logged as
+  `near_threshold_discard` for threshold tuning.
+- Per-client override applied → last 30 days of NON-manual mappings re-run
+  as `source='override-recat'`; manual assignments and older history are
+  never touched.
+- Coach changes a bucket's color ramp → cascades live to every client still
+  carrying that bucket id (the one snapshot exception — purely visual).
+- AI summary borrowing another method's vocabulary → every method prompt
+  carries explicit negative examples ("Do NOT use … envelope categories /
+  buckets / percentage targets").
 
 ## Implementing files
 
@@ -238,9 +520,63 @@ Sprint 1 files unchanged, plus:
 - Tests: `__tests__/lib/budget-methods/{status,resolve}.test.ts` ·
   `__tests__/app/onboarding/actions.test.ts`
 
+Sprint 3 files:
+- `src/db/migrations/0086_fifty_thirty_twenty.sql`
+- `lib/budget-methods/fifty-thirty-twenty/{setup,percentages,categorize,prompts}.ts`
+  · `lib/budget-methods/types.ts` (buckets, pct schema, derived targets) ·
+  `lib/budget-methods/availability.ts` (50/30/20 flag)
+- `app/api/onboarding/fifty-thirty-twenty/{income,percentages,categories,complete}/route.ts`
+  · `app/api/fifty-thirty-twenty/{summary,mappings}/route.ts`
+- `app/(app)/app/onboarding/fifty-thirty-twenty/{page,FiftyThirtyTwentyFlow,loading}.tsx`
+  · `components/dashboard/fifty-thirty-twenty/FiftyThirtyTwentyDashboard.tsx`
+  · `app/(app)/app/page.tsx` (50/30/20 section)
+- `lib/ai/summaries/` (index, router, shared/, one folder per method ×
+  4 generators) · callers: `app/api/coach/clients/[clientId]/session-prep/route.ts`,
+  `app/api/insights/latest/route.ts`, `lib/anomaly-spending.ts`,
+  `src/workers/queue-consumer.ts` (reengage)
+- Coach: `lib/budget-methods/coach-summary.ts` (fiftyThirtyTwenty rollup) ·
+  `app/api/coach/clients/[clientId]/budget-setup/route.ts` ·
+  `app/(coach)/coach/{ClientBudgetPanel,ClientsTable}.tsx`
+- Skeletons: `components/skeletons/screens/FiftyThirtyTwentyOnboardingSkeleton.tsx`
+- Tests: `__tests__/lib/budget-methods/percentages.test.ts` ·
+  `__tests__/lib/ai/summaries-router.test.ts` · status test 50/30/20 cases
+
+Sprint 4 files:
+- `src/db/migrations/0087_custom_method.sql`
+- `lib/budget-methods/custom/{templates,setup,summary,categorize,prompts,recategorize}.ts`
+  · `lib/budget-methods/types.ts` (custom target types, color ramps, custom
+  method_data schema; custom joins `IMPLEMENTED_METHODS` +
+  `METHOD_ONBOARDING_PATH`) ·
+  `lib/budget-methods/availability.ts` (custom flag,
+  `coachHasActiveCustomTemplate`, `customAvailableForClient`) ·
+  `lib/budget-methods/setup.ts` (`parseCustomMethodData`, custom status arm)
+- `app/api/coach/settings/methodology/custom/route.ts` ·
+  `app/api/onboarding/custom/{template,income,complete}/route.ts` ·
+  `app/api/custom/{summary,mappings}/route.ts` ·
+  `app/api/coach/clients/[clientId]/custom-template-override/route.ts`
+- `app/(coach)/coach/settings/methodology/custom/{page,CustomTemplateBuilder,loading}.tsx`
+  · `app/(app)/app/onboarding/custom/{page,CustomFlow,loading}.tsx` ·
+  `components/dashboard/custom/CustomDashboard.tsx` ·
+  `app/(app)/app/page.tsx` (custom section)
+- `lib/ai/summaries/custom/{session-prep,spending-summary,anomaly-narration,re-engagement}.ts`
+  + router registration
+- Coach: `lib/budget-methods/coach-summary.ts` (custom rollup) ·
+  `app/api/coach/clients/[clientId]/budget-setup/route.ts` (custom detail) ·
+  `app/(coach)/coach/{ClientBudgetPanel,ClientsTable}.tsx` (`CustomMiniCards`,
+  `CustomDetailSection`, override editor) · `lib/email.ts`
+  (`sendClientTemplateUpdatedEmail`)
+- Skeletons: `components/skeletons/screens/{CustomTemplateBuilderSkeleton,CustomOnboardingSkeleton}.tsx`
+- Tests: `__tests__/lib/budget-methods/custom.test.ts` · status test
+  custom factory field
+
 ## Mobile parity
 
 The entire consumer + coach surface is REST-first (no Server Actions), so
 mobile can consume it as-is. The mobile *screens* (method picker, zero-based
-setup flow + dashboard, coach methodology settings, per-client override) are
-deferred — tracked in `mobile/docs/session-handoff.md` (2026-06-11 note).
++ 50/30/20 + custom setup flows + dashboards, coach methodology settings +
+custom template builder, per-client overrides, session-prep method badge)
+are deferred — tracked in `mobile/docs/session-handoff.md` (2026-06-11
+notes). New wire fields are `.optional()`
+(`budgetSummary.fiftyThirtyTwenty`, `budgetSummary.custom`,
+`sessionPrep.method`, budget-setup `fiftyThirtyTwenty` + `custom`) so older
+app builds degrade.

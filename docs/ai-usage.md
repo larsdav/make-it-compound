@@ -39,14 +39,15 @@ Plus the email plan-limit gate ([src/workers/queue-consumer.ts](../src/workers/q
 | # | Feature | File | Model | Where | Cache |
 |---|---|---|---|---|---|
 | 1 | Transaction auto-categorization | [lib/ai/categorize.ts](../lib/ai/categorize.ts) | `llama-3.1-8b-instruct-fast` (guided JSON via `response_format`) | Plaid queue consumer | Gateway 7d (low hit — batches unique). Per-sync cap + budget guard. |
-| 2 | Weekly spending insight | [lib/ai/insights.ts](../lib/ai/insights.ts) | `llama-3.1-8b-instruct-fast` | `GET /api/insights/latest` → dashboard | KV per ISO-week, household-scoped |
+| 2 | Weekly spending insight | [lib/ai/summaries/](../lib/ai/summaries/) (method-routed; neutral fallback [lib/ai/insights.ts](../lib/ai/insights.ts)) | `llama-3.1-8b-instruct-fast` | `GET /api/insights/latest` → dashboard | KV per ISO-week, household-scoped |
 | 3 | Forecast low-week narrative | [lib/ai/forecast-narrative.ts](../lib/ai/forecast-narrative.ts) | `llama-3.1-8b-instruct-fast` | `/app/forecast` negative weeks | KV per (user, week, bill-fingerprint) 7d |
-| 4 | Spending anomaly narration | [lib/ai/anomaly-narration.ts](../lib/ai/anomaly-narration.ts) | `llama-3.1-8b-instruct-fast` | Plaid queue → notification + email | None (one-shot) |
-| 5 | Re-engagement email copy | [lib/ai/reengage.ts](../lib/ai/reengage.ts) | `llama-3.1-8b-instruct-fast` | Email queue consumer | KV per (user, week) 2d |
+| 4 | Spending anomaly narration | [lib/ai/summaries/](../lib/ai/summaries/) (method-routed; neutral fallback [lib/ai/anomaly-narration.ts](../lib/ai/anomaly-narration.ts)) | `llama-3.1-8b-instruct-fast` | Plaid queue → notification + email | None (one-shot) |
+| 5 | Re-engagement email copy | [lib/ai/summaries/](../lib/ai/summaries/) (method-routed; neutral fallback [lib/ai/reengage.ts](../lib/ai/reengage.ts)) | `llama-3.1-8b-instruct-fast` | Email queue consumer | KV per (user, week) 2d |
 | 6 | Budget-health narrative | [lib/ai/health-narrative.ts](../lib/ai/health-narrative.ts) | `llama-3.2-3b-instruct` | **Lazy** — first `/api/health-score/latest` read, persisted to row | DB (per user/week) |
 | 7 | Mid-month nudge subject | [src/workers/cron/nudge.ts](../src/workers/cron/nudge.ts) | `llama-3.2-3b-instruct` | Nudge cron → email | None. **Activity-gated** — templated for inactive users. |
 | 8 | Monthly report narrative | [lib/reports/monthly.ts](../lib/reports/monthly.ts) | `llama-3.1-8b-instruct-fast` | Monthly-report cron + `/app/reports` | None. **Activity-gated** in the cron. |
 | 9 | Coach session brief | [lib/coach/session-brief.ts](../lib/coach/session-brief.ts) | `gpt-oss-120b` (`AI_MODELS.reasoning`) | `/coach/clients/[id]` + cadence cron | KV 4h |
+| 9a | Coach session prep | [lib/ai/summaries/](../lib/ai/summaries/) (method-routed) | `gpt-oss-120b` (`AI_MODELS.reasoning`) | `POST /api/coach/clients/[clientId]/session-prep` → dashboard slide-over | KV 4h per (client, month) |
 | 9b | Session note summary | [lib/ai/note-summary.ts](../lib/ai/note-summary.ts) | `gemma-4-26b-a4b-it` (`AI_MODELS.summarize`) | `GET /api/coach/clients/[clientId]/notes/[noteId]/summary` → notes-page callout | KV 24h per (coach, note) — short paraphrase only, never the note body; never written to D1 |
 | 10 | Coach bulk outreach personalization | [lib/coach/bulk-email.ts](../lib/coach/bulk-email.ts) | `gemma-4-26b-a4b-it` (`AI_MODELS.summarize`) | `/coach/outreach` | None. Hard-capped: 1 send/coach/day, ≤30 recipients. |
 | 10b | Ask Compound — classify | [lib/ai/ask.ts](../lib/ai/ask.ts) | `qwen3-30b-a3b-fp8` (`AI_MODELS.classify`) | `POST /api/ask` step 1 — intent + data-slice routing; doubles as the off-topic gate | KV 1h per sha256(question + sorted category names); Gateway 1h. **Per-user gated** (`withUserBudget`). |
@@ -54,6 +55,8 @@ Plus the email plan-limit gate ([src/workers/queue-consumer.ts](../src/workers/q
 | 11 | Semantic transaction search | [lib/ai/embeddings.ts](../lib/ai/embeddings.ts) | `bge-base-en-v1.5` + Vectorize | Transaction search | Vectorize index |
 | 12 | Sanity content search | [lib/ai/embeddings.ts](../lib/ai/embeddings.ts) | `bge-base-en-v1.5` + Vectorize | `GET /api/search` (public) | Vectorize index. KV-rate-limited per IP. |
 | 13 | Teen budget summary | [lib/ai/teen-summary.ts](../lib/ai/teen-summary.ts) | `llama-3.1-8b-instruct-fast` | `/share/[id]?view=teen` | KV per (share, month) 1mo |
+| 14 | Zero-based transaction mapping | [lib/budget-methods/zero-based/categorize.ts](../lib/budget-methods/zero-based/categorize.ts) | `llama-3.1-8b-instruct-fast` (guided JSON) | Lazy on `GET /api/zero-based/summary` | Gateway 7d. Capped ≤100 txns/call, confidence ≥ 0.7 |
+| 15 | 50/30/20 bucket mapping | [lib/budget-methods/fifty-thirty-twenty/categorize.ts](../lib/budget-methods/fifty-thirty-twenty/categorize.ts) | `llama-3.1-8b-instruct-fast` (guided JSON) | Lazy on `GET /api/fifty-thirty-twenty/summary` | Gateway 7d. Capped ≤100 txns/call, confidence ≥ 0.7 |
 
 ---
 

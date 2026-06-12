@@ -31,7 +31,14 @@ import {
   computeZeroBasedSpendForUsers,
   dbListZeroBasedCategories,
 } from "@/lib/budget-methods/zero-based/setup";
-import { BUDGET_METHODS, type BudgetMethod } from "@/lib/budget-methods/types";
+import { computeFiftyThirtyTwentySpendForUsers, emptyBucketSpend } from "@/lib/budget-methods/fifty-thirty-twenty/setup";
+import { buildCustomMonthSummary } from "@/lib/budget-methods/custom/summary";
+import {
+  BUDGET_METHODS,
+  FIFTY_THIRTY_TWENTY_BUCKETS,
+  fiftyThirtyTwentyTargetCents,
+  type BudgetMethod,
+} from "@/lib/budget-methods/types";
 import { logger } from "@/lib/log";
 import type { ClientBudgetSetupResponse } from "@/schemas/api/responses";
 
@@ -132,6 +139,48 @@ export async function GET(
         categories:           rows,
         categoriesOverBudget: rows.filter((r) => r.spentCents > r.budgetCents).length,
       };
+    }
+    if (setup.budgetMethod === "fifty_thirty_twenty") {
+      const spend = (await computeFiftyThirtyTwentySpendForUsers([clientId], env, monthStart)).get(clientId);
+      const spent = spend?.spentByBucket ?? emptyBucketSpend();
+      const md = setup.fiftyThirtyTwentyData;
+      const income = setup.monthlyIncomeCents;
+      const targetPct = { needs: md.needs_target_pct, wants: md.wants_target_pct, savings: md.savings_target_pct };
+      body.fiftyThirtyTwenty = {
+        buckets: FIFTY_THIRTY_TWENTY_BUCKETS.map((bucket) => ({
+          bucket,
+          targetPct:   targetPct[bucket],
+          targetCents: fiftyThirtyTwentyTargetCents(income, targetPct[bucket]),
+          actualCents: spent[bucket],
+          actualPct: income !== null && income > 0
+            ? Math.round((spent[bucket] / income) * 100)
+            : null,
+        })),
+        unmappedCount: spend?.unmapped.length ?? 0,
+      };
+    }
+    if (setup.budgetMethod === "custom") {
+      const summary = await buildCustomMonthSummary(env, clientId, monthStart);
+      if (summary) {
+        body.custom = {
+          templateName:        summary.clientSetup.snapshot.name,
+          templateDescription: summary.clientSetup.snapshot.description,
+          buckets: summary.buckets.map((b) => ({
+            id:                  b.bucket.id,
+            name:                b.bucket.name,
+            description:         b.bucket.description,
+            targetType:          b.bucket.target_type,
+            targetValue:         b.bucket.target_value,
+            exampleTransactions: b.bucket.example_transactions,
+            colorRamp:           b.bucket.color_ramp,
+            sortOrder:           b.bucket.sort_order,
+            archived:            b.bucket.archived,
+            targetCents:         b.targetCents,
+            actualCents:         b.actualCents,
+          })),
+          unmappedCount: summary.spend.unmapped.length,
+        };
+      }
     }
 
     void logCoachAccess({

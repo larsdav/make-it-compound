@@ -33,6 +33,22 @@ export type { ReengageCopy } from "./reengage";
 export { narrateAnomaly } from "./anomaly-narration";
 export type { AnomalyContext } from "./anomaly-narration";
 
+// Method-aware summary system (Sprint 3) — the public API feature code
+// should call; routes to per-method generators in lib/ai/summaries/<method>/.
+export {
+  generateSessionPrep,
+  generateSpendingSummary,
+  generateAnomalyNarration,
+  generateReengagement,
+  MethodNotImplementedError,
+} from "./summaries";
+export type {
+  SessionPrepOutput,
+  SpendingSummaryData,
+  AnomalySignal,
+  ReengagementCopy,
+} from "./summaries";
+
 export { narrateForecastWeek } from "./forecast-narrative";
 export type { ForecastWeekContext } from "./forecast-narrative";
 

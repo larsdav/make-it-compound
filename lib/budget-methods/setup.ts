@@ -15,10 +15,15 @@ import { ledgerForUser } from "@/lib/db/ledger";
 import { getCashflowExcludedCategoryIdsForUsers, transferExclusionClause } from "@/lib/categories/system";
 import { normalizeMerchant } from "@/lib/merchants/normalize";
 import {
+  customMethodDataSchema,
+  fiftyThirtyTwentyMethodDataSchema,
+  fiftyThirtyTwentyTargetCents,
   planAheadMethodDataSchema,
   zeroBasedMethodDataSchema,
   type BudgetMethod,
   type BudgetSetupStatus,
+  type CustomMethodData,
+  type FiftyThirtyTwentyMethodData,
   type PlanAheadMethodData,
   type ZeroBasedMethodData,
 } from "@/lib/budget-methods/types";
@@ -35,6 +40,10 @@ export interface BudgetSetupRow {
   methodData: PlanAheadMethodData;
   /** Zero-based view of method_data — meaningful only when budgetMethod === 'zero_based'. */
   zeroBasedData: ZeroBasedMethodData;
+  /** 50/30/20 view of method_data — meaningful only when budgetMethod === 'fifty_thirty_twenty'. */
+  fiftyThirtyTwentyData: FiftyThirtyTwentyMethodData;
+  /** Custom view of method_data — meaningful only when budgetMethod === 'custom'. */
+  customData?: CustomMethodData;
   completedAt: string | null;
   createdAt: string;
   updatedAt: string;
@@ -69,6 +78,21 @@ export function parseZeroBasedMethodData(raw: string | null): ZeroBasedMethodDat
     : { category_count: 0, income_assigned_cents: 0 };
 }
 
+/** Tolerant 50/30/20 view of method_data — missing/corrupt fields read as the
+ *  classic 50/30/20 defaults, never throw. */
+export function parseFiftyThirtyTwentyMethodData(raw: string | null): FiftyThirtyTwentyMethodData {
+  const result = fiftyThirtyTwentyMethodDataSchema.safeParse(parseRawMethodData(raw));
+  return result.success
+    ? result.data
+    : { needs_target_pct: 50, wants_target_pct: 30, savings_target_pct: 20 };
+}
+
+/** Tolerant custom view of method_data — same never-throw contract. */
+export function parseCustomMethodData(raw: string | null): CustomMethodData {
+  const result = customMethodDataSchema.safeParse(parseRawMethodData(raw));
+  return result.success ? result.data : { template_id: null, bucket_count: 0 };
+}
+
 export async function dbGetBudgetSetup(db: D1Queryable, userId: string): Promise<BudgetSetupRow | null> {
   const row = await db
     .prepare(
@@ -95,11 +119,13 @@ export async function dbGetBudgetSetup(db: D1Queryable, userId: string): Promise
     budgetMethod:       row.budget_method,
     setupVersion:       row.setup_version,
     monthlyIncomeCents: row.monthly_income_cents,
-    methodData:         parseMethodData(row.method_data),
-    zeroBasedData:      parseZeroBasedMethodData(row.method_data),
-    completedAt:        row.completed_at,
-    createdAt:          row.created_at,
-    updatedAt:          row.updated_at,
+    methodData:            parseMethodData(row.method_data),
+    zeroBasedData:         parseZeroBasedMethodData(row.method_data),
+    fiftyThirtyTwentyData: parseFiftyThirtyTwentyMethodData(row.method_data),
+    customData:            parseCustomMethodData(row.method_data),
+    completedAt:           row.completed_at,
+    createdAt:             row.created_at,
+    updatedAt:             row.updated_at,
   };
 }
 
@@ -114,7 +140,7 @@ export async function dbUpsertBudgetSetup(
   patch: {
     budgetMethod: BudgetMethod;
     monthlyIncomeCents?: number | null;
-    methodData?: Partial<PlanAheadMethodData & ZeroBasedMethodData>;
+    methodData?: Partial<PlanAheadMethodData & ZeroBasedMethodData & FiftyThirtyTwentyMethodData & CustomMethodData>;
     completedAt?: string;
   },
 ): Promise<void> {
@@ -341,7 +367,11 @@ function daysSince(iso: string | null): number | null {
  * Status ladder (specs/budget-methods.md):
  *   not_started → no budget_setup row
  *   in_progress → row exists, completed_at IS NULL
- *   over_budget → Plan Ahead: day-to-day actual > budget × 1.05
+ *   over_budget → Plan Ahead: day-to-day actual > budget × 1.05;
+ *                 zero-based: any category's month spend > its budget;
+ *                 50/30/20: any bucket's month spend > its derived $ target
+ *                 × 1.05 (targets derive from income × stored pct);
+ *                 custom: any bucket's month spend > its client target × 1.05
  *   needs_attention → any sinking fund untouched 30+ days, OR no
  *                     transactions for 14+ days (or none ever)
  *   on_track → otherwise
@@ -353,6 +383,11 @@ export function computeBudgetSetupStatus(input: {
   lastTransactionAt: string | null;
   /** Zero-based only: count of categories whose month spend exceeds budget. */
   zeroBasedCategoriesOverBudget?: number;
+  /** 50/30/20 only: current-month spend per bucket in cents. */
+  fiftyThirtyTwentySpendByBucket?: { needs: number; wants: number; savings: number };
+  /** Custom only: count of buckets whose month spend exceeds the client's
+   *  target × 1.05 (untargeted buckets never count). */
+  customBucketsOverTarget?: number;
 }): BudgetSetupStatus {
   const { setup } = input;
   if (!setup) return "not_started";
@@ -365,6 +400,22 @@ export function computeBudgetSetupStatus(input: {
     }
   }
   if (setup.budgetMethod === "zero_based" && (input.zeroBasedCategoriesOverBudget ?? 0) > 0) {
+    return "over_budget";
+  }
+  if (setup.budgetMethod === "fifty_thirty_twenty" && input.fiftyThirtyTwentySpendByBucket) {
+    const md = setup.fiftyThirtyTwentyData;
+    const spend = input.fiftyThirtyTwentySpendByBucket;
+    const over = ([
+      ["needs", md.needs_target_pct],
+      ["wants", md.wants_target_pct],
+      ["savings", md.savings_target_pct],
+    ] as const).some(([bucket, pct]) => {
+      const target = fiftyThirtyTwentyTargetCents(setup.monthlyIncomeCents, pct);
+      return target !== null && target > 0 && spend[bucket] > target * OVER_BUDGET_TOLERANCE;
+    });
+    if (over) return "over_budget";
+  }
+  if (setup.budgetMethod === "custom" && (input.customBucketsOverTarget ?? 0) > 0) {
     return "over_budget";
   }
 

@@ -86,8 +86,12 @@ flow) would use the transaction-mode pooler; DDL would use the direct connection
 ## Edge cases & rationale
 
 - **`compound-ledger` is the only unbounded DB** and is kept small by the 24-month
-  archive job, with date-range sharding (`lib/db/ledger-router.ts`) as the 9.5 GB
-  escape hatch. See [data-lifecycle-and-retention.md](data-lifecycle-and-retention.md).
+  archive job. At the 9.5 GB alarm the preferred response is the Postgres flip
+  (docs/scale-roadmap.md Stage 3); the pure-CF fallback is a user-hash bucket
+  split via the `BUCKET_MAP` seam in `lib/db/ledger.ts`
+  (docs/ledger-sharding-runbook.md). All ledger access MUST go through
+  `ledgerForUser` / `allLedgerShards` — never `env.DB_LEDGER` directly
+  (eslint-enforced). See [data-lifecycle-and-retention.md](data-lifecycle-and-retention.md).
 - **Tables migrated between DBs** leave a drop companion (e.g. `0021b`, `0050b`) —
   apply both halves to the right DBs.
 
@@ -97,7 +101,7 @@ flow) would use the transaction-mode pooler; DDL would use the direct connection
 - `src/db/migrations/NNNN_*.sql` — incremental migrations
 - `scripts/` migrate script (reads `-- Apply to:` comment; `schema_migrations`)
 - `lib/db/` — `server-session` (`openWriteSession`, `flushBookmark`, `D1Queryable`),
-  `ledger-router.ts`
+  `ledger.ts` (the `ledgerForUser` / `allLedgerShards` seam)
 - `wrangler.jsonc` / `wrangler.consumer.jsonc` — D1 bindings (both workers)
 
 ## Tests

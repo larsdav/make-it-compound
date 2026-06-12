@@ -90,10 +90,22 @@ Runs nightly at **02:00 UTC** inside `runDailyCron` (`src/workers/cron/daily.ts`
 | 8 GB (warn) | `alert:db_size:<dbName>:<date>` in KV → admin banner |
 | 9.5 GB (shard) | `alert:db_shard_needed:<dbName>` (no TTL) until cleared after sharding |
 
-At 9.5 GB, shard `compound-ledger`. The implemented `LedgerRouter`
-(`lib/db/ledger-router.ts`) shards by **date range** (each shard owns a
-`[startDate, endDate]` window; reads fan out across overlapping shards, writes go
-to the current shard) — NOT by user_id hash. Procedure:
+**Archival-stall detection:** `archiveOldTransactions` writes a
+`metrics:archiveHealth` record to KV every run (`stalledDays`,
+`groupsProcessed`, `rowsArchived`, `groupsRemaining`, `at`).
+`checkArchiveStall` (cost-alerts) emails the admin when the archive runs 2+
+consecutive nights archiving nothing while a backlog exists, or when the
+record goes 48h+ stale (archival throwing before its health write). This
+pages the operator at the cause instead of months later at the 8 GB size
+warning — a stalled archive is otherwise indistinguishable from organic
+growth.
+
+At 9.5 GB, the preferred response is the Stage-3 Postgres + Hyperdrive flip
+(docs/scale-roadmap.md). The pure-CF fallback is a **user-hash bucket split**
+through the live seam (`lib/db/ledger.ts`): `ledgerBucket(userId)` maps each
+user to one of 256 fixed logical buckets and `BUCKET_MAP` maps buckets to
+physical D1 bindings, so each user's ledger lives wholly on one shard and
+per-user reads never fan out. Procedure:
 [docs/ledger-sharding-runbook.md](../docs/ledger-sharding-runbook.md).
 
 ## Edge cases & rationale
@@ -110,7 +122,7 @@ to the current shard) — NOT by user_id hash. Procedure:
 - `src/workers/workflows/account-deletion.ts` + `/api/account/delete`,
   `/api/jobs/hard-delete`, `/api/internal/account-deletion/step`
 - `lib/plaid/revoke.ts` — token revocation on delete/disconnect
-- `lib/db/ledger-router.ts` — date-range sharding
+- `lib/db/ledger.ts` — the ledger seam (`ledgerForUser`, `allLedgerShards`, `BUCKET_MAP`)
 - `app/api/transactions/export/route.ts` — R2 fallback reference impl
 - [docs/data-retention.md](../docs/data-retention.md),
   [docs/ledger-sharding-runbook.md](../docs/ledger-sharding-runbook.md)

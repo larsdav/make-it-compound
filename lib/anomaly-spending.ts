@@ -3,8 +3,9 @@
  *
  * After every successful Plaid sync we compare this month's spending per
  * category against the user's 3-month average. Categories ≥ 25% above the
- * average fire a notification, narrated by Workers AI (`narrateAnomaly`)
- * so the user sees one friendly sentence instead of raw deltas.
+ * average fire a notification, narrated by Workers AI
+ * (`generateAnomalyNarration` — method-aware, framed in the user's budget
+ * method) so the user sees one friendly sentence instead of raw deltas.
  *
  * Idempotent — `notify()` coalesces unread duplicates by (user, type), so
  * a sync that fires twice in a row won't double up.
@@ -12,7 +13,7 @@
 
 import { getEnvAsync } from "@/lib/cf-context";
 import { ledgerForUser } from "@/lib/db/ledger";
-import { narrateAnomaly } from "@/lib/ai/anomaly-narration";
+import { generateAnomalyNarration } from "@/lib/ai/summaries";
 import { notify, notificationExists } from "@/lib/notifications";
 import { getNotificationPrefs } from "@/lib/notification-prefs";
 import { createAdminClient } from "@/lib/auth/admin";
@@ -133,15 +134,15 @@ export async function detectAndNotifySpendingAnomalies(userId: string): Promise<
       ).filter((m): m is { memberId: string; dedupeId: string } => m !== null);
       if (pending.length === 0) continue; // already notified this month — no AI call needed
 
-      const body = await narrateAnomaly(
-        {
-          category: cat.name,
-          percentAbove: pct,
-          currentSpend: row.current_cents,
-          averageSpend: averageMonthly,
-        },
-        env,
-      );
+      // Method-aware framing (Sprint 3): resolved from the syncing user —
+      // the narration is computed once per household anomaly, and members
+      // share a budget in practice.
+      const body = await generateAnomalyNarration(env, userId, {
+        category:          cat.name,
+        percentAbove:      pct,
+        currentSpendCents: row.current_cents,
+        averageSpendCents: averageMonthly,
+      });
 
       // Fan out the in-app notification to the members who don't yet have it.
       // Deterministic id keeps it once-per-(member, month, category, tier) so

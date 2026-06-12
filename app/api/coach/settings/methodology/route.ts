@@ -23,7 +23,7 @@ import { auditAction } from "@/lib/audit";
 import { logger } from "@/lib/log";
 import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
 import { dbGetCoachSettings, dbUpsertCoachSettings } from "@/lib/budget-methods/coach-settings";
-import { getAvailableBudgetMethods } from "@/lib/budget-methods/availability";
+import { coachHasActiveCustomTemplate, getAvailableBudgetMethods } from "@/lib/budget-methods/availability";
 import { BUDGET_METHODS } from "@/lib/budget-methods/types";
 import type { CoachMethodologySettingsResponse } from "@/schemas/api/responses";
 
@@ -86,6 +86,11 @@ export async function POST(req: NextRequest) {
     const available = await getAvailableBudgetMethods(env);
     if (!available.includes(parsed.data.defaultBudgetMethod)) {
       return apiError(400, "That method isn't available yet", { code: "method_unavailable" });
+    }
+    // Custom is coach-defined: an active template must exist before new
+    // clients can be defaulted onto it.
+    if (parsed.data.defaultBudgetMethod === "custom" && !(await coachHasActiveCustomTemplate(env, coach.id))) {
+      return apiError(400, "Publish your custom framework before making it your default", { code: "method_unavailable" });
     }
 
     const core = openWriteSession(env.DB_CORE);

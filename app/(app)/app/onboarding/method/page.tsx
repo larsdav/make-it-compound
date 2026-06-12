@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
 import { resolveClientBudgetMethodDetailed } from "@/lib/budget-methods/resolve";
-import { getAvailableBudgetMethods } from "@/lib/budget-methods/availability";
+import { customAvailableForClient, getAvailableBudgetMethods } from "@/lib/budget-methods/availability";
 import {
   BUDGET_METHODS,
   BUDGET_METHOD_INFO,
@@ -47,13 +47,17 @@ export default async function MethodPickerPage() {
     redirect(path);
   }
 
-  const available = await getAvailableBudgetMethods(env);
+  const [available, customForClient] = await Promise.all([
+    getAvailableBudgetMethods(env),
+    customAvailableForClient(env, user.id),
+  ]);
   const methods = BUDGET_METHODS.map((method) => ({
     method,
     name:        BUDGET_METHOD_INFO[method].name,
     description: BUDGET_METHOD_INFO[method].description,
     goodFor:     BUDGET_METHOD_INFO[method].goodFor,
-    available:   available.includes(method),
+    // Custom also needs a connected coach with an active template.
+    available:   method === "custom" ? customForClient : available.includes(method),
   }));
 
   return (

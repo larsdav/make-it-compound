@@ -16,6 +16,9 @@
  *   • Newly-detected orphaned Plaid Items (subscription cancelled but Item
  *     still active — we keep paying Plaid for nothing)
  *   • D1 size > 8 GB (warn) or > 9.5 GB (shard needed)
+ *   • Transaction archival stalled (2+ consecutive nights archiving nothing
+ *     while a backlog exists, or the health record went stale) — a stalled
+ *     archive looks identical to organic ledger growth at the size alarm
  *
  * Adding a new alert: add a row to THRESHOLDS, write a check function that
  * pushes `Alert` objects into the array, and the deliver loop handles
@@ -313,6 +316,72 @@ async function checkEnrichFailures(env: CostAlertEnv, alerts: Alert[]): Promise<
   }
 }
 
+/**
+ * Transaction-archival stall detector. `archiveOldTransactions` (daily.ts)
+ * writes `metrics:archiveHealth` every run; this check alerts when the ledger
+ * archive has stopped moving rows — the failure mode the sharding runbook
+ * warns about ("a stalled archive looks identical to organic growth"), which
+ * would otherwise surface only as the 8 GB size warning months later.
+ *
+ * Two failure shapes:
+ *   • stalled — the cron ran but archived 0 of an existing backlog for
+ *     ARCHIVE_STALL_DAYS consecutive nights (every group failing: R2 down,
+ *     schema drift, poison rows).
+ *   • stale — the record stopped being written (archival crashing before its
+ *     health write). Missing entirely is NOT alerted: cron-not-running is the
+ *     heartbeat check's job, and a fresh env has no record yet.
+ *
+ * Note: archival and this check run in the same Promise.allSettled, so the
+ * record read here may be from the *previous* night's run — a one-day lag,
+ * immaterial at this cadence.
+ */
+const ARCHIVE_STALL_DAYS     = 2;
+const ARCHIVE_STALE_HOURS    = 48;
+
+export interface ArchiveHealth {
+  stalledDays:     number;
+  groupsProcessed: number;
+  rowsArchived:    number;
+  groupsRemaining: number;
+  at:              string; // ISO timestamp of the run that wrote the record
+}
+
+/** Pure evaluation, exported for tests. */
+export function evaluateArchiveHealth(
+  health: ArchiveHealth | null,
+  now: Date = new Date(),
+): "ok" | "stalled" | "stale" {
+  if (!health) return "ok"; // never written — heartbeat check owns "cron not running"
+  const ageHours = (now.getTime() - new Date(health.at).getTime()) / 3_600_000;
+  if (ageHours >= ARCHIVE_STALE_HOURS) return "stale";
+  if (health.stalledDays >= ARCHIVE_STALL_DAYS) return "stalled";
+  return "ok";
+}
+
+async function checkArchiveStall(env: CostAlertEnv, alerts: Alert[]): Promise<void> {
+  const health = await env.KV_CACHE.get<ArchiveHealth>("metrics:archiveHealth", "json");
+  const verdict = evaluateArchiveHealth(health);
+  if (verdict === "ok") return;
+
+  if (verdict === "stalled") {
+    alerts.push({
+      metric:    "archive_stalled",
+      threshold: ARCHIVE_STALL_DAYS,
+      observed:  health!.stalledDays,
+      subject:   `Transaction archival stalled ${health!.stalledDays} nights — backlog ${health!.groupsRemaining} groups`,
+      body:      `<p>The nightly ledger archive has run <strong>${health!.stalledDays}</strong> nights in a row without archiving anything, while <strong>${health!.groupsRemaining}</strong> (user, month) groups sit past the 24-month cutoff. Every group in the batch is failing — check <code>archive_user_month_failed</code> in the worker logs (R2 outage, schema drift, poison rows). Left unfixed, compound-ledger grows toward the 10 GB D1 cap and the size alarm will look like organic growth (docs/ledger-sharding-runbook.md).</p>`,
+    });
+  } else {
+    alerts.push({
+      metric:    "archive_health_stale",
+      threshold: ARCHIVE_STALE_HOURS,
+      observed:  Math.round((Date.now() - new Date(health!.at).getTime()) / 3_600_000),
+      subject:   `Transaction archival health record stale (last write ${health!.at})`,
+      body:      `<p>The nightly ledger archive hasn't written its health record since <strong>${health!.at}</strong> (over ${ARCHIVE_STALE_HOURS}h). The archive task is likely throwing before completing — check <code>transactions_archive_failed</code> in the worker logs. A silently dead archive lets compound-ledger grow unchecked toward the 10 GB D1 cap.</p>`,
+    });
+  }
+}
+
 // ── Delivery ─────────────────────────────────────────────────────────────────
 
 async function hasAlertFired(
@@ -368,6 +437,7 @@ export async function checkCostThresholds(env: CostAlertEnv): Promise<void> {
     detectOrphanedPlaidItems(env, alerts),
     checkD1Size(env, alerts),
     checkEnrichFailures(env, alerts),
+    checkArchiveStall(env, alerts),
   ]);
 
   for (const alert of alerts) {

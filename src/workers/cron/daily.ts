@@ -838,8 +838,6 @@ async function archiveOldTransactions(env: DailyCronEnv): Promise<void> {
       .sort((a, b) => a.month.localeCompare(b.month))
       .slice(0, TRANSACTION_ARCHIVE_MAX_GROUPS);
 
-    if (groups.length === 0) return;
-
     for (const g of groups) {
       try {
         const archived = await archiveOneUserMonth(env, g.user_id, g.month);
@@ -873,6 +871,36 @@ async function archiveOldTransactions(env: DailyCronEnv): Promise<void> {
       JSON.stringify({ groupsRemaining, at: new Date().toISOString() }),
       { expirationTtl: 60 * 60 * 36 },
     ).catch((err) => log.warn("kv_put_archive_backlog_failed", { err }));
+
+    // Archive-health record for the stall detector (checkArchiveStall in
+    // cost-alerts.ts). A "stalled" night = candidate groups existed past the
+    // cutoff but ZERO were archived — every group failed. The consecutive-day
+    // counter lives in the record itself; a single bad night (transient R2
+    // blip) doesn't alert, two in a row does. A run where this function
+    // throws before reaching here leaves the record to go stale, which the
+    // detector also flags — so crash-looping archival can't hide. Written
+    // every run (even with nothing to archive) so freshness == cron health.
+    const stalled = groups.length > 0 && groupsProcessed === 0;
+    let stalledDays = 0;
+    if (stalled) {
+      const prev = await env.KV_CACHE
+        .get<{ stalledDays?: number }>("metrics:archiveHealth", "json")
+        .catch(() => null);
+      stalledDays = (prev?.stalledDays ?? 0) + 1;
+    }
+    await env.KV_CACHE.put(
+      "metrics:archiveHealth",
+      JSON.stringify({
+        stalledDays,
+        groupsProcessed,
+        rowsArchived,
+        groupsRemaining,
+        at: new Date().toISOString(),
+      }),
+      { expirationTtl: 60 * 60 * 24 * 7 },
+    ).catch((err) => log.warn("kv_put_archive_health_failed", { err }));
+
+    if (groups.length === 0) return;
 
     log.info("transactions_archive", {
       groups: groupsProcessed,

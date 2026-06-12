@@ -8,6 +8,7 @@
  */
 
 import { useState } from "react";
+import Link from "next/link";
 import { toast } from "sonner";
 import { BUDGET_METHODS, BUDGET_METHOD_INFO, type BudgetMethod } from "@/lib/budget-methods/types";
 
@@ -86,6 +87,15 @@ export default function MethodologySettingsForm({
             );
           })}
         </div>
+        {availableMethods.includes("custom") && (
+          <p className="text-xs text-gray-500 dark:text-ink-50/65 mt-3">
+            Custom is your own framework — define its buckets in the{" "}
+            <Link href="/coach/settings/methodology/custom" className="font-semibold text-brand-green dark:text-emerald-400 hover:underline">
+              custom method builder
+            </Link>
+            . New clients can&apos;t start on it until your template is active.
+          </p>
+        )}
       </section>
 
       {/* Client choice toggle */}

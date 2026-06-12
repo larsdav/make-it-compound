@@ -18,7 +18,8 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { ledgerForUser } from "@/lib/db/ledger";
 import { unauthorized, rateLimited } from "@/lib/api-error";
 import { rateLimit } from "@/lib/rate-limit";
-import { generateInsight, fallbackInsight } from "@/lib/ai/insights";
+import { fallbackInsight } from "@/lib/ai/insights";
+import { generateSpendingSummary } from "@/lib/ai/summaries";
 import type { BiggestStress } from "@/schemas/domain/lifecycle";
 import { getHouseholdReadScope, householdScopeSql, getHouseholdKey } from "@/lib/household";
 import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
@@ -105,16 +106,15 @@ export async function GET() {
       }));
   }
 
-  const generated = await generateInsight(
-    {
-      userId:               user.id,
-      monthlyTakeHomeCents: answers?.monthly_take_home ?? null,
-      biggestStress:        answers?.biggest_stress    ?? null,
-      topCategories,
-      variant:              "weekly",
-    },
-    env,
-  );
+  // Method-aware (Sprint 3): routed to the user's budget method's summary
+  // template; users without a method get the method-neutral generator.
+  const generated = await generateSpendingSummary(env, user.id, {
+    userId:               user.id,
+    monthlyTakeHomeCents: answers?.monthly_take_home ?? null,
+    biggestStress:        answers?.biggest_stress    ?? null,
+    topCategories,
+    variant:              "weekly",
+  });
 
   if (generated) {
     const payload: CachedInsight = {

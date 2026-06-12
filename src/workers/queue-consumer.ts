@@ -851,14 +851,16 @@ ${footerHtml}
         html: wrap(`<p>We've disconnected your inactive bank. Your historical transactions stay; you can reconnect anytime.</p><p><a href="${siteUrl}/app/accounts" style="display:inline-block;padding:12px 20px;background:#085041;color:#fff;text-decoration:none;border-radius:12px;font-weight:600">Reconnect a bank</a></p>`),
       };
     case "reengage": {
-      // AI-personalised copy from real spending signals — see
-      // lib/ai/reengage.ts. Falls back to a generic template if the model
-      // call fails or no useful financial snapshot is available.
-      const { generateReengagementEmail } = await import("@/lib/ai/reengage");
+      // AI-personalised copy from real spending signals, framed in the
+      // user's budget method — see lib/ai/summaries (Sprint 3). Falls back
+      // to the method-neutral generator (lib/ai/reengage.ts) and then a
+      // generic template if the model call fails or no useful financial
+      // snapshot is available.
+      const { generateReengagement } = await import("@/lib/ai/summaries");
       // env shape matches CompoundEnv at runtime for the fields the helper
       // uses (DB_LEDGER, DB_CORE, KV_CACHE, AI). Cast bypasses the strict
       // type mismatch between the consumer env and the Next.js env type.
-      const copy = await generateReengagementEmail(msg.userId, env as unknown as import("@/lib/db/env").CompoundEnv);
+      const copy = await generateReengagement(env as unknown as import("@/lib/db/env").CompoundEnv, msg.userId);
       return {
         subject: copy.subject,
         html: wrap(

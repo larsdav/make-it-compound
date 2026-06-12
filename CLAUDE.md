@@ -31,7 +31,7 @@ reverted/deleted/regressed.
 | Coach apply/approve, invites, session notes, limits, gating | [specs/coach-platform.md](specs/coach-platform.md) |
 | Transactions, splits, category `kind`/`flow_role`, rules | [specs/transactions-and-categorization.md](specs/transactions-and-categorization.md) |
 | Budgets, expected income, cover, goals, debts, net worth | [specs/budgets-goals-debts.md](specs/budgets-goals-debts.md) |
-| Budget methods, Plan Ahead setup flow, coach three-bucket card | [specs/budget-methods.md](specs/budget-methods.md) |
+| Budget methods (Plan Ahead, zero-based, 50/30/20), setup flows, coach method cards, method-aware AI summaries | [specs/budget-methods.md](specs/budget-methods.md) |
 | AI surfaces, models, caching, fallbacks, Vectorize isolation | [specs/ai-features.md](specs/ai-features.md) |
 | In-app + email + push, NotificationHub DO, realtime invalidation | [specs/notifications-and-realtime.md](specs/notifications-and-realtime.md) |
 | Account deletion, archival, retention, R2 cold storage | [specs/data-lifecycle-and-retention.md](specs/data-lifecycle-and-retention.md) |
@@ -476,13 +476,65 @@ spec; these are the short enforce-in-review versions kept in always-on context.
   - **Workers AI prompts are versioned per method** (zero-based:
     `lib/budget-methods/zero-based/prompts.ts`). One template file per
     method — never a mega-prompt that branches inside.
-  - **Zero-based mapping confidence threshold is 0.7** — below it
-    transactions stay uncategorized for manual review; at/above it they're
-    written as `source='ai'` so coaches can spot model-assigned rows.
-  - **Zero-based rollout gate is a KV flag** (no feature_flags table
-    exists): `flag:budget_methodology_zero_based` = `"1"` in `KV_CACHE`;
-    unset = disabled (fail closed). Gates new entry only — existing
-    zero-based users keep working when it's off.
+  - **AI mapping confidence threshold is 0.7** (zero-based categories AND
+    50/30/20 buckets) — below it transactions stay uncategorized for manual
+    review; at/above it they're written as `source='ai'` so coaches can
+    spot model-assigned rows. Manual always wins.
+  - **Method rollout gates are KV flags** (no feature_flags table exists):
+    `flag:budget_methodology_zero_based` /
+    `flag:budget_methodology_fifty_thirty_twenty` /
+    `flag:budget_methodology_custom` = `"1"` in `KV_CACHE`;
+    unset = disabled (fail closed). Gates new entry only — existing users
+    on the method keep working when it's off.
+
+  Sprint 3 rules (detail: [specs/budget-methods.md](specs/budget-methods.md) +
+  [specs/ai-features.md](specs/ai-features.md)):
+  - **AI summaries live in `lib/ai/summaries/[method]/`.** Adding a method
+    means adding a folder with the four standard generators (session-prep,
+    spending-summary, anomaly-narration, re-engagement) and registering it
+    in `router.ts`. The router handles dispatch — feature code calls the
+    public API (`generateSessionPrep` / `generateSpendingSummary` /
+    `generateAnomalyNarration` / `generateReengagement` in
+    `lib/ai/summaries/index.ts`) only, never a method folder directly.
+  - **Output shapes are method-agnostic.** All session preps return
+    `SessionPrepOutput`, etc. Method-specific styling lives in the prompt,
+    not the type system.
+  - **Percentages are stored as integers.** Use `Math.round()` before
+    persisting; the 50/30/20 split must sum to exactly 100 (stable code
+    `percentages_invalid`). Float arithmetic at the API boundary is
+    forbidden.
+  - **$ amounts are derived from percentages at read time.** Don't cache
+    computed amounts in the database — recompute from
+    `monthly_income_cents` and the stored percentages
+    (`fiftyThirtyTwentyTargetCents`).
+  - **Method badge in AI-generated UI.** Any UI that displays AI-generated
+    summaries must show which method the summary is using (e.g. the
+    session-prep slide-over badge) — prevents coach confusion when
+    reviewing clients across methodologies.
+
+  Sprint 4 rules (custom coach-defined method — detail:
+  [specs/budget-methods.md](specs/budget-methods.md)):
+  - **Custom clients run on `template_snapshot`, never the live template.**
+    `custom_method_client_setup.template_snapshot` is a JSON copy taken at
+    setup time; coach template edits do NOT cascade to existing clients.
+    Per-client overrides (`POST .../custom-template-override`) rewrite that
+    client's snapshot only — the global template stays unchanged.
+  - **Color ramp changes DO cascade** — the one exception to the snapshot
+    rule. Color is purely visual, read live by bucket id
+    (`bucketsWithLiveColors`), and can't break categorization.
+  - **Custom buckets are archived, never deleted, once mapped.** Soft-delete
+    only; historical transaction mappings must stay valid ("Archived
+    bucket" label).
+  - **Custom AI categorization is fully dynamic per client.** Prompts
+    include the snapshot buckets' names + descriptions + examples
+    (`lib/budget-methods/custom/prompts.ts`). Test with edge cases:
+    abstract names ("Joy fund"), no examples, non-English names.
+  - **Custom confidence threshold is 0.7 default, 0.8 when the bucket has
+    no example transactions** — compensates for the harder categorization
+    with less context. Near-misses are logged for threshold tuning.
+  - **Custom availability needs TWO gates:** the KV flag AND an active
+    coach template (`coachHasActiveCustomTemplate` /
+    `customAvailableForClient`) — never offer custom on the flag alone.
 - **Budget-threshold alerts must match the budget page's envelope math.** The
   proactive alert detector ([lib/budget/threshold-alerts.ts](lib/budget/threshold-alerts.ts),
   called from `incrementalSync`) MUST compute the envelope as `amount_cents +

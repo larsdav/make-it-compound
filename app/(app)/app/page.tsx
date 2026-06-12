@@ -28,6 +28,8 @@ import { getDismissedHints } from "@/lib/hints";
 import { getCachedInsight } from "@/lib/ai/insight-cache";
 import { getSeededHealthScore } from "@/lib/health-score-seed";
 import ZeroBasedDashboard from "@/components/dashboard/zero-based/ZeroBasedDashboard";
+import FiftyThirtyTwentyDashboard from "@/components/dashboard/fifty-thirty-twenty/FiftyThirtyTwentyDashboard";
+import CustomDashboard from "@/components/dashboard/custom/CustomDashboard";
 import DashboardBelowFold from "./DashboardBelowFold";
 
 export const metadata: Metadata = {
@@ -206,6 +208,8 @@ export default async function AppDashboard() {
   ]);
 
   const showZeroBased = budgetSetupRow?.budget_method === "zero_based" && !!budgetSetupRow.completed_at;
+  const showFiftyThirtyTwenty = budgetSetupRow?.budget_method === "fifty_thirty_twenty" && !!budgetSetupRow.completed_at;
+  const showCustom = budgetSetupRow?.budget_method === "custom" && !!budgetSetupRow.completed_at;
 
   const accounts = accountsRes.results ?? [];
   const goals = goalsRes.results ?? [];
@@ -355,6 +359,12 @@ export default async function AppDashboard() {
 
       {/* ── Zero-based budget view (method-aware; Sprint 2) ── */}
       {showZeroBased && <ZeroBasedDashboard />}
+
+      {/* ── 50/30/20 budget view (method-aware; Sprint 3) ── */}
+      {showFiftyThirtyTwenty && <FiftyThirtyTwentyDashboard />}
+
+      {/* ── Custom (coach-defined) budget view (method-aware; Sprint 4) ── */}
+      {showCustom && <CustomDashboard />}
 
       {/* ── Everything below the fold streams in once its data resolves ── */}
       <Suspense fallback={<BelowFoldSkeleton />}>
