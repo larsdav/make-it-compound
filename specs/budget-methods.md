@@ -77,6 +77,26 @@ drains.
 - **Budget methods are first-class.** All budget-method features MUST branch
   on the method ('plan_ahead' | 'zero_based' | 'fifty_thirty_twenty' |
   'custom' | 'pay_yourself_first' | 'envelope'). Never assume a method.
+- **Every method honors the one-off flag (2026-06-12).** A transaction the
+  user marks as a one-off (`transactions.excluded_from_rate = 1`) never
+  counts against any method's categories/envelopes/buckets or
+  available-to-spend pace. Every method spend aggregation
+  (`computeZeroBasedSpendForUsers`, `computeFiftyThirtyTwentySpendForUsers`,
+  `computeCustomSpendForUsers`, `computeEnvelopeSpendForUsers`, envelope
+  `netSpendByMonthEnvelope` — the carry chain —
+  `computePayYourselfFirstActivityForUsers`, `computeMonthActualsForUsers`)
+  and the custom AI recategorize candidate scan use
+  `budgetSpendExclusionClause` (`lib/categories/system.ts`) — the
+  transfer-exclusion clause plus `excluded_from_rate = 0` — never bare
+  `transferExclusionClause`. One-off transactions therefore also don't
+  appear in the methods' unmapped-review lists (same behavior as
+  transfers). Spending charts/analytics/cash-flow and income aggregations
+  still count one-offs. Envelope nuance: flipping the flag on a past
+  month's transaction does NOT recompute materialized `carry_in` snapshots
+  (surfaced, never auto-healed). Transfers need no per-method handling at
+  all — `kind='transfer'` categories are excluded by the same clause; PYF
+  savings-transfer DETECTION is the one place transfers are signal, and it
+  deliberately reads raw inflows.
 - **Income resolution is centralized (2026-06-12).** Every method budgets
   against ONE effective monthly income, resolved at READ time by
   `lib/budget-methods/income.ts`: the declared profile take-home

@@ -12,7 +12,7 @@
 import type { D1Queryable } from "@/lib/db/server-session";
 import type { CompoundEnv } from "@/lib/db/env";
 import { ledgerForUser } from "@/lib/db/ledger";
-import { getCashflowExcludedCategoryIdsForUsers, transferExclusionClause } from "@/lib/categories/system";
+import { getCashflowExcludedCategoryIdsForUsers, budgetSpendExclusionClause } from "@/lib/categories/system";
 import { normalizeMerchant } from "@/lib/merchants/normalize";
 import { applyProfileTakeHome, resolveProfileTakeHomeCents } from "@/lib/budget-methods/income";
 import {
@@ -342,7 +342,8 @@ export async function dbReplaceSinkingFunds(
 // ── Day-to-day actuals (ledger) ──────────────────────────────────────────────
 
 export interface MonthActuals {
-  /** Current-month cash-flow spend excluding transfers/rewards. */
+  /** Current-month cash-flow spend excluding transfers/rewards and
+   *  user-flagged one-offs (budget-judgment surface). */
   totalSpendCents: number;
   /** totalSpendCents minus charges whose merchant matches a fixed bill. */
   daytodayActualCents: number;
@@ -371,7 +372,7 @@ export async function computeMonthActualsForUsers(
 
   const ph = userIds.map(() => "?").join(",");
   const excludedCatIds = await getCashflowExcludedCategoryIdsForUsers(userIds, env);
-  const cashExcl = transferExclusionClause(excludedCatIds);
+  const cashExcl = budgetSpendExclusionClause(excludedCatIds);
 
   const [spend, lastTxn] = await Promise.all([
     ledgerForUser(userIds[0]!, env)

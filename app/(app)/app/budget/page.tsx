@@ -5,7 +5,7 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { ledgerForUser } from "@/lib/db/ledger";
 import { getCategoriesForScope, pickerCategories } from "@/lib/categories-cache";
 import { getHouseholdReadScope, householdScopeSql, getHouseholdKey, sharedResourceWhere } from "@/lib/household";
-import { getTransferCategoryIds, transferExclusionClause, getRewardCategoryIds } from "@/lib/categories/system";
+import { getTransferCategoryIds, budgetSpendExclusionClause, getRewardCategoryIds } from "@/lib/categories/system";
 import { loadSplitsInRange } from "@/lib/transactions/splits";
 import PageShell from "@/components/app/PageShell";
 import PageHeader from "@/components/app/PageHeader";
@@ -131,11 +131,14 @@ export default async function BudgetPage({
   // household's previous-month budget is visible to all members.
   const prevBudgetScope = sharedResourceWhere(householdId, user.id);
 
-  // Transfer-category exclusion: keep account-to-account transfers out of
-  // every spending aggregate so a $5k savings move doesn't show up as a
-  // $5k red bar against your Other budget.
+  // Budget-spend exclusion: keep account-to-account transfers out of every
+  // spending aggregate so a $5k savings move doesn't show up as a $5k red
+  // bar against your Other budget, and drop user-flagged one-offs
+  // (excluded_from_rate = 1) so an emergency-fund spend doesn't blow up its
+  // category envelope. Threshold alerts + GET /api/budget use the same
+  // clause — the three must never diverge.
   const transferIds = await getTransferCategoryIds(user.id, env);
-  const xSc         = transferExclusionClause(transferIds);
+  const xSc         = budgetSpendExclusionClause(transferIds);
   // Card rewards / statement credits: not real income — exclude from the
   // income aggregation below. They never count as spending either, so
   // they're effectively invisible to the budget (net worth handles them
@@ -295,10 +298,12 @@ export default async function BudgetPage({
 
   // Splits: pull category-attributed shares of any split parent in the
   // current + previous month so they show up in spendByCat instead of
-  // vanishing under the nulled parent row.
+  // vanishing under the nulled parent row. One-off parents are dropped —
+  // their shares must not count against envelopes, matching the direct-row
+  // exclusion above.
   const [splitRowsCurr, splitRowsPrev] = await Promise.all([
-    loadSplitsInRange(env, scope.userIds, monthStart, monthEnd),
-    loadSplitsInRange(env, scope.userIds, prevMonthStart, prevMonthEnd),
+    loadSplitsInRange(env, scope.userIds, monthStart, monthEnd, { excludeOneOffs: true }),
+    loadSplitsInRange(env, scope.userIds, prevMonthStart, prevMonthEnd, { excludeOneOffs: true }),
   ]);
 
   // Refunds: a return appears as a NEGATIVE row in an expense category

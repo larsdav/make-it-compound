@@ -26,7 +26,7 @@
 import type { D1Queryable } from "@/lib/db/server-session";
 import type { CompoundEnv } from "@/lib/db/env";
 import { ledgerForUser } from "@/lib/db/ledger";
-import { getCashflowExcludedCategoryIdsForUsers, transferExclusionClause } from "@/lib/categories/system";
+import { getCashflowExcludedCategoryIdsForUsers, budgetSpendExclusionClause } from "@/lib/categories/system";
 import { dbUpsertBudgetSetup } from "@/lib/budget-methods/setup";
 import { resolveProfileTakeHomeCents } from "@/lib/budget-methods/income";
 
@@ -352,7 +352,10 @@ export function chainCarries(input: {
 
 /** Net spend per (month, envelope) over [windowStart, windowEnd) from mapped
  *  transactions. Refunds (negative rows) net against spend; the standard
- *  transfer exclusion applies. */
+ *  budget exclusions apply (transfers + user-flagged one-offs). Note the
+ *  carry implication: flipping a one-off flag on a PAST month's transaction
+ *  does not ripple into already-materialized carry_in snapshots — same
+ *  surfaced-never-auto-healed stance as back-dated edits. */
 async function netSpendByMonthEnvelope(
   env: CompoundEnv,
   userId: string,
@@ -368,7 +371,7 @@ async function netSpendByMonthEnvelope(
   if (envelopeByTxn.size === 0) return out;
 
   const excludedCatIds = await getCashflowExcludedCategoryIdsForUsers([userId], env);
-  const cashExcl = transferExclusionClause(excludedCatIds);
+  const cashExcl = budgetSpendExclusionClause(excludedCatIds);
   const { results } = await ledgerForUser(userId, env)
     .prepare(
       `SELECT id, amount_cents, date FROM transactions
@@ -519,7 +522,7 @@ export async function computeEnvelopeSpendForUsers(
 
   const ph = userIds.map(() => "?").join(",");
   const excludedCatIds = await getCashflowExcludedCategoryIdsForUsers(userIds, env);
-  const cashExcl = transferExclusionClause(excludedCatIds);
+  const cashExcl = budgetSpendExclusionClause(excludedCatIds);
 
   const [txns, mappings] = await Promise.all([
     ledgerForUser(userIds[0]!, env)

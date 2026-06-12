@@ -14,7 +14,7 @@
 import type { D1Queryable } from "@/lib/db/server-session";
 import type { CompoundEnv } from "@/lib/db/env";
 import { ledgerForUser } from "@/lib/db/ledger";
-import { getCashflowExcludedCategoryIdsForUsers, transferExclusionClause } from "@/lib/categories/system";
+import { getCashflowExcludedCategoryIdsForUsers, transferExclusionClause, budgetSpendExclusionClause } from "@/lib/categories/system";
 import { dbUpsertBudgetSetup } from "@/lib/budget-methods/setup";
 
 export interface ZeroBasedCategoryRow {
@@ -289,7 +289,8 @@ export interface ZeroBasedMonthSpend {
 
 /**
  * Current-month per-category spend for a set of zero-based users. Spend rows
- * are cash-flow charges (amount_cents > 0, standard transfer exclusion).
+ * are cash-flow charges (amount_cents > 0, standard budget exclusions —
+ * transfers + user-flagged one-offs).
  * Roster reads are cross-tenant: routed via the first user's ledger store,
  * same as lib/coach/roster.ts. Keep ids per call ≤ 10 (D1 bound-param limit).
  */
@@ -306,7 +307,7 @@ export async function computeZeroBasedSpendForUsers(
 
   const ph = userIds.map(() => "?").join(",");
   const excludedCatIds = await getCashflowExcludedCategoryIdsForUsers(userIds, env);
-  const cashExcl = transferExclusionClause(excludedCatIds);
+  const cashExcl = budgetSpendExclusionClause(excludedCatIds);
 
   const [txns, mappings] = await Promise.all([
     ledgerForUser(userIds[0]!, env)

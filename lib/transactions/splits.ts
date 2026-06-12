@@ -32,12 +32,18 @@ export interface SplitRow {
  * Returns rows with `amount_cents` always positive (splits use the same
  * sign convention as transactions — positive = outflow). Caller decides
  * whether to net them or filter.
+ *
+ * `excludeOneOffs` drops shares whose PARENT is flagged as a one-off
+ * (`excluded_from_rate = 1`) — budget-judgment surfaces (the budget page)
+ * pass true so a one-off split doesn't count against category envelopes;
+ * analytics/charts keep the default false (one-offs are real spending there).
  */
 export async function loadSplitsInRange(
   env:       CompoundEnv,
   userIds:   string[],
   dateFrom:  string,
   dateTo:    string,
+  opts?:     { excludeOneOffs?: boolean },
 ): Promise<SplitRow[]> {
   if (userIds.length === 0) return [];
 
@@ -50,12 +56,13 @@ export async function loadSplitsInRange(
   // Ledger seam — `userIds` is a household set; route via the first member's
   // store. Correct under the chosen Postgres path (all members co-locate);
   // a per-user D1-shard fallback would need per-member fan-out.
+  const oneOffFilter = opts?.excludeOneOffs ? " AND excluded_from_rate = 0" : "";
   const { results: parents } = await ledgerForUser(userIds[0]!, env)
     .prepare(
       `SELECT id, date FROM transactions
        WHERE user_id IN (${userPh})
          AND date >= ? AND date <= ?
-         AND category_id IS NULL
+         AND category_id IS NULL${oneOffFilter}
        LIMIT 5000`,
     )
     .bind(...userIds, dateFrom, dateTo)

@@ -36,6 +36,7 @@ jest.mock("@/lib/db/ledger", () => ({
 jest.mock("@/lib/categories/system", () => ({
   getTransferCategoryIds:  jest.fn().mockResolvedValue([]),
   transferExclusionClause: jest.requireActual("@/lib/categories/system").transferExclusionClause,
+  budgetSpendExclusionClause: jest.requireActual("@/lib/categories/system").budgetSpendExclusionClause,
 }));
 jest.mock("@/lib/categories-cache", () => ({
   getCategoriesForScope: jest.fn().mockResolvedValue([]),

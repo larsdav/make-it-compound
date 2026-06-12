@@ -41,8 +41,9 @@ interface Transaction {
   category_id: string | null;
   ai_confidence?: "high" | "medium" | "low" | null;
   merchant_logo_url?: string | null;
-  /** User-marked one-off — excluded from the savings rate + health score
-   *  (migration 0067) but still counted in spending totals. */
+  /** User-marked one-off — excluded from the savings rate, health score, and
+   *  every budget-method category/envelope/bucket (migration 0067) but still
+   *  counted in spending charts and totals. */
   excluded_from_rate?: boolean;
   /** Per-category breakdown when this row has been split. Empty/undefined
    *  when not split. While splits exist the parent's category_id is null. */
@@ -315,7 +316,7 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
       toast.error("Could not update");
       return;
     }
-    toast.success(next ? "Marked as a one-off — kept out of your savings rate" : "Counting this in your savings rate again");
+    toast.success(next ? "Marked as a one-off — kept out of your budget and savings rate" : "Counting this in your budget and savings rate again");
     router.refresh();
   }
 
@@ -490,7 +491,7 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
             {excludedFromRate && (
               <span
                 className="text-xs text-violet-700 dark:text-violet-300 font-medium bg-violet-50 dark:bg-violet-950/30 px-1.5 py-0.5 rounded-md"
-                title="Marked as a one-off — left out of your savings-rate and budget-health score so a rare expense doesn't drag them down. Still counts in your spending totals."
+                title="Marked as a one-off — left out of your budget categories, savings rate, and budget-health score so a rare expense doesn't drag them down. Still shows in your spending charts."
               >
                 ⊘ One-off
               </span>
@@ -667,7 +668,7 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
                     <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M18.364 5.636A9 9 0 105.636 18.364 9 9 0 0018.364 5.636zM5.636 5.636l12.728 12.728" />
                     </svg>
-                    {excludedFromRate ? "Count this in my savings rate" : "Mark as a one-off"}
+                    {excludedFromRate ? "Count this in my budget again" : "Mark as a one-off"}
                   </button>
                 )}
               </div>
@@ -685,7 +686,7 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
                 "savings rate" alone left users unsure what it does. */}
             {!readOnly && t.amount_cents > 0 && (
               <p className="text-[11px] leading-relaxed text-gray-400 dark:text-ink-50/50">
-                A <span className="font-medium text-gray-500 dark:text-ink-50/65">one-off</span>{" "}is an unusual expense — a car repair, a medical bill, a flight — that isn&apos;t part of your normal monthly spending. Marking it keeps it out of your savings-rate and budget-health score so one rare expense doesn&apos;t make a good month look bad. It still counts in your spending totals.
+                A <span className="font-medium text-gray-500 dark:text-ink-50/65">one-off</span>{" "}is an unusual expense — a car repair, a medical bill, a flight — that isn&apos;t part of your normal monthly spending. Marking it keeps it out of your budget categories, savings rate, and budget-health score so one rare expense doesn&apos;t make a good month look bad. It still shows in your spending charts.
               </p>
             )}
             </div>

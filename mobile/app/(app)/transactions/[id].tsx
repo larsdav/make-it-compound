@@ -265,8 +265,9 @@ export default function TransactionDetailScreen() {
           </Text>
         </Card>
 
-        {/* Budget impact */}
-        {budgetPct !== null && category && isCurrentMonth ? (
+        {/* Budget impact — hidden for one-offs, which don't count against the
+            category envelope. */}
+        {budgetPct !== null && category && isCurrentMonth && !t.excludedFromRate ? (
           <Card style={{ marginBottom: 12, backgroundColor: colors.muted }}>
             <Text className="font-sans text-sm text-foreground">
               This used {budgetPct}% of your {category.name} budget for {monthLabel(month)}.
@@ -274,12 +275,12 @@ export default function TransactionDetailScreen() {
           </Card>
         ) : null}
 
-        {/* Flag (exclude from savings rate) */}
+        {/* Flag (one-off — excluded from budget categories + savings rate) */}
         <Button
           variant="secondary"
           onPress={() => update.mutate({ excludedFromRate: !t.excludedFromRate })}
         >
-          {t.excludedFromRate ? "Include in savings rate" : "Flag as one-off (exclude from rate)"}
+          {t.excludedFromRate ? "Count this in my budget again" : "Mark as a one-off (kept out of budget)"}
         </Button>
       </ScrollView>
 

@@ -18,7 +18,7 @@
 import type { D1Database } from "@cloudflare/workers-types";
 import { ledgerForUser } from "@/lib/db/ledger";
 import { getHouseholdReadScope, householdScopeSql, sharedResourceWhere, getHouseholdKey } from "@/lib/household";
-import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
+import { getTransferCategoryIds, budgetSpendExclusionClause } from "@/lib/categories/system";
 import type { CompoundEnv } from "@/lib/db/env";
 import { getMethodPageContext, framedMethod } from "@/lib/budget-methods/page-context";
 import { detectSavingsTransferForUsers } from "@/lib/budget-methods/pay-yourself-first/setup";
@@ -41,7 +41,7 @@ async function resolveScope(userId: string, env: WinDetectorDeps) {
   const contribSc = sharedResourceWhere(householdId, userId);
   const idsPh = readScope.userIds.map(() => "?").join(",");
   const transferIds = await getTransferCategoryIds(userId, cfEnv);
-  const xSc = transferExclusionClause(transferIds);
+  const xSc = budgetSpendExclusionClause(transferIds);
   return { readScope, householdId, txnSc, budgetSc, contribSc, idsPh, xSc };
 }
 

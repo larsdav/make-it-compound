@@ -4,8 +4,8 @@
  * mirror). One user's budget rows for a month with the SAME envelope math as
  * the web budget page and lib/budget/threshold-alerts.ts:
  *
- *   • spentCents: transfer-excluded, refunds netted, floored at 0, income
- *     categories always 0.
+ *   • spentCents: transfer- and one-off-excluded, refunds netted, floored at
+ *     0, income categories always 0.
  *   • previousMonthSpentCents: identical math over the prior month's window
  *     (drives the mobile month-over-month trend chip).
  *   • Household-scoped through the subject user's household, so a coach
@@ -20,7 +20,7 @@ import {
   sharedResourceWhere,
 } from "@/lib/household";
 import { ledgerForUser } from "@/lib/db/ledger";
-import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
+import { getTransferCategoryIds, budgetSpendExclusionClause } from "@/lib/categories/system";
 import { getCategoriesForScope } from "@/lib/categories-cache";
 import type { BudgetsResponse } from "@/schemas/api/responses";
 
@@ -78,7 +78,7 @@ export async function getBudgetEnvelopes(
     getTransferCategoryIds(userId, env),
   ]);
   const tSc = householdScopeSql(readScope, "user_id");
-  const xSc = transferExclusionClause(transferIds);
+  const xSc = budgetSpendExclusionClause(transferIds);
   const ledger = ledgerForUser(userId, env);
 
   const spendSql = `SELECT category_id, amount_cents FROM transactions

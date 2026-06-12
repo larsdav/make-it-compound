@@ -57,6 +57,22 @@ be confused.
   recurring caches AND these dashboard aggregates in one call. Web Server Actions
   bust eagerly; the mobile `/api/*` mutation path relies on the TTL. Active
   contract in CLAUDE.md.
+- **One-offs are excluded from budget judgment, kept in charts (2026-06-12).**
+  The user-marked one-off flag (`excluded_from_rate`, migration 0067) is honored
+  by every budget-JUDGMENT surface via `budgetSpendExclusionClause`
+  (`lib/categories/system.ts`): all six method spend aggregations
+  (`compute*SpendForUsers`, envelope `netSpendByMonthEnvelope` — so one-offs
+  never enter the carry chain — `MonthActuals`, PYF month activity), the classic
+  budget page + GET `/api/budget` (`lib/budget/envelopes.ts`), threshold alerts,
+  the wins detector, and the AI summary spend lines. Split shares of a one-off
+  parent are dropped too (`loadSplitsInRange(..., { excludeOneOffs: true })`,
+  budget page only). Spending charts, analytics, cash-flow aggregates, and
+  income math still COUNT one-offs — only target-vs-actual surfaces ignore
+  them; the savings rate / FI base keep their own `excluded_from_rate = 0`
+  filter. The flag is expense-only (income can't be marked). Flipping the flag
+  on a PAST month's transaction does not recompute materialized envelope
+  `carry_in` snapshots or persisted budget `rollover_cents` — surfaced, never
+  auto-healed.
 - **Every transaction query filters by `user_id`** (D1 has no RLS) and uses a
   `LIMIT`. No `SELECT *`; cursor pagination, not OFFSET. See
   [database-and-migrations.md](database-and-migrations.md).

@@ -16,7 +16,7 @@
 
 import type { CompoundEnv } from "@/lib/db/env";
 import { ledgerForUser } from "@/lib/db/ledger";
-import { getCashflowExcludedCategoryIdsForUsers, transferExclusionClause } from "@/lib/categories/system";
+import { getCashflowExcludedCategoryIdsForUsers, budgetSpendExclusionClause } from "@/lib/categories/system";
 import { logger } from "@/lib/log";
 import { mapTransactionsToCustomBuckets } from "@/lib/budget-methods/custom/categorize";
 import { isAiOptedOut } from "@/lib/ai/opt-out";
@@ -46,7 +46,7 @@ export async function recategorizeRecentTransactions(
 
   const since = new Date(Date.now() - WINDOW_DAYS * 86_400_000).toISOString().slice(0, 10);
   const excludedCatIds = await getCashflowExcludedCategoryIdsForUsers([userId], env);
-  const cashExcl = transferExclusionClause(excludedCatIds);
+  const cashExcl = budgetSpendExclusionClause(excludedCatIds);
 
   const [txns, mappings] = await Promise.all([
     ledgerForUser(userId, env)

@@ -59,8 +59,9 @@ export const transactionSchema = z.object({
   pending:      z.boolean(),
   logoUrl:      z.string().nullable(),
   createdAt:    z.string(),
-  /** User-marked one-off — excluded from the savings rate + health score
-   *  (migration 0067), but still shown in spending charts. */
+  /** User-marked one-off — excluded from the savings rate, health score, and
+   *  every budget-method category/envelope/bucket (migration 0067), but still
+   *  shown in spending charts. */
   excludedFromRate: z.boolean(),
   /** Method-aware bucket chip (2026-06-12): the bucket/category this row is
    *  assigned to under the caller's budget method (zero-based category,

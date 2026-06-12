@@ -118,8 +118,12 @@ score, and coach views.
   the budget page's `spent > budgetAmt` row math — spend landing exactly on the
   limit is at 100%, not over, so the bell never says "over budget" for a row the
   page shows as on-budget. The envelope MUST be
-  `amount_cents + rollover_cents` with the same transfer-exclusion + refund-netting
-  as the budget page, or the alert contradicts the row. Gating + the configurable
+  `amount_cents + rollover_cents` with the same exclusions + refund-netting as
+  the budget page — `budgetSpendExclusionClause` (transfers AND user-flagged
+  one-offs, 2026-06-12) — or the alert contradicts the row. GET `/api/budget`
+  (`lib/budget/envelopes.ts`) uses the same clause; the three surfaces must
+  never diverge. The budget page additionally drops split shares of one-off
+  parents (`loadSplitsInRange(..., { excludeOneOffs: true })`). Gating + the configurable
   threshold live in `notification_preferences`
   (`inapp_budget_alerts_enabled`, `budget_alert_threshold_pct`). Delivery detail:
   [notifications-and-realtime.md](notifications-and-realtime.md).

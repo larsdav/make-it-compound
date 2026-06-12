@@ -23,8 +23,9 @@ jest.mock("@/lib/household", () => ({
 }));
 
 jest.mock("@/lib/categories/system", () => ({
-  getTransferCategoryIds:   jest.fn().mockResolvedValue([]),
-  transferExclusionClause:  jest.fn().mockReturnValue({ sql: "", binds: [] }),
+  getTransferCategoryIds:     jest.fn().mockResolvedValue([]),
+  transferExclusionClause:    jest.fn().mockReturnValue({ sql: "", binds: [] }),
+  budgetSpendExclusionClause: jest.fn().mockReturnValue({ sql: "", binds: [] }),
 }));
 
 jest.mock("@/lib/db/ledger", () => ({

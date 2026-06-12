@@ -20,8 +20,8 @@
  * warning line and later going over are two separate one-shots.
  *
  * Envelope semantics MUST match the budget page (amount_cents + rollover_cents,
- * transfer-excluded, refunds netted, floored at 0) so the alert can never
- * disagree with what the row shows. The persisted `rollover_cents` snapshot may
+ * transfer- and one-off-excluded, refunds netted, floored at 0) so the alert
+ * can never disagree with what the row shows. The persisted `rollover_cents` snapshot may
  * still be 0 until the user first opens the new month (the page backfills it),
  * which makes alerts marginally more eager that month — an acceptable, documented
  * trade vs. recomputing the carry here.
@@ -36,7 +36,7 @@ import {
   getHouseholdKey,
   sharedResourceWhere,
 } from "@/lib/household";
-import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
+import { getTransferCategoryIds, budgetSpendExclusionClause } from "@/lib/categories/system";
 import { getNotificationPrefs } from "@/lib/notification-prefs";
 import { notify } from "@/lib/notifications";
 import { fmtCents } from "@/lib/format";
@@ -152,7 +152,7 @@ export async function checkBudgetThresholds(userId: string, env: CompoundEnv): P
     const budgetScope = sharedResourceWhere(householdId, userId);
     const tSc = householdScopeSql(scope, "user_id");
     const transferIds = await getTransferCategoryIds(userId, env);
-    const xSc = transferExclusionClause(transferIds);
+    const xSc = budgetSpendExclusionClause(transferIds);
 
     const [budgetsRes, spendRes, categories] = await Promise.all([
       env.DB_CORE

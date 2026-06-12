@@ -86,6 +86,25 @@ export function transferExclusionClause(
 }
 
 /**
+ * Budget-judgment variant of `transferExclusionClause`: additionally drops
+ * user-flagged one-offs (`transactions.excluded_from_rate = 1`, the "mark as
+ * one-off" toggle — migration 0067). Every budget-method spend aggregation,
+ * the budget page's envelope math, GET /api/budget, and the threshold-alert
+ * detector use THIS clause so a one-off never counts against a
+ * category/envelope/bucket target. Cash-flow charts, analytics, and income
+ * aggregations keep using `transferExclusionClause` — one-offs are real
+ * spending in the charts; only target-vs-actual surfaces ignore them.
+ * (The savings rate applies its own `excluded_from_rate = 0` filter — see
+ * lib/savings/rate.ts.)
+ */
+export function budgetSpendExclusionClause(
+  ids: string[],
+): { sql: string; binds: string[] } {
+  const transfer = transferExclusionClause(ids);
+  return { sql: `${transfer.sql} AND excluded_from_rate = 0`, binds: transfer.binds };
+}
+
+/**
  * Cross-user version for aggregate cash-flow queries (e.g. coach insights),
  * where a single query sums income + expense across many clients. Returns the
  * union of every listed user's `transfer` (exclude from spend) and `reward`

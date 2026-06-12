@@ -8,7 +8,7 @@
 
 import type { CompoundEnv } from "@/lib/db/env";
 import { ledgerForUser } from "@/lib/db/ledger";
-import { getCashflowExcludedCategoryIdsForUsers, transferExclusionClause } from "@/lib/categories/system";
+import { getCashflowExcludedCategoryIdsForUsers, budgetSpendExclusionClause } from "@/lib/categories/system";
 import { aiRunGatewayOpts } from "@/lib/ai/gateway";
 import { withAiBudget } from "@/lib/ai/budget";
 
@@ -40,7 +40,7 @@ export async function gatherSpendLines(
   monthStart: string,
 ): Promise<string> {
   const excludedCatIds = await getCashflowExcludedCategoryIdsForUsers([clientId], env);
-  const cashExcl = transferExclusionClause(excludedCatIds);
+  const cashExcl = budgetSpendExclusionClause(excludedCatIds);
 
   const [spendByCat, categories] = await Promise.all([
     ledgerForUser(clientId, env)

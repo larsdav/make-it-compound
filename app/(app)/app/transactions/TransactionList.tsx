@@ -49,8 +49,9 @@ interface Transaction {
    *  affordance so the user can correct the guess in one click. */
   ai_confidence?: "high" | "medium" | "low" | null;
   merchant_logo_url?: string | null;
-  /** User-marked one-off — excluded from the savings rate + health score
-   *  (migration 0067) but still shown in spending totals. */
+  /** User-marked one-off — excluded from the savings rate, health score, and
+   *  every budget-method category/envelope/bucket (migration 0067) but still
+   *  shown in spending charts. */
   excluded_from_rate?: boolean;
   /** Category breakdown when this transaction has been split. Empty array
    *  when not split. The parent's category_id is null while splits exist. */
@@ -234,7 +235,7 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
       toast.info("Nothing changed — one-offs only apply to your own expense transactions.");
     } else {
       toast.success(
-        `${changed} transaction${changed === 1 ? "" : "s"} marked as a one-off — kept out of your savings rate.`,
+        `${changed} transaction${changed === 1 ? "" : "s"} marked as a one-off — kept out of your budget and savings rate.`,
       );
     }
     setSelectedIds(new Set());
@@ -476,7 +477,7 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
             type="button"
             onClick={handleBulkMarkOneOff}
             disabled={bulkExcluding}
-            title="Mark the selected expenses as one-offs (e.g. a car repair). Keeps them out of your savings-rate and budget-health score, but they still count in your spending totals."
+            title="Mark the selected expenses as one-offs (e.g. a car repair). Keeps them out of your budget categories, savings rate, and budget-health score, but they still show in your spending charts."
             className="flex items-center gap-1.5 px-3.5 py-1.5 bg-white/10 text-white border border-white/20 rounded-xl text-sm font-semibold hover:bg-white/20 transition-colors disabled:opacity-50"
           >
             {bulkExcluding ? "Marking…" : "Mark one-off"}

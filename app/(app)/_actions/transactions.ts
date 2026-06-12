@@ -144,8 +144,11 @@ export async function updateTransactionNote(id: string, notes: string) {
  * A genuine emergency-fund spend (car repair, ER bill) is real spending in the
  * charts but shouldn't drag the trailing savings rate or the health score — see
  * migration 0067. The flag is read by `resolveGrossSavings` (analytics + reports
- * FI card) and the weekly health-score cron; everything else still counts it.
- * Revalidates the surfaces those numbers render on.
+ * FI card), the weekly health-score cron, and — since 2026-06-12 — every
+ * budget-judgment surface via `budgetSpendExclusionClause` (method dashboards,
+ * the budget page's envelope math, threshold alerts); spending charts and
+ * cash-flow aggregates still count it. Revalidates the surfaces those numbers
+ * render on.
  */
 export async function setTransactionExcludedFromRate(id: string, excluded: boolean) {
   if (!uuidSchema.safeParse(id).success) return { error: "Invalid id" };
@@ -182,6 +185,7 @@ export async function setTransactionExcludedFromRate(id: string, excluded: boole
   revalidatePath("/app/transactions");
   revalidatePath("/app/analytics");
   revalidatePath("/app/reports");
+  revalidatePath("/app/budget");
   revalidatePath("/app");
   return {};
 }
@@ -515,6 +519,7 @@ export async function bulkSetExcludedFromRate(ids: string[], excluded: boolean) 
   revalidatePath("/app/transactions");
   revalidatePath("/app/analytics");
   revalidatePath("/app/reports");
+  revalidatePath("/app/budget");
   revalidatePath("/app");
   return { changed: res.meta?.changes ?? 0 };
 }

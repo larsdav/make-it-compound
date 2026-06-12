@@ -16,6 +16,7 @@ import {
   ensureSystemCategories,
   getTransferCategoryIds,
   transferExclusionClause,
+  budgetSpendExclusionClause,
 } from "@/lib/categories/system";
 
 beforeEach(() => {
@@ -110,6 +111,22 @@ describe("transferExclusionClause", () => {
     // transactions are NOT silently dropped from spending totals.
     const { sql } = transferExclusionClause(["x"]);
     expect(sql).toMatch(/IS NULL/);
+  });
+});
+
+describe("budgetSpendExclusionClause", () => {
+  it("adds the one-off filter even with no transfer categories", () => {
+    const { sql, binds } = budgetSpendExclusionClause([]);
+    expect(sql).toBe(" AND excluded_from_rate = 0");
+    expect(binds).toEqual([]);
+  });
+
+  it("combines the transfer NOT IN clause with the one-off filter", () => {
+    const { sql, binds } = budgetSpendExclusionClause(["a", "b"]);
+    expect(sql).toBe(
+      " AND (category_id IS NULL OR category_id NOT IN (?,?)) AND excluded_from_rate = 0",
+    );
+    expect(binds).toEqual(["a", "b"]);
   });
 });
 

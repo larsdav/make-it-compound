@@ -760,9 +760,18 @@ spec; these are the short enforce-in-review versions kept in always-on context.
 - **Budget-threshold alerts must match the budget page's envelope math.** The
   proactive alert detector ([lib/budget/threshold-alerts.ts](lib/budget/threshold-alerts.ts),
   called from `incrementalSync`) MUST compute the envelope as `amount_cents +
-  rollover_cents` with the same transfer-exclusion + refund-netting as
+  rollover_cents` with the same exclusions + refund-netting as
   [app/(app)/app/budget/page.tsx](app/(app)/app/budget/page.tsx), or the push
-  contradicts the on-screen row. Gating + the configurable warning % live in
+  contradicts the on-screen row.
+  **One-off exclusion (2026-06-12):** every budget-JUDGMENT spend aggregation
+  (all six method `compute*SpendForUsers` helpers + envelope carry math, the
+  budget page + GET /api/budget, threshold alerts, wins detector, AI summary
+  spend lines) uses `budgetSpendExclusionClause`
+  ([lib/categories/system.ts](lib/categories/system.ts)) — transfers AND
+  user-flagged one-offs (`excluded_from_rate = 1`) — never bare
+  `transferExclusionClause`. Charts/analytics/cash-flow/income keep counting
+  one-offs. (Detail: [specs/transactions-and-categorization.md](specs/transactions-and-categorization.md)
+  + [specs/budget-methods.md](specs/budget-methods.md) §Invariants.) Gating + the configurable warning % live in
   `notification_preferences` (`inapp_budget_alerts_enabled`,
   `budget_alert_threshold_pct`); dedup is `budget-<tier>-<categoryId>-<YYYY-MM>`.
   **PYF exception (2026-06-12):** a completed Pay Yourself First setup gets

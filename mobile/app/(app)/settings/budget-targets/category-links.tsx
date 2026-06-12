@@ -197,6 +197,7 @@ export default function CategoryLinksScreen() {
             <Card>{[0, 1, 2, 3].map((i) => <SkeletonRow key={i} delay={i * 80} />)}</Card>
           ) : linkRows.length === 0 ? (
             <EmptyState
+              icon="🔗"
               title="No links yet"
               body={`Add one below, or assign a ${noun} on any transaction and tap "Always" when offered.`}
             />
