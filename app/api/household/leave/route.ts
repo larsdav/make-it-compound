@@ -22,7 +22,7 @@ import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "api.household.leave" });
 
-export async function POST(): Promise<NextResponse> {
+export async function POST(): Promise<Response> {
   const user = await getApiUser();
   if (!user) return unauthorized();
 

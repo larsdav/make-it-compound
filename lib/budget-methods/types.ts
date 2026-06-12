@@ -10,14 +10,26 @@
 
 import { z } from "zod";
 
-export const BUDGET_METHODS = ["plan_ahead", "zero_based", "fifty_thirty_twenty", "custom"] as const;
+export const BUDGET_METHODS = ["plan_ahead", "zero_based", "fifty_thirty_twenty", "custom", "pay_yourself_first"] as const;
 export type BudgetMethod = (typeof BUDGET_METHODS)[number];
 
-/** Methods a user can actually be onboarded onto today. All four are
- *  implemented as of Sprint 4; custom additionally requires the client's
+/** Methods a user can actually be onboarded onto today. All five are
+ *  implemented as of Sprint 6; custom additionally requires the client's
  *  coach to have an ACTIVE custom template (gated in availability + the
  *  /app/onboarding/custom page), not just the KV flag. */
-export const IMPLEMENTED_METHODS = ["plan_ahead", "zero_based", "fifty_thirty_twenty", "custom"] as const satisfies readonly BudgetMethod[];
+export const IMPLEMENTED_METHODS = ["plan_ahead", "zero_based", "fifty_thirty_twenty", "custom", "pay_yourself_first"] as const satisfies readonly BudgetMethod[];
+
+/** Picker DISPLAY order — method complexity low → high so a new budgeter can
+ *  self-select instead of defaulting to whichever card renders first.
+ *  BUDGET_METHODS itself stays append-only (analytics enums + DB checks key
+ *  off it); only the picker surfaces use this ordering. */
+export const METHOD_PICKER_ORDER = [
+  "pay_yourself_first",
+  "fifty_thirty_twenty",
+  "plan_ahead",
+  "zero_based",
+  "custom",
+] as const satisfies readonly BudgetMethod[];
 
 /** Methodology-neutral display copy shared by the consumer picker and the
  *  coach settings cards. Plain language only — no trademarked method names. */
@@ -46,6 +58,11 @@ export const BUDGET_METHOD_INFO: Record<BudgetMethod, {
     description: "Your own framework, built with your coach.",
     goodFor:     "Good for coaches with their own methodology.",
   },
+  pay_yourself_first: {
+    name:        "Pay Yourself First",
+    description: "Save a set amount every payday, then spend the rest freely. No categories, no tracking — just one number.",
+    goodFor:     "Good for people who find detailed budgeting overwhelming, or anyone starting their budgeting journey.",
+  },
 };
 
 /** Onboarding-flow route per implemented method. */
@@ -54,6 +71,7 @@ export const METHOD_ONBOARDING_PATH: Record<(typeof IMPLEMENTED_METHODS)[number]
   zero_based:          "/app/onboarding/zero-based",
   fifty_thirty_twenty: "/app/onboarding/fifty-thirty-twenty",
   custom:              "/app/onboarding/custom",
+  pay_yourself_first:  "/app/onboarding/pay-yourself-first",
 };
 
 export interface PlanAheadMethodData {
@@ -102,6 +120,46 @@ export function fiftyThirtyTwentyTargetCents(
 ): number | null {
   if (monthlyIncomeCents === null) return null;
   return Math.round((monthlyIncomeCents * pct) / 100);
+}
+
+// ── Pay Yourself First (Sprint 6) ───────────────────────────────────────────
+
+export const PYF_TARGET_TYPES = ["fixed_amount", "percentage"] as const;
+export type PayYourselfFirstTargetType = (typeof PYF_TARGET_TYPES)[number];
+
+/** PYF view of method_data. `savings_target_value` is cents when
+ *  fixed_amount, an integer percentage (1–95) when percentage.
+ *  `savings_target_cents` + `available_to_spend_cents` are DERIVED from
+ *  monthly_income_cents and the target — stored for fast roster reads but
+ *  RECOMPUTED on every save (never trust a stale derived value).
+ *  Available-to-spend is always income − savings_target_cents — never
+ *  subtract bills/fixed expenses from it; that would change the method's
+ *  character. */
+export interface PayYourselfFirstMethodData {
+  savings_target_type: PayYourselfFirstTargetType;
+  savings_target_value: number;
+  savings_target_cents: number;
+  available_to_spend_cents: number;
+}
+
+export const payYourselfFirstMethodDataSchema = z.object({
+  savings_target_type:      z.enum(PYF_TARGET_TYPES).default("percentage"),
+  savings_target_value:     z.number().int().nonnegative().default(0),
+  savings_target_cents:     z.number().int().nonnegative().default(0),
+  available_to_spend_cents: z.number().int().default(0),
+});
+
+/** Savings target in cents from income + target. A percentage target on a
+ *  very low income is floored at $1 (never rounds to $0); null income →
+ *  null (percentage can't be resolved yet). Fixed targets pass through. */
+export function payYourselfFirstTargetCents(
+  monthlyIncomeCents: number | null,
+  targetType: PayYourselfFirstTargetType,
+  targetValue: number,
+): number | null {
+  if (targetType === "fixed_amount") return targetValue;
+  if (monthlyIncomeCents === null) return null;
+  return Math.max(100, Math.round((monthlyIncomeCents * targetValue) / 100));
 }
 
 // ── Custom method (Sprint 4) ────────────────────────────────────────────────

@@ -516,7 +516,7 @@ spec; these are the short enforce-in-review versions kept in always-on context.
     review; at/above it they're written as `source='ai'` so coaches can
     spot model-assigned rows. Manual always wins.
   - **Feature flags for budget methods are GONE** (Sprint 5): the
-    `flag:budget_methodology_*` KV kill-switches were removed and all four
+    `flag:budget_methodology_*` KV kill-switches were removed and all five
     methods ship live. Do not add new feature flags for budget-method
     features — use `coach_settings.allow_client_choice` and
     `coach_connections.budget_method` for access control where needed.
@@ -611,6 +611,30 @@ spec; these are the short enforce-in-review versions kept in always-on context.
     the abandoned method's categories. They're flagged for review via the
     `gap_review_from/to` marker in method_data (dismissible dashboard hint)
     — never remapped automatically.
+
+  Sprint 6 rules (Pay Yourself First — detail:
+  [specs/budget-methods.md](specs/budget-methods.md)):
+  - **PYF has no transaction categories.** Never try to assign category
+    metadata to transactions for PYF users — the simplicity is intentional.
+    Vectorize metadata for PYF transactions has `bucketOrCategory: null`
+    (explicit case in [lib/budget-methods/mapping.ts](lib/budget-methods/mapping.ts)).
+  - **Savings transfer detection is best-effort.** Never treat a
+    non-detected transfer as confirmed missing. The copy is "not yet
+    recorded", not "not done" — the client may save to an unconnected
+    account; no connected savings account is the distinct 'untrackable'
+    state ("status unknown").
+  - **PYF is the on-ramp method.** The 60-day upgrade prompt (KV
+    `pyf_upgrade_prompt_dismissed:<userId>`, dismiss is forever) and the
+    `pyf.method_upgraded` event are the key signals for validating the
+    graduation thesis. Don't remove them without discussion.
+  - **Available-to-spend is always `income − savings_target_cents`.** Never
+    subtract anything else from it — no bills, no fixed expenses; that would
+    change the method's character. If a client asks why their fixed bills
+    aren't subtracted: that's the method — savings come out first, bills
+    come out of the "available" amount, and that's fine. Both derived
+    `method_data` values (`savings_target_cents`,
+    `available_to_spend_cents`) are RECOMPUTED on every save — never trust
+    a stale derived value.
 
   Gap 5 rules (cancellation/churn/reactivation — detail:
   [specs/subscriptions-and-billing.md](specs/subscriptions-and-billing.md)):
@@ -743,7 +767,7 @@ FMP_API_KEY=                         # Financial Modeling Prep key. Optional —
 CLOUDFLARE_API_TOKEN=                # Token with "Browser Rendering: Edit". Drives all HTML→PDF rendering via the Browser Rendering REST API (lib/pdf/render.ts) — coach snapshot/compliance exports + transactions export on the MAIN worker, AND the monthly-report PDF in the cron on the CONSUMER worker. Set on BOTH workers. PDF generation is best-effort (fails closed to "no PDF"), but the monthly-report PDF + coach/transactions exports won't work without it. CLOUDFLARE_ACCOUNT_ID (already a var) is the other half.
 
 # Native push
-FCM_SERVICE_ACCOUNT_JSON=            # Service-account JSON (base64 or raw) for FCM HTTP v1. Main worker. Powers native push (Android + iOS via FCM→APNs proxy).
+FCM_SERVICE_ACCOUNT_JSON=            # Service-account JSON (base64 or raw) for FCM HTTP v1. Main worker (notify() pushes) AND consumer worker (Gap-12 winback day-1/day-7 push complement — no-ops without it). Powers native push (Android + iOS via FCM→APNs proxy).
 
 # Monitoring
 SENTRY_DSN=
@@ -813,7 +837,7 @@ SENTRY_AUTH_TOKEN=
 - [ ] App Store listing assets from [mobile/docs/app-store-metadata.md](mobile/docs/app-store-metadata.md) (copy + 10 screenshots)
 - [ ] `mobile/.env` values set per env + `compound://auth/verify` added to the Supabase auth redirect allowlist
 - [ ] Apply migration 0018 (`device_tokens`) to all D1 envs
-- [ ] `wrangler secret put FCM_SERVICE_ACCOUNT_JSON` on the main worker
+- [ ] `wrangler secret put FCM_SERVICE_ACCOUNT_JSON` on the main worker (and on the consumer worker for the winback push complement)
 - [ ] Fill in iOS team ID + Android SHA-256 in `public/.well-known/*`
 - [ ] Set `mobile:version:ios` + `mobile:version:android` in KV with real values (the in-app `UpdateGate` kill switch reads these; unset = fail-open, nobody is ever blocked)
 - [ ] Set EAS project env vars (`EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_ANON_KEY`, `EXPO_PUBLIC_SENTRY_DSN`) — `mobile/eas.json` carries only API URL + ENV per profile

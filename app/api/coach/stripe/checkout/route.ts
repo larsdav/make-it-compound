@@ -21,7 +21,7 @@ const BodySchema = z.object({
  * application_status='approved'). Returns a Stripe Checkout Session URL
  * the client should redirect to.
  */
-export async function POST(req: NextRequest): Promise<NextResponse> {
+export async function POST(req: NextRequest): Promise<Response> {
   const user = await getApiUser();
   if (!user) return unauthorized();
 

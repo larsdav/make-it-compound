@@ -1,11 +1,12 @@
 import "../global.css";
 import { useEffect } from "react";
-import { Platform } from "react-native";
+import { AppState, Platform } from "react-native";
 import { Stack, router } from "expo-router";
 import * as NavigationBar from "expo-navigation-bar";
 import * as Notifications from "expo-notifications";
 import * as SplashScreen from "expo-splash-screen";
-import { routeForPushData } from "../lib/push";
+import { pushNotificationType, routeForPushData } from "../lib/push";
+import { trackEvent } from "../lib/analytics";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
@@ -40,15 +41,48 @@ export default function RootLayout() {
   // Route notification taps to the matching screen (the server puts the web
   // actionUrl in data.url; routeForPushData maps it onto the mobile router).
   useEffect(() => {
-    const sub = Notifications.addNotificationResponseReceivedListener((response) => {
-      const target = routeForPushData(response.notification.request.content.data);
+    const handleTap = (response: Notifications.NotificationResponse) => {
+      const data = response.notification.request.content.data;
+      const target = routeForPushData(data);
+      trackEvent("push_notification_tapped", {
+        notification_type: pushNotificationType(data),
+        screen_navigated_to: target ?? "none",
+      });
       if (target) router.push(target as Parameters<typeof router.push>[0]);
-    });
+    };
+    const sub = Notifications.addNotificationResponseReceivedListener(handleTap);
     // A tap that COLD-started the app is delivered here, not to the listener.
     void Notifications.getLastNotificationResponseAsync().then((response) => {
-      if (!response) return;
-      const target = routeForPushData(response.notification.request.content.data);
-      if (target) router.push(target as Parameters<typeof router.push>[0]);
+      if (response) handleTap(response);
+    });
+    // Foreground receipt (OS handlers don't run JS for background receipts —
+    // those are only countable when tapped).
+    const receivedSub = Notifications.addNotificationReceivedListener((notification) => {
+      trackEvent("push_notification_received", {
+        notification_type: pushNotificationType(notification.request.content.data),
+      });
+    });
+    return () => {
+      sub.remove();
+      receivedSub.remove();
+    };
+  }, []);
+
+  // App-lifecycle analytics: one `app_opened` per cold start, and an
+  // `app_foregrounded` each time the app returns from the background (with
+  // how long it was away). Fire-and-forget; 401s pre-sign-in are swallowed
+  // by trackEvent.
+  useEffect(() => {
+    trackEvent("app_opened", { cold_start: "true" });
+    let backgroundedAt: number | null = null;
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state === "background") {
+        backgroundedAt = Date.now();
+      } else if (state === "active" && backgroundedAt !== null) {
+        const minutes = Math.round((Date.now() - backgroundedAt) / 60_000);
+        backgroundedAt = null;
+        trackEvent("app_foregrounded", { minutes_since_background: String(minutes) });
+      }
     });
     return () => sub.remove();
   }, []);

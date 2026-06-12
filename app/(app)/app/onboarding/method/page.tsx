@@ -7,9 +7,9 @@ import { getBudgetView } from "@/lib/budget-methods/household";
 import { needsCoachPlanSelection } from "@/lib/budget-methods/setup-access";
 import { customAvailabilityForClient } from "@/lib/budget-methods/availability";
 import {
-  BUDGET_METHODS,
   BUDGET_METHOD_INFO,
   METHOD_ONBOARDING_PATH,
+  METHOD_PICKER_ORDER,
   IMPLEMENTED_METHODS,
 } from "@/lib/budget-methods/types";
 import MethodPicker from "./MethodPicker";
@@ -54,7 +54,9 @@ export default async function MethodPickerPage() {
   }
 
   const customForClient = await customAvailabilityForClient(env, user.id);
-  const methods = BUDGET_METHODS.map((method) => ({
+  // Cards render complexity low → high (PYF first) so a new budgeter can
+  // self-select instead of defaulting to whichever card is first.
+  const methods = METHOD_PICKER_ORDER.map((method) => ({
     method,
     name:        BUDGET_METHOD_INFO[method].name,
     description: BUDGET_METHOD_INFO[method].description,

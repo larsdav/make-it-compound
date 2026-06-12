@@ -30,7 +30,7 @@ const schema = z.object({
   notes:                         z.string().max(2000).nullable().optional(),
 });
 
-export async function PUT(request: NextRequest): Promise<NextResponse> {
+export async function PUT(request: NextRequest): Promise<Response> {
   const user = await getApiUser();
   if (!user) return apiError(401, "Unauthorized");
 

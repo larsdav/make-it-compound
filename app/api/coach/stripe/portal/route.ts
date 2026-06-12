@@ -11,7 +11,7 @@ const log = logger.child({ module: "api.coach.stripe.portal" });
  * POST /api/coach/stripe/portal
  * Returns a Stripe Customer Portal URL the coach can use to manage billing.
  */
-export async function POST(): Promise<NextResponse> {
+export async function POST(): Promise<Response> {
   const user = await getApiUser();
   if (!user) return new NextResponse(null, { status: 404 });
 

@@ -18,12 +18,14 @@ import {
   customMethodDataSchema,
   fiftyThirtyTwentyMethodDataSchema,
   fiftyThirtyTwentyTargetCents,
+  payYourselfFirstMethodDataSchema,
   planAheadMethodDataSchema,
   zeroBasedMethodDataSchema,
   type BudgetMethod,
   type BudgetSetupStatus,
   type CustomMethodData,
   type FiftyThirtyTwentyMethodData,
+  type PayYourselfFirstMethodData,
   type PlanAheadMethodData,
   type ZeroBasedMethodData,
 } from "@/lib/budget-methods/types";
@@ -44,6 +46,8 @@ export interface BudgetSetupRow {
   fiftyThirtyTwentyData: FiftyThirtyTwentyMethodData;
   /** Custom view of method_data — meaningful only when budgetMethod === 'custom'. */
   customData?: CustomMethodData;
+  /** PYF view of method_data — meaningful only when budgetMethod === 'pay_yourself_first'. */
+  payYourselfFirstData: PayYourselfFirstMethodData;
   completedAt: string | null;
   createdAt: string;
   updatedAt: string;
@@ -93,6 +97,14 @@ export function parseCustomMethodData(raw: string | null): CustomMethodData {
   return result.success ? result.data : { template_id: null, bucket_count: 0 };
 }
 
+/** Tolerant PYF view of method_data — same never-throw contract. */
+export function parsePayYourselfFirstMethodData(raw: string | null): PayYourselfFirstMethodData {
+  const result = payYourselfFirstMethodDataSchema.safeParse(parseRawMethodData(raw));
+  return result.success
+    ? result.data
+    : { savings_target_type: "percentage", savings_target_value: 0, savings_target_cents: 0, available_to_spend_cents: 0 };
+}
+
 // NOTE: active = archived_at IS NULL AND cancelled_at IS NULL — archived rows
 // are historical setups from method changes; cancelled rows belong to a lapsed
 // subscription (un-cancelled or expired on reactivation). Neither appears in
@@ -127,6 +139,7 @@ export async function dbGetBudgetSetup(db: D1Queryable, userId: string): Promise
     zeroBasedData:         parseZeroBasedMethodData(row.method_data),
     fiftyThirtyTwentyData: parseFiftyThirtyTwentyMethodData(row.method_data),
     customData:            parseCustomMethodData(row.method_data),
+    payYourselfFirstData:  parsePayYourselfFirstMethodData(row.method_data),
     completedAt:           row.completed_at,
     createdAt:             row.created_at,
     updatedAt:             row.updated_at,
@@ -146,7 +159,7 @@ export async function dbUpsertBudgetSetup(
   patch: {
     budgetMethod: BudgetMethod;
     monthlyIncomeCents?: number | null;
-    methodData?: Partial<PlanAheadMethodData & ZeroBasedMethodData & FiftyThirtyTwentyMethodData & CustomMethodData>;
+    methodData?: Partial<PlanAheadMethodData & ZeroBasedMethodData & FiftyThirtyTwentyMethodData & CustomMethodData & PayYourselfFirstMethodData>;
     completedAt?: string;
   },
 ): Promise<void> {
@@ -379,9 +392,11 @@ function daysSince(iso: string | null): number | null {
  *                 zero-based: any category's month spend > its budget;
  *                 50/30/20: any bucket's month spend > its derived $ target
  *                 × 1.05 (targets derive from income × stored pct);
- *                 custom: any bucket's month spend > its client target × 1.05
+ *                 custom: any bucket's month spend > its client target × 1.05;
+ *                 PYF: month spend > available-to-spend × 1.05
  *   needs_attention → any sinking fund untouched 30+ days, OR no
- *                     transactions for 14+ days (or none ever)
+ *                     transactions for 14+ days (or none ever), OR (PYF) any
+ *                     transaction flagged for coach review
  *   on_track → otherwise
  */
 export function computeBudgetSetupStatus(input: {
@@ -396,6 +411,11 @@ export function computeBudgetSetupStatus(input: {
   /** Custom only: count of buckets whose month spend exceeds the client's
    *  target × 1.05 (untargeted buckets never count). */
   customBucketsOverTarget?: number;
+  /** PYF only: total current-month spend in cents (no per-bucket breakdown —
+   *  the method has one number). */
+  payYourselfFirstSpentCents?: number;
+  /** PYF only: transactions the client flagged for coach review. */
+  payYourselfFirstFlaggedCount?: number;
 }): BudgetSetupStatus {
   const { setup } = input;
   if (!setup) return "not_started";
@@ -425,6 +445,13 @@ export function computeBudgetSetupStatus(input: {
   }
   if (setup.budgetMethod === "custom" && (input.customBucketsOverTarget ?? 0) > 0) {
     return "over_budget";
+  }
+  if (setup.budgetMethod === "pay_yourself_first") {
+    const available = setup.payYourselfFirstData.available_to_spend_cents;
+    if (available > 0 && (input.payYourselfFirstSpentCents ?? 0) > available * OVER_BUDGET_TOLERANCE) {
+      return "over_budget";
+    }
+    if ((input.payYourselfFirstFlaggedCount ?? 0) > 0) return "needs_attention";
   }
 
   const sinkingStale = input.sinkingFundUpdatedAts.some((iso) => {

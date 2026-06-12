@@ -20,7 +20,7 @@ const schema = z.object({
 export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ categoryId: string }> },
-): Promise<NextResponse> {
+): Promise<Response> {
   const user = await getApiUser();
   if (!user) return apiError(401, "Unauthorized");
 

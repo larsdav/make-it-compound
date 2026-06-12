@@ -23,7 +23,14 @@ export type MobileEvent =
   | "coach_directory_viewed"
   | "coach_intro_booked"
   | "report_viewed"
-  | "insight_dismissed";
+  | "insight_dismissed"
+  // App lifecycle (Gap 12) — metadata: cold_start / minutes_since_background
+  // / notification_type / screen / from_tab / to_tab.
+  | "app_opened"
+  | "app_foregrounded"
+  | "push_notification_received"
+  | "push_notification_tapped"
+  | "dashboard_tab_switched";
 
 export function trackEvent(
   event: MobileEvent,

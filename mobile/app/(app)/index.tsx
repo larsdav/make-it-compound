@@ -185,10 +185,10 @@ export default function DashboardScreen() {
       </Screen>
     );
   }
-  if (dashboard.isError || !dashboard.data) {
+  if (!dashboard.data) {
     return (
       <Screen>
-        <ErrorState onRetry={() => void dashboard.refetch()} />
+        <ErrorState error={dashboard.error} onRetry={() => void dashboard.refetch()} />
       </Screen>
     );
   }
@@ -264,6 +264,25 @@ export default function DashboardScreen() {
             <Text className="text-2xl">⚙️</Text>
           </Pressable>
         </View>
+
+        {/* Serving cached data while the refetch fails (offline / server
+            blip) — say how old it is rather than replacing data with an
+            error screen. Pull-to-refresh retries. */}
+        {dashboard.isError ? (
+          <View
+            className="mx-4 mb-2 rounded-xl px-3 py-2"
+            style={{ backgroundColor: colors.warningSurface }}
+          >
+            <Text className="font-sans text-xs" style={{ color: colors.warning }}>
+              Showing saved data — last updated{" "}
+              {new Date(dashboard.dataUpdatedAt).toLocaleTimeString([], {
+                hour: "numeric",
+                minute: "2-digit",
+              })}
+              . Pull to refresh.
+            </Text>
+          </View>
+        ) : null}
 
         {/* Household partner view (Gap 2): following the owner's budget. */}
         {budgetMethod.isSharedBudget ? (

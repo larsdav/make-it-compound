@@ -85,7 +85,7 @@ function verifySvixSignature(rawBody: string, headers: Headers, secret: string):
   return false;
 }
 
-export async function POST(req: NextRequest): Promise<NextResponse> {
+export async function POST(req: NextRequest): Promise<Response> {
   // Read CF env first — secrets are NOT available via process.env on the
   // Cloudflare Workers runtime; they must come from the context binding.
   const env = await getEnvAsync();

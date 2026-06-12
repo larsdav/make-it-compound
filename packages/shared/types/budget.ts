@@ -69,6 +69,12 @@ export type {
   BudgetMethodInitializeResponse,
   BudgetMethodRestoreResponse,
   BudgetMethodRestorableResponse,
+  // Budget methods (Pay Yourself First) — Sprint 6, 2026-06-12
+  PayYourselfFirstTargetTypeWire,
+  PayYourselfFirstTransferStatusWire,
+  ClientPayYourselfFirstSummaryResponse,
+  PayYourselfFirstSetupStateResponse,
+  PayYourselfFirstSummaryResponse,
 } from "../../../schemas/api/responses";
 
 /** Budget envelope status used by BudgetProgressBar + getBudgetStatus().

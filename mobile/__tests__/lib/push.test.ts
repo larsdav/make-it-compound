@@ -8,7 +8,7 @@
 
 import { describe, expect, it, vi } from "vitest";
 
-import { routeForPushData } from "../../lib/push";
+import { pushNotificationType, routeForPushData } from "../../lib/push";
 
 vi.mock("react-native", () => ({ Platform: { OS: "ios" } }));
 vi.mock("expo-notifications", () => ({}));
@@ -22,6 +22,12 @@ describe("routeForPushData", () => {
     expect(routeForPushData({ url: "/app/accounts" })).toBe("/(app)/accounts");
     expect(routeForPushData({ url: "/app/settings/billing" })).toBe("/(app)/settings/subscription");
     expect(routeForPushData({ url: "/app/coach" })).toBe("/(app)/coach");
+    expect(routeForPushData({ url: "/app/bills" })).toBe("/(app)/bills");
+    expect(routeForPushData({ url: "/app/subscriptions" })).toBe("/(app)/subscriptions");
+    expect(routeForPushData({ url: "/app/reports" })).toBe("/(app)/reports");
+    expect(routeForPushData({ url: "/app/goals" })).toBe("/(app)/goals");
+    expect(routeForPushData({ url: "/app/debts" })).toBe("/(app)/debts");
+    expect(routeForPushData({ url: "/app/notifications" })).toBe("/(app)/notifications");
   });
 
   it("falls back to the app home for unknown /app paths", () => {
@@ -35,6 +41,20 @@ describe("routeForPushData", () => {
       "/(app)/settings/subscription",
     );
     expect(routeForPushData({ type: "coach_message" })).toBe("/(app)/coach");
+    expect(routeForPushData({ type: "spending_anomaly" })).toBe("/(app)/transactions");
+    expect(routeForPushData({ type: "recurring_detected" })).toBe("/(app)/subscriptions");
+    expect(routeForPushData({ type: "monthly_report" })).toBe("/(app)/reports");
+    expect(routeForPushData({ type: "subscription_trial_ending" })).toBe(
+      "/(app)/settings/subscription",
+    );
+    expect(routeForPushData({ type: "plaid_connected" })).toBe("/(app)/accounts");
+  });
+
+  it("extracts the server-stamped notification type for analytics", () => {
+    expect(pushNotificationType({ type: "coach_message" })).toBe("coach_message");
+    expect(pushNotificationType({ url: "/app/budget" })).toBe("unknown");
+    expect(pushNotificationType(null)).toBe("unknown");
+    expect(pushNotificationType(undefined)).toBe("unknown");
   });
 
   it("returns null for unrecognized payloads (stay put)", () => {

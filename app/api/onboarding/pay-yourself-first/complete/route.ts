@@ -1,0 +1,124 @@
+/**
+ * POST /api/onboarding/pay-yourself-first/complete — PYF setup, screen 4
+ * finish.
+ *
+ * Stamps budget_setup.completed_at (idempotent) after verifying the setup is
+ * coherent: income saved (`income_missing`) and a savings target saved
+ * (`target_missing`). Coach notification fires on the FIRST completion only,
+ * same contract as the other methods' complete routes.
+ */
+
+import { NextResponse } from "next/server";
+import { getApiUser } from "@/lib/auth/api-user";
+import { getEnvAsync } from "@/lib/cf-context";
+import { createAdminClient } from "@/lib/auth/admin";
+import { apiError, unauthorized, badRequest, serverError } from "@/lib/api-error";
+import { auditAction } from "@/lib/audit";
+import { logger } from "@/lib/log";
+import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
+import { dbGetBudgetSetup } from "@/lib/budget-methods/setup";
+import { recordMigrationCompletionIfAny } from "@/lib/budget-methods/migration";
+import { trackBudgetSetupCompleted } from "@/lib/budget-methods/setup-analytics";
+import { sendClientSetupCompletedEmail } from "@/lib/email";
+import { requireBudgetOwner } from "@/lib/budget-methods/household";
+
+const log = logger.child({ module: "api.onboarding.pay-yourself-first.complete" });
+
+export async function POST() {
+  const user = await getApiUser();
+  if (!user) return unauthorized();
+  // Household partners follow the owner's budget and can't modify its setup
+  // (Gap 2) — stable code `owner_only`.
+  const ownerGuard = await requireBudgetOwner(user.id);
+  if (ownerGuard) return ownerGuard;
+
+  const env  = await getEnvAsync();
+  const core = openWriteSession(env.DB_CORE);
+  try {
+    const setup = await dbGetBudgetSetup(core, user.id);
+    if (!setup || setup.budgetMethod !== "pay_yourself_first") {
+      return badRequest("Pay Yourself First setup hasn't been started yet");
+    }
+    if (setup.monthlyIncomeCents === null) {
+      return apiError(409, "Add your monthly income first", { code: "income_missing" });
+    }
+    if (setup.payYourselfFirstData.savings_target_value <= 0) {
+      return apiError(409, "Set your savings target first", { code: "target_missing" });
+    }
+
+    const alreadyComplete = !!setup.completedAt;
+    let migrationCompletion = false;
+    if (!alreadyComplete) {
+      await core
+        .prepare(
+          // NOTE: always filter archived_at IS NULL — archived rows are
+          // historical setups from method changes and must not be touched
+          `UPDATE budget_setup
+           SET completed_at = strftime('%Y-%m-%dT%H:%M:%fZ','now'),
+               updated_at   = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+           WHERE user_id = ? AND archived_at IS NULL`,
+        )
+        .bind(user.id)
+        .run();
+      migrationCompletion = await recordMigrationCompletionIfAny(core, env, user.id, "pay_yourself_first");
+      void trackBudgetSetupCompleted(env, core, user.id, setup, migrationCompletion);
+      void notifyCoach(user.id).catch((err) =>
+        log.error("coach_notify_failed", { userId: user.id, err }),
+      );
+    }
+
+    void auditAction({
+      userId:       user.id,
+      action:       "budget_setup.completed",
+      resourceType: "budget_setup",
+      resourceId:   setup.id,
+      success:      true,
+      metadata:     { method: "pay_yourself_first", repeat: alreadyComplete, migration: migrationCompletion },
+    });
+    await flushBookmark(core);
+    return NextResponse.json({ completed: true });
+  } catch (err) {
+    log.error("complete_failed", { userId: user.id, err });
+    return serverError();
+  }
+}
+
+async function notifyCoach(clientId: string): Promise<void> {
+  const env = await getEnvAsync();
+  const connection = await env.DB_CORE
+    .prepare(
+      `SELECT coach_id FROM coach_connections
+       WHERE customer_id = ? AND status = 'active' LIMIT 1`,
+    )
+    .bind(clientId)
+    .first<{ coach_id: string }>();
+  if (!connection) return;
+
+  const [clientProfile, coachProfile] = await Promise.all([
+    env.DB_CORE
+      .prepare("SELECT full_name FROM profiles WHERE id = ? LIMIT 1")
+      .bind(clientId)
+      .first<{ full_name: string | null }>(),
+    env.DB_CORE
+      .prepare("SELECT email FROM coach_profiles WHERE id = ? LIMIT 1")
+      .bind(connection.coach_id)
+      .first<{ email: string | null }>(),
+  ]);
+
+  let coachEmail = coachProfile?.email ?? null;
+  if (!coachEmail) {
+    const admin = createAdminClient();
+    const authUser = await admin.auth.admin.getUserById(connection.coach_id).catch(() => null);
+    coachEmail = authUser?.data?.user?.email ?? null;
+  }
+  if (!coachEmail) {
+    log.warn("coach_email_unavailable", { coachId: connection.coach_id });
+    return;
+  }
+
+  await sendClientSetupCompletedEmail({
+    coachEmail,
+    clientName: clientProfile?.full_name ?? null,
+    clientId,
+  });
+}

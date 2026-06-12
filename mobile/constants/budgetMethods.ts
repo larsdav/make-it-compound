@@ -16,6 +16,7 @@ export const METHOD_FLOW_ROUTE: Record<BudgetMethodWire, Href> = {
   zero_based:          "/onboarding/zero-based",
   fifty_thirty_twenty: "/onboarding/fifty-thirty-twenty",
   custom:              "/onboarding/custom",
+  pay_yourself_first:  "/onboarding/pay-yourself-first",
 };
 
 /** Methodology-neutral display names (mirror of BUDGET_METHOD_INFO server-
@@ -26,6 +27,7 @@ export const METHOD_LABEL: Record<BudgetMethodWire, string> = {
   zero_based:          "Zero-based",
   fifty_thirty_twenty: "50/30/20",
   custom:              "Custom",
+  pay_yourself_first:  "Pay Yourself First",
 };
 
 /** Locked-card explanation copy (stable `unavailableReason` slugs — same

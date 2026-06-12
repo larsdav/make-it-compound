@@ -2,8 +2,8 @@
  * Budget-method availability — which methods a user/coach can be onboarded
  * onto right now.
  *
- * All four methods (plan_ahead, zero_based, fifty_thirty_twenty, custom) are
- * LIVE as of Sprint 5 — the per-method KV rollout kill-switches
+ * All five methods (plan_ahead, zero_based, fifty_thirty_twenty, custom,
+ * pay_yourself_first) are LIVE — the per-method KV rollout kill-switches
  * (flag:budget_methodology_*) were removed with the flags' code. Do not add
  * new feature flags for budget-method features; methods ship live, and
  * access control is coach_settings.allow_client_choice +

@@ -130,6 +130,23 @@ export async function POST(req: NextRequest) {
       changed_by:  "user",
       had_coach:   !!connection,
     });
+    // PYF on-ramp thesis (Sprint 6): graduating off Pay Yourself First is the
+    // key retention signal — months_on_pyf comes from the archived setup row.
+    // Don't remove without discussion (CLAUDE.md rule).
+    if (result.fromMethod === "pay_yourself_first" && result.archivedSetupId) {
+      const archived = await core
+        .prepare("SELECT created_at FROM budget_setup WHERE id = ? AND user_id = ? LIMIT 1")
+        .bind(result.archivedSetupId, user.id)
+        .first<{ created_at: string }>();
+      const startedMs = archived ? Date.parse(archived.created_at) : NaN;
+      trackEvent(env, "pyf.method_upgraded", {
+        user_id:     user.id,
+        upgraded_to: newMethod,
+        months_on_pyf: Number.isFinite(startedMs)
+          ? Math.max(0, Math.round(((Date.now() - startedMs) / 86_400_000 / 30.44) * 10) / 10)
+          : 0,
+      });
+    }
     if (result.hasPriorSetupForNewMethod) {
       // The client is about to be routed to the restore-offer interstitial —
       // record the offer with the age of the setup being offered back.

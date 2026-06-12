@@ -15,7 +15,7 @@
 
 import { getEnvAsync, waitUntil } from "@/lib/cf-context";
 import type { Json, Notification, NotificationType } from "@/lib/types/db";
-import { dispatchPushIfTokens } from "@/lib/notifications/push";
+import { androidChannelForType, dispatchPushIfTokens } from "@/lib/notifications/push";
 import { getNotificationPrefs, gateForNotificationType } from "@/lib/notification-prefs";
 import { logger } from "@/lib/log";
 
@@ -154,10 +154,14 @@ export async function notify(input: NotifyInput): Promise<string | null> {
           title: input.title,
           body:  input.body ?? "",
           url:   input.actionUrl ?? undefined,
+          // The mobile client routes taps and labels its push analytics by
+          // the server-stamped type (mobile/lib/push.ts).
+          data:  { type: input.type },
           // Coalesce duplicates on-device by notification type so a
           // user with a phone offline for an hour doesn't see five
           // "Bill due" pushes when they reconnect.
           collapseKey: input.type,
+          channelId:   androidChannelForType(input.type),
         },
         env,
       ).catch((err) => log.error("push_failed", { userId: input.userId, err })),

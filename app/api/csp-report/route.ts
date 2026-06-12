@@ -21,7 +21,7 @@ const log = logger.child({ module: "csp-report" });
 
 const MAX_BODY_BYTES = 8192;
 
-export async function POST(request: Request): Promise<NextResponse> {
+export async function POST(request: Request): Promise<Response> {
   const ip =
     request.headers.get("cf-connecting-ip") ??
     request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??

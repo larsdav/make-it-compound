@@ -87,6 +87,19 @@ step returns `intent:"off_topic"` and the request short-circuits (no answer
 call). Carries userId ONLY — the question text is never included in any event
 (and never logged; the classify cache is keyed by a sha256 hash).
 
+**Mobile app lifecycle (Gap 12)** — client-emitted via `POST
+/api/analytics/event` (CLIENT_EVENTS allowlist; the route stamps
+`surface:"mobile"`):
+- `app_opened` (metadata.cold_start) — root `_layout.tsx` mount
+- `app_foregrounded` (metadata.minutes_since_background) — AppState
+  background→active transition in the root layout
+- `push_notification_received` (metadata.notification_type) — foreground
+  receipt only (background receipts run no JS; they're countable when tapped)
+- `push_notification_tapped` (metadata.notification_type +
+  screen_navigated_to) — tap handler incl. cold-start taps
+- `dashboard_tab_switched` (metadata.from_tab + to_tab) — `TabBar` onPress
+  (consumer + coach tabs)
+
 **Pre-existing events** (goal_created, share_link_*, health_score_viewed,
 win/insight dismissals, report/nudge events) are unchanged.
 
@@ -162,6 +175,15 @@ fund names and zero-based group names are allowlisted against the presets in
   `fifty_thirty_twenty.bucket_over_target` are schema-reserved but NOT yet
   emitted — each needs a detector/endpoint that doesn't exist (see the
   comments in events.ts).
+- **Pay Yourself First (Sprint 6):** `pyf.target_set` (savings-target route —
+  `target_pct` is always the percentage view so fixed/percentage targets stay
+  comparable), `pyf.savings_transfer_detected` + `pyf.over_available` (the
+  `/api/pay-yourself-first/summary` read path, deduped once per user per
+  month via KV markers `pyf_evt:transfer|over:<userId>:<YYYY-MM>`),
+  `pyf.transaction_flagged` (the flag route, flag-on only),
+  `pyf.method_upgraded` (POST `/api/budget-method/change` when
+  `from_method === 'pay_yourself_first'` — the on-ramp retention metric;
+  `months_on_pyf` from the archived setup's created_at).
 - **AI:** `ai.spending_summary_generated` (with latency; success=false = the
   neutral fallback ran), `ai.anomaly_detected` (`anomaly_type:
   "category_spike"` — the only detector today), `ai.re_engagement_sent`

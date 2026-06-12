@@ -52,6 +52,32 @@ export interface PushPayload {
   data?:        Record<string, string>;
   /** Identifier to coalesce duplicates on-device (FCM `collapse_key`). */
   collapseKey?: string;
+  /** Android notification channel (created client-side in mobile/lib/push.ts —
+   *  keep the ids in lockstep). Omitted → the app's "default" channel. */
+  channelId?:   string;
+}
+
+/**
+ * Android notification channel per notification type, so users get granular
+ * OS-level control (Gap 12). Ids must match the channels the mobile client
+ * creates in `mobile/lib/push.ts` `registerForPushNotifications`.
+ */
+export function androidChannelForType(type: string): string {
+  switch (type) {
+    case "budget_threshold_warning":
+    case "budget_threshold_over":
+    case "spending_anomaly":
+    case "recurring_detected":
+    case "monthly_report":
+      return "budget-alerts";
+    case "coach_message":
+    case "coach_connected":
+    case "coach_disconnected":
+      return "coach-activity";
+    default:
+      // Plaid health, billing, security, lifecycle, system.
+      return "account";
+  }
 }
 
 interface DeviceTokenRow {
@@ -156,15 +182,21 @@ function buildFcmMessage(row: DeviceTokenRow, payload: PushPayload) {
   const data: Record<string, string> = { ...(payload.data ?? {}) };
   if (payload.url) data.url = payload.url;
 
+  const android: Record<string, unknown> = {};
+  if (payload.collapseKey) android.collapse_key = payload.collapseKey;
+  if (payload.channelId) android.notification = { channel_id: payload.channelId };
+
   return {
     token:        row.token,
     notification: { title: payload.title, body: payload.body },
     data,
-    ...(payload.collapseKey
-      ? row.platform === "ios"
-        ? { apns:    { headers: { "apns-collapse-id": payload.collapseKey } } }
-        : { android: { collapse_key: payload.collapseKey } }
-      : {}),
+    ...(row.platform === "ios"
+      ? payload.collapseKey
+        ? { apns: { headers: { "apns-collapse-id": payload.collapseKey } } }
+        : {}
+      : Object.keys(android).length > 0
+        ? { android }
+        : {}),
   };
 }
 

@@ -56,6 +56,8 @@ export const queryKeys = {
   household: ["household"] as const,
   coach: {
     mine: ["coach", "mine"] as const,
+    /** GET /api/coach/onboarding/progress — post-approval checklist. */
+    onboarding: ["coach", "onboarding"] as const,
     directory: (specialty?: string) => ["coach", "directory", specialty ?? "all"] as const,
     messages: ["coach", "messages"] as const,
     clientMessages: (clientId: string) => ["coach", "clients", clientId, "messages"] as const,
@@ -94,6 +96,8 @@ export const queryKeys = {
     fiftyThirtyTwentySetupState: ["budget-method", "fifty-thirty-twenty", "setup"] as const,
     customSummary: ["budget-method", "custom", "summary"] as const,
     customSetupState: ["budget-method", "custom", "setup"] as const,
+    payYourselfFirstSummary: ["budget-method", "pay-yourself-first", "summary"] as const,
+    payYourselfFirstSetupState: ["budget-method", "pay-yourself-first", "setup"] as const,
     detectedFixedBills: ["budget-method", "plan-ahead", "detected-bills"] as const,
     daytodayAverage: ["budget-method", "plan-ahead", "daytoday-average"] as const,
     planAheadSummary: ["budget-method", "plan-ahead", "summary"] as const,

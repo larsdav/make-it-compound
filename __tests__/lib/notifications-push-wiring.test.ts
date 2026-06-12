@@ -30,6 +30,10 @@ jest.mock("@/lib/notification-prefs", () => ({
 
 const dispatchMock = jest.fn();
 jest.mock("@/lib/notifications/push", () => ({
+  // The channel map is pure — keep the real one so the payload assertions
+  // below cover the type → Android channel routing too.
+  androidChannelForType:
+    jest.requireActual("@/lib/notifications/push").androidChannelForType,
   dispatchPushIfTokens: (...args: unknown[]) => dispatchMock(...args),
 }));
 
@@ -72,7 +76,11 @@ describe("notify() → dispatchPushIfTokens wiring", () => {
       title:       "Netflix bill due",
       body:        "Charges tomorrow",
       url:         "compound://bills",
+      // The mobile client routes taps + labels push analytics by data.type.
+      data:        { type: "bill_due" },
       collapseKey: "bill_due",
+      // Unmapped types land on the catch-all "account" channel.
+      channelId:   "account",
     });
     expect(passedEnv).toBe(env);
   });

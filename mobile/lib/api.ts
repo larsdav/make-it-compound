@@ -34,6 +34,9 @@ import type {
   FiftyThirtyTwentySummaryResponse,
   MethodPickerResponse,
   OnboardingSummaryResponse,
+  PayYourselfFirstSetupStateResponse,
+  PayYourselfFirstSummaryResponse,
+  PayYourselfFirstTargetTypeWire,
   ZeroBasedSetupStateResponse,
   ZeroBasedSummaryResponse,
   CategoriesResponse,
@@ -44,6 +47,7 @@ import type {
   CoachMessagesResponse,
   CoachMessageSendResponse,
   CoachMineResponse,
+  CoachOnboardingProgressResponse,
   DebtsResponse,
   DebtDetailResponse,
   GoalsResponse,
@@ -823,6 +827,37 @@ export const api = {
           body: { transactionId, bucketId },
         }),
     },
+
+    payYourselfFirst: {
+      saveIncome: (monthlyIncomeCents: number) =>
+        request<Json>("/api/onboarding/pay-yourself-first/income", {
+          method: "POST",
+          body: { monthlyIncomeCents },
+        }),
+      setupState: () =>
+        request<PayYourselfFirstSetupStateResponse>("/api/onboarding/pay-yourself-first/savings-target"),
+      /** value = cents when fixed_amount, integer 1–95 when percentage.
+       *  Stable codes: income_missing | target_invalid | target_exceeds_income. */
+      saveSavingsTarget: (type: PayYourselfFirstTargetTypeWire, value: number) =>
+        request<Json>("/api/onboarding/pay-yourself-first/savings-target", {
+          method: "POST",
+          body: { savings_target_type: type, savings_target_value: value },
+        }),
+      /** Stable codes: income_missing | target_missing. */
+      complete: () =>
+        request<Json>("/api/onboarding/pay-yourself-first/complete", { method: "POST", body: {} }),
+      summary: () =>
+        request<PayYourselfFirstSummaryResponse>("/api/pay-yourself-first/summary"),
+      /** Flag/unflag a transaction for coach review — PYF's one
+       *  per-transaction action (no categorization, by design). */
+      flagTransaction: (transactionId: string, flagged: boolean) =>
+        request<Json>("/api/pay-yourself-first/flag", {
+          method: "POST",
+          body: { transactionId, flagged },
+        }),
+      dismissUpgradePrompt: () =>
+        request<Json>("/api/pay-yourself-first/upgrade-prompt/dismiss", { method: "POST", body: {} }),
+    },
   },
 
   stripe: {
@@ -1046,6 +1081,16 @@ export const api = {
      *  (clears the roster's methodChangedAt for this client). */
     acknowledgeMethodChange: (clientId: string) =>
       request<{ acknowledged: boolean }>(`/api/coach/clients/${clientId}/acknowledge-method-change`, {
+        method: "POST",
+        body: {},
+      }),
+    /** Post-approval first-run checklist (Gap 10). `should_show: false` →
+     *  render nothing; steps auto-complete server-side. */
+    getOnboardingProgress: () =>
+      request<CoachOnboardingProgressResponse>("/api/coach/onboarding/progress"),
+    /** Hide the checklist forever (idempotent). */
+    dismissOnboarding: () =>
+      request<{ dismissed: boolean }>("/api/coach/onboarding/dismiss", {
         method: "POST",
         body: {},
       }),

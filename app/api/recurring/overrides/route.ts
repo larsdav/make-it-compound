@@ -40,7 +40,7 @@ const bodySchema = z.object({
   frequencyDays: z.number().int().min(1).max(366).optional(),
 });
 
-export async function POST(request: NextRequest): Promise<NextResponse> {
+export async function POST(request: NextRequest): Promise<Response> {
   const user = await getApiUser();
   if (!user) return unauthorized();
 

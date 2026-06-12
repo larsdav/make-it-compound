@@ -105,6 +105,32 @@ export function ClientMethodSummary({ summary }: ClientMethodSummaryProps) {
     );
   }
 
+  if (summary.method === "pay_yourself_first" && summary.payYourselfFirst) {
+    const p = summary.payYourselfFirst;
+    const over = p.spentThisMonthCents > p.availableToSpendCents;
+    return (
+      <View className="mt-1.5">
+        <Text className="font-sans text-xs text-muted-foreground" numberOfLines={1}>
+          {methodLabel} · savings {formatCurrency(p.savingsTargetCents, { compact: true })}
+          {p.savingsTransferDetected ? " ✓" : ""} ·{" "}
+          <Text style={{ color: over ? colors.danger : colors.foreground }}>
+            {formatCurrency(p.spentThisMonthCents, { compact: true })}
+          </Text>{" "}
+          of {formatCurrency(p.availableToSpendCents, { compact: true })}
+          {p.flaggedTransactionsCount > 0 ? (
+            <Text style={{ color: colors.warning }}> · ⚑ {p.flaggedTransactionsCount} flagged</Text>
+          ) : null}
+        </Text>
+        <MiniBar
+          segments={[
+            { cents: Math.min(p.spentThisMonthCents, p.availableToSpendCents), color: over ? colors.danger : colors.success },
+            { cents: Math.max(0, p.availableToSpendCents - p.spentThisMonthCents), color: colors.muted },
+          ]}
+        />
+      </View>
+    );
+  }
+
   if (summary.method === "custom" && summary.custom) {
     const c = summary.custom;
     return (

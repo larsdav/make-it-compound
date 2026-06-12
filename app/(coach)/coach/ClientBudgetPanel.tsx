@@ -39,6 +39,7 @@ const METHOD_LABEL: Record<string, string> = {
   zero_based:          "Zero-based",
   fifty_thirty_twenty: "50/30/20",
   custom:              "Custom",
+  pay_yourself_first:  "Pay Yourself First",
 };
 
 // ── Status badge ─────────────────────────────────────────────────────────────
@@ -181,6 +182,45 @@ export function FiftyThirtyTwentyMiniRings({ summary }: { summary: ClientBudgetS
       {ftt.mostOffTargetBucket && (
         <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-stone-100 text-gray-600 dark:bg-ink-750 dark:text-ink-50/80">
           {FTT_LABEL[ftt.mostOffTargetBucket]} most off target
+        </span>
+      )}
+    </div>
+  );
+}
+
+// ── Pay Yourself First bar ───────────────────────────────────────────────────
+
+/** Single prominent bar for a PYF client: the savings target chip + a
+ *  spent-vs-available progress bar (semantic status colors), with badges on
+ *  open flags / missing transfer. */
+export function PayYourselfFirstBar({ summary }: { summary: ClientBudgetSummaryResponse }) {
+  const pyf = summary.payYourselfFirst;
+  if (!pyf) return null;
+  const available = pyf.availableToSpendCents;
+  const pct = available > 0 ? Math.min(100, Math.round((pyf.spentThisMonthCents / available) * 100)) : 0;
+  return (
+    <div className="flex items-center gap-3 w-full max-w-[320px]">
+      <span
+        className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-100 text-emerald-700 whitespace-nowrap"
+        title={`Savings target ${fmtCentsRound(pyf.savingsTargetCents)}/mo${pyf.savingsTargetPct !== null ? ` (${pyf.savingsTargetPct}% of income)` : ""}${pyf.savingsTransferDetected ? " · transfer recorded" : ""}`}
+      >
+        Savings {fmtCentsRound(pyf.savingsTargetCents)}{pyf.savingsTransferDetected ? " ✓" : ""}
+      </span>
+      <div className="flex-1 min-w-0" title={`Spent ${fmtCentsRound(pyf.spentThisMonthCents)} of ${fmtCentsRound(available)} available`}>
+        <div
+          className="h-2 rounded-full bg-stone-200 dark:bg-ink-700 overflow-hidden"
+          role="img"
+          aria-label={`Spent ${fmtCentsRound(pyf.spentThisMonthCents)} of ${fmtCentsRound(available)} available`}
+        >
+          <div className={`h-full ${spendBarColor(pyf.spentThisMonthCents, available)}`} style={{ width: `${Math.max(4, pct)}%` }} />
+        </div>
+        <span className="block text-[10px] font-semibold text-gray-400 dark:text-ink-50/45 truncate mt-0.5">
+          Spent {fmtCentsRound(pyf.spentThisMonthCents)} of {fmtCentsRound(available)} available
+        </span>
+      </div>
+      {pyf.flaggedTransactionsCount > 0 && (
+        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-100 text-amber-700 whitespace-nowrap">
+          ⚑ {pyf.flaggedTransactionsCount} flagged
         </span>
       )}
     </div>
@@ -340,6 +380,7 @@ export function ClientBudgetDetailPanel({
   const zb = detail?.zeroBased;
   const ftt = detail?.fiftyThirtyTwenty;
   const cu = detail?.custom;
+  const pyf = detail?.payYourselfFirst;
   const alert = summary.status === "over_budget" || summary.status === "needs_attention";
 
   return (
@@ -513,6 +554,18 @@ export function ClientBudgetDetailPanel({
         </div>
       )}
 
+      {/* PYF detail: income/target/available breakdown, transfer status, and
+          the flagged-transaction agenda (Sprint 6) */}
+      {pyf && (
+        <PayYourselfFirstDetailSection
+          clientId={clientId}
+          clientName={clientName}
+          pyf={pyf}
+          monthlyIncomeCents={detail?.monthlyIncomeCents ?? null}
+          onUpdated={() => setDetailVersion((v) => v + 1)}
+        />
+      )}
+
       {/* Custom detail: snapshot buckets with target vs actual + per-client
           template override (Sprint 4) */}
       {cu && (
@@ -572,6 +625,141 @@ export function ClientBudgetDetailPanel({
       )}
 
       {prepOpen && <SessionPrepSlideOver clientId={clientId} clientName={clientName} onClose={() => setPrepOpen(false)} />}
+    </div>
+  );
+}
+
+// ── Pay Yourself First detail ────────────────────────────────────────────────
+
+type PyfDetail = NonNullable<ClientBudgetSetupResponse["payYourselfFirst"]>;
+
+const PYF_TRANSFER_COPY: Record<PyfDetail["transferStatus"], string> = {
+  detected:     "Transfer recorded",
+  not_detected: "Transfer not recorded yet",
+  untrackable:  "Transfer status unknown — no savings account connected",
+};
+
+function PayYourselfFirstDetailSection({
+  clientId,
+  clientName,
+  pyf,
+  monthlyIncomeCents,
+  onUpdated,
+}: {
+  clientId: string;
+  clientName: string | null;
+  pyf: PyfDetail;
+  monthlyIncomeCents: number | null;
+  onUpdated: () => void;
+}) {
+  const [reviewing, setReviewing] = useState<string | null>(null);
+
+  async function markReviewed(transactionId: string) {
+    setReviewing(transactionId);
+    try {
+      const res = await fetch(`/api/coach/clients/${clientId}/pyf-flag-review`, {
+        method:  "POST",
+        headers: { "Content-Type": "application/json" },
+        body:    JSON.stringify({ transactionId }),
+      });
+      if (!res.ok) {
+        toast.error("Couldn't mark that flag reviewed. Please try again.");
+        return;
+      }
+      toast.success("Marked reviewed");
+      onUpdated();
+    } catch {
+      toast.error("Couldn't reach the server. Please try again.");
+    } finally {
+      setReviewing(null);
+    }
+  }
+
+  return (
+    <div className="bg-white dark:bg-ink-800 rounded-xl p-4 mb-4">
+      <p className="text-xs font-semibold text-gray-500 dark:text-ink-50/65 uppercase tracking-wider mb-2">
+        Pay Yourself First
+      </p>
+
+      {/* Income / savings / available breakdown */}
+      <ul className="space-y-1.5 mb-3">
+        <li className="flex items-center justify-between text-sm">
+          <span className="text-brand-black dark:text-ink-50">Monthly income</span>
+          <span className="font-semibold text-brand-black dark:text-ink-50 tabular-nums">
+            {monthlyIncomeCents !== null ? fmtCentsRound(monthlyIncomeCents) : "—"}
+          </span>
+        </li>
+        <li className="flex items-center justify-between text-sm">
+          <span className="text-brand-black dark:text-ink-50">
+            Savings target
+            {pyf.savingsTargetPct !== null && (
+              <span className="text-xs text-gray-400 dark:text-ink-50/45"> · {pyf.savingsTargetPct}% of income</span>
+            )}
+          </span>
+          <span className="font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums">
+            {fmtCentsRound(pyf.savingsTargetCents)}
+          </span>
+        </li>
+        <li className="flex items-center justify-between text-sm">
+          <span className="text-brand-black dark:text-ink-50">Available to spend</span>
+          <span className="font-semibold text-brand-black dark:text-ink-50 tabular-nums">
+            {fmtCentsRound(pyf.availableToSpendCents)}
+          </span>
+        </li>
+        <li className="flex items-center justify-between text-sm">
+          <span className="text-brand-black dark:text-ink-50">Spent this month</span>
+          <span className={`font-semibold tabular-nums ${pyf.spentThisMonthCents > pyf.availableToSpendCents ? "text-rose-600" : "text-brand-black dark:text-ink-50"}`}>
+            {fmtCentsRound(pyf.spentThisMonthCents)}
+          </span>
+        </li>
+      </ul>
+
+      {/* Savings-transfer status */}
+      <p className={`text-sm mb-3 ${
+        pyf.transferStatus === "detected"
+          ? "text-emerald-700 dark:text-emerald-400"
+          : "text-gray-500 dark:text-ink-50/65"
+      }`}>
+        {pyf.transferStatus === "detected" ? "✓ " : ""}
+        {PYF_TRANSFER_COPY[pyf.transferStatus]}
+        {pyf.transferStatus === "detected" && pyf.transferDetectedDate ? ` — ${pyf.transferDetectedDate}` : ""}
+      </p>
+
+      {/* Coaching cue: consistent saver, ready for more structure */}
+      {pyf.upgradeCue && (
+        <p className="text-xs text-brand-green dark:text-emerald-400 rounded-xl bg-brand-green/5 dark:bg-emerald-400/5 border border-brand-green/20 dark:border-emerald-400/20 p-3 mb-3">
+          {clientName ?? "This client"} has saved consistently for 2 months on Pay Yourself
+          First. This may be a good time to introduce a more structured method.
+        </p>
+      )}
+
+      {/* Flagged transactions — the coach's agenda items */}
+      {pyf.flaggedTransactions.length > 0 && (
+        <div>
+          <p className="text-xs font-semibold text-gray-500 dark:text-ink-50/65 uppercase tracking-wider mb-2">
+            Flagged for review · {pyf.flaggedTransactions.length}
+          </p>
+          <ul className="space-y-1.5">
+            {pyf.flaggedTransactions.map((f) => (
+              <li key={f.transactionId} className="flex items-center gap-3 text-sm">
+                <span className="flex-1 min-w-0 text-brand-black dark:text-ink-50 truncate">
+                  {f.merchant}
+                  <span className="text-xs text-gray-400 dark:text-ink-50/45"> · {f.date}</span>
+                </span>
+                <span className="font-semibold text-brand-black dark:text-ink-50 tabular-nums">{fmtCentsRound(f.amountCents)}</span>
+                <button
+                  type="button"
+                  onClick={() => void markReviewed(f.transactionId)}
+                  disabled={reviewing === f.transactionId}
+                  className="text-xs font-semibold text-brand-green dark:text-emerald-400 hover:underline disabled:opacity-50 min-h-[32px] px-1"
+                >
+                  {reviewing === f.transactionId ? "Saving…" : "Mark reviewed"}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </div>
   );
 }

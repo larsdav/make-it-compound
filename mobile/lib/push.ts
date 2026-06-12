@@ -28,10 +28,28 @@ export async function registerForPushNotifications(): Promise<boolean> {
     if (status !== "granted") return false;
 
     if (Platform.OS === "android") {
-      await Notifications.setNotificationChannelAsync("default", {
-        name: "Default",
-        importance: Notifications.AndroidImportance.DEFAULT,
-      });
+      // Per-category channels so users get granular OS-level control. Ids
+      // must match the server's androidChannelForType map in
+      // lib/notifications/push.ts (web repo) — keep in lockstep. "default"
+      // remains for pushes sent by servers deployed before the channel map.
+      await Promise.all([
+        Notifications.setNotificationChannelAsync("default", {
+          name: "Default",
+          importance: Notifications.AndroidImportance.DEFAULT,
+        }),
+        Notifications.setNotificationChannelAsync("budget-alerts", {
+          name: "Budget alerts",
+          importance: Notifications.AndroidImportance.DEFAULT,
+        }),
+        Notifications.setNotificationChannelAsync("coach-activity", {
+          name: "Coach activity",
+          importance: Notifications.AndroidImportance.DEFAULT,
+        }),
+        Notifications.setNotificationChannelAsync("account", {
+          name: "Account & security",
+          importance: Notifications.AndroidImportance.HIGH,
+        }),
+      ]);
     }
 
     const token = (await Notifications.getDevicePushTokenAsync()).data as string;
@@ -44,6 +62,14 @@ export async function registerForPushNotifications(): Promise<boolean> {
     Sentry.captureException(err);
     return false;
   }
+}
+
+/** The server-stamped notification type for a push payload (notify() puts
+ *  it in `data.type`), or "unknown" — feeds the push analytics events. */
+export function pushNotificationType(
+  data: Record<string, unknown> | null | undefined,
+): string {
+  return data && typeof data.type === "string" && data.type ? data.type : "unknown";
 }
 
 /** Mobile route for a notification payload, or null to stay put.
@@ -60,6 +86,12 @@ export function routeForPushData(data: Record<string, unknown> | null | undefine
     if (path.startsWith("/app/accounts")) return "/(app)/accounts";
     if (path.startsWith("/app/settings/billing")) return "/(app)/settings/subscription";
     if (path.startsWith("/app/coach") || path.startsWith("/app/messages")) return "/(app)/coach";
+    if (path.startsWith("/app/bills")) return "/(app)/bills";
+    if (path.startsWith("/app/subscriptions")) return "/(app)/subscriptions";
+    if (path.startsWith("/app/reports")) return "/(app)/reports";
+    if (path.startsWith("/app/goals")) return "/(app)/goals";
+    if (path.startsWith("/app/debts")) return "/(app)/debts";
+    if (path.startsWith("/app/notifications")) return "/(app)/notifications";
     if (path.startsWith("/app")) return "/(app)";
   }
 
@@ -71,16 +103,25 @@ export function routeForPushData(data: Record<string, unknown> | null | undefine
       return "/(app)/budget";
     case "plaid_reauth_required":
     case "plaid_sync_failed":
+    case "plaid_connected":
     case "bank_reconnect":
       return "/(app)/accounts";
     case "subscription_payment_failed":
+    case "subscription_trial_ending":
     case "payment_failed":
       return "/(app)/settings/subscription";
     case "coach_message":
     case "coach_connected":
+    case "coach_disconnected":
     case "session_note":
     case "coach_invitation":
       return "/(app)/coach";
+    case "spending_anomaly":
+      return "/(app)/transactions";
+    case "recurring_detected":
+      return "/(app)/subscriptions";
+    case "monthly_report":
+      return "/(app)/reports";
     default:
       return null;
   }

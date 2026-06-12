@@ -12,7 +12,7 @@ const schema = z.object({
   householdName: z.string().max(60).optional(),
 });
 
-export async function POST(request: NextRequest): Promise<NextResponse> {
+export async function POST(request: NextRequest): Promise<Response> {
   const user = await getApiUser();
   if (!user) return apiError(401, "Unauthorized", { code: "unauthorized" });
 

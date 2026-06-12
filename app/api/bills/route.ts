@@ -18,7 +18,7 @@ import type { BillsResponse } from "@/schemas/api/responses";
 
 const log = logger.child({ module: "api.bills" });
 
-export async function GET(): Promise<NextResponse> {
+export async function GET(): Promise<Response> {
   const user = await getApiUser();
   if (!user) return unauthorized();
 

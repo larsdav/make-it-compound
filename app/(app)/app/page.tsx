@@ -39,6 +39,7 @@ import HouseholdInviteError from "@/components/errors/HouseholdInviteError";
 import ZeroBasedDashboard from "@/components/dashboard/zero-based/ZeroBasedDashboard";
 import FiftyThirtyTwentyDashboard from "@/components/dashboard/fifty-thirty-twenty/FiftyThirtyTwentyDashboard";
 import CustomDashboard from "@/components/dashboard/custom/CustomDashboard";
+import PayYourselfFirstDashboard from "@/components/dashboard/pay-yourself-first/PayYourselfFirstDashboard";
 import DashboardBelowFold from "./DashboardBelowFold";
 
 export const metadata: Metadata = {
@@ -309,6 +310,7 @@ export default async function AppDashboard({
   const showZeroBased = budgetSetupRow?.budget_method === "zero_based" && !!budgetSetupRow.completed_at;
   const showFiftyThirtyTwenty = budgetSetupRow?.budget_method === "fifty_thirty_twenty" && !!budgetSetupRow.completed_at;
   const showCustom = budgetSetupRow?.budget_method === "custom" && !!budgetSetupRow.completed_at;
+  const showPayYourselfFirst = budgetSetupRow?.budget_method === "pay_yourself_first" && !!budgetSetupRow.completed_at;
 
   // Mid-method-change "Setup in progress" state (Sprint 5): the active setup
   // row exists but isn't complete — never a blank method section.
@@ -585,6 +587,9 @@ export default async function AppDashboard({
 
       {/* ── Custom (coach-defined) budget view (method-aware; Sprint 4) ── */}
       {showCustom && <CustomDashboard />}
+
+      {/* ── Pay Yourself First view (method-aware; Sprint 6) ── */}
+      {showPayYourselfFirst && <PayYourselfFirstDashboard />}
 
       {/* ── Everything below the fold streams in once its data resolves ── */}
       <Suspense fallback={<BelowFoldSkeleton />}>

@@ -20,6 +20,7 @@ export type {
   SessionNoteCreateResponse,
   NoteSummaryResponse,
   SessionBriefResponse,
+  CoachOnboardingProgressResponse,
   HouseholdMemberResponse,
   HouseholdResponse,
   NotificationResponse as AppNotification,

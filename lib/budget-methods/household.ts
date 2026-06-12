@@ -27,7 +27,6 @@
  */
 
 import { cache } from "react";
-import type { NextResponse } from "next/server";
 import type { CompoundEnv } from "@/lib/db/env";
 import { getHouseholdReadScope } from "@/lib/household";
 import { apiError } from "@/lib/api-error";
@@ -104,7 +103,7 @@ export async function getBudgetOwnerId(env: CompoundEnv, userId: string): Promis
 export async function ownerOnlyGuard(
   env: CompoundEnv,
   userId: string,
-): Promise<NextResponse | null> {
+): Promise<Response | null> {
   const view = await getBudgetView(env, userId);
   if (!view.isPartnerView) return null;
   return apiError(403, HOUSEHOLD_ERRORS.ownerOnly, { code: "owner_only" });
@@ -112,7 +111,7 @@ export async function ownerOnlyGuard(
 
 /** Route-handler convenience form — resolves env itself so the guard is a
  *  two-line insertion right after the auth check. */
-export async function requireBudgetOwner(userId: string): Promise<NextResponse | null> {
+export async function requireBudgetOwner(userId: string): Promise<Response | null> {
   const { getEnvAsync } = await import("@/lib/cf-context");
   return ownerOnlyGuard(await getEnvAsync(), userId);
 }

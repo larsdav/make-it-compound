@@ -119,6 +119,11 @@ export type AuditAction =
   | "budget_setup.fifty_thirty_twenty_percentages.saved"
   | "budget_setup.fifty_thirty_twenty_categories.saved"
   | "fifty_thirty_twenty.mapping.saved"
+  // Pay Yourself First (Sprint 6)
+  | "budget_setup.pyf_target_saved"
+  | "pyf.transaction_flagged"
+  | "pyf.transaction_unflagged"
+  | "pyf.flag_reviewed"
   // Customer-initiated method change (Sprint 5)
   | "budget_setup.method_changed"
   | "method_change.blocked_by_coach"

@@ -15,7 +15,7 @@ import { unauthorized, badRequest } from "@/lib/api-error";
 import { listNotifications, markRead, countUnread } from "@/lib/notifications";
 import type { NotificationsResponse } from "@/schemas/api/responses";
 
-export async function GET(): Promise<NextResponse> {
+export async function GET(): Promise<Response> {
   const user = await getApiUser();
   if (!user) return unauthorized();
 
@@ -43,7 +43,7 @@ export async function GET(): Promise<NextResponse> {
 
 const patchSchema = z.object({ id: z.string().optional() });
 
-export async function PATCH(request: NextRequest): Promise<NextResponse> {
+export async function PATCH(request: NextRequest): Promise<Response> {
   const user = await getApiUser();
   if (!user) return unauthorized();
 

@@ -13,8 +13,6 @@
  *     curated message and let the caller log the original separately.
  */
 
-import { NextResponse } from "next/server";
-
 export interface ApiErrorOptions {
   code?:    string;
   issues?:  unknown;
@@ -29,12 +27,12 @@ export function apiError(
   status:  number,
   message: string,
   opts:    ApiErrorOptions = {},
-): NextResponse {
+): Response {
   const body: Record<string, unknown> = { error: message };
   if (opts.code)    body.code   = opts.code;
   if (opts.issues)  body.issues = opts.issues;
   if (opts.extra)   Object.assign(body, opts.extra);
-  return NextResponse.json(body, { status, headers: opts.headers });
+  return Response.json(body, { status, headers: opts.headers });
 }
 
 export const unauthorized = (msg = "Unauthorized") =>

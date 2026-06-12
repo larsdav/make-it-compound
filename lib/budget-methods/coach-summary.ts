@@ -12,6 +12,7 @@ import type {
   ClientBudgetSummaryResponse,
   ClientCustomSummaryResponse,
   ClientFiftyThirtyTwentySummaryResponse,
+  ClientPayYourselfFirstSummaryResponse,
   ClientZeroBasedSummaryResponse,
 } from "@/schemas/api/responses";
 import {
@@ -20,12 +21,17 @@ import {
   parseCustomMethodData,
   parseFiftyThirtyTwentyMethodData,
   parseMethodData,
+  parsePayYourselfFirstMethodData,
   parseZeroBasedMethodData,
   type BudgetSetupRow,
 } from "@/lib/budget-methods/setup";
 import { computeZeroBasedSpendForUsers } from "@/lib/budget-methods/zero-based/setup";
 import { computeFiftyThirtyTwentySpendForUsers, emptyBucketSpend } from "@/lib/budget-methods/fifty-thirty-twenty/setup";
 import { buildCustomMonthSummary } from "@/lib/budget-methods/custom/summary";
+import {
+  computePayYourselfFirstActivityForUsers,
+  detectSavingsTransferForUsers,
+} from "@/lib/budget-methods/pay-yourself-first/setup";
 import { FIFTY_THIRTY_TWENTY_BUCKETS, type FiftyThirtyTwentyBucket } from "@/lib/budget-methods/types";
 
 const CHUNK = 10;
@@ -98,6 +104,7 @@ export async function buildClientBudgetSummaries(
         zeroBasedData:         parseZeroBasedMethodData(r.method_data),
         fiftyThirtyTwentyData: parseFiftyThirtyTwentyMethodData(r.method_data),
         customData:            parseCustomMethodData(r.method_data),
+        payYourselfFirstData:  parsePayYourselfFirstMethodData(r.method_data),
         completedAt:           r.completed_at,
         createdAt:             r.created_at,
         updatedAt:             r.updated_at,
@@ -255,6 +262,41 @@ export async function buildClientBudgetSummaries(
       });
     }
 
+    // PYF enrichment for the chunk's PYF clients only — month spend + open
+    // flags + best-effort transfer detection.
+    const pyfUserIds = ids.filter((uid) => setupByUser.get(uid)?.budgetMethod === "pay_yourself_first");
+    const pyfByUser = new Map<string, ClientPayYourselfFirstSummaryResponse>();
+    const pyfSpendByUser = new Map<string, number>();
+    const pyfFlaggedByUser = new Map<string, number>();
+    if (pyfUserIds.length > 0) {
+      const targetMap = new Map(
+        pyfUserIds.map((uid) => [uid, setupByUser.get(uid)!.payYourselfFirstData.savings_target_cents]),
+      );
+      const [activityMap, transferMap] = await Promise.all([
+        computePayYourselfFirstActivityForUsers(pyfUserIds, env, monthStart),
+        detectSavingsTransferForUsers(pyfUserIds, env, monthStart, targetMap),
+      ]);
+      for (const uid of pyfUserIds) {
+        const setup = setupByUser.get(uid)!;
+        const md = setup.payYourselfFirstData;
+        const income = setup.monthlyIncomeCents;
+        const activity = activityMap.get(uid);
+        pyfSpendByUser.set(uid, activity?.spentCents ?? 0);
+        pyfFlaggedByUser.set(uid, activity?.flaggedCount ?? 0);
+        pyfByUser.set(uid, {
+          monthlyIncomeCents:    income,
+          savingsTargetCents:    md.savings_target_cents,
+          savingsTargetPct: income !== null && income > 0
+            ? Math.round((md.savings_target_cents / income) * 100)
+            : null,
+          availableToSpendCents:    md.available_to_spend_cents,
+          spentThisMonthCents:      activity?.spentCents ?? 0,
+          savingsTransferDetected:  transferMap.get(uid)?.status === "detected",
+          flaggedTransactionsCount: activity?.flaggedCount ?? 0,
+        });
+      }
+    }
+
     const actuals = await computeMonthActualsForUsers(ids, fixedByUser, env, monthStart);
 
     for (const uid of ids) {
@@ -268,6 +310,8 @@ export async function buildClientBudgetSummaries(
         zeroBasedCategoriesOverBudget:  zbByUser.get(uid)?.categoriesOverBudget ?? 0,
         fiftyThirtyTwentySpendByBucket: fttSpendByUser.get(uid),
         customBucketsOverTarget:        customOverByUser.get(uid) ?? 0,
+        payYourselfFirstSpentCents:     pyfSpendByUser.get(uid),
+        payYourselfFirstFlaggedCount:   pyfFlaggedByUser.get(uid),
       });
 
       const summary: ClientBudgetSummaryResponse = {
@@ -297,6 +341,9 @@ export async function buildClientBudgetSummaries(
       }
       if (setup?.budgetMethod === "custom") {
         summary.custom = customByUser.get(uid);
+      }
+      if (setup?.budgetMethod === "pay_yourself_first") {
+        summary.payYourselfFirst = pyfByUser.get(uid);
       }
       out.set(uid, { summary, lastTransactionAt: act.lastTransactionAt });
     }

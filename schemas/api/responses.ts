@@ -505,7 +505,7 @@ export const coachMineResponseSchema = z.object({
 
 // ── Budget methods (Plan Ahead onboarding + coach surfaces) ─────────────────
 
-export const budgetMethodSchema = z.enum(["plan_ahead", "zero_based", "fifty_thirty_twenty", "custom"]);
+export const budgetMethodSchema = z.enum(["plan_ahead", "zero_based", "fifty_thirty_twenty", "custom", "pay_yourself_first"]);
 export const budgetSetupStatusSchema = z.enum(["not_started", "in_progress", "on_track", "over_budget", "needs_attention"]);
 
 /** GET /api/onboarding/fixed-bills — recurring charges detected from the
@@ -587,6 +587,23 @@ export const clientFiftyThirtyTwentySummarySchema = z.object({
   mostOffTargetBucket: fiftyThirtyTwentyBucketSchema.nullable(),
 });
 
+export const pyfTargetTypeSchema = z.enum(["fixed_amount", "percentage"]);
+export const pyfTransferStatusSchema = z.enum(["detected", "not_detected", "untrackable"]);
+
+/** PYF roster rollup — present only when method === 'pay_yourself_first'.
+ *  savingsTargetPct is computed (target ÷ income); null when income unknown. */
+export const clientPayYourselfFirstSummarySchema = z.object({
+  monthlyIncomeCents:       z.number().nullable(),
+  savingsTargetCents:       z.number(),
+  savingsTargetPct:         z.number().nullable(),
+  availableToSpendCents:    z.number(),
+  spentThisMonthCents:      z.number(),
+  /** Best-effort detection — false also covers 'untrackable' (no savings
+   *  account connected); the detail panel carries the full status. */
+  savingsTransferDetected:  z.boolean(),
+  flaggedTransactionsCount: z.number(),
+});
+
 export const customTargetTypeSchema = z.enum(["fixed_amount", "percentage", "untargeted"]);
 export const customColorRampSchema  = z.enum(["teal", "amber", "coral", "purple", "pink", "blue", "green", "gray"]);
 export const customMappingSourceSchema = z.enum(["manual", "ai", "rule", "override-recat"]);
@@ -632,6 +649,7 @@ export const clientBudgetSummarySchema = z.object({
   zeroBased: clientZeroBasedSummarySchema.optional(),
   fiftyThirtyTwenty: clientFiftyThirtyTwentySummarySchema.optional(),
   custom: clientCustomSummarySchema.optional(),
+  payYourselfFirst: clientPayYourselfFirstSummarySchema.optional(),
 });
 
 /** GET /api/coach/clients/[clientId]/budget-setup — method-aware detail. */
@@ -690,6 +708,29 @@ export const clientBudgetSetupResponseSchema = z.object({
       actualCents: z.number(),
     })),
     unmappedCount: z.number(),
+  }).optional(),
+  /** PYF detail: target/available/spent plus the open flagged-transaction
+   *  list — the coach's agenda items. .optional() per the mobile
+   *  backward-compat rule. */
+  payYourselfFirst: z.object({
+    savingsTargetType:     pyfTargetTypeSchema,
+    savingsTargetValue:    z.number(),
+    savingsTargetCents:    z.number(),
+    savingsTargetPct:      z.number().nullable(),
+    availableToSpendCents: z.number(),
+    spentThisMonthCents:   z.number(),
+    transferStatus:        pyfTransferStatusSchema,
+    transferDetectedDate:  z.string().nullable(),
+    flaggedTransactions: z.array(z.object({
+      transactionId: z.string(),
+      merchant:      z.string(),
+      amountCents:   z.number(),
+      date:          z.string(),
+      flaggedAt:     z.string(),
+    })),
+    /** Coaching cue: 60+ days on PYF with the transfer detected 2+ months in
+     *  a row — a good time to introduce a more structured method. */
+    upgradeCue: z.boolean(),
   }).optional(),
   /** Per-client method override on the coach connection (null = none).
    *  .optional() per the mobile backward-compat rule. */
@@ -941,6 +982,53 @@ export const fiftyThirtyTwentySummaryResponseSchema = z.object({
     bucket:      fiftyThirtyTwentyBucketSchema.nullable(),
     source:      z.enum(["manual", "ai", "rule"]).nullable(),
   })),
+});
+
+// ── Budget methods (Sprint 6: Pay Yourself First) ───────────────────────────
+
+/** GET /api/onboarding/pay-yourself-first/state — resume support. Target is
+ *  null until the savings-target screen has been saved. */
+export const payYourselfFirstSetupStateResponseSchema = z.object({
+  monthlyIncomeCents: z.number().nullable(),
+  savingsTarget: z.object({
+    type:                  pyfTargetTypeSchema,
+    value:                 z.number(),
+    savingsTargetCents:    z.number(),
+    availableToSpendCents: z.number(),
+  }).nullable(),
+});
+
+/** GET /api/pay-yourself-first/summary — the PYF dashboard payload. The one
+ *  number that matters is availableToSpendCents (always income − target,
+ *  nothing else subtracted); transactions carry NO category/bucket metadata
+ *  — the simplicity is the method. */
+export const payYourselfFirstSummaryResponseSchema = z.object({
+  monthlyIncomeCents:    z.number().nullable(),
+  savingsTargetType:     pyfTargetTypeSchema,
+  savingsTargetValue:    z.number(),
+  savingsTargetCents:    z.number(),
+  availableToSpendCents: z.number(),
+  spentCents:            z.number(),
+  remainingCents:        z.number(),
+  /** Best-effort detection — 'untrackable' = no savings account connected
+   *  ("status unknown" copy, never "not recorded"). */
+  transferStatus:              pyfTransferStatusSchema,
+  transferDetectedDate:        z.string().nullable(),
+  transferDetectedAmountCents: z.number().nullable(),
+  transactions: z.array(z.object({
+    id:          z.string(),
+    merchant:    z.string(),
+    amountCents: z.number(),
+    date:        z.string(),
+    flagged:     z.boolean(),
+  })),
+  flaggedCount: z.number(),
+  /** 60-day upgrade prompt (dismissible, once): shown when eligible and not
+   *  yet dismissed. hasCoach picks the CTA (ask coach vs explore methods). */
+  upgradePrompt: z.object({
+    eligible: z.boolean(),
+    hasCoach: z.boolean(),
+  }),
 });
 
 // ── Budget methods (Sprint 4: custom method) ────────────────────────────────
@@ -1295,6 +1383,11 @@ export type FiftyThirtyTwentyBucketWire       = z.infer<typeof fiftyThirtyTwenty
 export type ClientFiftyThirtyTwentySummaryResponse = z.infer<typeof clientFiftyThirtyTwentySummarySchema>;
 export type FiftyThirtyTwentySetupStateResponse    = z.infer<typeof fiftyThirtyTwentySetupStateResponseSchema>;
 export type FiftyThirtyTwentySummaryResponse       = z.infer<typeof fiftyThirtyTwentySummaryResponseSchema>;
+export type PayYourselfFirstTargetTypeWire     = z.infer<typeof pyfTargetTypeSchema>;
+export type PayYourselfFirstTransferStatusWire = z.infer<typeof pyfTransferStatusSchema>;
+export type ClientPayYourselfFirstSummaryResponse = z.infer<typeof clientPayYourselfFirstSummarySchema>;
+export type PayYourselfFirstSetupStateResponse    = z.infer<typeof payYourselfFirstSetupStateResponseSchema>;
+export type PayYourselfFirstSummaryResponse       = z.infer<typeof payYourselfFirstSummaryResponseSchema>;
 export type CustomTargetTypeWire              = z.infer<typeof customTargetTypeSchema>;
 export type CustomColorRampWire               = z.infer<typeof customColorRampSchema>;
 export type CustomMappingSourceWire           = z.infer<typeof customMappingSourceSchema>;

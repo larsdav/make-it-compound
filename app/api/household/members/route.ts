@@ -9,7 +9,7 @@ import { auditAction } from "@/lib/audit";
 const removeSchema = z.object({ memberId: z.string().uuid() });
 
 /** DELETE — owner removes a household member. */
-export async function DELETE(request: NextRequest): Promise<NextResponse> {
+export async function DELETE(request: NextRequest): Promise<Response> {
   const user = await getApiUser();
   if (!user) return apiError(401, "Unauthorized");
 

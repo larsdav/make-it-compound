@@ -75,6 +75,15 @@ export type CompoundEvent =
   | "report_viewed"
   | "nudge_email_opened"
   | "nudge_unsubscribed"
+  // Mobile app lifecycle (Gap 12) — client-emitted via POST
+  // /api/analytics/event (stamps surface:"mobile"). Metadata carries
+  // cold_start / minutes_since_background / notification_type / from_tab /
+  // to_tab / method — never PII.
+  | "app_opened"
+  | "app_foregrounded"
+  | "push_notification_received"
+  | "push_notification_tapped"
+  | "dashboard_tab_switched"
   // ── Method-aware product events ──────────────────────────────────────────
   // Defined with Zod payload schemas in lib/analytics/events.ts — fire these
   // through trackEvent() there, never through track() directly, so every
@@ -119,6 +128,12 @@ export type MethodAwareEvent =
   | "custom.template_created"
   | "custom.template_updated"
   | "custom.client_override_applied"
+  // Pay Yourself First (Sprint 6)
+  | "pyf.target_set"
+  | "pyf.savings_transfer_detected"
+  | "pyf.transaction_flagged"
+  | "pyf.over_available"
+  | "pyf.method_upgraded"
   // AI summaries (method-aware, Sprint 3)
   | "ai.spending_summary_generated"
   | "ai.anomaly_detected"

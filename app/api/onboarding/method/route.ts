@@ -26,7 +26,7 @@ import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
 import { dbUpsertBudgetSetup } from "@/lib/budget-methods/setup";
 import { resolveClientBudgetMethodDetailed } from "@/lib/budget-methods/resolve";
 import { customAvailableForClient, customAvailabilityForClient } from "@/lib/budget-methods/availability";
-import { BUDGET_METHODS, BUDGET_METHOD_INFO } from "@/lib/budget-methods/types";
+import { BUDGET_METHODS, BUDGET_METHOD_INFO, METHOD_PICKER_ORDER } from "@/lib/budget-methods/types";
 import type { MethodPickerResponse } from "@/schemas/api/responses";
 import { requireBudgetOwner } from "@/lib/budget-methods/household";
 
@@ -43,7 +43,9 @@ export async function GET() {
       customAvailabilityForClient(env, user.id),
     ]);
     const body: MethodPickerResponse = {
-      methods: BUDGET_METHODS.map((method) => ({
+      // Complexity low → high (PYF first) — both clients render in payload
+      // order, so the ordering ships from here.
+      methods: METHOD_PICKER_ORDER.map((method) => ({
         method,
         name:        BUDGET_METHOD_INFO[method].name,
         description: BUDGET_METHOD_INFO[method].description,

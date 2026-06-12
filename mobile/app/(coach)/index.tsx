@@ -21,6 +21,7 @@ import {
   useToast,
 } from "@/components/ui";
 import { CoachDashboardSkeleton } from "@/components/skeletons";
+import { CoachOnboardingChecklist } from "@/components/CoachOnboardingChecklist";
 import { colors } from "@/constants/colors";
 import { MIN_TOUCH_TARGET } from "@/constants/spacing";
 
@@ -60,6 +61,8 @@ export default function CoachDashboardScreen() {
       setInviteEmail("");
       toast.show({ message: `Invitation sent to ${email}`, variant: "success" });
       void queryClient.invalidateQueries({ queryKey: queryKeys.coach.clients.all });
+      // First invite completes a checklist step server-side.
+      void queryClient.invalidateQueries({ queryKey: queryKeys.coach.onboarding });
     },
     onError: (err) => toast.show({ message: messageForError(err), variant: "error" }),
   });
@@ -125,7 +128,7 @@ export default function CoachDashboardScreen() {
       {clients.isLoading ? (
         <CoachDashboardSkeleton />
       ) : clients.isError ? (
-        <ErrorState onRetry={() => void clients.refetch()} />
+        <ErrorState error={clients.error} onRetry={() => void clients.refetch()} />
       ) : (
         <FlashList
           ref={listRef}
@@ -141,6 +144,10 @@ export default function CoachDashboardScreen() {
           }
           ListHeaderComponent={
             <View>
+              {/* Post-approval first-run checklist (renders nothing once
+                  dismissed/completed — should_show comes from the server) */}
+              <CoachOnboardingChecklist onInvite={() => setInviteOpen(true)} />
+
               {/* Summary stats */}
               <View className="mb-3 flex-row gap-3">
                 <Card style={{ flex: 1 }}>

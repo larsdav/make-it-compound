@@ -22,7 +22,7 @@ interface InviteRow {
   created_at:    string;
 }
 
-export async function GET(): Promise<NextResponse> {
+export async function GET(): Promise<Response> {
   const user = await getApiUser();
   if (!user) return unauthorized();
 

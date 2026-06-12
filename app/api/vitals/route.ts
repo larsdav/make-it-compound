@@ -17,7 +17,7 @@ const VALID_RATINGS = new Set(["good", "needs-improvement", "poor"]);
  * beacon calls can't carry cookies. Rate limiting is applied by Cloudflare's
  * WAF and the project-wide per-IP middleware is not invoked for this route.
  */
-export async function POST(req: NextRequest): Promise<NextResponse> {
+export async function POST(req: NextRequest): Promise<Response> {
   let body: unknown;
   try {
     body = await req.json();

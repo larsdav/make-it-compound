@@ -230,6 +230,40 @@ export const methodEventSchemas = {
     client_id: uuid,
   }),
 
+  // ── Pay Yourself First (Sprint 6) ─────────────────────────────────────────
+  // target_pct is always the percentage view of the target (computed for
+  // fixed_amount targets) so the two target types stay comparable.
+  "pyf.target_set": z.object({
+    user_id:     uuid,
+    target_type: z.enum(["fixed_amount", "percentage"]),
+    target_pct:  z.number().min(0),
+  }),
+  // Fired by the summary read path at most once per user per month (KV
+  // dedup) when the best-effort detector first sees the transfer.
+  "pyf.savings_transfer_detected": z.object({
+    user_id:                uuid,
+    days_after_month_start: z.number().min(0),
+  }),
+  "pyf.transaction_flagged": z.object({
+    user_id:      uuid,
+    amount_cents: z.number().int().min(0),
+  }),
+  // Fired by the summary read path at most once per user per month (KV
+  // dedup) when month spend first crosses available-to-spend.
+  "pyf.over_available": z.object({
+    user_id:      uuid,
+    over_by_cents: z.number().int().min(0),
+    over_by_pct:   z.number().min(0),
+  }),
+  // The key retention metric for the PYF on-ramp thesis — fired by
+  // POST /api/budget-method/change when from_method === 'pay_yourself_first'.
+  // Don't remove without discussion (CLAUDE.md rule).
+  "pyf.method_upgraded": z.object({
+    user_id:       uuid,
+    upgraded_to:   budgetMethod,
+    months_on_pyf: z.number().min(0),
+  }),
+
   // ── AI summaries (Sprint 3) ───────────────────────────────────────────────
   // method null = user has no resolved budget method (neutral generator ran).
   "ai.spending_summary_generated": z.object({
@@ -306,6 +340,11 @@ const VALUE_FIELDS: Partial<Record<MethodEventName, string>> = {
   "fifty_thirty_twenty.bucket_over_target": "over_by_pct",
   "custom.template_created":             "bucket_count",
   "custom.template_updated":             "bucket_count",
+  "pyf.target_set":                      "target_pct",
+  "pyf.savings_transfer_detected":       "days_after_month_start",
+  "pyf.transaction_flagged":             "amount_cents",
+  "pyf.over_available":                  "over_by_cents",
+  "pyf.method_upgraded":                 "months_on_pyf",
   "ai.spending_summary_generated":       "latency_ms",
   "ai.re_engagement_sent":               "days_inactive",
   "migration.completed":                 "days_since_account_created",

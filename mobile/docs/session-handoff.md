@@ -1304,3 +1304,103 @@ Verified 2026-06-11: mobile `tsc --noEmit` 0 errors, `vitest run` 48/48,
 regenerated via a brief `expo start` per the known gotcha); root `tsc` 0
 errors, jest (shared + budget-methods + budget-method API: 148/148), eslint
 clean on changed web files.
+
+---
+
+# Gap 12 — Mobile completeness pass (2026-06-12)
+
+The Gap-12 brief was written against the pre-rebuild architecture
+(`screens/app/...`, `ApiClient`, invented `/api/app/*` endpoints); per the
+running-code-precedence rule it was executed as an AUDIT against the real
+app, building only what was genuinely missing. Most of its scope had already
+shipped (household settings/partner view/permissions in Gaps 2+3,
+cancellation badges in Gap 5, method error states in Gap 3, settings parity,
+optimistic transactions/budget/notes mutations, iOS privacy manifest +
+Face-ID copy in Session 3).
+
+**Built this pass:**
+
+- **Coach onboarding checklist (Gap 10 mobile UI)** —
+  `components/CoachOnboardingChecklist.tsx` on the coach dashboard header
+  (renders only when `should_show`; custom-template step gated by
+  `custom_step_applicable`; dismiss = `POST /api/coach/onboarding/dismiss`).
+  New `api.coach.getOnboardingProgress/dismissOnboarding`,
+  `queryKeys.coach.onboarding`, `CoachOnboardingProgressResponse` re-exported
+  through `@compound/shared`. Invite + first-note mutations invalidate the
+  key (steps flip server-side). Methodology/template steps navigate to coach
+  settings (the workflows themselves stay web-only).
+- **Mobile lifecycle analytics** — five new CLIENT_EVENTS (`app_opened`,
+  `app_foregrounded`, `push_notification_received`,
+  `push_notification_tapped`, `dashboard_tab_switched`) added to
+  `CompoundEvent` + the `/api/analytics/event` allowlist and fired from the
+  root layout (mount, AppState listener, notification received/response
+  handlers incl. cold-start taps) and `TabBar`. Call-site map updated in
+  docs/product-analytics.md. `push_notification_received` fires on
+  FOREGROUND receipt only — background receipts run no JS.
+- **Push routing + channels** — server `notify()` now stamps `data.type` and
+  an Android `channel_id` (`androidChannelForType` in
+  lib/notifications/push.ts: `budget-alerts` / `coach-activity` / `account`);
+  the client creates the matching channels (plus legacy `default`) in
+  `registerForPushNotifications` — KEEP THE TWO MAPS IN LOCKSTEP.
+  `routeForPushData` gained bills/subscriptions/reports/goals/debts/
+  notifications paths + spending_anomaly/recurring_detected/monthly_report/
+  plaid_connected/subscription_trial_ending/coach_disconnected type
+  fallbacks; new `pushNotificationType()` helper feeds the analytics events.
+  vitest push suite extended.
+- **Winback push complement (server)** — `src/workers/cron/winback.ts` sends
+  a native push alongside the day-1 and day-7 emails (day 7 reuses the AI
+  observation as the body; day 30 deliberately email-only). Quiet-hours
+  SUPPRESSED (not deferred) via profile timezone; dedup rides the existing
+  notification_log stage guard; requires `FCM_SERVICE_ACCOUNT_JSON` on the
+  CONSUMER worker (no-op without — CLAUDE.md env + mobile checklist note
+  updated). Mobile reactivation screens remain web-only (IAP non-goal).
+- **Offline handling** — `lib/queryClient.ts` now wires React Query's
+  `onlineManager` to NetInfo (it otherwise believes RN is permanently
+  online), queries are `networkMode:"offlineFirst"` (serve cache, pause
+  retries offline, resume on reconnect; TypeError retries ×3), mutations are
+  `networkMode:"always"` — NOT "online", which would silently queue+replay
+  offline writes and break the optimistic-rollback contract. `ErrorState`
+  gained an `error` prop: connection failures (TypeError) or NetInfo-offline
+  render "Can't reach Compound" copy. The dashboard keeps cached data on a
+  failed refetch and shows a "Showing saved data — last updated HH:MM" wash
+  instead of the full-screen error (full error only when there is no cache).
+
+**Needs a server deploy** (both envs) before the corresponding behavior
+lights up: analytics allowlist additions, `data.type`/`channel_id` on
+pushes, winback push. The Android channels + checklist are JS-side (Metro
+reload), but channel routing only matters once the server sends channel_id.
+
+Verified 2026-06-12: mobile `vitest run` 49/49, `expo export --platform
+ios` green, eslint 0 errors on changed files; root jest (push wiring/
+dispatch/transport 14/14, packages/shared 40/40), eslint clean. tsc (root
+and mobile) reports errors ONLY in the in-flight pay-yourself-first method
+work that was mid-development in the same working tree — zero errors in any
+file this pass touched.
+
+## Sprint 6 — Pay Yourself First (2026-06-12)
+
+PYF shipped with full mobile parity in the same change (no deferral):
+
+- **Onboarding** — `app/onboarding/pay-yourself-first.tsx` (income → savings
+  target → summary; segmented fixed-$/percentage control, 10/15/20% chips,
+  ±1% stepper 5–50%, live "available to spend" readout — server recomputes
+  the derived cents on every save; the screen only previews, $1 floor
+  mirrored). Resume via GET savings-target. Routed by `METHOD_FLOW_ROUTE`
+  (picker cards + order are API-driven — PYF arrives first from the server).
+- **Dashboard** — `components/method-dashboard/PayYourselfFirstSection.tsx`
+  in the Gap-3 method router: available-to-spend hero + green/amber/danger
+  progress, savings-transfer status (best-effort copy: 'untrackable' =
+  "status unknown", never "not recorded"), 60-day upgrade prompt (dismiss is
+  forever, server KV), plain feed with NO category metadata. The
+  flag-for-coach action is a row tap + ActionSheet (the codebase's row-action
+  idiom, used instead of the spec'd swipe gesture — FlashList swipe infra
+  doesn't exist and wasn't worth adding for one boolean).
+- **Coach** — `ClientMethodSummary` PYF variant (savings chip ✓, spent-of-
+  available mini-bar, ⚑ flagged count). Coach flag review stays web-only for
+  now (read-only coach zone unaffected — review is a coach-workflow write on
+  a coach-facing resource, server route exists for a future screen).
+- **API** — `api.budgetMethod.payYourselfFirst.*` (saveIncome,
+  setupState, saveSavingsTarget, complete, summary, flagTransaction,
+  dismissUpgradePrompt) + `queryKeys.budgetMethod.payYourselfFirst*`.
+  Stable codes: income_missing | target_invalid | target_exceeds_income |
+  target_missing. Wire types re-exported via `packages/shared/types/budget.ts`.

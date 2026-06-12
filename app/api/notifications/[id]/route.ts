@@ -13,7 +13,7 @@ import { dismiss } from "@/lib/notifications";
 export async function DELETE(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
-): Promise<NextResponse> {
+): Promise<Response> {
   const user = await getApiUser();
   if (!user) return unauthorized();
 

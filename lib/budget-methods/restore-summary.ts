@@ -10,6 +10,7 @@ import {
   parseCustomMethodData,
   parseFiftyThirtyTwentyMethodData,
   parseMethodData,
+  parsePayYourselfFirstMethodData,
   parseZeroBasedMethodData,
 } from "@/lib/budget-methods/setup";
 import type { RestorableSetup } from "@/lib/budget-methods/method-change";
@@ -55,6 +56,16 @@ export async function summarizeRestorableSetup(
     const md = parseFiftyThirtyTwentyMethodData(restorable.methodDataRaw);
     return {
       summaryLine: `${md.needs_target_pct}% / ${md.wants_target_pct}% / ${md.savings_target_pct}% split${incomePart}`,
+      templateWarning: false,
+    };
+  }
+  if (method === "pay_yourself_first") {
+    const md = parsePayYourselfFirstMethodData(restorable.methodDataRaw);
+    const targetPart = md.savings_target_type === "percentage"
+      ? `${md.savings_target_value}% of income (${fmtCentsRound(md.savings_target_cents)}/month)`
+      : `${fmtCentsRound(md.savings_target_cents)}/month`;
+    return {
+      summaryLine: `Savings target: ${targetPart}${incomePart}`,
       templateWarning: false,
     };
   }

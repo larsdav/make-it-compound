@@ -148,7 +148,10 @@ consumer app and that households share one subscription.
   `notification_log` `winback:<stage>:%`. Suppression: resubscribed users drop
   out (row no longer `cancelled`); unsubscribed users are excluded
   (`notification_preferences.product_updates_enabled = 0`); household-covered
-  members and deletion-scheduled accounts are excluded.
+  members and deletion-scheduled accounts are excluded. The +1/+7 day stages
+  also send a native push to users with registered device tokens (Gap 12 —
+  day 7 reuses the AI observation as the push body; day 30 is deliberately
+  email-only; quiet-hours suppressed, not deferred).
 - **Resubscription restores everything within 12 months** — cancel never
   deletes data (only account deletion does); checkout from `/app/reactivate`
   or the billing page reactivates against the same user row and the webhook's

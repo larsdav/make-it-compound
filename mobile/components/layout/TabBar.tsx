@@ -2,6 +2,7 @@ import { Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { BottomTabBarProps } from "@react-navigation/bottom-tabs";
 import * as Haptics from "expo-haptics";
+import { trackEvent } from "../../lib/analytics";
 import { colors } from "../../constants/colors";
 import { MIN_TOUCH_TARGET } from "../../constants/spacing";
 
@@ -64,6 +65,10 @@ export function TabBar({ state, navigation, variant }: BottomTabBarProps & { var
                 canPreventDefault: true,
               });
               if (!focused && !event.defaultPrevented) {
+                trackEvent("dashboard_tab_switched", {
+                  from_tab: state.routes[state.index]?.name ?? "unknown",
+                  to_tab: route.name,
+                });
                 navigation.navigate(route.name);
               }
             }}

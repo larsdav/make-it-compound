@@ -14,7 +14,7 @@ import { buildForecastPayload } from "@/lib/forecast-build";
 
 const log = logger.child({ module: "api.forecast" });
 
-export async function GET(): Promise<NextResponse> {
+export async function GET(): Promise<Response> {
   const user = await getApiUser();
   if (!user) return unauthorized();
 

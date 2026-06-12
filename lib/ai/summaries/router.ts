@@ -4,8 +4,8 @@
  * resolves the client's budget method and routes here.
  *
  * Adding a new budget method = adding a folder with the four standard
- * generators and registering it below. All four methods are registered as of
- * Sprint 4; a method without a registered generator raises
+ * generators and registering it below. All five methods are registered as of
+ * Sprint 6; a method without a registered generator raises
  * MethodNotImplementedError — surfaces show their generic "Unable to
  * generate" state, never a raw error.
  */
@@ -37,6 +37,10 @@ import * as customSessionPrep from "@/lib/ai/summaries/custom/session-prep";
 import * as customSpendingSummary from "@/lib/ai/summaries/custom/spending-summary";
 import * as customAnomaly from "@/lib/ai/summaries/custom/anomaly-narration";
 import * as customReengage from "@/lib/ai/summaries/custom/re-engagement";
+import * as pyfSessionPrep from "@/lib/ai/summaries/pay-yourself-first/session-prep";
+import * as pyfSpendingSummary from "@/lib/ai/summaries/pay-yourself-first/spending-summary";
+import * as pyfAnomaly from "@/lib/ai/summaries/pay-yourself-first/anomaly-narration";
+import * as pyfReengage from "@/lib/ai/summaries/pay-yourself-first/re-engagement";
 
 export type SummaryKind =
   | "session-prep"
@@ -85,6 +89,12 @@ const REGISTRY: Partial<Record<BudgetMethod, MethodGenerators>> = {
     spendingSummary:  customSpendingSummary.generate,
     anomalyNarration: customAnomaly.generate,
     reengagement:     customReengage.generate,
+  },
+  pay_yourself_first: {
+    sessionPrep:      pyfSessionPrep.generate,
+    spendingSummary:  pyfSpendingSummary.generate,
+    anomalyNarration: pyfAnomaly.generate,
+    reengagement:     pyfReengage.generate,
   },
 };
 

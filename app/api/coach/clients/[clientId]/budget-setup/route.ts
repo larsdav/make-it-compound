@@ -34,6 +34,11 @@ import {
 import { computeFiftyThirtyTwentySpendForUsers, emptyBucketSpend } from "@/lib/budget-methods/fifty-thirty-twenty/setup";
 import { buildCustomMonthSummary } from "@/lib/budget-methods/custom/summary";
 import {
+  computePayYourselfFirstActivityForUsers,
+  dbListOpenFlaggedTransactions,
+  detectSavingsTransferForUsers,
+} from "@/lib/budget-methods/pay-yourself-first/setup";
+import {
   BUDGET_METHODS,
   FIFTY_THIRTY_TWENTY_BUCKETS,
   fiftyThirtyTwentyTargetCents,
@@ -157,6 +162,53 @@ export async function GET(
             : null,
         })),
         unmappedCount: spend?.unmapped.length ?? 0,
+      };
+    }
+    if (setup.budgetMethod === "pay_yourself_first") {
+      const md = setup.payYourselfFirstData;
+      const income = setup.monthlyIncomeCents;
+      const prevMonthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1))
+        .toISOString().slice(0, 10);
+      const targetMap = new Map([[clientId, md.savings_target_cents]]);
+      const [activityMap, transferMap, prevTransferMap, flagged] = await Promise.all([
+        computePayYourselfFirstActivityForUsers([clientId], env, monthStart),
+        detectSavingsTransferForUsers([clientId], env, monthStart, targetMap),
+        detectSavingsTransferForUsers([clientId], env, prevMonthStart, targetMap),
+        dbListOpenFlaggedTransactions(env, clientId),
+      ]);
+      const activity = activityMap.get(clientId);
+      const transfer = transferMap.get(clientId) ?? { status: "untrackable" as const, detectedDate: null, detectedAmountCents: null };
+
+      // Coaching cue (Sprint 6): 60+ days on PYF AND the savings transfer
+      // detected 2 months in a row — a good moment to graduate the client
+      // to a more structured method.
+      const setupAgeMs = Date.now() - Date.parse(setup.createdAt);
+      const upgradeCue =
+        !!setup.completedAt &&
+        Number.isFinite(setupAgeMs) &&
+        setupAgeMs >= 60 * 86_400_000 &&
+        transfer.status === "detected" &&
+        prevTransferMap.get(clientId)?.status === "detected";
+
+      body.payYourselfFirst = {
+        savingsTargetType:     md.savings_target_type,
+        savingsTargetValue:    md.savings_target_value,
+        savingsTargetCents:    md.savings_target_cents,
+        savingsTargetPct: income !== null && income > 0
+          ? Math.round((md.savings_target_cents / income) * 100)
+          : null,
+        availableToSpendCents: md.available_to_spend_cents,
+        spentThisMonthCents:   activity?.spentCents ?? 0,
+        transferStatus:        transfer.status,
+        transferDetectedDate:  transfer.detectedDate,
+        flaggedTransactions: flagged.map((f) => ({
+          transactionId: f.transactionId,
+          merchant:      f.merchant,
+          amountCents:   f.amountCents,
+          date:          f.date,
+          flaggedAt:     f.flaggedAt,
+        })),
+        upgradeCue,
       };
     }
     if (setup.budgetMethod === "custom") {

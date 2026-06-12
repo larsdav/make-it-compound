@@ -10,7 +10,12 @@
 import { useState } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
-import { BUDGET_METHODS, BUDGET_METHOD_INFO, type BudgetMethod } from "@/lib/budget-methods/types";
+import { BUDGET_METHOD_INFO, METHOD_PICKER_ORDER, type BudgetMethod } from "@/lib/budget-methods/types";
+
+/** Coach-facing positioning notes shown under a method's shared description. */
+const COACH_NOTE: Partial<Record<BudgetMethod, string>> = {
+  pay_yourself_first: "Best for clients new to budgeting or those who've struggled to stick to a budget before.",
+};
 
 export default function MethodologySettingsForm({
   initialDefaultMethod,
@@ -56,7 +61,7 @@ export default function MethodologySettingsForm({
           theirs — change it per client from their plan panel if needed.
         </p>
         <div role="radiogroup" aria-label="Default budget method" className="grid sm:grid-cols-2 gap-3">
-          {BUDGET_METHODS.map((m) => {
+          {METHOD_PICKER_ORDER.map((m) => {
             const info = BUDGET_METHOD_INFO[m];
             const available = availableMethods.includes(m);
             const selected = method === m;
@@ -83,6 +88,9 @@ export default function MethodologySettingsForm({
                   )}
                 </p>
                 <p className="text-xs text-gray-500 dark:text-ink-50/65 mt-1 leading-relaxed">{info.description}</p>
+                {COACH_NOTE[m] && (
+                  <p className="text-xs text-gray-400 dark:text-ink-50/45 mt-1 leading-relaxed">{COACH_NOTE[m]}</p>
+                )}
               </button>
             );
           })}

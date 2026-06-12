@@ -38,6 +38,12 @@ const CLIENT_EVENTS = [
   "health_score_viewed",
   "report_viewed",
   "insight_dismissed",
+  // Mobile app lifecycle (Gap 12)
+  "app_opened",
+  "app_foregrounded",
+  "push_notification_received",
+  "push_notification_tapped",
+  "dashboard_tab_switched",
 ] as const satisfies readonly CompoundEvent[];
 
 const BodySchema = z.object({

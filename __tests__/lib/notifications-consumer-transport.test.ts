@@ -37,6 +37,7 @@ jest.mock("@/lib/notification-prefs", () => ({
 
 // Native FCM path is irrelevant here — stub it to a no-op.
 jest.mock("@/lib/notifications/push", () => ({
+  androidChannelForType: () => "account",
   dispatchPushIfTokens: () => Promise.resolve({ sent: 0, pruned: 0 }),
 }));
 

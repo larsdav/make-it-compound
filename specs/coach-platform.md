@@ -195,6 +195,10 @@ so web and mobile can't drift).
 - **REST mirror:** `GET /api/coach/onboarding/progress` returns the step
   flags + `should_show` + `custom_step_applicable`
   (`coachOnboardingProgressResponseSchema` in `schemas/api/responses.ts`).
+  The mobile coach dashboard renders the same card
+  (`mobile/components/CoachOnboardingChecklist.tsx`, Gap 12) over this
+  mirror; the methodology/template steps link to the coach settings screen
+  (those workflows themselves stay web-only).
 - **Empty client list:** once the checklist is gone and the coach has no
   clients, `/coach` shows the "Ready to bring on your first client?" empty
   state with an Invite CTA instead of a blank table.

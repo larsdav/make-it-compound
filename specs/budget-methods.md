@@ -1,4 +1,4 @@
-# Budget Methods (Sprint 1: Plan Ahead · Sprint 2: coach methodology + zero-based · Sprint 3: 50/30/20 + method-aware AI · Sprint 4: custom coach-defined method · Sprint 5: customer-initiated method change)
+# Budget Methods (Sprint 1: Plan Ahead · Sprint 2: coach methodology + zero-based · Sprint 3: 50/30/20 + method-aware AI · Sprint 4: custom coach-defined method · Sprint 5: customer-initiated method change · Sprint 6: Pay Yourself First)
 
 Budget methods make the budgeting *methodology* a first-class concept: one
 `budget_setup` row per user records which method they budget with, with
@@ -26,7 +26,13 @@ archive-don't-delete semantics on `budget_setup` (`archived_at` +
 `archived_reason`, append-only `budget_method_history`), a restore-offer
 interstitial when switching back to a previously completed method, a coach
 notification email + "review recommended" roster banner, and the removal of
-every budget-method rollout flag — all four methods are live.
+every budget-method rollout flag — all methods are live. Sprint 6 adds Pay
+Yourself First (`pay_yourself_first`) — the simplest method in the system and
+the deliberate on-ramp: one savings target (fixed $ or percentage of income),
+one available-to-spend number, NO transaction categories, a best-effort
+savings-transfer detector, a flag-for-coach-review action on transactions,
+and a 60-day upgrade prompt whose `pyf.method_upgraded` event validates the
+graduate-to-a-structured-method thesis.
 
 The existing-user migration (2026-06-11, migration 0089) closes the gap for
 users who predate Sprint 1: consumers with no `budget_setup` row are caught by
@@ -432,7 +438,7 @@ drains.
   (`lib/lifecycle/data-export.ts` TABLES, schema_version 3) — a new
   method-data table MUST be added there in the same change.
 
-## Data model (`compound-core` 0083 + 0084 + 0086 + 0087 + 0088; `compound-sessions` 0085)
+## Data model (`compound-core` 0083 + 0084 + 0086 + 0087 + 0088 + 0093; `compound-sessions` 0085)
 
 - `budget_setup`, `sinking_funds`, `fixed_bills` — Sprint 1 (0083).
 - `coach_settings` (0084) — coach_id UNIQUE FK profiles,
@@ -783,6 +789,86 @@ connection only, admin bypass refused) and refreshes. The roster wire
 carries it as `coachClient.methodChangedAt` (`.optional()`, null once
 reviewed).
 
+## Pay Yourself First (Sprint 6)
+
+One sentence: move your savings first, spend the rest however you like.
+
+**Invariants:**
+
+- **PYF has NO transaction categories.** Transactions flow into a plain feed —
+  never assign bucket/category metadata to a PYF user's transactions; the
+  Vectorize mapping resolver returns `bucketOrCategory: null` for every PYF
+  transaction (explicit case in `lib/budget-methods/mapping.ts`). The
+  simplicity is intentional.
+- **Available-to-spend is always `monthly_income_cents −
+  savings_target_cents`.** Nothing else is ever subtracted — no bills, no
+  fixed expenses; that would change the method's character.
+- **Derived values are recomputed on every save, never trusted stale.**
+  `method_data` carries `savings_target_type` ('fixed_amount' | 'percentage'),
+  `savings_target_value` (cents or integer % 1–95), and the derived
+  `savings_target_cents` + `available_to_spend_cents` (stored for fast roster
+  reads). The savings-target route recomputes both; an income re-save
+  recomputes them against the new income. A percentage target is floored at
+  $1 (`payYourselfFirstTargetCents`); a fixed target ≥ income is rejected
+  (400 `target_exceeds_income`); a target against null income is rejected
+  (409 `income_missing` — the client redirects back to the income screen).
+- **Savings-transfer detection is best-effort and its copy never accuses.**
+  Detector (`detectSavingsTransferForUsers`): an outbound transaction from any
+  connected CHECKING account matching the target ±5% in the first 5 days of
+  the month; all checking accounts are scanned (multiple savings destinations
+  are fine). Three states: `detected` / `not_detected` ("not recorded yet" —
+  never "not done") / `untrackable` (no non-checking depository account
+  connected → "status unknown — connect a savings account to track this").
+  Never present a non-detected transfer as confirmed missing; the client may
+  save to an unconnected account. The AI generators carry the same framing.
+- **Flag-for-coach-review is PYF's one per-transaction action.**
+  `pyf_flagged_transactions` (compound-core, migration 0093; unique
+  user_id+transaction_id; same cross-DB shape as the 50/30/20 mappings).
+  Client flags/unflags via `POST /api/pay-yourself-first/flag` (ownership
+  checked against the budget owner's ledger; partner flags persist under the
+  OWNER's user_id, Gap-2 style). The coach's "Mark reviewed"
+  (`POST /api/coach/clients/[clientId]/pyf-flag-review`, real connection
+  only, audited `pyf.flag_reviewed`) stamps `reviewed_at`/`reviewed_by` —
+  rows are kept, never deleted. Open flags are the coach's agenda items
+  (detail panel + session prep) and drive the `needs_attention` status.
+- **Status ladder:** `over_budget` when month spend > available × 1.05;
+  `needs_attention` when any open flag exists (before the shared
+  staleness checks); otherwise the shared ladder applies.
+- **PYF is the on-ramp method.** The dashboard shows a dismissible upgrade
+  prompt once the completed setup is 60+ days old (KV
+  `pyf_upgrade_prompt_dismissed:<userId>`, no TTL — dismiss is forever;
+  coach-connected users get "Ask my coach", others "Explore other methods").
+  The coach detail panel + session prep carry the graduation cue when the
+  client is 60+ days on PYF with the transfer detected 2 months running.
+  `pyf.method_upgraded` fires in `POST /api/budget-method/change` when
+  `from_method === 'pay_yourself_first'` (months_on_pyf from the archived
+  row's created_at) — the key signal for the on-ramp thesis; don't remove
+  either without discussion.
+- **Picker order is complexity low → high** (`METHOD_PICKER_ORDER`: PYF,
+  50/30/20, Plan Ahead, zero-based, custom) on both the web picker page and
+  `GET /api/onboarding/method` (mobile renders payload order).
+  `BUDGET_METHODS` itself stays append-only — analytics enums and DB checks
+  key off it.
+
+**Flow** (`/app/onboarding/pay-yourself-first`, mobile
+`/onboarding/pay-yourself-first`): connect accounts (shared, skippable) →
+income (`POST /api/onboarding/pay-yourself-first/income`) → savings target
+(segmented fixed-$/percentage control; 10/15/20%-of-income suggestion chips;
+5–50% slider; live "Available to spend" readout — the whole method in one
+number; `POST .../savings-target`, GET same route for resume) → summary
+(income / save-first / available; sub-10% targets get a gentle non-blocking
+nudge; `POST .../complete` requires income + target — codes `income_missing`
+/ `target_missing` — and fires the standard first-completion coach email).
+
+**Dashboard** (`GET /api/pay-yourself-first/summary`): available-to-spend
+hero with a green (<80%) / amber (80–100%) / coral (over) progress bar,
+savings-status card (target + transfer state), the plain feed with the flag
+toggle, and the upgrade prompt. The route also emits the month-deduped
+(KV-marker) `pyf.savings_transfer_detected` / `pyf.over_available` events.
+Coach roster carries `budget_summary.payYourselfFirst` (income, target $ and
+computed %, available, spent, transfer detected, open-flag count); the client
+card renders the savings chip + spent-of-available bar + flag badge.
+
 ## Edge cases
 
 - Sprint 1 cases unchanged (no Plaid → screen renders; repeat completion
@@ -807,6 +893,22 @@ reviewed).
 - Slider rounding (50.0 + 30.0 + 20.0 ≠ 100 float drift) → impossible by
   construction: percentages are integers and `redistributePercentages`
   normalizes the sum to exactly 100 on every move; the server re-checks.
+- PYF: income not set when the savings-target screen loads/saves → 409
+  `income_missing`; the client redirects back to the income screen.
+- PYF: fixed target ≥ income → inline validation + server 400
+  `target_exceeds_income`.
+- PYF: percentage target that rounds below $1 → floored at $1 server-side
+  (and in the client preview).
+- PYF: no savings account connected → transfer detection returns
+  `untrackable` ("status unknown" copy, never "not recorded").
+- PYF: multiple savings accounts → detection scans ALL checking outflows,
+  not transfers to one destination.
+- PYF: over available-to-spend → coral bar + over-budget badge only; nothing
+  is blocked.
+- PYF: coach marks a flag reviewed → row stamped (kept), audited; client
+  re-flagging the same transaction re-opens the same row.
+- PYF: upgrade prompt dismissed → never shown again (KV flag, no TTL);
+  no-coach users get the method-picker CTA instead of coach messaging.
 - Custom percentages that don't sum to 100 → continue disabled client-side +
   server 400 `percentages_invalid`.
 - Income changes after 50/30/20 setup → dollar targets recompute on the fly
@@ -1096,6 +1198,42 @@ needed: households + `profiles.household_id` already exist):
 - Errors: `HOUSEHOLD_ERRORS` in `lib/errors/messages.ts`
 - Tests: `__tests__/lib/budget-methods/{household,resolve}.test.ts`
 
+Sprint 6 files (Pay Yourself First):
+- `src/db/migrations/0093_pay_yourself_first.sql` (`pyf_flagged_transactions`)
+- `lib/budget-methods/types.ts` (`pay_yourself_first` in BUDGET_METHODS /
+  IMPLEMENTED_METHODS / BUDGET_METHOD_INFO / METHOD_ONBOARDING_PATH,
+  `METHOD_PICKER_ORDER`, `PayYourselfFirstMethodData` +
+  `payYourselfFirstTargetCents`) · `lib/budget-methods/setup.ts`
+  (`parsePayYourselfFirstMethodData`, PYF status-ladder inputs) ·
+  `lib/budget-methods/pay-yourself-first/setup.ts` (activity, transfer
+  detection, flag helpers) · `lib/budget-methods/mapping.ts` (explicit
+  `bucketOrCategory: null` case)
+- Routes: `app/api/onboarding/pay-yourself-first/{income,savings-target,complete}/route.ts`
+  · `app/api/pay-yourself-first/{summary,flag}/route.ts` ·
+  `app/api/pay-yourself-first/upgrade-prompt/dismiss/route.ts` ·
+  `app/api/coach/clients/[clientId]/pyf-flag-review/route.ts` ·
+  `app/api/coach/clients/[clientId]/budget-setup/route.ts` (PYF section +
+  upgrade cue) · `app/api/budget-method/change/route.ts`
+  (`pyf.method_upgraded`)
+- Web UI: `app/(app)/app/onboarding/pay-yourself-first/{page,PayYourselfFirstFlow,loading}.tsx`
+  · `components/dashboard/pay-yourself-first/PayYourselfFirstDashboard.tsx`
+  · `components/skeletons/screens/PayYourselfFirstOnboardingSkeleton.tsx`
+- Coach UI: `lib/budget-methods/coach-summary.ts` (PYF enrichment) ·
+  `app/(coach)/coach/ClientBudgetPanel.tsx` (`PayYourselfFirstBar`, detail
+  section + Mark reviewed) · `app/(coach)/coach/ClientsTable.tsx` ·
+  `app/(coach)/coach/settings/methodology/MethodologySettingsForm.tsx`
+  (picker order + coach note)
+- AI: `lib/ai/summaries/pay-yourself-first/{context,session-prep,spending-summary,anomaly-narration,re-engagement}.ts`
+  + router registration
+- Analytics: `lib/analytics/track.ts` + `lib/analytics/events.ts` (the five
+  `pyf.*` events)
+- Mobile: `mobile/app/onboarding/pay-yourself-first.tsx` ·
+  `mobile/components/method-dashboard/PayYourselfFirstSection.tsx` ·
+  `mobile/components/ui/ClientMethodSummary.tsx` (PYF variant) ·
+  `mobile/constants/{budgetMethods,queryKeys}.ts` · `mobile/lib/api.ts`
+  (`budgetMethod.payYourselfFirst`) · `packages/shared/types/budget.ts`
+  (wire re-exports)
+
 ## Mobile parity
 
 The entire consumer + coach surface is REST-first (no Server Actions), so
@@ -1112,6 +1250,15 @@ schemas; the mobile screens (settings card, change flow, restore offer,
 coach banner, welcome-back interstitial) are deferred with the rest of the
 budget-method screens. New
 wire fields are `.optional()` (`budgetSummary.fiftyThirtyTwenty`,
-`budgetSummary.custom`, `sessionPrep.method`, budget-setup
-`fiftyThirtyTwenty` + `custom`, `coachClient.methodChangedAt`) so older app
+`budgetSummary.custom`, `budgetSummary.payYourselfFirst`,
+`sessionPrep.method`, budget-setup `fiftyThirtyTwenty` + `custom` +
+`payYourselfFirst`, `coachClient.methodChangedAt`) so older app
 builds degrade.
+
+Sprint 6 ships its mobile screens in the SAME change (full parity, no
+deferral): the PYF onboarding flow (`mobile/app/onboarding/pay-yourself-first.tsx`),
+the PYF dashboard section (`PayYourselfFirstSection` in the Gap-3 method
+router — the flag action is a row tap + action sheet, the codebase's
+established row-action idiom, in place of the spec'd swipe gesture), and the
+coach client-card PYF variant. The picker needed no mobile change — cards
+and order are API-driven.

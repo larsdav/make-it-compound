@@ -146,6 +146,8 @@ export default function ClientNotesScreen() {
       void queryClient.invalidateQueries({ queryKey: notesKey });
       void queryClient.invalidateQueries({ queryKey: queryKeys.coach.clients.detail(clientId) });
       void queryClient.invalidateQueries({ queryKey: queryKeys.coach.clients.all });
+      // First note completes a checklist step server-side.
+      void queryClient.invalidateQueries({ queryKey: queryKeys.coach.onboarding });
     },
   });
 

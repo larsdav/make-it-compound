@@ -116,6 +116,25 @@ isolation is enforced at the routing layer by a Durable Object keyed on user id.
   unregister at `/api/devices/unregister` (idempotent, by token).
 - Transport: FCM HTTP v1 (Android native + iOS via FCM→APNs proxy). Auth via
   `FCM_SERVICE_ACCOUNT_JSON` (base64 or raw). Dispatch in `lib/notifications/push.ts`.
+- Every `notify()` push carries `data.type` (the NotificationType) — the
+  mobile client routes taps and labels its `push_notification_received` /
+  `push_notification_tapped` analytics by it. Don't remove it.
+- **Android channels (Gap 12):** `androidChannelForType` in
+  `lib/notifications/push.ts` maps the type onto one of three channel ids —
+  `budget-alerts` (budget thresholds, spending anomaly, recurring detected,
+  monthly report), `coach-activity` (coach message/connect/disconnect),
+  `account` (everything else: Plaid health, billing, security, lifecycle) —
+  sent as `android.notification.channel_id`. The mobile client creates the
+  matching channels (plus legacy `default`) in
+  `mobile/lib/push.ts registerForPushNotifications`; the two maps MUST stay
+  in lockstep — Android silently drops a message addressed to a channel the
+  app never created.
+- **Winback push complement (Gap 12):** the day-1 and day-7 winback stages
+  also send a native push directly via `dispatchPushIfTokens` from the
+  consumer cron (day 7 reuses the AI observation as the body; day 30 is
+  email-only by design). Suppressed — not deferred — during the recipient's
+  local quiet hours (`isQuietHours`, profile timezone); requires
+  `FCM_SERVICE_ACCOUNT_JSON` on the CONSUMER worker (no-op without it).
 
 ### Web push
 - VAPID: `/api/push/vapid`, `/api/push/subscribe`; `/api/notifications/token`.

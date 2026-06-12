@@ -122,6 +122,30 @@ describe("detectWin", () => {
     expect(result!.winType).toBe("emergency_fund");
   });
 
+  it("binds exactly as many params as the contributions query has placeholders (solo user)", async () => {
+    // Regression: goalContributionWin hardcoded the two-? household form, so a
+    // solo user (sharedResourceWhere → 1 bind) supplied 2 binds for 3 ?s and D1
+    // threw "Wrong number of parameter bindings". The bind mock is a passthrough
+    // and never enforces parity, so assert it explicitly here.
+    env.DB_LEDGER._stmt.all.mockResolvedValue(makeSpendEveryDay());
+    env.DB_AUDIT._stmt.first.mockResolvedValue(null);
+    env.DB_CORE._stmt.all.mockResolvedValue({
+      success: true, meta: {},
+      results: [{ amount_cents: 50000, note: null, name: "Student Loan", type: "debt_payoff" }],
+    });
+
+    await detectWin(USER_A, env as never);
+
+    // Find the prepare()/bind() pair for the contributions query and compare counts.
+    const prepareCalls = env.DB_CORE.prepare.mock.calls as Array<[string]>;
+    const bindCalls = env.DB_CORE._stmt.bind.mock.calls as Array<unknown[]>;
+    const contribSql = prepareCalls.find(([sql]) => sql.includes("savings_goal_contributions"))?.[0];
+    const idx = prepareCalls.findIndex(([sql]) => sql.includes("savings_goal_contributions"));
+    expect(contribSql).toBeDefined();
+    const placeholders = (contribSql!.match(/\?/g) ?? []).length;
+    expect(bindCalls[idx]).toHaveLength(placeholders);
+  });
+
   it("does NOT return a goal win for a plain savings goal type", async () => {
     env.DB_LEDGER._stmt.all.mockResolvedValue(makeSpendEveryDay());
     env.DB_AUDIT._stmt.first.mockResolvedValue(null); // streak null + budgetSetup null, budgetSetup null

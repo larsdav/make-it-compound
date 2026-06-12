@@ -19,6 +19,7 @@ const SLUG_TO_METHOD: Record<string, BudgetMethod> = {
   "zero-based":          "zero_based",
   "fifty-thirty-twenty": "fifty_thirty_twenty",
   "custom":              "custom",
+  "pay-yourself-first":  "pay_yourself_first",
 };
 
 /**

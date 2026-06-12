@@ -91,7 +91,11 @@ runs off the request path so user requests never block.
   you need us" — final) via EMAIL_QUEUE (`type:"winback"`). Dedup via
   `notification_log` (`winback:<stage>:%`); resubscribed (status no longer
   `cancelled`), unsubscribed (`product_updates_enabled = 0`),
-  household-covered, and deletion-scheduled users excluded. The daily 02:00 cron additionally archives cancelled coaches'
+  household-covered, and deletion-scheduled users excluded. The +1d/+7d
+  stages also send a native-push complement via `dispatchPushIfTokens`
+  (Gap 12 — day 7 reuses the AI observation; no day-30 push; suppressed
+  during local quiet hours; no-op unless `FCM_SERVICE_ACCOUNT_JSON` is set
+  on the consumer worker). The daily 02:00 cron additionally archives cancelled coaches'
   `session_notes` to R2 at 90 days (`archiveCancelledCoachSessionNotes`).
 
 ### Main worker

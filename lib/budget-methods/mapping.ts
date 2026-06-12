@@ -184,6 +184,14 @@ export async function resolveTransactionMappings(
       }
       break;
     }
+
+    case "pay_yourself_first": {
+      // PYF has NO transaction categories — that is the method (CLAUDE.md
+      // rule). Every transaction keeps the default mapping
+      // { method, bucketOrCategory: null, methodSpecificId: null } so the
+      // embedding carries the method for scoped search and nothing else.
+      break;
+    }
   }
 
   return out;

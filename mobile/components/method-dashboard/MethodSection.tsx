@@ -7,6 +7,7 @@ import { Button, Card, SkeletonRow } from "../ui";
 import { ZeroBasedSection } from "./ZeroBasedSection";
 import { FiftyThirtyTwentySection } from "./FiftyThirtyTwentySection";
 import { CustomSection } from "./CustomSection";
+import { PayYourselfFirstSection } from "./PayYourselfFirstSection";
 
 /** Mid-method-change "Setup in progress" card (Sprint 5) — an active setup
  *  row exists but isn't complete; never a blank method section. */
@@ -104,6 +105,8 @@ export function MethodSection() {
       return <FiftyThirtyTwentySection />;
     case "custom":
       return <CustomSection />;
+    case "pay_yourself_first":
+      return <PayYourselfFirstSection />;
     case "plan_ahead":
       return null;
   }
