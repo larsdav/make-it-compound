@@ -708,6 +708,23 @@ export const coachMethodologySettingsResponseSchema = z.object({
   availableMethods:    z.array(budgetMethodSchema),
 });
 
+/** GET /api/coach/onboarding/progress — post-approval checklist state.
+ *  snake_case wire fields mirror the coach_onboarding_progress columns. */
+export const coachOnboardingProgressResponseSchema = z.object({
+  step_methodology_set:         z.boolean(),
+  step_custom_template_created: z.boolean(),
+  step_first_client_invited:    z.boolean(),
+  step_first_session_note:      z.boolean(),
+  completed_at:                 z.string().nullable(),
+  /** False once completed or dismissed (or for coaches approved before the
+   *  checklist existed) — clients render nothing when false. */
+  should_show:                  z.boolean(),
+  /** True when the "Create your custom template" step applies (the coach's
+   *  method is custom, or their application said custom and no active
+   *  template exists yet). */
+  custom_step_applicable:       z.boolean(),
+});
+
 /** POST /api/coach/clients/[clientId]/budget-method */
 export const clientBudgetMethodUpdateResponseSchema = z.object({
   updated:      z.boolean(),
@@ -723,12 +740,102 @@ export const methodPickerResponseSchema = z.object({
     name:        z.string(),
     description: z.string(),
     goodFor:     z.string(),
-    /** False = "coming soon" card (not yet implemented or flag-disabled). */
+    /** False = locked card (custom without a qualifying coach, or a future
+     *  not-yet-implemented method). */
     available:   z.boolean(),
+    /** Why the method is locked — set only when available is false. Stable
+     *  values: 'requires_coach' (no active coach) | 'no_coach_template'
+     *  (coached, but the coach has no active custom template). Optional so
+     *  app builds that predate it degrade to the generic locked card. */
+    unavailableReason: z.enum(["requires_coach", "no_coach_template"]).nullable().optional(),
   })),
   /** The coach's default when connected with client choice on — the picker
    *  highlights it as "Your coach recommends this". */
   coachRecommended: budgetMethodSchema.nullable(),
+});
+
+// ── Semantic transaction search (method-scoped — Gap 9) ─────────────────────
+
+/** One semantic-search hit, hydrated from the ledger and tagged with the
+ *  method context from the Vectorize metadata. */
+export const transactionSearchResultSchema = z.object({
+  id:           z.string(),
+  date:         z.string(),
+  name:         z.string(),
+  merchantName: z.string().nullable(),
+  amountCents:  z.number().int(),
+  pending:      z.boolean(),
+  notes:        z.string().nullable(),
+  category:     z.object({ name: z.string(), icon: z.string(), color: z.string() }).nullable(),
+  account:      z.object({ name: z.string(), mask: z.string().nullable() }).nullable(),
+  /** Vectorize similarity score (0–1, higher = closer). */
+  score:        z.number(),
+  /** The budget method the hit was indexed under — null for unmapped /
+   *  pre-method rows. Drives the method pill. */
+  budgetMethod:     budgetMethodSchema.nullable().optional(),
+  /** The method bucket/category name from the embedding metadata. */
+  bucketOrCategory: z.string().nullable().optional(),
+});
+
+/** POST /api/app/transactions/search */
+export const transactionSearchResponseSchema = z.object({
+  query:        z.string(),
+  /** The caller's resolved method the search was scoped to (null = no
+   *  setup → unscoped search). */
+  method:       budgetMethodSchema.nullable(),
+  transactions: z.array(transactionSearchResultSchema),
+});
+
+// ── Budget methods (Sprint 5: customer-initiated method change) ─────────────
+
+/** GET /api/budget-method — the consumer's own "Budget method" settings card. */
+export const budgetMethodSettingsResponseSchema = z.object({
+  method:           budgetMethodSchema.nullable(),
+  /** Methodology-neutral display name (BUDGET_METHOD_INFO), null pre-pick. */
+  methodName:       z.string().nullable(),
+  methodDescription: z.string().nullable(),
+  setupCompletedAt: z.string().nullable(),
+  /** False = the coach manages the client's method; the change UI is
+   *  replaced by a "bring it up with your coach" message. */
+  allowClientChoice: z.boolean(),
+  coachName:        z.string().nullable(),
+});
+
+/** POST /api/budget-method/change — archive current setup, start the new
+ *  method. Stable error code: `coach_controls_method` (403). */
+export const budgetMethodChangeResponseSchema = z.object({
+  /** The setup row this change archived — null when there was none. */
+  archivedSetupId:           z.string().nullable(),
+  newSetupId:                z.string(),
+  /** True when a completed prior setup exists for the NEW method — the
+   *  client is offered a restore before onboarding. */
+  hasPriorSetupForNewMethod: z.boolean(),
+  /** Restore-offer interstitial when restorable, else the method's
+   *  onboarding flow. */
+  redirectTo:                z.string(),
+});
+
+/** POST /api/budget-method/initialize — existing-user migration: creates the
+ *  budget_setup row (completed_at NULL) from the /app/welcome-back
+ *  interstitial. Same gating/stable codes as POST /api/onboarding/method
+ *  (`method_unavailable`, `method_locked`, `already_complete`). */
+export const budgetMethodInitializeResponseSchema = z.object({
+  setupId:    z.string(),
+  /** The selected method's onboarding flow. */
+  redirectTo: z.string(),
+});
+
+/** POST /api/budget-method/restore — un-archive a prior setup. Stable error
+ *  codes: `not_found`, `not_restorable`, `method_mismatch`,
+ *  `already_complete`. */
+export const budgetMethodRestoreResponseSchema = z.object({
+  restored:     z.boolean(),
+  budgetMethod: budgetMethodSchema,
+  /** Transactions dated in [gapStart, gapEnd] were mapped (if at all) under
+   *  the abandoned method and are flagged for review on the dashboard. */
+  gapStart:     z.string(),
+  gapEnd:       z.string(),
+  redirectTo:   z.string(),
 });
 
 /** GET /api/onboarding/zero-based/categories — resume support. */
@@ -862,6 +969,10 @@ export const customSummaryResponseSchema = z.object({
   templateName:       z.string(),
   monthlyIncomeCents: z.number().nullable(),
   totalSpentCents:    z.number(),
+  /** Snapshot buckets the coach has since removed from the live template
+   *  (Gap 11) — informational divergence banner when > 0. .optional() per
+   *  the mobile backward-compat rule. */
+  staleBucketCount:   z.number().optional(),
   /** Income minus all effective targets — the "unallocated" virtual bucket.
    *  Null when income is unknown. */
   unallocatedCents:   z.number().nullable(),
@@ -931,6 +1042,11 @@ export const coachClientSchema = z.object({
   /** Budget-method rollup (Sprint 1: Plan Ahead). Optional so app builds
    *  that shipped before the server deploy degrade instead of breaking. */
   budgetSummary: clientBudgetSummarySchema.optional(),
+  /** When the client changed their own budget method and the coach hasn't
+   *  dismissed the "review recommended" banner yet (Sprint 5). Null once
+   *  reviewed or when never changed. .optional() per the mobile
+   *  backward-compat rule. */
+  methodChangedAt: z.string().nullable().optional(),
 });
 export const coachClientsResponseSchema = z.object({
   clients:          z.array(coachClientSchema),
@@ -1124,8 +1240,15 @@ export type ClientBudgetSummaryResponse  = z.infer<typeof clientBudgetSummarySch
 export type ClientZeroBasedSummaryResponse = z.infer<typeof clientZeroBasedSummarySchema>;
 export type ClientBudgetSetupResponse    = z.infer<typeof clientBudgetSetupResponseSchema>;
 export type CoachMethodologySettingsResponse  = z.infer<typeof coachMethodologySettingsResponseSchema>;
+export type CoachOnboardingProgressResponse   = z.infer<typeof coachOnboardingProgressResponseSchema>;
 export type ClientBudgetMethodUpdateResponse  = z.infer<typeof clientBudgetMethodUpdateResponseSchema>;
 export type MethodPickerResponse              = z.infer<typeof methodPickerResponseSchema>;
+export type TransactionSearchResult           = z.infer<typeof transactionSearchResultSchema>;
+export type TransactionSearchResponse         = z.infer<typeof transactionSearchResponseSchema>;
+export type BudgetMethodSettingsResponse      = z.infer<typeof budgetMethodSettingsResponseSchema>;
+export type BudgetMethodChangeResponse        = z.infer<typeof budgetMethodChangeResponseSchema>;
+export type BudgetMethodInitializeResponse    = z.infer<typeof budgetMethodInitializeResponseSchema>;
+export type BudgetMethodRestoreResponse       = z.infer<typeof budgetMethodRestoreResponseSchema>;
 export type ZeroBasedSetupStateResponse       = z.infer<typeof zeroBasedSetupStateResponseSchema>;
 export type ZeroBasedSummaryResponse          = z.infer<typeof zeroBasedSummaryResponseSchema>;
 export type FiftyThirtyTwentyBucketWire       = z.infer<typeof fiftyThirtyTwentyBucketSchema>;

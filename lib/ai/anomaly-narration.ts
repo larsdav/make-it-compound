@@ -23,15 +23,20 @@ export interface AnomalyContext {
   averageSpend: number; // cents
 }
 
+/** Deterministic templated alert — the no-AI path (model failure or AI opt-out). */
+export function anomalyFallbackText(ctx: AnomalyContext): string {
+  const cur = (ctx.currentSpend / 100).toFixed(0);
+  const avg = (ctx.averageSpend / 100).toFixed(0);
+  return `${ctx.category} spending is ${ctx.percentAbove}% above your 3-month average this month ($${cur} vs $${avg} avg).`;
+}
+
 export async function narrateAnomaly(
   ctx: AnomalyContext,
   env: CompoundEnv,
 ): Promise<string> {
+  const fallback = anomalyFallbackText(ctx);
   const cur = (ctx.currentSpend / 100).toFixed(0);
   const avg = (ctx.averageSpend / 100).toFixed(0);
-
-  const fallback =
-    `${ctx.category} spending is ${ctx.percentAbove}% above your 3-month average this month ($${cur} vs $${avg} avg).`;
 
   try {
     const prompt =

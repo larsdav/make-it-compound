@@ -89,6 +89,9 @@ export async function POST(
       color_ramp:           b.color_ramp,
       sort_order:           i,
       archived:             false,
+      // Buckets the override ADDS exist only in this snapshot — mark them so
+      // the stale-bucket check never compares them against the live template.
+      origin:               (b.id && oldById.get(b.id)?.origin) || "override",
     }));
 
     // Removed buckets with mappings stay in the snapshot as archived so

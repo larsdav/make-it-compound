@@ -19,6 +19,7 @@ import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categorie
 import { resolveGoalCurrentCents } from "@/lib/goals";
 import type { CompoundEnv } from "@/lib/db/env";
 import { ledgerForUser } from "@/lib/db/ledger";
+import { isAiOptedOut } from "@/lib/ai/opt-out";
 import { aiRunGatewayOpts } from "@/lib/ai/gateway";
 import { getRecurringBillsForUser, recurringMonthlyEquivalentCents } from "@/lib/recurring";
 
@@ -108,6 +109,9 @@ export async function assembleMonthlyReport(
    *  / admin-regenerate path. */
   useAi:  boolean = true,
 ): Promise<MonthlyReport | null> {
+  // AI opt-out (Privacy Policy §9) — narrative lines use deterministic copy.
+  if (useAi) useAi = !(await isAiOptedOut(userId, env));
+
   const { from, to, key, label } = priorMonthRange();
 
   // The monthly report reflects the WHOLE household: spending and budgets

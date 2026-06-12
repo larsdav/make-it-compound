@@ -140,6 +140,40 @@ describe("submitCoachApplyForm — credential gate + manual review", () => {
     expect(passed.website).toBeUndefined();
   });
 
+  it("passes the methodology answers through to submitCoachApplication", async () => {
+    await submitCoachApplyForm(buildFormData({
+      preferredBudgetMethod: "zero_based",
+      clientChoice:          "choice",
+    }));
+    const passed = mockSubmit.mock.calls[0]?.[0];
+    expect(passed.preferredBudgetMethod).toBe("zero_based");
+    expect(passed.preferredAllowClientChoice).toBe(true);
+  });
+
+  it('maps "not_sure" to a null method preference', async () => {
+    await submitCoachApplyForm(buildFormData({
+      preferredBudgetMethod: "not_sure",
+      clientChoice:          "same",
+    }));
+    const passed = mockSubmit.mock.calls[0]?.[0];
+    expect(passed.preferredBudgetMethod).toBeNull();
+    expect(passed.preferredAllowClientChoice).toBe(false);
+  });
+
+  it("methodology questions are optional — unanswered maps to nulls and never blocks", async () => {
+    const res = await submitCoachApplyForm(buildFormData());
+    expect(res).toEqual({ ok: true });
+    const passed = mockSubmit.mock.calls[0]?.[0];
+    expect(passed.preferredBudgetMethod).toBeNull();
+    expect(passed.preferredAllowClientChoice).toBeNull();
+  });
+
+  it("rejects an invalid methodology value", async () => {
+    const res = await submitCoachApplyForm(buildFormData({ preferredBudgetMethod: "envelope" }));
+    expect(res.ok).toBe(false);
+    expect(mockSubmit).not.toHaveBeenCalled();
+  });
+
   it("requires practiceDescription — rejects missing field", async () => {
     const res = await submitCoachApplyForm(buildFormDataWithout("practiceDescription"));
     expect(res.ok).toBe(false);

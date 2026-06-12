@@ -26,6 +26,7 @@ import { runEnrichDrainCron } from "./enrich-drain";
 import type { AuditAction } from "@/lib/audit";
 import { allLedgerShards, ledgerForUser } from "@/lib/db/ledger";
 import { runFundMetricsDrainCron } from "./fund-metrics-drain";
+import { runVectorizeBackfillCron } from "./vectorize-backfill";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "cron.daily" });
@@ -153,6 +154,9 @@ export async function runDailyCron(env: DailyCronEnv): Promise<void> {
     runEnrichDrainCron(env as unknown as import("@/lib/db/env").CompoundEnv),
     refreshD1QueryPlanner(env),
     runFundMetricsDrainCron(env as unknown as import("@/lib/db/env").CompoundEnv),
+    // One-time method-metadata backfill for transaction embeddings (Gap 9).
+    // No-ops once the completion flag is set; ≤500 transactions per night.
+    runVectorizeBackfillCron(env as unknown as import("@/lib/db/env").CompoundEnv),
   ]);
 
   const fulfilled = results.filter((r) => r.status === "fulfilled").length;

@@ -1,4 +1,4 @@
-# Budget Methods (Sprint 1: Plan Ahead · Sprint 2: coach methodology + zero-based · Sprint 3: 50/30/20 + method-aware AI · Sprint 4: custom coach-defined method)
+# Budget Methods (Sprint 1: Plan Ahead · Sprint 2: coach methodology + zero-based · Sprint 3: 50/30/20 + method-aware AI · Sprint 4: custom coach-defined method · Sprint 5: customer-initiated method change)
 
 Budget methods make the budgeting *methodology* a first-class concept: one
 `budget_setup` row per user records which method they budget with, with
@@ -20,9 +20,50 @@ a coach-DEFINED framework: the coach builds a bucket template at
 `/coach/settings/methodology/custom`, clients onboard at
 `/app/onboarding/custom` against a SNAPSHOT of it, with dynamic AI bucket
 mapping, a per-client template override, and custom AI summary generators.
+Sprint 5 makes the method change customer-initiated: a "Budget method"
+settings card (`/app/settings/budget-method`) with a self-serve change flow,
+archive-don't-delete semantics on `budget_setup` (`archived_at` +
+`archived_reason`, append-only `budget_method_history`), a restore-offer
+interstitial when switching back to a previously completed method, a coach
+notification email + "review recommended" roster banner, and the removal of
+every budget-method rollout flag — all four methods are live.
+
+The existing-user migration (2026-06-11, migration 0089) closes the gap for
+users who predate Sprint 1: consumers with no `budget_setup` row are caught by
+a universal dashboard guard, shown a one-time "Welcome back" interstitial
+(`/app/welcome-back`) with a streamlined pick-and-go path (their accounts are
+already connected), and monitored by a daily cron check until the backlog
+drains.
 
 ## Invariants
 
+- **No consumer ever sees a method-less dashboard (existing-user migration).**
+  `/app` redirects any consumer with NO active `budget_setup` row before
+  rendering: never-prompted users go to `/app/welcome-back` once
+  (`profiles.setup_prompted_at` stamps on first render), later visits go to
+  `/app/onboarding/method` (the universal entry). The guard decision is the
+  pure `setupGuardRedirect` (`lib/budget-methods/migration.ts`). Coach/admin
+  roles are exempt, and an active row in progress is NOT redirected — it keeps
+  the Sprint-5 "Setup in progress" dashboard card. Account-onboarding and
+  subscription gating stay the middleware's job — the guard never duplicates
+  them.
+- **The welcome-back interstitial is shown (forced) at most once per user** —
+  `setup_prompted_at IS NULL` is the only trigger; the stamp is never cleared
+  or moved. Selections post to `POST /api/budget-method/initialize` (same
+  gating + stable codes as `POST /api/onboarding/method`:
+  `method_unavailable`, `method_locked`, `already_complete`) which audits
+  `budget_setup.migration_initialized` so migration starts are
+  distinguishable from new-user onboarding. Completion through any method's
+  complete route stamps `profiles.setup_completed_migration = 1` for
+  prompted users only (`recordMigrationCompletionIfAny` — analytics-only
+  column; the `budget_setup.completed` audit row carries `migration: true`).
+  Neither profile column is in the middleware KV profile cache — no
+  invalidation needed on these writes.
+- **The migration never auto-creates setup rows.** The daily cron check
+  (`checkUsersWithoutBudgetSetup` in `src/workers/cron/cost-alerts.ts`)
+  is visibility only: a daily `budget.users_without_setup` metric plus the
+  standard once-per-month admin alert while active-subscription consumers
+  without a setup row remain. Users migrate themselves via the interstitial.
 - **Budget methods are first-class.** All budget-method features MUST branch
   on the method ('plan_ahead' | 'zero_based' | 'fifty_thirty_twenty' |
   'custom'). Never assume a method.
@@ -44,14 +85,67 @@ mapping, a per-client template override, and custom AI summary generators.
   and new direct connections inherit the new default. Invites SNAPSHOT the
   coach's settings at creation (`client_invitations.budget_method` +
   `allow_client_choice`).
-- **Zero-based, 50/30/20, and custom availability are KV kill-switches**, not
-  feature_flags rows (that system was removed):
-  `flag:budget_methodology_zero_based` / `flag:budget_methodology_fifty_thirty_twenty`
-  / `flag:budget_methodology_custom`
-  = `"1"` in `KV_CACHE` enables; unset/anything else = disabled (fail
-  closed). The flags gate NEW entry only (picker options, coach settings
-  options, flow entry); existing users on a flagged method keep functioning
-  if it's flipped off (`lib/budget-methods/availability.ts`).
+- **All four methods are LIVE — the rollout flags are GONE (Sprint 5).** The
+  `flag:budget_methodology_*` KV kill-switches and their checks were removed;
+  do not add new feature flags for budget-method features. Access control is
+  `coach_settings.allow_client_choice` + `coach_connections.budget_method`
+  where needed.
+- **Active setup = `budget_setup WHERE archived_at IS NULL` (Sprint 5).**
+  Every `budget_setup` query MUST carry this filter — archived rows are
+  historical setups from method changes and must never appear in active
+  views (dashboard, coach rollups, onboarding resume, completion stamps).
+  One ACTIVE row per user is enforced by the partial unique index
+  `idx_budget_setup_active_user`; `dbUpsertBudgetSetup` targets
+  `ON CONFLICT(user_id) WHERE archived_at IS NULL`.
+- **Method changes archive, never delete (Sprint 5).** A change stamps
+  `archived_at` + `archived_reason` ('method_change' for client-initiated,
+  'coach_reset' for the coach forceReset, 'abandoned' for the incomplete
+  attempt replaced by a restore; 'user_request' reserved) on the active row,
+  appends a `budget_method_history` row, and creates a fresh incomplete row
+  for the new method — atomically (`changeBudgetMethod` in
+  `lib/budget-methods/method-change.ts`, the shared orchestrator for both
+  the consumer route and the coach forceReset). The method's raw-data
+  tables (fixed_bills, sinking_funds, zero_based_categories,
+  fifty_thirty_twenty_categories, custom_method_client_setup, mappings) are
+  NEVER touched by a change. Hard deletes on `budget_setup` are forbidden.
+- **Restore is an un-archive operation (Sprint 5).** It clears `archived_at`
+  on the target row and archives the current incomplete row as 'abandoned';
+  everything keyed to user_id comes back because it was never deleted. Only
+  setups archived by a CLIENT change (`archived_reason = 'method_change'`)
+  AND completed are restorable — restoring a 'coach_reset' is blocked (403
+  `not_restorable`; it would bypass the coach's decision), and incomplete
+  archived setups never produce an offer (restart clean instead). Restore
+  also requires the active setup to be incomplete (409 `already_complete`)
+  and on the same method (400 `method_mismatch`). A CUSTOM restore whose
+  snapshot references buckets the coach has since removed from the live
+  template returns 409 `stale_buckets` (stale bucket names in `issues`) until
+  the client acknowledges with `force: true` (Gap 11) — the restore then
+  proceeds (the snapshot is self-contained; stale buckets keep working) and
+  is audited as `budget_setup.restored_with_stale_buckets` with the names in
+  the metadata.
+- **`budget_method_history` is append-only.** One row per change; restores
+  record `from_method = NULL`. Never update or delete rows — it is the
+  complete record for support, analytics, and the restore offer.
+- **Gap-period transactions are flagged, never remapped (Sprint 5).**
+  Transactions dated between the archive and the restore are mapped (if at
+  all) under the abandoned method's tables; the dashboards ignore them. The
+  restore stamps `gap_review_from`/`gap_review_to` into the restored row's
+  method_data (unknown keys — the per-method zod parsers strip them
+  harmlessly) and the dashboard shows a dismissible "needs review" hint
+  (`gapReviewHintKey`, per-restore dismissal).
+- **Self-serve change is gated by `allow_client_choice` (Sprint 5).** A
+  coached client whose coach has choice OFF gets the coach-managed message
+  ("bring it up in your next session" — no button, no ticket) and the API
+  rejects with the stable code `coach_controls_method` (403). A flip to OFF
+  after a completed change never reverts it — only NEW attempts are blocked.
+  Other stable codes: `same_method`, and restore's `not_found` /
+  `not_restorable` / `method_mismatch` / `already_complete`.
+- **Coach visibility on client changes (Sprint 5):** the change flags
+  `coach_connections.method_changed_at` + `method_changed_reviewed = 0`
+  (roster banner "changed methods on [date] — review recommended", dismissed
+  via `POST .../acknowledge-method-change` → reviewed = 1) and emails the
+  coach (`sendClientMethodChangedEmail`, fire-and-forget). A disconnect
+  doesn't clear the flag — it survives for a reconnect.
 - **Custom has a SECOND availability gate:** beyond the flag, a client can
   be onboarded onto (or defaulted/assigned to) custom only when their coach
   has an ACTIVE `custom_method_templates` row
@@ -59,6 +153,35 @@ mapping, a per-client template override, and custom AI summary generators.
   no active template → the picker shows custom as unavailable and
   `/app/onboarding/custom` redirects to the method picker; the API rejects
   with `method_unavailable` / `no_coach_template`.
+- **Locked custom cards explain WHY (Gap 8).** `customAvailabilityForClient`
+  distinguishes the two failure modes with stable wire values mobile branches
+  on: `requires_coach` (no active coach connection) vs `no_coach_template`
+  (coached, but no active template). The picker GET (`/api/onboarding/method`),
+  the welcome-back interstitial, and the settings change panel carry it as
+  `unavailableReason` (`.optional()` on the wire); the locked card renders
+  non-selectable with a lock icon and the matching copy ("Custom budgeting
+  requires a coach…" / "Your coach hasn't set up a custom template yet…").
+  Server-side guards remain in the select/initialize/change POSTs regardless
+  of what the UI shows.
+- **Per-transaction method context resolves through
+  `resolveTransactionMappings`** ([lib/budget-methods/mapping.ts](../lib/budget-methods/mapping.ts),
+  Gap 9): plan_ahead infers "Fixed bills" vs "Day-to-day" by normalized-
+  merchant match against `fixed_bills` (the dashboards' rule); the other
+  three methods read their mapping tables; custom bucket names come from the
+  SNAPSHOT (archived buckets still resolve). Consumers: the Vectorize
+  embedding metadata + method-scoped semantic search — full contract in
+  [specs/ai-features.md](ai-features.md). Mapping writes (manual pill, AI
+  passes, override-recat) refresh the embedding metadata via
+  `refreshTransactionEmbeddings` (best-effort, fire-and-forget); method
+  change/restore re-indexes the user's FULL history via a durable queue job
+  (Gap 11): `enqueueVectorizeReindex` ([lib/budget-methods/reindex.ts](../lib/budget-methods/reindex.ts))
+  sends a `vectorize_reindex_user` message on PLAID_QUEUE; the consumer
+  re-stamps ≤ 50 rows per delivery (id-ordered cursor), re-enqueues itself
+  until a short batch, tracks progress in KV
+  (`vectorize_reindex_progress:<userId>`, 24h TTL, deleted on completion),
+  and emits a `vectorize_reindex_completed` metric. A failed batch retries
+  with the same cursor (idempotent upserts). Enqueue failures are logged and
+  swallowed — search-metadata staleness never fails a method change.
 - **Methodology-neutral UI language by default.** Client-facing copy says
   "your budget", "your setup", "your plan". Method-internal terms are fine
   inside that method's own flows. The trademarked name "Plan Ahead Method"
@@ -107,6 +230,20 @@ mapping, a per-client template override, and custom AI summary generators.
   template never changes an existing client's structure. The ONE cascading
   field is `color_ramp`: purely visual, read live by id
   (`bucketsWithLiveColors`) when the bucket still exists on the template.
+- **Snapshot divergence is SURFACED, never auto-healed (Gap 11).** Each
+  snapshot bucket carries `origin` ('template' = copied from the live
+  template; 'override' = added by a per-client override and existing ONLY in
+  the snapshot — pre-Gap-11 snapshots parse as 'template'). A bucket is
+  STALE when it's template-origin, active in the snapshot, and no longer an
+  active bucket on the live template (`staleSnapshotBuckets` /
+  `validateSnapshotIntegrity` in
+  [lib/budget-methods/custom/snapshot-validation.ts](../lib/budget-methods/custom/snapshot-validation.ts)).
+  Override-origin and snapshot-archived buckets are never stale. Consumers:
+  the custom dashboard summary carries `staleBucketCount` (`.optional()` on
+  the wire) and the dashboard renders an informational amber banner when
+  > 0 — the dashboard is NEVER blocked, no auto-remap, no auto-resnapshot
+  (re-running setup would wipe per-client overrides); and the restore
+  endpoint's `stale_buckets` acknowledgement (see the restore invariant).
 - **Per-client override rewrites the snapshot for THAT client only**
   (`POST /api/coach/clients/[clientId]/custom-template-override`). The
   global template is untouched. Removed buckets with mappings stay in the
@@ -118,12 +255,19 @@ mapping, a per-client template override, and custom AI summary generators.
   `source='override-recat'`, historical mappings never deleted) and the
   client is emailed (`sendClientTemplateUpdatedEmail`). Audit:
   `coach.custom_method.client_override` with the bucket-level diff.
-- **Custom buckets are archived, never deleted, once mapped.** Both the
-  global template save and the per-client override soft-archive
-  (`is_archived` / snapshot `archived`) any removed bucket that
-  `custom_method_mappings` references; only unmapped buckets hard-delete.
-  Archived buckets render with an "Archived bucket" label and are excluded
-  from new snapshots, AI mapping, and the assignable pill list.
+- **Custom buckets are archived, never deleted, once mapped OR targeted
+  (Gap 11).** The global template save soft-archives (`is_archived`) any
+  removed bucket that `custom_method_mappings` OR
+  `custom_method_bucket_targets` references (the per-client override does the
+  same for mapped buckets via snapshot `archived`); only buckets nothing
+  references hard-delete. Removing a bucket clients actively use is a
+  two-step confirm: the first template POST returns 409 `buckets_in_use`
+  with per-bucket distinct-client counts in `issues`
+  (`removedBucketsInUse`); re-POSTing with `acknowledge_removals: true`
+  proceeds and the acknowledgement is recorded in the audit metadata.
+  Buckets in use by zero clients remove silently. Archived buckets render
+  with an "Archived bucket" label and are excluded from new snapshots, AI
+  mapping, and the assignable pill list.
 - **Custom bucket ids are STABLE across edits.** The builder round-trips
   bucket ids; the save matches by id (mappings + client targets stay
   attached); payload buckets without an id are inserts.
@@ -194,14 +338,17 @@ mapping, a per-client template override, and custom AI summary generators.
   old, OR last transaction ≥ 14 days old or none ever) → `on_track`.
 - **Coach surfaces are read-only on setup data, with ONE sanctioned
   exception:** the explicit method change with `forceReset` on
-  `POST /api/coach/clients/[clientId]/budget-method`. It soft-resets the
-  client's setup (completed_at → NULL, method_data → '{}', method
-  re-pointed) while KEEPING `fixed_bills` / `sinking_funds` /
-  `zero_based_categories` rows, is audit-logged
+  `POST /api/coach/clients/[clientId]/budget-method`. As of Sprint 5 it uses
+  the same archive-and-replace orchestrator as the client flow
+  (`changeBudgetMethod` with reason 'coach_reset', changed_by 'coach'): the
+  old setup row is ARCHIVED (not wiped in place) and a fresh incomplete row
+  is created, while `fixed_bills` / `sinking_funds` /
+  `zero_based_categories` rows are KEPT. It is audit-logged
   (`coach.client.budget_method.updated`) + coach_access_logged, and emails
-  the client (`sendClientSetupResetEmail`). Without forceReset a method
-  change touches only the connection override — the existing setup stays in
-  place and only future setup flows use the new method.
+  the client (`sendClientSetupResetEmail`). 'coach_reset' archives are NOT
+  client-restorable. Without forceReset a method change touches only the
+  connection override — the existing setup stays in place and only future
+  setup flows use the new method.
 - **All setup writes are audit-logged** (Sprint 1 actions plus
   `budget_setup.method.selected`, `budget_setup.zero_based_categories.saved`,
   `zero_based.mapping.saved`, `coach.settings.methodology.updated`,
@@ -215,13 +362,28 @@ mapping, a per-client template override, and custom AI summary generators.
   first-completion-only coach email (both methods' complete routes),
   day-to-day actual via `computeMonthActualsForUsers`, clean-replace screen
   saves.
+- **Method data is covered by the legal docs + the data export.** The Privacy
+  Policy (§2/§3/§8/§11) and Terms (§3 household, §5, §6, §13.1–13.2) disclose
+  budget-setup data, method change history, AI use of setup data (incl.
+  custom-template bucket names/descriptions in prompts), the coach
+  method-reset write, and archive-on-change retention (versions bumped
+  2026-06-11). All budget-method tables are in the self-serve data export
+  (`lib/lifecycle/data-export.ts` TABLES, schema_version 3) — a new
+  method-data table MUST be added there in the same change.
 
-## Data model (`compound-core` 0083 + 0084 + 0086 + 0087; `compound-sessions` 0085)
+## Data model (`compound-core` 0083 + 0084 + 0086 + 0087 + 0088; `compound-sessions` 0085)
 
 - `budget_setup`, `sinking_funds`, `fixed_bills` — Sprint 1 (0083).
 - `coach_settings` (0084) — coach_id UNIQUE FK profiles,
   `default_budget_method` (CHECKed, default 'plan_ahead'),
   `allow_client_choice` (0/1, default 0). Missing row reads as defaults.
+  Since Gap 10 (0091) the row is pre-seeded at coach approval from the
+  application's methodology answers (`coach_profiles.preferred_budget_method`
+  / `preferred_allow_client_choice`; `ON CONFLICT DO NOTHING`, fallback
+  `plan_ahead`/0). A `custom` preference seeds a `plan_ahead` DEFAULT — custom
+  can't be a default before an active template exists; the coach onboarding
+  checklist (specs/coach-platform.md) drives template creation, after which
+  the coach flips the default themselves.
 - `coach_connections.budget_method` (0084) — nullable per-client override.
 - `zero_based_categories` (0084) — id, user_id, name, category_group,
   monthly_budget_cents, sort_order. Clean-replaced by the onboarding save
@@ -260,6 +422,21 @@ mapping, a per-client template override, and custom AI summary generators.
   (cross-DB, app-enforced); bucket_id app-enforced (snapshot reason);
   `source` 'manual' | 'ai' | 'rule' | 'override-recat'; nullable
   `confidence`; UNIQUE (user_id, transaction_id).
+- `budget_setup.archived_at` + `archived_reason` (0088, table rebuild) — the
+  inline UNIQUE(user_id) became the partial unique index
+  `idx_budget_setup_active_user (user_id) WHERE archived_at IS NULL`;
+  archived_reason CHECKed 'method_change' | 'coach_reset' | 'user_request' |
+  'abandoned'. Plus `idx_budget_setup_user` for archived-history lookups.
+- `budget_method_history` (0088) — id, user_id FK profiles CASCADE,
+  from_method (NULL on first setup and restores), to_method, changed_by
+  (CHECKed 'user' | 'coach'), budget_setup_id (the row archived by the
+  change, NULL if none). APPEND-ONLY.
+- `coach_connections.method_changed_at` + `method_changed_reviewed` (0088) —
+  the coach roster's "review recommended" banner state.
+- `profiles.setup_prompted_at` + `setup_completed_migration` (0089,
+  compound-core) — the existing-user migration's once-only interstitial stamp
+  and the analytics flag distinguishing migration completions from new-user
+  onboarding completions.
 
 ## Flows
 
@@ -272,8 +449,10 @@ making it the universal "start/resume setup" entry that emails deep-link
 redirects to the other flow if resolution disagrees.
 
 **Method picker (`/app/onboarding/method`)** — card grid from
-`BUDGET_METHOD_INFO`; unavailable methods render "Coming soon"; the coach's
-default is highlighted "Your coach recommends this" when choice is allowed.
+`BUDGET_METHOD_INFO`; unavailable methods render locked (lock icon +
+reason-specific copy via `unavailableReason`, "Coming soon" fallback when no
+reason is given); the coach's default is highlighted "Your coach recommends
+this" when choice is allowed.
 `POST /api/onboarding/method` validates availability + choice permission +
 not-complete, creates the budget_setup row (completed_at NULL), audits.
 
@@ -387,7 +566,9 @@ re-labeling). The summary GET runs the lazy AI pass (`?map=0` skips).
 (role-gated coach/admin; POST validates the default against available
 methods; defaulting to custom additionally requires the coach's active
 template; audited). Linked from the settings tab strip; links on to the
-custom builder when the flag is enabled.
+custom builder when the flag is enabled. Viewing or saving the settings
+(page render, REST GET, or POST) marks the coach-onboarding
+"confirm your methodology" step (Gap 10, specs/coach-platform.md).
 
 **Per-client override** — the roster detail panel
 (`ClientBudgetDetailPanel`) shows a "Budget method" row with an Edit form;
@@ -435,6 +616,66 @@ actual, unmapped count) feeding both the read view and the override editor.
 percentage framing). The response carries `method` (`.optional()` on the
 wire) and the slide-over shows it as a badge. KV cache 4h per
 (client, month); pre-Sprint-3 cached entries parse with `method: null`.
+
+**Customer settings card (`/app/settings/budget-method`, Sprint 5)** — added
+to the settings nav. Shows the current method (BUDGET_METHOD_INFO name +
+description), "Setup completed [date]" (or "Setup in progress"), and either
+the "Change method" flow (self-serve: picker of the OTHER methods with the
+archive warning, confirm/cancel — closing without confirming changes
+nothing) or, when the coach has choice OFF, "[Coach name] manages your
+budget method… bring it up in your next session" (no button). Backed by
+`GET /api/budget-method` (the REST mirror of the card's data for mobile).
+
+**Method change flow (Sprint 5)** — `POST /api/budget-method/change`
+{ budgetMethod } → validates choice permission + not-same-method + custom
+gate, runs `changeBudgetMethod` (archive + history + fresh row), flags +
+emails the coach when connected, audits `budget_setup.method_changed`, and
+returns `{ archivedSetupId, newSetupId, hasPriorSetupForNewMethod,
+redirectTo }`. redirectTo = the restore-offer interstitial when a completed
+prior setup exists for the new method, else the method's onboarding flow.
+Mid-change the dashboard renders the "Setup in progress" card ("You're
+setting up [method]" + Continue setup → the method's flow, which resumes
+from its saved state) instead of a blank method section.
+
+**Restore offer (`/app/onboarding/[method]/restore-offer`, Sprint 5)** — a
+full interstitial (dynamic segment over the onboarding-path slugs), shown
+only mid-change with a restorable predecessor (else it redirects on).
+"Welcome back to [method]" + a method-specific summary of the archived
+setup (Plan Ahead: fixed/day-to-day totals + sinking-fund count; zero-based:
+category count + income; 50/30/20: pct split + income; custom: snapshot
+template name + bucket count, with a warning when the coach's template has
+since been deleted/deactivated) + last-used date. "Restore my previous
+setup" → `POST /api/budget-method/restore` { archivedSetupId } → un-archive
++ abandon the attempt + gap-review stamp + audit `budget_setup.restored` →
+dashboard. "Start fresh" → the onboarding flow. A custom restore can come
+back 409 `stale_buckets` (Gap 11): the actions component shows the coach-
+removed bucket names in an amber warning and swaps the primary button to
+"Restore anyway", which re-POSTs with `{ force: true }`.
+
+**Existing-user migration (`/app/welcome-back`)** — the dashboard guard sends
+a consumer with no active setup row here on their first method-less `/app`
+load (later loads go to the method picker). The page stamps
+`setup_prompted_at` on first render (audited `budget_setup.migration_prompted`),
+re-validates state (complete → `/app`; own row in progress → resume its flow;
+coach-locked method → straight into that flow, no picker), and otherwise
+renders the standard method cards with returning-user copy ("Welcome back —
+one quick step" + the "your accounts are already set up" reassurance
+footnote). Selection posts `POST /api/budget-method/initialize` → creates the
+incomplete setup row, audits + fires the
+`budget_method_migration_initialized` analytics event, returns
+`{ setupId, redirectTo }` → the method's own onboarding flow, whose
+connect-accounts step already self-skips when a non-disconnected Plaid item
+exists (a revoked item naturally re-surfaces the step as a skippable
+reconnect prompt). Completion stamps `setup_completed_migration = 1` and
+fires `budget_method_migration_completed`.
+
+**Coach review banner (Sprint 5)** — roster cards (mobile card + desktop
+Setup cell) show "[Client] changed methods on [date] — review recommended"
+while `method_changed_reviewed = 0`; Dismiss posts
+`POST /api/coach/clients/[clientId]/acknowledge-method-change` (real
+connection only, admin bypass refused) and refreshes. The roster wire
+carries it as `coachClient.methodChangedAt` (`.optional()`, null once
+reviewed).
 
 ## Edge cases
 
@@ -493,6 +734,50 @@ wire) and the slide-over shows it as a badge. KV cache 4h per
 - AI summary borrowing another method's vocabulary → every method prompt
   carries explicit negative examples ("Do NOT use … envelope categories /
   buckets / percentage targets").
+- Sprint 5: rapid A → B → A → two history rows + two archived setups; the
+  restore offer targets the MOST RECENTLY archived matching (completed) row.
+- Sprint 5: change mid-onboarding (never completed) → the incomplete setup
+  is archived like any other ('method_change') but never produces a restore
+  offer; brand-new users with no setup row get the fresh row only (history
+  records from_method NULL).
+- Sprint 5: coach disconnects after a client change → the email already
+  went out; `method_changed_at` stays set on the connection row for a
+  reconnect.
+- Sprint 5: `allow_client_choice` flips OFF after a completed change → the
+  change stands; only new attempts are rejected (`coach_controls_method`).
+- Sprint 5: restore attempted on a 'coach_reset' archive → 403
+  `not_restorable`.
+- Sprint 5: restore-offer for a custom setup whose coach template was since
+  deleted/deactivated → offer still shown (the snapshot is self-contained)
+  with a "template may have changed" warning.
+- Sprint 5: gap-period transactions after a restore → left mapped to the
+  abandoned method's tables; dashboard shows the dismissible
+  "transactions from [range] need to be categorized" hint; no auto-remap.
+- Sprint 5: client opens the change panel and navigates away → nothing is
+  archived; the confirm POST is the only state change.
+- Gap 11: coach deleted the entire template's buckets and rebuilt → every
+  snapshot bucket is stale; forced restore still works and the dashboard
+  shows the divergence banner (the snapshot is self-contained).
+- Gap 11: coach removes a bucket no client has targets or mappings for →
+  hard-deletes silently, no 409 (clients whose snapshots still carry it see
+  the divergence banner, nothing breaks).
+- Gap 11: re-index enqueued for a user with 0 transactions → the first
+  delivery reads an empty batch, deletes the KV progress key, and completes.
+- Gap 11: re-index batch fails mid-job → Queues redelivers the SAME message
+  (same cursor); embedding upserts are idempotent, so the batch replays
+  safely and the walk resumes where it left off.
+- Migration: user prompted but never picked → next `/app` load goes to the
+  method picker (the interstitial is never force-shown twice); prompted and
+  mid-flow → the dashboard's "Setup in progress" card, no redirect.
+- Migration: user with a cancelled subscription → never reaches the guard
+  (the middleware subscription gate fires first) and is excluded from the
+  cron count.
+- Migration: admin/coach loads `/app` → guard skips them (roles never
+  budget); household members on an owner's sub are guarded like any consumer
+  but not counted by the cron (no own `subscriptions` row).
+- Migration: transient D1 failure on the guard read → fail open to the
+  dashboard (never a redirect off a failed read); the welcome-back page
+  re-validates everything itself, so a stale redirect self-corrects.
 
 ## Implementing files
 
@@ -569,6 +854,83 @@ Sprint 4 files:
 - Tests: `__tests__/lib/budget-methods/custom.test.ts` · status test
   custom factory field
 
+Sprint 5 files:
+- `src/db/migrations/0088_method_change.sql`
+- `lib/budget-methods/method-change.ts` (changeBudgetMethod,
+  findRestorableSetup, restoreArchivedSetup, parseGapReview,
+  flagMethodChangeForCoachStmt) · `lib/budget-methods/setup.ts` +
+  `lib/budget-methods/coach-summary.ts` (archived_at IS NULL filters;
+  partial-index upsert) · `lib/budget-methods/availability.ts` (flags
+  removed — custom template gate only) · `lib/hints.ts` (gapReviewHintKey)
+- `app/api/budget-method/{route,change/route,restore/route}.ts` ·
+  `app/api/coach/clients/[clientId]/acknowledge-method-change/route.ts` ·
+  `app/api/coach/clients/[clientId]/budget-method/route.ts` (forceReset →
+  archive semantics)
+- `app/(app)/app/settings/budget-method/{page,BudgetMethodChanger,loading}.tsx`
+  · `app/(app)/app/onboarding/[method]/restore-offer/{page,RestoreOfferActions,loading}.tsx`
+  · `app/(app)/app/page.tsx` (setup-in-progress card + gap-review hint) ·
+  `app/(app)/app/settings/_components/SettingsNav.tsx`
+- Coach: `lib/coach/access.ts` + `lib/coach/roster.ts` +
+  `app/(coach)/coach/{page,ClientsTable}.tsx` (methodChangedAt + banner) ·
+  `lib/email.ts` (`sendClientMethodChangedEmail`)
+- Flag removal: onboarding pages (zero-based, fifty-thirty-twenty, custom,
+  method picker), `app/api/onboarding/method/route.ts`, coach methodology
+  settings page + routes
+- Skeletons: `components/skeletons/screens/RestoreOfferSkeleton.tsx`
+- Tests: `__tests__/lib/budget-methods/method-change.test.ts`
+
+Gap 8 + 9 files (2026-06-11):
+- `lib/budget-methods/availability.ts` (`customAvailabilityForClient` with
+  `requires_coach` / `no_coach_template`) · picker GET + page + welcome-back +
+  settings change panel (`unavailableReason` lock copy)
+- `lib/budget-methods/mapping.ts` (`resolveTransactionMapping(s)`,
+  `refreshTransactionEmbeddings`, `reindexRecentTransactionEmbeddings`) ·
+  `lib/ai/embeddings.ts` (transaction embeddings + method-scoped
+  `searchTransactions`) · `lib/plaid/sync.ts` (upsert/delete hooks) ·
+  `src/workers/cron/vectorize-backfill.ts` (+ daily-cron registration)
+- `app/api/app/transactions/search/route.ts` ·
+  `app/api/coach/clients/[clientId]/transactions/search/route.ts` ·
+  `app/(app)/app/transactions/SmartSearchResults.tsx`
+- Tests: `__tests__/lib/budget-methods/mapping.test.ts`
+
+Gap 11 files (2026-06-11 — snapshot validation + durable re-index; no
+migration needed: `is_archived` already exists and bucket_id never had an FK):
+- `lib/budget-methods/custom/snapshot-validation.ts` (staleSnapshotBuckets,
+  validateSnapshotIntegrity) · `lib/budget-methods/custom/setup.ts`
+  (snapshot bucket `origin`) · `lib/budget-methods/custom/summary.ts`
+  (staleBucketCount) · `lib/budget-methods/custom/templates.ts`
+  (targets-aware archival, removedBucketsInUse)
+- `lib/budget-methods/reindex.ts` (enqueueVectorizeReindex,
+  processVectorizeReindexBatch) · `src/workers/queue-consumer.ts`
+  (`vectorize_reindex_user` handler) · `lib/budget-methods/mapping.ts`
+  (reindexRecentTransactionEmbeddings removed — superseded by the queue job)
+- `app/api/budget-method/{change,restore}/route.ts` (queue enqueue;
+  restore `stale_buckets` gate + `force`) ·
+  `app/api/coach/settings/methodology/custom/route.ts` (`buckets_in_use` +
+  `acknowledge_removals`) ·
+  `app/api/coach/clients/[clientId]/custom-template-override/route.ts`
+  (origin stamping) · `app/api/custom/summary/route.ts` (staleBucketCount)
+- `app/(app)/app/onboarding/[method]/restore-offer/RestoreOfferActions.tsx`
+  (restore-anyway flow) · `components/dashboard/custom/CustomDashboard.tsx`
+  (divergence banner) ·
+  `app/(coach)/coach/settings/methodology/custom/CustomTemplateBuilder.tsx`
+  (removal confirm block)
+- Tests: `__tests__/lib/budget-methods/snapshot-validation.test.ts`
+
+Existing-user migration files:
+- `src/db/migrations/0089_existing_user_setup_migration.sql`
+- `lib/budget-methods/migration.ts` (dbMarkSetupPrompted,
+  dbMarkMigrationSetupCompleted, recordMigrationCompletionIfAny,
+  setupGuardRedirect)
+- `app/(app)/app/page.tsx` (dashboard guard) ·
+  `app/(app)/app/welcome-back/{page,loading}.tsx` ·
+  `app/(app)/app/onboarding/method/MethodPicker.tsx` (reusable
+  endpoint/heading/footnote props)
+- `app/api/budget-method/initialize/route.ts` · the four method complete
+  routes (migration-completion stamping)
+- `src/workers/cron/cost-alerts.ts` (checkUsersWithoutBudgetSetup)
+- Tests: `__tests__/lib/budget-methods/migration.test.ts`
+
 ## Mobile parity
 
 The entire consumer + coach surface is REST-first (no Server Actions), so
@@ -576,7 +938,15 @@ mobile can consume it as-is. The mobile *screens* (method picker, zero-based
 + 50/30/20 + custom setup flows + dashboards, coach methodology settings +
 custom template builder, per-client overrides, session-prep method badge)
 are deferred — tracked in `mobile/docs/session-handoff.md` (2026-06-11
-notes). New wire fields are `.optional()`
-(`budgetSummary.fiftyThirtyTwenty`, `budgetSummary.custom`,
-`sessionPrep.method`, budget-setup `fiftyThirtyTwenty` + `custom`) so older
-app builds degrade.
+notes). Sprint 5's surface follows the same pattern: the REST endpoints
+(`GET /api/budget-method`, `POST /api/budget-method/{change,restore}`,
+`POST .../acknowledge-method-change`, and the migration's
+`POST /api/budget-method/initialize` with its typed
+`BudgetMethodInitializeResponse`) are mobile-ready with typed response
+schemas; the mobile screens (settings card, change flow, restore offer,
+coach banner, welcome-back interstitial) are deferred with the rest of the
+budget-method screens. New
+wire fields are `.optional()` (`budgetSummary.fiftyThirtyTwenty`,
+`budgetSummary.custom`, `sessionPrep.method`, budget-setup
+`fiftyThirtyTwenty` + `custom`, `coachClient.methodChangedAt`) so older app
+builds degrade.

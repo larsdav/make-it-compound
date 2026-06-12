@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { createAdminClient } from "@/lib/auth/admin";
 import { getEnvAsync } from "@/lib/cf-context";
+import { AiOptOutToggle } from "./AiOptOutToggle";
 
 export const metadata: Metadata = {
   title: "Admin · Users",
@@ -23,6 +24,7 @@ interface ProfileRow {
   created_at: string;
   onboarding_completed_at: string | null;
   coach_connection_code: string | null;
+  ai_opt_out: number;
 }
 
 export default async function AdminUsersPage() {
@@ -32,7 +34,7 @@ export default async function AdminUsersPage() {
     env.DB_CORE
       .prepare(
         `SELECT id, full_name, role, status, last_active_at, created_at,
-                onboarding_completed_at, coach_connection_code
+                onboarding_completed_at, coach_connection_code, ai_opt_out
          FROM profiles
          ORDER BY created_at DESC
          LIMIT 500`,
@@ -62,6 +64,7 @@ export default async function AdminUsersPage() {
               <th className="text-left px-6 py-3">Created</th>
               <th className="text-left px-6 py-3">Onboarded</th>
               <th className="text-left px-6 py-3">Coach code</th>
+              <th className="text-left px-6 py-3">AI</th>
             </tr>
           </thead>
           <tbody>
@@ -75,6 +78,9 @@ export default async function AdminUsersPage() {
                 <td className="px-6 py-3 text-gray-500">{new Date(p.created_at).toLocaleDateString("en-US", { timeZone: "UTC" })}</td>
                 <td className="px-6 py-3 text-gray-500">{p.onboarding_completed_at ? "✓" : "—"}</td>
                 <td className="px-6 py-3 font-mono text-xs text-brand-green">{p.coach_connection_code ?? ""}</td>
+                <td className="px-6 py-3">
+                  <AiOptOutToggle userId={p.id} initialOptedOut={p.ai_opt_out === 1} />
+                </td>
               </tr>
             ))}
           </tbody>

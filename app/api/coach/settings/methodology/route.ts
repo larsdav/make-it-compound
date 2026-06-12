@@ -2,13 +2,12 @@
  * GET/POST /api/coach/settings/methodology — the coach's default budget
  * method for new clients + whether clients may choose their own.
  *
- * GET returns the saved settings (defaults when no row) plus the
- * flag-filtered list of methods currently open for new setup, so the
- * settings UI can disable unavailable options.
+ * GET returns the saved settings (defaults when no row) plus the list of
+ * methods open for new setup — all four since Sprint 5 removed the rollout
+ * flags (the field stays on the wire for older mobile builds).
  *
- * POST upserts coach_settings. The default may only be set to an AVAILABLE
- * method (you can't default new clients onto a flag-disabled or
- * not-yet-implemented method). Changing the default does NOT cascade —
+ * POST upserts coach_settings. Defaulting to custom still requires the
+ * coach's active template. Changing the default does NOT cascade —
  * existing clients keep their method (resolution order in
  * lib/budget-methods/resolve.ts).
  */
@@ -23,7 +22,8 @@ import { auditAction } from "@/lib/audit";
 import { logger } from "@/lib/log";
 import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
 import { dbGetCoachSettings, dbUpsertCoachSettings } from "@/lib/budget-methods/coach-settings";
-import { coachHasActiveCustomTemplate, getAvailableBudgetMethods } from "@/lib/budget-methods/availability";
+import { markCoachOnboardingStep } from "@/lib/coach/onboarding";
+import { coachHasActiveCustomTemplate } from "@/lib/budget-methods/availability";
 import { BUDGET_METHODS } from "@/lib/budget-methods/types";
 import type { CoachMethodologySettingsResponse } from "@/schemas/api/responses";
 
@@ -49,14 +49,16 @@ export async function GET() {
 
   try {
     const env = await getEnvAsync();
-    const [settings, available] = await Promise.all([
-      dbGetCoachSettings(env.DB_CORE, coach.id),
-      getAvailableBudgetMethods(env),
-    ]);
+    const settings = await dbGetCoachSettings(env.DB_CORE, coach.id);
+    // Viewing the settings counts as the onboarding "confirm your
+    // methodology" step (fire-and-forget — never blocks the read).
+    void markCoachOnboardingStep(coach.id, "methodology_set");
     const body: CoachMethodologySettingsResponse = {
       defaultBudgetMethod: settings.defaultBudgetMethod,
       allowClientChoice:   settings.allowClientChoice,
-      availableMethods:    available,
+      // All methods are live (Sprint 5 removed the rollout flags); the wire
+      // field stays for older mobile builds that filter on it.
+      availableMethods:    [...BUDGET_METHODS],
     };
     return jsonPrivate(body);
   } catch (err) {
@@ -83,10 +85,6 @@ export async function POST(req: NextRequest) {
 
   const env = await getEnvAsync();
   try {
-    const available = await getAvailableBudgetMethods(env);
-    if (!available.includes(parsed.data.defaultBudgetMethod)) {
-      return apiError(400, "That method isn't available yet", { code: "method_unavailable" });
-    }
     // Custom is coach-defined: an active template must exist before new
     // clients can be defaulted onto it.
     if (parsed.data.defaultBudgetMethod === "custom" && !(await coachHasActiveCustomTemplate(env, coach.id))) {
@@ -98,6 +96,7 @@ export async function POST(req: NextRequest) {
       defaultBudgetMethod: parsed.data.defaultBudgetMethod,
       allowClientChoice:   parsed.data.allowClientChoice,
     });
+    void markCoachOnboardingStep(coach.id, "methodology_set");
     void auditAction({
       userId:       coach.id,
       action:       "coach.settings.methodology.updated",

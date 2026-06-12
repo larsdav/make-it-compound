@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
 import { resolveClientBudgetMethodDetailed } from "@/lib/budget-methods/resolve";
-import { customAvailableForClient, getAvailableBudgetMethods } from "@/lib/budget-methods/availability";
+import { customAvailabilityForClient } from "@/lib/budget-methods/availability";
 import {
   BUDGET_METHODS,
   BUDGET_METHOD_INFO,
@@ -47,17 +47,17 @@ export default async function MethodPickerPage() {
     redirect(path);
   }
 
-  const [available, customForClient] = await Promise.all([
-    getAvailableBudgetMethods(env),
-    customAvailableForClient(env, user.id),
-  ]);
+  const customForClient = await customAvailabilityForClient(env, user.id);
   const methods = BUDGET_METHODS.map((method) => ({
     method,
     name:        BUDGET_METHOD_INFO[method].name,
     description: BUDGET_METHOD_INFO[method].description,
     goodFor:     BUDGET_METHOD_INFO[method].goodFor,
-    // Custom also needs a connected coach with an active template.
-    available:   method === "custom" ? customForClient : available.includes(method),
+    // All methods are live (Sprint 5 removed the rollout flags); custom
+    // alone needs a connected coach with an active template. The reason
+    // drives the locked card's explanation copy.
+    available:         method === "custom" ? customForClient.available : true,
+    unavailableReason: method === "custom" ? customForClient.reason : null,
   }));
 
   return (

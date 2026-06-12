@@ -38,6 +38,12 @@ export const snapshotBucketSchema = z.object({
   color_ramp:           z.enum(CUSTOM_COLOR_RAMPS).catch("gray"),
   sort_order:           z.number().int().default(0),
   archived:             z.boolean().default(false),
+  /** Where the bucket came from: 'template' = copied from the coach's live
+   *  template (its id exists in custom_method_buckets), 'override' = added by
+   *  a per-client override (exists ONLY in this snapshot — never compared
+   *  against the live template by the stale-bucket check). Snapshots written
+   *  before Gap 11 default to 'template'. */
+  origin:               z.enum(["template", "override"]).default("template"),
 });
 
 export const templateSnapshotSchema = z.object({
@@ -76,6 +82,7 @@ export function snapshotBucketFromRow(b: CustomBucketRow): SnapshotBucket {
     color_ramp:           b.colorRamp,
     sort_order:           b.sortOrder,
     archived:             b.isArchived,
+    origin:               "template",
   };
 }
 

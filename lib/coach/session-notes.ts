@@ -10,6 +10,7 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { encryptSessionNote, decryptSessionNote } from "@/lib/encryption";
 import { generateNoteSummary } from "@/lib/ai/note-summary";
 import { track } from "@/lib/analytics/track";
+import { markCoachOnboardingStep } from "@/lib/coach/onboarding";
 import { COACH_ERRORS } from "@/lib/errors/messages";
 import { logger } from "@/lib/log";
 
@@ -123,6 +124,9 @@ export async function createSessionNote(input: {
     log.error("note_insert_failed", { coachId: input.coachId, err });
     return { ok: false, error: COACH_ERRORS.noteSaveFailed };
   }
+  // First note completes the coach's onboarding "write your first session
+  // note" step (fire-and-forget; no-op after the first).
+  void markCoachOnboardingStep(input.coachId, "first_session_note");
   track(env, "coach_session_note_created", { userId: input.coachId, coachId: input.coachId });
   return { ok: true, id };
 }

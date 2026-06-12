@@ -2,12 +2,20 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { revalidatePath } from "next/cache";
 import { listPendingApplications } from "@/lib/coach/access";
+import { BUDGET_METHOD_INFO, BUDGET_METHODS, type BudgetMethod } from "@/lib/budget-methods/types";
 import { adminApproveCoach, adminRejectCoach } from "./actions";
 
 export const metadata: Metadata = {
   title: "Admin · Coach Applications",
   robots: { index: false, follow: false },
 };
+
+function methodLabel(raw: string | null): string {
+  if (!raw) return "Not sure yet";
+  return (BUDGET_METHODS as readonly string[]).includes(raw)
+    ? BUDGET_METHOD_INFO[raw as BudgetMethod].name
+    : raw;
+}
 
 function formatDate(iso: string | null): string {
   if (!iso) return "—";
@@ -76,11 +84,26 @@ export default async function CoachApplicationsPage() {
                         <dt className="text-xs font-semibold uppercase tracking-wider text-gray-400 mb-1">Submitted</dt>
                         <dd className="text-gray-700 dark:text-ink-50/80">{formatDate(app.submittedAt)}</dd>
                       </div>
-                      <div>
+                      <div className="mb-2">
                         <dt className="text-xs font-semibold uppercase tracking-wider text-gray-400 mb-1">How They Help People with Money</dt>
                         <dd className="text-sm text-gray-700 dark:text-ink-50/80 leading-relaxed whitespace-pre-wrap">
                           {app.practiceDescription ?? <span className="text-gray-400 italic">Not provided</span>}
                         </dd>
+                      </div>
+                      {/* Informational only — on approval these seed coach_settings. */}
+                      <div className="flex flex-wrap gap-x-8 gap-y-2">
+                        <div>
+                          <dt className="text-xs font-semibold uppercase tracking-wider text-gray-400 mb-1">Preferred Method</dt>
+                          <dd className="text-sm text-gray-700 dark:text-ink-50/80">{methodLabel(app.preferredBudgetMethod)}</dd>
+                        </div>
+                        <div>
+                          <dt className="text-xs font-semibold uppercase tracking-wider text-gray-400 mb-1">Clients Choose Their Own</dt>
+                          <dd className="text-sm text-gray-700 dark:text-ink-50/80">
+                            {app.preferredAllowClientChoice === null
+                              ? <span className="text-gray-400 italic">Not answered</span>
+                              : app.preferredAllowClientChoice ? "Yes" : "No"}
+                          </dd>
+                        </div>
                       </div>
                     </dl>
                   </div>

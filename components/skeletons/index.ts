@@ -29,6 +29,7 @@ export { ZeroBasedOnboardingSkeleton } from "./screens/ZeroBasedOnboardingSkelet
 export { FiftyThirtyTwentyOnboardingSkeleton } from "./screens/FiftyThirtyTwentyOnboardingSkeleton";
 export { CustomOnboardingSkeleton } from "./screens/CustomOnboardingSkeleton";
 export { MethodPickerSkeleton } from "./screens/MethodPickerSkeleton";
+export { RestoreOfferSkeleton } from "./screens/RestoreOfferSkeleton";
 export { SettingsSkeleton, SettingsDetailSkeleton } from "./screens/SettingsSkeleton";
 export { CategoriesSkeleton } from "./screens/CategoriesSkeleton";
 export { RulesSkeleton } from "./screens/RulesSkeleton";

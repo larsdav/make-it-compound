@@ -62,7 +62,7 @@ export default async function SharePage({
   if (teenMode) {
     const remaining = b.remainingBudget;
     const emoji = remaining >= b.totalIncome * 0.3 ? "🟢" : remaining >= 0 ? "🟡" : "🔴";
-    const teenLine = await generateTeenSummary(shareId, {
+    const teenLine = await generateTeenSummary(shareId, link.user_id, {
       ownerFirstName,
       currentMonth,
       totalIncome:   b.totalIncome,

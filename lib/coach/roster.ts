@@ -150,6 +150,7 @@ export async function buildCoachRoster(coachId: string): Promise<CoachRoster> {
       planTier:      planByUser.get(c.customerId) ?? null,
       lastSessionAt: lastNoteByUser.get(c.customerId) ?? null,
       budgetSummary: budgetSummaries.get(c.customerId)?.summary,
+      methodChangedAt: c.methodChangedAt,
     };
   });
 

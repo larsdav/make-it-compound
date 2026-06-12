@@ -52,6 +52,7 @@ export async function GET(req: NextRequest) {
     const body: CustomSummaryResponse = {
       templateName:       summary.clientSetup.snapshot.name,
       monthlyIncomeCents: summary.setup.monthlyIncomeCents,
+      staleBucketCount:   summary.staleBucketCount,
       totalSpentCents:    summary.buckets.reduce((sum, b) => sum + b.actualCents, 0),
       unallocatedCents:   summary.unallocatedCents,
       buckets: summary.buckets.map((b) => ({

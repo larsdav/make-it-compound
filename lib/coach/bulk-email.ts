@@ -24,6 +24,8 @@ import type { CohortMember } from "@/lib/coach/cohorts";
 import { aiRunGatewayOpts } from "@/lib/ai/gateway";
 import { AI_MODELS } from "@/lib/ai/models";
 import { withAiBudget } from "@/lib/ai/budget";
+import { isAiOptedOut } from "@/lib/ai/opt-out";
+import type { CompoundEnv } from "@/lib/db/env";
 
 export const BULK_SEND_MAX_RECIPIENTS = 30;
 export const BULK_TEMPLATE_MAX_LENGTH = 2_000;
@@ -73,6 +75,12 @@ export async function preparePerRecipient(
   const literal = baseTemplate.replace(/\{\{\s*name\s*\}\}/g, firstName);
 
   if (!personalize) return { greeting, body: literal };
+
+  // AI opt-out gates on the CLIENT whose cohort signal would enter the
+  // prompt — they still get the email, with the coach's literal template.
+  if (env && (await isAiOptedOut(member.clientId, env as CompoundEnv))) {
+    return { greeting, body: literal };
+  }
 
   const prompt = `You are helping a financial coach personalize a short check-in email.
 

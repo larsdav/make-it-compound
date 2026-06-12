@@ -11,6 +11,7 @@ import PageShell from "@/components/app/PageShell";
 import PageHeader from "@/components/app/PageHeader";
 import TransactionFilters from "./TransactionFilters";
 import TransactionList from "./TransactionList";
+import SmartSearchResults from "./SmartSearchResults";
 import ActionsMenu from "./ActionsMenu";
 import SuggestionBanner from "./SuggestionBanner";
 import SuggestedTransfersCard from "./SuggestedTransfersCard";
@@ -447,6 +448,11 @@ export default async function TransactionsPage({
         activeFrom={from ?? ""}
         activeTo={to ?? ""}
       />
+
+      {/* Semantic "smart matches" — method-scoped Vectorize search that
+          catches what the keyword filter can't (raw Plaid merchant strings).
+          Enhancement only: renders nothing on failure. */}
+      {q && <SmartSearchResults query={q} />}
 
       {/* First-time "what is this badge?" hint. Fires when the user first
           sees the ✨ Check category badge on this page. Dismissed

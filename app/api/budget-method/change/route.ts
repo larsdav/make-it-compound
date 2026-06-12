@@ -1,0 +1,175 @@
+/**
+ * POST /api/budget-method/change — customer-initiated budget method change
+ * (Sprint 5).
+ *
+ * Archives the current setup (reason 'method_change' — never deletes; the
+ * method's raw-data tables are untouched), appends budget_method_history,
+ * and creates a fresh incomplete setup row on the new method, atomically.
+ * If the client is coached: the coach connection gets the "method changed —
+ * review recommended" flag and the coach is emailed (fire-and-forget).
+ *
+ * Gates:
+ *   • coach with allow_client_choice OFF → 403 `coach_controls_method`
+ *     (stable code — clients branch on it). A flip to OFF after a completed
+ *     change never reverts it; only NEW attempts are blocked.
+ *   • same method as the active setup → 400 `same_method`.
+ *   • custom requires a coach with an active template → 400
+ *     `method_unavailable`.
+ *
+ * Response includes `hasPriorSetupForNewMethod`: when the client previously
+ * COMPLETED a setup on the new method (archived by a client change), the
+ * client is routed to the restore-offer interstitial instead of straight
+ * into onboarding.
+ */
+
+import { NextResponse, type NextRequest } from "next/server";
+import { z } from "zod";
+import { getApiUser } from "@/lib/auth/api-user";
+import { getEnvAsync } from "@/lib/cf-context";
+import { apiError, unauthorized, badRequest, serverError } from "@/lib/api-error";
+import { auditAction } from "@/lib/audit";
+import { logger } from "@/lib/log";
+import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
+import { changeBudgetMethod, flagMethodChangeForCoachStmt } from "@/lib/budget-methods/method-change";
+import { enqueueVectorizeReindex } from "@/lib/budget-methods/reindex";
+import { resolveClientBudgetMethodDetailed } from "@/lib/budget-methods/resolve";
+import { customAvailableForClient } from "@/lib/budget-methods/availability";
+import {
+  BUDGET_METHODS,
+  BUDGET_METHOD_INFO,
+  METHOD_ONBOARDING_PATH,
+  type BudgetMethod,
+} from "@/lib/budget-methods/types";
+import type { BudgetMethodChangeResponse } from "@/schemas/api/responses";
+
+const log = logger.child({ module: "api.budget-method.change" });
+
+const bodySchema = z.object({
+  budgetMethod: z.enum(BUDGET_METHODS),
+});
+
+export async function POST(req: NextRequest) {
+  const user = await getApiUser();
+  if (!user) return unauthorized();
+
+  let raw: unknown;
+  try { raw = await req.json(); } catch { return badRequest("Invalid JSON"); }
+  const parsed = bodySchema.safeParse(raw);
+  if (!parsed.success) return badRequest("Invalid body", parsed.error.flatten());
+  const newMethod = parsed.data.budgetMethod;
+
+  const env = await getEnvAsync();
+  try {
+    const [resolved, connection] = await Promise.all([
+      resolveClientBudgetMethodDetailed(env, user.id),
+      env.DB_CORE
+        .prepare(
+          `SELECT coach_id FROM coach_connections
+           WHERE customer_id = ? AND status = 'active' LIMIT 1`,
+        )
+        .bind(user.id)
+        .first<{ coach_id: string }>(),
+    ]);
+
+    if (connection && !resolved.allowClientChoice) {
+      return apiError(403, "Your coach manages your budget method", { code: "coach_controls_method" });
+    }
+    if (newMethod === "custom" && !(await customAvailableForClient(env, user.id))) {
+      return apiError(400, "The custom method requires a coach with a published framework", { code: "method_unavailable" });
+    }
+
+    const core = openWriteSession(env.DB_CORE);
+    // The active setup's own method is what the client is switching FROM —
+    // changeBudgetMethod re-reads it inside the session; pre-check here for
+    // the friendly error before any writes.
+    const current = await core
+      .prepare(
+        `SELECT budget_method FROM budget_setup
+         WHERE user_id = ? AND archived_at IS NULL LIMIT 1`,
+      )
+      .bind(user.id)
+      .first<{ budget_method: BudgetMethod }>();
+    if (current?.budget_method === newMethod) {
+      return apiError(400, "That's already your budget method", { code: "same_method" });
+    }
+
+    const result = await changeBudgetMethod(core, user.id, newMethod, "user", "method_change");
+    if (connection) {
+      await flagMethodChangeForCoachStmt(core, user.id).run();
+      void notifyCoachOfMethodChange(user.id, connection.coach_id, result.fromMethod, newMethod).catch((err) =>
+        log.error("coach_email_failed", { userId: user.id, err }),
+      );
+    }
+
+    // Re-stamp semantic-search metadata under the NEW method — durable queue
+    // job that walks the user's full history in batches with a resumable
+    // cursor (Gap 11; best-effort: a queue outage must never fail the change).
+    void enqueueVectorizeReindex(env, user.id, "method_change").catch((err) =>
+      log.warn("embedding_reindex_enqueue_failed", { userId: user.id, err: String(err) }),
+    );
+
+    void auditAction({
+      userId:       user.id,
+      action:       "budget_setup.method_changed",
+      resourceType: "budget_setup",
+      resourceId:   result.newSetupId,
+      success:      true,
+      metadata: {
+        from_method:       result.fromMethod,
+        to_method:         newMethod,
+        archived_setup_id: result.archivedSetupId,
+      },
+    });
+
+    await flushBookmark(core);
+    const onboardingPath = METHOD_ONBOARDING_PATH[newMethod];
+    const body: BudgetMethodChangeResponse = {
+      archivedSetupId:           result.archivedSetupId,
+      newSetupId:                result.newSetupId,
+      hasPriorSetupForNewMethod: result.hasPriorSetupForNewMethod,
+      redirectTo: result.hasPriorSetupForNewMethod
+        ? `${onboardingPath}/restore-offer`
+        : onboardingPath,
+    };
+    return NextResponse.json(body);
+  } catch (err) {
+    log.error("change_failed", { userId: user.id, err });
+    return serverError();
+  }
+}
+
+async function notifyCoachOfMethodChange(
+  clientId: string,
+  coachId: string,
+  fromMethod: BudgetMethod | null,
+  toMethod: BudgetMethod,
+): Promise<void> {
+  const env = await getEnvAsync();
+  const [client, coach, coachProfile] = await Promise.all([
+    env.DB_CORE
+      .prepare("SELECT full_name FROM profiles WHERE id = ? LIMIT 1")
+      .bind(clientId)
+      .first<{ full_name: string | null }>(),
+    env.DB_CORE
+      .prepare("SELECT full_name, email FROM profiles WHERE id = ? LIMIT 1")
+      .bind(coachId)
+      .first<{ full_name: string | null; email: string | null }>(),
+    env.DB_CORE
+      .prepare("SELECT display_name FROM coach_profiles WHERE id = ? LIMIT 1")
+      .bind(coachId)
+      .first<{ display_name: string | null }>(),
+  ]);
+  if (!coach?.email) {
+    log.warn("coach_email_unavailable", { coachId });
+    return;
+  }
+  const { sendClientMethodChangedEmail } = await import("@/lib/email");
+  await sendClientMethodChangedEmail({
+    coachEmail:     coach.email,
+    coachName:      coachProfile?.display_name ?? coach.full_name,
+    clientName:     client?.full_name ?? null,
+    clientId,
+    fromMethodName: fromMethod ? BUDGET_METHOD_INFO[fromMethod].name : null,
+    toMethodName:   BUDGET_METHOD_INFO[toMethod].name,
+  });
+}

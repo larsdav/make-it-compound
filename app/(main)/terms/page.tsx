@@ -10,7 +10,7 @@ export const metadata: Metadata = {
 
 import { TERMS_VERSION, COACH_AGREEMENT_VERSION } from "@/lib/legal/versions";
 
-const LAST_UPDATED = "June 9, 2026";
+const LAST_UPDATED = "June 11, 2026";
 const CONTACT_EMAIL = "hello@makeitcompound.com";
 
 export default function Terms() {
@@ -132,6 +132,21 @@ export default function Terms() {
               <li>Use the portal in any way that violates applicable law</li>
             </ul>
 
+            <h3>Household access</h3>
+            <p>
+              The portal lets you invite up to five partners or family members
+              to share your budget as a household. By inviting someone to your
+              household, you authorize them to view the combined household
+              financial data described in Section 4 of the{" "}
+              <Link href="/privacy">Privacy Policy</Link> — including your
+              budget setup, transaction feed, and goal progress — and you are
+              responsible for ensuring the people you invite understand what
+              they will be able to see. Each household member has their own
+              account and login; sharing a single login remains prohibited.
+              The household owner may remove any member at any time from
+              settings, which ends the shared view immediately.
+            </p>
+
             <h3>Security research and vulnerability disclosure</h3>
             <p>
               We welcome good-faith security research. If you discover a
@@ -214,6 +229,18 @@ export default function Terms() {
               portal, including manual account balances, transaction imports, and budget
               figures.
             </p>
+            <p>
+              <strong>Budget method data.</strong> Your budget setup — the
+              budgeting methodology you use, your income, bills, sinking
+              funds, categories or buckets, targets, and transaction
+              assignments — is your personal financial planning data. We do
+              not use it for advertising or sell or share it with third
+              parties; it is retained and deletable per Section 8 of the{" "}
+              <Link href="/privacy">Privacy Policy</Link>. Changing budgeting
+              methods archives your previous setup rather than deleting it,
+              so a completed previous setup can be restored from your
+              settings if you change your mind.
+            </p>
 
             <h3>5.1 Artificial intelligence features</h3>
             <p>
@@ -222,9 +249,17 @@ export default function Terms() {
               content based on your financial data. AI Features currently include, but
               are not limited to: personalized spending observations displayed on the
               dashboard, cash-flow forecast observations, transaction auto-categorization
-              suggestions, spending change summaries, natural-language answers to questions
-              about your transaction history, spending anomaly alerts, and — for coaches —
-              pre-session brief summaries and personalized client outreach email copy.
+              suggestions, assignment of transactions to your budget method&apos;s
+              categories or buckets, spending change summaries, natural-language answers
+              to questions about your transaction history, spending anomaly alerts, and —
+              for coaches — pre-session brief summaries and personalized client outreach
+              email copy. AI Features process your transaction data and your budget setup
+              data as described in Section 3 of the{" "}
+              <Link href="/privacy">Privacy Policy</Link>, which also describes
+              result caching and how to opt out of AI processing. AI category
+              and bucket assignments are suggestions — low-confidence
+              assignments are left for your review, and your manual assignment
+              always overrides the AI&apos;s.
             </p>
             <p>
               <strong>
@@ -274,6 +309,22 @@ export default function Terms() {
               Compound. Platform subscriptions are governed by Section 10b and
               Stripe&apos;s terms; any separately-invoiced coaching engagements are
               governed by the written agreement for that engagement.
+            </p>
+
+            <h3>Connecting with a coach</h3>
+            <p>
+              When you connect your Compound account to a coach, you
+              authorize that coach to view your budget setup and budgeting
+              methodology, your transaction and account data, and
+              AI-generated summaries of your spending, and to assign or reset
+              your budgeting methodology, all as described in Section 11 of
+              the <Link href="/privacy">Privacy Policy</Link>. You can
+              disconnect from a coach at any time from your settings.
+              Coaches on Compound for Coaches are independent providers — not
+              employees or agents of Make It Compound — and Make It Compound
+              is not a party to, and does not guarantee the quality or
+              outcome of, any coaching relationship (see Sections 13.2 and
+              13.6).
             </p>
 
             <h3>Cancellations &amp; Rescheduling</h3>
@@ -396,10 +447,14 @@ export default function Terms() {
                 your subscription (Settings &rarr; Billing) ends access at the
                 close of the current paid period. Your Plaid bank connections are
                 revoked at that point to stop further data retrieval. Your data
-                is <strong>not</strong> deleted on cancellation — your budget,
-                categories, and transaction history are retained so you can
-                resubscribe at any time and pick up exactly where you left off.
-                Data is permanently erased only through account deletion (above).
+                is <strong>not</strong> deleted on cancellation — your budget
+                setup (including your budgeting method, categories or buckets,
+                and targets), goals, and transaction history are retained so
+                you can resubscribe at any time and pick up exactly where you
+                left off. You may request deletion of your data at any time
+                via account deletion (above) or by contacting{" "}
+                <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>.
+                Data is permanently erased only through account deletion.
               </li>
               <li>
                 If you violate these Terms — including misuse of the portal,
@@ -784,9 +839,31 @@ export default function Terms() {
                 <strong>Content you author.</strong> You are solely responsible
                 for the content of your public profile page, slug-based landing
                 page, action items, messages, goal proposals, session notes,
-                and all other content you author on the platform. You warrant
+                custom budgeting framework (template name, bucket names,
+                descriptions, and example transactions), and all other content
+                you author on the platform. You warrant
                 that this content does not infringe any third party&apos;s
                 rights, is not defamatory, and does not violate any law.
+              </li>
+              <li>
+                <strong>Custom budgeting frameworks.</strong> If you define a
+                custom budgeting framework, your bucket names, descriptions,
+                and example transactions are copied into each assigned
+                client&apos;s setup and are used — including by the
+                platform&apos;s AI features — to categorize that client&apos;s
+                transactions and to generate summaries the client and you both
+                see. You are responsible for keeping your framework&apos;s
+                structure and descriptions appropriate for that use. Edits to
+                your live framework do not change existing clients&apos;
+                setups unless you explicitly update a client&apos;s setup.
+              </li>
+              <li>
+                <strong>Method assignment and resets.</strong> Assigning or
+                resetting a client&apos;s budgeting methodology restructures
+                how that client&apos;s budget is organized. Use it only in the
+                context of the coaching relationship; the platform archives
+                (never deletes) the client&apos;s previous setup and records
+                every method change.
               </li>
               <li>
                 <strong>No misrepresentation of results.</strong> You will not
@@ -802,7 +879,11 @@ export default function Terms() {
               connected clients&apos; financial data. Coaches cannot
               initiate transactions, move money, change client settings, link
               or unlink bank accounts, or alter a client&apos;s underlying
-              financial records through the platform. The action items, goal
+              financial records through the platform. The one structural
+              exception is budget methodology: a coach may assign or reset a
+              connected client&apos;s budgeting method (Section 13.1), which
+              archives — never deletes — the client&apos;s previous setup.
+              The action items, goal
               proposals, and messages you send to a client are independent
               records on top of the client&apos;s data; the client must
               accept goal proposals, mark action items complete, etc. on

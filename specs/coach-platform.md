@@ -68,7 +68,10 @@ consumer app but runs separate billing, RLS surfaces, and role logic.
   the credential gate with `practice_description` (free-text, min 20 chars — "How
   do you currently help people with money?"). No credential is legally required for
   financial coaching. Also present: `submitted_at`, `admin_review_note`.
-  Status/limit columns frozen from owner writes.
+  Migration 0091 added the optional application methodology answers:
+  `preferred_budget_method` (NULL = "Not sure yet"/unanswered) and
+  `preferred_allow_client_choice` (NULL = unanswered). Status/limit columns
+  frozen from owner writes.
 - `coach_subscriptions` — B2B billing (see
   [subscriptions-and-billing.md](subscriptions-and-billing.md)). Service-role write.
 - `session_notes` — encrypted coach-private notes.
@@ -85,6 +88,14 @@ consumer app but runs separate billing, RLS surfaces, and role logic.
   belongs in the encrypted `session_notes`). `(coach_id, client_id,
   sender_role, body, read_at, created_at)`, indexed for unread counts both
   directions.
+- `coach_onboarding_progress` (0091, compound-core) — one row per approved
+  coach: the post-approval first-run checklist on `/coach`. Four step flags
+  (`step_methodology_set`, `step_custom_template_created`,
+  `step_first_client_invited`, `step_first_session_note`) plus
+  `completed_at` (non-null = done or dismissed, never shown again). Created
+  at approval; coaches approved before 0091 get a row backfilled with
+  `completed_at = now` on first dashboard load so the checklist never
+  appears retroactively.
 - Helper SQL fns: `coach_active_client_count(uuid)`,
   `coach_has_active_subscription(uuid)`, `expire_stale_client_invitations()`.
 
@@ -100,7 +111,12 @@ consumer app but runs separate billing, RLS surfaces, and role logic.
 1. Public submits `/coaches/apply` (rate-limited 3/IP/day). Form collects name,
    email, and a free-text `practiceDescription` ("How do you currently help people
    with money?", min 20 chars). No credential required — financial coaching is an
-   unregulated title.
+   unregulated title. Two OPTIONAL methodology questions (migration 0091): "What
+   budgeting method do you use with clients?" (the four methods + "Not sure yet")
+   and "Do you want clients to choose their own method?". Neither blocks
+   submission; answers are stored on `coach_profiles.preferred_budget_method`
+   (NULL = not sure/unanswered) and `preferred_allow_client_choice`
+   (NULL = unanswered, distinct from an explicit 0).
 2. `submitCoachApplication` creates the Supabase user (if absent) + inserts
    `coach_profiles` row with `application_status='pending'`, storing
    `practice_description` and `submitted_at`. `application_data` holds a JSON blob
@@ -109,14 +125,21 @@ consumer app but runs separate billing, RLS surfaces, and role logic.
    connection code — that ships only on approval). `sendAdminCoachApplicationEmail`
    notifies `ADMIN_ALERT_EMAIL` with a link to `/admin/coaches/applications`.
 4. **Admin reviews** at `/admin/coaches/applications`. The queue shows pending
-   applications sorted oldest-first with the applicant's practice description and
+   applications sorted oldest-first with the applicant's practice description,
+   methodology preference + client-choice answer (informational only), and
    approve/reject actions.
 5. On **approve**: `adminApproveCoach` calls `approveCoachApplication(coachId,
    adminId)` — **self-approval is blocked** (`applicantId === approvedById` returns
    an error). This flips `profiles.role`→`coach`, generates
    `profiles.coach_connection_code`, provisions a 30-day trial
-   `coach_subscriptions` row, and sends `sendCoachApprovedEmail` (code +
-   `/coach/onboarding` link). Audit: `coach.application_approved`.
+   `coach_subscriptions` row, seeds `coach_settings` from the application's
+   methodology answers (`ON CONFLICT DO NOTHING`; fallback `plan_ahead`/0 when
+   unanswered; a `custom` preference also seeds a `plan_ahead` DEFAULT because
+   custom can't be a default before a template exists — the onboarding checklist
+   drives template creation), creates the `coach_onboarding_progress` row, and
+   sends `sendCoachApprovedEmail` (code + `/coach/onboarding` link + "first three
+   steps" list; names the method when the application answered the question).
+   Audit: `coach.application_approved`.
 6. On **reject**: `adminRejectCoach` calls `rejectCoachApplication(coachId,
    adminId, reason)` — sets `application_status='rejected'`, records reason and
    `admin_review_note`, sends `sendCoachApplicationRejectedEmail`. `profiles.role`
@@ -132,6 +155,47 @@ consumer app but runs separate billing, RLS surfaces, and role logic.
 `applicantId === approvedById`. This is enforced in `lib/coach/applications.ts` as
 defense-in-depth — the public apply flow no longer calls it with self as approver,
 but the guard prevents any future code path from silently re-introducing it.
+
+### Post-approval onboarding checklist (Gap 10)
+
+A DB-backed checklist card rendered inline at the top of `/coach` (not a
+separate page) for newly approved coaches. State: `coach_onboarding_progress`;
+shared resolution helper `getCoachOnboardingChecklistState` in
+`lib/coach/onboarding.ts` (used by both the dashboard page and the REST route
+so web and mobile can't drift).
+
+- **Steps** (no manual checkboxes — each flips automatically as a
+  fire-and-forget side effect of the real action, via
+  `markCoachOnboardingStep`):
+  1. *Confirm your methodology* — completes on viewing or saving methodology
+     settings (the `/coach/settings/methodology` page render, REST GET, or
+     POST upsert).
+  2. *Create your custom template* — shown ONLY when the coach's default
+     method is `custom` or their application preference was `custom`;
+     completes on the first custom-template save.
+  3. *Invite your first client* — completes when the first active
+     `coach_connections` row lands (invite redemption or code connect).
+  4. *Write your first session note* — completes on the first
+     `session_notes` insert.
+- **Completion:** when all applicable steps are done the card shows "You're
+  all set!" with a Dismiss acknowledgement. The checklist is also dismissible
+  at ANY point (`POST /api/coach/onboarding/dismiss`, audit
+  `coach.onboarding.dismissed`); partial progress is respected, never forced.
+- **Dismissed/completed = `completed_at` set — the checklist is never shown
+  again** and the pre-existing profile setup card (photo/bio/clients,
+  `CoachSetupChecklist`) resumes its normal behavior. The two cards never
+  stack: the onboarding checklist takes precedence while active.
+- **Steps never reset.** Changing methodology later does NOT clear step 1;
+  `coach_onboarding_progress` rows are only ever flipped forward.
+- **Legacy coaches** (approved before migration 0091) have no row — the first
+  dashboard load backfills one with `completed_at = now` so they never see
+  the checklist retroactively.
+- **REST mirror:** `GET /api/coach/onboarding/progress` returns the step
+  flags + `should_show` + `custom_step_applicable`
+  (`coachOnboardingProgressResponseSchema` in `schemas/api/responses.ts`).
+- **Empty client list:** once the checklist is gone and the coach has no
+  clients, `/coach` shows the "Ready to bring on your first client?" empty
+  state with an Invite CTA instead of a blank table.
 
 ### Client invitation
 1. Coach at `/coach/invite` enters client email + optional message.

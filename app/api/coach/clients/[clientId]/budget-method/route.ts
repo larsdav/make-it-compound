@@ -27,7 +27,8 @@ import { logger } from "@/lib/log";
 import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
 import { assertCoachAccess, logCoachAccess } from "@/lib/coach/access";
 import { dbGetBudgetSetup } from "@/lib/budget-methods/setup";
-import { coachHasActiveCustomTemplate, getAvailableBudgetMethods } from "@/lib/budget-methods/availability";
+import { changeBudgetMethod } from "@/lib/budget-methods/method-change";
+import { coachHasActiveCustomTemplate } from "@/lib/budget-methods/availability";
 import { BUDGET_METHODS } from "@/lib/budget-methods/types";
 import type { ClientBudgetMethodUpdateResponse } from "@/schemas/api/responses";
 
@@ -57,10 +58,6 @@ export async function POST(
 
   const env = await getEnvAsync();
   try {
-    const available = await getAvailableBudgetMethods(env);
-    if (!available.includes(budgetMethod)) {
-      return apiError(400, "That method isn't available yet", { code: "method_unavailable" });
-    }
     // Custom is coach-defined: the coach needs an active template first.
     if (budgetMethod === "custom" && !(await coachHasActiveCustomTemplate(env, user.id))) {
       return apiError(400, "Publish your custom framework before assigning it", { code: "method_unavailable" });
@@ -80,17 +77,12 @@ export async function POST(
 
     let setupReset = false;
     if (forceReset && setup) {
-      // Soft reset: the row survives (method re-pointed, completion cleared)
-      // and the method's raw-data tables are kept.
-      await core
-        .prepare(
-          `UPDATE budget_setup
-           SET budget_method = ?, completed_at = NULL, method_data = '{}',
-               updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-           WHERE user_id = ?`,
-        )
-        .bind(budgetMethod, clientId)
-        .run();
+      // Archive-and-replace (Sprint 5): the old setup row is archived with
+      // reason 'coach_reset' (NOT client-restorable — restoring would bypass
+      // the coach's decision), a history row is appended, and a fresh
+      // incomplete row is created on the new method. The method's raw-data
+      // tables are kept, as before.
+      await changeBudgetMethod(core, clientId, budgetMethod, "coach", "coach_reset");
       setupReset = true;
       void notifyClientOfReset(clientId, user.id).catch((err) =>
         log.error("reset_email_failed", { clientId, err }),

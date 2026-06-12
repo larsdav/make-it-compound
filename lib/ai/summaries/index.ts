@@ -18,8 +18,9 @@
 import type { CompoundEnv } from "@/lib/db/env";
 import { resolveClientBudgetMethod } from "@/lib/budget-methods/resolve";
 import { generateInsight, type InsightInput } from "@/lib/ai/insights";
-import { narrateAnomaly } from "@/lib/ai/anomaly-narration";
-import { generateReengagementEmail } from "@/lib/ai/reengage";
+import { narrateAnomaly, anomalyFallbackText } from "@/lib/ai/anomaly-narration";
+import { generateReengagementEmail, REENGAGE_FALLBACK } from "@/lib/ai/reengage";
+import { isAiOptedOut } from "@/lib/ai/opt-out";
 import { logger } from "@/lib/log";
 import { generatorsFor, MethodNotImplementedError } from "@/lib/ai/summaries/router";
 import type {
@@ -59,6 +60,10 @@ export async function generateSessionPrep(
   coachId: string,
   clientId: string,
 ): Promise<SessionPrepOutput | null> {
+  // AI opt-out (Privacy Policy §9) gates on the CLIENT whose data the model
+  // would read — null surfaces the route's standard "unable to generate".
+  if (await isAiOptedOut(clientId, env)) return null;
+
   const method = await resolveClientBudgetMethod(env, clientId);
   // No method yet → the plan-agnostic prep is the plan-ahead template with
   // an empty setup block; route through plan_ahead (its block degrades to
@@ -77,6 +82,9 @@ export async function generateSpendingSummary(
   userId: string,
   input: InsightInput,
 ): Promise<SpendingSummaryData | null> {
+  // AI opt-out — null makes the caller render its deterministic fallback.
+  if (await isAiOptedOut(userId, env)) return null;
+
   try {
     const method = await resolveClientBudgetMethod(env, userId);
     if (method) {
@@ -102,6 +110,16 @@ export async function generateAnomalyNarration(
   userId: string,
   signal: AnomalySignal,
 ): Promise<string> {
+  // AI opt-out — the alert still lands, with the deterministic template.
+  if (await isAiOptedOut(userId, env)) {
+    return anomalyFallbackText({
+      category:     signal.category,
+      percentAbove: signal.percentAbove,
+      currentSpend: signal.currentSpendCents,
+      averageSpend: signal.averageSpendCents,
+    });
+  }
+
   try {
     const method = await resolveClientBudgetMethod(env, userId);
     if (method) {
@@ -132,6 +150,9 @@ export async function generateReengagement(
   env: CompoundEnv,
   userId: string,
 ): Promise<ReengagementCopy> {
+  // AI opt-out — the email still sends, with the neutral copy.
+  if (await isAiOptedOut(userId, env)) return REENGAGE_FALLBACK;
+
   try {
     const method = await resolveClientBudgetMethod(env, userId);
     if (method) {

@@ -35,6 +35,7 @@ import {
   dbReplaceBucketTargets,
   dbUpsertCustomClientSetup,
 } from "@/lib/budget-methods/custom/setup";
+import { recordMigrationCompletionIfAny } from "@/lib/budget-methods/migration";
 import { sendClientSetupCompletedEmail } from "@/lib/email";
 
 const log = logger.child({ module: "api.onboarding.custom.complete" });
@@ -120,7 +121,9 @@ export async function POST(req: NextRequest) {
       ...(alreadyComplete ? {} : { completedAt: new Date().toISOString() }),
     });
 
+    let migrationCompletion = false;
     if (!alreadyComplete) {
+      migrationCompletion = await recordMigrationCompletionIfAny(core, env, user.id, "custom");
       void notifyCoach(user.id).catch((err) =>
         log.error("coach_notify_failed", { userId: user.id, err }),
       );
@@ -137,6 +140,7 @@ export async function POST(req: NextRequest) {
         template_id:  template.id,
         bucket_count: snapshot.buckets.length,
         repeat:       alreadyComplete,
+        migration:    migrationCompletion,
       },
     });
     await flushBookmark(core);

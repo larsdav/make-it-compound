@@ -567,6 +567,39 @@ export async function sendClientTemplateUpdatedEmail(input: {
 }
 
 /**
+ * Sent to the coach when a connected client changes their own budget method
+ * (Sprint 5 self-serve change). Nothing is lost — the old setup is archived,
+ * not deleted — but the coach should review the new setup next session. The
+ * CTA deep-links to the client's row on the coach dashboard, which also
+ * carries the "method changed — review recommended" banner until dismissed.
+ */
+export async function sendClientMethodChangedEmail(input: {
+  coachEmail:     string;
+  coachName:      string | null;
+  clientName:     string | null;
+  clientId:       string;
+  /** Methodology-neutral display names (BUDGET_METHOD_INFO), not slugs. */
+  fromMethodName: string | null;
+  toMethodName:   string;
+}): Promise<void> {
+  const clientName = input.clientName ?? "A client";
+  const changeLine = input.fromMethodName
+    ? `switched from <strong>${escapeHtml(input.fromMethodName)}</strong> to <strong>${escapeHtml(input.toMethodName)}</strong>`
+    : `switched to <strong>${escapeHtml(input.toMethodName)}</strong>`;
+  const dateStr = new Date().toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
+  await billingEmail(
+    input.coachEmail,
+    `${clientName} changed their budget method`,
+    `Hi ${escapeHtml(input.coachName ?? "there")}`,
+    `<p style="margin:0 0 16px;font-size:15px;color:#5B7567;line-height:1.6">${escapeHtml(clientName)} ${changeLine} on ${dateStr}.</p>
+     <p style="margin:0 0 16px;font-size:15px;color:#5B7567;line-height:1.6">Their transaction history and previous setup are archived — nothing is lost. You may want to review their new setup in your next session.</p>`,
+    `${SITE_URL}/coach?client=${encodeURIComponent(input.clientId)}`,
+    `View ${clientName}'s profile →`,
+    `method-changed/${input.clientId}/${new Date().toISOString().slice(0, 10)}`,
+  );
+}
+
+/**
  * Sent to the coach the moment a connected client completes budget setup.
  * The CTA deep-links to the client's row on the coach dashboard.
  */
@@ -595,13 +628,26 @@ export async function sendCoachApprovedEmail(input: {
   email:         string;
   coachName:     string;
   connectionCode: string;
+  /** Display name of the method seeded from their application answer ("Three
+   *  buckets", "Custom", …). Omitted when they answered "Not sure yet". */
+  methodName?: string | null;
 }): Promise<void> {
+  const methodBlock = input.methodName
+    ? `<p style="margin:0 0 16px;font-size:15px;color:#5B7567;line-height:1.6">Based on your application, we've set up your account around <strong>${escapeHtml(input.methodName)}</strong> as your budgeting method. You can change it any time from your settings.</p>`
+    : "";
   await billingEmail(
     input.email,
     `Welcome to Compound for Coaches`,
     `You're in, ${input.coachName.split(" ")[0]}`,
     `<p style="margin:0 0 16px;font-size:15px;color:#5B7567;line-height:1.6">Compound for Coaches gives you a live view of every client's budget and transactions — so every session starts with facts, not guesses.</p>
      <p style="margin:0 0 16px;font-size:15px;color:#5B7567;line-height:1.6"><strong>Your coach code:</strong> <code style="background:#FBFAF4;padding:3px 6px;border-radius:4px;color:#0E5A41">${input.connectionCode}</code></p>
+     ${methodBlock}
+     <p style="margin:0 0 8px;font-size:15px;color:#5B7567;line-height:1.6"><strong>Your first three steps:</strong></p>
+     <ol style="margin:0 0 16px;padding-left:20px;font-size:14px;color:#5B7567;line-height:1.7">
+       <li><a href="${SITE_URL}/login?next=${encodeURIComponent("/coach/settings/methodology")}" style="color:#0E5A41">Confirm your methodology settings</a></li>
+       <li><a href="${SITE_URL}/login?next=${encodeURIComponent("/coach/invite")}" style="color:#0E5A41">Invite your first client</a></li>
+       <li><a href="${SITE_URL}/login?next=${encodeURIComponent("/coach")}" style="color:#0E5A41">Explore your dashboard</a></li>
+     </ol>
      <p style="margin:0 0 16px;font-size:15px;color:#5B7567;line-height:1.6">Pick a plan to unlock your dashboard:</p>
      <ul style="margin:0 0 16px;padding-left:20px;font-size:14px;color:#5B7567;line-height:1.6">
        <li>Starter — $49/mo, up to 10 clients</li>

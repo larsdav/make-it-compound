@@ -19,6 +19,7 @@
 
 import type { CompoundEnv } from "@/lib/db/env";
 import { aiRunGatewayOpts } from "@/lib/ai/gateway";
+import { isAiOptedOut } from "@/lib/ai/opt-out";
 import { aiBudgetExhausted, recordAiCalls } from "@/lib/ai/budget";
 import { logger } from "@/lib/log";
 import {
@@ -155,6 +156,8 @@ export async function mapUnmappedToBuckets(
   unmapped: Array<{ id: string; merchant: string; amountCents: number }>,
 ): Promise<number> {
   if (unmapped.length === 0) return 0;
+  // AI opt-out (Privacy Policy §9) — transactions stay unmapped for manual review.
+  if (await isAiOptedOut(userId, env)) return 0;
   const categories = await dbListFiftyThirtyTwentyCategories(env.DB_CORE, userId);
 
   const mapped = await mapTransactionsToBuckets(
@@ -168,5 +171,13 @@ export async function mapUnmappedToBuckets(
     if (r.bucket) inserts.push({ transactionId: txnId, bucket: r.bucket, categoryId: r.categoryId });
   }
   await dbInsertAiBucketMappings(env.DB_CORE, userId, inserts);
+  if (inserts.length > 0) {
+    // Re-stamp semantic-search metadata for the newly mapped rows
+    // (best-effort — never blocks the mapping pass).
+    void import("@/lib/budget-methods/mapping")
+      .then(({ refreshTransactionEmbeddings }) =>
+        refreshTransactionEmbeddings(env, userId, inserts.map((i) => i.transactionId)))
+      .catch(() => { /* covered by the nightly backfill */ });
+  }
   return inserts.length;
 }

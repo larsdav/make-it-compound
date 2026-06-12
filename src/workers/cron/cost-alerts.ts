@@ -382,6 +382,50 @@ async function checkArchiveStall(env: CostAlertEnv, alerts: Alert[]): Promise<vo
   }
 }
 
+/**
+ * Existing-user budget-setup migration monitor (migration 0089). Counts
+ * consumers with an app-granting subscription (active/trialing/past_due) who
+ * completed ACCOUNT onboarding but have NO active budget_setup row and have
+ * not yet been shown the /app/welcome-back interstitial. These users self-
+ * migrate on next login (the dashboard guard redirects them) — this check is
+ * visibility only, never an auto-migration. Household members riding on an
+ * owner's subscription have no subscriptions row of their own and aren't
+ * counted; the dashboard guard still covers them.
+ *
+ * Daily metric write; the admin email rides the standard once-per-month
+ * (metric, threshold) dedup.
+ */
+async function checkUsersWithoutBudgetSetup(env: CostAlertEnv, alerts: Alert[]): Promise<void> {
+  const row = await env.DB_CORE
+    .prepare(
+      `SELECT COUNT(*) AS n
+       FROM profiles p
+       WHERE (p.role IS NULL OR p.role NOT IN ('coach','admin'))
+         AND p.onboarding_completed_at IS NOT NULL
+         AND p.setup_prompted_at IS NULL
+         AND NOT EXISTS (
+           SELECT 1 FROM budget_setup bs
+           WHERE bs.user_id = p.id AND bs.archived_at IS NULL
+         )
+         AND EXISTS (
+           SELECT 1 FROM subscriptions s
+           WHERE s.user_id = p.id AND s.status IN ('active','trialing','past_due')
+         )`,
+    )
+    .first<{ n: number }>();
+  const count = row?.n ?? 0;
+  writeMetric(env, "budget.users_without_setup", { value: count });
+  if (count > 0) {
+    alerts.push({
+      metric:    "users_without_budget_setup",
+      threshold: 1,
+      observed:  count,
+      subject:   `${count} active user(s) without budget setup`,
+      body:      `<p><strong>${count}</strong> user(s) with an active subscription predate the budget-method system and have no <code>budget_setup</code> row. They will be shown the welcome-back interstitial on next login (no action needed unless the number stops shrinking — that means they aren't logging in, or the interstitial is broken).</p>`,
+    });
+  }
+}
+
 // ── Delivery ─────────────────────────────────────────────────────────────────
 
 async function hasAlertFired(
@@ -438,6 +482,7 @@ export async function checkCostThresholds(env: CostAlertEnv): Promise<void> {
     checkD1Size(env, alerts),
     checkEnrichFailures(env, alerts),
     checkArchiveStall(env, alerts),
+    checkUsersWithoutBudgetSetup(env, alerts),
   ]);
 
   for (const alert of alerts) {

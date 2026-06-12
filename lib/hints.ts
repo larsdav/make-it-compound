@@ -40,6 +40,16 @@ export function subscriptionAlertHintKey(alert: SubscriptionAlert, month: string
 }
 
 /**
+ * Per-restore dismissal key for the "gap-period transactions need review"
+ * dashboard banner (Sprint 5 method-change restore). Keyed by the restore
+ * date so a LATER restore surfaces a fresh banner; dismissing one never
+ * hides the next. Old rows accumulate at most one per restore; harmless.
+ */
+export function gapReviewHintKey(gapEnd: string /* YYYY-MM-DD */): string {
+  return `budget.gap_review.${gapEnd.replaceAll("-", "_")}`;
+}
+
+/**
  * Fetch the set of hint keys this user has already dismissed. One cheap
  * query — under 10 rows in steady state, so no caching needed. Returns
  * a Set for O(1) `has()` checks at the call site.

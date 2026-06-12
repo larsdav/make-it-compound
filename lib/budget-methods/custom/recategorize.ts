@@ -19,6 +19,7 @@ import { ledgerForUser } from "@/lib/db/ledger";
 import { getCashflowExcludedCategoryIdsForUsers, transferExclusionClause } from "@/lib/categories/system";
 import { logger } from "@/lib/log";
 import { mapTransactionsToCustomBuckets } from "@/lib/budget-methods/custom/categorize";
+import { isAiOptedOut } from "@/lib/ai/opt-out";
 import {
   dbGetCustomClientSetup,
   type CustomMappingSource,
@@ -37,6 +38,9 @@ export async function recategorizeRecentTransactions(
   env: CompoundEnv,
   userId: string,
 ): Promise<number> {
+  // AI opt-out (Privacy Policy §9) — rows keep their existing mappings.
+  if (await isAiOptedOut(userId, env)) return 0;
+
   const setup = await dbGetCustomClientSetup(env.DB_CORE, userId);
   if (!setup) return 0;
 
@@ -97,7 +101,14 @@ export async function recategorizeRecentTransactions(
         .bind(crypto.randomUUID(), userId, txnId, r.bucketId, r.confidence),
     );
   }
-  if (writes.length > 0) await env.DB_CORE.batch(writes);
+  if (writes.length > 0) {
+    await env.DB_CORE.batch(writes);
+    // Re-stamp semantic-search metadata for the remapped rows (best-effort).
+    const remappedIds = [...mapped.entries()].filter(([, r]) => r.bucketId).map(([id]) => id);
+    void import("@/lib/budget-methods/mapping")
+      .then(({ refreshTransactionEmbeddings }) => refreshTransactionEmbeddings(env, userId, remappedIds))
+      .catch(() => { /* covered by the nightly backfill */ });
+  }
   log.info("recategorized", { userId, remapped: writes.length, considered: toRemap.length });
   return writes.length;
 }

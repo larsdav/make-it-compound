@@ -7,6 +7,7 @@ import { rateLimitKv } from "@/lib/rate-limit";
 import { getEnvAsync } from "@/lib/cf-context";
 import { verifyTurnstileToken } from "@/lib/turnstile";
 import { submitCoachApplication } from "@/lib/coach/applications";
+import { BUDGET_METHODS } from "@/lib/budget-methods/types";
 import {
   sendCoachApplicationReceivedEmail,
   sendAdminCoachApplicationEmail,
@@ -38,6 +39,11 @@ const SignupSchema = z.object({
   practiceDescription:  z.string().trim().min(20, {
     message: "Please describe how you help people with money (at least 20 characters).",
   }).max(1000),
+  // Both methodology questions are OPTIONAL — they pre-configure
+  // coach_settings on approval and never block the application.
+  // "not_sure" maps to NULL (= no preference recorded).
+  preferredBudgetMethod: z.enum([...BUDGET_METHODS, "not_sure"]).optional(),
+  clientChoice:          z.enum(["same", "choice"]).optional(),
   acceptTerms:          acceptedFlag,
   acceptPrivacy:        acceptedFlag,
   acceptCoachAgreement: acceptedFlag,
@@ -66,6 +72,8 @@ export async function submitCoachApplyForm(formData: FormData): Promise<CoachApp
     email:               formData.get("email"),
     fullName:            formData.get("fullName"),
     practiceDescription: formData.get("practiceDescription"),
+    preferredBudgetMethod: formData.get("preferredBudgetMethod") ?? undefined,
+    clientChoice:          formData.get("clientChoice") ?? undefined,
     acceptTerms:         formData.get("acceptTerms"),
     acceptPrivacy:       formData.get("acceptPrivacy"),
     acceptCoachAgreement: formData.get("acceptCoachAgreement"),
@@ -93,6 +101,12 @@ export async function submitCoachApplyForm(formData: FormData): Promise<CoachApp
     email:               parsed.data.email,
     fullName:            parsed.data.fullName,
     practiceDescription: parsed.data.practiceDescription,
+    preferredBudgetMethod:
+      parsed.data.preferredBudgetMethod && parsed.data.preferredBudgetMethod !== "not_sure"
+        ? parsed.data.preferredBudgetMethod
+        : null,
+    preferredAllowClientChoice:
+      parsed.data.clientChoice === undefined ? null : parsed.data.clientChoice === "choice",
     acceptance: {
       termsVersion:          TERMS_VERSION,
       privacyVersion:        PRIVACY_VERSION,

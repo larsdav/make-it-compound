@@ -1,9 +1,10 @@
 /**
  * GET/POST /api/onboarding/method — the consumer budget-method picker.
  *
- * GET returns every method card (implemented + "coming soon"), flagged
- * available per the rollout gate, plus the coach's recommendation when the
- * client's coach allows choice. POST records the selection by creating the
+ * GET returns every method card (all four methods are live — Sprint 5
+ * removed the rollout flags; only custom gates on the coach's active
+ * template), plus the coach's recommendation when the client's coach allows
+ * choice. POST records the selection by creating the
  * budget_setup row (completed_at NULL) so the chosen method's flow picks it
  * up; the client then navigates to /app/onboarding/<method>.
  *
@@ -23,7 +24,7 @@ import { logger } from "@/lib/log";
 import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
 import { dbUpsertBudgetSetup } from "@/lib/budget-methods/setup";
 import { resolveClientBudgetMethodDetailed } from "@/lib/budget-methods/resolve";
-import { customAvailableForClient, getAvailableBudgetMethods } from "@/lib/budget-methods/availability";
+import { customAvailableForClient, customAvailabilityForClient } from "@/lib/budget-methods/availability";
 import { BUDGET_METHODS, BUDGET_METHOD_INFO } from "@/lib/budget-methods/types";
 import type { MethodPickerResponse } from "@/schemas/api/responses";
 
@@ -35,10 +36,9 @@ export async function GET() {
 
   try {
     const env = await getEnvAsync();
-    const [available, resolved, customForClient] = await Promise.all([
-      getAvailableBudgetMethods(env),
+    const [resolved, customForClient] = await Promise.all([
       resolveClientBudgetMethodDetailed(env, user.id),
-      customAvailableForClient(env, user.id),
+      customAvailabilityForClient(env, user.id),
     ]);
     const body: MethodPickerResponse = {
       methods: BUDGET_METHODS.map((method) => ({
@@ -46,9 +46,12 @@ export async function GET() {
         name:        BUDGET_METHOD_INFO[method].name,
         description: BUDGET_METHOD_INFO[method].description,
         goodFor:     BUDGET_METHOD_INFO[method].goodFor,
-        // Custom is coach-defined: it also needs a connected coach with an
-        // active template, not just the rollout flag.
-        available:   method === "custom" ? customForClient : available.includes(method),
+        // All methods are live (Sprint 5 removed the rollout flags); custom
+        // alone still needs a connected coach with an active template. The
+        // reason ('requires_coach' | 'no_coach_template') drives the locked
+        // card's copy on both clients.
+        available:         method === "custom" ? customForClient.available : true,
+        unavailableReason: method === "custom" ? customForClient.reason : null,
       })),
       coachRecommended: resolved.allowClientChoice ? resolved.coachDefault : null,
     };
@@ -74,13 +77,7 @@ export async function POST(req: NextRequest) {
 
   const env = await getEnvAsync();
   try {
-    const [available, resolved] = await Promise.all([
-      getAvailableBudgetMethods(env),
-      resolveClientBudgetMethodDetailed(env, user.id),
-    ]);
-    if (!available.includes(parsed.data.budgetMethod)) {
-      return apiError(400, "That method isn't available yet", { code: "method_unavailable" });
-    }
+    const resolved = await resolveClientBudgetMethodDetailed(env, user.id);
     if (parsed.data.budgetMethod === "custom" && !(await customAvailableForClient(env, user.id))) {
       return apiError(400, "The custom method requires a coach with a published framework", { code: "method_unavailable" });
     }

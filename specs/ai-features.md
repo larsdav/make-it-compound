@@ -13,9 +13,60 @@ them safe and cheap.
 
 ## Invariants
 
+- **AI opt-out is honored on every user-data AI surface (Privacy Policy §9).**
+  `profiles.ai_opt_out` (migration 0090) is checked via `isAiOptedOut` /
+  `filterAiOptedOut` ([lib/ai/opt-out.ts](../lib/ai/opt-out.ts), KV-cached
+  5 min, fail-open) and every surface that would put the user's transaction
+  or budget data into a prompt/embedding serves its deterministic fallback
+  instead. Gates: the four `lib/ai/summaries` public functions (session prep
+  → null, spending summary → null, anomaly → templated text, re-engagement →
+  `REENGAGE_FALLBACK`), `generateInsight`, `narrateForecastWeek`,
+  `answerQuestion` (returns `AI_OPT_OUT_MESSAGE`), Plaid-sync categorization
+  (rules + PFC still apply; model pass skipped), the three method mappers'
+  `mapUnmapped*` + custom `recategorizeRecentTransactions`,
+  `upsertTransactionEmbeddings` (rows filtered) + `searchTransactions` (ids
+  filtered — covers household partners and coach search), the health
+  narrative (route persists `fallbackNarrative`), `generateTeenSummary`
+  (gates on the link OWNER), `buildSessionBrief` (no suggested topics),
+  bulk-outreach personalization (literal template), the monthly-report
+  narrative and nudge subject (their `useAi` flags). The note summarizer is
+  NOT gated — it processes the coach's own authored note, not client
+  transaction data. **A new AI surface that reads user financial data MUST
+  add this check** and serve a deterministic fallback. The flag is set by
+  the admin from `/admin/users` (audited `admin.ai_opt_out.toggle`) after an
+  emailed request; pre-existing Gateway/KV cached outputs may serve until
+  they expire (≤7 days).
 - **User isolation in Vectorize is mandatory.** Every `env.VECTORIZE.query()` call
-  MUST include `filter: { userId: { $eq: userId } }`. There is no row-level
-  security in Vectorize — the filter is the only thing separating users.
+  MUST include `filter: { userId: { $eq: userId } }` (or `$in` over verified
+  household member ids). There is no row-level security in Vectorize — the
+  filter is the only thing separating users.
+- **Transaction embeddings carry method context (Gap 9).** The vector id is the
+  ledger `transactions.id`; metadata is `{ userId, type:'transaction', merchant,
+  category, amount, date }` plus, when known, `budgetMethod` /
+  `bucketOrCategory` / `methodSpecificId` resolved by
+  `resolveTransactionMappings` ([lib/budget-methods/mapping.ts](../lib/budget-methods/mapping.ts)).
+  Null method fields are OMITTED (Vectorize rejects null metadata) — the
+  search-side fallback finds them. Write paths: the Plaid sync upsert
+  (fire-and-forget, never blocks sync), `refreshTransactionEmbeddings` after
+  every mapping write (manual pill routes, the three AI mapping passes,
+  override-recat), the durable full-history re-index after a method change or
+  restore (Gap 11: `lib/budget-methods/reindex.ts` — `vectorize_reindex_user`
+  on PLAID_QUEUE, ≤50 rows/delivery with an id cursor, self-re-enqueuing, KV
+  progress key `vectorize_reindex_progress:<userId>` deleted on completion,
+  `vectorize_reindex_completed` metric; replaced the inline 90-day
+  `reindexRecentTransactionEmbeddings`), and the one-time nightly backfill
+  (`src/workers/cron/vectorize-backfill.ts`, ≤500 txns/run, KV completion flag
+  `vectorize_method_backfill_complete`). Plaid removals delete the vectors.
+- **Semantic transaction search is method-scoped with an unmapped fallback.**
+  `searchTransactions` (lib/ai/embeddings.ts) runs a method-filtered query
+  merged with an unfiltered same-user query — method-scoped hits rank first,
+  unmapped/new transactions stay findable, and zero method-scoped hits degrade
+  to the user's full results rather than empty. Consumer search scopes to the
+  CALLER's resolved method; the coach mirror scopes to the CLIENT's. The
+  history note: the original (method-blind) pipeline was deleted 2026-05-28
+  (commit 45d44bb3) while the docs still listed it live; it was rebuilt
+  method-aware 2026-06-11 — vectors from the gap window are restored by the
+  backfill cron.
 - **Every AI call has a deterministic fallback.** An AI call MUST NEVER block page
   render or a critical path. On model failure, show a templated message.
 - **Privacy.** Financial data stays inside Cloudflare's network. Session notes are
@@ -61,7 +112,7 @@ them safe and cheap.
 | Coach bulk outreach personalization | `gemma-4-26b-a4b-it` (`AI_MODELS.summarize`) | `/coach/outreach` | No |
 | Ask Compound — classify | `qwen3-30b-a3b-fp8` (`AI_MODELS.classify`) | `POST /api/ask` step 1 (`lib/ai/ask.ts`) | KV 1h per sha256(question + sorted category names) |
 | Ask Compound — answer | `gpt-oss-120b` (`AI_MODELS.reasoning`) | `POST /api/ask` step 2 → `/app/ask` + mobile `ask.tsx` | No (per-user gated) |
-| Semantic transaction search | `bge-base-en-v1.5` + Vectorize | Transaction search bar | Vectorize index |
+| Semantic transaction search | `bge-base-en-v1.5` + Vectorize | "Smart matches" panel on `/app/transactions` (`POST /api/app/transactions/search`) + coach mirror (`POST /api/coach/clients/[id]/transactions/search`) | Vectorize index; embed text gateway-cached 30d |
 | Sanity content search | `bge-base-en-v1.5` + Vectorize | Marketing site search | Vectorize index |
 | Teen budget summary | `llama-3.1-8b-instruct-fast` | Family share link | KV 1mo |
 

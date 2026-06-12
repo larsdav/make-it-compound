@@ -4,6 +4,7 @@ import { headers } from "next/headers";
 import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
 import { approveCoachApplication, rejectCoachApplication } from "@/lib/coach/applications";
+import { BUDGET_METHOD_INFO } from "@/lib/budget-methods/types";
 import { sendCoachApprovedEmail, sendCoachApplicationRejectedEmail } from "@/lib/email";
 import { auditAction } from "@/lib/audit";
 import { logger } from "@/lib/log";
@@ -56,6 +57,11 @@ export async function adminApproveCoach(coachId: string): Promise<AdminActionRes
       email:          coachRow.email,
       coachName:      coachRow.display_name,
       connectionCode: approval.connectionCode,
+      // Neutral display name of their application answer; null/undefined
+      // (answered "Not sure yet" or re-approval) omits the method line.
+      methodName: approval.preferredBudgetMethod
+        ? BUDGET_METHOD_INFO[approval.preferredBudgetMethod].name
+        : null,
     }).catch((e) => log.error("coach_approved_email_failed", { coachId, err: e }));
   }
 

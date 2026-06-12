@@ -5,9 +5,11 @@
  * One ACTIVE template per coach (partial unique index). Bucket ids are
  * STABLE across edits: the builder round-trips ids, and a save matches
  * incoming buckets to existing rows by id. Buckets removed from the payload
- * are soft-archived when any client mapping references them ("Archived
- * bucket" label downstream) and hard-deleted only when nothing does —
- * historical transaction mappings must always stay resolvable.
+ * are soft-archived when any client mapping OR personalized target references
+ * them ("Archived bucket" label downstream) and hard-deleted only when
+ * nothing does — historical transaction mappings must always stay resolvable.
+ * Removals that affect clients are surfaced to the coach first (409
+ * `buckets_in_use` via removedBucketsInUse, Gap 11).
  *
  * Behavioral contract: specs/budget-methods.md (Sprint 4).
  */
@@ -216,7 +218,7 @@ export async function dbListBuckets(db: D1Queryable, templateId: string): Promis
  * Existing buckets are matched by id (updated in place — keeps mappings and
  * client targets attached); payload buckets without an id are inserted;
  * existing buckets missing from the payload are soft-archived when any
- * mapping references them, hard-deleted otherwise.
+ * mapping or client target references them, hard-deleted otherwise.
  */
 export async function dbUpsertTemplate(
   db: D1Queryable,
@@ -230,16 +232,25 @@ export async function dbUpsertTemplate(
   const incomingIds = new Set(input.buckets.map((b) => b.id).filter((id): id is string => !!id));
   const removedIds = [...existingIds].filter((id) => !incomingIds.has(id));
 
-  // Removed buckets with mappings are archived, never deleted — historical
-  // transaction mappings must stay resolvable.
+  // Removed buckets that any client still uses — transaction mappings OR
+  // personalized budget targets (Gap 11) — are archived, never deleted:
+  // historical mappings must stay resolvable and target rows must keep a
+  // bucket to resolve against (bucket_id is app-enforced, no FK).
   const removedWithMappings = new Set<string>();
   if (removedIds.length > 0) {
     const ph = removedIds.map(() => "?").join(",");
-    const { results } = await db
-      .prepare(`SELECT DISTINCT bucket_id FROM custom_method_mappings WHERE bucket_id IN (${ph})`)
-      .bind(...removedIds)
-      .all<{ bucket_id: string }>();
-    for (const r of results ?? []) removedWithMappings.add(r.bucket_id);
+    const [mappings, targets] = await Promise.all([
+      db
+        .prepare(`SELECT DISTINCT bucket_id FROM custom_method_mappings WHERE bucket_id IN (${ph})`)
+        .bind(...removedIds)
+        .all<{ bucket_id: string }>(),
+      db
+        .prepare(`SELECT DISTINCT bucket_id FROM custom_method_bucket_targets WHERE bucket_id IN (${ph})`)
+        .bind(...removedIds)
+        .all<{ bucket_id: string }>(),
+    ]);
+    for (const r of mappings.results ?? []) removedWithMappings.add(r.bucket_id);
+    for (const r of targets.results ?? []) removedWithMappings.add(r.bucket_id);
   }
 
   const stmts = [
@@ -294,4 +305,54 @@ export async function dbUpsertTemplate(
   ];
   await db.batch(stmts);
   return { templateId };
+}
+
+export interface RemovedBucketUsage {
+  id: string;
+  name: string;
+  /** Distinct clients with a personalized target and/or transaction
+   *  mappings on this bucket. */
+  clientCount: number;
+}
+
+/**
+ * Which of the buckets a template save would REMOVE are still in active use
+ * by clients (personalized targets or transaction mappings)? The route warns
+ * the coach (409 `buckets_in_use`) before the first save attempt; an
+ * acknowledged re-save proceeds and dbUpsertTemplate soft-archives them
+ * (Gap 11). Buckets nobody uses return no entry — they hard-delete silently.
+ */
+export async function removedBucketsInUse(
+  db: D1Queryable,
+  existing: CustomTemplateRow | null,
+  input: CustomTemplateInput,
+): Promise<RemovedBucketUsage[]> {
+  if (!existing) return [];
+  const incomingIds = new Set(input.buckets.map((b) => b.id).filter((id): id is string => !!id));
+  const removed = existing.buckets.filter((b) => !b.isArchived && !incomingIds.has(b.id));
+  if (removed.length === 0) return [];
+
+  const ph = removed.map(() => "?").join(",");
+  const ids = removed.map((b) => b.id);
+  const [mappings, targets] = await Promise.all([
+    db
+      .prepare(`SELECT DISTINCT bucket_id, user_id FROM custom_method_mappings WHERE bucket_id IN (${ph})`)
+      .bind(...ids)
+      .all<{ bucket_id: string; user_id: string }>(),
+    db
+      .prepare(`SELECT DISTINCT bucket_id, user_id FROM custom_method_bucket_targets WHERE bucket_id IN (${ph})`)
+      .bind(...ids)
+      .all<{ bucket_id: string; user_id: string }>(),
+  ]);
+
+  const clientsByBucket = new Map<string, Set<string>>();
+  for (const r of [...(mappings.results ?? []), ...(targets.results ?? [])]) {
+    let set = clientsByBucket.get(r.bucket_id);
+    if (!set) clientsByBucket.set(r.bucket_id, (set = new Set()));
+    set.add(r.user_id);
+  }
+
+  return removed
+    .filter((b) => (clientsByBucket.get(b.id)?.size ?? 0) > 0)
+    .map((b) => ({ id: b.id, name: b.name, clientCount: clientsByBucket.get(b.id)!.size }));
 }

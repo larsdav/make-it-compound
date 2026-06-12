@@ -22,6 +22,7 @@
 
 import type { CompoundEnv } from "@/lib/db/env";
 import { aiRunGatewayOpts } from "@/lib/ai/gateway";
+import { isAiOptedOut } from "@/lib/ai/opt-out";
 import { aiBudgetExhausted, recordAiCalls } from "@/lib/ai/budget";
 import { logger } from "@/lib/log";
 import {
@@ -169,6 +170,8 @@ export async function mapUnmappedToCustomBuckets(
   source: CustomMappingSource = "ai",
 ): Promise<number> {
   if (unmapped.length === 0) return 0;
+  // AI opt-out (Privacy Policy §9) — transactions stay unmapped for manual review.
+  if (await isAiOptedOut(userId, env)) return 0;
   const setup = await dbGetCustomClientSetup(env.DB_CORE, userId);
   if (!setup) return 0;
 
@@ -192,5 +195,13 @@ export async function mapUnmappedToCustomBuckets(
     if (r.bucketId) inserts.push({ transactionId: txnId, bucketId: r.bucketId, confidence: r.confidence, source });
   }
   await dbInsertAiCustomMappings(env.DB_CORE, userId, inserts);
+  if (inserts.length > 0) {
+    // Re-stamp semantic-search metadata for the newly mapped rows
+    // (best-effort — never blocks the mapping pass).
+    void import("@/lib/budget-methods/mapping")
+      .then(({ refreshTransactionEmbeddings }) =>
+        refreshTransactionEmbeddings(env, userId, inserts.map((i) => i.transactionId)))
+      .catch(() => { /* covered by the nightly backfill */ });
+  }
   return inserts.length;
 }

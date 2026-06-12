@@ -3,7 +3,6 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
-import { isCustomEnabled } from "@/lib/budget-methods/availability";
 import { dbGetTemplateForCoach } from "@/lib/budget-methods/custom/templates";
 import PageShell from "@/components/app/PageShell";
 import PageHeader from "@/components/app/PageHeader";
@@ -19,9 +18,8 @@ export const dynamic = "force-dynamic";
 /**
  * /coach/settings/methodology/custom — the custom-method template builder
  * (Sprint 4): the coach's own framework name + description and its bucket
- * structure. Gated on the `flag:budget_methodology_custom` KV flag. Editing
- * the template never cascades onto existing clients (they keep their setup
- * snapshots; color is the one live-read field).
+ * structure. Editing the template never cascades onto existing clients (they
+ * keep their setup snapshots; color is the one live-read field).
  */
 export default async function CustomMethodBuilderPage() {
   const supabase = await createClient();
@@ -29,15 +27,11 @@ export default async function CustomMethodBuilderPage() {
   if (!user) redirect("/login");
 
   const env = await getEnvAsync();
-  const [profile, flagEnabled] = await Promise.all([
-    env.DB_CORE
-      .prepare("SELECT role FROM profiles WHERE id = ? LIMIT 1")
-      .bind(user.id)
-      .first<{ role: string | null }>(),
-    isCustomEnabled(env),
-  ]);
+  const profile = await env.DB_CORE
+    .prepare("SELECT role FROM profiles WHERE id = ? LIMIT 1")
+    .bind(user.id)
+    .first<{ role: string | null }>();
   if (profile?.role !== "coach" && profile?.role !== "admin") redirect("/app");
-  if (!flagEnabled) redirect("/coach/settings/methodology");
 
   const template = await dbGetTemplateForCoach(env.DB_CORE, user.id);
 

@@ -83,6 +83,9 @@ CREATE TABLE IF NOT EXISTS profiles (
   coach_agreement_accepted_ip TEXT,
   coach_agreement_accepted_ua  TEXT,
   coach_agreement_content_hash TEXT,
+  -- AI processing opt-out (migration 0090; Privacy Policy §9). When 1, every
+  -- AI surface serves its deterministic fallback (lib/ai/opt-out.ts).
+  ai_opt_out              INTEGER NOT NULL DEFAULT 0,
   created_at              TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   updated_at              TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
@@ -926,6 +929,34 @@ CREATE INDEX IF NOT EXISTS idx_goal_contributions_user
 -- ALTER TABLE coach_profiles ADD COLUMN brand_tagline     TEXT;    -- ≤80 chars
 -- brand_color was added in 0033 and dropped in 0081 (it repainted a connected
 -- client's whole portal off-brand — too much blast radius). Logo + tagline only.
+
+-- ── coach_profiles: application methodology preference ─────────────────────
+-- Applied via src/db/migrations/0091_coach_onboarding.sql. Optional answers on
+-- /coaches/apply; NULL = "Not sure yet" / unanswered. On approval they seed
+-- coach_settings (fallback plan_ahead / 0; 'custom' also falls back to
+-- plan_ahead until the coach publishes a template).
+-- ALTER TABLE coach_profiles ADD COLUMN preferred_budget_method TEXT
+--   CHECK (preferred_budget_method IN ('plan_ahead','zero_based','fifty_thirty_twenty','custom'));
+-- ALTER TABLE coach_profiles ADD COLUMN preferred_allow_client_choice INTEGER
+--   CHECK (preferred_allow_client_choice IN (0,1));
+
+-- ── coach_onboarding_progress ───────────────────────────────────────────────
+-- Migration 0091. One row per approved coach: the post-approval first-run
+-- checklist on /coach. Steps flip to 1 as side effects of the real actions;
+-- completed_at non-null = done or dismissed, never shown again. Coaches
+-- approved before 0091 get a row backfilled with completed_at = now on first
+-- dashboard load so the checklist never appears retroactively.
+CREATE TABLE IF NOT EXISTS coach_onboarding_progress (
+  id                            TEXT PRIMARY KEY,
+  coach_id                      TEXT NOT NULL UNIQUE REFERENCES profiles(id) ON DELETE CASCADE,
+  step_methodology_set          INTEGER NOT NULL DEFAULT 0,
+  step_custom_template_created  INTEGER NOT NULL DEFAULT 0,  -- only relevant when method is custom
+  step_first_client_invited     INTEGER NOT NULL DEFAULT 0,
+  step_first_session_note       INTEGER NOT NULL DEFAULT 0,
+  completed_at                  TEXT,
+  created_at                    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at                    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
 
 -- ── mfa_recovery_codes ────────────────────────────────────────────────────
 -- Added in migration 0007. PBKDF2-hashed one-time-use codes for MFA fallback

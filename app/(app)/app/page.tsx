@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { getRequestUser } from "@/lib/auth/request-user";
 import { getRequestProfile } from "@/lib/auth/request-profile";
@@ -24,7 +25,11 @@ import { fmtDelta, fmtPct, fmtCents as fmt } from "@/lib/format";
 import { getMonthBoundaries } from "@/lib/month-boundaries";
 import PageShell from "@/components/app/PageShell";
 import PageHeader from "@/components/app/PageHeader";
-import { getDismissedHints } from "@/lib/hints";
+import { gapReviewHintKey, getDismissedHints } from "@/lib/hints";
+import { parseGapReview } from "@/lib/budget-methods/method-change";
+import { setupGuardRedirect } from "@/lib/budget-methods/migration";
+import { BUDGET_METHOD_INFO, METHOD_ONBOARDING_PATH, IMPLEMENTED_METHODS } from "@/lib/budget-methods/types";
+import ProactiveHint from "@/components/app/ProactiveHint";
 import { getCachedInsight } from "@/lib/ai/insight-cache";
 import { getSeededHealthScore } from "@/lib/health-score-seed";
 import ZeroBasedDashboard from "@/components/dashboard/zero-based/ZeroBasedDashboard";
@@ -114,10 +119,20 @@ export default async function AppDashboard() {
   // a completed zero-based setup, the method's dashboard view renders below
   // the stat strip. (Display keys off the setup row; the full resolver is
   // for onboarding routing.)
+  // NOTE: always filter archived_at IS NULL — archived rows are historical
+  // setups from method changes and must not appear in active views
   const budgetSetupP = env.DB_CORE
-    .prepare("SELECT budget_method, completed_at FROM budget_setup WHERE user_id = ? LIMIT 1")
+    .prepare("SELECT budget_method, completed_at, method_data FROM budget_setup WHERE user_id = ? AND archived_at IS NULL LIMIT 1")
     .bind(userId)
-    .first<{ budget_method: string; completed_at: string | null }>();
+    .first<{ budget_method: string; completed_at: string | null; method_data: string | null }>();
+
+  // Existing-user migration guard (migration 0089): role + the one-time
+  // welcome-back prompt stamp, read alongside the setup row. One PK read.
+  const migrationGuardP = env.DB_CORE
+    .prepare("SELECT role, setup_prompted_at FROM profiles WHERE id = ? LIMIT 1")
+    .bind(userId)
+    .first<{ role: string | null; setup_prompted_at: string | null }>()
+    .catch(() => null);
 
   const goalsResP = env.DB_CORE.prepare(
     `SELECT g.id, g.name, g.type, g.emoji, g.target_amount_cents, g.current_amount_cents,
@@ -200,16 +215,49 @@ export default async function AppDashboard() {
   const [
     accountsRes, currentMonthTxns, budgetsRaw, goalsRes, snapshotsRes,
     cachedCategories, upcomingRecurring, winRow, winDismissedRaw,
-    seededInsight, seededHealthScore, budgetSetupRow,
+    seededInsight, seededHealthScore, budgetSetupRow, migrationGuardRow,
   ] = await Promise.all([
     accountsResP, currentMonthTxnsP, budgetsRawP, goalsResP, snapshotsResP,
     cachedCategoriesP, upcomingRecurringP, winRowP, winDismissedRawP,
     seededInsightP, seededHealthScoreP, budgetSetupP.catch(() => null),
+    migrationGuardP,
   ]);
+
+  // Universal setup fallback: a consumer with NO active budget_setup row
+  // never sees a method-less dashboard — first visit goes to the one-time
+  // welcome-back interstitial, later visits to the method picker (which
+  // routes locked/resuming users into their flow). A row in progress keeps
+  // the Sprint-5 "Setup in progress" card below instead.
+  if (migrationGuardRow) {
+    const guardTarget = setupGuardRedirect({
+      role:            migrationGuardRow.role,
+      hasActiveSetup:  !!budgetSetupRow,
+      setupPromptedAt: migrationGuardRow.setup_prompted_at,
+    });
+    if (guardTarget) redirect(guardTarget);
+  }
 
   const showZeroBased = budgetSetupRow?.budget_method === "zero_based" && !!budgetSetupRow.completed_at;
   const showFiftyThirtyTwenty = budgetSetupRow?.budget_method === "fifty_thirty_twenty" && !!budgetSetupRow.completed_at;
   const showCustom = budgetSetupRow?.budget_method === "custom" && !!budgetSetupRow.completed_at;
+
+  // Mid-method-change "Setup in progress" state (Sprint 5): the active setup
+  // row exists but isn't complete — never a blank method section.
+  const setupInProgressMethod =
+    budgetSetupRow && !budgetSetupRow.completed_at &&
+    (IMPLEMENTED_METHODS as readonly string[]).includes(budgetSetupRow.budget_method)
+      ? (budgetSetupRow.budget_method as (typeof IMPLEMENTED_METHODS)[number])
+      : null;
+
+  // Post-restore gap review (Sprint 5): transactions dated between the
+  // archive and the restore were mapped under the abandoned method — flag
+  // them for manual review (never auto-remapped). Dismissible per restore.
+  const gapReview = budgetSetupRow?.completed_at
+    ? parseGapReview(budgetSetupRow.method_data)
+    : null;
+  const dismissedHintsForGap = gapReview ? await dismissedHintsP : null;
+  const showGapReview =
+    !!gapReview && !dismissedHintsForGap?.has(gapReviewHintKey(gapReview.gap_review_to));
 
   const accounts = accountsRes.results ?? [];
   const goals = goalsRes.results ?? [];
@@ -356,6 +404,38 @@ export default async function AppDashboard() {
         <BudgetHealthScore initialData={seededHealthScore ?? undefined} />
         <SpendingInsightCard initialData={seededInsight ?? undefined} />
       </div>
+
+      {/* ── Mid-method-change setup state (Sprint 5) ── */}
+      {setupInProgressMethod && (
+        <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-6">
+          <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Setup in progress</p>
+          <h2 className="text-lg font-bold text-brand-black dark:text-ink-50">
+            You&apos;re setting up {BUDGET_METHOD_INFO[setupInProgressMethod].name}
+          </h2>
+          <p className="text-sm text-gray-500 dark:text-ink-50/65 leading-relaxed mt-1">
+            Pick up where you left off — the flow resumes at your last completed step.
+          </p>
+          <Link
+            href={METHOD_ONBOARDING_PATH[setupInProgressMethod]}
+            className="inline-block mt-4 px-4 py-2 rounded-xl text-sm font-semibold bg-brand-green dark:bg-pine-deep text-white hover:opacity-90 transition-opacity"
+          >
+            Continue setup
+          </Link>
+        </div>
+      )}
+
+      {/* ── Post-restore gap review (Sprint 5) ── */}
+      {showGapReview && gapReview && (
+        <ProactiveHint
+          hintKey={gapReviewHintKey(gapReview.gap_review_to)}
+          title="Some transactions need to be categorized"
+          tone="warning"
+        >
+          Transactions from {gapReview.gap_review_from} to {gapReview.gap_review_to} came
+          in while you were trying a different budget method, so they aren&apos;t sorted
+          into your restored plan. Review them when you have a moment — nothing was lost.
+        </ProactiveHint>
+      )}
 
       {/* ── Zero-based budget view (method-aware; Sprint 2) ── */}
       {showZeroBased && <ZeroBasedDashboard />}

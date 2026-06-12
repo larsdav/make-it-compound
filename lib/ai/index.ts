@@ -16,15 +16,21 @@ export type { CategorizationResult, CategorizationInput } from "./categorize";
 
 export {
   generateEmbedding,
+  generateEmbeddings,
   indexSanityContent,
   deleteSanityContent,
   searchContent,
+  upsertTransactionEmbeddings,
+  deleteTransactionEmbeddings,
+  searchTransactions,
 } from "./embeddings";
 export type {
   ContentEmbeddingInput,
   ContentSearchResult,
   ContentType,
   ContentTier,
+  TransactionEmbeddingInput,
+  TransactionSearchHit,
 } from "./embeddings";
 
 export { generateReengagementEmail } from "./reengage";

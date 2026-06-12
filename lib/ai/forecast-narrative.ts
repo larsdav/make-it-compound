@@ -12,6 +12,7 @@
 import type { CompoundEnv } from "@/lib/db/env";
 import { aiRunGatewayOpts } from "./gateway";
 import { withAiBudget } from "./budget";
+import { isAiOptedOut } from "./opt-out";
 
 const MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
 const TTL_SECONDS = 7 * 24 * 60 * 60; // 7 days
@@ -39,6 +40,9 @@ export async function narrateForecastWeek(
   ctx: ForecastWeekContext,
   env: CompoundEnv,
 ): Promise<string> {
+  // AI opt-out — the forecast still renders, with the deterministic line.
+  if (await isAiOptedOut(userId, env)) return fallback(ctx);
+
   const cacheKey = `ai:forecast:${userId}:${ctx.weekStartDate}:${fingerprint(ctx)}`;
   const cached = await env.KV_CACHE.get(cacheKey);
   if (cached) return cached;

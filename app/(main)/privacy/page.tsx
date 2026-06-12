@@ -8,7 +8,7 @@ export const metadata: Metadata = {
     "How Make It Compound collects, uses, and protects your personal information — including financial data in the client portal.",
 };
 
-const LAST_UPDATED = "June 9, 2026";
+const LAST_UPDATED = "June 11, 2026";
 const CONTACT_EMAIL = "hello@makeitcompound.com";
 
 export default function Privacy() {
@@ -110,6 +110,39 @@ export default function Privacy() {
                 that you enter manually.
               </li>
               <li>
+                <strong>Budget method and financial planning data</strong> — In
+                addition to bank transaction data, Compound stores financial
+                planning data you create directly: which budgeting methodology
+                you use, your stated monthly income, fixed bill schedules
+                (merchant, amount, due day), sinking funds (savings goals with
+                monthly contributions and annual targets), your budget
+                categories or buckets and their spending targets, and the
+                assignment of each transaction to a category or bucket
+                (whether you assigned it manually, a rule assigned it, or our
+                AI suggested it — we record which). If your coach uses a
+                custom budgeting framework, your setup also includes a copy
+                of your coach&apos;s category structure taken at setup time.
+                This is data you (or your coach) created — it is not raw bank
+                data, and it is stored in our systems like the rest of your
+                portal data.
+              </li>
+              <li>
+                <strong>Budget method change history</strong> — When you (or
+                your coach) change which budgeting methodology you use, we
+                record the change: the previous method, the new method, who
+                made the change, and when. We keep this history for customer
+                support (including restoring a previous setup if you change
+                your mind) and for product analytics; see Section 8 for
+                retention.
+              </li>
+              <li>
+                <strong>Household data</strong> — If you invite a partner or
+                family member to share your budget (up to six people per
+                household), we store the email address you invite and record
+                the household relationship for both the owner and each member.
+                What household members can see is described in Section 4.
+              </li>
+              <li>
                 <strong>Profile information</strong> — Your name, household size,
                 and estimated monthly income that you provide during onboarding.
               </li>
@@ -173,18 +206,47 @@ export default function Privacy() {
                 annotate your financial picture to provide personalized coaching guidance.
               </li>
               <li>
+                <strong>Client portal only — budget method personalization:</strong>{" "}
+                We use your selected budgeting methodology to determine how
+                your transactions are categorized, how your dashboard is laid
+                out, and how AI-generated summaries are worded. Your method
+                selection is part of your portal data and is never shared with
+                third parties or used for advertising.
+              </li>
+              <li>
                 <strong>Client portal only — AI features:</strong> Process your
-                transaction data with artificial-intelligence models to power
-                in-app features: automatic transaction categorization, spending
-                observations and summaries, anomaly alerts, natural-language
-                search over your transactions, and (for coaches) pre-session
-                briefs. These models run on <strong>Cloudflare Workers AI</strong>{" "}
+                transaction data (merchant name, amount, date, category) with
+                artificial-intelligence models to power in-app features:
+                automatic transaction categorization, assignment of
+                transactions to your budget method&apos;s categories or
+                buckets, spending observations and summaries, anomaly alerts,
+                natural-language search over your transactions, and (for
+                coaches) pre-session briefs. Your budget setup data — your
+                method, categories or buckets, targets, and recent spending
+                against them — is also included when generating method-aware
+                summaries and your coach&apos;s session-prep brief. If your
+                coach uses a custom budgeting framework, the AI prompt
+                includes your coach&apos;s bucket names, descriptions, and
+                example transactions, because those define your categories.
+                These models run on <strong>Cloudflare Workers AI</strong>{" "}
                 — Cloudflare&apos;s AI infrastructure — which means the model
                 processing your transaction descriptions, amounts, and merchant
                 names runs inside the same Cloudflare environment that already
-                hosts your data. We do not use your data to train AI models, and
-                we do not send your financial data to any AI provider outside
-                Cloudflare.
+                hosts your data. Workers AI does not retain your data between
+                calls, we do not use your data to train AI models, and we do
+                not send your financial data to any AI provider outside
+                Cloudflare. To reduce processing costs, AI responses are
+                cached for a short period: categorization and bucket-mapping
+                responses for up to 7 days via Cloudflare AI Gateway, and
+                generated summaries between 1 hour and 7 days depending on
+                the feature (coach session-prep briefs for 4 hours). AI
+                category assignments are suggestions: assignments below our
+                confidence threshold are left for your manual review,
+                AI-assigned rows are flagged so you and your coach can tell
+                them apart from your own, and a manual assignment always
+                overrides the AI. In-app content generated by AI is labeled
+                as such where displayed. See Section 9 for how to opt out of
+                AI processing.
               </li>
             </ul>
             <p>
@@ -262,6 +324,27 @@ export default function Privacy() {
                 their own strict access controls and privacy commitments.
               </li>
             </ul>
+            <p>
+              <strong>Your household partner.</strong> If you invite a partner
+              to share your budget, household members see the combined
+              household view: the shared budget dashboard and setup, the
+              household transaction feed and category assignments, sinking
+              fund and goal progress, and net worth data. Each member keeps
+              their own login and their own account. A household member{" "}
+              <strong>cannot</strong>: change your budgeting methodology
+              (budget setup is per-person), disconnect your bank accounts
+              (bank connections belong to the person who linked them), change
+              your subscription, see your Plaid credentials, or read your
+              coach&apos;s private session notes (those are visible to no one
+              but the coach — see Section 11). The household owner can remove
+              any member at any time from settings; a member who wants to
+              leave can ask the owner to remove them or contact us at{" "}
+              <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>.
+              Removal ends the shared view immediately and each person keeps
+              their own data; the household membership link itself is removed
+              (we do not retain a separate record of dissolved households
+              beyond our standard audit logs).
+            </p>
 
             {/* 5. Plaid and Bank Connections */}
             <h2>5. Plaid and Bank Connections</h2>
@@ -456,6 +539,42 @@ export default function Privacy() {
                 accessible to you via the export feature.
               </li>
               <li>
+                <strong>Budget setup data</strong> — Your budget method setup
+                (method, income, fixed bills, sinking funds, categories or
+                buckets, targets, and transaction assignments) is retained for
+                as long as your account exists, like the rest of your portal
+                data. When you change budgeting methods, your previous setup
+                is <strong>archived, not deleted</strong> — that is what lets
+                you restore it if you change your mind — and archived setups
+                are erased together with everything else when you delete your
+                account. Cancelling your subscription does not delete your
+                budget setup.
+              </li>
+              <li>
+                <strong>Budget method change history</strong> — The record of
+                when you changed budgeting methods is retained for the life of
+                your account, for customer support and product improvement,
+                and is erased when you delete your account.
+              </li>
+              <li>
+                <strong>AI-generated summaries</strong> — Cached AI outputs
+                (categorization responses, spending summaries, session-prep
+                briefs) expire from our caches within hours to days (at most
+                7 days; coach session-prep briefs within 4 hours) and are
+                regenerated on demand. They are not stored long-term, with
+                two exceptions that live alongside your account data: the
+                weekly budget-health narrative and the narrative text inside
+                your monthly reports.
+              </li>
+              <li>
+                <strong>After you cancel</strong> — If you cancel a paid
+                subscription, we may send you up to two &ldquo;come
+                back&rdquo; emails (about 7 and 30 days after cancellation).
+                These follow the marketing-email rules in Section 6: each one
+                contains an unsubscribe link, and we stop if you resubscribe,
+                unsubscribe, or delete your account.
+              </li>
+              <li>
                 <strong>Account deletion</strong> — When you initiate
                 deletion from your settings, your account enters a 7-day
                 grace period during which you can cancel and restore access.
@@ -512,8 +631,25 @@ export default function Privacy() {
             <p>
               <strong>To export your data first:</strong> The same settings
               page lets you request a JSON or CSV export of every record we
-              hold for your account, delivered via a secure download link
+              hold for your account — including your budget method setup,
+              categories and buckets, targets, transaction assignments, and
+              method change history — delivered via a secure download link
               that expires in 7 days.
+            </p>
+            <p>
+              <strong>To opt out of AI processing:</strong> You can request
+              that your transaction and budget data not be processed by the
+              AI features described in Section 3 by emailing{" "}
+              <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a> with the
+              subject line &ldquo;AI Opt-Out.&rdquo; Because these features
+              are built on AI processing, opting out disables automatic
+              transaction categorization and bucket mapping, spending
+              summaries and observations, anomaly narration,
+              natural-language transaction search, and (if you work with a
+              coach) your coach&apos;s AI session-prep brief for your
+              account — you can keep using the portal with manual
+              categorization. We will confirm by email when the opt-out is
+              in effect.
             </p>
             <p>
               To make any other privacy request, email us at{" "}
@@ -724,7 +860,17 @@ export default function Privacy() {
 
             <p><strong>What a connected coach can see.</strong> Read-only access to the
               client&apos;s budget, transactions, accounts, goals, and debts — the same data
-              the client sees in their own dashboard. <strong>If the client is a member
+              the client sees in their own dashboard. This includes the client&apos;s{" "}
+              <strong>budget method and full budget setup</strong>: which budgeting
+              methodology the client uses, stated monthly income, fixed bills, sinking
+              funds, budget categories or buckets and their targets, spending against
+              them, and which transaction assignments were made manually versus by AI.
+              When a client changes budgeting methods, the coach is notified (by email
+              and a dashboard flag showing the date of the change) so they can review
+              the new setup. The coach also sees <strong>AI-generated session-prep
+              summaries</strong> of the client&apos;s recent spending, which incorporate
+              the client&apos;s budget setup data and are labeled with the budgeting
+              method they describe. <strong>If the client is a member
               of a shared household, the coach sees the household&apos;s combined data</strong>{" "}
               (all household members&apos; transactions and accounts), exactly as the client
               does. Other household members are not separately notified that their data
@@ -734,9 +880,25 @@ export default function Privacy() {
               <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>.
             </p>
 
+            <p><strong>Coaches who use a custom budgeting framework.</strong> Some
+              coaches define their own budgeting framework (their own named buckets,
+              descriptions, and example transactions). If your coach assigns you to
+              their custom framework, a copy of that structure is stored with your
+              setup, your transactions are categorized into the coach&apos;s buckets
+              (including by AI, using the coach&apos;s bucket names and descriptions),
+              and your coach sees your spending organized by their framework. Edits the
+              coach later makes to their framework do not change your setup unless the
+              coach explicitly updates yours.
+            </p>
+
             <p><strong>What a connected coach cannot do.</strong> Coaches cannot create,
-              edit, or delete anything in a client&apos;s account. They cannot view another
-              coach&apos;s clients. They cannot move money, change settings, or contact
+              edit, or delete the client&apos;s financial records — with one narrow
+              exception: a coach can <strong>assign or reset the client&apos;s budgeting
+              methodology</strong> (which budgeting framework the client&apos;s setup
+              uses). A method reset archives the client&apos;s previous setup — it never
+              deletes the client&apos;s data — and starts a fresh setup on the new
+              method. Beyond that, coaches cannot view another
+              coach&apos;s clients, move money, change settings, or contact
               third parties on the client&apos;s behalf.
             </p>
 

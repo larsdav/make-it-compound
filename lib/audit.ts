@@ -114,12 +114,23 @@ export type AuditAction =
   | "budget_setup.fifty_thirty_twenty_percentages.saved"
   | "budget_setup.fifty_thirty_twenty_categories.saved"
   | "fifty_thirty_twenty.mapping.saved"
+  // Customer-initiated method change (Sprint 5)
+  | "budget_setup.method_changed"
+  | "budget_setup.restored"
+  // Forced restore over coach-removed snapshot buckets (Gap 11)
+  | "budget_setup.restored_with_stale_buckets"
+  // Existing-user migration (pre-Sprint-1 users without a budget_setup row)
+  | "budget_setup.migration_prompted"
+  | "budget_setup.migration_initialized"
   // Coach methodology (Sprint 2)
   | "coach.settings.methodology.updated"
   | "coach.client.budget_method.updated"
+  | "coach.client.method_change.acknowledged"
   | "coach.custom_method.updated"
   | "coach.custom_method.client_override"
   | "custom_method.mapping.saved"
+  // Coach post-approval onboarding checklist
+  | "coach.onboarding.dismissed"
   // Legal acceptance (versioned). The corresponding profiles row carries
   // the durable {kind}_accepted_at + {kind}_version columns; this audit
   // entry is the tamper-evident proof of when/what was accepted.
@@ -163,6 +174,7 @@ export type AuditAction =
   | "admin.feature_flag.toggle"
   | "admin.feature_flag.delete"
   | "admin.plaid_orphan.resolve"
+  | "admin.ai_opt_out.toggle"
   | "cost_alert.fired"
   // Cron lifecycle — written by the consumer worker's scheduled handler so we
   // can prove the daily cron actually ran (and which sub-tasks succeeded).
@@ -244,6 +256,7 @@ export type ResourceType =
   | "session_note"
   | "coach_subscription"
   | "coach_profile"
+  | "coach_onboarding_progress"
   | "client"
   | "share_link"
   | "active_session"

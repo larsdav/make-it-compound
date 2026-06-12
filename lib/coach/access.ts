@@ -92,6 +92,9 @@ export interface ConnectedCustomer {
   customerId: string;
   fullName: string | null;
   connectedAt: string;
+  /** When the client changed their own budget method and the coach hasn't
+   *  dismissed the review banner yet (Sprint 5); null once reviewed. */
+  methodChangedAt: string | null;
 }
 
 export async function listConnectedCustomers(coachId: string): Promise<ConnectedCustomer[]> {
@@ -99,6 +102,7 @@ export async function listConnectedCustomers(coachId: string): Promise<Connected
   const { results } = await env.DB_CORE
     .prepare(
       `SELECT cc.id, cc.customer_id, cc.accepted_at, cc.created_at,
+              cc.method_changed_at, cc.method_changed_reviewed,
               p.full_name
        FROM coach_connections cc
        LEFT JOIN profiles p ON p.id = cc.customer_id
@@ -111,6 +115,8 @@ export async function listConnectedCustomers(coachId: string): Promise<Connected
       customer_id: string;
       accepted_at: string | null;
       created_at: string;
+      method_changed_at: string | null;
+      method_changed_reviewed: number;
       full_name: string | null;
     }>();
 
@@ -119,6 +125,8 @@ export async function listConnectedCustomers(coachId: string): Promise<Connected
     customerId: row.customer_id,
     fullName: row.full_name,
     connectedAt: row.accepted_at ?? row.created_at,
+    methodChangedAt:
+      row.method_changed_at && row.method_changed_reviewed === 0 ? row.method_changed_at : null,
   }));
 }
 
@@ -178,6 +186,10 @@ export interface PendingApplication {
   practiceDescription: string | null;
   submittedAt: string | null;
   applicationStatus: string;
+  /** Methodology answer from /coaches/apply. Null = "Not sure yet"/unanswered. */
+  preferredBudgetMethod: string | null;
+  /** Client-choice answer. Null = unanswered (vs explicit yes/no). */
+  preferredAllowClientChoice: boolean | null;
 }
 
 export async function listPendingApplications(): Promise<PendingApplication[]> {
@@ -185,7 +197,8 @@ export async function listPendingApplications(): Promise<PendingApplication[]> {
   const { results } = await env.DB_CORE
     .prepare(
       `SELECT cp.id, cp.display_name, cp.email,
-              cp.practice_description, cp.submitted_at, cp.application_status
+              cp.practice_description, cp.submitted_at, cp.application_status,
+              cp.preferred_budget_method, cp.preferred_allow_client_choice
        FROM coach_profiles cp
        WHERE cp.application_status IN ('pending','rejected')
        ORDER BY cp.submitted_at ASC`,
@@ -197,6 +210,8 @@ export async function listPendingApplications(): Promise<PendingApplication[]> {
       practice_description: string | null;
       submitted_at: string | null;
       application_status: string;
+      preferred_budget_method: string | null;
+      preferred_allow_client_choice: number | null;
     }>();
 
   return (results ?? []).map((r) => ({
@@ -206,6 +221,9 @@ export async function listPendingApplications(): Promise<PendingApplication[]> {
     practiceDescription: r.practice_description,
     submittedAt: r.submitted_at,
     applicationStatus: r.application_status,
+    preferredBudgetMethod: r.preferred_budget_method,
+    preferredAllowClientChoice:
+      r.preferred_allow_client_choice === null ? null : r.preferred_allow_client_choice === 1,
   }));
 }
 

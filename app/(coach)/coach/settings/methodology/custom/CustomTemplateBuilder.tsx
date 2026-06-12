@@ -121,6 +121,9 @@ export default function CustomTemplateBuilder({ initialTemplate }: { initialTemp
   const archivedBuckets = initialTemplate?.buckets.filter((b) => b.archived) ?? [];
   const [saving, setSaving] = useState(false);
   const [warnings, setWarnings] = useState<string[]>([]);
+  /** Per-bucket "clients still use this" messages from a 409 `buckets_in_use`
+   *  save (Gap 11) — renders the Remove-anyway / Cancel confirm block. */
+  const [removalWarnings, setRemovalWarnings] = useState<string[] | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [dragKey, setDragKey] = useState<string | null>(null);
 
@@ -181,7 +184,7 @@ export default function CustomTemplateBuilder({ initialTemplate }: { initialTemp
     });
   }
 
-  async function save() {
+  async function save(acknowledgeRemovals = false) {
     setSaving(true);
     setWarnings([]);
     try {
@@ -192,6 +195,7 @@ export default function CustomTemplateBuilder({ initialTemplate }: { initialTemp
           name:        name.trim(),
           description: description.trim(),
           is_active:   isActive,
+          acknowledge_removals: acknowledgeRemovals,
           buckets: buckets.map((b, i) => ({
             ...(b.id ? { id: b.id } : {}),
             name:                 b.name.trim(),
@@ -205,10 +209,19 @@ export default function CustomTemplateBuilder({ initialTemplate }: { initialTemp
         }),
       });
       if (!res.ok) {
-        const data = (await res.json().catch(() => null)) as { error?: string } | null;
+        const data = (await res.json().catch(() => null)) as
+          | { error?: string; code?: string; issues?: string[] }
+          | null;
+        // Removing buckets clients use needs an explicit confirm (Gap 11) —
+        // show who's affected and let the coach remove anyway or cancel.
+        if (res.status === 409 && data?.code === "buckets_in_use") {
+          setRemovalWarnings(data.issues ?? []);
+          return;
+        }
         toast.error(data?.error ?? "Couldn't save your template. Please try again.");
         return;
       }
+      setRemovalWarnings(null);
       const body = (await res.json()) as CoachCustomTemplateResponse;
       setWarnings(body.warnings ?? []);
       if (body.template) {
@@ -293,6 +306,38 @@ export default function CustomTemplateBuilder({ initialTemplate }: { initialTemp
           <p className="text-xs text-gray-500 dark:text-ink-50/65">
             Tip: at least 3 example transactions per bucket makes automatic sorting much more accurate.
           </p>
+        )}
+
+        {/* Removing buckets clients use — explicit confirm (Gap 11) */}
+        {removalWarnings !== null && (
+          <div className="rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/40 p-4 space-y-3" role="alert">
+            <p className="text-sm font-semibold text-amber-800 dark:text-amber-200">
+              Clients are still using buckets you&apos;re removing
+            </p>
+            <ul className="space-y-1">
+              {removalWarnings.map((w) => (
+                <li key={w} className="text-xs text-amber-800 dark:text-amber-200 leading-relaxed">• {w}</li>
+              ))}
+            </ul>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void save(true)}
+                disabled={saving}
+                className="px-3 py-2 rounded-lg text-xs font-semibold bg-amber-600 text-white hover:opacity-90 transition-opacity disabled:opacity-50 min-h-[36px]"
+              >
+                {saving ? "Saving…" : "Remove anyway"}
+              </button>
+              <button
+                type="button"
+                onClick={() => setRemovalWarnings(null)}
+                disabled={saving}
+                className="px-3 py-2 rounded-lg text-xs font-semibold text-amber-800 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-900/30 transition-colors disabled:opacity-50 min-h-[36px]"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
         )}
 
         <div className="flex items-center gap-2 pt-1">

@@ -14,6 +14,7 @@
 import type { CompoundEnv } from "@/lib/db/env";
 import { aiRunGatewayOpts } from "./gateway";
 import { withAiBudget } from "./budget";
+import { isAiOptedOut } from "./opt-out";
 
 const MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
 
@@ -38,9 +39,13 @@ function fallback(ctx: TeenSummaryContext): string {
 
 export async function generateTeenSummary(
   shareId: string,
+  ownerId: string,
   ctx: TeenSummaryContext,
   env: CompoundEnv,
 ): Promise<string> {
+  // AI opt-out gates on the link OWNER — it is their household's data.
+  if (await isAiOptedOut(ownerId, env)) return fallback(ctx);
+
   const cacheKey = `ai:teen-summary:${shareId}:${monthKey()}`;
   const cached = await env.KV_CACHE.get(cacheKey);
   if (cached) return cached;

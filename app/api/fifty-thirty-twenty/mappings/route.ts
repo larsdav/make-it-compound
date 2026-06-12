@@ -51,6 +51,10 @@ export async function POST(req: NextRequest) {
     }
 
     await dbUpsertBucketMapping(core, user.id, parsed.data.transactionId, parsed.data.bucket, categoryId, "manual");
+    // Re-stamp the semantic-search metadata with the new bucket (best-effort).
+    void import("@/lib/budget-methods/mapping")
+      .then(({ refreshTransactionEmbeddings }) => refreshTransactionEmbeddings(env, user.id, [parsed.data.transactionId]))
+      .catch((err) => log.warn("embedding_refresh_failed", { userId: user.id, err: String(err) }));
     void auditAction({
       userId:       user.id,
       action:       "fifty_thirty_twenty.mapping.saved",

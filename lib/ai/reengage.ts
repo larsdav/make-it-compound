@@ -122,11 +122,13 @@ async function snapshot(userId: string, env: CompoundEnv): Promise<UserSnapshot>
   }
 }
 
-const FALLBACK: ReengageCopy = {
+/** Neutral copy — the no-AI path (no spending context, model failure, or AI opt-out). */
+export const REENGAGE_FALLBACK: ReengageCopy = {
   subject: "Your budget update is waiting",
   previewText: "See what changed in your finances",
   bodyHeadline: "Your spending insights are ready",
 };
+const FALLBACK = REENGAGE_FALLBACK;
 
 export async function generateReengagementEmail(
   userId: string,

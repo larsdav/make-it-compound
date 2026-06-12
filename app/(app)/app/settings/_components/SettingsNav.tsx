@@ -14,6 +14,7 @@ const ITEMS: Item[] = [
   { href: "/app/settings/notifications", label: "Notifications", match: "prefix" },
   { href: "/app/settings/security",      label: "Security",      match: "prefix" },
   { href: "/app/settings/household",     label: "Household",     match: "prefix" },
+  { href: "/app/settings/budget-method", label: "Budget method", match: "prefix" },
   { href: "/app/settings/coach",         label: "Coach",         match: "prefix" },
   { href: "/app/settings/billing",       label: "Billing",       match: "prefix" },
   { href: "/app/settings/categories",    label: "Categories",    match: "prefix" },

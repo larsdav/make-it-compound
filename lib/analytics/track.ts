@@ -33,6 +33,9 @@ export type CompoundEvent =
   | "transaction_categorized_ai"
   | "goal_created"
   | "goal_completed"
+  // Existing-user budget-method migration (welcome-back interstitial)
+  | "budget_method_migration_initialized"
+  | "budget_method_migration_completed"
   // Ask Compound (never include the question text — userId only)
   | "ask_off_topic"
   // Coach platform

@@ -24,6 +24,7 @@ import { rateLimitKv } from "@/lib/rate-limit";
 import { enforceClientLimit } from "@/lib/coach/limits";
 import { verifyTurnstileToken } from "@/lib/turnstile";
 import { writeAuditLog, auditAction } from "@/lib/audit";
+import { markCoachOnboardingStep } from "@/lib/coach/onboarding";
 import { sendCoachConnectedEmail } from "@/lib/email";
 import { apiError, unauthorized, badRequest, notFound, rateLimited, serverError } from "@/lib/api-error";
 import { logger } from "@/lib/log";
@@ -132,6 +133,10 @@ export async function POST(req: NextRequest) {
   // Drop the cached branding so a Pro coach's "Coached by …" subtitle can
   // appear on the client's next render instead of after the 5-minute TTL.
   void invalidateBrandingForClient(user.id);
+
+  // First active connection completes the coach's onboarding "invite your
+  // first client" step (fire-and-forget; no-op after the first).
+  void markCoachOnboardingStep(coach.id, "first_client_invited");
 
   void auditAction({
     userId:       user.id,

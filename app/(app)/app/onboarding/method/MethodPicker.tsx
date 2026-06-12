@@ -2,9 +2,12 @@
 
 /**
  * Budget-method picker cards. Available methods get a "Pick this" button;
- * unimplemented/flag-disabled ones render as "Coming soon". When the user's
- * coach allows client choice, the coach's default carries a "Your coach
- * recommends this" ribbon and is visually pre-highlighted.
+ * locked ones render non-selectable with a lock icon and an explanation —
+ * custom without a coach ('requires_coach') or with a coach who hasn't
+ * published a template ('no_coach_template') — falling back to "Coming soon"
+ * when no reason is given. When the user's coach allows client choice, the
+ * coach's default carries a "Your coach recommends this" ribbon and is
+ * visually pre-highlighted.
  */
 
 import { useState } from "react";
@@ -12,20 +15,39 @@ import { useRouter } from "next/navigation";
 import { GENERIC_ERRORS } from "@/lib/errors/messages";
 import { METHOD_ONBOARDING_PATH, IMPLEMENTED_METHODS, type BudgetMethod } from "@/lib/budget-methods/types";
 
+type UnavailableReason = "requires_coach" | "no_coach_template";
+
+const UNAVAILABLE_COPY: Record<UnavailableReason, string> = {
+  requires_coach:    "Custom budgeting requires a coach. Connect with a coach to unlock this method.",
+  no_coach_template: "Your coach hasn't set up a custom template yet. Ask them to create one in their Compound settings.",
+};
+
 interface MethodCard {
   method: BudgetMethod;
   name: string;
   description: string;
   goodFor: string;
   available: boolean;
+  unavailableReason?: UnavailableReason | null;
 }
 
 export default function MethodPicker({
   methods,
   coachRecommended,
+  endpoint = "/api/onboarding/method",
+  heading = "How do you want to budget?",
+  subheading = "Pick the approach that fits how you think about money. You can always change it later with your coach.",
+  footnote = null,
 }: {
   methods: MethodCard[];
   coachRecommended: BudgetMethod | null;
+  /** Selection POST target — the welcome-back interstitial posts to the
+   *  migration initialize route instead of the onboarding one. */
+  endpoint?: string;
+  heading?: string;
+  subheading?: string;
+  /** Reassurance copy under the cards (welcome-back interstitial). */
+  footnote?: string | null;
 }) {
   const router = useRouter();
   const [picking, setPicking] = useState<BudgetMethod | null>(null);
@@ -35,7 +57,7 @@ export default function MethodPicker({
     setPicking(method);
     setError(null);
     try {
-      const res = await fetch("/api/onboarding/method", {
+      const res = await fetch(endpoint, {
         method:  "POST",
         headers: { "Content-Type": "application/json" },
         body:    JSON.stringify({ budgetMethod: method }),
@@ -58,10 +80,8 @@ export default function MethodPicker({
   return (
     <div className="w-full max-w-3xl">
       <div className="text-center mb-8">
-        <h1 className="text-2xl font-bold text-brand-black dark:text-ink-50 mb-2">How do you want to budget?</h1>
-        <p className="text-sm text-gray-500 dark:text-ink-50/65">
-          Pick the approach that fits how you think about money. You can always change it later with your coach.
-        </p>
+        <h1 className="text-2xl font-bold text-brand-black dark:text-ink-50 mb-2">{heading}</h1>
+        <p className="text-sm text-gray-500 dark:text-ink-50/65">{subheading}</p>
       </div>
 
       {error && (
@@ -78,7 +98,7 @@ export default function MethodPicker({
                 recommended
                   ? "border-brand-green ring-2 ring-brand-green/30"
                   : "border-stone-200/70 dark:border-white/8"
-              } ${!m.available ? "opacity-60" : ""}`}
+              } ${!m.available ? "opacity-60 cursor-not-allowed" : ""}`}
             >
               {recommended && (
                 <span className="self-start inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-brand-green/10 text-brand-green dark:bg-emerald-400/10 dark:text-emerald-400 mb-2">
@@ -98,6 +118,18 @@ export default function MethodPicker({
                   >
                     {picking === m.method ? "Setting up…" : "Pick this"}
                   </button>
+                ) : m.unavailableReason ? (
+                  <div
+                    className="flex items-start gap-2 px-3 py-2 rounded-xl bg-stone-100 dark:bg-ink-750 min-h-[44px]"
+                    title={UNAVAILABLE_COPY[m.unavailableReason]}
+                  >
+                    <svg aria-hidden="true" className="w-4 h-4 mt-0.5 shrink-0 text-gray-400 dark:text-ink-50/50" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+                    </svg>
+                    <span className="text-xs font-medium text-gray-500 dark:text-ink-50/65 leading-relaxed">
+                      {UNAVAILABLE_COPY[m.unavailableReason]}
+                    </span>
+                  </div>
                 ) : (
                   <span className="inline-flex items-center px-3 py-2 rounded-xl bg-stone-100 dark:bg-ink-750 text-xs font-semibold text-gray-500 dark:text-ink-50/65 min-h-[44px]">
                     Coming soon
@@ -108,6 +140,12 @@ export default function MethodPicker({
           );
         })}
       </div>
+
+      {footnote && (
+        <p className="mt-6 text-center text-sm text-gray-500 dark:text-ink-50/65 leading-relaxed">
+          {footnote}
+        </p>
+      )}
     </div>
   );
 }

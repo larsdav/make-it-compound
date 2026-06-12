@@ -15,6 +15,7 @@ import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categorie
 import type { CompoundEnv } from "@/lib/db/env";
 import { ledgerForUser } from "@/lib/db/ledger";
 import { aiRunGatewayOpts } from "@/lib/ai/gateway";
+import { isAiOptedOut } from "@/lib/ai/opt-out";
 import { scanAndEnqueue } from "./fanout-producer";
 import { recordCronRun, recordCronMetric } from "./heartbeat";
 import { logger } from "@/lib/log";
@@ -204,7 +205,9 @@ export async function nudgeOneUser(userId: string, env: NudgeEnv): Promise<void>
   const firstName  = (profile?.full_name?.split(" ")[0] ?? "there").trim() || "there";
   const status     = await budgetStatus(userId, env);
   const active     = await isRecentlyActive(userId, env);
-  const subject    = await generateSubject(env.AI, firstName, status, active);
+  // AI opt-out (Privacy Policy §9) — opted-out users get the templated subject.
+  const aiOk       = active && !(await isAiOptedOut(userId, env));
+  const subject    = await generateSubject(env.AI, firstName, status, aiOk);
   const body       = bodyFor(status, firstName);
   const unsubToken = await signUnsubToken(userId, "nudge");
 

@@ -3,6 +3,8 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { invalidateProfileCache } from "@/lib/subscription";
 import { invalidateCoachDirectoryCache } from "@/lib/coach/directory-cache";
 import { track } from "@/lib/analytics/track";
+import { ensureCoachOnboardingProgress } from "@/lib/coach/onboarding";
+import type { BudgetMethod } from "@/lib/budget-methods/types";
 import { COACH_ERRORS } from "@/lib/errors/messages";
 import { logger } from "@/lib/log";
 
@@ -17,6 +19,13 @@ export interface CoachApplicationInput {
    * Stored on coach_profiles.practice_description for admin review.
    */
   practiceDescription: string;
+  /**
+   * Optional methodology answers from /coaches/apply. Null = "Not sure yet" /
+   * unanswered — never blocks the application. On approval these seed
+   * coach_settings (specs/budget-methods.md).
+   */
+  preferredBudgetMethod: BudgetMethod | null;
+  preferredAllowClientChoice: boolean | null;
   /** Legal acceptance — recorded onto profiles + audit_log by the caller. */
   acceptance: {
     termsVersion:          string;
@@ -154,6 +163,8 @@ export async function submitCoachApplication(
   const submittedAt = new Date().toISOString();
   const applicationData = JSON.stringify({
     practiceDescription: input.practiceDescription,
+    preferredBudgetMethod: input.preferredBudgetMethod,
+    preferredAllowClientChoice: input.preferredAllowClientChoice,
     submittedAt,
   });
 
@@ -163,9 +174,10 @@ export async function submitCoachApplication(
         `INSERT INTO coach_profiles (
            id, display_name, email,
            application_status, application_data,
-           practice_description, submitted_at
+           practice_description, submitted_at,
+           preferred_budget_method, preferred_allow_client_choice
          )
-         VALUES (?, ?, ?, 'pending', ?, ?, ?)`,
+         VALUES (?, ?, ?, 'pending', ?, ?, ?, ?, ?)`,
       )
       .bind(
         userId,
@@ -174,6 +186,8 @@ export async function submitCoachApplication(
         applicationData,
         input.practiceDescription,
         submittedAt,
+        input.preferredBudgetMethod,
+        input.preferredAllowClientChoice === null ? null : input.preferredAllowClientChoice ? 1 : 0,
       )
       .run();
   } catch (err) {
@@ -187,7 +201,17 @@ export async function submitCoachApplication(
 export async function approveCoachApplication(
   applicantId: string,
   approvedById: string,
-): Promise<{ ok: boolean; connectionCode?: string; alreadyApproved?: boolean; error?: string }> {
+): Promise<{
+  ok: boolean;
+  connectionCode?: string;
+  alreadyApproved?: boolean;
+  /** The applicant's methodology answer (null = "Not sure yet"/unanswered),
+   *  set on fresh approvals only — lets the approval email name their method.
+   *  Note a 'custom' answer seeds a 'plan_ahead' DEFAULT (no template yet)
+   *  while this still reports 'custom' so the email can say so. */
+  preferredBudgetMethod?: BudgetMethod | null;
+  error?: string;
+}> {
   const env = await getEnvAsync();
 
   // Defense-in-depth: never allow self-approval. The public apply flow no
@@ -281,9 +305,43 @@ export async function approveCoachApplication(
     .bind(crypto.randomUUID(), applicantId, trialEndsAt)
     .run();
 
+  // Pre-configure methodology settings from the application answers so the
+  // coach doesn't have to discover /coach/settings/methodology on their own.
+  // ON CONFLICT DO NOTHING — never clobber settings a coach already saved.
+  // A 'custom' preference seeds 'plan_ahead': custom can't be the default
+  // before the coach publishes a template (the one remaining availability
+  // gate, lib/budget-methods/availability.ts) — the onboarding checklist
+  // walks them through creating it, after which they flip the default.
+  const application = await env.DB_CORE
+    .prepare(
+      `SELECT preferred_budget_method, preferred_allow_client_choice
+       FROM coach_profiles WHERE id = ? LIMIT 1`,
+    )
+    .bind(applicantId)
+    .first<{ preferred_budget_method: string | null; preferred_allow_client_choice: number | null }>();
+  const preferred = application?.preferred_budget_method as BudgetMethod | null | undefined;
+  const defaultMethod: BudgetMethod = preferred && preferred !== "custom" ? preferred : "plan_ahead";
+  try {
+    await env.DB_CORE
+      .prepare(
+        `INSERT INTO coach_settings (id, coach_id, default_budget_method, allow_client_choice)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT(coach_id) DO NOTHING`,
+      )
+      .bind(crypto.randomUUID(), applicantId, defaultMethod, application?.preferred_allow_client_choice ?? 0)
+      .run();
+  } catch (err) {
+    // Settings seeding is a convenience — a missing row reads as the defaults
+    // (lib/budget-methods/coach-settings.ts), so approval still succeeds.
+    log.error("approve_seed_settings_failed", { applicantId, err });
+  }
+
+  // Start the post-approval onboarding checklist (swallows its own errors).
+  await ensureCoachOnboardingProgress(applicantId);
+
   track(env, "coach_approved", { userId: applicantId, coachId: applicantId });
 
-  return { ok: true, connectionCode: code };
+  return { ok: true, connectionCode: code, preferredBudgetMethod: preferred ?? null };
 }
 
 export async function rejectCoachApplication(

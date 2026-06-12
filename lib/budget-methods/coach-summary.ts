@@ -54,12 +54,14 @@ export async function buildClientBudgetSummaries(
   for (const ids of chunk(clientIds, CHUNK)) {
     const ph = ids.map(() => "?").join(",");
 
+    // NOTE: always filter archived_at IS NULL — archived rows are historical
+    // setups from method changes and must not appear in active views
     const [setups, fixedBills, sinking] = await Promise.all([
       env.DB_CORE
         .prepare(
           `SELECT id, user_id, budget_method, setup_version, monthly_income_cents,
                   method_data, completed_at, created_at, updated_at
-           FROM budget_setup WHERE user_id IN (${ph})`,
+           FROM budget_setup WHERE user_id IN (${ph}) AND archived_at IS NULL`,
         )
         .bind(...ids)
         .all<{

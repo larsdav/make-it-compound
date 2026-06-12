@@ -30,6 +30,9 @@ export interface ClientRow {
   spentCents:    number;
   /** Budget-method rollup (null = no budget_setup row yet). */
   budgetSummary: ClientBudgetSummaryResponse | null;
+  /** When the client changed their own budget method and the coach hasn't
+   *  dismissed the review banner yet (Sprint 5); null once reviewed. */
+  methodChangedAt: string | null;
 }
 
 type Filter = "all" | "active" | "needs_attention" | "inactive";
@@ -241,6 +244,11 @@ export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
                       </button>
                     </div>
                   )}
+                  {c.methodChangedAt && (
+                    <div className="mt-3">
+                      <MethodChangedBanner clientName={c.fullName} clientId={c.customerId} changedAt={c.methodChangedAt} />
+                    </div>
+                  )}
                   {c.budgetSummary && !c.budgetSummary.setupComplete && (
                     <div className="mt-2">
                       <SetupNudgeButton clientId={c.customerId} />
@@ -310,6 +318,9 @@ export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
                         {isZeroBased && c.budgetSummary?.zeroBased && <ZeroBasedMiniBars summary={c.budgetSummary} />}
                         {isFiftyThirtyTwenty && c.budgetSummary?.fiftyThirtyTwenty && <FiftyThirtyTwentyMiniRings summary={c.budgetSummary} />}
                         {isCustom && c.budgetSummary?.custom && <CustomMiniCards summary={c.budgetSummary} />}
+                        {c.methodChangedAt && (
+                          <MethodChangedBanner clientName={c.fullName} clientId={c.customerId} changedAt={c.methodChangedAt} />
+                        )}
                         {c.budgetSummary && !c.budgetSummary.setupComplete && (
                           <SetupNudgeButton clientId={c.customerId} />
                         )}
@@ -396,6 +407,54 @@ function BudgetBadge({ health, budgetedCents, spentCents }: {
         </span>
       )}
     </span>
+  );
+}
+
+/**
+ * "Method changed — review recommended" banner on the client card (Sprint 5).
+ * Shown while coach_connections.method_changed_reviewed = 0; the dismiss
+ * button acknowledges via POST and refreshes the roster. Optimistic hide —
+ * a failed acknowledge brings it back with a toast.
+ */
+function MethodChangedBanner({ clientName, clientId, changedAt }: {
+  clientName: string | null;
+  clientId: string;
+  changedAt: string;
+}) {
+  const router = useRouter();
+  const [hidden, setHidden] = useState(false);
+  const [pending, startTransition] = useTransition();
+  if (hidden) return null;
+
+  function handleDismiss() {
+    setHidden(true);
+    startTransition(async () => {
+      try {
+        const res = await fetch(`/api/coach/clients/${clientId}/acknowledge-method-change`, { method: "POST" });
+        if (!res.ok) throw new Error("acknowledge failed");
+        router.refresh();
+      } catch {
+        setHidden(false);
+        toast.error("Couldn't dismiss the banner. Please try again.");
+      }
+    });
+  }
+
+  return (
+    <div className="flex items-start gap-2 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/40 px-3 py-2">
+      <p className="flex-1 text-xs text-amber-800 dark:text-amber-200 leading-relaxed">
+        {clientName ?? "This client"} changed methods on {fmtDate(changedAt)} — review recommended
+      </p>
+      <button
+        type="button"
+        onClick={handleDismiss}
+        disabled={pending}
+        aria-label="Dismiss method-change notice"
+        className="shrink-0 text-xs font-semibold text-amber-700 dark:text-amber-300 hover:underline disabled:opacity-50"
+      >
+        Dismiss
+      </button>
+    </div>
   );
 }
 

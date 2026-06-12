@@ -31,6 +31,41 @@ function Field(props: {
   );
 }
 
+function RadioCard(props: {
+  name:  string;
+  value: string;
+  label: string;
+  description?: string;
+}) {
+  const { name, value, label, description } = props;
+  return (
+    <label className="flex items-start gap-3 cursor-pointer rounded-xl border border-stone-200 bg-white px-4 py-3 hover:border-brand-green/50 has-[:checked]:border-brand-green has-[:checked]:ring-1 has-[:checked]:ring-brand-green">
+      <input
+        type="radio"
+        name={name}
+        value={value}
+        className="mt-0.5 w-4 h-4 border-stone-300 text-brand-green focus:ring-brand-green shrink-0"
+      />
+      <span className="min-w-0">
+        <span className="block text-sm font-semibold text-brand-black">{label}</span>
+        {description && <span className="block text-xs text-gray-500 mt-0.5 leading-relaxed">{description}</span>}
+      </span>
+    </label>
+  );
+}
+
+/** Methodology answer options. Labels stay methodology-neutral (no
+ *  trademarked method names — CLAUDE.md budget-methods rule). Both
+ *  questions are optional: they pre-configure the coach's settings on
+ *  approval and never block the application. */
+const METHOD_OPTIONS: Array<{ value: string; label: string; description: string }> = [
+  { value: "plan_ahead",          label: "Three buckets",  description: "Fixed bills, day-to-day spending, and savings set aside for big expenses." },
+  { value: "zero_based",          label: "Zero-based",     description: "Every dollar of income assigned to a category until nothing is left over." },
+  { value: "fifty_thirty_twenty", label: "50/30/20",       description: "Needs, wants, and savings at a fixed ratio." },
+  { value: "custom",              label: "Custom / My own framework", description: "You'll be able to build it into Compound after approval." },
+  { value: "not_sure",            label: "Not sure yet",   description: "No problem — you can decide after you're in." },
+];
+
 function Checkbox(props: {
   name:     string;
   required?: boolean;
@@ -115,6 +150,36 @@ export default function ApplyForm() {
         />
         <span className="text-xs text-gray-400 mt-1 block">At least 20 characters.</span>
       </label>
+
+      <fieldset className="space-y-2">
+        <legend className="text-xs font-semibold text-brand-black uppercase tracking-wider mb-1.5">
+          What Budgeting Method Do You Use with Clients?{" "}
+          <span className="normal-case font-normal text-gray-400">(optional)</span>
+        </legend>
+        {METHOD_OPTIONS.map((opt) => (
+          <RadioCard key={opt.value} name="preferredBudgetMethod" value={opt.value} label={opt.label} description={opt.description} />
+        ))}
+        <p className="text-xs text-gray-400">
+          Helps us set up your account — we&apos;ll pre-configure your default method, and you can change it any time.
+        </p>
+      </fieldset>
+
+      <fieldset className="space-y-2">
+        <legend className="text-xs font-semibold text-brand-black uppercase tracking-wider mb-1.5">
+          Do You Want Clients to Choose Their Own Method?{" "}
+          <span className="normal-case font-normal text-gray-400">(optional)</span>
+        </legend>
+        <RadioCard
+          name="clientChoice"
+          value="same"
+          label="I use the same method with all clients"
+        />
+        <RadioCard
+          name="clientChoice"
+          value="choice"
+          label="I let clients choose what works best for them"
+        />
+      </fieldset>
 
       <fieldset className="space-y-3 rounded-xl border border-stone-200 bg-stone-50 p-4">
         <legend className="px-2 text-xs font-semibold text-brand-black uppercase tracking-wider">

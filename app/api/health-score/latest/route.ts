@@ -13,8 +13,9 @@ import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized } from "@/lib/api-error";
 import { jsonPrivate } from "@/lib/http-cache";
-import type { ScoreComponents } from "@/lib/health-score";
+import { fallbackNarrative, type ScoreComponents } from "@/lib/health-score";
 import { generateHealthNarrative } from "@/lib/ai/health-narrative";
+import { isAiOptedOut } from "@/lib/ai/opt-out";
 import { getHouseholdReadScope } from "@/lib/household";
 
 export async function GET() {
@@ -67,7 +68,12 @@ export async function GET() {
   // call only fires for users who actually look at their score.
   let narrative = latest!.narrative;
   if (!narrative) {
-    narrative = await generateHealthNarrative(env, latest!.score, components);
+    // AI opt-out gates on the score row's OWNER (a household member may be
+    // viewing) — the deterministic fallbackNarrative is persisted instead,
+    // so the surface still renders.
+    narrative = (await isAiOptedOut(latest!.user_id, env))
+      ? fallbackNarrative(latest!.score)
+      : await generateHealthNarrative(env, latest!.score, components);
     // Best-effort write-back. Scope by (user_id, score_date) of the row we
     // read so a concurrent cron re-run can't clobber the wrong week. If the
     // write loses a race the worst case is a second cheap regeneration.

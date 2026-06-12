@@ -12,6 +12,7 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { sha256Hex } from "@/lib/crypto";
 import { enforceClientLimit } from "@/lib/coach/limits";
 import { dbGetCoachSettings } from "@/lib/budget-methods/coach-settings";
+import { markCoachOnboardingStep } from "@/lib/coach/onboarding";
 import { track } from "@/lib/analytics/track";
 import type { ClientInvitation } from "@/lib/types/db";
 
@@ -185,6 +186,10 @@ export async function redeemInvitation(
     )
     .bind(now, acceptingUserId, invitation.id)
     .run();
+
+  // First active connection completes the coach's onboarding "invite your
+  // first client" step (fire-and-forget; no-op after the first).
+  void markCoachOnboardingStep(invitation.coach_id, "first_client_invited");
 
   track(env, "coach_client_invitation_accepted", {
     userId:  acceptingUserId,

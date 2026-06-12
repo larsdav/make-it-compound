@@ -93,12 +93,14 @@ export function parseCustomMethodData(raw: string | null): CustomMethodData {
   return result.success ? result.data : { template_id: null, bucket_count: 0 };
 }
 
+// NOTE: always filter archived_at IS NULL — archived rows are historical
+// setups from method changes and must not appear in active views
 export async function dbGetBudgetSetup(db: D1Queryable, userId: string): Promise<BudgetSetupRow | null> {
   const row = await db
     .prepare(
       `SELECT id, user_id, budget_method, setup_version, monthly_income_cents,
               method_data, completed_at, created_at, updated_at
-       FROM budget_setup WHERE user_id = ? LIMIT 1`,
+       FROM budget_setup WHERE user_id = ? AND archived_at IS NULL LIMIT 1`,
     )
     .bind(userId)
     .first<{
@@ -130,9 +132,11 @@ export async function dbGetBudgetSetup(db: D1Queryable, userId: string): Promise
 }
 
 /**
- * Upsert the user's single budget_setup row (keyed on UNIQUE user_id),
- * merging the supplied method_data fields into whatever is already stored so
- * each onboarding step can write only its own slice.
+ * Upsert the user's single ACTIVE budget_setup row (keyed on the partial
+ * unique index user_id WHERE archived_at IS NULL — archived rows from method
+ * changes never conflict), merging the supplied method_data fields into
+ * whatever is already stored so each onboarding step can write only its own
+ * slice.
  */
 export async function dbUpsertBudgetSetup(
   db: D1Queryable,
@@ -147,8 +151,10 @@ export async function dbUpsertBudgetSetup(
   // Merge over the RAW stored JSON (not a method-coerced view) so writing a
   // zero_based field never injects Plan Ahead zero-fields into the stored
   // blob, and vice versa — each method's keys appear only when written.
+  // NOTE: always filter archived_at IS NULL — archived rows are historical
+  // setups from method changes and must not appear in active views
   const existing = await db
-    .prepare(`SELECT monthly_income_cents, method_data, completed_at FROM budget_setup WHERE user_id = ? LIMIT 1`)
+    .prepare(`SELECT monthly_income_cents, method_data, completed_at FROM budget_setup WHERE user_id = ? AND archived_at IS NULL LIMIT 1`)
     .bind(userId)
     .first<{ monthly_income_cents: number | null; method_data: string | null; completed_at: string | null }>();
   const merged: Record<string, unknown> = {
@@ -164,7 +170,7 @@ export async function dbUpsertBudgetSetup(
     .prepare(
       `INSERT INTO budget_setup (id, user_id, budget_method, monthly_income_cents, method_data, completed_at)
        VALUES (?, ?, ?, ?, ?, ?)
-       ON CONFLICT(user_id) DO UPDATE SET
+       ON CONFLICT(user_id) WHERE archived_at IS NULL DO UPDATE SET
          budget_method        = excluded.budget_method,
          monthly_income_cents = excluded.monthly_income_cents,
          method_data          = excluded.method_data,

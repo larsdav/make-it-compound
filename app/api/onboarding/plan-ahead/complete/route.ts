@@ -20,6 +20,7 @@ import { auditAction } from "@/lib/audit";
 import { logger } from "@/lib/log";
 import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
 import { dbGetBudgetSetup } from "@/lib/budget-methods/setup";
+import { recordMigrationCompletionIfAny } from "@/lib/budget-methods/migration";
 import { sendClientSetupCompletedEmail } from "@/lib/email";
 
 const log = logger.child({ module: "api.onboarding.plan-ahead.complete" });
@@ -37,16 +38,20 @@ export async function POST() {
     }
 
     const alreadyComplete = !!setup.completedAt;
+    let migrationCompletion = false;
     if (!alreadyComplete) {
       await core
         .prepare(
+          // NOTE: always filter archived_at IS NULL — archived rows are
+          // historical setups from method changes and must not be touched
           `UPDATE budget_setup
            SET completed_at = strftime('%Y-%m-%dT%H:%M:%fZ','now'),
                updated_at   = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-           WHERE user_id = ?`,
+           WHERE user_id = ? AND archived_at IS NULL`,
         )
         .bind(user.id)
         .run();
+      migrationCompletion = await recordMigrationCompletionIfAny(core, env, user.id, setup.budgetMethod);
 
       void notifyCoach(user.id).catch((err) =>
         log.error("coach_notify_failed", { userId: user.id, err }),
@@ -59,7 +64,7 @@ export async function POST() {
       resourceType: "budget_setup",
       resourceId:   setup.id,
       success:      true,
-      metadata:     { method: setup.budgetMethod, repeat: alreadyComplete },
+      metadata:     { method: setup.budgetMethod, repeat: alreadyComplete, migration: migrationCompletion },
     });
     await flushBookmark(core);
     return NextResponse.json({ completed: true });

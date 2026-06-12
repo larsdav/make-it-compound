@@ -92,6 +92,30 @@ const TABLES: TableSpec[] = [
     columns: "id, coach_id, status, invited_at, accepted_at, removed_at" },
   { table: "weekly_wins",                 db: "core",   label: "weekly_wins",              filter: "user_id_eq",
     columns: "id, win_type, win_title, win_narrative, week_start, email_sent_at" },
+  // Budget-method tables (Sprints 1–5). Archived budget_setup rows are
+  // included deliberately — they are the user's restorable previous setups.
+  { table: "budget_setup",                db: "core",   label: "budget_setup",             filter: "user_id_eq",
+    columns: "id, budget_method, setup_version, monthly_income_cents, method_data, completed_at, archived_at, archived_reason, created_at" },
+  { table: "fixed_bills",                 db: "core",   label: "fixed_bills",              filter: "user_id_eq",
+    columns: "id, merchant_name, amount_cents, due_day, source_account_id, created_at" },
+  { table: "sinking_funds",               db: "core",   label: "sinking_funds",            filter: "user_id_eq",
+    columns: "id, name, monthly_contribution_cents, annual_target_cents, saved_to_date_cents, created_at" },
+  { table: "zero_based_categories",       db: "core",   label: "zero_based_categories",    filter: "user_id_eq",
+    columns: "id, name, category_group, monthly_budget_cents, sort_order, created_at" },
+  { table: "zero_based_transaction_mappings", db: "core", label: "zero_based_mappings",    filter: "user_id_eq",
+    columns: "id, transaction_id, category_id, source, created_at" },
+  { table: "fifty_thirty_twenty_categories",  db: "core", label: "fifty_thirty_twenty_categories", filter: "user_id_eq",
+    columns: "id, bucket, name, sort_order, created_at" },
+  { table: "fifty_thirty_twenty_mappings",    db: "core", label: "fifty_thirty_twenty_mappings",   filter: "user_id_eq",
+    columns: "id, transaction_id, bucket, category_id, source, created_at" },
+  { table: "custom_method_client_setup",  db: "core",   label: "custom_method_setup",      filter: "user_id_eq",
+    columns: "id, template_id, template_snapshot, created_at, updated_at" },
+  { table: "custom_method_bucket_targets", db: "core",  label: "custom_method_targets",    filter: "user_id_eq",
+    columns: "id, bucket_id, target_value_cents, created_at" },
+  { table: "custom_method_mappings",      db: "core",   label: "custom_method_mappings",   filter: "user_id_eq",
+    columns: "id, transaction_id, bucket_id, source, confidence, created_at" },
+  { table: "budget_method_history",       db: "core",   label: "budget_method_history",    filter: "user_id_eq",
+    columns: "id, from_method, to_method, changed_by, budget_setup_id, created_at" },
 ];
 
 // ── requestDataExport ────────────────────────────────────────────────────────
@@ -274,7 +298,7 @@ export async function generateExport(userId: string, format: DataExportFormat): 
     ? new TextEncoder().encode(JSON.stringify({
         exported_at:    new Date().toISOString(),
         user_id:        userId,
-        schema_version: 2,  // bumped when TABLES or storage format changes
+        schema_version: 3,  // bumped when TABLES or storage format changes (3 = budget-method tables)
         tables:         data,
       }, null, 2))
     : new TextEncoder().encode(buildCsv(data));

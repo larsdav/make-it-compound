@@ -427,6 +427,12 @@ spec; these are the short enforce-in-review versions kept in always-on context.
   specialty/cursor/limit, in [lib/coach/directory-cache.ts](lib/coach/directory-cache.ts)).
   Call `invalidateCoachDirectoryCache(env)` after any change to directory
   eligibility — application approval + `is_accepting_clients` toggle already do.
+- **AI opt-out flag.** `profiles.ai_opt_out` (migration 0090) backs the Privacy
+  Policy's "opt out of AI processing" right. Any NEW AI surface that puts a
+  user's transaction/budget data into a prompt or embedding MUST check
+  `isAiOptedOut` ([lib/ai/opt-out.ts](lib/ai/opt-out.ts)) and serve its
+  deterministic fallback. Gate map + rationale: [specs/ai-features.md](specs/ai-features.md).
+  Admin toggles it from `/admin/users` (audited).
 - **API error shape.** All NEW `/api/*` routes MUST return `{ error, code?, issues? }`
   via the `apiError()` helper in `lib/api-error.ts`. Migration of the legacy
   routes is incremental — convert as you touch them (14 remain as of 2026-06-09;
@@ -480,12 +486,11 @@ spec; these are the short enforce-in-review versions kept in always-on context.
     50/30/20 buckets) — below it transactions stay uncategorized for manual
     review; at/above it they're written as `source='ai'` so coaches can
     spot model-assigned rows. Manual always wins.
-  - **Method rollout gates are KV flags** (no feature_flags table exists):
-    `flag:budget_methodology_zero_based` /
-    `flag:budget_methodology_fifty_thirty_twenty` /
-    `flag:budget_methodology_custom` = `"1"` in `KV_CACHE`;
-    unset = disabled (fail closed). Gates new entry only — existing users
-    on the method keep working when it's off.
+  - **Feature flags for budget methods are GONE** (Sprint 5): the
+    `flag:budget_methodology_*` KV kill-switches were removed and all four
+    methods ship live. Do not add new feature flags for budget-method
+    features — use `coach_settings.allow_client_choice` and
+    `coach_connections.budget_method` for access control where needed.
 
   Sprint 3 rules (detail: [specs/budget-methods.md](specs/budget-methods.md) +
   [specs/ai-features.md](specs/ai-features.md)):
@@ -522,9 +527,17 @@ spec; these are the short enforce-in-review versions kept in always-on context.
   - **Color ramp changes DO cascade** — the one exception to the snapshot
     rule. Color is purely visual, read live by bucket id
     (`bucketsWithLiveColors`), and can't break categorization.
-  - **Custom buckets are archived, never deleted, once mapped.** Soft-delete
-    only; historical transaction mappings must stay valid ("Archived
-    bucket" label).
+  - **Custom buckets are archived, never deleted, once mapped or targeted
+    (Gap 11).** Soft-delete only; historical transaction mappings and client
+    targets must stay valid ("Archived bucket" label). Removing a bucket
+    clients actively use is a two-step confirm (409 `buckets_in_use` →
+    re-POST with `acknowledge_removals: true`).
+  - **Snapshot divergence is surfaced, never auto-healed (Gap 11).** Stale =
+    a template-origin snapshot bucket no longer active on the live template
+    (`lib/budget-methods/custom/snapshot-validation.ts`; override-added
+    buckets are never stale). Custom dashboard shows an informational banner
+    (`staleBucketCount`, never blocks); a custom restore needs `force: true`
+    after a 409 `stale_buckets`. No auto-remap, no auto-resnapshot.
   - **Custom AI categorization is fully dynamic per client.** Prompts
     include the snapshot buckets' names + descriptions + examples
     (`lib/budget-methods/custom/prompts.ts`). Test with edge cases:
@@ -532,9 +545,37 @@ spec; these are the short enforce-in-review versions kept in always-on context.
   - **Custom confidence threshold is 0.7 default, 0.8 when the bucket has
     no example transactions** — compensates for the harder categorization
     with less context. Near-misses are logged for threshold tuning.
-  - **Custom availability needs TWO gates:** the KV flag AND an active
-    coach template (`coachHasActiveCustomTemplate` /
-    `customAvailableForClient`) — never offer custom on the flag alone.
+  - **Custom availability gates on the coach template:** an active coach
+    connection whose coach has an active template
+    (`coachHasActiveCustomTemplate` / `customAvailableForClient`) — the only
+    remaining availability gate now that the KV flags are gone.
+
+  Sprint 5 rules (customer-initiated method change — detail:
+  [specs/budget-methods.md](specs/budget-methods.md)):
+  - **Active setup = `budget_setup WHERE archived_at IS NULL`.** Every query
+    on `budget_setup` requires this filter — no exceptions. One ACTIVE row
+    per user is enforced by a partial unique index (migration 0088); the
+    upsert targets `ON CONFLICT(user_id) WHERE archived_at IS NULL`.
+  - **Method changes archive, never delete.** The `archived_at` +
+    `archived_reason` ('method_change' | 'coach_reset' | 'user_request' |
+    'abandoned') pattern is the only acceptable way to retire a setup. Hard
+    deletes on `budget_setup` are forbidden; the method's raw-data tables
+    (fixed_bills, sinking_funds, zero_based_categories, 50/30/20 categories,
+    custom snapshots, mappings) are never touched by a change. Shared
+    orchestration: [lib/budget-methods/method-change.ts](lib/budget-methods/method-change.ts).
+  - **Restore is an un-archive operation.** It clears `archived_at` on the
+    target row and soft-archives the current incomplete row as 'abandoned'.
+    No data migration, no re-onboarding. Only `archived_reason =
+    'method_change'` + completed setups are client-restorable — restoring a
+    'coach_reset' would bypass the coach's decision (403 `not_restorable`).
+  - **`budget_method_history` is append-only.** Never update or delete its
+    rows — it is the complete record of every method change (and restore:
+    `from_method` NULL) for support and analytics.
+  - **Gap-period transactions need review after a restore.** Transactions
+    dated between the archive and the restore are mapped (if at all) under
+    the abandoned method's categories. They're flagged for review via the
+    `gap_review_from/to` marker in method_data (dismissible dashboard hint)
+    — never remapped automatically.
 - **Budget-threshold alerts must match the budget page's envelope math.** The
   proactive alert detector ([lib/budget/threshold-alerts.ts](lib/budget/threshold-alerts.ts),
   called from `incrementalSync`) MUST compute the envelope as `amount_cents +

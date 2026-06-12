@@ -56,6 +56,15 @@ deletion fully erases a user; bank disconnection erases that bank's data.
   pattern is `isArchivedMonth(month)` + `loadFromArchive(R2, userId, month)`. The
   export endpoint already does this; new long-range readers must too.
 - **Long-range aggregates read `transaction_monthly_summary`, not raw rows.**
+- **The self-serve data export covers EVERY owned-data table.** The Privacy
+  Policy promises an export of "every record we hold for your account", so the
+  `TABLES` list in `lib/lifecycle/data-export.ts` must gain an entry whenever a
+  new user-keyed table ships (the budget-method tables from Sprints 1–5 —
+  `budget_setup` incl. archived rows, `fixed_bills`, `sinking_funds`,
+  `zero_based_*`, `fifty_thirty_twenty_*`, `custom_method_*`,
+  `budget_method_history` — were added 2026-06-11; export `schema_version` is
+  3). Sensitive columns (encrypted tokens, coach-private notes) stay excluded
+  via the per-table column allow-list.
 
 ## Retention schedule
 

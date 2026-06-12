@@ -4,7 +4,8 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
 import { dbGetCoachSettings } from "@/lib/budget-methods/coach-settings";
-import { getAvailableBudgetMethods } from "@/lib/budget-methods/availability";
+import { BUDGET_METHODS } from "@/lib/budget-methods/types";
+import { markCoachOnboardingStep } from "@/lib/coach/onboarding";
 import PageShell from "@/components/app/PageShell";
 import PageHeader from "@/components/app/PageHeader";
 import MethodologySettingsForm from "./MethodologySettingsForm";
@@ -34,10 +35,12 @@ export default async function CoachMethodologySettingsPage() {
     .first<{ role: string | null }>();
   if (profile?.role !== "coach" && profile?.role !== "admin") redirect("/app");
 
-  const [settings, availableMethods] = await Promise.all([
-    dbGetCoachSettings(env.DB_CORE, user.id),
-    getAvailableBudgetMethods(env),
-  ]);
+  // All four methods are live (Sprint 5 removed the rollout flags).
+  const settings = await dbGetCoachSettings(env.DB_CORE, user.id);
+  // Visiting the settings page counts as the onboarding "confirm your
+  // methodology" step (web mirror of the REST GET — fire-and-forget).
+  void markCoachOnboardingStep(user.id, "methodology_set");
+  const availableMethods = [...BUDGET_METHODS];
 
   return (
     <PageShell width="standard">

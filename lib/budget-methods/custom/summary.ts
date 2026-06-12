@@ -23,6 +23,7 @@ import {
   type CustomMonthSpend,
   type SnapshotBucket,
 } from "@/lib/budget-methods/custom/setup";
+import { staleSnapshotBuckets } from "@/lib/budget-methods/custom/snapshot-validation";
 
 /** Same tolerance the shared status ladder uses. */
 export const OVER_TARGET_TOLERANCE = 1.05;
@@ -43,6 +44,10 @@ export interface CustomMonthSummary {
   /** Income minus all effective targets; null when income is unknown. */
   unallocatedCents: number | null;
   bucketsOverTarget: number;
+  /** Template-origin snapshot buckets the coach has since removed from the
+   *  live template (Gap 11). Informational — the snapshot keeps working;
+   *  the dashboard shows a divergence banner when > 0. */
+  staleBucketCount: number;
 }
 
 /** Null when the user isn't on a (started) custom setup. */
@@ -95,5 +100,8 @@ export async function buildCustomMonthSummary(
     ? setup.monthlyIncomeCents - targetsTotal
     : null;
 
-  return { setup, clientSetup, spend, buckets, unallocatedCents, bucketsOverTarget };
+  // Gap 11: liveBuckets are already in hand — the staleness check is free.
+  const staleBucketCount = staleSnapshotBuckets(clientSetup.snapshot.buckets, liveBuckets).length;
+
+  return { setup, clientSetup, spend, buckets, unallocatedCents, bucketsOverTarget, staleBucketCount };
 }

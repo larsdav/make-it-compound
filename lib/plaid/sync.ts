@@ -390,7 +390,10 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
   // Fail-soft: rows the model can't categorize keep category=null and we
   // leave category_id NULL on the INSERT (uncategorized in the UI) — better
   // than dumping everything into a phantom "Other" bucket.
-  const aiRaw = (needsAI.length === 0 || validCategoryNames.length === 0)
+  // AI opt-out (Privacy Policy §9): rules + PFC passes above still apply;
+  // only the model pass is skipped (rows land uncategorized for manual review).
+  const { isAiOptedOut } = await import("@/lib/ai/opt-out");
+  const aiRaw = (needsAI.length === 0 || validCategoryNames.length === 0 || await isAiOptedOut(userId, env))
     ? new Map<string, { category: string | null; merchantName: string; confidence: "high" | "medium" | "low" }>()
     : await categorizePlaidTransactions(
         // Recent-first so the per-sync AI cap (lib/ai/categorize.ts) keeps the
@@ -728,6 +731,54 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
     }),
   );
 
+  // ── Vectorize embedding upsert (async, non-blocking) ─────────────────────
+  // The sync return value doesn't depend on embeddings landing; a Vectorize
+  // outage must never delay a Plaid sync. Errors logged and dropped — the
+  // daily-cron backfill re-covers anything missed. Metadata carries the
+  // user's resolved budget method + bucket (specs/ai-features.md); for brand
+  // new rows the per-txn mapping usually doesn't exist yet (AI mapping is
+  // lazy) — the mapping-write paths refresh the metadata when it lands.
+  void (async () => {
+    // Skip ids the ON CONFLICT path resolved to an EXISTING row — embedding
+    // under the unused fresh id would orphan a vector on every
+    // pending→posted modification sync.
+    const insertedIds = new Set<string>();
+    for (let i = 0; i < rowIds.length; i += 90) {
+      const ids = rowIds.slice(i, i + 90);
+      const ph = ids.map(() => "?").join(",");
+      const { results } = await ledger
+        .prepare(`SELECT id FROM transactions WHERE user_id = ? AND id IN (${ph})`)
+        .bind(userId, ...ids)
+        .all<{ id: string }>();
+      for (const r of results ?? []) insertedIds.add(r.id);
+    }
+    if (insertedIds.size === 0) return;
+
+    const { resolveTransactionMappings } = await import("@/lib/budget-methods/mapping");
+    const { upsertTransactionEmbeddings } = await import("@/lib/ai/embeddings");
+    const mappings = await resolveTransactionMappings(env, userId, [...insertedIds]);
+    await upsertTransactionEmbeddings(
+      dedupedUsable.flatMap((t, i) => {
+        const id = rowIds[i]!;
+        if (!insertedIds.has(id)) return [];
+        const cat = categorized.get(t.transaction_id);
+        const m = mappings.get(id) ?? null;
+        return [{
+          transactionId: id,
+          userId,
+          merchant: cat?.merchantName ?? t.merchant_name ?? t.name,
+          category: cat?.category ?? "Other",
+          amount: t.amount,
+          date: t.date,
+          budgetMethod: m?.method ?? null,
+          bucketOrCategory: m?.bucketOrCategory ?? null,
+          methodSpecificId: m?.methodSpecificId ?? null,
+        }];
+      }),
+      env,
+    );
+  })().catch((err) => log.warn("vectorize_upsert_failed", { userId, err: String(err) }));
+
   // Auto-apply transaction → manual debt/goal links (migration 0057). Posted
   // rows only; idempotent on the source plaid_transaction_id. Best-effort —
   // a link-apply failure must never fail the sync that persisted the txns.
@@ -754,14 +805,32 @@ async function deleteTransactions(userId: string, plaidTxIds: string[], envArg?:
   if (plaidTxIds.length === 0) return 0;
   const env = await resolveEnv(envArg);
   const ph = plaidTxIds.map(() => "?").join(",");
+  const ledger = ledgerForUser(userId, env);
 
-  const res = await ledgerForUser(userId, env)
+  // Grab our internal ids first so the matching Vectorize embeddings can be
+  // deleted too (vector ids are transactions.id, not the plaid id).
+  const { results } = await ledger
+    .prepare(
+      `SELECT id FROM transactions
+       WHERE user_id = ? AND plaid_transaction_id IN (${ph})`,
+    )
+    .bind(userId, ...plaidTxIds)
+    .all<{ id: string }>();
+  const internalIds = (results ?? []).map((r) => r.id);
+
+  const res = await ledger
     .prepare(
       `DELETE FROM transactions
        WHERE user_id = ? AND plaid_transaction_id IN (${ph})`,
     )
     .bind(userId, ...plaidTxIds)
     .run();
+
+  if (internalIds.length > 0) {
+    void import("@/lib/ai/embeddings")
+      .then(({ deleteTransactionEmbeddings }) => deleteTransactionEmbeddings(internalIds, env))
+      .catch((err) => log.warn("vectorize_delete_failed", { userId, err: String(err) }));
+  }
 
   return res.meta?.changes ?? 0;
 }

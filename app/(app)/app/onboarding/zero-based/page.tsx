@@ -4,7 +4,6 @@ import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
 import { dbGetBudgetSetup } from "@/lib/budget-methods/setup";
 import { resolveClientBudgetMethod } from "@/lib/budget-methods/resolve";
-import { isZeroBasedEnabled } from "@/lib/budget-methods/availability";
 import ZeroBasedFlow from "./ZeroBasedFlow";
 
 export const metadata: Metadata = {
@@ -16,10 +15,9 @@ export const metadata: Metadata = {
  * /app/onboarding/zero-based — the guided zero-based setup flow (4 screens:
  * connect accounts → income → categories → summary). Subscription gating is
  * the /app middleware's job; this page adds the flow gates: coaches go to
- * their onboarding, completed setups go to the dashboard, a different
- * resolved method goes to its own flow, and NEW entry requires the
- * zero-based rollout flag (a user already mid-setup on zero_based may
- * continue even if the flag is later disabled).
+ * their onboarding, completed setups go to the dashboard, and a different
+ * resolved method goes to its own flow. (The zero-based rollout flag was
+ * removed in Sprint 5 — all methods are live.)
  */
 export default async function ZeroBasedOnboardingPage() {
   const supabase = await createClient();
@@ -27,7 +25,7 @@ export default async function ZeroBasedOnboardingPage() {
   if (!user) redirect("/login");
 
   const env = await getEnvAsync();
-  const [profile, setup, plaidItem, resolvedMethod, flagEnabled] = await Promise.all([
+  const [profile, setup, plaidItem, resolvedMethod] = await Promise.all([
     env.DB_CORE
       .prepare("SELECT role FROM profiles WHERE id = ? LIMIT 1")
       .bind(user.id)
@@ -38,14 +36,12 @@ export default async function ZeroBasedOnboardingPage() {
       .bind(user.id)
       .first<{ id: string }>(),
     resolveClientBudgetMethod(env, user.id),
-    isZeroBasedEnabled(env),
   ]);
 
   if (profile?.role === "coach" || profile?.role === "admin") redirect("/coach/onboarding");
   if (setup?.completedAt) redirect("/app");
   if (resolvedMethod === "plan_ahead") redirect("/app/onboarding/plan-ahead");
   if (resolvedMethod === "fifty_thirty_twenty") redirect("/app/onboarding/fifty-thirty-twenty");
-  if (resolvedMethod !== "zero_based" && !flagEnabled) redirect("/app/onboarding/method");
 
   const [connection] = await Promise.all([
     env.DB_CORE

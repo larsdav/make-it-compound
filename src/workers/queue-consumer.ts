@@ -134,6 +134,9 @@ type PlaidQueueMessage =
       userId: string;
       receivedAt: string;
     }
+  // Vectorize re-index after a budget-method change/restore (Gap 11) —
+  // enqueued by lib/budget-methods/reindex.ts; self-re-enqueues per batch.
+  | import("@/lib/budget-methods/reindex").VectorizeReindexMessage
   // Legacy shape (no `kind` discriminant) — older /api/plaid/webhook
   // payloads still in flight at cutover. Treated as kind="webhook".
   | {
@@ -439,9 +442,37 @@ async function processPlaidWebhook(msg: PlaidQueueMessage, env: ConsumerEnv): Pr
   // Discriminate. New shape: explicit `kind`. Legacy: assume webhook.
   const kind = "kind" in msg ? msg.kind : "webhook";
 
+  // ── vectorize_reindex_user: durable method-change re-index (Gap 11) ──────
+  // One batch (≤ 50 rows) per delivery; re-enqueues itself with an advanced
+  // cursor until done. A thrown error retries the SAME cursor — replays are
+  // idempotent upserts. KV progress key is deleted on completion.
+  if (kind === "vectorize_reindex_user") {
+    const reindexMsg = msg as import("@/lib/budget-methods/reindex").VectorizeReindexMessage;
+    const { processVectorizeReindexBatch } = await import("@/lib/budget-methods/reindex");
+    // env shape matches CompoundEnv at runtime for the fields the helper uses
+    // (ledger DBs, DB_CORE, AI, VECTORIZE, KV_CACHE) — same cast pattern as
+    // the sync + reengage paths below.
+    const result = await processVectorizeReindexBatch(
+      env as unknown as import("@/lib/db/env").CompoundEnv,
+      reindexMsg,
+      env.PLAID_QUEUE,
+      env.KV_CACHE,
+    );
+    if (result.done) {
+      writeMetric(env, "vectorize_reindex_completed", {
+        label1: reindexMsg.reason,
+        value:  result.processed,
+      });
+      log.info("vectorize_reindex_completed", {
+        userId: reindexMsg.userId, reason: reindexMsg.reason, processed: result.processed,
+      });
+    }
+    return;
+  }
+
   // ── initial_link: synthetic message from /api/plaid/exchange ─────────────
   if (kind === "initial_link") {
-    const itemId = msg.itemId;
+    const { itemId } = msg as Extract<PlaidQueueMessage, { kind: "initial_link" }>;
     const item = await env.DB_CORE
       .prepare("SELECT user_id FROM plaid_items WHERE item_id = ? LIMIT 1")
       .bind(itemId)
@@ -468,7 +499,7 @@ async function processPlaidWebhook(msg: PlaidQueueMessage, env: ConsumerEnv): Pr
   // TRANSACTIONS → /transactions/sync; HOLDINGS → /investments/holdings/get.
   // Other products would land here too once wired (e.g. INVESTMENTS_TRANSACTIONS
   // would route to a separate sync function — see CLAUDE.md TODO).
-  const w = msg as Exclude<PlaidQueueMessage, { kind: "initial_link" }>;
+  const w = msg as Exclude<PlaidQueueMessage, { kind: "initial_link" } | { kind: "vectorize_reindex_user" }>;
 
   const item = await env.DB_CORE
     .prepare("SELECT user_id FROM plaid_items WHERE item_id = ? LIMIT 1")

@@ -13,6 +13,7 @@ import type { CompoundEnv } from "@/lib/db/env";
 import { ledgerForUser } from "@/lib/db/ledger";
 import { aiRunGatewayOpts } from "@/lib/ai/gateway";
 import { withAiBudget } from "@/lib/ai/budget";
+import { isAiOptedOut } from "@/lib/ai/opt-out";
 import { AI_MODELS } from "@/lib/ai/models";
 
 const MODEL = AI_MODELS.reasoning;
@@ -204,7 +205,10 @@ export async function buildSessionBrief(clientId: string, env: CompoundEnv): Pro
     recentWins,
   };
 
-  return { ...partial, suggestedTopics: await suggestedTopics(env, partial) };
+  // AI opt-out gates on the CLIENT whose data the prompt would carry — the
+  // brief still renders, without the AI question suggestions.
+  const suggested = (await isAiOptedOut(clientId, env)) ? [] : await suggestedTopics(env, partial);
+  return { ...partial, suggestedTopics: suggested };
 }
 
 export function renderBriefHtml(brief: Brief): string {

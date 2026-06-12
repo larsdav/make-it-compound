@@ -1058,3 +1058,108 @@ Sprint 4 shipped on web + REST (spec: `specs/budget-methods.md`; migration
 (mirror `components/dashboard/custom/CustomDashboard.tsx` — adaptive 2-3 /
 4-6 / 7+ bucket layouts), coach client-card custom mini-chips, and the
 per-client template override editor.
+
+### Budget methods — Sprint 5: customer-initiated method change (2026-06-11)
+
+Sprint 5 shipped on web + REST (spec: `specs/budget-methods.md`; migration
+0088 core). **The budget-method KV rollout flags referenced in the Sprint
+2–4 notes above are GONE** — all four methods are live; the picker's
+`available` boolean now reflects only custom's coach-template gate.
+REST-first again — mobile consumes the same routes when built:
+
+- Settings card: `GET /api/budget-method` (`BudgetMethodSettingsResponse` —
+  current method + display copy, `setupCompletedAt`, `allowClientChoice`,
+  `coachName`). `allowClientChoice` false → render the coach-managed
+  message, no change UI.
+- Change: `POST /api/budget-method/change` (`{ budgetMethod }` →
+  `BudgetMethodChangeResponse`; stable codes `coach_controls_method` (403),
+  `same_method`, `method_unavailable`). Follow `redirectTo`: the
+  restore-offer screen when `hasPriorSetupForNewMethod`, else the method's
+  onboarding flow. Mid-change the active setup has `completed_at = NULL` —
+  dashboards must render a "Setup in progress / Continue setup" state.
+- Restore: `POST /api/budget-method/restore` (`{ archivedSetupId, force? }` →
+  `BudgetMethodRestoreResponse` incl. the `gapStart`/`gapEnd` review range;
+  stable codes `not_found`, `not_restorable` (403 — coach resets are never
+  client-restorable), `method_mismatch`, `already_complete`, plus Gap 11's
+  409 `stale_buckets` for custom restores — coach-removed bucket names ride
+  in `issues`; show a warning and re-POST with `force: true` on "Restore
+  anyway").
+- Gap 11 (2026-06-11): `GET /api/custom/summary` gains optional
+  `staleBucketCount` (render an informational divergence banner when > 0 —
+  never block the dashboard); the coach template POST can return 409
+  `buckets_in_use` (per-bucket client counts in `issues`; confirm and
+  re-POST with `acknowledge_removals: true`).
+- Coach: roster clients gain optional `methodChangedAt` (non-null while the
+  "method changed — review recommended" banner is undismissed);
+  `POST /api/coach/clients/[clientId]/acknowledge-method-change` dismisses.
+
+**Mobile UI deferred (follow-up):** the Budget method settings card + change
+flow (mirror `app/(app)/app/settings/budget-method/`), the restore-offer
+screen (mirror `app/(app)/app/onboarding/[method]/restore-offer/`), the
+dashboard setup-in-progress card + gap-review hint, and the coach
+client-card method-changed banner — all bundled with the still-deferred
+budget-method screens from Sprints 2–4.
+
+### Budget methods — existing-user migration (2026-06-11)
+
+Pre-Sprint-1 users (no `budget_setup` row) shipped on web + REST (spec:
+`specs/budget-methods.md` "Existing-user migration"; migration 0089 core —
+`profiles.setup_prompted_at` + `setup_completed_migration`). Web's `/app`
+dashboard redirects them once to a `/app/welcome-back` interstitial, then to
+the method picker. REST-first: `POST /api/budget-method/initialize`
+(`{ budgetMethod }` → `BudgetMethodInitializeResponse { setupId, redirectTo }`;
+same stable codes as `POST /api/onboarding/method`: `method_unavailable`,
+`method_locked`, `already_complete`) creates the setup row and is audited
+separately from new-user onboarding.
+
+**Mobile UI deferred (follow-up):** the welcome-back interstitial + the
+no-setup dashboard redirect — bundled with the still-deferred budget-method
+screens above. When the mobile dashboard ships, mirror the guard: no active
+setup row → the interstitial (once) → the picker.
+
+### Budget methods — Gaps 8 + 9: custom lock reasons + method-scoped semantic search (2026-06-11)
+
+Shipped on web + REST (specs: `specs/budget-methods.md` Gap 8/9 bullets +
+`specs/ai-features.md`). REST-first, mobile-ready:
+
+- `GET /api/onboarding/method` method cards now carry
+  `unavailableReason: 'requires_coach' | 'no_coach_template' | null`
+  (`.optional()` — older builds degrade to a generic locked card). The mobile
+  method picker (itself still deferred, Sprint 2 above) must render the
+  locked custom card non-selectable with the matching copy and MUST NOT rely
+  on UI alone — the select/initialize/change POST guards are server-side.
+- `POST /api/app/transactions/search` `{ query, limit? }` →
+  `TransactionSearchResponse` (typed in `schemas/api/responses.ts`):
+  semantic search scoped to the caller's resolved budget method with an
+  unmapped-row fallback; results carry `bucketOrCategory` + `budgetMethod`
+  for the method pill. Coach mirror:
+  `POST /api/coach/clients/[clientId]/transactions/search` (client-method
+  scoped, admin bypass refused, `account` always null).
+
+**Mobile UI deferred (follow-up):** a "smart matches" affordance on the
+transactions screen + the coach client-transactions search — render the
+`bucketOrCategory` pill on hits; bundle with the deferred budget-method
+screens.
+
+### Gap 10 — coach post-approval onboarding checklist (web shipped 2026-06-11)
+
+Web `/coach` now renders a DB-backed first-run checklist for newly approved
+coaches (`coach_onboarding_progress`, migration 0091): confirm methodology /
+create custom template (custom coaches only) / invite first client / write
+first session note. Steps auto-complete server-side; dismissible forever.
+REST surface (live, coach/admin-gated):
+
+- `GET /api/coach/onboarding/progress` → `CoachOnboardingProgressResponse`
+  (`schemas/api/responses.ts`): snake_case step flags + `completed_at` +
+  `should_show` + `custom_step_applicable`. Coaches approved pre-0091 are
+  backfilled as completed on first read — `should_show` false.
+- `POST /api/coach/onboarding/dismiss` → `{ dismissed: true }` (idempotent).
+- The methodology-settings REST GET/POST already mark the "confirm your
+  methodology" step server-side — no client work needed for step completion.
+
+**Mobile UI deferred (follow-up):** the checklist card on the coach dashboard
+screen (render when `should_show`, hide step 2 unless
+`custom_step_applicable`, dismiss button → POST dismiss) + the "Ready to
+bring on your first client?" empty state on the coach clients list. The
+application-form methodology questions are web-only by nature (coaches apply
+at the marketing site `/coaches/apply`).

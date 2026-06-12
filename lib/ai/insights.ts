@@ -14,6 +14,7 @@ import type { CompoundEnv } from "@/lib/db/env";
 import type { BiggestStress } from "@/schemas/domain/lifecycle";
 import { aiRunGatewayOpts } from "./gateway";
 import { withAiBudget } from "./budget";
+import { isAiOptedOut } from "./opt-out";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "ai.insights" });
@@ -85,6 +86,9 @@ export async function generateInsight(
   input: InsightInput,
   env:   CompoundEnv,
 ): Promise<InsightResult | null> {
+  // AI opt-out — null makes the caller render the templated fallbackInsight.
+  if (await isAiOptedOut(input.userId, env)) return null;
+
   try {
     // Global AI-budget guard — returns null (caller renders the templated
     // fallbackInsight) without calling the model when the daily cap is hit.

@@ -9,8 +9,10 @@ import { getCoachSubscriptionState } from "@/lib/coach/billing";
 import { getClientLimitState } from "@/lib/coach/limits";
 import { getCashflowExcludedCategoryIdsForUsers, transferExclusionClause } from "@/lib/categories/system";
 import { buildClientBudgetSummaries } from "@/lib/budget-methods/coach-summary";
+import { getCoachOnboardingChecklistState } from "@/lib/coach/onboarding";
 import ClientsTable, { type ClientRow } from "./ClientsTable";
 import CoachSetupChecklist from "@/components/coach/CoachSetupChecklist";
+import CoachOnboardingChecklist from "@/components/coach/CoachOnboardingChecklist";
 import PageShell from "@/components/app/PageShell";
 import PageHeader from "@/components/app/PageHeader";
 
@@ -38,7 +40,7 @@ export default async function CoachDashboardPage() {
 
   const env = await getEnvAsync();
 
-  const [profile, customers, sub, limit] = await Promise.all([
+  const [profile, customers, sub, limit, onboarding] = await Promise.all([
     env.DB_CORE
       .prepare(
         `SELECT p.coach_connection_code AS coach_connection_code,
@@ -57,6 +59,9 @@ export default async function CoachDashboardPage() {
     listConnectedCustomers(user.id),
     getCoachSubscriptionState(user.id),
     getClientLimitState(user.id),
+    // Post-approval checklist; null = completed/dismissed/legacy coach
+    // (legacy coaches get a completed row backfilled inside the helper).
+    getCoachOnboardingChecklistState(user.id),
   ]);
 
   // Enrich each connected customer with health signals via grouped queries.
@@ -173,6 +178,7 @@ export default async function CoachDashboardPage() {
       budgetedCents: budgeted,
       spentCents:    spent,
       budgetSummary: budgetSummaries.get(c.customerId)?.summary ?? null,
+      methodChangedAt: c.methodChangedAt,
     };
   });
 
@@ -207,7 +213,19 @@ export default async function CoachDashboardPage() {
         }
       />
 
-      {(() => {
+      {/* Post-approval onboarding checklist (Gap 10) takes precedence; the
+          profile setup card returns once it's completed/dismissed so the two
+          never stack. */}
+      {onboarding ? (
+        <CoachOnboardingChecklist
+          stepMethodologySet={onboarding.progress.stepMethodologySet}
+          stepCustomTemplateCreated={onboarding.progress.stepCustomTemplateCreated}
+          stepFirstClientInvited={onboarding.progress.stepFirstClientInvited}
+          stepFirstSessionNote={onboarding.progress.stepFirstSessionNote}
+          customStepApplicable={onboarding.customStepApplicable}
+          allDone={onboarding.allDone}
+        />
+      ) : (() => {
         const hasPhoto   = !!profile?.avatar_r2_key;
         const hasBio     = !!profile?.short_bio?.trim();
         const hasClients = enrichedRows.length > 0;
@@ -240,12 +258,25 @@ export default async function CoachDashboardPage() {
 
       {enrichedRows.length === 0 ? (
         <div className="bg-white dark:bg-ink-800 rounded-2xl p-10 text-center">
-          <p className="text-gray-500 dark:text-ink-50/65">
-            No clients connected yet.{" "}
-            <Link href="/coach/invite" className="text-brand-green underline">Invite your first client</Link>{" "}
-            or share your code{" "}
-            {profile?.coach_connection_code && <strong className="text-brand-green">{profile.coach_connection_code}</strong>}.
+          <h2 className="text-lg font-bold text-brand-black dark:text-ink-50 mb-2">
+            Ready to bring on your first client?
+          </h2>
+          <p className="text-sm text-gray-500 dark:text-ink-50/65 max-w-md mx-auto mb-5">
+            Invite a client to get started. They&apos;ll connect their accounts and set up
+            their budget in about 5 minutes.
+            {profile?.coach_connection_code && (
+              <>
+                {" "}Or share your code{" "}
+                <strong className="text-brand-green dark:text-emerald-400">{profile.coach_connection_code}</strong>.
+              </>
+            )}
           </p>
+          <Link
+            href="/coach/invite"
+            className="inline-block px-6 py-3 rounded-xl bg-brand-green dark:bg-pine-deep text-white font-bold text-sm hover:bg-brand-green/85"
+          >
+            Invite a client
+          </Link>
         </div>
       ) : (
         <ClientsTable rows={enrichedRows} />
