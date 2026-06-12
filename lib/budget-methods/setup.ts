@@ -16,6 +16,7 @@ import { getCashflowExcludedCategoryIdsForUsers, transferExclusionClause } from 
 import { normalizeMerchant } from "@/lib/merchants/normalize";
 import {
   customMethodDataSchema,
+  envelopeMethodDataSchema,
   fiftyThirtyTwentyMethodDataSchema,
   fiftyThirtyTwentyTargetCents,
   payYourselfFirstMethodDataSchema,
@@ -24,6 +25,7 @@ import {
   type BudgetMethod,
   type BudgetSetupStatus,
   type CustomMethodData,
+  type EnvelopeMethodData,
   type FiftyThirtyTwentyMethodData,
   type PayYourselfFirstMethodData,
   type PlanAheadMethodData,
@@ -48,6 +50,8 @@ export interface BudgetSetupRow {
   customData?: CustomMethodData;
   /** PYF view of method_data — meaningful only when budgetMethod === 'pay_yourself_first'. */
   payYourselfFirstData: PayYourselfFirstMethodData;
+  /** Envelope view of method_data — meaningful only when budgetMethod === 'envelope'. */
+  envelopeData: EnvelopeMethodData;
   completedAt: string | null;
   createdAt: string;
   updatedAt: string;
@@ -97,6 +101,14 @@ export function parseCustomMethodData(raw: string | null): CustomMethodData {
   return result.success ? result.data : { template_id: null, bucket_count: 0 };
 }
 
+/** Tolerant envelope view of method_data — same never-throw contract. */
+export function parseEnvelopeMethodData(raw: string | null): EnvelopeMethodData {
+  const result = envelopeMethodDataSchema.safeParse(parseRawMethodData(raw));
+  return result.success
+    ? result.data
+    : { envelope_count: 0, funded_total_cents: 0, unfunded_income_cents: 0 };
+}
+
 /** Tolerant PYF view of method_data — same never-throw contract. */
 export function parsePayYourselfFirstMethodData(raw: string | null): PayYourselfFirstMethodData {
   const result = payYourselfFirstMethodDataSchema.safeParse(parseRawMethodData(raw));
@@ -140,10 +152,27 @@ export async function dbGetBudgetSetup(db: D1Queryable, userId: string): Promise
     fiftyThirtyTwentyData: parseFiftyThirtyTwentyMethodData(row.method_data),
     customData:            parseCustomMethodData(row.method_data),
     payYourselfFirstData:  parsePayYourselfFirstMethodData(row.method_data),
+    envelopeData:          parseEnvelopeMethodData(row.method_data),
     completedAt:           row.completed_at,
     createdAt:             row.created_at,
     updatedAt:             row.updated_at,
   };
+}
+
+/**
+ * True when this is the user's FIRST budget setup — no archived budget_setup
+ * rows exist. Method changes, coach resets, restores, and post-cancellation
+ * expiry all archive the prior row, so their re-entries into the
+ * /app/onboarding/* routes are distinguishable from a brand-new user. Used to
+ * gate new-user-only chrome (the OnboardingProgress strip, the completion
+ * celebration) on the method picker and method setup flows.
+ */
+export async function dbIsFirstBudgetSetup(db: D1Queryable, userId: string): Promise<boolean> {
+  const row = await db
+    .prepare("SELECT 1 AS one FROM budget_setup WHERE user_id = ? AND archived_at IS NOT NULL LIMIT 1")
+    .bind(userId)
+    .first<{ one: number }>();
+  return !row;
 }
 
 /**
@@ -159,7 +188,7 @@ export async function dbUpsertBudgetSetup(
   patch: {
     budgetMethod: BudgetMethod;
     monthlyIncomeCents?: number | null;
-    methodData?: Partial<PlanAheadMethodData & ZeroBasedMethodData & FiftyThirtyTwentyMethodData & CustomMethodData & PayYourselfFirstMethodData>;
+    methodData?: Partial<PlanAheadMethodData & ZeroBasedMethodData & FiftyThirtyTwentyMethodData & CustomMethodData & PayYourselfFirstMethodData & EnvelopeMethodData>;
     completedAt?: string;
   },
 ): Promise<void> {
@@ -393,7 +422,10 @@ function daysSince(iso: string | null): number | null {
  *                 50/30/20: any bucket's month spend > its derived $ target
  *                 × 1.05 (targets derive from income × stored pct);
  *                 custom: any bucket's month spend > its client target × 1.05;
- *                 PYF: month spend > available-to-spend × 1.05
+ *                 PYF: month spend > available-to-spend × 1.05;
+ *                 envelope: any envelope's net month spend > (funded +
+ *                 carry_in) × 1.05 (carry-inclusive — a carried surplus
+ *                 legitimately absorbs an over-funding month)
  *   needs_attention → any sinking fund untouched 30+ days, OR no
  *                     transactions for 14+ days (or none ever), OR (PYF) any
  *                     transaction flagged for coach review
@@ -416,6 +448,10 @@ export function computeBudgetSetupStatus(input: {
   payYourselfFirstSpentCents?: number;
   /** PYF only: transactions the client flagged for coach review. */
   payYourselfFirstFlaggedCount?: number;
+  /** Envelope only: count of envelopes whose net month spend exceeds
+   *  (funded + carry_in) × 1.05 — the caller computes this from the
+   *  envelope_ledger rows + computeEnvelopeSpendForUsers. */
+  envelopesOverBudget?: number;
 }): BudgetSetupStatus {
   const { setup } = input;
   if (!setup) return "not_started";
@@ -444,6 +480,9 @@ export function computeBudgetSetupStatus(input: {
     if (over) return "over_budget";
   }
   if (setup.budgetMethod === "custom" && (input.customBucketsOverTarget ?? 0) > 0) {
+    return "over_budget";
+  }
+  if (setup.budgetMethod === "envelope" && (input.envelopesOverBudget ?? 0) > 0) {
     return "over_budget";
   }
   if (setup.budgetMethod === "pay_yourself_first") {

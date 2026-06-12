@@ -489,6 +489,15 @@ spec; these are the short enforce-in-review versions kept in always-on context.
     Never query `budget_setup.budget_method` directly from feature code —
     the resolved method considers coach overrides
     (`coach_connections.budget_method` → own setup row → coach default).
+  - **Pages frame around the method via `getMethodPageContext` / `framedMethod`**
+    ([lib/budget-methods/page-context.ts](lib/budget-methods/page-context.ts))
+    — budget, transactions, ask, reports, analytics, forecast, goals, bills,
+    settings all render method-aware (2026-06-12; full surface table:
+    [specs/budget-methods.md](specs/budget-methods.md) §Method-aware page
+    surfaces). Framing applies to COMPLETED setups only and is best-effort
+    (failure → generic page). The PYF budget page REPLACES the envelope UI;
+    envelope math itself never changes (threshold-alert mirror). New
+    method-framing wire fields are always `.optional()`.
   - **A household shares ONE budget (Gap 2).** Budget-method surfaces resolve
     WHOSE budget the viewer sees via `getBudgetView` / `getBudgetOwnerId`
     ([lib/budget-methods/household.ts](lib/budget-methods/household.ts))
@@ -594,7 +603,8 @@ spec; these are the short enforce-in-review versions kept in always-on context.
     'abandoned') pattern is the only acceptable way to retire a setup. Hard
     deletes on `budget_setup` are forbidden; the method's raw-data tables
     (fixed_bills, sinking_funds, zero_based_categories, 50/30/20 categories,
-    custom snapshots, mappings) are never touched by a change. Shared
+    custom snapshots, envelope_buckets + envelope_ledger, mappings) are never
+    touched by a change. Shared
     orchestration: [lib/budget-methods/method-change.ts](lib/budget-methods/method-change.ts).
   - **Restore is an un-archive operation.** It clears `archived_at` on the
     target row and soft-archives the current incomplete row as 'abandoned'.
@@ -636,6 +646,46 @@ spec; these are the short enforce-in-review versions kept in always-on context.
     `available_to_spend_cents`) are RECOMPUTED on every save — never trust
     a stale derived value.
 
+  Sprint 7 rules (Envelope — detail:
+  [specs/budget-methods.md](specs/budget-methods.md) §Envelope):
+  - **Negative carry rolls forward — strict semantics.** An overspent
+    envelope starts the next month in the hole (`carry_in_cents` may be
+    negative). No floor-at-zero softening, ever — it would destroy the
+    method's disciplinary signal.
+  - **`carry_out` is never stored.** Always derived: `funded + carry_in −
+    netSpend(month)` from live mapped transactions (refunds netted,
+    transfer-excluded). Never persist a computed envelope balance anywhere.
+  - **The month roll is lazy — there is NO cron.** `ensureEnvelopeMonth`
+    ([lib/budget-methods/envelope/setup.ts](lib/budget-methods/envelope/setup.ts))
+    materializes `envelope_ledger` rows on first read of a month
+    (INSERT OR IGNORE, race-safe), walking back ≤12 months; `carry_in` is a
+    snapshot NEVER recomputed after roll (back-dated edits don't ripple —
+    surfaced, never auto-healed). Funding edits affect FUTURE months only.
+  - **Envelopes are soft-deleted post-setup** (`deleted_at`); the onboarding
+    clean-replace (which drops ledger + mappings) is rejected with 409
+    `already_complete` once the setup is complete.
+  - **Adding a method to `BUDGET_METHODS` now requires a CHECK rebuild
+    migration** — migration 0095 rebuilt budget_setup / coach_settings /
+    coach_profiles to widen the budget_method CHECKs (and retroactively fixed
+    the Sprint-6 gap where 'pay_yourself_first' was never added to any CHECK,
+    making PYF setup INSERTs fail at the DB level).
+
+  Gap 13 rules (post-setup target edits — /app/settings/budget; detail:
+  [specs/budget-methods.md](specs/budget-methods.md) §Budget targets editor):
+  - **Zero-based categories are soft-deleted post-setup** (migration 0094
+    `deleted_at`) — never hard-delete one outside the onboarding
+    clean-replace; mappings stay in place and the spend aggregation reads
+    transactions mapped to a deleted category as unmapped (needs review).
+    Every `zero_based_categories` read filters `deleted_at IS NULL`.
+  - **"Move money" is not built.** `zero_based_categories.monthly_budget_cents`
+    is the standing monthly target. There is no per-month override layer yet.
+    When users request mid-month reallocation, build
+    `zero_based_monthly_allocations` as a separate table — never overwrite
+    the standing budget to handle a one-month adjustment.
+  - Post-setup edits allow an UNBALANCED zero-based budget (advisory "left
+    to assign" only) — the assigned-equals-income invariant is
+    onboarding-only.
+
   Gap 5 rules (cancellation/churn/reactivation — detail:
   [specs/subscriptions-and-billing.md](specs/subscriptions-and-billing.md)):
   - **Cancellation stamps, never deletes.** `customer.subscription.deleted`
@@ -666,7 +716,13 @@ spec; these are the short enforce-in-review versions kept in always-on context.
   contradicts the on-screen row. Gating + the configurable warning % live in
   `notification_preferences` (`inapp_budget_alerts_enabled`,
   `budget_alert_threshold_pct`); dedup is `budget-<tier>-<categoryId>-<YYYY-MM>`.
-  (Detail: [specs/budgets-goals-debts.md](specs/budgets-goals-debts.md).)
+  **PYF exception (2026-06-12):** a completed Pay Yourself First setup gets
+  ONE available-to-spend pace alert per tier per month instead (dedup
+  `budget-<tier>-pyf-<YYYY-MM>`, same prefs, same PYF-dashboard spend
+  helper) — envelope alerts would contradict the envelope-less PYF budget
+  page. (Detail: [specs/budgets-goals-debts.md](specs/budgets-goals-debts.md)
+  + [specs/budget-methods.md](specs/budget-methods.md) §Method-aware system
+  surfaces.)
 - **`audit_log` is append-only — never delete or edit interior rows.** The log is
   hash-chained and a break is a SEV-1 tamper signal. The product deletion flow
   intentionally retains `audit_log` (it is NOT erased per-user); never run a manual

@@ -382,6 +382,25 @@ const consumerWorker = {
         // briefed yet. Hourly granularity keeps the brief landing within ~1h
         // of the 24h mark instead of "sometime in the day after 02:00 UTC".
         ctx.waitUntil(withSentryFlush(runMeetingCadenceCron(env)));
+        // Hourly — drain accounts whose 7-day deletion grace window has
+        // expired. findDueDeletions + WORKFLOW_ACCOUNT_DELETION.create depend
+        // on OpenNext's getEnvAsync (Next.js context), so we call the main
+        // worker's /api/jobs/hard-delete route via service binding — same
+        // pattern as reconcile/process-exports below. Hourly matches the
+        // route's suggested cadence; grace granularity is the cron interval.
+        ctx.waitUntil(withSentryFlush((async () => {
+          if (!env.MAIN_APP || !env.JOBS_TRIGGER_SECRET) {
+            log.warn("hard_delete_skipped", { reason: "missing MAIN_APP or JOBS_TRIGGER_SECRET" });
+            return;
+          }
+          const res = await env.MAIN_APP.fetch("https://make-it-compound/api/jobs/hard-delete", {
+            method:  "POST",
+            headers: { Authorization: `Bearer ${env.JOBS_TRIGGER_SECRET}` },
+          });
+          if (!res.ok) {
+            log.error("hard_delete_failed", { status: res.status, body: await res.text() });
+          }
+        })()));
         return;
       case "*/30 * * * *":
         // Self-healing for the webhook-driven Plaid pipeline — see

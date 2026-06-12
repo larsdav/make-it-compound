@@ -816,7 +816,9 @@ CREATE TABLE IF NOT EXISTS budget_setup (
   id                   TEXT PRIMARY KEY,
   user_id              TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
   budget_method        TEXT NOT NULL
-                         CHECK (budget_method IN ('plan_ahead','zero_based','fifty_thirty_twenty','custom')),
+                         -- Widened by migration 0095 (table rebuild — adding a method
+                         -- to BUDGET_METHODS requires repeating that rebuild).
+                         CHECK (budget_method IN ('plan_ahead','zero_based','fifty_thirty_twenty','custom','pay_yourself_first','envelope')),
   setup_version        INTEGER NOT NULL DEFAULT 1,
   monthly_income_cents INTEGER,
   method_data          TEXT NOT NULL DEFAULT '{}',
@@ -863,7 +865,8 @@ CREATE TABLE IF NOT EXISTS coach_settings (
   id                    TEXT PRIMARY KEY,
   coach_id              TEXT NOT NULL UNIQUE REFERENCES profiles(id) ON DELETE CASCADE,
   default_budget_method TEXT NOT NULL DEFAULT 'plan_ahead'
-                          CHECK (default_budget_method IN ('plan_ahead','zero_based','fifty_thirty_twenty','custom')),
+                          -- Widened by migration 0095 (table rebuild).
+                          CHECK (default_budget_method IN ('plan_ahead','zero_based','fifty_thirty_twenty','custom','pay_yourself_first','envelope')),
   allow_client_choice   INTEGER NOT NULL DEFAULT 0,
   created_at            TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   updated_at            TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
@@ -877,6 +880,9 @@ CREATE TABLE IF NOT EXISTS zero_based_categories (
   category_group        TEXT NOT NULL,
   monthly_budget_cents  INTEGER NOT NULL,
   sort_order            INTEGER NOT NULL DEFAULT 0,
+  -- Soft delete (migration 0094, Gap 13). Mappings keep referencing deleted
+  -- categories; spend aggregation treats those transactions as unmapped.
+  deleted_at            TEXT,
   created_at            TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   updated_at            TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
@@ -891,6 +897,50 @@ CREATE TABLE IF NOT EXISTS zero_based_transaction_mappings (
   created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_zb_mappings_user_txn ON zero_based_transaction_mappings(user_id, transaction_id);
+
+-- Envelope method tables (migration 0095, Sprint 7). Envelope = zero-based
+-- plus CARRY: monthly funding per envelope, unspent OR overspent (strict —
+-- negative carries forward) balances roll into the next month. carry_out is
+-- NEVER stored: always funded + carry_in − netSpend(month), derived live.
+-- The roll is lazy/page-first (ensureEnvelopeMonth, no cron).
+CREATE TABLE IF NOT EXISTS envelope_buckets (
+  id                    TEXT PRIMARY KEY,
+  user_id               TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  name                  TEXT NOT NULL,
+  color                 TEXT,            -- design-system ramp key, never hex
+  monthly_funding_cents INTEGER NOT NULL DEFAULT 0,
+  sort_order            INTEGER NOT NULL DEFAULT 0,
+  deleted_at            TEXT,            -- soft delete only (Gap-13 style)
+  created_at            TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at            TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS idx_envelope_buckets_user ON envelope_buckets(user_id, deleted_at);
+
+CREATE TABLE IF NOT EXISTS envelope_ledger (
+  id              TEXT PRIMARY KEY,
+  user_id         TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  envelope_id     TEXT NOT NULL REFERENCES envelope_buckets(id) ON DELETE CASCADE,
+  month           TEXT NOT NULL,           -- YYYY-MM-01
+  funded_cents    INTEGER NOT NULL,        -- funding snapshot, frozen at roll time
+  carry_in_cents  INTEGER NOT NULL DEFAULT 0, -- MAY BE NEGATIVE; never recomputed after roll
+  created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_envelope_ledger_user_env_month
+  ON envelope_ledger(user_id, envelope_id, month);
+CREATE INDEX IF NOT EXISTS idx_envelope_ledger_user_month ON envelope_ledger(user_id, month);
+
+CREATE TABLE IF NOT EXISTS envelope_transaction_mappings (
+  id              TEXT PRIMARY KEY,
+  user_id         TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  transaction_id  TEXT NOT NULL,  -- ledger transactions.id; cross-DB, app-enforced
+  envelope_id     TEXT NOT NULL REFERENCES envelope_buckets(id) ON DELETE CASCADE,
+  source          TEXT NOT NULL DEFAULT 'manual',  -- 'manual' | 'ai'
+  created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_envelope_mappings_user_txn
+  ON envelope_transaction_mappings(user_id, transaction_id);
+CREATE INDEX IF NOT EXISTS idx_envelope_mappings_user_env
+  ON envelope_transaction_mappings(user_id, envelope_id);
 
 -- ── coach_connections: per-client budget-method override ──────────────────
 -- Applied via src/db/migrations/0084_coach_methodology_settings.sql.
@@ -958,6 +1008,7 @@ CREATE INDEX IF NOT EXISTS idx_goal_contributions_user
 -- plan_ahead until the coach publishes a template).
 -- ALTER TABLE coach_profiles ADD COLUMN preferred_budget_method TEXT
 --   CHECK (preferred_budget_method IN ('plan_ahead','zero_based','fifty_thirty_twenty','custom'));
+-- (CHECK widened to the six-method list by the 0095 table rebuild.)
 -- ALTER TABLE coach_profiles ADD COLUMN preferred_allow_client_choice INTEGER
 --   CHECK (preferred_allow_client_choice IN (0,1));
 

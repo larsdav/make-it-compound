@@ -69,7 +69,15 @@ interface FundDraft {
 // Shared with the analytics allowlist — see lib/budget-methods/defaults.ts.
 const SUGGESTED_FUNDS = SUGGESTED_SINKING_FUNDS;
 
-export default function PlanAheadFlow({ hasPlaid }: { hasPlaid: boolean }) {
+export default function PlanAheadFlow({
+  hasPlaid,
+  firstSetup = false,
+}: {
+  hasPlaid: boolean;
+  /** First-ever budget setup (new-user onboarding) — the summary screen is
+   *  the whole flow's completion moment and gets the celebration framing. */
+  firstSetup?: boolean;
+}) {
   const router = useRouter();
   // Screen 1 is skipped automatically when a bank is already connected.
   const [step, setStep] = useState(hasPlaid ? 1 : 0);
@@ -571,7 +579,16 @@ export default function PlanAheadFlow({ hasPlaid }: { hasPlaid: boolean }) {
       {/* ── Screen 5: summary ── */}
       {step === 4 && (
         <div>
-          <h1 className="text-2xl font-bold text-brand-black dark:text-ink-50 mb-2">Your plan at a glance</h1>
+          {firstSetup && <div className="text-4xl mb-2" aria-hidden="true">🎉</div>}
+          <h1 className="text-2xl font-bold text-brand-black dark:text-ink-50 mb-2">
+            {firstSetup ? "You're all set — your plan at a glance" : "Your plan at a glance"}
+          </h1>
+          {firstSetup && (
+            <p className="text-sm text-gray-500 dark:text-ink-50/65 leading-relaxed mb-2">
+              That&apos;s everything. Your dashboard is ready, and a quick checklist there will
+              help you finish up.
+            </p>
+          )}
 
           {summaryLoading && (
             <div className="space-y-3 mt-6" role="status" aria-label="Loading your summary">

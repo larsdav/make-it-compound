@@ -22,6 +22,9 @@ interface Insight {
   insightType: InsightType;
   generatedAt: string;
   dismissed:   boolean;
+  /** Method badge — name of the budget method the summary was framed with.
+   *  Absent on pre-2026-06-12 cached payloads / users without a method. */
+  methodName?: string | null;
 }
 
 const ACCENT: Record<InsightType, string> = {
@@ -160,6 +163,7 @@ export function SpendingInsightCard({ initialData }: { initialData?: Insight }) 
             )}
             <p className="mt-3 text-[10px] opacity-50 leading-snug">
               Observation only — not financial advice. Based on your transaction history.
+              {data.methodName ? <> {" · "}Framed for your {data.methodName} budget</> : null}
               {" · "}Generated {new Date(data.generatedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}
             </p>
           </div>

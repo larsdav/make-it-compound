@@ -243,7 +243,29 @@ export async function GET() {
         targetDate: g.target_date,
       })),
     );
-    const safeToSpend = totalIncome - totalSpent - upcomingBillsTotal - earmarked.totalMonthlyCents;
+    let safeToSpend = totalIncome - totalSpent - upcomingBillsTotal - earmarked.totalMonthlyCents;
+
+    // Pay Yourself First substitution (web hero parity): the method defines
+    // the one spendable number — available-to-spend minus month spend — so
+    // the home screen never shows a second, conflicting estimate. The setup
+    // row is the budget OWNER's (Gap 2); read also feeds the engagement
+    // event below.
+    const setupRow = await env.DB_CORE
+      .prepare(
+        "SELECT budget_method, completed_at, method_data FROM budget_setup WHERE user_id = ? AND archived_at IS NULL AND cancelled_at IS NULL LIMIT 1",
+      )
+      .bind(scope.ownerId ?? user.id)
+      .first<{ budget_method: string; completed_at: string | null; method_data: string | null }>()
+      .catch(() => null);
+    let safeToSpendSource: "default" | "pay_yourself_first" = "default";
+    if (setupRow?.budget_method === "pay_yourself_first" && setupRow.completed_at) {
+      const { parsePayYourselfFirstMethodData } = await import("@/lib/budget-methods/setup");
+      const pyf = parsePayYourselfFirstMethodData(setupRow.method_data);
+      if (pyf.available_to_spend_cents > 0) {
+        safeToSpend = pyf.available_to_spend_cents - totalSpent;
+        safeToSpendSource = "pay_yourself_first";
+      }
+    }
     const safePerDay = Math.round(safeToSpend / daysLeft);
 
     const body = {
@@ -256,6 +278,7 @@ export async function GET() {
       savedCents:         totalIncome - totalSpent,
       safeToSpendCents:   safeToSpend,
       safePerDayCents:    safePerDay,
+      safeToSpendSource,
       topCategories,
       recentTransactions: (recentTxns.results ?? []).map((r) => ({
         id:           r.id,
@@ -286,13 +309,8 @@ export async function GET() {
       hasCoach: Boolean(coachRow),
     } satisfies MobileDashboardResponse;
 
-    // Same engagement event the web dashboard RSC fires — one PK-indexed
-    // read for the method; is_partner = household member who isn't the owner.
-    const setupRow = await env.DB_CORE
-      .prepare("SELECT budget_method FROM budget_setup WHERE user_id = ? AND archived_at IS NULL AND cancelled_at IS NULL LIMIT 1")
-      .bind(scope.ownerId ?? user.id)
-      .first<{ budget_method: string }>()
-      .catch(() => null);
+    // Same engagement event the web dashboard RSC fires — reuses the setup
+    // row read above; is_partner = household member who isn't the owner.
     trackEvent(env, "dashboard.viewed", {
       user_id: user.id,
       method:

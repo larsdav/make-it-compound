@@ -34,6 +34,10 @@ interface FullReport {
   prevHealthScore: number | null;
   coachInsight:  string | null;
   nextMonthPreview: string;
+  /** Method framing — name + deterministic summary line in the method the
+   *  user was on when the report generated. Absent on legacy reports. */
+  methodName?: string | null;
+  methodSummary?: string | null;
 }
 
 function fmt(cents: number): string {
@@ -187,6 +191,20 @@ function ReportCard({ item }: { item: ListItem }) {
 function FullReportBody({ report }: { report: FullReport }) {
   return (
     <div className="space-y-5">
+      {/* Method framing — names the budget method the report was generated
+          under + its plan in that method's own terms. Legacy reports
+          (pre-2026-06-12) have no framing and skip the section. */}
+      {report.methodSummary && (
+        <section className="rounded-xl bg-stone-50 dark:bg-ink-750 p-3.5">
+          <p className="text-xs text-gray-600 dark:text-ink-50/80">
+            {report.methodName && (
+              <span className="font-semibold text-brand-black dark:text-ink-50">{report.methodName} · </span>
+            )}
+            {report.methodSummary}
+          </p>
+        </section>
+      )}
+
       {report.topCategories.length > 0 && (
         <section>
           <h3 className="text-xs font-bold text-gray-500 dark:text-ink-50/65 uppercase tracking-wider mb-2">Top Categories</h3>

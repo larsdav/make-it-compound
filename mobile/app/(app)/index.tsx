@@ -196,8 +196,17 @@ export default function DashboardScreen() {
   const d = dashboard.data;
   const categories = categoriesQuery.data?.categories ?? [];
   const catById = new Map(categories.map((c) => [c.id, c]));
-  const pctUsed = calcPercentUsed(d.totalSpentCents, d.totalBudgetedCents);
-  const arcColor = STATUS_COLOR[getBudgetStatus(d.totalSpentCents, d.totalBudgetedCents)];
+  // PYF substitution (web parity): the method has no envelope budgets, so
+  // "% of budget" would divide by zero-ish. Grade spend against the method's
+  // available-to-spend instead (available = safeToSpend + spent when the
+  // server flagged the substitution).
+  const pyfArc =
+    d.safeToSpendSource === "pay_yourself_first" && typeof d.safeToSpendCents === "number";
+  const arcDenomCents = pyfArc
+    ? d.safeToSpendCents! + d.totalSpentCents
+    : d.totalBudgetedCents;
+  const pctUsed = calcPercentUsed(d.totalSpentCents, arcDenomCents);
+  const arcColor = STATUS_COLOR[getBudgetStatus(d.totalSpentCents, arcDenomCents)];
   const firstName = profile?.fullName?.split(" ")[0] ?? null;
   // Methods with their own dashboard section replace the envelope-style
   // "Top categories" block (web parity: the three-bucket method IS the
@@ -308,7 +317,9 @@ export default function DashboardScreen() {
                   <Text className="font-sans text-lg font-bold text-foreground">
                     {Math.round(pctUsed)}%
                   </Text>
-                  <Text className="font-sans text-xs text-muted-foreground">of budget</Text>
+                  <Text className="font-sans text-xs text-muted-foreground">
+                    {pyfArc ? "of available" : "of budget"}
+                  </Text>
                 </ProgressArc>
               </View>
               <Text className="mt-3 font-sans text-xs text-muted-foreground">
@@ -324,13 +335,15 @@ export default function DashboardScreen() {
         {typeof d.safeToSpendCents === "number" && typeof d.safePerDayCents === "number" ? (
         <View className="mt-4 px-4">
           <Card style={{ backgroundColor: colors.muted }}>
-            {d.totalIncomeCents > 0 ? (
+            {d.totalIncomeCents > 0 || d.safeToSpendSource === "pay_yourself_first" ? (
               <>
                 <Text
                   className="font-sans text-xs font-bold uppercase tracking-widest"
                   style={{ color: d.safeToSpendCents >= 0 ? colors.success : colors.danger }}
                 >
-                  {d.safeToSpendCents >= 0 ? "Safe to spend" : "Over your plan"}
+                  {d.safeToSpendSource === "pay_yourself_first"
+                    ? d.safeToSpendCents >= 0 ? "Available to spend" : "Past your available"
+                    : d.safeToSpendCents >= 0 ? "Safe to spend" : "Over your plan"}
                 </Text>
                 <CurrencyDisplay
                   amountCents={Math.abs(d.safeToSpendCents)}
@@ -339,8 +352,12 @@ export default function DashboardScreen() {
                 />
                 <Text className="mt-0.5 font-sans text-xs text-muted-foreground">
                   {d.safeToSpendCents >= 0
-                    ? `≈ ${formatCurrency(Math.max(0, d.safePerDayCents), { compact: true })}/day · ${d.daysLeft} ${d.daysLeft === 1 ? "day" : "days"} left after upcoming bills and goals`
-                    : `Committed more than ${d.monthLabel}'s income`}
+                    ? d.safeToSpendSource === "pay_yourself_first"
+                      ? `≈ ${formatCurrency(Math.max(0, d.safePerDayCents), { compact: true })}/day · ${d.daysLeft} ${d.daysLeft === 1 ? "day" : "days"} left — savings came out first`
+                      : `≈ ${formatCurrency(Math.max(0, d.safePerDayCents), { compact: true })}/day · ${d.daysLeft} ${d.daysLeft === 1 ? "day" : "days"} left after upcoming bills and goals`
+                    : d.safeToSpendSource === "pay_yourself_first"
+                      ? `Spent past ${d.monthLabel}'s available amount`
+                      : `Committed more than ${d.monthLabel}'s income`}
                 </Text>
               </>
             ) : (
@@ -618,7 +635,9 @@ export default function DashboardScreen() {
         ) : null}
 
         <Text className="mt-6 px-4 text-center font-sans text-xs text-muted-foreground">
-          {formatCurrency(d.totalBudgetedCents, { compact: true })} budgeted for {d.monthLabel}
+          {pyfArc
+            ? `${formatCurrency(arcDenomCents, { compact: true })} available after savings for ${d.monthLabel}`
+            : `${formatCurrency(d.totalBudgetedCents, { compact: true })} budgeted for ${d.monthLabel}`}
         </Text>
       </ScrollView>
     </Screen>

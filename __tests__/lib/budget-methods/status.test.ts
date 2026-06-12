@@ -30,6 +30,7 @@ function setupRow(overrides: Partial<BudgetSetupRow> = {}): BudgetSetupRow {
     fiftyThirtyTwentyData: { needs_target_pct: 50, wants_target_pct: 30, savings_target_pct: 20 },
     customData: { template_id: null, bucket_count: 0 },
     payYourselfFirstData: { savings_target_type: "percentage", savings_target_value: 0, savings_target_cents: 0, available_to_spend_cents: 0 },
+    envelopeData: { envelope_count: 0, funded_total_cents: 0, unfunded_income_cents: 0 },
     completedAt: isoDaysAgo(10),
     createdAt: isoDaysAgo(12),
     updatedAt: isoDaysAgo(10),

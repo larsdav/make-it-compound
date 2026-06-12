@@ -18,6 +18,8 @@ import {
 import { getHouseholdReadScope, householdScopeSql, getHouseholdKey, sharedResourceWhere } from "@/lib/household";
 import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
 import { loadHouseholdPretax } from "@/lib/savings/pretax";
+import { getMethodPageContext, framedMethod } from "@/lib/budget-methods/page-context";
+import { detectSavingsTransferForUsers } from "@/lib/budget-methods/pay-yourself-first/setup";
 import type { CompoundEnv } from "@/lib/db/env";
 import { ledgerForUser } from "@/lib/db/ledger";
 import { scanAndEnqueue } from "./fanout-producer";
@@ -151,6 +153,34 @@ export async function scoreOneUser(
     };
   });
 
+  // Method-aware scoring (2026-06-12): Pay Yourself First has no category
+  // envelopes, so the envelope-derived inputs would grade the user on a
+  // thing their method says not to do. Replace budgetedCents with the
+  // method's own weekly ceiling (available-to-spend / 4) and swap the
+  // category sub-score for the savings-transfer signal (best-effort —
+  // 'detected' scores, everything else is neutral). Other methods are
+  // unchanged. Best-effort: a resolution failure keeps the legacy inputs.
+  let pyfBudgetedCents: number | null = null;
+  let pyfInput: { transferStatus: "detected" | "not_detected" | "untrackable" } | undefined;
+  try {
+    const methodCtx = await getMethodPageContext(cfEnv, userId);
+    if (framedMethod(methodCtx) === "pay_yourself_first" && methodCtx.setup) {
+      const available = methodCtx.setup.payYourselfFirstData.available_to_spend_cents;
+      if (available > 0) pyfBudgetedCents = Math.round(available / 4);
+      const detection = (
+        await detectSavingsTransferForUsers(
+          [methodCtx.budgetOwnerId],
+          cfEnv,
+          `${scoreDate.slice(0, 7)}-01`,
+          new Map([[methodCtx.budgetOwnerId, methodCtx.setup.payYourselfFirstData.savings_target_cents]]),
+        )
+      ).get(methodCtx.budgetOwnerId);
+      pyfInput = { transferStatus: detection?.status ?? "untrackable" };
+    }
+  } catch (err) {
+    log.warn("method_score_inputs_failed", { userId, err });
+  }
+
   // Engagement signal — any household member with an audit_log row this
   // week counts as engagement (the household, not the individual, is the
   // unit being scored).
@@ -168,10 +198,11 @@ export async function scoreOneUser(
   const { score, components } = computeHealthScore({
     monthlyTakeHomeCents,
     spentCents,
-    budgetedCents,
+    budgetedCents: pyfBudgetedCents ?? budgetedCents,
     topCategories,
     loggedIn,
     manualAction,
+    payYourselfFirst: pyfInput,
     pretax401kCents:  pretax.four01kCents,
     pretaxMatchCents: pretax.matchCents,
     pretaxHsaCents:   pretax.hsaCents,

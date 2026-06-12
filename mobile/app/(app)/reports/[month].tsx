@@ -150,6 +150,20 @@ export default function ReportDetailScreen() {
           </Card>
         ) : null}
 
+        {/* Method framing (web parity) — names the budget method the report
+            was generated under, in its own terms. Absent on legacy reports
+            and older servers (optional wire fields). */}
+        {r.methodSummary ? (
+          <Card style={{ marginTop: 12, backgroundColor: colors.muted }}>
+            <Text className="font-sans text-xs text-muted-foreground">
+              {r.methodName ? (
+                <Text className="font-semibold text-foreground">{r.methodName} · </Text>
+              ) : null}
+              {r.methodSummary}
+            </Text>
+          </Card>
+        ) : null}
+
         {/* Biggest win */}
         {r.biggestWin ? (
           <Card style={{ marginTop: 12, backgroundColor: colors.muted }}>

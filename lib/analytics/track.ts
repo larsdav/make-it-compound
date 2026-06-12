@@ -121,6 +121,10 @@ export type MethodAwareEvent =
   | "zero_based.category_added"
   | "zero_based.transaction_categorized"
   | "zero_based.uncategorized_cleared"
+  // Envelope (Sprint 7)
+  | "envelope.envelope_added"
+  | "envelope.transaction_categorized"
+  | "envelope.month_rolled"
   // 50/30/20
   | "fifty_thirty_twenty.preset_selected"
   | "fifty_thirty_twenty.bucket_over_target"

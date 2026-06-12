@@ -20,6 +20,8 @@ import { ledgerForUser } from "@/lib/db/ledger";
 import { getHouseholdReadScope, householdScopeSql, sharedResourceWhere, getHouseholdKey } from "@/lib/household";
 import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
 import type { CompoundEnv } from "@/lib/db/env";
+import { getMethodPageContext, framedMethod } from "@/lib/budget-methods/page-context";
+import { detectSavingsTransferForUsers } from "@/lib/budget-methods/pay-yourself-first/setup";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "wins.detector" });
@@ -45,7 +47,8 @@ async function resolveScope(userId: string, env: WinDetectorDeps) {
 
 export type WinType =
   | "category" | "savings" | "streak" | "debt"
-  | "emergency_fund" | "no_spend" | "budget_setup";
+  | "emergency_fund" | "no_spend" | "budget_setup"
+  | "pyf_transfer";
 
 export interface DetectedWin {
   winType:      WinType;
@@ -275,8 +278,46 @@ async function budgetSetupWin(userId: string, env: WinDetectorDeps): Promise<Det
   };
 }
 
+// ── win 0: pay-yourself-first transfer (method-aware) ───────────────────────
+// The PYF method's headline adherence signal: the savings transfer landed
+// this month. Best-effort detection (same helper as the PYF dashboard) —
+// fires only on 'detected'; non-detected/untrackable is silence, never a
+// negative. Only resolves for completed PYF setups, so it costs nothing for
+// everyone else. Runs FIRST: for a PYF user this beats the envelope-derived
+// wins, which mostly can't fire for them anyway (no category budgets).
+async function pyfTransferWin(userId: string, env: WinDetectorDeps): Promise<DetectedWin | null> {
+  const cfEnv = env as unknown as CompoundEnv;
+  const ctx = await getMethodPageContext(cfEnv, userId).catch(() => null);
+  if (!ctx || framedMethod(ctx) !== "pay_yourself_first" || !ctx.setup) return null;
+  const target = ctx.setup.payYourselfFirstData.savings_target_cents;
+  if (target <= 0) return null;
+
+  const now = new Date();
+  const monthStart = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}-01`;
+  const detection = (
+    await detectSavingsTransferForUsers(
+      [ctx.budgetOwnerId],
+      cfEnv,
+      monthStart,
+      new Map([[ctx.budgetOwnerId, target]]),
+    )
+  ).get(ctx.budgetOwnerId);
+  if (detection?.status !== "detected") return null;
+  // Only the week the transfer actually landed — without this the same
+  // detected transfer would re-win every remaining week of the month.
+  if (!detection.detectedDate || detection.detectedDate < mondayOfThisWeek(now)) return null;
+
+  const amount = detection.detectedAmountCents ?? target;
+  return {
+    winType:      "pyf_transfer",
+    winTitle:     "You paid yourself first",
+    winNarrative: `Your ${fmtUsd(amount)} savings transfer landed this month — before anything else got a turn. That's the whole method, working.`,
+  };
+}
+
 export async function detectWin(userId: string, env: WinDetectorDeps): Promise<DetectedWin | null> {
   const detectors: Array<() => Promise<DetectedWin | null>> = [
+    () => pyfTransferWin(userId, env),
     () => categoryWin(userId, env),
     () => savingsWin(userId, env),
     () => streakWin(userId, env),

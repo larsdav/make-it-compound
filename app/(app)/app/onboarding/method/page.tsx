@@ -6,6 +6,8 @@ import { resolveClientBudgetMethodDetailed } from "@/lib/budget-methods/resolve"
 import { getBudgetView } from "@/lib/budget-methods/household";
 import { needsCoachPlanSelection } from "@/lib/budget-methods/setup-access";
 import { customAvailabilityForClient } from "@/lib/budget-methods/availability";
+import { dbIsFirstBudgetSetup } from "@/lib/budget-methods/setup";
+import OnboardingProgress, { ONBOARDING_PHASES } from "@/components/onboarding/OnboardingProgress";
 import {
   BUDGET_METHOD_INFO,
   METHOD_ONBOARDING_PATH,
@@ -53,7 +55,10 @@ export default async function MethodPickerPage() {
     redirect(path);
   }
 
-  const customForClient = await customAvailabilityForClient(env, user.id);
+  const [customForClient, firstSetup] = await Promise.all([
+    customAvailabilityForClient(env, user.id),
+    dbIsFirstBudgetSetup(env.DB_CORE, user.id),
+  ]);
   // Cards render complexity low → high (PYF first) so a new budgeter can
   // self-select instead of defaulting to whichever card is first.
   const methods = METHOD_PICKER_ORDER.map((method) => ({
@@ -70,10 +75,16 @@ export default async function MethodPickerPage() {
 
   return (
     <div className="min-h-screen bg-brand-cream dark:bg-ink-900 flex items-start justify-center px-4 py-12">
-      <MethodPicker
-        methods={methods}
-        coachRecommended={resolved.allowClientChoice ? resolved.coachDefault : null}
-      />
+      <div className="w-full max-w-3xl">
+        {/* Continue the wizard's progress story — but only for a first-time
+            setup; method changes/restores reuse this route and must not look
+            like new-user onboarding. */}
+        {firstSetup && <OnboardingProgress phase={ONBOARDING_PHASES.method} />}
+        <MethodPicker
+          methods={methods}
+          coachRecommended={resolved.allowClientChoice ? resolved.coachDefault : null}
+        />
+      </div>
     </div>
   );
 }

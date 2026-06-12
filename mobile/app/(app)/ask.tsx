@@ -14,6 +14,9 @@ interface Exchange {
   id: number;
   question: string;
   answer: string;
+  /** Methodology-neutral name of the budget method the answer was framed
+   *  with (method badge — AI-generated UI names its method; web parity). */
+  methodName: string | null;
 }
 
 const SUGGESTIONS = [
@@ -48,7 +51,10 @@ export default function AskScreen() {
     try {
       const res = await api.ask.question(trimmed);
       setExchanges((xs) =>
-        [...xs, { id: Date.now(), question: trimmed, answer: res.answer }].slice(-MAX_EXCHANGES),
+        [
+          ...xs,
+          { id: Date.now(), question: trimmed, answer: res.answer, methodName: res.methodName ?? null },
+        ].slice(-MAX_EXCHANGES),
       );
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
       requestAnimationFrame(() => scrollRef.current?.scrollToEnd({ animated: true }));
@@ -107,6 +113,11 @@ export default function AskScreen() {
                     style={{ backgroundColor: colors.muted }}
                   >
                     <Text className="font-sans text-sm text-foreground">{x.answer}</Text>
+                    {x.methodName ? (
+                      <Text className="mt-1 font-sans text-[11px] text-muted-foreground">
+                        Based on your {x.methodName} budget
+                      </Text>
+                    ) : null}
                   </View>
                 </View>
               ))}

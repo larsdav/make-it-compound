@@ -99,6 +99,18 @@ export default function ForecastScreen() {
                   toward your future.
                 </Text>
               ) : null}
+              {/* Method commitments (web parity) — what the budget method
+                  promises leaves the spendable pool monthly. Informational
+                  only; absent on older servers. */}
+              {f.methodCommitments && f.methodCommitments.items.length > 0 ? (
+                <Text className="mt-1 font-sans text-xs text-muted-foreground">
+                  Your {f.methodCommitments.methodName} plan commits{" "}
+                  {f.methodCommitments.items
+                    .map((i) => `${i.label.toLowerCase()} ${formatCurrency(i.monthlyCents, { compact: true })}/mo`)
+                    .join(" · ")}
+                  .
+                </Text>
+              ) : null}
             </Card>
 
             {running.map(({ week, inCents, outCents, balanceCents }) => {

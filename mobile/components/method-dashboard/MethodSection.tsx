@@ -8,6 +8,7 @@ import { ZeroBasedSection } from "./ZeroBasedSection";
 import { FiftyThirtyTwentySection } from "./FiftyThirtyTwentySection";
 import { CustomSection } from "./CustomSection";
 import { PayYourselfFirstSection } from "./PayYourselfFirstSection";
+import { EnvelopeSection } from "./EnvelopeSection";
 
 /** Mid-method-change "Setup in progress" card (Sprint 5) — an active setup
  *  row exists but isn't complete; never a blank method section. */
@@ -107,6 +108,8 @@ export function MethodSection() {
       return <CustomSection />;
     case "pay_yourself_first":
       return <PayYourselfFirstSection />;
+    case "envelope":
+      return <EnvelopeSection />;
     case "plan_ahead":
       return null;
   }

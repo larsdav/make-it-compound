@@ -8,6 +8,7 @@ import { setOnboardingStep, completeOnboarding, saveOnboardingAnswers, acceptOnb
 import type { BiggestStress, EmergencyFund } from "@/schemas/domain/lifecycle";
 import { validateRequired, validateHouseholdSize, validateAmount, hasErrors } from "@/lib/form-validation";
 import { PlaidLinkButton } from "@/components/plaid/PlaidLinkButton";
+import OnboardingProgress from "@/components/onboarding/OnboardingProgress";
 import { logClientError } from "@/lib/log-client";
 import { GENERIC_ERRORS } from "@/lib/errors/messages";
 
@@ -19,7 +20,10 @@ interface Props {
   initialStep: number;
 }
 
-const STEPS = ["Welcome", "Profile", "Accounts", "Done"] as const;
+// Wizard-local steps 0–2. The shared OnboardingProgress strip shows two more
+// phases after these (budget method, budget setup) — leaving the Accounts
+// step hands off into those flows via completeOnboarding()'s method-aware
+// redirect, so onboarding reads as ONE continuous flow.
 
 type FieldErrors = { full_name: string | null; household_size: string | null; monthly_income: string | null };
 
@@ -122,31 +126,20 @@ export default function OnboardingWizard({ email, profile, hasAccounts, initialS
       setServerError(result.error);
       return;
     }
-    // completeOnboarding() calls redirect("/app") server-side when onboarding
-    // is newly completed — the browser follows that redirect automatically.
-    // We only reach here on the early-return path (already completed).
-    // Do NOT call router.refresh() here — it would re-render the onboarding
-    // page (resetting to step 0) while the navigation to /app is in flight.
-    router.push("/app");
+    // completeOnboarding() redirects server-side into the next onboarding
+    // phase (the method picker, or the resolved method's setup flow) when
+    // onboarding is newly completed — the browser follows that automatically.
+    // We only reach here on the early-return path (already completed): go to
+    // the universal budget-setup entry point, which itself forwards to the
+    // right flow (or /app when setup is already done). Do NOT call
+    // router.refresh() here — it would re-render the onboarding page
+    // (resetting to step 0) while the navigation is in flight.
+    router.push("/app/onboarding/method");
   }
-
-  const progressPct = Math.round((step / (STEPS.length - 1)) * 100);
 
   return (
     <div className="w-full max-w-lg">
-      {/* Progress */}
-      <div className="mb-8" role="progressbar" aria-valuenow={progressPct} aria-valuemin={0} aria-valuemax={100} aria-label={`Onboarding step ${step + 1} of ${STEPS.length}`}>
-        <div className="flex justify-between text-xs text-gray-500 dark:text-ink-50/65 mb-2">
-          <span>Step {step + 1} of {STEPS.length}</span>
-          <span>{STEPS[step]}</span>
-        </div>
-        <div className="h-1.5 bg-stone-200 dark:bg-ink-700 rounded-full overflow-hidden">
-          <div
-            className="h-full bg-brand-green rounded-full transition-all duration-500"
-            style={{ width: `${progressPct}%` }}
-          />
-        </div>
-      </div>
+      <OnboardingProgress phase={step} />
 
       <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm dark:shadow-none p-5 sm:p-8">
         {/* Step 0: Welcome + ToS */}
@@ -441,52 +434,9 @@ export default function OnboardingWizard({ email, profile, hasAccounts, initialS
               </div>
             )}
 
-            <div className="flex flex-col gap-2">
-              {hasAccounts ? (
-                <>
-                  <div className="flex items-center gap-3 p-4 bg-emerald-50 dark:bg-emerald-950/30 rounded-xl border border-emerald-200 dark:border-emerald-900/40">
-                    <span className="text-xl" aria-hidden="true">✓</span>
-                    <p className="text-sm font-medium text-emerald-700 dark:text-emerald-400">Bank account connected!</p>
-                  </div>
-                  <button
-                    onClick={() => goToStep(3)}
-                    className="w-full py-2.5 bg-brand-green dark:bg-pine-deep text-white rounded-xl text-sm font-semibold text-center hover:bg-brand-green/90 transition-colors"
-                  >
-                    Continue →
-                  </button>
-                </>
-              ) : (
-                <>
-                  <PlaidLinkButton
-                    label="Connect a Bank →"
-                    className="w-full py-2.5 bg-brand-green dark:bg-pine-deep text-white rounded-xl text-sm font-semibold text-center hover:bg-brand-green/90 transition-colors disabled:opacity-50"
-                    onLinked={() => goToStep(3)}
-                  />
-                  <button
-                    onClick={() => {
-                      // Record the skip server-side (audit + funnel event);
-                      // non-blocking — the wizard advances immediately.
-                      void skipOnboardingPlaid();
-                      goToStep(3);
-                    }}
-                    className="w-full py-2.5 border border-stone-200 dark:border-white/5 rounded-xl text-sm font-medium text-gray-500 dark:text-ink-50/65 hover:border-stone-300 dark:hover:border-white/15 transition-colors"
-                  >
-                    Skip for now
-                  </button>
-                </>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* Step 3: Done */}
-        {step === 3 && (
-          <div className="text-center space-y-4">
-            <div className="text-5xl mb-2" aria-hidden="true">🎉</div>
-            <h2 className="text-2xl font-bold text-brand-black dark:text-ink-50">You&apos;re all set!</h2>
-            <p className="text-gray-500 dark:text-ink-50/65 leading-relaxed">
-              Your financial dashboard is ready. A quick checklist there will walk you through
-              connecting a bank, setting your first budget, and creating a savings goal.
+            {/* Handoff hint — the wizard flows straight into budget setup. */}
+            <p className="text-xs text-gray-500 dark:text-ink-50/65">
+              Next up: choose how you want to budget.
             </p>
 
             {serverError && (
@@ -495,15 +445,38 @@ export default function OnboardingWizard({ email, profile, hasAccounts, initialS
               </p>
             )}
 
-            <div className="flex flex-col gap-2 pt-2">
-              <button
-                onClick={finishOnboarding}
-                disabled={saving}
-                aria-disabled={saving}
-                className="w-full py-3 bg-brand-green dark:bg-pine-deep text-white rounded-xl font-semibold text-sm hover:bg-brand-green/90 transition-colors disabled:opacity-50"
-              >
-                {saving ? "Finishing up…" : "Go to Dashboard →"}
-              </button>
+            <div className="flex flex-col gap-2">
+              {hasAccounts ? (
+                <button
+                  onClick={() => void finishOnboarding()}
+                  disabled={saving}
+                  aria-disabled={saving}
+                  className="w-full py-2.5 bg-brand-green dark:bg-pine-deep text-white rounded-xl text-sm font-semibold text-center hover:bg-brand-green/90 transition-colors disabled:opacity-50"
+                >
+                  {saving ? "Saving…" : "Continue to budget setup →"}
+                </button>
+              ) : (
+                <>
+                  <PlaidLinkButton
+                    label="Connect a Bank →"
+                    className="w-full py-2.5 bg-brand-green dark:bg-pine-deep text-white rounded-xl text-sm font-semibold text-center hover:bg-brand-green/90 transition-colors disabled:opacity-50"
+                    onLinked={() => void finishOnboarding()}
+                  />
+                  <button
+                    onClick={() => {
+                      // Record the skip server-side (audit + funnel event);
+                      // non-blocking — the wizard moves on into budget setup.
+                      void skipOnboardingPlaid();
+                      void finishOnboarding();
+                    }}
+                    disabled={saving}
+                    aria-disabled={saving}
+                    className="w-full py-2.5 border border-stone-200 dark:border-white/5 rounded-xl text-sm font-medium text-gray-500 dark:text-ink-50/65 hover:border-stone-300 dark:hover:border-white/15 transition-colors disabled:opacity-50"
+                  >
+                    {saving ? "Saving…" : "Skip for now"}
+                  </button>
+                </>
+              )}
             </div>
           </div>
         )}

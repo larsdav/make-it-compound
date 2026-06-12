@@ -5,8 +5,9 @@
  * archived_at + archived_reason stamped and a fresh row (completed_at NULL)
  * is created for the new method. The method's raw-data tables (fixed_bills,
  * sinking_funds, zero_based_categories, fifty_thirty_twenty_categories,
- * custom_method_client_setup, mappings) are keyed to user_id and are NOT
- * touched — which is what makes restore a pure un-archive of the setup row.
+ * custom_method_client_setup, envelope_buckets, envelope_ledger, mappings)
+ * are keyed to user_id and are NOT touched — which is what makes restore a
+ * pure un-archive of the setup row (envelope carries come back intact).
  *
  * budget_method_history is APPEND-ONLY: one row per change (and per restore,
  * with from_method NULL), the complete record for support + analytics + the

@@ -1404,3 +1404,124 @@ PYF shipped with full mobile parity in the same change (no deferral):
   dismissUpgradePrompt) + `queryKeys.budgetMethod.payYourselfFirst*`.
   Stable codes: income_missing | target_invalid | target_exceeds_income |
   target_missing. Wire types re-exported via `packages/shared/types/budget.ts`.
+
+# Gap 13 (2026-06-12) — Budget targets editor (full parity, same change)
+
+- **Screens** — `(app)/settings/budget-targets/`: `index` (method-aware row
+  list; PYF replaces to Budget method; custom + partner views are read-only
+  notices), shared `income` (method-specific hint; ZB gets "review your
+  categories"), `plan-ahead-daytoday` (3-month-average reference),
+  `plan-ahead-bills` + `plan-ahead-funds` (swipe-to-delete, inline edit,
+  clean-replace saves through the onboarding endpoints; fund removal with
+  saved progress confirms via ActionSheet), `fifty-thirty-twenty-percentages`
+  (± steppers, sum-to-100 gate), `fifty-thirty-twenty-categories` (bucket
+  pill → ActionSheet picker, swipe-to-remove, "applies to new transactions"
+  note), `zero-based-categories` (tap-to-edit inline auto-save, swipe-to-
+  delete with the reassign/orphan ActionSheet flow, income-vs-assigned
+  footer — unbalanced budgets allowed, advisory only).
+- **API** — `api.budgetMethod.targets.*` (state, updateIncome,
+  savePlanAheadDaytoday, saveFiftyThirtyTwentyPercentages/Categories,
+  add/update/deleteZeroBasedCategory) + `queryKeys.budgetMethod.targets`.
+  `ApiError` now carries the full parsed error `body` so screens can read
+  `extra` fields (the 409 `transactions_mapped` count). Stable codes:
+  income_invalid | setup_missing | method_mismatch | percentages_invalid |
+  transactions_mapped | same_category | owner_only.
+- **Deviation from the Gap-13 brief**: web uses ▲/▼ buttons instead of drag
+  handles for ZB reorder (PATCH sortOrder is the contract; drag infra wasn't
+  worth adding); mobile omits manual reorder for now (same endpoint ready).
+
+# Web onboarding seam fix (2026-06-12) — no mobile change required
+
+Web converged on the flow shape mobile already had: the account wizard's
+standalone "Done 🎉" step was removed; the Accounts step now calls
+`completeOnboarding()` directly and its method-aware redirect carries the
+user into the method picker / method flow, with the celebration moved to the
+END of method setup (mirrors mobile's `/onboarding/complete` screen). Web
+added a shared 5-phase `OnboardingProgress` strip across wizard + picker +
+method flows, shown only for a FIRST setup (`dbIsFirstBudgetSetup` — no
+archived budget_setup rows), so method-change/restore re-entries don't get
+new-user chrome. `ONBOARDING_TOTAL_STEPS` is now 3 (mobile never posts
+onboarding steps, so no client impact). Mobile is already the reference
+implementation here — nothing to mirror.
+
+# Method-aware page surfaces (2026-06-12) — mobile shipped in the same change
+
+Every consumer page now frames around the resolved budget method (spec:
+`specs/budget-methods.md` §Method-aware page surfaces). Mobile parity shipped
+WITH the web change — no deferrals except as noted:
+
+- **Budget screen** — PYF + complete setup REPLACES the envelope UI
+  (`PayYourselfFirstSection` inside a ScrollView with pull-to-refresh);
+  zero-based/50-30-20/custom render their dashboard section above the
+  envelope list (current month only, `marginHorizontal:-16` wrapper cancels
+  the list padding); plan-ahead renders `PlanAheadBucketBand` (new, in
+  `components/method-dashboard/`, colors from `methodColors` bucket palette)
+  fed by new optional `planAhead` + `monthlyIncomeCents` on
+  `BudgetMethodSettingsResponse` via `useBudgetMethod` (hook extended; also
+  `payYourselfFirst.savingsTargetCents`).
+- **Transactions** — `TransactionRow` shows a success-variant Badge for the
+  new optional `transaction.methodBucket` (server resolves mapping-table
+  methods only; absent for plan-ahead/PYF/older servers).
+- **Ask** — answer bubbles render "Based on your X budget" from the new
+  optional `methodName` on `AskResponse`.
+- **Reports** — `[month].tsx` renders the `methodName · methodSummary` card
+  (optional fields; legacy reports skip it).
+- **Analytics** — new `MethodLensCard` (self-fetching
+  `GET /api/analytics/method-lens`, `api.budgetMethod.methodLens`,
+  `queryKeys.budgetMethod.methodLens`); renders nothing on null lens
+  (zero-based/custom by design) / error / older server.
+- **Forecast** — liquid-cash card appends the `methodCommitments` line
+  (optional field on the forecast payload).
+- **Bills** — "Not in your plan" card from the new optional
+  `planAheadCoverage` on `BillsResponse` (plan-ahead only).
+- **Goals** — PYF "built-in first goal" header card from
+  `bm.payYourselfFirst`. The web's plan-ahead sinking-funds cross-link is
+  deliberately NOT mirrored: mobile models sinking funds as a goal TYPE, so
+  the pointer would be wrong here.
+- **Settings** — categories + rules screens show the PYF explainer
+  (categories/rules feed analytics only, never the budget). Web's cancel
+  screen method-name copy has no mobile counterpart (billing is
+  portal-only on mobile — existing deferral).
+
+All new wire fields are `.optional()` — an app build older than the server
+(or vice versa) degrades to the generic surface.
+
+## Sprint 7 — Envelope method (2026-06-12)
+
+Mobile mirror of the new envelope budget method (server detail:
+specs/budget-methods.md §Envelope). Strict carry semantics: unspent AND
+overspent balances roll into next month; `carryInCents` on the summary wire
+MAY BE NEGATIVE.
+
+- **API** — `api.budgetMethod.envelope.*` (saveIncome / setupState /
+  saveEnvelopes / complete / summary / mapTransaction); the summary GET is
+  also the server's lazy month-roll trigger. Query keys
+  `budgetMethod.envelopeSummary` / `envelopeSetupState`. Wire types
+  `EnvelopeSummaryResponse` / `EnvelopeSetupStateResponse` re-exported via
+  `@compound/shared`.
+- **Onboarding** — `/onboarding/envelope` (income → fund envelopes with the
+  preset list mirroring `ENVELOPE_DEFAULT_ENVELOPES` server-side — keep in
+  lockstep — ADVISORY unfunded readout, envelopes need NOT sum to income →
+  review + complete). Registered in `METHOD_FLOW_ROUTE` + `METHOD_LABEL`
+  ("Envelopes").
+- **Dashboard** — `EnvelopeSection` in `components/method-dashboard/`
+  (rollup line, per-envelope spend-down bars vs funded + carry with the
+  carry chip — `colors.success` surplus / `colors.danger` deficit — and the
+  "Needs an envelope" queue with a BottomSheet picker →
+  `POST /api/envelope/mappings`). Wired into `MethodSection` (home) and the
+  budget screen's method-framing block.
+
+# Method-aware system surfaces (2026-06-12, round 2) — mobile pieces
+
+Server-driven, so mobile work was small (all optional wire fields):
+
+- **Home screen** — `GET /api/mobile/dashboard` may set
+  `safeToSpendSource: "pay_yourself_first"`; the card relabels to
+  "Available to spend", the summary arc grades spend vs available
+  ("% of available"), and the footer line becomes "available after savings".
+  Older servers omit the field → unchanged UI.
+- **WeeklyPulse** — `GET /api/insights/latest` may carry `methodName`;
+  the insight card shows "Framed for your X budget".
+- PYF threshold-alert pushes, the `pyf_transfer` win, the method-aware
+  health score, and the report-email method line are entirely server-side —
+  nothing to mirror.

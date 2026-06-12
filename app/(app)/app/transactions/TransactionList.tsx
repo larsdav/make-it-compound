@@ -85,6 +85,12 @@ interface Props {
    *  Surface an inline "Looks like a transfer" hint so the user can
    *  confirm/reject the pair from the suggested-transfers card. */
   suggestedTransferIds?: Set<string>;
+  /** Method-aware bucket chips: transaction id → the method bucket/category
+   *  it's assigned to (zero-based category, 50/30/20 bucket, custom bucket).
+   *  Empty for plan-ahead / PYF / no-method users. */
+  methodBuckets?: Record<string, string>;
+  /** Methodology-neutral method display name for the chip tooltip. */
+  methodLabel?: string | null;
 }
 
 function fmt(cents: number) {
@@ -102,7 +108,7 @@ function formatDateHeader(iso: string) {
 
 const today = new Date().toISOString().split("T")[0]!;
 
-export default function TransactionList({ grouped, dates, allCategories, recurringSet, accounts, activeMonth: _activeMonth, duplicateIds, currentUserId, memberNames = {}, suggestedTransferIds }: Props) {
+export default function TransactionList({ grouped, dates, allCategories, recurringSet, accounts, activeMonth: _activeMonth, duplicateIds, currentUserId, memberNames = {}, suggestedTransferIds, methodBuckets = {}, methodLabel }: Props) {
   const router = useRouter();
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [selectMode, setSelectMode] = useState(false);
@@ -525,6 +531,8 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
                       isManual={t.is_manual ?? false}
                       isDuplicate={duplicateIds?.has(t.id) ?? false}
                       isSuggestedTransfer={suggestedTransferIds?.has(t.id) ?? false}
+                      methodBucket={methodBuckets[t.id] ?? null}
+                      methodLabel={methodLabel ?? null}
                       // onDelete only on rows the current user owns.
                       // Server gates this too — household-shared rows
                       // can't be mutated by anyone but their owner —

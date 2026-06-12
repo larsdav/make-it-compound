@@ -18,6 +18,7 @@ import {
   useToast,
 } from "@/components/ui";
 import { TransactionRowSkeleton } from "@/components/skeletons";
+import { useBudgetMethod } from "@/hooks/useBudgetMethod";
 import { colors } from "@/constants/colors";
 import { MIN_TOUCH_TARGET } from "@/constants/spacing";
 
@@ -180,6 +181,7 @@ function CategoryRow({
 
 export default function CategoriesSettingsScreen() {
   const toast = useToast();
+  const bm = useBudgetMethod();
   const [formOpen, setFormOpen] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
   const [form, setForm] = useState<FormState>(DEFAULT_FORM);
@@ -271,6 +273,17 @@ export default function CategoriesSettingsScreen() {
         <ErrorState onRetry={() => void categoriesQuery.refetch()} />
       ) : (
         <ScrollView contentContainerStyle={{ paddingBottom: 96 }}>
+          {/* PYF explainer (web parity): the method has no categories — this
+              manager still powers analytics/taxes/reports, never the budget. */}
+          {bm.method === "pay_yourself_first" && bm.isSetupComplete ? (
+            <View className="mx-4 mt-2 rounded-2xl bg-muted px-4 py-3">
+              <Text className="font-sans text-sm text-muted-foreground">
+                Your Pay Yourself First budget doesn&apos;t use categories — savings come out
+                first, the rest is yours to spend. Categories here still power analytics,
+                taxes, and reports.
+              </Text>
+            </View>
+          ) : null}
           <Text className="mb-1 mt-2 px-4 font-sans text-xs font-semibold uppercase text-muted-foreground">
             Active ({active.length})
           </Text>

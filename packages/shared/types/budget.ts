@@ -65,6 +65,8 @@ export type {
   CustomSummaryResponse,
   // Budget methods (customer-initiated method change) — Sprint 5, 2026-06-11
   BudgetMethodSettingsResponse,
+  // Method-aware page surfaces — 2026-06-12
+  MethodLensResponse,
   BudgetMethodChangeResponse,
   BudgetMethodInitializeResponse,
   BudgetMethodRestoreResponse,
@@ -75,6 +77,12 @@ export type {
   ClientPayYourselfFirstSummaryResponse,
   PayYourselfFirstSetupStateResponse,
   PayYourselfFirstSummaryResponse,
+  // Budget targets editor (Gap 13) — 2026-06-12
+  BudgetTargetsStateResponse,
+  ZeroBasedCategoryDeleteResponse,
+  // Budget methods (Envelope) — Sprint 7, 2026-06-12
+  EnvelopeSetupStateResponse,
+  EnvelopeSummaryResponse,
 } from "../../../schemas/api/responses";
 
 /** Budget envelope status used by BudgetProgressBar + getBudgetStatus().

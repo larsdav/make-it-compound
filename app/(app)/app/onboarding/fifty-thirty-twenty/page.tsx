@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
-import { dbGetBudgetSetup } from "@/lib/budget-methods/setup";
+import { dbGetBudgetSetup, dbIsFirstBudgetSetup } from "@/lib/budget-methods/setup";
+import OnboardingProgress, { ONBOARDING_PHASES } from "@/components/onboarding/OnboardingProgress";
 import { resolveClientBudgetMethod } from "@/lib/budget-methods/resolve";
 import { needsCoachPlanSelection } from "@/lib/budget-methods/setup-access";
 import FiftyThirtyTwentyFlow from "./FiftyThirtyTwentyFlow";
@@ -44,18 +45,27 @@ export default async function FiftyThirtyTwentyOnboardingPage() {
   if (resolvedMethod === "plan_ahead") redirect("/app/onboarding/plan-ahead");
   if (resolvedMethod === "zero_based") redirect("/app/onboarding/zero-based");
 
-  const connection = await env.DB_CORE
-    .prepare("SELECT id FROM coach_connections WHERE customer_id = ? AND status = 'active' LIMIT 1")
-    .bind(user.id)
-    .first<{ id: string }>();
+  const [connection, firstSetup] = await Promise.all([
+    env.DB_CORE
+      .prepare("SELECT id FROM coach_connections WHERE customer_id = ? AND status = 'active' LIMIT 1")
+      .bind(user.id)
+      .first<{ id: string }>(),
+    dbIsFirstBudgetSetup(env.DB_CORE, user.id),
+  ]);
 
   return (
     <div className="min-h-screen bg-brand-cream dark:bg-ink-900 flex items-start justify-center px-4 py-12">
-      <FiftyThirtyTwentyFlow
-        hasPlaid={!!plaidItem}
-        coachConnected={!!connection}
-        initialIncomeCents={setup?.monthlyIncomeCents ?? null}
-      />
+      <div className="w-full max-w-2xl">
+        {/* First-time onboarding continues the wizard's progress story; method
+            changes/restores reuse this route without the new-user chrome. */}
+        {firstSetup && <OnboardingProgress phase={ONBOARDING_PHASES.setup} />}
+        <FiftyThirtyTwentyFlow
+          hasPlaid={!!plaidItem}
+          coachConnected={!!connection}
+          initialIncomeCents={setup?.monthlyIncomeCents ?? null}
+          firstSetup={firstSetup}
+        />
+      </div>
     </div>
   );
 }

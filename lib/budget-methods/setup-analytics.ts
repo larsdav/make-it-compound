@@ -29,6 +29,7 @@ export const METHOD_STEP_COUNT: Record<BudgetMethod, number> = {
   fifty_thirty_twenty: 3, // income, percentages, categories
   custom:              1, // income (bucket targets are saved by the complete route)
   pay_yourself_first:  2, // income, savings_target
+  envelope:            2, // income, envelopes
 };
 
 /** True when the user has an active coach connection — used to attribute the

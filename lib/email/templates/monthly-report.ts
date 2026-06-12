@@ -23,6 +23,10 @@ function asciiBar(percent: number): string {
   return "█".repeat(filled) + "░".repeat(10 - filled);
 }
 
+function escapeHtml(s: string): string {
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
 function utm(path: string, monthKey: string): string {
   const sep = path.includes("?") ? "&" : "?";
   return `${path}${sep}utm_source=email&utm_medium=monthly_report&utm_campaign=${monthKey}`;
@@ -123,6 +127,15 @@ export function renderMonthlyReportHtml(input: RenderInput): string {
           </div>
         </td></tr>` : ""}
 
+        ${report.methodSummary ? `
+        <tr><td style="padding:8px 28px 4px;">
+          <div style="background:${CREAM}; border-radius:12px; padding:12px 16px;">
+            <div style="color:#5B7567; font-size:12px; line-height:1.5;">${
+              report.methodName ? `<strong style="color:${BLACK};">${escapeHtml(report.methodName)}</strong> &middot; ` : ""
+            }${escapeHtml(report.methodSummary)}</div>
+          </div>
+        </td></tr>` : ""}
+
         <tr><td style="padding:20px 28px 4px;">
           <div style="color:${BLACK}; font-size:14px; font-weight:700; text-transform:uppercase; letter-spacing:1px; margin-bottom:8px;">Top categories</div>
           <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${catRows}</table>
@@ -184,6 +197,9 @@ export function renderMonthlyReportText(report: MonthlyReport, firstName: string
     `Saved:  ${usd(report.totalSavedCents)}`,
     ...(report.safeToSpendCents !== null
       ? [``, `Safe to spend this month: ${usd(report.safeToSpendCents)} (income minus recurring bills)`]
+      : []),
+    ...(report.methodSummary
+      ? [``, `${report.methodName ? `${report.methodName}: ` : ""}${report.methodSummary}`]
       : []),
     ``,
     `Top categories:`,

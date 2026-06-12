@@ -9,6 +9,8 @@ import { getRecurringBillsForUser } from "@/lib/recurring";
 import GoalsDebtsManager from "./GoalsDebtsManager";
 import PageShell from "@/components/app/PageShell";
 import PageHeader from "@/components/app/PageHeader";
+import MethodGoalCard from "@/components/goals/MethodGoalCard";
+import { getMethodPageContext } from "@/lib/budget-methods/page-context";
 
 export const metadata: Metadata = {
   title: "Goals & Debts",
@@ -132,9 +134,15 @@ export default async function GoalsPage() {
     mask: a.mask ? decryptAccountMask(a.mask) : null,
   }));
 
+  // Method tie-in (best-effort): PYF's savings target is the built-in first
+  // goal; plan-ahead's sinking funds already cover irregular-expense saving.
+  const methodCtx = await getMethodPageContext(env, user.id).catch(() => null);
+
   return (
     <PageShell width="standard" className="space-y-6">
       <PageHeader eyebrow="Planning" title="Goals & Debts" />
+
+      {methodCtx && <MethodGoalCard ctx={methodCtx} />}
 
       <GoalsDebtsManager
         goals={goals}

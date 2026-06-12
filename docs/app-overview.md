@@ -185,7 +185,7 @@ closed** if `TURNSTILE_SECRET_KEY` is missing/misnamed (even on deployed dev).
 | **Signup** | `/signup` | Same magic-link flow for new individuals; records legal acceptance (Terms/Privacy version + content hash — [legal acceptance memory]). |
 | **MFA** | `/auth/mfa`, `/auth/mfa/enroll`, `/auth/mfa/recovery` | TOTP enrollment + challenge + recovery codes. MFA gates **step-up** for destructive actions (account delete, MFA/recovery changes, session revoke, data export) via the `mic-mfa-step` cookie (`STEP_UP_SECRET`). |
 | **Accept invite** | `/auth/accept-invite/[token]` | A coach-invited client lands here, signs in via magic link, and is auto-connected to the inviting coach. Turnstile-gated (gap closed 2026-06-04). |
-| **Onboarding** | `/app/onboarding` | First-run after first login: connect a bank (Plaid Link), set basics. `onboarding_completed_at` (cached profile column) flips when done; middleware routes here until then. |
+| **Onboarding** | `/app/onboarding` | First-run after first login: 3-step wizard (Welcome+terms, Profile, Accounts) that hands off straight into budget-method setup (`/app/onboarding/method` → the chosen method's flow) as one continuous flow under a shared 5-phase progress strip. `onboarding_completed_at` (cached profile column) flips when the Accounts step finishes; middleware routes here until then. |
 | **Deletion scheduled** | `/auth/deletion-scheduled` | Shown when a user with a pending soft-delete signs in; offers cancel within the 7-day grace window. |
 
 **Session enforcement:** idle/absolute timeout via the `mic-activity` cookie

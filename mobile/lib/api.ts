@@ -23,6 +23,7 @@ import type {
   BudgetMethodRestoreResponse,
   BudgetMethodSettingsResponse,
   BudgetMethodWire,
+  BudgetTargetsStateResponse,
   BudgetsResponse,
   BudgetPutBody,
   CustomSetupStateResponse,
@@ -31,12 +32,16 @@ import type {
   DetectedFixedBillsResponse,
   FiftyThirtyTwentyBucketWire,
   FiftyThirtyTwentySetupStateResponse,
+  EnvelopeSetupStateResponse,
+  EnvelopeSummaryResponse,
   FiftyThirtyTwentySummaryResponse,
+  MethodLensResponse,
   MethodPickerResponse,
   OnboardingSummaryResponse,
   PayYourselfFirstSetupStateResponse,
   PayYourselfFirstSummaryResponse,
   PayYourselfFirstTargetTypeWire,
+  ZeroBasedCategoryDeleteResponse,
   ZeroBasedSetupStateResponse,
   ZeroBasedSummaryResponse,
   CategoriesResponse,
@@ -125,6 +130,9 @@ export class ApiError extends Error {
     public readonly code: string,
     message: string,
     public readonly issues?: unknown,
+    /** Full parsed error body — carries well-known `extra` fields merged in
+     *  by the server's apiError() (e.g. `count` on `transactions_mapped`). */
+    public readonly body?: Record<string, unknown>,
   ) {
     super(message);
     this.name = "ApiError";
@@ -155,7 +163,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   });
 
   if (!response.ok) {
-    let body: { error?: string; code?: string; issues?: unknown } = {};
+    let body: { error?: string; code?: string; issues?: unknown } & Record<string, unknown> = {};
     try {
       body = (await response.json()) as typeof body;
     } catch {
@@ -166,6 +174,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
       body.code ?? "unknown",
       body.error ?? `HTTP ${response.status}`,
       body.issues,
+      body,
     );
     // 401s are routine (expired session) and handled by the auth gate.
     if (response.status !== 401) {
@@ -436,9 +445,10 @@ export const api = {
     wealthBuilding: () => request<WealthBuildingResponse>("/api/wealth-building"),
     /** Deterministic current-vs-3-month-average anomaly cards (max 5). */
     spending: () => request<SpendingInsightsResponse>("/api/insights/spending"),
-    /** Weekly AI insight card (7-day KV cache server-side). */
+    /** Weekly AI insight card (7-day KV cache server-side). `methodName` =
+     *  method badge; absent on older servers/caches. */
     latest: () =>
-      request<{ insight: string; insightType: string; generatedAt: string; dismissed: boolean }>(
+      request<{ insight: string; insightType: string; generatedAt: string; dismissed: boolean; methodName?: string | null }>(
         "/api/insights/latest",
       ),
     dismissLatest: () => request<Json>("/api/insights/latest", { method: "DELETE" }),
@@ -501,6 +511,12 @@ export const api = {
         narratives: Record<string, string>;
         discretionary: { weeklyAvgCents: number; weeklyStddevCents: number; weeksObserved: number };
         wealthContributions: { savingMonthlyCents: number; investingMonthlyCents: number; totalMonthlyCents: number };
+        /** Method-committed monthly amounts (informational overlay). Optional
+         *  — absent on older servers and for methods with no commitment. */
+        methodCommitments?: {
+          methodName: string;
+          items: Array<{ label: string; monthlyCents: number }>;
+        } | null;
         goalContribs: Array<{ goalId: string; goalName: string; monthlyAvgCents: number }>;
         weeks: Array<{
           weekLabel: string;
@@ -683,6 +699,10 @@ export const api = {
     /** The consumer's resolved method + setup state — useBudgetMethod()'s
      *  source (settings card + dashboard routing + partner view). */
     settings: () => request<BudgetMethodSettingsResponse>("/api/budget-method"),
+    /** Analytics method lens — current-month spend in the method's own
+     *  terms. `lens: null` for zero-based/custom (their dashboards already
+     *  itemize per bucket) and incomplete setups. */
+    methodLens: () => request<MethodLensResponse>("/api/analytics/method-lens"),
     /** Method picker cards (locked custom carries `unavailableReason`). */
     picker: () => request<MethodPickerResponse>("/api/onboarding/method"),
     /** New-user selection — creates the budget_setup row (completed_at NULL).
@@ -718,6 +738,65 @@ export const api = {
         method: "POST",
         body: { archivedSetupId, force },
       }),
+
+    // ── Budget targets editor (Gap 13 — post-setup edits) ────────────────
+    targets: {
+      /** Method-aware edit state for the Budget targets screens. */
+      state: () => request<BudgetTargetsStateResponse>("/api/settings/budget"),
+      /** Stable codes: income_invalid (≤ $0) | setup_missing | owner_only. */
+      updateIncome: (monthlyIncomeCents: number) =>
+        request<Json>("/api/settings/budget/income", {
+          method: "PATCH",
+          body: { monthlyIncomeCents },
+        }),
+      savePlanAheadDaytoday: (daytodayBudgetCents: number) =>
+        request<Json>("/api/settings/budget/plan-ahead/daytoday", {
+          method: "POST",
+          body: { daytodayBudgetCents },
+        }),
+      /** Stable code: percentages_invalid (sum ≠ 100). */
+      saveFiftyThirtyTwentyPercentages: (needsPct: number, wantsPct: number, savingsPct: number) =>
+        request<Json>("/api/settings/budget/fifty-thirty-twenty/percentages", {
+          method: "POST",
+          body: { needsPct, wantsPct, savingsPct },
+        }),
+      saveFiftyThirtyTwentyCategories: (
+        categories: { bucket: FiftyThirtyTwentyBucketWire; name: string; sortOrder: number }[],
+      ) =>
+        request<Json>("/api/settings/budget/fifty-thirty-twenty/categories", {
+          method: "POST",
+          body: { categories },
+        }),
+      addZeroBasedCategory: (category: {
+        name: string;
+        categoryGroup: string;
+        monthlyBudgetCents: number;
+        sortOrder: number;
+      }) =>
+        request<{ saved: boolean; id: string; incomeAssignedCents: number }>(
+          "/api/settings/budget/zero-based/categories",
+          { method: "POST", body: category },
+        ),
+      updateZeroBasedCategory: (
+        categoryId: string,
+        patch: { name?: string; categoryGroup?: string; monthlyBudgetCents?: number; sortOrder?: number },
+      ) =>
+        request<Json>(`/api/settings/budget/zero-based/categories/${categoryId}`, {
+          method: "PATCH",
+          body: patch,
+        }),
+      /** Soft delete. With current-month transactions and no decision the
+       *  server returns 409 `transactions_mapped` (+ count) — re-call with
+       *  { reassignTo } or { orphan: true }. */
+      deleteZeroBasedCategory: (
+        categoryId: string,
+        decision?: { reassignTo?: string; orphan?: boolean },
+      ) =>
+        request<ZeroBasedCategoryDeleteResponse>(
+          `/api/settings/budget/zero-based/categories/${categoryId}`,
+          { method: "DELETE", body: decision ?? {} },
+        ),
+    },
 
     planAhead: {
       /** Recurring charges detected from the ledger — candidate fixed bills. */
@@ -768,6 +847,36 @@ export const api = {
         request<Json>("/api/zero-based/mappings", {
           method: "POST",
           body: { transactionId, categoryId },
+        }),
+    },
+
+    envelope: {
+      saveIncome: (monthlyIncomeCents: number) =>
+        request<Json>("/api/onboarding/envelope/income", {
+          method: "POST",
+          body: { monthlyIncomeCents },
+        }),
+      setupState: () =>
+        request<EnvelopeSetupStateResponse>("/api/onboarding/envelope/envelopes"),
+      saveEnvelopes: (
+        envelopes: { name: string; color: string | null; monthlyFundingCents: number; sortOrder: number }[],
+      ) =>
+        request<Json>("/api/onboarding/envelope/envelopes", {
+          method: "POST",
+          body: { envelopes },
+        }),
+      /** Stable codes: income_missing | envelopes_missing | already_complete. */
+      complete: () =>
+        request<Json>("/api/onboarding/envelope/complete", { method: "POST", body: {} }),
+      /** Dashboard payload; the GET is the LAZY MONTH-ROLL trigger and runs
+       *  the lazy AI mapping pass — `skipMapping` (?map=0) for the cheap
+       *  re-read after a manual assign. carryInCents MAY BE NEGATIVE. */
+      summary: (skipMapping = false) =>
+        request<EnvelopeSummaryResponse>(`/api/envelope/summary${skipMapping ? "?map=0" : ""}`),
+      mapTransaction: (transactionId: string, envelopeId: string) =>
+        request<Json>("/api/envelope/mappings", {
+          method: "POST",
+          body: { transactionId, envelopeId },
         }),
     },
 

@@ -15,6 +15,9 @@ interface Exchange {
   id: number;
   question: string;
   answer: string;
+  /** Methodology-neutral name of the budget method the answer was framed
+   *  with (method badge — CLAUDE.md rule for AI-generated UI). */
+  methodName: string | null;
 }
 
 const SUGGESTIONS = [
@@ -43,6 +46,7 @@ export default function AskClient() {
     setDraft("");
     requestAnimationFrame(() => endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" }));
     let answer = REQUEST_FAILED;
+    let methodName: string | null = null;
     try {
       const res = await fetch("/api/ask", {
         method: "POST",
@@ -52,13 +56,14 @@ export default function AskClient() {
       if (res.status === 429) {
         answer = "You're asking faster than I can keep up — give it a minute and try again.";
       } else if (res.ok) {
-        const body = (await res.json()) as { answer?: string };
+        const body = (await res.json()) as { answer?: string; methodName?: string | null };
         if (typeof body.answer === "string" && body.answer) answer = body.answer;
+        if (typeof body.methodName === "string" && body.methodName) methodName = body.methodName;
       }
     } catch {
       /* keep REQUEST_FAILED */
     }
-    setExchanges((xs) => [...xs, { id: Date.now(), question: trimmed, answer }].slice(-MAX_EXCHANGES));
+    setExchanges((xs) => [...xs, { id: Date.now(), question: trimmed, answer, methodName }].slice(-MAX_EXCHANGES));
     setPendingQuestion(null);
     requestAnimationFrame(() => endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" }));
   };
@@ -93,6 +98,11 @@ export default function AskClient() {
               </div>
               <div className="max-w-[85%] w-fit rounded-2xl bg-white dark:bg-ink-800 border border-stone-200/70 dark:border-white/8 px-3.5 py-2">
                 <p className="text-sm text-brand-black dark:text-ink-50 whitespace-pre-line">{x.answer}</p>
+                {x.methodName && (
+                  <p className="mt-1.5 text-[11px] font-medium text-gray-400 dark:text-ink-50/40">
+                    Based on your {x.methodName} budget
+                  </p>
+                )}
               </div>
             </div>
           ))}

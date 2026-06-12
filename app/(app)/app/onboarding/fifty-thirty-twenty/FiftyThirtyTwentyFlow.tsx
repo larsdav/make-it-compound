@@ -145,10 +145,14 @@ export default function FiftyThirtyTwentyFlow({
   hasPlaid,
   coachConnected,
   initialIncomeCents,
+  firstSetup = false,
 }: {
   hasPlaid: boolean;
   coachConnected: boolean;
   initialIncomeCents: number | null;
+  /** First-ever budget setup (new-user onboarding) — the summary screen is
+   *  the whole flow's completion moment and gets the celebration framing. */
+  firstSetup?: boolean;
 }) {
   const router = useRouter();
   const [step, setStep] = useState(hasPlaid ? 1 : 0);
@@ -531,11 +535,15 @@ export default function FiftyThirtyTwentyFlow({
       {/* ── Screen 5: summary ── */}
       {step === 4 && (
         <div>
-          <h1 className="text-2xl font-bold text-brand-black dark:text-ink-50 mb-2">Your split is ready</h1>
+          {firstSetup && <div className="text-4xl mb-2" aria-hidden="true">🎉</div>}
+          <h1 className="text-2xl font-bold text-brand-black dark:text-ink-50 mb-2">
+            {firstSetup ? "You're all set — your split is ready" : "Your split is ready"}
+          </h1>
           <p className="text-sm text-gray-500 dark:text-ink-50/65 mb-6">
             {incomeCents !== null
               ? `${fmtCentsRound(incomeCents)} a month, split ${pcts.needs}/${pcts.wants}/${pcts.savings} across needs, wants, and savings.`
               : `Income split ${pcts.needs}/${pcts.wants}/${pcts.savings} across needs, wants, and savings.`}
+            {firstSetup && " Your dashboard is ready, and a quick checklist there will help you finish up."}
           </p>
 
           <div className="flex items-start justify-around mb-8">

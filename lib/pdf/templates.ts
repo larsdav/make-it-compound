@@ -459,6 +459,14 @@ export function renderMonthlyReportPdfHtml(report: MonthlyReport, firstName: str
     ? `<h2>Coach insight</h2><div class="note"><div class="body">${escapeHtml(report.coachInsight)}</div></div>`
     : "";
 
+  // Method framing — names the budget method the report was generated
+  // under, in its own terms. Legacy reports (pre-2026-06-12) skip it.
+  const methodBlock = report.methodSummary
+    ? `<p class="muted" style="margin-top:10px;">${
+        report.methodName ? `<strong>${escapeHtml(report.methodName)}</strong> · ` : ""
+      }${escapeHtml(report.methodSummary)}</p>`
+    : "";
+
   const body = `
     <div class="band">
       <div class="right">${escapeHtml(generated)}</div>
@@ -472,6 +480,7 @@ export function renderMonthlyReportPdfHtml(report: MonthlyReport, firstName: str
       <div class="stat"><div class="label">Saved</div><div class="value">${fmtCents(report.totalSavedCents)}</div></div>
       <div class="stat"><div class="label">Net</div><div class="value">${fmtCents(net)}</div></div>
     </div>
+    ${methodBlock}
 
     <h2>Top categories</h2>
     <table>

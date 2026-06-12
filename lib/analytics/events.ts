@@ -195,6 +195,28 @@ export const methodEventSchemas = {
     transactions_categorized: z.number().int().min(1),
   }),
 
+  // ── Envelope (Sprint 7) ───────────────────────────────────────────────────
+  // envelope_name is allowlisted against the presets in
+  // lib/budget-methods/defaults.ts at the call site; user-typed names are
+  // sent as "custom" (free-text user content never reaches analytics).
+  "envelope.envelope_added": z.object({
+    user_id:       uuid,
+    envelope_name: z.string().min(1).max(40),
+    is_custom:     z.boolean(),
+  }),
+  "envelope.transaction_categorized": z.object({
+    user_id:    uuid,
+    source:     z.enum(["ai", "manual"]),
+    confidence: z.number().min(0).max(1).nullable(), // null = manual
+  }),
+  // Fired by the summary read when a month roll materializes new ledger rows
+  // (deduped naturally — the roll inserts once per month).
+  "envelope.month_rolled": z.object({
+    user_id:              uuid,
+    envelopes:            z.number().int().min(1),
+    negative_carry_count: z.number().int().min(0),
+  }),
+
   // ── 50/30/20 ──────────────────────────────────────────────────────────────
   // The setup UI exposes sliders, not named presets — preset is DERIVED at
   // the seam: exactly 50/30/20 = 'classic', anything else = 'custom'. The
@@ -337,6 +359,8 @@ const VALUE_FIELDS: Partial<Record<MethodEventName, string>> = {
   "sinking_fund.milestone_reached":      "pct_of_target",
   "zero_based.transaction_categorized":  "confidence",
   "zero_based.uncategorized_cleared":    "transactions_categorized",
+  "envelope.transaction_categorized":    "confidence",
+  "envelope.month_rolled":               "negative_carry_count",
   "fifty_thirty_twenty.bucket_over_target": "over_by_pct",
   "custom.template_created":             "bucket_count",
   "custom.template_updated":             "bucket_count",

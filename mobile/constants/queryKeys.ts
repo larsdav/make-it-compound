@@ -98,8 +98,14 @@ export const queryKeys = {
     customSetupState: ["budget-method", "custom", "setup"] as const,
     payYourselfFirstSummary: ["budget-method", "pay-yourself-first", "summary"] as const,
     payYourselfFirstSetupState: ["budget-method", "pay-yourself-first", "setup"] as const,
+    envelopeSummary: ["budget-method", "envelope", "summary"] as const,
+    envelopeSetupState: ["budget-method", "envelope", "setup"] as const,
     detectedFixedBills: ["budget-method", "plan-ahead", "detected-bills"] as const,
     daytodayAverage: ["budget-method", "plan-ahead", "daytoday-average"] as const,
     planAheadSummary: ["budget-method", "plan-ahead", "summary"] as const,
+    /** GET /api/settings/budget — the budget-targets editor (Gap 13). */
+    targets: ["budget-method", "targets"] as const,
+    /** GET /api/analytics/method-lens — analytics method lens card. */
+    methodLens: ["budget-method", "method-lens"] as const,
   },
 } as const;

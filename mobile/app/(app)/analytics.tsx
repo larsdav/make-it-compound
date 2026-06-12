@@ -7,6 +7,7 @@ import { queryKeys } from "@/constants/queryKeys";
 import { Screen } from "@/components/layout/Screen";
 import { Header } from "@/components/layout/Header";
 import { Card, EmptyState, ErrorState } from "@/components/ui";
+import { MethodLensCard } from "@/components/method-dashboard";
 import { ChartReportSkeleton } from "@/components/skeletons";
 import { colors } from "@/constants/colors";
 
@@ -99,6 +100,10 @@ export default function AnalyticsScreen() {
           />
         }
       >
+        {/* Method lens (web parity) — current-month spending in the budget
+            method's own terms; renders nothing when not applicable. */}
+        <MethodLensCard />
+
         {/* Cash-flow trend */}
         <Text className="mb-2 font-sans text-base font-semibold text-foreground">
           Cash flow

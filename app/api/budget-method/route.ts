@@ -54,6 +54,23 @@ export async function GET() {
       coachName:         connection?.full_name ?? null,
       isSharedBudget:        view.isPartnerView,
       sharedBudgetOwnerName: view.ownerName,
+      monthlyIncomeCents:    setup?.monthlyIncomeCents ?? null,
+      // Plan-ahead plan totals for the mobile budget screen's bucket band
+      // (completed setups only — the band never renders mid-onboarding).
+      planAhead:
+        method === "plan_ahead" && setup?.completedAt
+          ? {
+              fixedTotalCents:     setup.methodData.fixed_total_cents,
+              daytodayBudgetCents: setup.methodData.daytoday_budget_cents,
+              sinkingTotalCents:   setup.methodData.sinking_total_cents,
+            }
+          : undefined,
+      // PYF savings target for the mobile goals-screen tie-in (the method's
+      // built-in first goal).
+      payYourselfFirst:
+        method === "pay_yourself_first" && setup?.completedAt
+          ? { savingsTargetCents: setup.payYourselfFirstData.savings_target_cents }
+          : undefined,
     };
     return jsonPrivate(body);
   } catch (err) {

@@ -159,6 +159,15 @@ interface ClientSpec {
   goals: GoalSpec[];
   debts: DebtSpec[];
   cadence: { cadence: "weekly" | "biweekly" | "monthly" | "quarterly"; nextDays: number } | null;
+  /** Budget method (varied across the roster so the demo shows the coach's
+   *  per-method client cards). Only methods whose data lives entirely in
+   *  budget_setup.method_data — zero-based/custom/envelope need their own
+   *  tables populated and would demo as "missing data" otherwise. */
+  method: {
+    name: "plan_ahead" | "fifty_thirty_twenty" | "pay_yourself_first";
+    /** Serialized into budget_setup.method_data. */
+    data: Record<string, number | string>;
+  };
 }
 
 // Monthly expense template (cents) — scaled per client to hit normalSpend.
@@ -204,6 +213,8 @@ const CLIENTS: ClientSpec[] = [
       { slug: "auto", name: "Honda Auto Loan", type: "auto", balance: 9800, original: 24000, aprPct: 4.9, minPayment: 410 },
     ],
     cadence: { cadence: "monthly", nextDays: 12 },
+    // Three buckets: fixed $3,300 / day-to-day $2,700 / sinking funds $1,500.
+    method: { name: "plan_ahead", data: { fixed_total_cents: 330000, daytoday_budget_cents: 270000, sinking_total_cents: 150000 } },
   },
   {
     key: "bell", name: "Marcus Bell", lastActiveDays: 3, plaid: "active",
@@ -226,6 +237,7 @@ const CLIENTS: ClientSpec[] = [
       { slug: "auto", name: "Toyota Auto Loan", type: "auto", balance: 14200, original: 22000, aprPct: 6.4, minPayment: 380 },
     ],
     cadence: { cadence: "biweekly", nextDays: 5 },
+    method: { name: "fifty_thirty_twenty", data: { needs_target_pct: 50, wants_target_pct: 30, savings_target_pct: 20 } },
   },
   {
     key: "nair", name: "Priya Nair", lastActiveDays: 9, plaid: "needs_reauth",
@@ -244,6 +256,8 @@ const CLIENTS: ClientSpec[] = [
     ],
     debts: [],
     cadence: { cadence: "monthly", nextDays: 20 },
+    // PYF: $600/mo savings-first target on $5,500 take-home.
+    method: { name: "pay_yourself_first", data: { savings_target_type: "fixed_amount", savings_target_value: 60000, savings_target_cents: 60000, available_to_spend_cents: 490000 } },
   },
   {
     key: "garcia", name: "Diego Garcia", lastActiveDays: 45, plaid: "active",
@@ -265,6 +279,7 @@ const CLIENTS: ClientSpec[] = [
       { slug: "loan", name: "Federal Student Loan", type: "student_loan", balance: 19500, original: 32000, aprPct: 5.5, minPayment: 290 },
     ],
     cadence: null,
+    method: { name: "plan_ahead", data: { fixed_total_cents: 310000, daytoday_budget_cents: 250000, sinking_total_cents: 140000 } },
   },
 ];
 
@@ -314,6 +329,13 @@ function buildCoreRequired(coachId: string): string[] {
     out.push(
       `INSERT OR REPLACE INTO subscriptions (id, user_id, plan, status, current_period_ends_at)
        VALUES ('demo-sub-${c.key}', ${q(uid)}, 'monthly', 'active', ${q(PERIOD_END_30)})`
+    );
+
+    // budget method (varied across the roster — see ClientSpec.method) so the
+    // coach dashboard shows per-method client cards, not four method-less rows
+    out.push(
+      `INSERT OR REPLACE INTO budget_setup (id, user_id, budget_method, setup_version, monthly_income_cents, method_data, completed_at, created_at, updated_at)
+       VALUES ('demo-setup-${c.key}', ${q(uid)}, ${q(c.method.name)}, 1, ${n(dollars(c.monthlyIncome))}, ${q(JSON.stringify(c.method.data))}, ${q(daysAgoISO(60))}, ${q(monthsAgoDate(2))}, ${q(daysAgoISO(60))})`
     );
 
     // coach connection (active)
@@ -480,6 +502,7 @@ function buildSessions(coachId: string): string[] {
 function buildCleanup(coachId: string): { core: string[]; ledger: string[]; sessions: string[] } {
   const uids = CLIENTS.map((c) => `'demo-client-${c.key}'`).join(",");
   const core = [
+    `DELETE FROM budget_setup WHERE user_id IN (${uids})`,
     `DELETE FROM budgets WHERE user_id IN (${uids})`,
     `DELETE FROM goals WHERE user_id IN (${uids})`,
     `DELETE FROM debts WHERE user_id IN (${uids})`,

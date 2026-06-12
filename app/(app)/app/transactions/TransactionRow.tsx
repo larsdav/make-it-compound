@@ -79,6 +79,12 @@ interface Props {
    *  caller (TransactionList) already gates onDelete; this prop
    *  also gates the category dropdown and notes input. */
   ownerLabel?: string;
+  /** Method-aware bucket chip: the bucket/category this row is assigned to
+   *  under the viewer's budget method (zero-based category, 50/30/20
+   *  bucket, custom bucket). Null = unmapped or method without mappings. */
+  methodBucket?: string | null;
+  /** Methodology-neutral method display name (chip tooltip). */
+  methodLabel?: string | null;
 }
 
 function fmt(cents: number) {
@@ -100,7 +106,7 @@ export function makeSplitRows(amountCents: number): SplitInput[] {
   ];
 }
 
-export default function TransactionRow({ transaction: t, allCategories, isRecurring, isDuplicate, isSuggestedTransfer, onDelete, ownerLabel }: Props) {
+export default function TransactionRow({ transaction: t, allCategories, isRecurring, isDuplicate, isSuggestedTransfer, onDelete, ownerLabel, methodBucket, methodLabel }: Props) {
   // Read-only mode for rows shared from another household member.
   const readOnly = ownerLabel != null;
   const router = useRouter();
@@ -420,6 +426,14 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
             )}
             {t.pending && <span className="text-xs text-amber-600 font-medium">Pending</span>}
             {isRecurring && <span className="text-xs text-blue-500 font-medium">↻ Recurring</span>}
+            {methodBucket && (
+              <span
+                className="text-xs font-medium px-1.5 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-400/10 text-emerald-700 dark:text-emerald-400"
+                title={methodLabel ? `${methodLabel} budget: assigned to ${methodBucket}` : `Assigned to ${methodBucket}`}
+              >
+                {methodBucket}
+              </span>
+            )}
             {ownerLabel && (
               <span
                 className="text-xs font-medium px-1.5 py-0.5 rounded-md bg-stone-100 dark:bg-ink-750 text-gray-600 dark:text-ink-50/80"

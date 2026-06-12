@@ -51,6 +51,11 @@ export interface ForecastPayload {
   plannedEvents:   PlannedEventOut[];
   hasData:         boolean;
   todayIso:        string;
+  /** Method-committed monthly amounts (PYF savings transfer, plan-ahead
+   *  sinking set-aside, 50/30/20 savings target). Informational overlay —
+   *  never folded into the projection math. Optional: older payload shapes
+   *  (and methods with no standing commitment) omit it. */
+  methodCommitments?: { methodName: string; items: { label: string; monthlyCents: number }[] } | null;
 }
 
 function fmt(cents: number) {
@@ -252,6 +257,24 @@ export function ForecastClient({ payload }: { payload: ForecastPayload }) {
                 </span>
               )}
               <span className="ml-1 text-emerald-600/70 dark:text-emerald-400/70">— subtracted from cash, spread weekly.</span>
+            </div>
+          )}
+
+          {/* Method commitments — what the user's budget method promises
+              leaves the spendable pool every month. Informational only:
+              never folded into the projection (observed transfers already
+              are, via the wealth/goal rows). */}
+          {payload.methodCommitments && payload.methodCommitments.items.length > 0 && (
+            <div className="text-xs text-gray-600 dark:text-ink-50/80 bg-stone-50 dark:bg-ink-750 rounded-xl px-4 py-2.5 border border-stone-200/70 dark:border-white/8">
+              <span aria-hidden className="mr-1">🧭</span>
+              <span className="font-semibold">Your {payload.methodCommitments.methodName} plan commits:</span>{" "}
+              {payload.methodCommitments.items.map((item, i) => (
+                <span key={item.label}>
+                  {i > 0 && " · "}
+                  {item.label} {fmt(item.monthlyCents)}/mo
+                </span>
+              ))}
+              <span className="ml-1 text-gray-400 dark:text-ink-50/45">— keep this in mind when reading low weeks.</span>
             </div>
           )}
 

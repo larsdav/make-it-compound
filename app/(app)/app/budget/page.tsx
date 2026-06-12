@@ -22,6 +22,13 @@ import PayPeriodCard from "./PayPeriodCard";
 import HelpHint from "@/components/ui/HelpHint";
 import ProactiveHint from "@/components/app/ProactiveHint";
 import { getDismissedHints, HINT_KEYS } from "@/lib/hints";
+import { getMethodPageContext, framedMethod } from "@/lib/budget-methods/page-context";
+import ZeroBasedDashboard from "@/components/dashboard/zero-based/ZeroBasedDashboard";
+import FiftyThirtyTwentyDashboard from "@/components/dashboard/fifty-thirty-twenty/FiftyThirtyTwentyDashboard";
+import CustomDashboard from "@/components/dashboard/custom/CustomDashboard";
+import PayYourselfFirstDashboard from "@/components/dashboard/pay-yourself-first/PayYourselfFirstDashboard";
+import EnvelopeDashboard from "@/components/dashboard/envelope/EnvelopeDashboard";
+import PlanAheadBucketBand from "@/components/budget/plan-ahead/PlanAheadBucketBand";
 
 export const metadata: Metadata = {
   title: "Budget",
@@ -54,6 +61,41 @@ export default async function BudgetPage({
   {
     const { track } = await import("@/lib/analytics/track");
     track(env, "budget_viewed", { userId: user.id });
+  }
+
+  // Method framing (specs/budget-methods.md §Method-aware surfaces): the
+  // budget page renders in the viewer's method's terms. Resolved BEFORE the
+  // envelope queries because Pay Yourself First replaces the envelope UI
+  // entirely — the method has no transaction categories, and showing a
+  // category-envelope grid to a PYF user contradicts the method's character.
+  const methodCtx = await getMethodPageContext(env, user.id);
+  const method = framedMethod(methodCtx);
+
+  if (method === "pay_yourself_first") {
+    return (
+      <PageShell width="standard" className="space-y-6">
+        <PageHeader
+          eyebrow={
+            <>
+              Budget
+              <HelpHint label="How Pay Yourself First works" side="bottom">
+                Your method doesn&apos;t use category envelopes — savings come out first,
+                and everything else is yours to spend. The one number that matters is
+                <em> available to spend</em> below. Want more detail someday? You can
+                switch methods in Settings.
+              </HelpHint>
+            </>
+          }
+          title="Pay Yourself First"
+        />
+        {methodCtx.isPartnerView && (
+          <p className="text-sm text-gray-500 dark:text-ink-50/65">
+            You&apos;re viewing {methodCtx.ownerName ?? "your household owner"}&apos;s budget.
+          </p>
+        )}
+        <PayYourselfFirstDashboard />
+      </PageShell>
+    );
   }
 
   type RawBudget = { id: string; user_id: string; amount_cents: number; category_id: string; rollover: number; rollover_cents: number };
@@ -394,6 +436,24 @@ export default async function BudgetPage({
         </ProactiveHint>
       )}
 
+      {/* Method framing (completed setups only). Zero-based / 50/30/20 /
+          custom render their method view above the envelope tools — the
+          summary endpoints these components fetch are the same ones the
+          dashboard uses (idempotent lazy AI mapping included). Plan-ahead
+          gets its three-bucket plan band; the classic envelope grid below
+          IS that method's day-to-day surface. Envelope math is untouched —
+          lib/budget/threshold-alerts.ts mirrors it. */}
+      {method === "zero_based" && <ZeroBasedDashboard />}
+      {method === "fifty_thirty_twenty" && <FiftyThirtyTwentyDashboard />}
+      {method === "custom" && <CustomDashboard />}
+      {method === "envelope" && <EnvelopeDashboard />}
+      {method === "plan_ahead" && methodCtx.setup && (
+        <PlanAheadBucketBand
+          data={methodCtx.setup.methodData}
+          monthlyIncomeCents={methodCtx.setup.monthlyIncomeCents}
+        />
+      )}
+
       {/* Ready-to-assign — the "give every dollar a job" reframe. The single
           canonical summary surface: it's the action, not the recap. The
           spent-vs-budgeted recap (Budgeted/Spent/Remaining) lives as one
@@ -414,6 +474,9 @@ export default async function BudgetPage({
         budgetedCents={totalBudgeted}
         upcomingCents={upcomingReserved.totalCents}
         upcomingLabels={upcomingReserved.labels}
+        // "Give every dollar a job" is zero-based vocabulary — pages framed
+        // for another method get neutral copy under their method section.
+        methodTone={method === null || method === "zero_based" ? "zero_based" : "neutral"}
       />
 
       <BudgetEditor

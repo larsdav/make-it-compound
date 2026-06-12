@@ -30,6 +30,8 @@ import {
   insightDismissedKey,
   type CachedInsight,
 } from "@/lib/ai/insight-cache";
+import { getMethodPageContext, framedMethod } from "@/lib/budget-methods/page-context";
+import { BUDGET_METHOD_INFO } from "@/lib/budget-methods/types";
 
 export async function GET() {
   const user = await getApiUser();
@@ -117,9 +119,18 @@ export async function GET() {
   });
 
   if (generated) {
+    // Method badge (AI-generated UI names its method): the summary router
+    // already framed the text per-method; surface WHICH method on the card.
+    const methodName = await getMethodPageContext(env, user.id)
+      .then((ctx) => {
+        const m = framedMethod(ctx);
+        return m ? BUDGET_METHOD_INFO[m].name : null;
+      })
+      .catch(() => null);
     const payload: CachedInsight = {
       ...generated,
       generatedAt: new Date().toISOString(),
+      methodName,
     };
     // 7 days + 1 day grace so a slow-to-fire cron doesn't leave the card empty.
     await env.KV_CACHE.put(cacheKey, JSON.stringify(payload), {

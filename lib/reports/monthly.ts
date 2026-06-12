@@ -22,6 +22,8 @@ import { ledgerForUser } from "@/lib/db/ledger";
 import { isAiOptedOut } from "@/lib/ai/opt-out";
 import { aiRunGatewayOpts } from "@/lib/ai/gateway";
 import { getRecurringBillsForUser, recurringMonthlyEquivalentCents } from "@/lib/recurring";
+import { getMethodPageContext, framedMethod, type MethodPageContext } from "@/lib/budget-methods/page-context";
+import { BUDGET_METHODS, BUDGET_METHOD_INFO } from "@/lib/budget-methods/types";
 
 const MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
 
@@ -59,6 +61,14 @@ export const monthlyReportSchema = z.object({
   coachInsight:     z.string().nullable(),
   nextMonthPreview: z.string(),
   generatedAt:      z.string(),
+  /** Method framing (2026-06-12): the budget method active at generation
+   *  time plus a deterministic one-line summary in that method's own terms
+   *  ("Saved $400 of your $500 savings-first target", "targets 50/30/20 of
+   *  $6,000/mo"). .default(null) — NOT bare .nullable() — so every report
+   *  stored before this field existed still parses (see safeToSpendCents). */
+  method:        z.enum(BUDGET_METHODS).nullable().default(null),
+  methodName:    z.string().nullable().default(null),
+  methodSummary: z.string().nullable().default(null),
 });
 
 export type MonthlyReport = z.infer<typeof monthlyReportSchema>;
@@ -80,6 +90,49 @@ export function priorMonthRange(now = new Date()): { from: string; to: string; k
     key:   `${start.getUTCFullYear()}-${String(start.getUTCMonth() + 1).padStart(2, "0")}`,
     label: start.toLocaleString("en-US", { month: "long", year: "numeric", timeZone: "UTC" }),
   };
+}
+
+function reportUsd(cents: number): string {
+  return `$${Math.round(cents / 100).toLocaleString("en-US")}`;
+}
+
+/** Deterministic one-line report summary in the user's method's own terms.
+ *  Never an AI call — the framing must be exact numbers, and it must work
+ *  for AI-opted-out users too. Null when no completed setup. */
+export function methodReportSummary(
+  ctx: MethodPageContext,
+  totals: { totalSavedCents: number },
+): string | null {
+  if (!ctx.setupComplete || !ctx.method || !ctx.setup) return null;
+  switch (ctx.method) {
+    case "plan_ahead": {
+      const d = ctx.setup.methodData;
+      return `Your three-bucket plan: ${reportUsd(d.fixed_total_cents)} fixed bills, ${reportUsd(d.daytoday_budget_cents)} day-to-day, ${reportUsd(d.sinking_total_cents)} sinking funds each month.`;
+    }
+    case "zero_based": {
+      const d = ctx.setup.zeroBasedData;
+      return `Your zero-based plan assigns ${reportUsd(d.income_assigned_cents)} across ${d.category_count} categories every month.`;
+    }
+    case "fifty_thirty_twenty": {
+      const d = ctx.setup.fiftyThirtyTwentyData;
+      const income = ctx.setup.monthlyIncomeCents;
+      return `Your targets: ${d.needs_target_pct}% needs, ${d.wants_target_pct}% wants, ${d.savings_target_pct}% savings${income ? ` of ${reportUsd(income)} monthly income` : ""}.`;
+    }
+    case "custom":
+      return `You're budgeting on a custom plan set up with your coach (${ctx.setup.customData?.bucket_count ?? 0} buckets).`;
+    case "pay_yourself_first": {
+      const d = ctx.setup.payYourselfFirstData;
+      const target = d.savings_target_cents;
+      if (target > 0 && totals.totalSavedCents > 0) {
+        return `Savings first: you set aside ${reportUsd(totals.totalSavedCents)} against your ${reportUsd(target)} monthly target.`;
+      }
+      return `Savings first: your target is ${reportUsd(target)} each month, then the rest is yours to spend.`;
+    }
+    case "envelope": {
+      const d = ctx.setup.envelopeData;
+      return `Your envelope plan funds ${reportUsd(d.funded_total_cents)} across ${d.envelope_count} envelopes each month — leftovers carry forward, overspending carries too.`;
+    }
+  }
 }
 
 async function aiOneSentence(ai: Ai, prompt: string, fallback: string, useAi = true): Promise<string> {
@@ -154,8 +207,26 @@ export async function assembleMonthlyReport(
   // cadence math the subscriptions/bills pages use — no new scan. Best-effort:
   // any failure leaves it null and the report still sends. null when income
   // isn't known (can't estimate without it).
+  // Method framing — resolved here (before safe-to-spend) because PYF
+  // substitutes the method's own number below; also feeds the method summary
+  // line at the end. Best-effort: a failure leaves the report unframed.
+  let methodCtx: MethodPageContext | null = null;
+  try {
+    methodCtx = await getMethodPageContext(env as unknown as CompoundEnv, userId);
+  } catch { /* report still generates without framing */ }
+  const reportMethod = methodCtx ? framedMethod(methodCtx) : null;
+
   let safeToSpendCents: number | null = null;
-  if (totalIncomeCents > 0) {
+  if (
+    reportMethod === "pay_yourself_first" &&
+    methodCtx?.setup &&
+    methodCtx.setup.payYourselfFirstData.available_to_spend_cents > 0
+  ) {
+    // PYF substitution: the method's available-to-spend (income − savings
+    // target) IS the safe-to-spend number — the generic income−bills
+    // estimate would contradict every other PYF surface.
+    safeToSpendCents = methodCtx.setup.payYourselfFirstData.available_to_spend_cents;
+  } else if (totalIncomeCents > 0) {
     try {
       const bills = await getRecurringBillsForUser(userId, env as unknown as CompoundEnv);
       const monthlyBillsCents = bills
@@ -304,6 +375,9 @@ export async function assembleMonthlyReport(
     coachInsight,
     nextMonthPreview,
     generatedAt:      new Date().toISOString(),
+    method:        reportMethod,
+    methodName:    reportMethod ? BUDGET_METHOD_INFO[reportMethod].name : null,
+    methodSummary: methodCtx ? methodReportSummary(methodCtx, { totalSavedCents }) : null,
   };
 }
 

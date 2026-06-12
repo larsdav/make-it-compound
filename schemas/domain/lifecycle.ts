@@ -11,8 +11,12 @@ import { uuid, isoTimestamp, email } from "@/schemas/primitives";
 
 // ── Onboarding ────────────────────────────────────────────────────────────────
 
-/** Max step index — must match STEPS.length in the wizard. */
-export const ONBOARDING_TOTAL_STEPS = 4; // Welcome, Profile, Accounts, Done
+/** Max step index — must match the wizard's step count. The wizard's last
+ *  step (Accounts) hands off directly into budget-method setup; the old
+ *  standalone "Done" celebration step was removed 2026-06-12 (the method
+ *  flows' summary screens are now the completion moment). Stored steps from
+ *  the 4-step era are clamped on resume by the onboarding page. */
+export const ONBOARDING_TOTAL_STEPS = 3; // Welcome, Profile, Accounts
 
 export const onboardingStepSchema = z
   .number()

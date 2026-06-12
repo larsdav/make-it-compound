@@ -72,7 +72,11 @@ second factor. A short-lived KV profile cache backs the per-request gate.
    endpoints 10 per IP per 15 min (Cloudflare-level).
 4. Link click → `/auth/callback` → session established.
 5. New user → `/app/onboarding`; returning user → `/app/dashboard`. The wizard
-   emits the activation-funnel analytics events (`onboarding_started`,
+   is 3 steps (Welcome+terms, Profile, Accounts) and hands off directly into
+   budget-method setup from the Accounts step (`completeOnboarding`'s
+   method-aware redirect — one continuous flow, see
+   [budget-methods.md](budget-methods.md) §Flows). It emits the
+   activation-funnel analytics events (`onboarding_started`,
    `onboarding_step_completed`, `onboarding_skipped`, `onboarding_completed`);
    `magic_link_sent` / `login_completed` / `logout` fire on the corresponding
    auth paths. Event→call-site map: docs/product-analytics.md.

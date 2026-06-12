@@ -41,6 +41,8 @@ import { getNotificationPrefs } from "@/lib/notification-prefs";
 import { notify } from "@/lib/notifications";
 import { fmtCents } from "@/lib/format";
 import { logger } from "@/lib/log";
+import { getMethodPageContext, framedMethod } from "@/lib/budget-methods/page-context";
+import { computePayYourselfFirstActivityForUsers } from "@/lib/budget-methods/pay-yourself-first/setup";
 
 const log = logger.child({ module: "budget.threshold-alerts" });
 
@@ -105,6 +107,45 @@ export async function checkBudgetThresholds(userId: string, env: CompoundEnv): P
     const monthEnd = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0))
       .toISOString()
       .slice(0, 10);
+
+    // Method gate (method-aware surfaces): Pay Yourself First deliberately
+    // has no category envelopes — its budget page hides them — so an
+    // envelope alert would contradict the screen it deep-links to. PYF users
+    // instead get ONE available-to-spend pace alert per tier per month,
+    // computed with the same helper the PYF dashboard uses so the push can
+    // never disagree with the page. Every other method keeps envelope
+    // alerts (their envelope rows remain live surfaces). Best-effort: a
+    // method-resolution failure falls back to envelope alerts.
+    const methodCtx = await getMethodPageContext(env, userId).catch(() => null);
+    if (methodCtx && framedMethod(methodCtx) === "pay_yourself_first" && methodCtx.setup) {
+      const available = methodCtx.setup.payYourselfFirstData.available_to_spend_cents;
+      if (available <= 0) return;
+      const activity = (
+        await computePayYourselfFirstActivityForUsers([methodCtx.budgetOwnerId], env, monthStart)
+      ).get(methodCtx.budgetOwnerId);
+      const spent = activity?.spentCents ?? 0;
+      const tier = budgetAlertTier(spent, available, thresholdPct);
+      if (!tier) return;
+
+      const pct = Math.round((spent / available) * 100);
+      const overBy = spent - available;
+      await notify({
+        userId,
+        type: tier === "over" ? "budget_threshold_over" : "budget_threshold_warning",
+        dedupeId: budgetAlertDedupeId(tier, "pyf", month),
+        title:
+          tier === "over"
+            ? `💸 You've spent past this month's available amount`
+            : `💸 You're at ${pct}% of this month's available amount`,
+        body:
+          tier === "over"
+            ? `You've spent ${fmtCents(spent)} of the ${fmtCents(available)} available after your savings — ${fmtCents(overBy)} over. Your savings target stays untouched; just something to know.`
+            : `You've spent ${fmtCents(spent)} of the ${fmtCents(available)} available after your savings this month.`,
+        actionUrl: "/app/budget",
+        metadata: { spentCents: spent, limitCents: available, pct, method: "pay_yourself_first" },
+      });
+      return;
+    }
 
     const scope = await getHouseholdReadScope(userId, env);
     const { householdId } = await getHouseholdKey(userId, env);

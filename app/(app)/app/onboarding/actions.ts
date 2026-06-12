@@ -205,9 +205,12 @@ export async function acceptOnboardingTerms(input: { accepted: boolean; ua?: str
 
 /**
  * Mark onboarding complete. Idempotent — subsequent calls don't reset the
- * timestamp. After this, middleware lets the user reach /app/*. Lands the
- * user on the dashboard, where the GettingStartedChecklist guides the
- * remaining setup (connect a bank, set a budget, create a goal).
+ * timestamp. After this, middleware lets the user reach /app/*. The wizard's
+ * Accounts step calls this directly, and the method-aware redirect at the
+ * bottom carries the user straight into the next onboarding phase (method
+ * picker or the resolved method's setup flow) — onboarding presents as ONE
+ * continuous flow; only a user whose budget setup is already complete lands
+ * on the dashboard.
  */
 export async function completeOnboarding() {
   const { user, db } = await requireUser();

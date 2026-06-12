@@ -144,6 +144,25 @@ export default function BillsScreen() {
               )}
             </Card>
 
+            {/* Plan-ahead coverage (web parity): detected bills not in the
+                fixed-bills bucket eat the day-to-day budget. Absent for
+                other methods and on older servers (optional wire field). */}
+            {bills.data?.planAheadCoverage && bills.data.planAheadCoverage.uncovered.length > 0 ? (
+              <Card style={{ marginBottom: 12 }}>
+                <Text className="font-sans text-xs font-semibold uppercase tracking-wider text-primary">
+                  Not in your plan
+                </Text>
+                <Text className="mt-1 font-sans text-sm text-foreground">
+                  {bills.data.planAheadCoverage.uncovered.length}{" "}
+                  recurring bill{bills.data.planAheadCoverage.uncovered.length === 1 ? "" : "s"} (~
+                  {formatCurrency(bills.data.planAheadCoverage.uncoveredMonthlyCents, { compact: true })}/mo —{" "}
+                  {bills.data.planAheadCoverage.uncovered.slice(0, 3).map((u) => u.merchant).join(", ")}
+                  {bills.data.planAheadCoverage.uncovered.length > 3 ? ", …" : ""}) aren&apos;t in
+                  your fixed-bills bucket, so they come out of day-to-day spending.
+                </Text>
+              </Card>
+            ) : null}
+
             {lastExcluded ? (
               <Card style={{ marginBottom: 12, backgroundColor: colors.muted }}>
                 <View className="flex-row items-center justify-between gap-2">

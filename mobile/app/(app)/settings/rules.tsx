@@ -21,6 +21,7 @@ import {
   useToast,
 } from "@/components/ui";
 import { TransactionRowSkeleton } from "@/components/skeletons";
+import { useBudgetMethod } from "@/hooks/useBudgetMethod";
 import { colors } from "@/constants/colors";
 import { MIN_TOUCH_TARGET } from "@/constants/spacing";
 
@@ -118,6 +119,7 @@ function RuleRow({
 
 export default function RulesSettingsScreen() {
   const toast = useToast();
+  const bm = useBudgetMethod();
   const [addOpen, setAddOpen] = useState(false);
   const [pattern, setPattern] = useState("");
   const [matchType, setMatchType] = useState<MatchType>("contains");
@@ -220,6 +222,16 @@ export default function RulesSettingsScreen() {
             Rules auto-assign categories by merchant name — applied during sync and via
             &quot;Apply rules&quot; below.
           </Text>
+
+          {/* PYF note (web parity): categories never gate PYF spending. */}
+          {bm.method === "pay_yourself_first" && bm.isSetupComplete ? (
+            <View className="mx-4 mt-3 rounded-2xl bg-muted px-4 py-3">
+              <Text className="font-sans text-xs text-muted-foreground">
+                Your Pay Yourself First budget doesn&apos;t use categories, so rules here only
+                affect analytics, taxes, and reports — never your available-to-spend.
+              </Text>
+            </View>
+          ) : null}
 
           {errorCount > 0 || warningCount > 0 ? (
             <View className="mx-4 mt-3 rounded-2xl px-4 py-3" style={{ backgroundColor: colors.warningSurface }}>

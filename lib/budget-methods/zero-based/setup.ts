@@ -15,6 +15,7 @@ import type { D1Queryable } from "@/lib/db/server-session";
 import type { CompoundEnv } from "@/lib/db/env";
 import { ledgerForUser } from "@/lib/db/ledger";
 import { getCashflowExcludedCategoryIdsForUsers, transferExclusionClause } from "@/lib/categories/system";
+import { dbUpsertBudgetSetup } from "@/lib/budget-methods/setup";
 
 export interface ZeroBasedCategoryRow {
   id: string;
@@ -24,6 +25,8 @@ export interface ZeroBasedCategoryRow {
   sortOrder: number;
 }
 
+/** ACTIVE categories only — soft-deleted rows (Gap 13 settings editor) are
+ *  excluded everywhere a category list is shown or summed. */
 export async function dbListZeroBasedCategories(
   db: D1Queryable,
   userId: string,
@@ -31,7 +34,7 @@ export async function dbListZeroBasedCategories(
   const { results } = await db
     .prepare(
       `SELECT id, name, category_group, monthly_budget_cents, sort_order
-       FROM zero_based_categories WHERE user_id = ?
+       FROM zero_based_categories WHERE user_id = ? AND deleted_at IS NULL
        ORDER BY sort_order ASC, name ASC`,
     )
     .bind(userId)
@@ -70,6 +73,159 @@ export async function dbReplaceZeroBasedCategories(
   ];
   await db.batch(stmts);
   return categories.reduce((sum, c) => sum + c.monthlyBudgetCents, 0);
+}
+
+// ── Gap 13: post-setup category CRUD (/app/settings/budget) ─────────────────
+// Unlike the onboarding clean-replace above, these operate on individual rows
+// so existing transaction mappings survive an edit. Deletes are SOFT — see
+// migration 0094; mappings keep their category_id and the spend aggregation
+// treats them as unmapped once the category is deleted.
+
+export async function dbInsertZeroBasedCategory(
+  db: D1Queryable,
+  userId: string,
+  category: { name: string; categoryGroup: string; monthlyBudgetCents: number; sortOrder: number },
+): Promise<string> {
+  const id = crypto.randomUUID();
+  await db
+    .prepare(
+      `INSERT INTO zero_based_categories (id, user_id, name, category_group, monthly_budget_cents, sort_order)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+    )
+    .bind(id, userId, category.name, category.categoryGroup, category.monthlyBudgetCents, category.sortOrder)
+    .run();
+  return id;
+}
+
+/** Partial update of one ACTIVE category. Returns false when the row doesn't
+ *  exist, belongs to someone else, or is soft-deleted. */
+export async function dbUpdateZeroBasedCategory(
+  db: D1Queryable,
+  userId: string,
+  categoryId: string,
+  patch: { name?: string; categoryGroup?: string; monthlyBudgetCents?: number; sortOrder?: number },
+): Promise<boolean> {
+  const sets: string[] = [];
+  const binds: (string | number)[] = [];
+  if (patch.name !== undefined)               { sets.push("name = ?");                 binds.push(patch.name); }
+  if (patch.categoryGroup !== undefined)      { sets.push("category_group = ?");       binds.push(patch.categoryGroup); }
+  if (patch.monthlyBudgetCents !== undefined) { sets.push("monthly_budget_cents = ?"); binds.push(patch.monthlyBudgetCents); }
+  if (patch.sortOrder !== undefined)          { sets.push("sort_order = ?");           binds.push(patch.sortOrder); }
+  if (sets.length === 0) return false;
+  sets.push("updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')");
+  const result = await db
+    .prepare(
+      `UPDATE zero_based_categories SET ${sets.join(", ")}
+       WHERE user_id = ? AND id = ? AND deleted_at IS NULL`,
+    )
+    .bind(...binds, userId, categoryId)
+    .run();
+  return (result.meta?.changes ?? 0) > 0;
+}
+
+/** Soft delete — mappings are deliberately left in place. Returns false when
+ *  the row doesn't exist for this user or is already deleted. */
+export async function dbSoftDeleteZeroBasedCategory(
+  db: D1Queryable,
+  userId: string,
+  categoryId: string,
+): Promise<boolean> {
+  const result = await db
+    .prepare(
+      `UPDATE zero_based_categories
+       SET deleted_at = strftime('%Y-%m-%dT%H:%M:%fZ','now'),
+           updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+       WHERE user_id = ? AND id = ? AND deleted_at IS NULL`,
+    )
+    .bind(userId, categoryId)
+    .run();
+  return (result.meta?.changes ?? 0) > 0;
+}
+
+/** Recompute method_data's fast-lookup rollup (category_count +
+ *  income_assigned_cents) from the ACTIVE category rows after any Gap 13
+ *  edit, so coach roster reads stay accurate. */
+export async function refreshZeroBasedRollup(
+  db: D1Queryable,
+  userId: string,
+): Promise<{ categoryCount: number; incomeAssignedCents: number }> {
+  const row = await db
+    .prepare(
+      `SELECT COUNT(*) AS n, COALESCE(SUM(monthly_budget_cents), 0) AS assigned
+       FROM zero_based_categories WHERE user_id = ? AND deleted_at IS NULL`,
+    )
+    .bind(userId)
+    .first<{ n: number; assigned: number }>();
+  const rollup = { categoryCount: row?.n ?? 0, incomeAssignedCents: row?.assigned ?? 0 };
+  await dbUpsertBudgetSetup(db, userId, {
+    budgetMethod: "zero_based",
+    methodData: {
+      category_count:        rollup.categoryCount,
+      income_assigned_cents: rollup.incomeAssignedCents,
+    },
+  });
+  return rollup;
+}
+
+/** Transaction ids mapped to a category AND dated in the current calendar
+ *  month — the Gap 13 deletion flow's "what happens to these?" set. Mappings
+ *  live in core, dates in the ledger; intersect in JS (no cross-DB JOIN). */
+export async function listCurrentMonthMappedTxnIds(
+  env: CompoundEnv,
+  userId: string,
+  categoryId: string,
+  monthStart: string,
+): Promise<string[]> {
+  const mappings = await env.DB_CORE
+    .prepare(
+      `SELECT transaction_id FROM zero_based_transaction_mappings
+       WHERE user_id = ? AND category_id = ?`,
+    )
+    .bind(userId, categoryId)
+    .all<{ transaction_id: string }>();
+  const mappedIds = (mappings.results ?? []).map((r) => r.transaction_id);
+  if (mappedIds.length === 0) return [];
+
+  const ledger = ledgerForUser(userId, env);
+  const out: string[] = [];
+  // Chunk at 90 ids to stay under D1's 100-bound-param limit.
+  for (let i = 0; i < mappedIds.length; i += 90) {
+    const chunk = mappedIds.slice(i, i + 90);
+    const ph = chunk.map(() => "?").join(",");
+    const { results } = await ledger
+      .prepare(
+        `SELECT id FROM transactions
+         WHERE user_id = ? AND date >= ? AND id IN (${ph})`,
+      )
+      .bind(userId, monthStart, ...chunk)
+      .all<{ id: string }>();
+    for (const r of results ?? []) out.push(r.id);
+  }
+  return out;
+}
+
+/** Re-point a set of mappings at another category (Gap 13 delete-with-remap).
+ *  Returns the number of mapping rows updated. */
+export async function dbRemapMappings(
+  db: D1Queryable,
+  userId: string,
+  transactionIds: string[],
+  toCategoryId: string,
+): Promise<number> {
+  let updated = 0;
+  for (let i = 0; i < transactionIds.length; i += 90) {
+    const chunk = transactionIds.slice(i, i + 90);
+    const ph = chunk.map(() => "?").join(",");
+    const result = await db
+      .prepare(
+        `UPDATE zero_based_transaction_mappings SET category_id = ?
+         WHERE user_id = ? AND transaction_id IN (${ph})`,
+      )
+      .bind(toCategoryId, userId, ...chunk)
+      .run();
+    updated += result.meta?.changes ?? 0;
+  }
+  return updated;
 }
 
 export type MappingSource = "manual" | "ai" | "rule";
@@ -163,8 +319,14 @@ export async function computeZeroBasedSpendForUsers(
       .all<{ id: string; user_id: string; merchant: string | null; amount_cents: number; date: string }>(),
     env.DB_CORE
       .prepare(
-        `SELECT user_id, transaction_id, category_id, source
-         FROM zero_based_transaction_mappings WHERE user_id IN (${ph})`,
+        // JOIN against ACTIVE categories only — a transaction mapped to a
+        // soft-deleted category (Gap 13 "leave as uncategorized") reads as
+        // unmapped, so it surfaces in the needs-review list instead of
+        // silently vanishing from the dashboard.
+        `SELECT m.user_id, m.transaction_id, m.category_id, m.source
+         FROM zero_based_transaction_mappings m
+         JOIN zero_based_categories c ON c.id = m.category_id AND c.deleted_at IS NULL
+         WHERE m.user_id IN (${ph})`,
       )
       .bind(...userIds)
       .all<{ user_id: string; transaction_id: string; category_id: string; source: MappingSource }>(),

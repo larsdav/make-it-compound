@@ -40,9 +40,10 @@ export async function POST(req: NextRequest) {
   const budgetOwnerId = await getBudgetOwnerId(env, user.id);
   const core = openWriteSession(env.DB_CORE);
   try {
-    // The category must belong to this budget (user_id filtered first).
+    // The category must belong to this budget (user_id filtered first) and
+    // be active — soft-deleted categories (Gap 13) can't receive new mappings.
     const category = await core
-      .prepare(`SELECT id FROM zero_based_categories WHERE user_id = ? AND id = ? LIMIT 1`)
+      .prepare(`SELECT id FROM zero_based_categories WHERE user_id = ? AND id = ? AND deleted_at IS NULL LIMIT 1`)
       .bind(budgetOwnerId, parsed.data.categoryId)
       .first<{ id: string }>();
     if (!category) {

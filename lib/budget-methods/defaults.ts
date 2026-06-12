@@ -29,6 +29,22 @@ export const ZERO_BASED_DEFAULT_GROUPS: ReadonlyArray<{
   { group: "Lifestyle",      categories: ["Hobbies", "Gifts", "Pets"] },
 ];
 
+/** Envelope onboarding suggested envelopes (Sprint 7). Color keys map to the
+ *  design-system ramps (CUSTOM_COLOR_RAMPS) — never hex values. */
+export const ENVELOPE_DEFAULT_ENVELOPES: ReadonlyArray<{
+  name: string;
+  color: string;
+}> = [
+  { name: "Groceries",      color: "green" },
+  { name: "Dining out",     color: "coral" },
+  { name: "Gas",            color: "amber" },
+  { name: "Fun money",      color: "purple" },
+  { name: "Clothing",       color: "pink" },
+  { name: "Personal care",  color: "teal" },
+  { name: "Household",      color: "blue" },
+  { name: "Gifts",          color: "gray" },
+];
+
 /** Analytics-safe sinking-fund name: preset names pass through, anything
  *  user-typed becomes "custom". */
 export function analyticsSinkingFundName(name: string): string {
@@ -44,4 +60,14 @@ export function analyticsZeroBasedGroup(group: string): string {
 export function isCustomZeroBasedCategory(group: string, name: string): boolean {
   const preset = ZERO_BASED_DEFAULT_GROUPS.find((g) => g.group === group);
   return !preset || !preset.categories.includes(name);
+}
+
+/** Analytics-safe envelope name (presets only — user-typed → "custom"). */
+export function analyticsEnvelopeName(name: string): string {
+  return ENVELOPE_DEFAULT_ENVELOPES.some((e) => e.name === name) ? name : "custom";
+}
+
+/** True when the envelope name is not one of the suggested defaults. */
+export function isCustomEnvelopeName(name: string): boolean {
+  return !ENVELOPE_DEFAULT_ENVELOPES.some((e) => e.name === name);
 }

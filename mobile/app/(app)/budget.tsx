@@ -37,6 +37,15 @@ import {
   type BudgetCategoryView,
 } from "@/components/ui";
 import { BudgetSkeleton, TransactionRowSkeleton } from "@/components/skeletons";
+import {
+  CustomSection,
+  EnvelopeSection,
+  FiftyThirtyTwentySection,
+  PayYourselfFirstSection,
+  PlanAheadBucketBand,
+  ZeroBasedSection,
+} from "@/components/method-dashboard";
+import { useBudgetMethod } from "@/hooks/useBudgetMethod";
 import { colors } from "@/constants/colors";
 import { MIN_TOUCH_TARGET } from "@/constants/spacing";
 
@@ -237,6 +246,8 @@ function CategorySheet({ category, month, onClose, onSaveTarget, onCover, onTogg
 
 export default function BudgetScreen() {
   const toast = useToast();
+  const bm = useBudgetMethod();
+  const [pyfRefreshing, setPyfRefreshing] = useState(false);
   const currentMonth = currentMonthKey();
   const [month, setMonth] = useState(currentMonth);
   const [openCategoryId, setOpenCategoryId] = useState<string | null>(null);
@@ -441,6 +452,46 @@ export default function BudgetScreen() {
   const isLoading = budget.isLoading || categoriesQuery.isLoading;
   const isError = budget.isError || categoriesQuery.isError;
 
+  // Pay Yourself First replaces the envelope UI entirely (web parity —
+  // /app/budget): the method has no transaction categories, and a
+  // category-envelope grid contradicts its character. The section component
+  // is the same one the dashboard renders (self-fetching).
+  if (bm.method === "pay_yourself_first" && bm.isSetupComplete) {
+    return (
+      <Screen>
+        <ScrollView
+          contentContainerStyle={{ paddingBottom: 32 }}
+          refreshControl={
+            <RefreshControl
+              refreshing={pyfRefreshing}
+              onRefresh={() => {
+                setPyfRefreshing(true);
+                void queryClient
+                  .refetchQueries({ queryKey: queryKeys.budgetMethod.payYourselfFirstSummary })
+                  .finally(() => setPyfRefreshing(false));
+              }}
+              tintColor={colors.primary}
+            />
+          }
+        >
+          <View className="px-4 pt-2">
+            <Text className="font-sans text-lg font-semibold text-foreground">
+              Pay Yourself First
+            </Text>
+            <Text className="mt-1 font-sans text-xs text-muted-foreground">
+              {bm.isSharedBudget && bm.sharedBudgetOwnerName
+                ? `You're viewing ${bm.sharedBudgetOwnerName}'s budget. `
+                : ""}
+              Your method doesn&apos;t use category envelopes — savings come out first, the
+              rest is yours to spend.
+            </Text>
+          </View>
+          <PayYourselfFirstSection />
+        </ScrollView>
+      </Screen>
+    );
+  }
+
   return (
     <Screen>
       {/* Month selector */}
@@ -486,6 +537,31 @@ export default function BudgetScreen() {
           }
           ListHeaderComponent={
             <View>
+              {/* Method framing (web parity — /app/budget): the method's own
+                  view renders above the envelope tools. Current month only —
+                  the summary endpoints are current-month. The sections carry
+                  their own px-4, so cancel the list's padding around them. */}
+              {atCurrentMonth &&
+              bm.isSetupComplete &&
+              (bm.method === "zero_based" ||
+                bm.method === "fifty_thirty_twenty" ||
+                bm.method === "custom" ||
+                bm.method === "envelope") ? (
+                <View style={{ marginHorizontal: -16, marginBottom: 12 }}>
+                  {bm.method === "zero_based" ? <ZeroBasedSection /> : null}
+                  {bm.method === "fifty_thirty_twenty" ? <FiftyThirtyTwentySection /> : null}
+                  {bm.method === "custom" ? <CustomSection /> : null}
+                  {bm.method === "envelope" ? <EnvelopeSection /> : null}
+                </View>
+              ) : null}
+              {atCurrentMonth && bm.isSetupComplete && bm.method === "plan_ahead" && bm.planAhead ? (
+                <PlanAheadBucketBand
+                  fixedTotalCents={bm.planAhead.fixedTotalCents}
+                  daytodayBudgetCents={bm.planAhead.daytodayBudgetCents}
+                  sinkingTotalCents={bm.planAhead.sinkingTotalCents}
+                  monthlyIncomeCents={bm.monthlyIncomeCents}
+                />
+              ) : null}
               <Card style={{ marginBottom: 12 }}>
                 <View style={{ height: 12, justifyContent: "center" }}>
                   <BudgetProgressBar spentCents={totalSpent} budgetedCents={totalBudgeted} />

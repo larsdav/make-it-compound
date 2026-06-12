@@ -17,6 +17,8 @@ import {
   getRecurringWealthContributions,
 } from "@/lib/forecast";
 import { normalizeMerchant } from "@/lib/merchants/normalize";
+import { getMethodPageContext, framedMethod } from "@/lib/budget-methods/page-context";
+import { BUDGET_METHOD_INFO, fiftyThirtyTwentyTargetCents } from "@/lib/budget-methods/types";
 
 export interface ForecastBillRow {
   key: string;
@@ -63,6 +65,17 @@ export interface ForecastPlannedEventOut {
   recurrence: "none" | "monthly";
 }
 
+/** Method-committed monthly amounts the projection should keep visible —
+ *  the user's budget method promises these leave the spendable pool every
+ *  month (PYF savings transfer, plan-ahead sinking set-aside, 50/30/20
+ *  savings target). Informational overlay: never subtracted from the
+ *  projection math (the wealth/goal rows already capture observed
+ *  transfers — double-counting would skew the low-balance warning). */
+export interface ForecastMethodCommitments {
+  methodName: string;
+  items: { label: string; monthlyCents: number }[];
+}
+
 export interface BuiltForecastPayload {
   liquidCents: number;
   weeks: ForecastWeekRow[];
@@ -79,6 +92,56 @@ export interface BuiltForecastPayload {
   plannedEvents: ForecastPlannedEventOut[];
   hasData: boolean;
   todayIso: string;
+  /** Method-aware overlay — null when no completed setup / no commitments. */
+  methodCommitments: ForecastMethodCommitments | null;
+}
+
+/** Compute the method-committed monthly amounts (see ForecastMethodCommitments). */
+async function buildMethodCommitments(
+  userId: string,
+  env: CompoundEnv,
+): Promise<ForecastMethodCommitments | null> {
+  const ctx = await getMethodPageContext(env, userId).catch(() => null);
+  if (!ctx) return null;
+  const method = framedMethod(ctx);
+  if (!method || !ctx.setup) return null;
+  const name = BUDGET_METHOD_INFO[method].name;
+  switch (method) {
+    case "pay_yourself_first": {
+      const target = ctx.setup.payYourselfFirstData.savings_target_cents;
+      return target > 0
+        ? { methodName: name, items: [{ label: "Savings transfer (pay yourself first)", monthlyCents: target }] }
+        : null;
+    }
+    case "plan_ahead": {
+      const sinking = ctx.setup.methodData.sinking_total_cents;
+      return sinking > 0
+        ? { methodName: name, items: [{ label: "Sinking-fund set-aside", monthlyCents: sinking }] }
+        : null;
+    }
+    case "fifty_thirty_twenty": {
+      const target = fiftyThirtyTwentyTargetCents(
+        ctx.setup.monthlyIncomeCents,
+        ctx.setup.fiftyThirtyTwentyData.savings_target_pct,
+      );
+      return target !== null && target > 0
+        ? {
+            methodName: name,
+            items: [{
+              label: `Savings target (${ctx.setup.fiftyThirtyTwentyData.savings_target_pct}%)`,
+              monthlyCents: target,
+            }],
+          }
+        : null;
+    }
+    // Zero-based assigns every dollar inside its categories; custom buckets
+    // are coach-defined spending groups; envelopes are spending limits, not
+    // set-asides — none has a single standing monthly commitment to overlay.
+    case "zero_based":
+    case "custom":
+    case "envelope":
+      return null;
+  }
 }
 
 function fmtDate(d: Date) {
@@ -363,6 +426,8 @@ export async function buildForecastPayload(
   const hasData =
     bills.length > 0 || income.length > 0 || plannedRaw.length > 0 || burn.weeksObserved >= 2;
 
+  const methodCommitments = await buildMethodCommitments(userId, env);
+
   return {
     liquidCents,
     weeks,
@@ -392,5 +457,6 @@ export async function buildForecastPayload(
     })),
     hasData,
     todayIso,
+    methodCommitments,
   };
 }

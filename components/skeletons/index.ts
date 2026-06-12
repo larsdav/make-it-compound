@@ -28,6 +28,7 @@ export { PlanAheadOnboardingSkeleton } from "./screens/PlanAheadOnboardingSkelet
 export { ZeroBasedOnboardingSkeleton } from "./screens/ZeroBasedOnboardingSkeleton";
 export { FiftyThirtyTwentyOnboardingSkeleton } from "./screens/FiftyThirtyTwentyOnboardingSkeleton";
 export { PayYourselfFirstOnboardingSkeleton } from "./screens/PayYourselfFirstOnboardingSkeleton";
+export { EnvelopeOnboardingSkeleton } from "./screens/EnvelopeOnboardingSkeleton";
 export { CustomOnboardingSkeleton } from "./screens/CustomOnboardingSkeleton";
 export { MethodPickerSkeleton } from "./screens/MethodPickerSkeleton";
 export { RestoreOfferSkeleton } from "./screens/RestoreOfferSkeleton";

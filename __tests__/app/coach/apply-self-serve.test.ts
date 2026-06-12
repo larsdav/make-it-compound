@@ -169,7 +169,9 @@ describe("submitCoachApplyForm — credential gate + manual review", () => {
   });
 
   it("rejects an invalid methodology value", async () => {
-    const res = await submitCoachApplyForm(buildFormData({ preferredBudgetMethod: "envelope" }));
+    // NB: "envelope" became a real method in Sprint 7 — use a value that can
+    // never be one.
+    const res = await submitCoachApplyForm(buildFormData({ preferredBudgetMethod: "not_a_method" }));
     expect(res.ok).toBe(false);
     expect(mockSubmit).not.toHaveBeenCalled();
   });

@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
 import CategoriesManager from "./CategoriesManager";
+import { getMethodPageContext, framedMethod } from "@/lib/budget-methods/page-context";
 
 export const metadata: Metadata = {
   title: "Categories",
@@ -42,6 +43,12 @@ export default async function CategoriesPage() {
     is_archived: c.is_archived === 1,
   }));
 
+  // PYF explainer — the method deliberately has no transaction categories,
+  // so make clear what this manager still does (analytics, taxes, net-worth
+  // tagging) and what it doesn't (drive their budget).
+  const methodCtx = await getMethodPageContext(env, user.id).catch(() => null);
+  const isPyf = methodCtx !== null && framedMethod(methodCtx) === "pay_yourself_first";
+
   return (
     <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-4 py-8 space-y-6">
       <div>
@@ -49,6 +56,15 @@ export default async function CategoriesPage() {
         <h1 className="text-2xl font-bold text-brand-black dark:text-ink-50">Categories</h1>
         <p className="text-sm text-gray-500 dark:text-ink-50/65 mt-1">Manage your budget and transaction categories.</p>
       </div>
+      {isPyf && (
+        <div className="rounded-2xl border border-stone-200/70 dark:border-white/8 bg-stone-50 dark:bg-ink-750 px-5 py-4">
+          <p className="text-sm text-gray-600 dark:text-ink-50/80">
+            Your Pay Yourself First budget doesn&apos;t use categories — savings come out first
+            and the rest is yours to spend, no tracking required. Categories here still power
+            your analytics, taxes, and reports, but they never gate your spending.
+          </p>
+        </div>
+      )}
       <CategoriesManager categories={categories} />
     </div>
   );

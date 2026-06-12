@@ -178,6 +178,11 @@ Rules:
   monthly-report headline/insight/preview ([lib/reports/monthly.ts](../lib/reports/monthly.ts)),
   and the teen household summary ([lib/ai/teen-summary.ts](../lib/ai/teen-summary.ts),
   spoken directly to the teen as "you"/"your family").
+- **Weekly insight carries the method badge (2026-06-12).** The card was already
+  method-routed (summaries router); the `/api/insights/latest` cached payload now
+  carries optional `methodName` and both clients render "Framed for your X
+  budget" under the text — the standard method-badge rule for AI-generated UI.
+  Payloads cached before the field simply omit it for the rest of their week.
 - **Monthly-report "Coach insight" is observational, not advice.** The AI-generated
   fallback (`lib/reports/monthly.ts`) is prompted to state a neutral observation
   about spending — no recommendations or directives. (A coach's own `session_notes`
@@ -202,6 +207,15 @@ Rules:
   nothing persists to D1. The deleted `financial-qa.ts` / `/api/chat/financial`
   names stay dead — the rebuild lives in `lib/ai/ask.ts` + `lib/ai/ask-data.ts`
   behind `POST /api/ask`.
+- **Ask is method-aware (2026-06-12).** The answer prompt is prefixed with one
+  deterministic method-context line (`methodContextLine` in lib/ai/ask.ts —
+  resolved method + its key numbers via `getMethodPageContext`, budget-owner
+  scoped) and the system message instructs method-vocabulary framing. The
+  response carries optional `method`/`methodName`; web `AskClient` and the
+  mobile ask screen render the method badge ("Based on your X budget") under
+  each answer — the standard method-badge rule for AI-generated UI. The
+  method line is NOT part of the classify cache key (classification doesn't
+  depend on it); resolution failures degrade to the unframed prompt.
 - **Reasoning models: `max_tokens` covers thinking + answer.** Qwen3 and
   gpt-oss emit their chain-of-thought into `reasoning_content` (separate from
   `message.content`), and BOTH channels count against `max_tokens`. A cap the

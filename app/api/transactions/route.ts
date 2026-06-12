@@ -33,6 +33,8 @@ import type { TransactionsResponse } from "@/schemas/api/responses";
 import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
 import { ledgerForUser } from "@/lib/db/ledger";
 import { invalidateRecurringCaches } from "@/lib/recurring";
+import { getMethodPageContext, framedMethod } from "@/lib/budget-methods/page-context";
+import { resolveTransactionMappings, type TransactionMapping } from "@/lib/budget-methods/mapping";
 
 const log = logger.child({ module: "api.transactions" });
 
@@ -158,6 +160,26 @@ export async function GET(req: NextRequest) {
     nextCursor = `${last.date}|${last.id}`;
   }
 
+  // Method bucket chips (web /app/transactions parity): for mapping-table
+  // methods, resolve each page row's method assignment. Mapping rows persist
+  // under the budget OWNER's user_id (Gap 2). Plan-ahead (inference-only)
+  // and PYF (no transaction metadata, by design) skip. Best-effort — a
+  // mapping failure never fails the list.
+  let methodBuckets = new Map<string, TransactionMapping>();
+  try {
+    const methodCtx = await getMethodPageContext(env, user.id);
+    const method = framedMethod(methodCtx);
+    if (method === "zero_based" || method === "fifty_thirty_twenty" || method === "custom") {
+      methodBuckets = await resolveTransactionMappings(
+        env,
+        methodCtx.budgetOwnerId,
+        rows.map((r) => r.id),
+      );
+    }
+  } catch (err) {
+    log.warn("method_bucket_resolve_failed", { userId: user.id, err });
+  }
+
   const body = {
     transactions: rows.map((r) => ({
       id:           r.id,
@@ -172,6 +194,7 @@ export async function GET(req: NextRequest) {
       logoUrl:      r.merchant_logo_url,
       createdAt:    r.created_at,
       excludedFromRate: r.excluded_from_rate === 1,
+      methodBucket: methodBuckets.get(r.id)?.bucketOrCategory ?? null,
     })),
     nextCursor,
   } satisfies TransactionsResponse;

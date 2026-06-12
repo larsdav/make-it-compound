@@ -19,6 +19,7 @@ import {
   ErrorState,
 } from "@/components/ui";
 import { CardListSkeleton } from "@/components/skeletons";
+import { useBudgetMethod } from "@/hooks/useBudgetMethod";
 import { colors } from "@/constants/colors";
 
 const GOAL_TYPE_LABEL: Record<Goal["type"], string> = {
@@ -81,6 +82,7 @@ function GoalRow({ goal, onPress }: { goal: Goal; onPress: () => void }) {
 
 export default function GoalsScreen() {
   const router = useRouter();
+  const bm = useBudgetMethod();
   const [createOpen, setCreateOpen] = useState(false);
   const goals = useQuery({
     queryKey: queryKeys.goals.all,
@@ -120,6 +122,27 @@ export default function GoalsScreen() {
             onRefresh={() => void goals.refetch()}
             tintColor={colors.primary}
           />
+        }
+        ListHeaderComponent={
+          // Method tie-in (web parity): PYF's savings target is the method's
+          // built-in first goal — surface it so the user doesn't create a
+          // duplicate manual goal. Absent on older servers (optional field).
+          bm.method === "pay_yourself_first" &&
+          bm.isSetupComplete &&
+          (bm.payYourselfFirst?.savingsTargetCents ?? 0) > 0 ? (
+            <Card style={{ marginBottom: 12 }}>
+              <Text className="font-sans text-xs font-semibold uppercase tracking-wider text-primary">
+                Your built-in first goal
+              </Text>
+              <Text className="mt-1 font-sans text-sm text-foreground">
+                Your budget method already saves{" "}
+                <Text className="font-semibold">
+                  {formatCurrency(bm.payYourselfFirst!.savingsTargetCents)}/month
+                </Text>{" "}
+                first, before anything else. Goals you add below stack on top of it.
+              </Text>
+            </Card>
+          ) : null
         }
         ListEmptyComponent={
           <EmptyState

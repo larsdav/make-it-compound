@@ -14,6 +14,7 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized, serverError } from "@/lib/api-error";
 import { logger } from "@/lib/log";
 import { getRecurringBillsForUser, getRecurringIncomeForUser } from "@/lib/recurring";
+import { computePlanAheadBillsCoverage } from "@/lib/budget-methods/plan-ahead/bills-coverage";
 import type { BillsResponse } from "@/schemas/api/responses";
 
 const log = logger.child({ module: "api.bills" });
@@ -35,6 +36,14 @@ export async function GET(): Promise<Response> {
       getRecurringBillsForUser(user.id, env, timezone),
       getRecurringIncomeForUser(user.id, env),
     ]);
+
+    // Plan-ahead tie-in (web /app/bills parity): which detected active bills
+    // the fixed-bills bucket covers. Null for other methods; best-effort.
+    const planAheadCoverage = await computePlanAheadBillsCoverage(
+      env,
+      user.id,
+      bills.filter((b) => !b.stale),
+    ).catch(() => null);
 
     const body = {
       bills: bills.map((b) => ({
@@ -62,6 +71,7 @@ export async function GET(): Promise<Response> {
         seenThisMonth: i.seenThisMonth,
         frequencyDays: i.frequencyDays ?? null,
       })),
+      planAheadCoverage,
     } satisfies BillsResponse;
 
     return NextResponse.json(body);

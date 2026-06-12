@@ -52,6 +52,10 @@ export interface CachedInsight {
   insight:     string;
   insightType: InsightType;
   generatedAt: string;
+  /** Method badge (AI-generated UI names its method): methodology-neutral
+   *  display name of the budget method the summary was framed with. Absent
+   *  on payloads cached before 2026-06-12 and for users without a method. */
+  methodName?: string | null;
 }
 
 export interface SeededInsight extends CachedInsight {

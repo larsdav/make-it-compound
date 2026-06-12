@@ -10,14 +10,14 @@
 
 import { z } from "zod";
 
-export const BUDGET_METHODS = ["plan_ahead", "zero_based", "fifty_thirty_twenty", "custom", "pay_yourself_first"] as const;
+export const BUDGET_METHODS = ["plan_ahead", "zero_based", "fifty_thirty_twenty", "custom", "pay_yourself_first", "envelope"] as const;
 export type BudgetMethod = (typeof BUDGET_METHODS)[number];
 
-/** Methods a user can actually be onboarded onto today. All five are
- *  implemented as of Sprint 6; custom additionally requires the client's
- *  coach to have an ACTIVE custom template (gated in availability + the
- *  /app/onboarding/custom page), not just the KV flag. */
-export const IMPLEMENTED_METHODS = ["plan_ahead", "zero_based", "fifty_thirty_twenty", "custom", "pay_yourself_first"] as const satisfies readonly BudgetMethod[];
+/** Methods a user can actually be onboarded onto today. All six are
+ *  implemented as of Sprint 7 (envelope); custom additionally requires the
+ *  client's coach to have an ACTIVE custom template (gated in availability +
+ *  the /app/onboarding/custom page), not just the KV flag. */
+export const IMPLEMENTED_METHODS = ["plan_ahead", "zero_based", "fifty_thirty_twenty", "custom", "pay_yourself_first", "envelope"] as const satisfies readonly BudgetMethod[];
 
 /** Picker DISPLAY order — method complexity low → high so a new budgeter can
  *  self-select instead of defaulting to whichever card renders first.
@@ -27,6 +27,7 @@ export const METHOD_PICKER_ORDER = [
   "pay_yourself_first",
   "fifty_thirty_twenty",
   "plan_ahead",
+  "envelope",
   "zero_based",
   "custom",
 ] as const satisfies readonly BudgetMethod[];
@@ -63,6 +64,11 @@ export const BUDGET_METHOD_INFO: Record<BudgetMethod, {
     description: "Save a set amount every payday, then spend the rest freely. No categories, no tracking — just one number.",
     goodFor:     "Good for people who find detailed budgeting overwhelming, or anyone starting their budgeting journey.",
   },
+  envelope: {
+    name:        "Envelopes",
+    description: "Fund named envelopes each month and spend them down. Whatever is left — or overspent — carries into next month.",
+    goodFor:     "Good for people who want strict spending limits with a running balance per envelope.",
+  },
 };
 
 /** Onboarding-flow route per implemented method. */
@@ -72,6 +78,7 @@ export const METHOD_ONBOARDING_PATH: Record<(typeof IMPLEMENTED_METHODS)[number]
   fifty_thirty_twenty: "/app/onboarding/fifty-thirty-twenty",
   custom:              "/app/onboarding/custom",
   pay_yourself_first:  "/app/onboarding/pay-yourself-first",
+  envelope:            "/app/onboarding/envelope",
 };
 
 export interface PlanAheadMethodData {
@@ -161,6 +168,26 @@ export function payYourselfFirstTargetCents(
   if (monthlyIncomeCents === null) return null;
   return Math.max(100, Math.round((monthlyIncomeCents * targetValue) / 100));
 }
+
+// ── Envelope (Sprint 7) ─────────────────────────────────────────────────────
+
+/** Summary stats for the envelope method — the envelopes themselves live in
+ *  envelope_buckets and the monthly carry snapshots in envelope_ledger; this
+ *  JSON is just fast-lookup rollup data, RECOMPUTED on every save (PYF rule —
+ *  never trust a stale derived value). `unfunded_income_cents` =
+ *  monthly_income_cents − funded_total_cents (may be negative when
+ *  over-allocated). */
+export interface EnvelopeMethodData {
+  envelope_count: number;
+  funded_total_cents: number;
+  unfunded_income_cents: number;
+}
+
+export const envelopeMethodDataSchema = z.object({
+  envelope_count:        z.number().int().nonnegative().default(0),
+  funded_total_cents:    z.number().int().nonnegative().default(0),
+  unfunded_income_cents: z.number().int().default(0),
+});
 
 // ── Custom method (Sprint 4) ────────────────────────────────────────────────
 

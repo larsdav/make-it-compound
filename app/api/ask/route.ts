@@ -22,6 +22,8 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { apiError, unauthorized, rateLimited } from "@/lib/api-error";
 import { rateLimit } from "@/lib/rate-limit";
 import { answerQuestion } from "@/lib/ai/ask";
+import { getMethodPageContext, framedMethod } from "@/lib/budget-methods/page-context";
+import { BUDGET_METHOD_INFO } from "@/lib/budget-methods/types";
 import type { AskResponse } from "@/schemas/api/responses";
 
 const BodySchema = z.object({ question: z.string().trim().min(1).max(500) }).strict();
@@ -42,7 +44,17 @@ export async function POST(req: NextRequest) {
   if (!rl.allowed) return rateLimited(Math.max(1, Math.ceil((rl.resetAt - Date.now()) / 1000)));
 
   const env = await getEnvAsync();
-  const answer = await answerQuestion(parsed.data.question, user.id, env);
+  const [answer, methodCtx] = await Promise.all([
+    answerQuestion(parsed.data.question, user.id, env),
+    // Method badge (CLAUDE.md rule: AI-generated UI names the method the
+    // output used). Best-effort — never blocks the answer.
+    getMethodPageContext(env, user.id).catch(() => null),
+  ]);
+  const method = methodCtx ? framedMethod(methodCtx) : null;
 
-  return NextResponse.json({ answer } satisfies AskResponse);
+  return NextResponse.json({
+    answer,
+    method,
+    methodName: method ? BUDGET_METHOD_INFO[method].name : null,
+  } satisfies AskResponse);
 }

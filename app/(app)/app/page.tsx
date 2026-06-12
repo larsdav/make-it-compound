@@ -30,6 +30,7 @@ import { parseGapReview } from "@/lib/budget-methods/method-change";
 import { setupGuardRedirect } from "@/lib/budget-methods/migration";
 import { getBudgetView } from "@/lib/budget-methods/household";
 import { BUDGET_METHOD_INFO, METHOD_ONBOARDING_PATH, IMPLEMENTED_METHODS, BUDGET_METHODS } from "@/lib/budget-methods/types";
+import { parsePayYourselfFirstMethodData } from "@/lib/budget-methods/setup";
 import { trackEvent } from "@/lib/analytics/events";
 import ProactiveHint from "@/components/app/ProactiveHint";
 import { getCachedInsight } from "@/lib/ai/insight-cache";
@@ -40,6 +41,7 @@ import ZeroBasedDashboard from "@/components/dashboard/zero-based/ZeroBasedDashb
 import FiftyThirtyTwentyDashboard from "@/components/dashboard/fifty-thirty-twenty/FiftyThirtyTwentyDashboard";
 import CustomDashboard from "@/components/dashboard/custom/CustomDashboard";
 import PayYourselfFirstDashboard from "@/components/dashboard/pay-yourself-first/PayYourselfFirstDashboard";
+import EnvelopeDashboard from "@/components/dashboard/envelope/EnvelopeDashboard";
 import DashboardBelowFold from "./DashboardBelowFold";
 
 export const metadata: Metadata = {
@@ -311,6 +313,7 @@ export default async function AppDashboard({
   const showFiftyThirtyTwenty = budgetSetupRow?.budget_method === "fifty_thirty_twenty" && !!budgetSetupRow.completed_at;
   const showCustom = budgetSetupRow?.budget_method === "custom" && !!budgetSetupRow.completed_at;
   const showPayYourselfFirst = budgetSetupRow?.budget_method === "pay_yourself_first" && !!budgetSetupRow.completed_at;
+  const showEnvelope = budgetSetupRow?.budget_method === "envelope" && !!budgetSetupRow.completed_at;
 
   // Mid-method-change "Setup in progress" state (Sprint 5): the active setup
   // row exists but isn't complete — never a blank method section.
@@ -378,7 +381,21 @@ export default async function AppDashboard({
     };
   });
   const earmarked = computeEarmarked(earmarkInputs);
-  const safeToSpend = totalIncome - totalSpent - upcomingBillsTotal - earmarked.totalMonthlyCents;
+  const genericSafeToSpend = totalIncome - totalSpent - upcomingBillsTotal - earmarked.totalMonthlyCents;
+
+  // Pay Yourself First substitution (method-aware surfaces): the method
+  // defines exactly one spendable number — available-to-spend (income −
+  // savings target). Showing the generic estimate beside the PYF section's
+  // number put two different answers to "what can I spend?" on one screen.
+  // The hero shows the method's number minus month-to-date spend instead.
+  const pyfHeroData =
+    budgetSetupRow?.budget_method === "pay_yourself_first" && budgetSetupRow.completed_at
+      ? parsePayYourselfFirstMethodData(budgetSetupRow.method_data)
+      : null;
+  const pyfHero = pyfHeroData !== null && pyfHeroData.available_to_spend_cents > 0;
+  const safeToSpend = pyfHero
+    ? pyfHeroData!.available_to_spend_cents - totalSpent
+    : genericSafeToSpend;
 
   const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
   const daysElapsed = now.getDate();
@@ -493,6 +510,7 @@ export default async function AppDashboard({
         totalDebt={totalDebt}
         safeToSpend={safeToSpend}
         safePerDay={safePerDay}
+        pyfHero={pyfHero}
         daysLeft={daysLeft}
         totalIncome={totalIncome}
         totalSpent={totalSpent}
@@ -591,6 +609,9 @@ export default async function AppDashboard({
       {/* ── Pay Yourself First view (method-aware; Sprint 6) ── */}
       {showPayYourselfFirst && <PayYourselfFirstDashboard />}
 
+      {/* ── Envelope view (method-aware; Sprint 7) ── */}
+      {showEnvelope && <EnvelopeDashboard />}
+
       {/* ── Everything below the fold streams in once its data resolves ── */}
       <Suspense fallback={<BelowFoldSkeleton />}>
         <DashboardBelowFold
@@ -667,6 +688,7 @@ function DashboardStatStrip({
   totalDebt,
   safeToSpend,
   safePerDay,
+  pyfHero,
   daysLeft,
   totalIncome,
   totalSpent,
@@ -681,6 +703,9 @@ function DashboardStatStrip({
   totalDebt: number;
   safeToSpend: number;
   safePerDay: number;
+  /** Pay Yourself First substitution: safeToSpend is the method's
+   *  available-to-spend minus month spend — relabel + retooltip. */
+  pyfHero?: boolean;
   daysLeft: number;
   totalIncome: number;
   totalSpent: number;
@@ -716,16 +741,20 @@ function DashboardStatStrip({
 
       {/* Safe to Spend */}
       <div className="px-5 py-4 sm:py-5">
-        {totalIncome > 0 ? (
+        {totalIncome > 0 || pyfHero ? (
           <>
             <p className={`text-[11px] font-bold uppercase tracking-widest mb-1 ${
               safeToSpend >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"
             }`}>
-              {safeToSpend >= 0 ? "Safe to Spend" : "Over Your Plan"}
+              {pyfHero
+                ? safeToSpend >= 0 ? "Available to Spend" : "Past Your Available"
+                : safeToSpend >= 0 ? "Safe to Spend" : "Over Your Plan"}
               <span
                 className="ml-1.5 inline-flex items-center justify-center w-3.5 h-3.5 rounded-full bg-current/20 text-[9px] font-bold cursor-help align-middle"
-                title="Estimate based on this month's detected income minus budgeted categories and spending so far. Depends on accurate account sync and correct transaction categorization. Not a guarantee of available funds."
-                aria-label="How Safe to Spend is calculated"
+                title={pyfHero
+                  ? "Your Pay Yourself First number: monthly income minus your savings target, minus what you've spent so far this month. Savings come out first — this is the rest."
+                  : "Estimate based on this month's detected income minus budgeted categories and spending so far. Depends on accurate account sync and correct transaction categorization. Not a guarantee of available funds."}
+                aria-label={pyfHero ? "How Available to Spend is calculated" : "How Safe to Spend is calculated"}
               >?</span>
             </p>
             <p className={`text-2xl sm:text-3xl font-bold tabular-nums ${
@@ -736,7 +765,9 @@ function DashboardStatStrip({
             <p className="text-xs text-gray-500 dark:text-ink-50/65 mt-1 tabular-nums">
               {safeToSpend >= 0
                 ? <>≈ {fmt(Math.max(0, safePerDay))}/day · {daysLeft} day{daysLeft === 1 ? "" : "s"} left</>
-                : <>Committed more than {monthLabel}&apos;s income</>}
+                : pyfHero
+                  ? <>Spent past {monthLabel}&apos;s available amount</>
+                  : <>Committed more than {monthLabel}&apos;s income</>}
             </p>
           </>
         ) : (
@@ -753,9 +784,11 @@ function DashboardStatStrip({
         <p className="text-[11px] font-bold uppercase tracking-widest text-gray-500 dark:text-ink-50/65 mb-1">{monthLabel} Spending</p>
         <p className="text-2xl sm:text-3xl font-bold text-brand-black dark:text-ink-50 tabular-nums">{fmt(totalSpent)}</p>
         <p className="text-xs text-gray-500 dark:text-ink-50/65 mt-1 tabular-nums">
-          {totalBudgeted > 0
-            ? <>of {fmt(totalBudgeted)} · <span className={budgetOver ? "text-rose-600 dark:text-rose-400 font-semibold" : "text-brand-green font-semibold"}>{budgetOver ? `${fmt(totalSpent - totalBudgeted)} over` : `${fmt(totalBudgeted - totalSpent)} left`}</span></>
-            : "No budget set"}
+          {pyfHero
+            ? "Savings came out first — the rest is yours"
+            : totalBudgeted > 0
+              ? <>of {fmt(totalBudgeted)} · <span className={budgetOver ? "text-rose-600 dark:text-rose-400 font-semibold" : "text-brand-green font-semibold"}>{budgetOver ? `${fmt(totalSpent - totalBudgeted)} over` : `${fmt(totalBudgeted - totalSpent)} left`}</span></>
+              : "No budget set"}
         </p>
       </div>
     </div>

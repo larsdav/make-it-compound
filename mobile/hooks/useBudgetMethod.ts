@@ -42,6 +42,19 @@ export interface BudgetMethodState {
   /** Household partner view (Gap 2): the caller follows the owner's budget. */
   isSharedBudget: boolean;
   sharedBudgetOwnerName: string | null;
+  /** Expected monthly income from the active setup (method bands). Null on
+   *  older servers (field is optional on the wire). */
+  monthlyIncomeCents: number | null;
+  /** Plan-ahead (three buckets) plan totals — only when the resolved method
+   *  is plan_ahead with a completed setup. */
+  planAhead: {
+    fixedTotalCents: number;
+    daytodayBudgetCents: number;
+    sinkingTotalCents: number;
+  } | null;
+  /** PYF savings target — only when the resolved method is
+   *  pay_yourself_first with a completed setup (goals-screen tie-in). */
+  payYourselfFirst: { savingsTargetCents: number } | null;
   isLoading: boolean;
   isError: boolean;
   refetch: () => void;
@@ -64,6 +77,9 @@ export function useBudgetMethod(): BudgetMethodState {
     coachName: query.data?.coachName ?? null,
     isSharedBudget: query.data?.isSharedBudget ?? false,
     sharedBudgetOwnerName: query.data?.sharedBudgetOwnerName ?? null,
+    monthlyIncomeCents: query.data?.monthlyIncomeCents ?? null,
+    planAhead: query.data?.planAhead ?? null,
+    payYourselfFirst: query.data?.payYourselfFirst ?? null,
     isLoading: query.isLoading,
     isError: query.isError,
     refetch: () => void query.refetch(),

@@ -31,6 +31,9 @@ function baseReport(overrides: Partial<MonthlyReport> = {}): MonthlyReport {
     coachInsight:     "Your spending was concentrated in groceries.",
     nextMonthPreview: "Aim to keep groceries 10% under last month.",
     generatedAt:      "2026-06-01T07:00:00.000Z",
+    method:           null,
+    methodName:       null,
+    methodSummary:    null,
     ...overrides,
   };
 }

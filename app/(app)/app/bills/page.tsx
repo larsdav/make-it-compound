@@ -11,6 +11,7 @@ import { fmtCents } from "@/lib/format";
 import BillFeedbackButton from "./BillFeedbackButton";
 import PageShell from "@/components/app/PageShell";
 import PageHeader from "@/components/app/PageHeader";
+import { computePlanAheadBillsCoverage } from "@/lib/budget-methods/plan-ahead/bills-coverage";
 
 export const metadata: Metadata = {
   title: "Bill Calendar",
@@ -153,6 +154,10 @@ export default async function BillsPage() {
   // They still get a banner up top with a link to manage them.
   const bills      = allBills.filter((b) => !b.stale);
   const staleBills = allBills.filter((b) =>  b.stale);
+
+  // Plan-ahead tie-in: which detected bills the fixed-bills bucket covers.
+  // Null for every other method / no completed setup. Best-effort.
+  const planCoverage = await computePlanAheadBillsCoverage(env, user.id, bills).catch(() => null);
 
   const now    = new Date();
   const thisYM = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}`;
@@ -351,6 +356,30 @@ export default async function BillsPage() {
               </p>
             </div>
             <span className="text-2xl" aria-hidden="true">ðŸ’¸</span>
+          </div>
+        </Link>
+      )}
+
+      {/* Plan-ahead coverage band — detected bills not yet in the user's
+          fixed-bills bucket quietly eat the day-to-day budget. Plan-ahead
+          users with a completed setup only. */}
+      {planCoverage && planCoverage.uncovered.length > 0 && (
+        <Link
+          href="/app/onboarding/plan-ahead"
+          className="block bg-teal-50 dark:bg-ink-750 border border-teal-200 dark:border-white/8 rounded-2xl px-5 py-4 hover:bg-teal-100 dark:hover:bg-ink-700 transition-colors"
+        >
+          <div className="flex items-center justify-between gap-4">
+            <div>
+              <p className="text-xs font-bold text-teal-700 dark:text-teal-400 uppercase tracking-widest">Not in your plan</p>
+              <p className="text-sm text-brand-black dark:text-ink-50 mt-0.5">
+                <span className="font-bold">{planCoverage.uncovered.length}</span> recurring
+                bill{planCoverage.uncovered.length === 1 ? "" : "s"} (~{fmtCents(planCoverage.uncoveredMonthlyCents)}/mo
+                — {planCoverage.uncovered.slice(0, 3).map((u) => u.merchant).join(", ")}
+                {planCoverage.uncovered.length > 3 ? ", …" : ""}) aren&apos;t in your fixed-bills
+                bucket, so they come out of day-to-day spending. Add them to your plan →
+              </p>
+            </div>
+            <span className="text-2xl" aria-hidden="true">🧺</span>
           </div>
         </Link>
       )}

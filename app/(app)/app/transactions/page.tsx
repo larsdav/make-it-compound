@@ -17,6 +17,9 @@ import SuggestionBanner from "./SuggestionBanner";
 import SuggestedTransfersCard from "./SuggestedTransfersCard";
 import ProactiveHint from "@/components/app/ProactiveHint";
 import { getDismissedHints, HINT_KEYS } from "@/lib/hints";
+import { getMethodPageContext, framedMethod } from "@/lib/budget-methods/page-context";
+import { resolveTransactionMappings } from "@/lib/budget-methods/mapping";
+import { BUDGET_METHOD_INFO } from "@/lib/budget-methods/types";
 
 export const metadata: Metadata = {
   title: "Transactions",
@@ -307,6 +310,33 @@ export default async function TransactionsPage({
   }
   const txns = txnsBase.map((t) => ({ ...t, splits: splitsByTxn[t.id] ?? [] }));
 
+  // ── Method bucket chips (method-aware surfaces) ───────────────────────────
+  // For mapping-table methods (zero-based / 50/30/20 / custom) resolve each
+  // page row's bucket so the list shows the same assignment the method
+  // dashboard does. Mapping rows persist under the budget OWNER's user_id
+  // (Gap 2), so the lookup keys off the owner. Plan-ahead's inferred
+  // fixed/day-to-day split is dashboard-only (inference, not assignment),
+  // and PYF deliberately has no per-transaction method metadata — both skip.
+  const methodCtx = await getMethodPageContext(env, userId);
+  const pageMethod = framedMethod(methodCtx);
+  let methodBuckets: Record<string, string> = {};
+  if (
+    pageMethod === "zero_based" ||
+    pageMethod === "fifty_thirty_twenty" ||
+    pageMethod === "custom"
+  ) {
+    const mappings = await resolveTransactionMappings(
+      env,
+      methodCtx.budgetOwnerId,
+      txns.map((t) => t.id),
+    ).catch(() => new Map<string, { bucketOrCategory: string | null }>());
+    methodBuckets = {};
+    for (const [id, m] of mappings) {
+      if (m.bucketOrCategory) methodBuckets[id] = m.bucketOrCategory;
+    }
+  }
+  const methodLabel = pageMethod ? BUDGET_METHOD_INFO[pageMethod].name : null;
+
   // Already decrypted by getAccountsLiteForUser.
   const decryptedAccounts = accountsLite;
 
@@ -547,6 +577,8 @@ export default async function TransactionsPage({
             currentUserId={userId}
             memberNames={memberNames}
             suggestedTransferIds={suggestedTransferIds}
+            methodBuckets={methodBuckets}
+            methodLabel={methodLabel}
           />
 
           {/* Cursor pagination: forward-only by design (D1 has no native

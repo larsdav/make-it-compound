@@ -62,6 +62,12 @@ export const transactionSchema = z.object({
   /** User-marked one-off — excluded from the savings rate + health score
    *  (migration 0067), but still shown in spending charts. */
   excludedFromRate: z.boolean(),
+  /** Method-aware bucket chip (2026-06-12): the bucket/category this row is
+   *  assigned to under the caller's budget method (zero-based category,
+   *  50/30/20 bucket, custom bucket). Null/absent = unmapped, a method
+   *  without per-transaction mappings (plan-ahead, PYF), or an older
+   *  server. Optional so existing stored fixtures and older servers parse. */
+  methodBucket: z.string().nullable().optional(),
 });
 export const transactionsResponseSchema = z.object({
   transactions: z.array(transactionSchema),
@@ -309,6 +315,18 @@ export const billsResponseSchema = z.object({
     seenThisMonth: z.boolean(),
     frequencyDays: z.number().nullable(),
   })),
+  /** Plan-ahead tie-in (2026-06-12): detected active bills vs the fixed-
+   *  bills bucket. Present only for a completed plan_ahead setup; optional
+   *  so older servers/clients degrade. */
+  planAheadCoverage: z
+    .object({
+      fixedBucketCents:      z.number().int(),
+      coveredCount:          z.number().int(),
+      uncovered:             z.array(z.object({ merchant: z.string(), monthlyCents: z.number().int() })),
+      uncoveredMonthlyCents: z.number().int(),
+    })
+    .nullable()
+    .optional(),
 });
 export type BillsResponse = z.infer<typeof billsResponseSchema>;
 
@@ -389,6 +407,11 @@ export const payScheduleResponseSchema = z.object({
 
 // ── Monthly reports ───────────────────────────────────────────────────────────
 
+// Declared here (above its first use in the report schema) rather than in the
+// Budget-methods section below — module-level z.object literals evaluate in
+// file order, so a later const can't be referenced earlier.
+export const budgetMethodSchema = z.enum(["plan_ahead", "zero_based", "fifty_thirty_twenty", "custom", "pay_yourself_first", "envelope"]);
+
 // Full report payload (GET /api/reports/monthly/[month]). Mirrors
 // monthlyReportSchema in lib/reports/monthly.ts — keep the two in lockstep.
 export const monthlyReportResponseSchema = z.object({
@@ -419,6 +442,13 @@ export const monthlyReportResponseSchema = z.object({
   coachInsight:     z.string().nullable(),
   nextMonthPreview: z.string(),
   generatedAt:      z.string(),
+  /** Method framing (2026-06-12): the budget method active when the report
+   *  was generated + a deterministic one-line summary in that method's
+   *  terms. Optional/nullable so reports generated before this field — and
+   *  older servers — keep parsing. */
+  method:        budgetMethodSchema.nullable().optional(),
+  methodName:    z.string().nullable().optional(),
+  methodSummary: z.string().nullable().optional(),
 });
 
 // At-a-glance list item (GET /api/reports/monthly). `hasPdf` gates the
@@ -474,6 +504,10 @@ export const mobileDashboardResponseSchema = z.object({
   safeToSpendCents:   z.number().optional(),
   /** round(safeToSpendCents / daysLeft) — clamp to ≥0 for display. */
   safePerDayCents:    z.number().optional(),
+  /** "pay_yourself_first" = safeToSpendCents was substituted with the
+   *  method's available-to-spend − month spend (relabel the card
+   *  "Available to spend"). Optional — older servers omit it. */
+  safeToSpendSource:  z.enum(["default", "pay_yourself_first"]).optional(),
   topCategories: z.array(z.object({
     categoryId:    z.string(),
     name:          z.string(),
@@ -504,8 +538,8 @@ export const coachMineResponseSchema = z.object({
 });
 
 // ── Budget methods (Plan Ahead onboarding + coach surfaces) ─────────────────
+// budgetMethodSchema is declared above the Monthly-reports section (first use).
 
-export const budgetMethodSchema = z.enum(["plan_ahead", "zero_based", "fifty_thirty_twenty", "custom", "pay_yourself_first"]);
 export const budgetSetupStatusSchema = z.enum(["not_started", "in_progress", "on_track", "over_budget", "needs_attention"]);
 
 /** GET /api/onboarding/fixed-bills — recurring charges detected from the
@@ -846,6 +880,73 @@ export const budgetMethodSettingsResponseSchema = z.object({
    *  server deploy degrades instead of failing parse. */
   isSharedBudget: z.boolean().optional(),
   sharedBudgetOwnerName: z.string().nullable().optional(),
+  /** Method-aware page framing: expected monthly income from the active
+   *  setup row, for method bands that show plan-vs-income. Optional so an
+   *  app build that ships before the server deploy degrades instead of
+   *  failing parse. */
+  monthlyIncomeCents: z.number().int().nullable().optional(),
+  /** Plan-ahead (three buckets) plan totals — present only when the
+   *  resolved method is plan_ahead with a completed setup. Drives the
+   *  budget screen's bucket band on mobile (web reads method_data
+   *  server-side). */
+  planAhead: z
+    .object({
+      fixedTotalCents:     z.number().int().nonnegative(),
+      daytodayBudgetCents: z.number().int().nonnegative(),
+      sinkingTotalCents:   z.number().int().nonnegative(),
+    })
+    .optional(),
+  /** PYF savings target — present only when the resolved method is
+   *  pay_yourself_first with a completed setup (goals-screen tie-in). */
+  payYourselfFirst: z
+    .object({
+      savingsTargetCents: z.number().int().nonnegative(),
+    })
+    .optional(),
+});
+
+/** GET /api/analytics/method-lens — current-month spending in the caller's
+ *  budget method's own terms (mobile mirror of the /app/analytics lens
+ *  card). `lens: null` for zero-based/custom (their method dashboards
+ *  already itemize per bucket) and for users without a completed setup. */
+export const methodLensResponseSchema = z.object({
+  lens: z
+    .object({
+      method:     budgetMethodSchema,
+      methodName: z.string(),
+      /** fifty_thirty_twenty only. */
+      buckets: z
+        .array(
+          z.object({
+            bucket:      z.enum(["needs", "wants", "savings"]),
+            targetPct:   z.number().int(),
+            targetCents: z.number().int().nullable(),
+            actualCents: z.number().int(),
+            actualPct:   z.number().int().nullable(),
+          }),
+        )
+        .optional(),
+      unmappedCents: z.number().int().optional(),
+      /** plan_ahead only. */
+      planAhead: z
+        .object({
+          fixedBudgetCents:    z.number().int(),
+          daytodayBudgetCents: z.number().int(),
+          sinkingBudgetCents:  z.number().int(),
+          fixedActualCents:    z.number().int(),
+          daytodayActualCents: z.number().int(),
+        })
+        .optional(),
+      /** pay_yourself_first only. */
+      payYourselfFirst: z
+        .object({
+          savingsTargetCents:    z.number().int(),
+          availableToSpendCents: z.number().int(),
+          spentCents:            z.number().int(),
+        })
+        .optional(),
+    })
+    .nullable(),
 });
 
 /** POST /api/budget-method/change — archive current setup, start the new
@@ -938,6 +1039,45 @@ export const zeroBasedSummaryResponseSchema = z.object({
   })),
 });
 
+/** GET /api/onboarding/envelope/envelopes — resume support (Sprint 7). */
+export const envelopeSetupStateResponseSchema = z.object({
+  monthlyIncomeCents: z.number().nullable(),
+  envelopes: z.array(z.object({
+    name:                z.string(),
+    color:               z.string().nullable(),
+    monthlyFundingCents: z.number(),
+    sortOrder:           z.number(),
+  })),
+});
+
+/** GET /api/envelope/summary — the envelope dashboard payload (Sprint 7).
+ *  availableCents = fundedCents + carryInCents (carry MAY BE NEGATIVE —
+ *  strict envelope semantics); spentCents is the NET mapped month spend
+ *  (refunds reduce it); remainingCents = available − spent. carry_out is
+ *  never stored or sent — it is always derived. */
+export const envelopeSummaryResponseSchema = z.object({
+  month:              z.string(),
+  monthlyIncomeCents: z.number().nullable(),
+  fundedTotalCents:   z.number(),
+  envelopes: z.array(z.object({
+    id:             z.string(),
+    name:           z.string(),
+    color:          z.string().nullable(),
+    fundedCents:    z.number(),
+    carryInCents:   z.number(),
+    availableCents: z.number(),
+    spentCents:     z.number(),
+    remainingCents: z.number(),
+  })),
+  /** Current-month spend with no envelope yet (confidence < 0.7 or AI off). */
+  unmapped: z.array(z.object({
+    id:          z.string(),
+    merchant:    z.string(),
+    amountCents: z.number(),
+    date:        z.string(),
+  })),
+});
+
 /** POST /api/coach/clients/[clientId]/nudge — `reason` is a stable code. */
 export const setupNudgeResponseSchema = z.object({
   sent:   z.boolean(),
@@ -996,6 +1136,59 @@ export const payYourselfFirstSetupStateResponseSchema = z.object({
     savingsTargetCents:    z.number(),
     availableToSpendCents: z.number(),
   }).nullable(),
+});
+
+// ── Budget targets editor (Gap 13: /app/settings/budget) ────────────────────
+
+/** GET /api/settings/budget — the method-aware budget-targets edit state.
+ *  Exactly one of the method blocks is non-null (matching `method`); the
+ *  zero-based editor reads /api/zero-based/summary instead (it needs
+ *  spent-this-month context). PYF redirects to the budget-method settings
+ *  (the savings target is already editable there); custom is read-only
+ *  (coach-managed structure). */
+export const budgetTargetsStateResponseSchema = z.object({
+  method:             budgetMethodSchema.nullable(),
+  setupComplete:      z.boolean(),
+  /** Household partner view (Gap 2): targets are read-only; the owner edits. */
+  isPartnerView:      z.boolean(),
+  ownerName:          z.string().nullable(),
+  monthlyIncomeCents: z.number().nullable(),
+  planAhead: z.object({
+    daytodayBudgetCents: z.number(),
+    fixedBills: z.array(z.object({
+      id:           z.string(),
+      merchantName: z.string(),
+      amountCents:  z.number(),
+      dueDay:       z.number().nullable(),
+    })),
+    sinkingFunds: z.array(z.object({
+      id:                       z.string(),
+      name:                     z.string(),
+      monthlyContributionCents: z.number(),
+      annualTargetCents:        z.number(),
+      savedToDateCents:         z.number(),
+    })),
+  }).nullable(),
+  fiftyThirtyTwenty: z.object({
+    needsTargetPct:   z.number(),
+    wantsTargetPct:   z.number(),
+    savingsTargetPct: z.number(),
+    categories: z.array(z.object({
+      id:        z.string(),
+      bucket:    fiftyThirtyTwentyBucketSchema,
+      name:      z.string(),
+      sortOrder: z.number(),
+    })),
+  }).nullable(),
+});
+
+/** DELETE /api/settings/budget/zero-based/categories/[id] — Gap 13 deletion
+ *  flow. `requiresConfirmation` comes back on the dry-run-style 409 when the
+ *  category has current-month transactions and the body carried no decision. */
+export const zeroBasedCategoryDeleteResponseSchema = z.object({
+  deleted:              z.boolean(),
+  transactionsRemapped: z.number(),
+  transactionsOrphaned: z.number(),
 });
 
 /** GET /api/pay-yourself-first/summary — the PYF dashboard payload. The one
@@ -1341,6 +1534,10 @@ export type NetWorthMilestoneResponse = z.infer<typeof netWorthMilestoneResponse
  *  every pipeline failure), never markdown. Stateless, nothing persisted. */
 export const askResponseSchema = z.object({
   answer: z.string(),
+  /** Method badge (CLAUDE.md rule: AI-generated UI shows which method the
+   *  output used). Null = no completed setup; absent = older server. */
+  method:     budgetMethodSchema.nullable().optional(),
+  methodName: z.string().nullable().optional(),
 });
 
 export type AskResponse = z.infer<typeof askResponseSchema>;
@@ -1372,6 +1569,7 @@ export type ClientBudgetMethodUpdateResponse  = z.infer<typeof clientBudgetMetho
 export type MethodPickerResponse              = z.infer<typeof methodPickerResponseSchema>;
 export type TransactionSearchResult           = z.infer<typeof transactionSearchResultSchema>;
 export type TransactionSearchResponse         = z.infer<typeof transactionSearchResponseSchema>;
+export type MethodLensResponse                = z.infer<typeof methodLensResponseSchema>;
 export type BudgetMethodSettingsResponse      = z.infer<typeof budgetMethodSettingsResponseSchema>;
 export type BudgetMethodChangeResponse        = z.infer<typeof budgetMethodChangeResponseSchema>;
 export type BudgetMethodInitializeResponse    = z.infer<typeof budgetMethodInitializeResponseSchema>;
@@ -1379,6 +1577,8 @@ export type BudgetMethodRestoreResponse       = z.infer<typeof budgetMethodResto
 export type BudgetMethodRestorableResponse    = z.infer<typeof budgetMethodRestorableResponseSchema>;
 export type ZeroBasedSetupStateResponse       = z.infer<typeof zeroBasedSetupStateResponseSchema>;
 export type ZeroBasedSummaryResponse          = z.infer<typeof zeroBasedSummaryResponseSchema>;
+export type EnvelopeSetupStateResponse        = z.infer<typeof envelopeSetupStateResponseSchema>;
+export type EnvelopeSummaryResponse           = z.infer<typeof envelopeSummaryResponseSchema>;
 export type FiftyThirtyTwentyBucketWire       = z.infer<typeof fiftyThirtyTwentyBucketSchema>;
 export type ClientFiftyThirtyTwentySummaryResponse = z.infer<typeof clientFiftyThirtyTwentySummarySchema>;
 export type FiftyThirtyTwentySetupStateResponse    = z.infer<typeof fiftyThirtyTwentySetupStateResponseSchema>;
@@ -1387,6 +1587,8 @@ export type PayYourselfFirstTargetTypeWire     = z.infer<typeof pyfTargetTypeSch
 export type PayYourselfFirstTransferStatusWire = z.infer<typeof pyfTransferStatusSchema>;
 export type ClientPayYourselfFirstSummaryResponse = z.infer<typeof clientPayYourselfFirstSummarySchema>;
 export type PayYourselfFirstSetupStateResponse    = z.infer<typeof payYourselfFirstSetupStateResponseSchema>;
+export type BudgetTargetsStateResponse            = z.infer<typeof budgetTargetsStateResponseSchema>;
+export type ZeroBasedCategoryDeleteResponse       = z.infer<typeof zeroBasedCategoryDeleteResponseSchema>;
 export type PayYourselfFirstSummaryResponse       = z.infer<typeof payYourselfFirstSummaryResponseSchema>;
 export type CustomTargetTypeWire              = z.infer<typeof customTargetTypeSchema>;
 export type CustomColorRampWire               = z.infer<typeof customColorRampSchema>;

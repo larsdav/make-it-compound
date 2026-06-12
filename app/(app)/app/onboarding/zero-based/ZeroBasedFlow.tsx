@@ -79,10 +79,14 @@ export default function ZeroBasedFlow({
   hasPlaid,
   coachConnected,
   initialIncomeCents,
+  firstSetup = false,
 }: {
   hasPlaid: boolean;
   coachConnected: boolean;
   initialIncomeCents: number | null;
+  /** First-ever budget setup (new-user onboarding) — the summary screen is
+   *  the whole flow's completion moment and gets the celebration framing. */
+  firstSetup?: boolean;
 }) {
   const router = useRouter();
   const [step, setStep] = useState(hasPlaid ? 1 : 0);
@@ -458,9 +462,13 @@ export default function ZeroBasedFlow({
       {/* ── Screen 4: summary ── */}
       {step === 3 && (
         <div>
-          <h1 className="text-2xl font-bold text-brand-black dark:text-ink-50 mb-2">Every dollar has a job</h1>
+          {firstSetup && <div className="text-4xl mb-2" aria-hidden="true">🎉</div>}
+          <h1 className="text-2xl font-bold text-brand-black dark:text-ink-50 mb-2">
+            {firstSetup ? "You're all set — every dollar has a job" : "Every dollar has a job"}
+          </h1>
           <p className="text-sm text-gray-500 dark:text-ink-50/65 mb-6">
             {fmtCentsRound(assignedCents)} assigned across {drafts.filter((d) => d.enabled).length} categories — exactly your monthly income.
+            {firstSetup && " Your dashboard is ready, and a quick checklist there will help you finish up."}
           </p>
 
           <div className="space-y-4 mb-6">

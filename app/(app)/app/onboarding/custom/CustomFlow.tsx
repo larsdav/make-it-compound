@@ -75,9 +75,13 @@ function coachTargetCents(b: CustomTemplateBucketWire, incomeCents: number | nul
 export default function CustomFlow({
   hasPlaid,
   initialIncomeCents,
+  firstSetup = false,
 }: {
   hasPlaid: boolean;
   initialIncomeCents: number | null;
+  /** First-ever budget setup (new-user onboarding) — the summary screen is
+   *  the whole flow's completion moment and gets the celebration framing. */
+  firstSetup?: boolean;
 }) {
   const router = useRouter();
   const [step, setStep] = useState(hasPlaid ? 1 : 0);
@@ -410,10 +414,14 @@ export default function CustomFlow({
       {/* ── Screen 5: summary ── */}
       {step === 4 && state !== null && (
         <div>
-          <h1 className="text-2xl font-bold text-brand-black dark:text-ink-50 mb-2">Your plan is ready</h1>
+          {firstSetup && <div className="text-4xl mb-2" aria-hidden="true">🎉</div>}
+          <h1 className="text-2xl font-bold text-brand-black dark:text-ink-50 mb-2">
+            {firstSetup ? "You're all set — your plan is ready" : "Your plan is ready"}
+          </h1>
           <p className="text-sm text-gray-500 dark:text-ink-50/65 mb-6">
             {state.templateName}, set up with your coach
             {state.coachName ? ` ${state.coachName}` : ""}.
+            {firstSetup && " Your dashboard is ready, and a quick checklist there will help you finish up."}
           </p>
 
           <div className="grid sm:grid-cols-2 gap-3 mb-6">

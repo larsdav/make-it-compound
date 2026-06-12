@@ -9,6 +9,15 @@ score, and coach views.
 
 ## Invariants
 
+- **The budget page is method-framed (2026-06-12).** `/app/budget` (and the
+  mobile budget screen) resolves the viewer's budget method first
+  (`getMethodPageContext`): a completed Pay Yourself First setup REPLACES the
+  envelope UI entirely (the method has no categories); zero-based / 50/30/20 /
+  custom render their method view above the envelope tools; plan-ahead gets
+  its three-bucket plan band. Envelope math itself (`amount_cents +
+  rollover_cents`, transfer exclusion, refund netting) is UNCHANGED — the
+  threshold-alert mirror below still holds. Detail:
+  [budget-methods.md](budget-methods.md) §Method-aware page surfaces.
 - **Budgets are set against EXPECTED income, not just landed income.** The budget
   page budgets against expected income (recurring + planned) for the live month,
   not only transactions that have already posted. (See memory
@@ -114,6 +123,11 @@ score, and coach views.
   threshold live in `notification_preferences`
   (`inapp_budget_alerts_enabled`, `budget_alert_threshold_pct`). Delivery detail:
   [notifications-and-realtime.md](notifications-and-realtime.md).
+  **PYF exception (2026-06-12):** a completed Pay Yourself First setup gets one
+  available-to-spend pace alert per tier per month instead of envelope alerts
+  (dedup `budget-<tier>-pyf-<YYYY-MM>`, same prefs + tier math, spend from the
+  PYF dashboard's own helper) — see
+  [budget-methods.md](budget-methods.md) §Method-aware system surfaces.
 - **Pay-period overlay is additive — it never re-keys budgets.** A user's
   `pay_schedules` row (per-user, `frequency` + `anchor_date` + optional
   `amount_cents`) drives the budget page's "this paycheck" card via the pure

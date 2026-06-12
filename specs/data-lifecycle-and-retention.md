@@ -13,6 +13,16 @@ deletion fully erases a user; bank disconnection erases that bank's data.
   (2) revoke all Plaid access tokens via `revokeAllUserPlaidItems`, (3) delete all
   transactions/accounts/financial data, (4) delete the user record, (5) confirm no
   orphaned records remain. Driven by the account-deletion workflow.
+- **The grace-period drain is cron-driven.** `/api/account/delete` only stamps
+  `deletion_scheduled_at` (7-day grace). The hard delete is dispatched by the
+  consumer's **hourly (`0 * * * *`) cron**, which POSTs the main worker's
+  `/api/jobs/hard-delete` via the `MAIN_APP` service binding (same pattern as
+  reconcile); that route runs `findDueDeletions` and creates one
+  `AccountDeletionWorkflow` per due user. The route depends on Next.js context
+  (`getEnvAsync` + `WORKFLOW_ACCOUNT_DELETION.create`), so it CANNOT run directly
+  inside the consumer's scheduled handler — it must go through the service
+  binding. If this cron call is missing, scheduled users are stamped but never
+  erased (the 2026-06-12 dev gap: route + workflow existed, nothing invoked them).
 - **`audit_log` is RETAINED across account deletion — never erased per-user.** The
   product flow (`deleteUserD1Rows`) deliberately does NOT touch `audit_log`
   (compound-audit); the tamper-evident hash chain (specs/security.md) makes

@@ -192,6 +192,28 @@ export async function resolveTransactionMappings(
       // embedding carries the method for scoped search and nothing else.
       break;
     }
+
+    case "envelope": {
+      // Envelope names resolve through the bucket row even when soft-deleted
+      // (historical mappings stay labelled — "Archived envelope" only when
+      // the row is gone entirely, which never happens by contract).
+      for (const ids of chunk(transactionIds, IN_CHUNK)) {
+        const ph = ids.map(() => "?").join(",");
+        const { results } = await env.DB_CORE
+          .prepare(
+            `SELECT m.id, m.transaction_id, b.name
+             FROM envelope_transaction_mappings m
+             JOIN envelope_buckets b ON b.id = m.envelope_id
+             WHERE m.user_id = ? AND m.transaction_id IN (${ph})`,
+          )
+          .bind(userId, ...ids)
+          .all<{ id: string; transaction_id: string; name: string }>();
+        for (const r of results ?? []) {
+          out.set(r.transaction_id, { method, bucketOrCategory: r.name, methodSpecificId: r.id });
+        }
+      }
+      break;
+    }
   }
 
   return out;

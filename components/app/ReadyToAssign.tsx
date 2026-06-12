@@ -31,6 +31,7 @@ export default function ReadyToAssign({
   budgetedCents,
   upcomingCents = 0,
   upcomingLabels = [],
+  methodTone = "zero_based",
 }: {
   /** Budgetable income — expected for the month (recurring + planned), or
    *  actual landed income for historical months. The "give every dollar a
@@ -48,6 +49,11 @@ export default function ReadyToAssign({
   upcomingCents?: number;
   /** A few merchant labels for the upcoming-bills hint. */
   upcomingLabels?: string[];
+  /** Nudge-copy tint: "give every dollar a job" is zero-based vocabulary —
+   *  pages framing a different method pass "neutral" so the banner doesn't
+   *  speak another method's language under that method's own section. The
+   *  math is identical either way. */
+  methodTone?: "zero_based" | "neutral";
 }) {
   // Show the banner whenever there's budgetable income (now including expected
   // income, so day-1 allocation works) OR an existing budget. The old
@@ -109,8 +115,13 @@ export default function ReadyToAssign({
         </div>
         <p className="max-w-[55%] text-right text-sm text-gray-600 dark:text-ink-50/80">
           {tone === "positive" &&
-            "Give every dollar a job — assign what's left to a category below."}
-          {tone === "zero" && "🎯 Every dollar has a job. That's a finished budget."}
+            (methodTone === "zero_based"
+              ? "Give every dollar a job — assign what's left to a category below."
+              : "Some of this month's income isn't planned yet — set limits below if you want it tracked.")}
+          {tone === "zero" &&
+            (methodTone === "zero_based"
+              ? "🎯 Every dollar has a job. That's a finished budget."
+              : "🎯 Everything's planned — your limits cover this month's income.")}
           {tone === "negative" &&
             "You've assigned more than this month's income. Trim a category to balance."}
         </p>

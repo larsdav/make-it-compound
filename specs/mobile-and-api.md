@@ -125,6 +125,17 @@ mobile dashboard, no Server Action behind them):
 | coach session brief (web client page card) | `GET /api/coach/clients/[clientId]/session-brief` (`?refresh=1` regenerates; 4h KV cache; 10/min rate limit per pair). Shape `sessionBriefResponseSchema`. Mobile card: `mobile/components/SessionBriefCard.tsx` on the client dashboard. |
 | `/app/reports` + `ReportsList` (monthly reports list/detail) | `GET /api/reports/monthly?limit=` (list, shape `monthlyReportsListResponseSchema`, each item carries `hasPdf`) · `GET /api/reports/monthly/[month]` (full report) · `GET /api/reports/monthly/[month]/pdf` (streams the cron-rendered PDF from R2; 404 if none). Mobile screen: `apps/mobile/app/(app)/reports.tsx`. |
 | restore-offer interstitial (`/app/onboarding/[method]/restore-offer`, server-rendered) | `GET /api/budget-method/restorable` — the active (incomplete) setup's method + its restorable archived predecessor (`{ archivedSetupId, archivedAt, summaryLine, templateWarning } \| null`); recap built by the shared `lib/budget-methods/restore-summary.ts`. Shape `budgetMethodRestorableResponseSchema`. Mobile screen: `mobile/app/onboarding/restore-offer.tsx`. |
+| `/app/analytics` method-lens card (2026-06-12) | `GET /api/analytics/method-lens` — current-month spend in the method's own terms via the shared `lib/budget-methods/analytics-lens.ts` (`lens: null` for zero-based/custom by design). Shape `methodLensResponseSchema`. Mobile card: `mobile/components/method-dashboard/MethodLensCard.tsx` on the analytics screen. |
+
+**Method-aware page framing (2026-06-12 — full table in
+[budget-methods.md](budget-methods.md) §Method-aware page surfaces)** rides
+existing mirrors via OPTIONAL fields: `transactionSchema.methodBucket`
+(GET /api/transactions), `askResponseSchema.method/methodName` (POST
+/api/ask), `monthlyReportResponseSchema.method/methodName/methodSummary`,
+`billsResponseSchema.planAheadCoverage`, the forecast payload's
+`methodCommitments`, and `budgetMethodSettingsResponseSchema`'s
+`monthlyIncomeCents`/`planAhead`/`payYourselfFirst` (drive the mobile
+budget-screen bucket band + goals-screen PYF card via `useBudgetMethod`).
 
 **Budget-method surface is REST-first** (Sprints 1–5 shipped no Server
 Actions): the picker/setup/summary/mapping/change/restore routes are

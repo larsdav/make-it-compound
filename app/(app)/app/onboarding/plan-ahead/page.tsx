@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
-import { dbGetBudgetSetup } from "@/lib/budget-methods/setup";
+import { dbGetBudgetSetup, dbIsFirstBudgetSetup } from "@/lib/budget-methods/setup";
+import OnboardingProgress, { ONBOARDING_PHASES } from "@/components/onboarding/OnboardingProgress";
 import { resolveClientBudgetMethod } from "@/lib/budget-methods/resolve";
 import { needsCoachPlanSelection } from "@/lib/budget-methods/setup-access";
 import PlanAheadFlow from "./PlanAheadFlow";
@@ -46,9 +47,16 @@ export default async function PlanAheadOnboardingPage() {
   if (resolvedMethod === "zero_based") redirect("/app/onboarding/zero-based");
   if (resolvedMethod === "fifty_thirty_twenty") redirect("/app/onboarding/fifty-thirty-twenty");
 
+  const firstSetup = await dbIsFirstBudgetSetup(env.DB_CORE, user.id);
+
   return (
     <div className="min-h-screen bg-brand-cream dark:bg-ink-900 flex items-start justify-center px-4 py-12">
-      <PlanAheadFlow hasPlaid={!!plaidItem} />
+      <div className="w-full max-w-2xl">
+        {/* First-time onboarding continues the wizard's progress story; method
+            changes/restores reuse this route without the new-user chrome. */}
+        {firstSetup && <OnboardingProgress phase={ONBOARDING_PHASES.setup} />}
+        <PlanAheadFlow hasPlaid={!!plaidItem} firstSetup={firstSetup} />
+      </div>
     </div>
   );
 }

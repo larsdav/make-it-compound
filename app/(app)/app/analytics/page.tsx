@@ -21,6 +21,8 @@ import MerchantAvatar from "@/components/app/MerchantAvatar";
 import CashflowSankey from "@/components/app/CashflowSankey";
 import PageShell from "@/components/app/PageShell";
 import PageHeader from "@/components/app/PageHeader";
+import MethodLensCard from "@/components/analytics/MethodLensCard";
+import { computeMethodLens } from "@/lib/budget-methods/analytics-lens";
 
 export const metadata: Metadata = {
   title: "Analytics",
@@ -435,6 +437,10 @@ export default async function AnalyticsPage({
   const currentMonth = months[months.length - 1]!;
   const currentCashFlow = cashFlow[cashFlow.length - 1];
 
+  // Method lens — best-effort; a method-resolution failure never breaks
+  // analytics.
+  const methodLens = await computeMethodLens(env, userId).catch(() => null);
+
   const reportData = {
     month: currentMonth.label,
     netWorth: totalAssets - totalDebt,
@@ -463,6 +469,12 @@ export default async function AnalyticsPage({
         monthsLabel={trailingMonths > 0 ? `${trailingMonths}-mo avg` : undefined}
         detectedAccountLabels={pretaxNudge?.accountLabels}
       />
+
+      {/* Method lens — current-month spending in the user's budget method's
+          own terms (50/30/20 adherence / plan-ahead buckets / PYF available-
+          to-spend). Null for zero-based/custom (their dashboards already
+          itemize per bucket) and for users without a completed setup. */}
+      <MethodLensCard lens={methodLens} />
 
       {/* Money-flow Sankey — income → categories → saved, for the current
           month. Pure SVG (no Recharts chunk). Uses the same current-month

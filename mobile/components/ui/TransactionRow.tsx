@@ -77,6 +77,10 @@ function TransactionRowInner({
           {showCategory ? (
             <Badge label={categoryName ?? "Uncategorized"} variant={categoryName ? "default" : "warning"} />
           ) : null}
+          {/* Method bucket chip (web parity): the method-budget assignment
+              for mapping-table methods. Absent for plan-ahead / PYF / older
+              servers (wire field is optional). */}
+          {t.methodBucket ? <Badge label={t.methodBucket} variant="success" /> : null}
           <Text className="font-sans text-xs text-muted-foreground">
             {formatDate(t.date, "short")}
             {t.pending ? " · Pending" : ""}

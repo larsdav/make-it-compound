@@ -4,8 +4,8 @@
  * resolves the client's budget method and routes here.
  *
  * Adding a new budget method = adding a folder with the four standard
- * generators and registering it below. All five methods are registered as of
- * Sprint 6; a method without a registered generator raises
+ * generators and registering it below. All six methods are registered as of
+ * Sprint 7 (envelope); a method without a registered generator raises
  * MethodNotImplementedError — surfaces show their generic "Unable to
  * generate" state, never a raw error.
  */
@@ -41,6 +41,10 @@ import * as pyfSessionPrep from "@/lib/ai/summaries/pay-yourself-first/session-p
 import * as pyfSpendingSummary from "@/lib/ai/summaries/pay-yourself-first/spending-summary";
 import * as pyfAnomaly from "@/lib/ai/summaries/pay-yourself-first/anomaly-narration";
 import * as pyfReengage from "@/lib/ai/summaries/pay-yourself-first/re-engagement";
+import * as envelopeSessionPrep from "@/lib/ai/summaries/envelope/session-prep";
+import * as envelopeSpendingSummary from "@/lib/ai/summaries/envelope/spending-summary";
+import * as envelopeAnomaly from "@/lib/ai/summaries/envelope/anomaly-narration";
+import * as envelopeReengage from "@/lib/ai/summaries/envelope/re-engagement";
 
 export type SummaryKind =
   | "session-prep"
@@ -95,6 +99,12 @@ const REGISTRY: Partial<Record<BudgetMethod, MethodGenerators>> = {
     spendingSummary:  pyfSpendingSummary.generate,
     anomalyNarration: pyfAnomaly.generate,
     reengagement:     pyfReengage.generate,
+  },
+  envelope: {
+    sessionPrep:      envelopeSessionPrep.generate,
+    spendingSummary:  envelopeSpendingSummary.generate,
+    anomalyNarration: envelopeAnomaly.generate,
+    reengagement:     envelopeReengage.generate,
   },
 };
 

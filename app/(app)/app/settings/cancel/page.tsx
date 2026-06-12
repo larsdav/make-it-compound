@@ -4,6 +4,8 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
 import CancelSubscriptionFlow from "../billing/CancelSubscriptionFlow";
+import { getMethodPageContext, framedMethod } from "@/lib/budget-methods/page-context";
+import { BUDGET_METHOD_INFO } from "@/lib/budget-methods/types";
 
 export const metadata: Metadata = {
   title: "Cancel Subscription",
@@ -56,6 +58,12 @@ export default async function CancelSettingsPage() {
     redirect("/app/settings/billing");
   }
 
+  // Name the user's actual method in "what you'll keep" — concrete beats
+  // generic when someone is deciding whether their setup is worth keeping.
+  const methodCtx = await getMethodPageContext(env, user.id).catch(() => null);
+  const keptMethod = methodCtx ? framedMethod(methodCtx) : null;
+  const keptMethodName = keptMethod ? BUDGET_METHOD_INFO[keptMethod].name : null;
+
   const isHouseholdOwner = profile?.household_id != null && profile.household_role === "owner";
   const tz = profile?.preferred_timezone ?? "UTC";
   const endsAtFormatted = sub.current_period_ends_at
@@ -93,8 +101,12 @@ export default async function CancelSettingsPage() {
       <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-6 space-y-3">
         <h2 className="text-sm font-bold text-brand-black dark:text-ink-50">What you&apos;ll keep</h2>
         <p className="text-sm text-gray-600 dark:text-ink-50/80 leading-relaxed">
-          Your budget setup and transaction history are saved for 12 months. If you
-          resubscribe, you can restore your full setup and pick up where you left off.
+          {keptMethodName
+            ? <>Your {keptMethodName} budget setup and transaction history are saved for 12
+              months. If you resubscribe, you can restore your full setup and pick up where
+              you left off.</>
+            : <>Your budget setup and transaction history are saved for 12 months. If you
+              resubscribe, you can restore your full setup and pick up where you left off.</>}
         </p>
       </div>
 

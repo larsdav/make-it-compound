@@ -115,6 +115,9 @@ export type AuditAction =
   | "budget_setup.method.selected"
   | "budget_setup.zero_based_categories.saved"
   | "zero_based.mapping.saved"
+  // Envelope (Sprint 7)
+  | "budget_setup.envelopes.saved"
+  | "envelope.mapping.saved"
   // 50/30/20 (Sprint 3)
   | "budget_setup.fifty_thirty_twenty_percentages.saved"
   | "budget_setup.fifty_thirty_twenty_categories.saved"
@@ -124,6 +127,16 @@ export type AuditAction =
   | "pyf.transaction_flagged"
   | "pyf.transaction_unflagged"
   | "pyf.flag_reviewed"
+  // Post-setup budget-target edits (/app/settings/budget, Gap 13)
+  | "budget_settings.income_updated"
+  | "budget_settings.daytoday_updated"
+  | "budget_settings.percentages_updated"
+  | "budget_settings.categories_updated"
+  | "budget_settings.zb_category_added"
+  | "budget_settings.zb_category_updated"
+  | "budget_settings.zb_category_deleted"
+  | "budget_settings.zb_category_deleted_with_remap"
+  | "budget_settings.zb_category_deleted_orphaned"
   // Customer-initiated method change (Sprint 5)
   | "budget_setup.method_changed"
   | "method_change.blocked_by_coach"
@@ -282,6 +295,7 @@ export type ResourceType =
   | "coach_settings"
   | "coach_connection"
   | "zero_based_transaction_mapping"
+  | "envelope_transaction_mapping"
   | "fifty_thirty_twenty_mapping"
   | "custom_method_template"
   | "custom_method_mapping"

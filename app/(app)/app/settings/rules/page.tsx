@@ -5,6 +5,7 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { getHouseholdKey, getHouseholdReadScope } from "@/lib/household";
 import { analyzeRules, type AnalyzableRule } from "@/lib/categories/rule-conflicts";
 import RulesManager from "./RulesManager";
+import { getMethodPageContext, framedMethod } from "@/lib/budget-methods/page-context";
 
 export const metadata: Metadata = { title: "Auto-categorization Rules", robots: { index: false, follow: false } };
 
@@ -73,6 +74,9 @@ export default async function RulesPage() {
   }));
   const analysis = analyzeRules(analyzable);
 
+  const methodCtx = await getMethodPageContext(env, user.id).catch(() => null);
+  const isPyf = methodCtx !== null && framedMethod(methodCtx) === "pay_yourself_first";
+
   return (
     <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-4 py-8 space-y-6">
       <div>
@@ -82,6 +86,14 @@ export default async function RulesPage() {
           Rules auto-assign categories to transactions based on merchant name. Applied during sync, CSV import, and via the &quot;Apply rules&quot; button.
         </p>
       </div>
+      {isPyf && (
+        <div className="rounded-2xl border border-stone-200/70 dark:border-white/8 bg-stone-50 dark:bg-ink-750 px-5 py-4">
+          <p className="text-sm text-gray-600 dark:text-ink-50/80">
+            Heads up: your Pay Yourself First budget doesn&apos;t use categories, so rules here
+            only affect analytics, taxes, and reports — never your available-to-spend.
+          </p>
+        </div>
+      )}
       <RulesManager
         analysis={analysis}
         categories={categories}

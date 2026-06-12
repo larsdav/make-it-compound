@@ -92,6 +92,13 @@ export function WeeklyPulse() {
             </Pressable>
           </View>
           <Text className="font-sans text-sm text-foreground">{insight.data!.insight}</Text>
+          {/* Method badge (web parity) — names the budget method the AI
+              summary was framed with. Absent on older servers/caches. */}
+          {insight.data!.methodName ? (
+            <Text className="mt-1.5 font-sans text-[11px] text-muted-foreground">
+              Framed for your {insight.data!.methodName} budget
+            </Text>
+          ) : null}
         </Card>
       ) : null}
     </View>

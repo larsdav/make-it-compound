@@ -45,7 +45,10 @@ dashboard queries depend on those positions.
 
 **Activation funnel** (queryable as a sequence per index1=userId):
 - `onboarding_started` — first forward step in the wizard (`app/(app)/app/onboarding/actions.ts`)
-- `onboarding_step_completed` (metadata.step) — every forward step transition
+- `onboarding_step_completed` (metadata.step) — every forward step transition.
+  Steps are 0–2 since 2026-06-12 (Welcome, Profile, Accounts — the standalone
+  "Done" step was removed; the Accounts step completes onboarding directly,
+  so rows with step=3 predate that change)
 - `onboarding_plaid_connected` — Plaid exchange success while onboarding incomplete (`app/api/plaid/exchange/route.ts`)
 - `onboarding_budget_created` — user's first-ever budget row (`app/(app)/_actions/budget.ts`)
 - `onboarding_completed` — `completeOnboarding()`
@@ -175,6 +178,15 @@ fund names and zero-based group names are allowlisted against the presets in
   `fifty_thirty_twenty.bucket_over_target` are schema-reserved but NOT yet
   emitted — each needs a detector/endpoint that doesn't exist (see the
   comments in events.ts).
+- **Envelope (Sprint 7):** `envelope.envelope_added` (onboarding envelopes
+  save, genuinely-new names only, allowlisted via `analyticsEnvelopeName`);
+  `envelope.transaction_categorized` (AI: `mapUnmappedTransactions` in
+  `lib/budget-methods/envelope/categorize.ts` with per-row confidence;
+  manual: POST `/api/envelope/mappings` with `confidence: null`);
+  `envelope.month_rolled` (the `/api/envelope/summary` read, ONLY when
+  `ensureEnvelopeMonth` actually materialized new ledger rows — at most once
+  per month in practice; `negative_carry_count` is the strict-carry health
+  signal).
 - **Pay Yourself First (Sprint 6):** `pyf.target_set` (savings-target route —
   `target_pct` is always the percentage view so fixed/percentage targets stay
   comparable), `pyf.savings_transfer_detected` + `pyf.over_available` (the

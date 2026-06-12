@@ -39,6 +39,18 @@ export interface ScoreInputs {
   /** Declared MONTHLY gross, household-summed. When present and consistent,
    *  switches the savings factor to a true "% of gross" (taxes in the denom). */
   grossIncomeCents?: number | null;
+  /** Pay Yourself First view (method-aware scoring, 2026-06-12). When
+   *  present, the categoryConsistency sub-score is replaced by the savings-
+   *  transfer signal — PYF has no category budgets, so scoring envelope
+   *  adherence would grade the user on a thing their method says not to do.
+   *  Detection is best-effort (specs/budget-methods.md): 'detected' earns
+   *  full marks; 'not_detected' and 'untrackable' are NEUTRAL, never a
+   *  penalty — a non-detected transfer is "not yet recorded", not "not
+   *  done". The caller also passes budgetedCents = available-to-spend/4 so
+   *  spendingVsBudget grades spend against the method's own ceiling. */
+  payYourselfFirst?: {
+    transferStatus: "detected" | "not_detected" | "untrackable";
+  };
 }
 
 export interface ScoreComponents {
@@ -113,11 +125,20 @@ function scoreEngagement(loggedIn: boolean, manual: boolean): number {
   return 0;
 }
 
+/** PYF replacement for the category sub-score: the savings transfer landing
+ *  is the method's whole adherence signal. Detected = full marks; everything
+ *  else is neutral (best-effort detection must never punish). */
+function scorePyfTransfer(status: "detected" | "not_detected" | "untrackable"): number {
+  return status === "detected" ? 25 : 12;
+}
+
 export function computeHealthScore(input: ScoreInputs): ScoreResult {
   const components: ScoreComponents = {
     spendingVsBudget:    scoreSpending(input.spentCents, input.budgetedCents),
     savingsRate:         scoreSavings(input),
-    categoryConsistency: scoreCategory(input.topCategories),
+    categoryConsistency: input.payYourselfFirst
+      ? scorePyfTransfer(input.payYourselfFirst.transferStatus)
+      : scoreCategory(input.topCategories),
     engagement:          scoreEngagement(input.loggedIn, input.manualAction),
   };
   const score = Math.min(
