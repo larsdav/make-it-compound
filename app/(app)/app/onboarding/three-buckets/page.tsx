@@ -14,7 +14,7 @@ export const metadata: Metadata = {
 };
 
 /**
- * /app/onboarding/plan-ahead — the guided budget-setup flow (5 screens:
+ * /app/onboarding/three-buckets — the guided budget-setup flow (5 screens:
  * connect accounts → confirm fixed bills → day-to-day budget → sinking
  * funds → summary). Subscription gating is enforced by the /app middleware
  * like every other /app route; this page adds the flow-specific gates:

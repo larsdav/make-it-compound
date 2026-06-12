@@ -926,7 +926,7 @@ the same routes when built:
 - Consumer setup flow: `GET/POST /api/onboarding/fixed-bills`,
   `GET /api/onboarding/daytoday-average`, `POST /api/onboarding/daytoday-budget`,
   `POST /api/onboarding/sinking-funds`, `GET/POST /api/onboarding/summary`,
-  `POST /api/onboarding/plan-ahead/complete` (NOT `/api/onboarding/complete`,
+  `POST /api/onboarding/three-buckets/complete` (NOT `/api/onboarding/complete`,
   which is account onboarding).
 - Coach: `GET /api/coach/clients/[clientId]/budget-setup`,
   `POST .../nudge` (KV 72h limit; `{ sent:false, reason:'rate_limited' }`),
@@ -941,7 +941,7 @@ the same routes when built:
   `SetupNudgeResponse`, `SessionPrepResponse`.
 
 **Mobile UI deferred (follow-up):** (1) the 5-screen Plan Ahead setup flow
-(mirror `app/(app)/app/onboarding/plan-ahead/PlanAheadFlow.tsx`); (2) coach
+(mirror `app/(app)/app/onboarding/three-buckets/PlanAheadFlow.tsx`); (2) coach
 client-card extensions — setup status badge, three-bucket bar (teal fixed /
 amber day-to-day / coral sinking — method-specific palette), inline plan
 detail, setup nudge button, session-prep sheet. UI copy must stay
@@ -1410,8 +1410,8 @@ PYF shipped with full mobile parity in the same change (no deferral):
 - **Screens** — `(app)/settings/budget-targets/`: `index` (method-aware row
   list; PYF replaces to Budget method; custom + partner views are read-only
   notices), shared `income` (method-specific hint; ZB gets "review your
-  categories"), `plan-ahead-daytoday` (3-month-average reference),
-  `plan-ahead-bills` + `plan-ahead-funds` (swipe-to-delete, inline edit,
+  categories"), `three-buckets-daytoday` (3-month-average reference),
+  `three-buckets-bills` + `three-buckets-funds` (swipe-to-delete, inline edit,
   clean-replace saves through the onboarding endpoints; fund removal with
   saved progress confirms via ActionSheet), `fifty-thirty-twenty-percentages`
   (± steppers, sum-to-100 gate), `fifty-thirty-twenty-categories` (bucket

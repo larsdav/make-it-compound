@@ -12,7 +12,7 @@ import type { BudgetMethodWire } from "@compound/shared";
 /** Each method's onboarding/setup flow route (mirror of the web
  *  METHOD_ONBOARDING_PATH map). */
 export const METHOD_FLOW_ROUTE: Record<BudgetMethodWire, Href> = {
-  plan_ahead:          "/onboarding/plan-ahead",
+  plan_ahead:          "/onboarding/three-buckets",
   zero_based:          "/onboarding/zero-based",
   fifty_thirty_twenty: "/onboarding/fifty-thirty-twenty",
   custom:              "/onboarding/custom",

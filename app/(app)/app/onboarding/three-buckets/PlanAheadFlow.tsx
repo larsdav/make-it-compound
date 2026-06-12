@@ -279,7 +279,7 @@ export default function PlanAheadFlow({
   async function finish() {
     setSaving(true);
     setError(null);
-    const ok = await postJson("/api/onboarding/plan-ahead/complete", {});
+    const ok = await postJson("/api/onboarding/three-buckets/complete", {});
     setSaving(false);
     if (!ok) { setError(GENERIC_ERRORS.unreachable); return; }
     router.push("/app");

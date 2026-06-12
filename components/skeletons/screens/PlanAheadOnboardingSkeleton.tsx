@@ -4,7 +4,7 @@ import { SkeletonScreen } from "../SkeletonScreen";
 const STAGGER = 80;
 
 /**
- * Wireframe of /app/onboarding/plan-ahead: a single centered setup card —
+ * Wireframe of /app/onboarding/three-buckets: a single centered setup card —
  * 5-segment step indicator, heading + explainer lines, five checklist-style
  * rows (checkbox, name + sub-line, right-aligned amount) matching the
  * confirm-bills screen anatomy, and a footer total + primary button.

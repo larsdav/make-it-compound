@@ -46,7 +46,7 @@ interface FundDraft {
 }
 
 /**
- * /onboarding/plan-ahead — the three-bucket method's setup flow (mobile
+ * /onboarding/three-buckets — the three-bucket method's setup flow (mobile
  * mirror of PlanAheadFlow.tsx on web): confirm detected fixed bills →
  * day-to-day budget → sinking funds → income + summary → complete. The
  * connect-accounts screen already happened earlier in mobile onboarding

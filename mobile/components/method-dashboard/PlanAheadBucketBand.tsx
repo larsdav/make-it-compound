@@ -5,7 +5,7 @@ import { methodColors } from "../../constants/colors";
 
 /**
  * Plan-ahead (three buckets) framing band for the budget screen — mobile
- * mirror of components/budget/plan-ahead/PlanAheadBucketBand.tsx. The
+ * mirror of components/budget/plan-ahead/PlanAheadBucketBand.tsx (web). The
  * envelope list below IS this method's day-to-day surface; the band frames
  * it with the plan the user set up (fixed / day-to-day / sinking funds vs
  * expected income). Colors come from the method palette in

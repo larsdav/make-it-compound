@@ -1,5 +1,5 @@
-﻿/**
- * POST /api/onboarding/plan-ahead/complete — Plan Ahead setup, screen 5 finish.
+/**
+ * POST /api/onboarding/three-buckets/complete — Plan Ahead setup, screen 5 finish.
  *
  * Stamps budget_setup.completed_at (idempotent — a repeat call is a no-op).
  * When the user has an active coach connection, emails the coach that the

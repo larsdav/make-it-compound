@@ -100,17 +100,17 @@ export default function BudgetTargetsScreen() {
                 <Row
                   label="Day-to-day budget"
                   value={s.planAhead ? formatCurrency(s.planAhead.daytodayBudgetCents) : null}
-                  onPress={() => router.push("/(app)/settings/budget-targets/plan-ahead-daytoday")}
+                  onPress={() => router.push("/(app)/settings/budget-targets/three-buckets-daytoday")}
                 />
                 <Row
                   label="Fixed bills"
                   value={s.planAhead ? `${s.planAhead.fixedBills.length}` : null}
-                  onPress={() => router.push("/(app)/settings/budget-targets/plan-ahead-bills")}
+                  onPress={() => router.push("/(app)/settings/budget-targets/three-buckets-bills")}
                 />
                 <Row
                   label="Sinking funds"
                   value={s.planAhead ? `${s.planAhead.sinkingFunds.length}` : null}
-                  onPress={() => router.push("/(app)/settings/budget-targets/plan-ahead-funds")}
+                  onPress={() => router.push("/(app)/settings/budget-targets/three-buckets-funds")}
                 />
               </>
             ) : null}

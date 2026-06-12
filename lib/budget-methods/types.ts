@@ -73,7 +73,7 @@ export const BUDGET_METHOD_INFO: Record<BudgetMethod, {
 
 /** Onboarding-flow route per implemented method. */
 export const METHOD_ONBOARDING_PATH: Record<(typeof IMPLEMENTED_METHODS)[number], string> = {
-  plan_ahead:          "/app/onboarding/plan-ahead",
+  plan_ahead:          "/app/onboarding/three-buckets",
   zero_based:          "/app/onboarding/zero-based",
   fifty_thirty_twenty: "/app/onboarding/fifty-thirty-twenty",
   custom:              "/app/onboarding/custom",

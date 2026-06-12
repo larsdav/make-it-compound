@@ -126,9 +126,12 @@ export default function MethodologySettingsForm({
               allowChoice ? "bg-brand-green dark:bg-pine-deep" : "bg-stone-300 dark:bg-ink-700"
             }`}
           >
+            {/* left-0.5 anchors the knob — without it the absolute span sits at
+                the button's CENTERED static position (UA text-align) and the
+                on-state translate pushed it out of the track. */}
             <span
-              className={`absolute top-0.5 h-6 w-6 rounded-full bg-white shadow transition-transform ${
-                allowChoice ? "translate-x-[22px]" : "translate-x-0.5"
+              className={`absolute left-0.5 top-0.5 h-6 w-6 rounded-full bg-white shadow transition-transform ${
+                allowChoice ? "translate-x-5" : "translate-x-0"
               }`}
               aria-hidden
             />

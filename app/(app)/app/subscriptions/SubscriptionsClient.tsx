@@ -686,7 +686,7 @@ export default function SubscriptionsClient({
                     )}
                     {planChip === "uncovered" && (
                       <Link
-                        href="/app/onboarding/plan-ahead"
+                        href="/app/onboarding/three-buckets"
                         className="text-[10px] font-semibold uppercase tracking-wider text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/30 hover:bg-amber-100 dark:hover:bg-amber-900/40 px-2 py-0.5 rounded-full shrink-0 transition-colors"
                         title="Not in your fixed-bills bucket — this comes out of day-to-day spending. Click to add it to your plan."
                       >

@@ -39,7 +39,7 @@ export default async function ZeroBasedOnboardingPage() {
 
   if (await needsCoachPlanSelection(profile?.role, user.id)) redirect("/coach/onboarding");
   if (setup?.completedAt) redirect("/app");
-  if (resolvedMethod === "plan_ahead") redirect("/app/onboarding/plan-ahead");
+  if (resolvedMethod === "plan_ahead") redirect("/app/onboarding/three-buckets");
   if (resolvedMethod === "fifty_thirty_twenty") redirect("/app/onboarding/fifty-thirty-twenty");
 
   const [connection, firstSetup] = await Promise.all([

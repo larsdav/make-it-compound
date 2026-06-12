@@ -1,5 +1,5 @@
-﻿/**
- * POST /api/settings/budget/plan-ahead/daytoday — post-setup edit of the Plan
+/**
+ * POST /api/settings/budget/three-buckets/daytoday — post-setup edit of the Plan
  * Ahead day-to-day spending target (Gap 13). Same write as the onboarding
  * route, but audited as a settings edit and gated on an existing Plan Ahead
  * setup (this never creates or re-points a setup row).
@@ -40,7 +40,7 @@ export async function POST(req: NextRequest) {
   try {
     const setup = await dbGetBudgetSetup(core, user.id);
     if (!setup || setup.budgetMethod !== "plan_ahead") {
-      return apiError(409, "No Plan Ahead budget to edit", { code: "method_mismatch" });
+      return apiError(409, "No Three Buckets budget to edit", { code: "method_mismatch" });
     }
 
     await dbUpsertBudgetSetup(core, user.id, {

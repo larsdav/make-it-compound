@@ -2,12 +2,14 @@
 
 import { useState } from "react";
 import type { CoachSubscriptionPlan } from "@/lib/types/db";
+import { COACH_PLANS } from "@/lib/coach/plans";
 
-const PLANS: Array<{ id: CoachSubscriptionPlan; name: string; price: number; cap: string }> = [
-  { id: "starter", name: "Starter", price: 49,  cap: "up to 10 clients" },
-  { id: "growth",  name: "Growth",  price: 99,  cap: "up to 30 clients" },
-  { id: "pro",     name: "Pro",     price: 199, cap: "Unlimited Clients" },
-];
+// Derived from the canonical COACH_PLANS — this component previously carried
+// its own hardcoded $49/$99/$199 copy, which silently survived the
+// 2026-06-12 repricing (caught in runtime verification). Never duplicate
+// plan prices; lib/coach/plans.ts is the single source of truth.
+const PLANS: Array<{ id: CoachSubscriptionPlan; name: string; price: number; cap: string }> =
+  COACH_PLANS.map((p) => ({ id: p.plan, name: p.name, price: p.priceUsd, cap: p.cap }));
 
 interface Props {
   hasActiveSub: boolean;

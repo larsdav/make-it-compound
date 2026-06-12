@@ -1,4 +1,4 @@
-﻿import type { Metadata } from "next";
+import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getRequestUser } from "@/lib/auth/request-user";
@@ -365,7 +365,7 @@ export default async function BillsPage() {
           users with a completed setup only. */}
       {planCoverage && planCoverage.uncovered.length > 0 && (
         <Link
-          href="/app/onboarding/plan-ahead"
+          href="/app/onboarding/three-buckets"
           className="block bg-teal-50 dark:bg-ink-750 border border-teal-200 dark:border-white/8 rounded-2xl px-5 py-4 hover:bg-teal-100 dark:hover:bg-ink-700 transition-colors"
         >
           <div className="flex items-center justify-between gap-4">

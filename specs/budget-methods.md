@@ -6,7 +6,7 @@ method-specific fields in a JSON column and queryable shared concepts
 (fixed bills, sinking funds, zero-based categories, 50/30/20 example
 categories) in their own tables.
 Sprint 1 shipped the three-bucket plan (fixed bills / day-to-day spending /
-sinking funds) and its flow at `/app/onboarding/plan-ahead`. Sprint 2 adds
+sinking funds) and its flow at `/app/onboarding/three-buckets`. Sprint 2 adds
 coach-level methodology settings (default + per-client override), the
 zero-based method (`/app/onboarding/zero-based` + dashboard view + AI
 transaction mapping), the consumer method picker, and method-carrying coach
@@ -1869,7 +1869,7 @@ drive (2026-06-12; the original `/app/settings/budget` page now redirects to
   (nothing persisted); Plan Ahead / zero-based dollar targets deliberately
   do NOT move — the zero-based client shows a "review your categories" hint.
 - **Plan Ahead**: day-to-day target via
-  `POST /api/settings/budget/plan-ahead/daytoday`
+  `POST /api/settings/budget/three-buckets/daytoday`
   (`budget_settings.daytoday_updated`; 409 `method_mismatch` off-method);
   fixed bills + sinking funds reuse the onboarding clean-replace endpoints
   as-is. Removing a fund with saved progress confirms first ("your saved
@@ -1917,7 +1917,7 @@ Gap 13 files (2026-06-12):
   dbInsert/dbUpdate/dbSoftDelete category, refreshZeroBasedRollup,
   listCurrentMonthMappedTxnIds, dbRemapMappings)
 - Routes: `app/api/settings/budget/route.ts` (state GET) · `.../income` ·
-  `.../plan-ahead/daytoday` · `.../fifty-thirty-twenty/{percentages,categories}`
+  `.../three-buckets/daytoday` · `.../fifty-thirty-twenty/{percentages,categories}`
   · `.../zero-based/categories[/​[categoryId]]` ·
   `app/api/zero-based/mappings/route.ts` (deleted_at guard)
 - Web UI: inline `canEdit` editing in
@@ -1929,7 +1929,7 @@ Gap 13 files (2026-06-12):
   components were folded into the dashboards and deleted 2026-06-12);
   `app/(app)/app/settings/budget/page.tsx` is now a redirect to
   `/app/budget`
-- Mobile: `mobile/app/(app)/settings/budget-targets/{index,income,plan-ahead-daytoday,plan-ahead-bills,plan-ahead-funds,fifty-thirty-twenty-percentages,fifty-thirty-twenty-categories,zero-based-categories}.tsx`
+- Mobile: `mobile/app/(app)/settings/budget-targets/{index,income,three-buckets-daytoday,three-buckets-bills,three-buckets-funds,fifty-thirty-twenty-percentages,fifty-thirty-twenty-categories,zero-based-categories}.tsx`
   · `mobile/lib/api.ts` (`budgetMethod.targets.*`, ApiError `body`) ·
   `mobile/constants/queryKeys.ts` (`budgetMethod.targets`) · the
   "Edit budget targets" entry row on `mobile/app/(app)/budget.tsx`

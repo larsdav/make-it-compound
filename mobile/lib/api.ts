@@ -808,7 +808,7 @@ export const api = {
           body: { monthlyIncomeCents },
         }),
       savePlanAheadDaytoday: (daytodayBudgetCents: number) =>
-        request<Json>("/api/settings/budget/plan-ahead/daytoday", {
+        request<Json>("/api/settings/budget/three-buckets/daytoday", {
           method: "POST",
           body: { daytodayBudgetCents },
         }),
@@ -919,7 +919,7 @@ export const api = {
       saveIncome: (monthlyIncomeCents: number) =>
         request<Json>("/api/onboarding/summary", { method: "POST", body: { monthlyIncomeCents } }),
       complete: () =>
-        request<Json>("/api/onboarding/plan-ahead/complete", { method: "POST", body: {} }),
+        request<Json>("/api/onboarding/three-buckets/complete", { method: "POST", body: {} }),
     },
 
     zeroBased: {

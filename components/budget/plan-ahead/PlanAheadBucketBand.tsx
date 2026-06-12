@@ -114,7 +114,7 @@ export default function PlanAheadBucketBand({
     }
     setSavingDaytoday(true);
     try {
-      const res = await fetch("/api/settings/budget/plan-ahead/daytoday", {
+      const res = await fetch("/api/settings/budget/three-buckets/daytoday", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ daytodayBudgetCents: cents }),
@@ -270,7 +270,7 @@ export default function PlanAheadBucketBand({
         <h2 className="text-sm font-bold text-brand-black dark:text-ink-50">Your three buckets</h2>
         {!canEdit && (
           <Link
-            href="/app/onboarding/plan-ahead"
+            href="/app/onboarding/three-buckets"
             className="text-xs font-semibold text-brand-green dark:text-emerald-400 hover:underline min-h-[32px] inline-flex items-center"
           >
             Adjust plan

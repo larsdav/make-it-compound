@@ -12,6 +12,9 @@ import { pushNotificationType, routeForPushData } from "../../lib/push";
 
 vi.mock("react-native", () => ({ Platform: { OS: "ios" } }));
 vi.mock("expo-notifications", () => ({}));
+// expo-constants pulls expo-modules-core, whose browser shim reads the
+// native-injected __DEV__ global — undefined under vitest. Mock it out.
+vi.mock("expo-constants", () => ({ default: {} }));
 vi.mock("@sentry/react-native", () => ({ captureException: vi.fn() }));
 vi.mock("../../lib/api", () => ({ api: { devices: { register: vi.fn() } } }));
 
