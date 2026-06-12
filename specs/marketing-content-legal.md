@@ -22,7 +22,7 @@ are the secondary self-serve path.
   6. Security
   7. Pricing — three coach tiers (`#pricing`)
   8. Individuals (secondary) — single $12/mo trial CTA
-  9. FAQ (8 Q, accordion, collapsed)
+  9. FAQ (9 Q, accordion, collapsed)
   10. Final CTA
 - **Pricing has one source of truth per audience.** Coach tiers + caps:
   `lib/coach/plans.ts` (`COACH_PLANS`, re-exported as `COACH_TIERS`). Consumer
@@ -30,6 +30,16 @@ are the secondary self-serve path.
   `PRICE_ANNUAL_USD`, `PRICE_ANNUAL_SAVINGS_PCT`, `TRIAL_DAYS`). Displayed amounts
   MUST match the live Stripe products. See
   [subscriptions-and-billing.md](subscriptions-and-billing.md).
+- **Client-billing copy describes sponsored seats (2026-06-12 repricing).** Every
+  marketing surface that explains how clients pay (home/pricing/for-coaches FAQs +
+  pricing footnotes, contact FAQ, help "Billing and Subscription" article) says:
+  coach plans include sponsored client seats (10/30/60 by tier) that cover the
+  client's subscription ("they never see a bill"), extra seats are $6/mo, an
+  unsponsored client self-pays $12/mo ($99/yr), and a lapsed sponsorship has a
+  14-day grace window. The old "each client pays $12/mo, billed to their own
+  account" framing is retired — never reintroduce it as the default story. Tier
+  cards on all three pricing grids show "<n> sponsored client seats included" from
+  `includedSponsoredSeats` in `COACH_PLANS`.
 - **All `[PLACEHOLDER: …]` markers must be resolved before launch.** Find them with
   `grep -rn "\[PLACEHOLDER" app/ components/`. Known ones: hero screenshot
   (`/images/screenshot.png` placeholder), pricing finalization notes, mobile Team
