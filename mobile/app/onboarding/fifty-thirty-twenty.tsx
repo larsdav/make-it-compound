@@ -37,8 +37,8 @@ function bucketColor(bucket: Bucket): string {
 /** Same preset splits the web flow offers. */
 const PRESETS: { label: string; needs: number; wants: number; savings: number }[] = [
   { label: "Classic 50/30/20",          needs: 50, wants: 30, savings: 20 },
-  { label: "Aggressive saver 60/20/20", needs: 60, wants: 20, savings: 20 },
-  { label: "Debt focus 50/20/30",       needs: 50, wants: 20, savings: 30 },
+  { label: "Aggressive Saver 60/20/20", needs: 60, wants: 20, savings: 20 },
+  { label: "Debt Focus 50/20/30",       needs: 50, wants: 20, savings: 30 },
 ];
 
 /** Mirrors DEFAULT_CATEGORIES in FiftyThirtyTwentyFlow.tsx (web). */

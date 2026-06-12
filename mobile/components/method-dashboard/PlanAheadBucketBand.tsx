@@ -35,9 +35,9 @@ export function PlanAheadBucketBand({
   const remainderCents = income > 0 ? income - planned : null;
 
   const rows = [
-    { label: "Fixed bills",   cents: fixedTotalCents,     color: methodColors.bucketFixed },
-    { label: "Day-to-day",    cents: daytodayBudgetCents, color: methodColors.bucketDaytoday },
-    { label: "Sinking funds", cents: sinkingTotalCents,   color: methodColors.bucketSinking },
+    { label: "Fixed Bills",   cents: fixedTotalCents,     color: methodColors.bucketFixed },
+    { label: "Day-to-Day",    cents: daytodayBudgetCents, color: methodColors.bucketDaytoday },
+    { label: "Sinking Funds", cents: sinkingTotalCents,   color: methodColors.bucketSinking },
   ];
 
   return (

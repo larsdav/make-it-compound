@@ -352,7 +352,7 @@ export default function TransactionFilters({
               onClick={clearAll}
               className="text-xs font-semibold text-gray-500 dark:text-ink-50/65 hover:text-rose-500 transition-colors ml-1"
             >
-              Clear all
+              Clear All
             </button>
           </div>
         </>

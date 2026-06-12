@@ -180,10 +180,10 @@ export default function FreedomHeroCard({
         <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3">
           {isDebtView ? (
             <>
-              <Stat label="Debt remaining" value={fmtMoney(freedom.toxicDebtCents)} />
-              <Stat label="Interest left" value={fmtMoney(liveFreedom.debtFree?.totalInterestCents ?? 0)} />
+              <Stat label="Debt Remaining" value={fmtMoney(freedom.toxicDebtCents)} />
+              <Stat label="Interest Left" value={fmtMoney(liveFreedom.debtFree?.totalInterestCents ?? 0)} />
               {freedom.strategicDebtCents > 0 && (
-                <Stat label="Good debt (kept)" value={fmtMoney(freedom.strategicDebtCents)} hint="mortgage / low-rate — not rushed" />
+                <Stat label="Good Debt (kept)" value={fmtMoney(freedom.strategicDebtCents)} hint="mortgage / low-rate — not rushed" />
               )}
             </>
           ) : (
@@ -193,10 +193,10 @@ export default function FreedomHeroCard({
                 value={fmtMoney(customFi?.fiNumberCents ?? freedom.financialIndependence?.fiNumberCents ?? 0)}
                 hint={`${Math.round(1 / swr)}× annual spending`}
               />
-              <Stat label="Invested now" value={fmtMoney(freedom.financialIndependence?.investableNetWorthCents ?? 0)} />
+              <Stat label="Invested Now" value={fmtMoney(freedom.financialIndependence?.investableNetWorthCents ?? 0)} />
               {customFi && (
                 <Stat
-                  label="Coast FI number"
+                  label="Coast FI Number"
                   value={fmtMoney(customFi.coastFiCents)}
                   hint={customFi.alreadyCoasted ? "✓ you've coasted!" : "invest this now, stop, and still reach FI"}
                 />
@@ -307,9 +307,9 @@ function Stat({ label, value, hint }: { label: string; value: string; hint?: str
 function JourneyRail({ phase }: { phase: FreedomResult["phase"] }) {
   const inDebt = phase === "debt_payoff";
   const stops = [
-    { icon: "💳", label: "Paying off debt", done: !inDebt },
+    { icon: "💳", label: "Paying Off Debt", done: !inDebt },
     { icon: "⚖️", label: "Crossed $0",      done: !inDebt },
-    { icon: "🌴", label: "Financially free", done: false },
+    { icon: "🌴", label: "Financially Free", done: false },
   ];
   // active leg index: 0 = debt→$0, 1 = $0→free
   const activeLeg = inDebt ? 0 : 1;

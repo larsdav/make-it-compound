@@ -46,7 +46,7 @@ const FLOW_ROLE_OPTIONS: { value: FlowRole | null; label: string }[] = [
   { value: null,           label: "None" },
   { value: "saving",       label: "Savings" },
   { value: "investing",    label: "Investing" },
-  { value: "debt_paydown", label: "Debt paydown" },
+  { value: "debt_paydown", label: "Debt Paydown" },
 ];
 
 function kindLabel(kind: string, isIncome: boolean): string {
@@ -327,7 +327,7 @@ export default function CategoriesSettingsScreen() {
       )}
 
       <View className="absolute bottom-3 left-4 right-4">
-        <Button onPress={startNew}>Add category</Button>
+        <Button onPress={startNew}>Add Category</Button>
       </View>
 
       {/* Add / edit sheet */}
@@ -459,7 +459,7 @@ export default function CategoriesSettingsScreen() {
         }
         actions={[
           {
-            label: "Archive category",
+            label: "Archive Category",
             variant: "danger",
             onPress: () => {
               if (archiveTarget) archive.mutate({ id: archiveTarget.id, archived: true });

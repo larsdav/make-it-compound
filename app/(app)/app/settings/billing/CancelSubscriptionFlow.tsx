@@ -145,7 +145,7 @@ export default function CancelSubscriptionFlow({
                   Why are you leaving?
                 </h2>
                 <fieldset className="space-y-1">
-                  <legend className="sr-only">Cancellation reason</legend>
+                  <legend className="sr-only">Cancellation Reason</legend>
                   {CANCELLATION_REASONS.map((r) => (
                     <label key={r} className="flex items-center gap-3 py-2 px-2 rounded-lg cursor-pointer hover:bg-stone-50 dark:hover:bg-ink-750 min-h-11">
                       <input
@@ -177,7 +177,7 @@ export default function CancelSubscriptionFlow({
                 </div>
                 <div className="flex justify-end gap-2">
                   <button type="button" onClick={close} className="px-4 py-2 min-h-11 rounded-lg text-sm font-medium text-gray-600 dark:text-ink-50/80 hover:bg-stone-100 dark:hover:bg-ink-750">
-                    Never mind
+                    Never Mind
                   </button>
                   <button
                     type="button"
@@ -240,7 +240,7 @@ export default function CancelSubscriptionFlow({
             {step === "confirm" && (
               <>
                 <h2 id="cancel-flow-title" className="text-base font-bold text-brand-black dark:text-ink-50">
-                  Confirm cancellation
+                  Confirm Cancellation
                 </h2>
                 <p className="text-sm text-gray-600 dark:text-ink-50/80 leading-relaxed">
                   Your subscription ends on <strong>{endDateText}</strong>. You keep full

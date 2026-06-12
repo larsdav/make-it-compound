@@ -23,7 +23,7 @@ export default function CoachProfileForm({ defaults }: Props) {
 
   return (
     <form action={formAction} className="space-y-4" noValidate>
-      <Field label="Display name" name="displayName" defaultValue={defaults.displayName} required error={fieldErrors.displayName} />
+      <Field label="Display Name" name="displayName" defaultValue={defaults.displayName} required error={fieldErrors.displayName} />
       <Field label="Website"      name="website"     defaultValue={defaults.website}     error={fieldErrors.website} />
       <Field
         label="Booking URL (Calendly, Cal.com, etc.)"
@@ -38,7 +38,7 @@ export default function CoachProfileForm({ defaults }: Props) {
         error={fieldErrors.specialties}
       />
       <TextArea
-        label="Short bio (200 chars · directory card)"
+        label="Short Bio (200 chars · directory card)"
         name="shortBio"
         rows={3}
         maxLength={200}
@@ -47,7 +47,7 @@ export default function CoachProfileForm({ defaults }: Props) {
         error={fieldErrors.shortBio}
       />
       <TextArea
-        label="Long bio (4000 chars · full profile)"
+        label="Long Bio (4000 chars · full profile)"
         name="bio"
         rows={5}
         maxLength={4000}

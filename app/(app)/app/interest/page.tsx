@@ -27,10 +27,10 @@ function monthLabel(ym: string): string {
 
 const KIND_META: Record<InterestKind, { label: string; tone: string; barColor: string; deductible: string | null }> = {
   mortgage:    { label: "Mortgage",       tone: "text-indigo-700 dark:text-indigo-300", barColor: "bg-indigo-400", deductible: "Deductible on Schedule A (1098 Box 1)" },
-  student:     { label: "Student loans",  tone: "text-sky-700 dark:text-sky-300",       barColor: "bg-sky-400",     deductible: "Above-the-line, up to $2,500/yr (1098-E)" },
-  credit_card: { label: "Credit cards",   tone: "text-rose-700 dark:text-rose-300",     barColor: "bg-rose-400",    deductible: null },
-  auto:        { label: "Auto loans",     tone: "text-amber-700 dark:text-amber-300",   barColor: "bg-amber-400",   deductible: null },
-  other:       { label: "Other interest", tone: "text-gray-700 dark:text-ink-50/80",   barColor: "bg-gray-400",   deductible: null },
+  student:     { label: "Student Loans",  tone: "text-sky-700 dark:text-sky-300",       barColor: "bg-sky-400",     deductible: "Above-the-line, up to $2,500/yr (1098-E)" },
+  credit_card: { label: "Credit Cards",   tone: "text-rose-700 dark:text-rose-300",     barColor: "bg-rose-400",    deductible: null },
+  auto:        { label: "Auto Loans",     tone: "text-amber-700 dark:text-amber-300",   barColor: "bg-amber-400",   deductible: null },
+  other:       { label: "Other Interest", tone: "text-gray-700 dark:text-ink-50/80",   barColor: "bg-gray-400",   deductible: null },
 };
 
 export default async function InterestPage() {
@@ -315,7 +315,7 @@ export default async function InterestPage() {
           {(byKind.mortgage > 0 || byKind.student > 0) && (
             <div className="bg-brand-cream/50 dark:bg-ink-800/50 border border-stone-200 dark:border-white/8 rounded-2xl p-5">
               <h3 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-2">
-                Some of this is tax-deductible
+                Some of This Is Tax-Deductible
               </h3>
               <ul className="text-xs text-gray-600 dark:text-ink-50/65 space-y-1.5 mb-2">
                 {byKind.mortgage > 0 && (
@@ -348,7 +348,7 @@ export default async function InterestPage() {
           {/* Stacked monthly bar chart by kind */}
           <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-5">
             <div className="flex items-center justify-between mb-4">
-              <h2 className="text-sm font-bold text-brand-black dark:text-ink-50">Last 13 months</h2>
+              <h2 className="text-sm font-bold text-brand-black dark:text-ink-50">Last 13 Months</h2>
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px]">
                 {(["credit_card","mortgage","student","auto","other"] as InterestKind[]).map((k) => (
                   byKind[k] > 0 && (
@@ -390,7 +390,7 @@ export default async function InterestPage() {
           {txns.length > 0 && (
             <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm overflow-hidden">
               <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 px-5 py-4 border-b border-stone-100 dark:border-white/8">
-                Recent interest charges
+                Recent Interest Charges
               </h2>
               <div className="divide-y divide-stone-50 dark:divide-white/8">
                 {txns.slice(0, 12).map((t, i) => (
@@ -429,7 +429,7 @@ export default async function InterestPage() {
       )}
 
       <div className="bg-brand-cream/50 dark:bg-ink-800/50 border border-stone-200 dark:border-white/8 rounded-2xl p-5">
-        <h3 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-2">Don&apos;t double-count card payments</h3>
+        <h3 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-2">Don&apos;t Double-Count Card Payments</h3>
         <p className="text-xs text-gray-600 dark:text-ink-50/65">
           When you pay a credit card from checking, Compound treats the transfer as a transfer — not new spending —
           so the original purchases you made on that card stay categorized correctly without being counted twice.

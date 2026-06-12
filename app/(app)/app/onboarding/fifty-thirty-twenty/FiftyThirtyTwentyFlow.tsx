@@ -53,8 +53,8 @@ const BUCKET_ACCENT: Record<Bucket, { stroke: string; bg: string; text: string }
 
 const PRESETS: Array<{ label: string; needs: number; wants: number; savings: number }> = [
   { label: "Classic 50/30/20",        needs: 50, wants: 30, savings: 20 },
-  { label: "Aggressive saver 60/20/20", needs: 60, wants: 20, savings: 20 },
-  { label: "Debt focus 50/20/30",     needs: 50, wants: 20, savings: 30 },
+  { label: "Aggressive Saver 60/20/20", needs: 60, wants: 20, savings: 20 },
+  { label: "Debt Focus 50/20/30",     needs: 50, wants: 20, savings: 30 },
 ];
 
 const DEFAULT_CATEGORIES: Record<Bucket, string[]> = {

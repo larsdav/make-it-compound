@@ -207,7 +207,7 @@ export default function RulesSettingsScreen() {
 
   return (
     <Screen>
-      <Header title="Auto-categorization" />
+      <Header title="Auto-Categorization" />
       {rulesQuery.isLoading || categoriesQuery.isLoading ? (
         <View>
           {[0, 1, 2, 3, 4].map((i) => (
@@ -273,7 +273,7 @@ export default function RulesSettingsScreen() {
               icon="🪄"
               title="No rules yet"
               body='Add a rule like "Whole Foods → Groceries" and new transactions categorize themselves.'
-              action={{ label: "Add rule", onPress: () => setAddOpen(true) }}
+              action={{ label: "Add Rule", onPress: () => setAddOpen(true) }}
             />
           ) : (
             patternRules.map((rule) => (
@@ -403,7 +403,7 @@ export default function RulesSettingsScreen() {
         title={deleteTarget ? `Delete the rule for "${deleteTarget.pattern}"?` : undefined}
         actions={[
           {
-            label: "Delete rule",
+            label: "Delete Rule",
             variant: "danger",
             onPress: () => {
               if (deleteTarget) remove.mutate(deleteTarget.id);

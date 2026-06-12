@@ -6,7 +6,7 @@ import SignupForm from "./SignupForm";
 import { PRICE_MONTHLY_USD, PRICE_ANNUAL_USD, TRIAL_DAYS } from "@/app/(main)/_home/pricing-constants";
 
 export const metadata: Metadata = {
-  title: "Sign up",
+  title: "Sign Up",
   description: `Create your Make It Compound account — ${TRIAL_DAYS}-day free trial, no credit card required.`,
 };
 

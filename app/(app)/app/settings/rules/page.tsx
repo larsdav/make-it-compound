@@ -7,7 +7,7 @@ import { analyzeRules, type AnalyzableRule } from "@/lib/categories/rule-conflic
 import RulesManager from "./RulesManager";
 import { getMethodPageContext, framedMethod } from "@/lib/budget-methods/page-context";
 
-export const metadata: Metadata = { title: "Auto-categorization Rules", robots: { index: false, follow: false } };
+export const metadata: Metadata = { title: "Auto-Categorization Rules", robots: { index: false, follow: false } };
 
 export default async function RulesPage() {
   const supabase = await createClient();

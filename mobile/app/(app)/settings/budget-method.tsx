@@ -72,7 +72,7 @@ export default function BudgetMethodSettingsScreen() {
   if (settings.isError) {
     return (
       <Screen>
-        <Header title="Budget method" />
+        <Header title="Budget Method" />
         <ErrorState onRetry={() => void settings.refetch()} />
       </Screen>
     );
@@ -84,7 +84,7 @@ export default function BudgetMethodSettingsScreen() {
 
   return (
     <Screen>
-      <Header title="Budget method" />
+      <Header title="Budget Method" />
       <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 32 }}>
         {!s ? (
           <Card>{[0, 1].map((i) => <SkeletonRow key={i} />)}</Card>

@@ -213,7 +213,7 @@ export default function SettingsScreen() {
         <SectionTitle>Account</SectionTitle>
         <Row label="Profile" onPress={() => router.push("/(app)/settings/profile")} />
         <Row label="Email" value={user?.email ?? "—"} />
-        <Row label="Sign out" danger onPress={() => setSignOutOpen(true)} />
+        <Row label="Sign Out" danger onPress={() => setSignOutOpen(true)} />
 
         <SectionTitle>Subscription</SectionTitle>
         <Row
@@ -226,8 +226,8 @@ export default function SettingsScreen() {
                 : null
           }
         />
-        <Row label="Manage subscription" onPress={() => void openPortal()} />
-        <Row label="Plan details" onPress={() => router.push("/(app)/settings/subscription")} />
+        <Row label="Manage Subscription" onPress={() => void openPortal()} />
+        <Row label="Plan Details" onPress={() => router.push("/(app)/settings/subscription")} />
 
         <SectionTitle>Household</SectionTitle>
         <Row
@@ -237,15 +237,15 @@ export default function SettingsScreen() {
         />
 
         <SectionTitle>Money</SectionTitle>
-        <Row label="Budget method" onPress={() => router.push("/(app)/settings/budget-method")} />
+        <Row label="Budget Method" onPress={() => router.push("/(app)/settings/budget-method")} />
         {/* Budget targets are edited from the Budget tab (web parity,
             2026-06-12) — the screens live on, reached from there. */}
         <Row label="Categories" onPress={() => router.push("/(app)/settings/categories")} />
-        <Row label="Auto-categorization rules" onPress={() => router.push("/(app)/settings/rules")} />
-        <Row label="Pay schedule" onPress={() => router.push("/(app)/settings/pay-schedule")} />
-        <Row label="Tax summary" onPress={() => router.push("/(app)/taxes")} />
-        <Row label="Interest paid" onPress={() => router.push("/(app)/interest")} />
-        <Row label="Compound calculator" onPress={() => router.push("/(app)/calculator")} />
+        <Row label="Auto-Categorization Rules" onPress={() => router.push("/(app)/settings/rules")} />
+        <Row label="Pay Schedule" onPress={() => router.push("/(app)/settings/pay-schedule")} />
+        <Row label="Tax Summary" onPress={() => router.push("/(app)/taxes")} />
+        <Row label="Interest Paid" onPress={() => router.push("/(app)/interest")} />
+        <Row label="Compound Calculator" onPress={() => router.push("/(app)/calculator")} />
 
         <SectionTitle>Appearance</SectionTitle>
         <AppearancePicker />
@@ -262,10 +262,10 @@ export default function SettingsScreen() {
             />
           }
         />
-        <Row label="Active sessions" onPress={() => router.push("/(app)/settings/security")} />
+        <Row label="Active Sessions" onPress={() => router.push("/(app)/settings/security")} />
 
         <SectionTitle>Notifications</SectionTitle>
-        <Row label="Notification preferences" onPress={() => router.push("/(app)/settings/notifications")} />
+        <Row label="Notification Preferences" onPress={() => router.push("/(app)/settings/notifications")} />
 
         <SectionTitle>Data</SectionTitle>
         <Row label={exporting ? "Preparing export..." : "Export this month (CSV)"} onPress={() => void exportData()} />
@@ -295,7 +295,7 @@ export default function SettingsScreen() {
         title="Sign out of Compound on this device?"
         actions={[
           {
-            label: "Sign out",
+            label: "Sign Out",
             variant: "danger",
             onPress: () => {
               void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -340,7 +340,7 @@ export default function SettingsScreen() {
         title="Deleting your account erases your data after a grace period. This can't be undone."
         actions={[
           {
-            label: "Continue to delete",
+            label: "Continue to Delete",
             variant: "danger",
             onPress: () => router.push("/(app)/settings/delete-account"),
           },

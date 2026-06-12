@@ -120,7 +120,7 @@ export default function ClientBudgetScreen() {
 
   return (
     <Screen>
-      <Header title="Client budget" />
+      <Header title="Client Budget" />
 
       {/* Month selector */}
       <View className="flex-row items-center justify-between px-4 py-2">

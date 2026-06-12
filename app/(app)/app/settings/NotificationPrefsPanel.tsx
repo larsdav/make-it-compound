@@ -88,16 +88,16 @@ const SECTIONS: Section[] = [
 
 const NUDGE_OPTIONS: Array<{ value: NotificationPrefs["nudgeFrequency"]; label: string }> = [
   { value: "weekly",   label: "Weekly" },
-  { value: "biweekly", label: "Every 2 weeks" },
+  { value: "biweekly", label: "Every 2 Weeks" },
   { value: "off",      label: "Off" },
 ];
 
 // Warning-tier threshold for the budget alert. 100 = "only when I go over".
 const THRESHOLD_OPTIONS: Array<{ value: number; label: string }> = [
-  { value: 75,  label: "At 75% spent" },
-  { value: 80,  label: "At 80% spent" },
-  { value: 90,  label: "At 90% spent" },
-  { value: 100, label: "Only when over" },
+  { value: 75,  label: "At 75% Spent" },
+  { value: 80,  label: "At 80% Spent" },
+  { value: 90,  label: "At 90% Spent" },
+  { value: 100, label: "Only When Over" },
 ];
 
 export default function NotificationPrefsPanel({ initial }: Props) {

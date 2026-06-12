@@ -374,7 +374,7 @@ export default function TransactionsScreen() {
             icon="🔍"
             title={debouncedSearch ? `No transactions match "${debouncedSearch}"` : "No transactions match your filters"}
             body="Try a different search or clear the filters."
-            action={{ label: "Clear filters", onPress: clearFilters }}
+            action={{ label: "Clear Filters", onPress: clearFilters }}
           />
         ) : (
           <EmptyState

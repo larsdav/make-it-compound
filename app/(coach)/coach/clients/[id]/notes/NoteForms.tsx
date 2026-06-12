@@ -42,7 +42,7 @@ export function AddNoteForm({ clientId, today }: { clientId: string; today: stri
       {error && <p role="alert" className="text-sm text-rose-600 dark:text-rose-400">{error}</p>}
       {state?.ok && <p role="status" className="text-sm text-emerald-600 dark:text-emerald-400">Saved.</p>}
       <div className="text-right">
-        <SubmitButton label="Save note" pendingLabel="Saving…" />
+        <SubmitButton label="Save Note" pendingLabel="Saving…" />
       </div>
     </form>
   );

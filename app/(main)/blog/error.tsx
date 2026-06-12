@@ -17,7 +17,7 @@ export default function BlogError({
           </svg>
         </div>
         <h2 className="text-xl font-bold text-brand-black mb-2">
-          Something went wrong
+          Something Went Wrong
         </h2>
         <p className="text-gray-600 text-sm mb-6 leading-relaxed">
           We couldn&apos;t load the blog right now. Try refreshing or come back in a moment.
@@ -27,7 +27,7 @@ export default function BlogError({
             onClick={reset}
             className="bg-brand-gold text-brand-black font-semibold text-sm px-5 py-2.5 rounded-xl hover:bg-gold-light transition-colors"
           >
-            Try again
+            Try Again
           </button>
           <Link
             href="/"

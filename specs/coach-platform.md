@@ -345,7 +345,7 @@ so web and mobile can't drift).
   `rejectCoachApplication` in `lib/coach/applications.ts` are the only paths
   that change `application_status`; rejected coaches can be re-approved by admin.
 - **Plaid cost scales with coach clients.** Growth's 30-client cap × ~4 accounts ×
-  $0.30 ≈ $36 Plaid cost vs $99 revenue (~64% margin). See
+  $0.30 ≈ $36 Plaid cost vs $159 revenue (~77% margin). See
   [plaid-integration.md](plaid-integration.md).
 
 ## Implemented by

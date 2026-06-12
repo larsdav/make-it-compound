@@ -234,7 +234,7 @@ function CategorySheet({ category, month, onClose, onSaveTarget, onCover, onTogg
         ) : null}
         <View className="mt-3">
           <Button variant="ghost" size="sm" onPress={onCover}>
-            Move money into this envelope
+            Move Money into This Envelope
           </Button>
         </View>
 
@@ -329,7 +329,7 @@ function CategorySheet({ category, month, onClose, onSaveTarget, onCover, onTogg
         ) : (
           <View className="items-start">
             <Button variant="ghost" size="sm" onPress={openGoalEditor}>
-              Set a savings target
+              Set a Savings Target
             </Button>
             <Text className="font-sans text-xs text-muted-foreground">
               Save toward a big irregular expense — unspent budget rolls over and counts as progress.
@@ -854,7 +854,7 @@ export default function BudgetScreen() {
               icon="💰"
               title={`No budget for ${monthLabel(month)}`}
               body="Add a category and set a monthly target to start budgeting this month."
-              action={{ label: "Add category", onPress: () => setAddOpen(true) }}
+              action={{ label: "Add Category", onPress: () => setAddOpen(true) }}
             />
           }
           renderItem={({ item }) =>
@@ -1085,7 +1085,7 @@ export default function BudgetScreen() {
         title={deleteTarget ? `Delete "${deleteTarget.name}"? Its transactions keep their history.` : undefined}
         actions={[
           {
-            label: "Delete category",
+            label: "Delete Category",
             variant: "danger",
             onPress: () => {
               if (deleteTarget) archiveCategory.mutate(deleteTarget.id);

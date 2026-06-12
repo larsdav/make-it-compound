@@ -162,7 +162,7 @@ export default function InterestScreen() {
   if (summary.isLoading) {
     return (
       <Screen>
-        <Header title="Interest paid" />
+        <Header title="Interest Paid" />
         <ChartReportSkeleton label="Loading interest summary" chartHeight={160} rows={5} />
       </Screen>
     );
@@ -170,7 +170,7 @@ export default function InterestScreen() {
   if (summary.isError || !d || !derived) {
     return (
       <Screen>
-        <Header title="Interest paid" />
+        <Header title="Interest Paid" />
         <ErrorState onRetry={() => void summary.refetch()} />
       </Screen>
     );
@@ -195,7 +195,7 @@ export default function InterestScreen() {
         {!hasData ? (
           <EmptyState
             icon="🧮"
-            title="No interest charges detected yet"
+            title="No Interest Charges Detected Yet"
             body={`We watch for "INTEREST CHARGE" and "FINANCE CHG" line items on your credit and loan accounts. Either you don't carry interest-bearing balances (nice work) or none have posted this year yet.`}
           />
         ) : (

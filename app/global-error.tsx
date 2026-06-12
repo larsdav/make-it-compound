@@ -28,7 +28,7 @@ export default function GlobalError({
               onClick={reset}
               style={{ padding: "0.625rem 1.25rem", backgroundColor: "#0E5A41", color: "white", borderRadius: "0.75rem", fontSize: "0.875rem", fontWeight: "600", border: "none", cursor: "pointer" }}
             >
-              Try again
+              Try Again
             </button>
           </div>
         </div>

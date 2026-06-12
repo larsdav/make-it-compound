@@ -31,7 +31,7 @@ export function BootErrorScreen({ onRetry }: { onRetry: () => void }) {
             : "We couldn't load your account. Check your connection and try again."}
         </Text>
         <View className="mt-6 w-full gap-3">
-          <Button onPress={onRetry}>Try again</Button>
+          <Button onPress={onRetry}>Try Again</Button>
           <Button variant="ghost" onPress={() => void signOut()}>
             Sign out
           </Button>

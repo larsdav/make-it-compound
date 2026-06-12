@@ -88,7 +88,7 @@ function AprCalculator() {
     <div className="space-y-6">
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <Field
-          label="Loan amount"
+          label="Loan Amount"
           prefix="$"
           value={principal}
           onChange={setPrincipal}
@@ -96,7 +96,7 @@ function AprCalculator() {
           tooltip="The total amount you're borrowing — before any fees are added."
         />
         <Field
-          label="Upfront fees"
+          label="Upfront Fees"
           prefix="$"
           value={fees}
           onChange={setFees}
@@ -104,7 +104,7 @@ function AprCalculator() {
           tooltip="Origination fees, closing costs, points, or any other one-time charges rolled into or deducted from your loan. These raise your true APR above the stated rate."
         />
         <Field
-          label="Stated interest rate"
+          label="Stated Interest Rate"
           suffix="%"
           value={rate}
           onChange={setRate}
@@ -112,7 +112,7 @@ function AprCalculator() {
           tooltip="The nominal annual rate your lender advertises — before fees are factored in. APR will be higher if fees exist."
         />
         <Field
-          label="Loan term"
+          label="Loan Term"
           suffix="months"
           value={term}
           onChange={setTerm}
@@ -124,7 +124,7 @@ function AprCalculator() {
       {results && (
         <ResultsGrid>
           <ResultCard
-            label="Monthly payment"
+            label="Monthly Payment"
             value={fmt(results.monthlyPayment)}
             tooltip="Your fixed monthly payment, calculated from the stated rate — not the APR."
           />
@@ -135,12 +135,12 @@ function AprCalculator() {
             tooltip="Annual Percentage Rate — your real cost of borrowing after fees are included. Required by law to be disclosed on most loan offers."
           />
           <ResultCard
-            label="Total interest paid"
+            label="Total Interest Paid"
             value={fmt(results.totalInterest)}
             tooltip="Interest payments over the full loan life, not counting fees."
           />
           <ResultCard
-            label="Total cost of loan"
+            label="Total Cost of Loan"
             value={fmt(results.totalPaid + parseNum(fees))}
             tooltip="Everything you pay — principal + interest + fees. Subtract the loan amount to see your true out-of-pocket cost."
           />
@@ -169,7 +169,7 @@ const COMPOUND_PERIODS: { label: string; value: number; note: string }[] = [
   { label: 'Daily', value: 365, note: 'Most savings accounts & HYSAs' },
   { label: 'Monthly', value: 12, note: 'Many CDs and money market accounts' },
   { label: 'Quarterly', value: 4, note: 'Some bonds and older CDs' },
-  { label: 'Semi-annually', value: 2, note: 'Many US Treasury and corporate bonds' },
+  { label: 'Semi-Annually', value: 2, note: 'Many US Treasury and corporate bonds' },
   { label: 'Annually', value: 1, note: 'APY = APR when compounded once per year' },
 ];
 
@@ -198,7 +198,7 @@ function ApyCalculator() {
     <div className="space-y-6">
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <Field
-          label="Annual interest rate (APR)"
+          label="Annual Interest Rate (APR)"
           suffix="%"
           value={apr}
           onChange={setApr}
@@ -206,7 +206,7 @@ function ApyCalculator() {
           tooltip="The stated annual rate before compounding. Banks often advertise this. APY will always be higher (or equal) because of compounding."
         />
         <Field
-          label="Starting balance"
+          label="Starting Balance"
           prefix="$"
           value={balance}
           onChange={setBalance}
@@ -238,7 +238,7 @@ function ApyCalculator() {
         </div>
         <div className="flex flex-col gap-4">
           <Field
-            label="Time horizon"
+            label="Time Horizon"
             suffix="years"
             value={years}
             onChange={setYears}
@@ -274,7 +274,7 @@ function ApyCalculator() {
             tooltip="Your starting balance grown by compounding at this APY."
           />
           <ResultCard
-            label="Interest earned"
+            label="Interest Earned"
             value={fmt(results.interestEarned)}
             tooltip="Total interest credited to your account over the full period."
           />
@@ -293,7 +293,7 @@ function ApyCalculator() {
 type LoanType = 'mortgage' | 'auto' | 'student' | 'personal' | 'credit-card';
 
 const LOAN_PRESETS: { type: LoanType; label: string; rate: string; term: string; icon: string }[] = [
-  { type: 'mortgage', label: '30-yr Mortgage', rate: '7.0', term: '360', icon: '🏠' },
+  { type: 'mortgage', label: '30-Yr Mortgage', rate: '7.0', term: '360', icon: '🏠' },
   { type: 'auto', label: 'Auto Loan', rate: '7.5', term: '60', icon: '🚗' },
   { type: 'student', label: 'Student Loan', rate: '6.5', term: '120', icon: '🎓' },
   { type: 'personal', label: 'Personal Loan', rate: '12.0', term: '36', icon: '💼' },
@@ -403,18 +403,18 @@ function CostOfDebtCalculator() {
         <>
           <ResultsGrid cols={4}>
             <ResultCard
-              label="Monthly payment"
+              label="Monthly Payment"
               value={fmt(results.monthlyPayment)}
               tooltip="Your fixed monthly payment amount."
             />
             <ResultCard
-              label="Total interest paid"
+              label="Total Interest Paid"
               value={fmt(results.totalInterest)}
               highlight
               tooltip="The total extra cost of borrowing — interest only, no principal. This is the true price tag of the loan."
             />
             <ResultCard
-              label="Total amount paid"
+              label="Total Amount Paid"
               value={fmt(results.totalPaid)}
               tooltip="Every dollar you'll send to the lender — principal plus all interest."
             />

@@ -162,7 +162,7 @@ export default function PayYourselfFirstDashboard({ canEdit = false }: { canEdit
         <p className="text-sm text-gray-500 dark:text-ink-50/65">
           Couldn&apos;t load your plan right now.{" "}
           <button type="button" onClick={load} className="font-semibold text-brand-green dark:text-emerald-400 hover:underline">
-            Try again
+            Try Again
           </button>
         </p>
       </section>
@@ -244,7 +244,7 @@ export default function PayYourselfFirstDashboard({ canEdit = false }: { canEdit
           <div className="flex flex-wrap items-center gap-3 mb-3">
             <div className="inline-flex rounded-xl border border-stone-200 dark:border-white/8 overflow-hidden" role="radiogroup" aria-label="Savings target type">
               {([
-                { key: "fixed_amount", label: "Dollar amount" },
+                { key: "fixed_amount", label: "Dollar Amount" },
                 { key: "percentage",   label: "% of income" },
               ] as const).map(({ key, label }) => (
                 <button

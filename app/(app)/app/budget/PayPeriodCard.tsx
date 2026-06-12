@@ -34,8 +34,8 @@ function fmtDate(iso: string): string {
 
 const FREQ_OPTIONS: Array<{ value: PayFrequency; label: string }> = [
   { value: "weekly",      label: "Weekly" },
-  { value: "biweekly",    label: "Every 2 weeks" },
-  { value: "semimonthly", label: "Twice a month" },
+  { value: "biweekly",    label: "Every 2 Weeks" },
+  { value: "semimonthly", label: "Twice a Month" },
   { value: "monthly",     label: "Monthly" },
 ];
 

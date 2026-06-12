@@ -26,7 +26,7 @@ const PlaidLinkButton = dynamic(
         disabled
         className="px-4 py-2.5 bg-brand-green dark:bg-pine-deep text-white rounded-xl text-sm font-semibold opacity-50"
       >
-        Connect a bank
+        Connect a Bank
       </button>
     ),
   },

@@ -37,7 +37,7 @@ export default function GettingStartedChecklist({ items, dismissed }: Props) {
       <div className="flex items-start justify-between gap-4 mb-3">
         <div>
           <h2 id="gs-heading" className="font-semibold text-brand-black dark:text-ink-50">
-            Get the most out of Compound
+            Get the Most out of Compound
           </h2>
           <p className="text-xs text-gray-500 dark:text-ink-50/65 mt-0.5">
             {completeCount} of {items.length} done · {pct}%

@@ -67,7 +67,7 @@ export default function ReportsScreen() {
   if (reports.isLoading) {
     return (
       <Screen>
-        <Header title="Monthly reports" />
+        <Header title="Monthly Reports" />
         <CardListSkeleton label="Loading reports" rows={3} progress />
       </Screen>
     );
@@ -75,7 +75,7 @@ export default function ReportsScreen() {
   if (reports.isError) {
     return (
       <Screen>
-        <Header title="Monthly reports" />
+        <Header title="Monthly Reports" />
         <ErrorState onRetry={() => void reports.refetch()} />
       </Screen>
     );
@@ -85,7 +85,7 @@ export default function ReportsScreen() {
 
   return (
     <Screen>
-      <Header title="Monthly reports" />
+      <Header title="Monthly Reports" />
       <FlashList
         data={rows}
         keyExtractor={(r) => r.month}
@@ -100,7 +100,7 @@ export default function ReportsScreen() {
         ListEmptyComponent={
           <EmptyState
             icon="📊"
-            title="No reports yet"
+            title="No Reports Yet"
             body="Your first monthly report lands at the start of next month — Compound writes one automatically when a full month of data is in."
           />
         }

@@ -68,7 +68,7 @@ export function CoachCard({ coach, onViewProfile }: CoachCardProps) {
       ) : null}
       <View className="mt-3">
         <Button variant="secondary" size="sm" onPress={onViewProfile}>
-          View profile
+          View Profile
         </Button>
       </View>
     </Card>

@@ -55,10 +55,10 @@ export function LinkRuleSheet({ isOpen, onClose, targetKind, targetId, targetNam
   });
 
   const modes = [
-    { value: "full", label: "Full amount" },
-    { value: "fixed", label: "Fixed amount" },
+    { value: "full", label: "Full Amount" },
+    { value: "fixed", label: "Fixed Amount" },
     // Principal-only split applies to debts (interest isn't progress).
-    ...(targetKind === "debt" ? [{ value: "principal", label: "Principal only" } as const] : []),
+    ...(targetKind === "debt" ? [{ value: "principal", label: "Principal Only" } as const] : []),
   ] as const;
 
   return (
@@ -102,7 +102,7 @@ export function LinkRuleSheet({ isOpen, onClose, targetKind, targetId, targetNam
         </View>
         {mode === "fixed" ? (
           <View className="mt-3">
-            <CurrencyInput label="Amount per transaction" valueCents={fixedCents} onChangeCents={setFixedCents} />
+            <CurrencyInput label="Amount per Transaction" valueCents={fixedCents} onChangeCents={setFixedCents} />
           </View>
         ) : null}
         <View className="mt-5 pb-6">

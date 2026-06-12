@@ -3,7 +3,7 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { getRequestProfile } from "@/lib/auth/request-profile";
 
 export const metadata: Metadata = {
-  title: "Admin · Audit log",
+  title: "Admin · Audit Log",
   robots: { index: false, follow: false },
 };
 
@@ -47,7 +47,7 @@ export default async function AuditLogPage() {
           Admin
         </p>
         <h1 className="text-3xl lg:text-4xl font-bold text-brand-black dark:text-ink-50 leading-tight">
-          Audit log
+          Audit Log
         </h1>
         <p className="text-sm text-gray-600 dark:text-ink-50/65 mt-2">
           Append-only record of admin actions. Most recent 200.

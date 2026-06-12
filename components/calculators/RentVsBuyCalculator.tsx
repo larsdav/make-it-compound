@@ -164,23 +164,23 @@ export default function RentVsBuyCalculator() {
       {/* Inputs */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         <Group title="Renting">
-          <NumberField label="Monthly rent" value={monthlyRent} onChange={setMonthlyRent} prefix="$" />
-          <NumberField label="Annual rent increase" value={rentInflationPct} onChange={setRentInflationPct} suffix="%" />
+          <NumberField label="Monthly Rent" value={monthlyRent} onChange={setMonthlyRent} prefix="$" />
+          <NumberField label="Annual Rent Increase" value={rentInflationPct} onChange={setRentInflationPct} suffix="%" />
         </Group>
         <Group title="Buying">
-          <NumberField label="Home price" value={homePrice} onChange={setHomePrice} prefix="$" />
+          <NumberField label="Home Price" value={homePrice} onChange={setHomePrice} prefix="$" />
           <div className="grid grid-cols-2 gap-3">
-            <NumberField label="Down payment" value={downPaymentPct} onChange={setDownPaymentPct} suffix="%" />
-            <NumberField label="Mortgage rate" value={mortgageRatePct} onChange={setMortgageRatePct} suffix="%" />
+            <NumberField label="Down Payment" value={downPaymentPct} onChange={setDownPaymentPct} suffix="%" />
+            <NumberField label="Mortgage Rate" value={mortgageRatePct} onChange={setMortgageRatePct} suffix="%" />
           </div>
           <div className="grid grid-cols-2 gap-3">
-            <NumberField label="Loan term" value={mortgageYears} onChange={setMortgageYears} suffix="yr" />
-            <NumberField label="Closing costs" value={closingCostsPct} onChange={setClosingCostsPct} suffix="%" />
+            <NumberField label="Loan Term" value={mortgageYears} onChange={setMortgageYears} suffix="yr" />
+            <NumberField label="Closing Costs" value={closingCostsPct} onChange={setClosingCostsPct} suffix="%" />
           </div>
         </Group>
-        <Group title="Ongoing home costs">
+        <Group title="Ongoing Home Costs">
           <div className="grid grid-cols-2 gap-3">
-            <NumberField label="Property tax" value={propertyTaxPct} onChange={setPropertyTaxPct} suffix="%" />
+            <NumberField label="Property Tax" value={propertyTaxPct} onChange={setPropertyTaxPct} suffix="%" />
             <NumberField label="Maintenance" value={maintenancePct} onChange={setMaintenancePct} suffix="%" />
           </div>
           <div className="grid grid-cols-2 gap-3">
@@ -188,14 +188,14 @@ export default function RentVsBuyCalculator() {
             <NumberField label="HOA / mo" value={hoaMonthly} onChange={setHoaMonthly} prefix="$" />
           </div>
         </Group>
-        <Group title="Market assumptions">
+        <Group title="Market Assumptions">
           <div className="grid grid-cols-2 gap-3">
-            <NumberField label="Home appreciation" value={appreciationPct} onChange={setAppreciationPct} suffix="%" />
-            <NumberField label="Investment return" value={investReturnPct} onChange={setInvestReturnPct} suffix="%" />
+            <NumberField label="Home Appreciation" value={appreciationPct} onChange={setAppreciationPct} suffix="%" />
+            <NumberField label="Investment Return" value={investReturnPct} onChange={setInvestReturnPct} suffix="%" />
           </div>
           <div className="grid grid-cols-2 gap-3">
-            <NumberField label="Selling costs" value={sellingCostsPct} onChange={setSellingCostsPct} suffix="%" />
-            <NumberField label="Time horizon" value={horizonYears} onChange={setHorizonYears} suffix="yr" />
+            <NumberField label="Selling Costs" value={sellingCostsPct} onChange={setSellingCostsPct} suffix="%" />
+            <NumberField label="Time Horizon" value={horizonYears} onChange={setHorizonYears} suffix="yr" />
           </div>
         </Group>
       </div>

@@ -336,9 +336,9 @@ export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
             <thead className="bg-stone-50 dark:bg-ink-750 text-xs uppercase tracking-wider text-gray-500 dark:text-ink-50/65">
               <tr>
                 <th className="text-left px-6 py-3">Client</th>
-                <th className="text-left px-6 py-3">Last active</th>
-                <th className="text-left px-6 py-3">Next session</th>
-                <th className="text-left px-6 py-3">Budget health</th>
+                <th className="text-left px-6 py-3">Last Active</th>
+                <th className="text-left px-6 py-3">Next Session</th>
+                <th className="text-left px-6 py-3">Budget Health</th>
                 <th className="text-left px-6 py-3">Setup</th>
                 <th className="text-left px-6 py-3">Sync</th>
                 <th className="text-right px-6 py-3"></th>

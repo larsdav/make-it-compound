@@ -15,8 +15,8 @@ import { MIN_TOUCH_TARGET } from "@/constants/spacing";
 
 const FREQUENCIES = [
   { value: "weekly", label: "Weekly" },
-  { value: "biweekly", label: "Every two weeks" },
-  { value: "semimonthly", label: "Twice a month" },
+  { value: "biweekly", label: "Every Two Weeks" },
+  { value: "semimonthly", label: "Twice a Month" },
   { value: "monthly", label: "Monthly" },
 ] as const;
 
@@ -83,7 +83,7 @@ export default function PayScheduleScreen() {
   if (schedule.isLoading) {
     return (
       <Screen>
-        <Header title="Pay schedule" />
+        <Header title="Pay Schedule" />
         <FormSkeleton label="Loading pay schedule" fields={3} />
       </Screen>
     );
@@ -91,7 +91,7 @@ export default function PayScheduleScreen() {
   if (schedule.isError) {
     return (
       <Screen>
-        <Header title="Pay schedule" />
+        <Header title="Pay Schedule" />
         <ErrorState onRetry={() => void schedule.refetch()} />
       </Screen>
     );
@@ -101,7 +101,7 @@ export default function PayScheduleScreen() {
 
   return (
     <Screen>
-      <Header title="Pay schedule" />
+      <Header title="Pay Schedule" />
       <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: 32 }} keyboardShouldPersistTaps="handled">
         <Card>
           <Text className="font-sans text-sm text-muted-foreground">
@@ -135,7 +135,7 @@ export default function PayScheduleScreen() {
 
         <View className="mt-5">
           <DateField
-            label="Most recent payday"
+            label="Most Recent Payday"
             value={anchorDate}
             maximumDate={new Date()}
             onChange={setAnchorDate}
@@ -144,7 +144,7 @@ export default function PayScheduleScreen() {
 
         <View className="mt-5">
           <CurrencyInput
-            label="Typical paycheck (optional)"
+            label="Typical Paycheck (optional)"
             valueCents={amountCents}
             onChangeCents={setAmountCents}
           />

@@ -49,7 +49,7 @@ export default function SessionFollowListener() {
         description: "Follow along during your session — your screen moves with theirs.",
         duration: 20_000,
         action: {
-          label: "Follow along",
+          label: "Follow Along",
           onClick: () => {
             following.current = true;
             router.push(path);

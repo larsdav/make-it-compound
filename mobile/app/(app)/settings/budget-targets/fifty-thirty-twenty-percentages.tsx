@@ -61,7 +61,7 @@ export default function FiftyThirtyTwentyPercentagesScreen() {
   if (state.isError) {
     return (
       <Screen>
-        <Header title="Percentage split" />
+        <Header title="Percentage Split" />
         <ErrorState onRetry={() => void state.refetch()} />
       </Screen>
     );
@@ -72,7 +72,7 @@ export default function FiftyThirtyTwentyPercentagesScreen() {
 
   return (
     <Screen>
-      <Header title="Percentage split" />
+      <Header title="Percentage Split" />
       <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 32 }}>
         {!pcts ? (
           <Card>{[0, 1, 2].map((i) => <SkeletonRow key={i} />)}</Card>

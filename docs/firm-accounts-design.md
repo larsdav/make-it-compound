@@ -63,8 +63,8 @@ enforced in `enforceClientLimit` by summing across `firm_members`.
 
 ## Decisions needed before building (founder calls)
 
-1. **Per-seat price** — e.g. $79/seat/mo with pooled client allowance, vs.
-   discounting the existing $49/$99/$199 tiers per member. The flat-rate
+1. **Per-seat price** — e.g. a flat per-coach-seat rate with pooled client
+   allowance, vs. discounting the existing $79/$159/$299 tiers per member. The flat-rate
    pricing headline ("no per-client fee") should survive; per-SEAT is fine,
    per-CLIENT is the thing we mock Monarch for.
 2. **Does the firm owner see member clients' financial detail?** Proposal says

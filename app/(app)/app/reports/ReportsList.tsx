@@ -153,7 +153,7 @@ function ReportCard({ item }: { item: ListItem }) {
           {!loading && full && <FullReportBody report={full} />}
           {!loading && !full && loadError && (
             <p className="text-sm text-rose-600 dark:text-rose-400">
-              Could not load this report. <button className="underline" onClick={toggle}>Try again</button>
+              Could not load this report. <button className="underline" onClick={toggle}>Try Again</button>
             </p>
           )}
           {!loading && !full && !loadError && <p className="text-sm text-gray-400">Could not load this report.</p>}

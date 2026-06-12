@@ -190,7 +190,7 @@ export default function NotificationsBell({ initialNotifications, initialUnread 
                   onClick={handleMarkAll}
                   className="text-xs font-semibold text-brand-green hover:underline"
                 >
-                  Mark all read
+                  Mark All Read
                 </button>
               )}
               {items.length > 0 && (
@@ -199,7 +199,7 @@ export default function NotificationsBell({ initialNotifications, initialUnread 
                   onClick={handleClearAll}
                   className="text-xs font-semibold text-gray-500 hover:text-rose-600 dark:hover:text-rose-400 hover:underline"
                 >
-                  Clear all
+                  Clear All
                 </button>
               )}
               <button

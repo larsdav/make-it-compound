@@ -135,7 +135,7 @@ export default function NotificationsScreen() {
         ListEmptyComponent={
           <EmptyState
             icon="🔔"
-            title="All caught up"
+            title="All Caught Up"
             body="Budget alerts, bank-connection issues, and coach messages land here."
           />
         }

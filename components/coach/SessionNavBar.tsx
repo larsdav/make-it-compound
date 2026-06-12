@@ -41,7 +41,7 @@ export default function SessionNavBar({ customerId, readOnly }: Props) {
   return (
     <section className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200 dark:border-white/8 p-5">
       <header className="flex items-center justify-between">
-        <h3 className="text-sm font-bold text-brand-black dark:text-ink-50">Live session</h3>
+        <h3 className="text-sm font-bold text-brand-black dark:text-ink-50">Live Session</h3>
         <button
           type="button"
           onClick={() => setOpen(!open)}

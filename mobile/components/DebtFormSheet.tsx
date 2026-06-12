@@ -12,11 +12,11 @@ import { colors } from "../constants/colors";
 import { MIN_TOUCH_TARGET } from "../constants/spacing";
 
 const DEBT_TYPES = [
-  { value: "credit_card", label: "Credit card" },
-  { value: "student_loan", label: "Student loan" },
-  { value: "auto_loan", label: "Auto loan" },
+  { value: "credit_card", label: "Credit Card" },
+  { value: "student_loan", label: "Student Loan" },
+  { value: "auto_loan", label: "Auto Loan" },
   { value: "mortgage", label: "Mortgage" },
-  { value: "personal_loan", label: "Personal loan" },
+  { value: "personal_loan", label: "Personal Loan" },
   { value: "medical", label: "Medical" },
   { value: "other", label: "Other" },
 ] as const;
@@ -111,12 +111,12 @@ export function DebtFormSheet({ isOpen, onClose, debt }: DebtFormSheetProps) {
           ))}
         </View>
         <View className="mt-4">
-          <CurrencyInput label="Current balance" valueCents={balanceCents} onChangeCents={setBalanceCents} />
+          <CurrencyInput label="Current Balance" valueCents={balanceCents} onChangeCents={setBalanceCents} />
         </View>
         {debt ? (
           <View className="mt-3">
             <CurrencyInput
-              label="Original balance"
+              label="Original Balance"
               valueCents={originalCents}
               onChangeCents={setOriginalCents}
             />
@@ -134,7 +134,7 @@ export function DebtFormSheet({ isOpen, onClose, debt }: DebtFormSheetProps) {
         </View>
         <View className="mt-3">
           <CurrencyInput
-            label="Minimum monthly payment"
+            label="Minimum Monthly Payment"
             valueCents={minPaymentCents}
             onChangeCents={setMinPaymentCents}
           />

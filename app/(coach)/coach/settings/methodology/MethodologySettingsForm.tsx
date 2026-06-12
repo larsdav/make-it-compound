@@ -55,7 +55,7 @@ export default function MethodologySettingsForm({
     <div className="space-y-6">
       {/* Default method */}
       <section className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-6">
-        <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-1">Default method for new clients</h2>
+        <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-1">Default Method for New Clients</h2>
         <p className="text-xs text-gray-500 dark:text-ink-50/65 mb-4 leading-relaxed">
           New invites and new connections start on this method. Existing clients keep
           theirs — change it per client from their plan panel if needed.
@@ -110,7 +110,7 @@ export default function MethodologySettingsForm({
       <section className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-6">
         <div className="flex items-start justify-between gap-4">
           <div>
-            <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-1">Let clients choose their own method</h2>
+            <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-1">Let Clients Choose Their Own Method</h2>
             <p className="text-xs text-gray-500 dark:text-ink-50/65 leading-relaxed">
               Off: clients you invite skip the method picker and start on your default.
               On: they see the picker with your default highlighted as your recommendation.

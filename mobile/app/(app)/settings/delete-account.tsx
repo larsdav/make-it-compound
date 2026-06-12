@@ -51,7 +51,7 @@ export default function DeleteAccountScreen() {
 
   return (
     <Screen keyboardAware>
-      <Header title="Delete account" />
+      <Header title="Delete Account" />
       <ScrollView contentContainerStyle={{ padding: 16 }} keyboardShouldPersistTaps="handled">
         <Card style={{ borderWidth: 1, borderColor: colors.danger }}>
           <Text className="font-sans text-base font-semibold" style={{ color: colors.danger }}>

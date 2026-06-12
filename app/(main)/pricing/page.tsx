@@ -11,7 +11,7 @@ import {
 
 export const metadata: Metadata = {
   title: "Pricing — Compound for Coaches",
-  description: "Coach plans from $79/mo with the client app included. Your subscription covers your own Compound app and gives you read-only access to every client.",
+  description: "Coach plans from $79/mo with sponsored client seats included — your plan covers your clients' app subscriptions. Your subscription also covers your own Compound app and gives you read-only access to every client.",
   alternates: { canonical: "/pricing" },
 };
 
@@ -20,7 +20,9 @@ const COACH_FEATURES = [
   "Live read-only dashboard for every client",
   "Encrypted, coach-private session notes",
   "One-click client invitation system",
+  "Sponsored client seats — your plan covers your clients' app subscriptions",
   "Per-client cash-flow trends and budget-health scores",
+  "Assign each client a budgeting method — or build your own custom framework",
   "Client activity feed between sessions",
   "Full transparency log — clients see every access",
   "Your own Compound app included (no extra subscription)",
@@ -30,7 +32,9 @@ const COACH_FEATURES = [
 const CLIENT_FEATURES = [
   "Connect unlimited bank accounts via Plaid",
   "Auto-categorize transactions with AI",
+  "Six budgeting methods — envelope, zero-based, 50/30/20, and more",
   "Monthly budgets with rollover and cover-from-category",
+  "One subscription covers your whole household",
   "Savings goals, debt payoff, sinking funds",
   "12-week cash-flow forecast",
   "Year-end tax category map",
@@ -49,11 +53,11 @@ const FAQ = [
   },
   {
     q: "How does client billing work?",
-    a: `Each client pays $${MONTHLY_USD}/month (or $${ANNUAL_USD}/year) for the Compound consumer app, billed to their own account. Your coach plan is separate and already includes your own Compound app.`,
+    a: `Your plan includes sponsored client seats — 10 on Starter, 30 on Growth, 60 on Pro. Sponsoring a client covers their Compound subscription, so they never see a bill. Beyond your included seats, extra seats are $6/month each, or a client can subscribe on their own at $${MONTHLY_USD}/month (or $${ANNUAL_USD}/year). Your own Compound app is always included.`,
   },
   {
     q: "What happens if I cancel?",
-    a: "Your clients keep their Compound accounts untouched. You lose dashboard access. The coach connection stays in our records and is restored if you resubscribe.",
+    a: "Your clients keep their Compound accounts untouched. You lose dashboard access. Clients on a sponsored seat get a 14-day grace period to start their own subscription — their data is never touched. The coach connection stays in our records and is restored if you resubscribe.",
   },
   {
     q: "Can I use Compound just for myself, without coaching?",
@@ -102,7 +106,8 @@ export default function PricingPage() {
                 </span>
               )}
               <h2 className={`text-xl font-bold mb-1 ${tier.featured ? "text-paper" : "text-brand-black"}`}>{tier.name}</h2>
-              <p className={`text-sm mb-6 ${tier.featured ? "text-paper/70" : "text-gray-500"}`}>{tier.cap}</p>
+              <p className={`text-sm mb-1 ${tier.featured ? "text-paper/70" : "text-gray-500"}`}>{tier.cap}</p>
+              <p className={`text-sm font-semibold mb-6 ${tier.featured ? "text-gold-light" : "text-brand-green"}`}>{tier.includedSponsoredSeats} sponsored client seats included</p>
               <p className="mb-1">
                 <span className={`text-5xl font-bold ${tier.featured ? "text-paper" : "text-brand-black"}`}>${tier.priceUsd}</span>
                 <span className={`text-sm ml-1 ${tier.featured ? "text-paper/70" : "text-gray-500"}`}>/ month</span>

@@ -7,7 +7,7 @@ import { safeNextPath } from "@/lib/auth/safe-next";
 import MfaVerifyForm from "./MfaVerifyForm";
 
 export const metadata: Metadata = {
-  title: "Two-factor authentication",
+  title: "Two-Factor Authentication",
   robots: { index: false, follow: false },
 };
 

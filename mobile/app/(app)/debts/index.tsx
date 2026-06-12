@@ -52,7 +52,7 @@ function DebtRow({ debt, onPress }: { debt: Debt; onPress: () => void }) {
               {apr > 0 ? ` · ${apr.toFixed(2)}% APR` : ""}
             </Text>
           </View>
-          {paidOff ? <Badge label="Paid off 🎉" variant="success" /> : null}
+          {paidOff ? <Badge label="Paid Off 🎉" variant="success" /> : null}
         </View>
         <View className="mt-3">
           <BudgetProgressBar spentCents={paidCents} budgetedCents={debt.originalBalanceCents} />
@@ -134,7 +134,7 @@ export default function DebtsScreen() {
             icon="💳"
             title="No debts tracked"
             body="Track a balance and Compound shows the payoff path — and celebrates every payment."
-            action={{ label: "Add a debt", onPress: () => setCreateOpen(true) }}
+            action={{ label: "Add a Debt", onPress: () => setCreateOpen(true) }}
           />
         }
         renderItem={({ item }) => (

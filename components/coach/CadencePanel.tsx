@@ -24,10 +24,10 @@ interface Props {
 
 const OPTIONS: { value: NonNullable<Props["initialCadence"]>; label: string }[] = [
   { value: "weekly",    label: "Weekly" },
-  { value: "biweekly",  label: "Every other week" },
+  { value: "biweekly",  label: "Every Other Week" },
   { value: "monthly",   label: "Monthly" },
   { value: "quarterly", label: "Quarterly" },
-  { value: "off",       label: "No schedule" },
+  { value: "off",       label: "No Schedule" },
 ];
 
 function toLocalInput(iso: string | null): string {
@@ -66,7 +66,7 @@ export default function CadencePanel({ customerId, initialCadence, initialNextAt
   return (
     <section className="bg-white dark:bg-ink-800 rounded-2xl p-5 shadow-sm" aria-labelledby="cadence-heading">
       <h2 id="cadence-heading" className="text-sm font-bold text-brand-black dark:text-ink-50 mb-1">
-        Meeting schedule
+        Meeting Schedule
       </h2>
       <p
         className="text-xs text-gray-500 dark:text-ink-50/65 mb-4 leading-relaxed"

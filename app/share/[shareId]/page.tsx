@@ -5,7 +5,7 @@ import { loadActiveLink, buildSharedSummary } from "@/lib/household-share";
 import { generateTeenSummary } from "@/lib/ai/teen-summary";
 
 export const metadata: Metadata = {
-  title:   "Household budget view",
+  title:   "Household Budget View",
   robots:  { index: false, follow: false },
 };
 
@@ -170,7 +170,7 @@ export default async function SharePage({
 
         <section className="bg-white rounded-2xl shadow-sm p-6 mb-8">
           <h2 className="text-sm font-bold text-brand-black uppercase tracking-wider mb-4">
-            Top spending categories
+            Top Spending Categories
           </h2>
           {b.topCategories.length === 0 ? (
             <p className="text-sm text-gray-500">No transactions yet this month.</p>

@@ -610,9 +610,9 @@ export default function PlanAheadFlow({
               )}
 
               <ul className="space-y-3 my-6">
-                <SummaryRow color="bg-teal-500"  label="Fixed bills"         cents={summary.fixedTotalCents}     pct={summary.fixedPct} />
-                <SummaryRow color="bg-amber-400" label="Day-to-day spending" cents={summary.daytodayBudgetCents} pct={summary.daytodayPct} />
-                <SummaryRow color="bg-rose-400"  label="Sinking funds"       cents={summary.sinkingTotalCents}   pct={summary.sinkingPct} />
+                <SummaryRow color="bg-teal-500"  label="Fixed Bills"         cents={summary.fixedTotalCents}     pct={summary.fixedPct} />
+                <SummaryRow color="bg-amber-400" label="Day-to-Day Spending" cents={summary.daytodayBudgetCents} pct={summary.daytodayPct} />
+                <SummaryRow color="bg-rose-400"  label="Sinking Funds"       cents={summary.sinkingTotalCents}   pct={summary.sinkingPct} />
                 {summary.remainderCents !== null && (
                   <SummaryRow
                     color={summary.remainderCents >= 0 ? "bg-emerald-500" : "bg-rose-600"}

@@ -222,7 +222,7 @@ export default function SecuritySettingsScreen() {
               {hasPassword.data === true ? (
                 <View className="mb-3">
                   <Input
-                    label="Current password"
+                    label="Current Password"
                     secureTextEntry
                     autoCapitalize="none"
                     autoCorrect={false}
@@ -233,7 +233,7 @@ export default function SecuritySettingsScreen() {
                 </View>
               ) : null}
               <Input
-                label="New password"
+                label="New Password"
                 secureTextEntry
                 autoCapitalize="none"
                 autoCorrect={false}
@@ -244,7 +244,7 @@ export default function SecuritySettingsScreen() {
               <PasswordRequirements password={newPassword} />
               <View className="mt-3">
                 <Input
-                  label="Repeat new password"
+                  label="Repeat New Password"
                   secureTextEntry
                   autoCapitalize="none"
                   autoCorrect={false}
@@ -316,7 +316,7 @@ export default function SecuritySettingsScreen() {
                     <Text className="font-sans text-sm font-medium text-foreground" numberOfLines={1}>
                       {s.deviceLabel ?? "Unknown device"}
                     </Text>
-                    {s.isCurrent ? <Badge label="This device" variant="info" /> : null}
+                    {s.isCurrent ? <Badge label="This Device" variant="info" /> : null}
                   </View>
                   <Text className="font-sans text-xs text-muted-foreground">
                     Last active {formatDate(s.lastActiveAt)}

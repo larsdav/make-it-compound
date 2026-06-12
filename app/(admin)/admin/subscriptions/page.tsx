@@ -73,7 +73,7 @@ export default async function AdminSubscriptionsPage() {
               <th className="text-left px-6 py-3">Email</th>
               <th className="text-left px-6 py-3">Plan</th>
               <th className="text-left px-6 py-3">Status</th>
-              <th className="text-left px-6 py-3">Trial ends</th>
+              <th className="text-left px-6 py-3">Trial Ends</th>
               <th className="text-left px-6 py-3">Renews</th>
             </tr>
           </thead>

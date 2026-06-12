@@ -134,7 +134,7 @@ export default function BillFeedbackButton({ merchantKey, frequencyMonths, frequ
               onClick={handleExclude}
               className="w-full text-left px-3 py-2 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/20 transition-colors"
             >
-              Not a recurring bill
+              Not a Recurring Bill
             </button>
           </div>
         </div>

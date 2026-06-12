@@ -82,7 +82,7 @@ export default function FiftyThirtyTwentyCategoriesScreen() {
   if (state.isError) {
     return (
       <Screen>
-        <Header title="Category assignments" />
+        <Header title="Category Assignments" />
         <ErrorState onRetry={() => void state.refetch()} />
       </Screen>
     );
@@ -92,7 +92,7 @@ export default function FiftyThirtyTwentyCategoriesScreen() {
 
   return (
     <Screen>
-      <Header title="Category assignments" />
+      <Header title="Category Assignments" />
       <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 32 }}>
         {categories === null ? (
           <Card>{[0, 1, 2, 3].map((i) => <SkeletonRow key={i} />)}</Card>

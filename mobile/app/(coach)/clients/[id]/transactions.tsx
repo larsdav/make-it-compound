@@ -130,7 +130,7 @@ export default function ClientTransactionsScreen() {
 
   return (
     <Screen>
-      <Header title="Client transactions" />
+      <Header title="Client Transactions" />
 
       {/* Search */}
       <View className="px-4 pt-1">
@@ -188,7 +188,7 @@ export default function ClientTransactionsScreen() {
             title="No transactions match your filters"
             body="Try a different search or clear the filters."
             action={{
-              label: "Clear filters",
+              label: "Clear Filters",
               onPress: () => {
                 setSearchText("");
                 setActiveCategoryId(null);
@@ -201,7 +201,7 @@ export default function ClientTransactionsScreen() {
         ) : (
           <EmptyState
             icon="🧾"
-            title="No transactions yet"
+            title="No Transactions Yet"
             body="This client's transactions will appear here once their bank is connected."
           />
         )

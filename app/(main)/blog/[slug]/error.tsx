@@ -17,7 +17,7 @@ export default function BlogPostError({
           </svg>
         </div>
         <h2 className="text-xl font-bold text-brand-black mb-2">
-          Couldn&apos;t load this post
+          Couldn&apos;t Load This Post
         </h2>
         <p className="text-gray-600 text-sm mb-6 leading-relaxed">
           Something went wrong fetching this article. Try refreshing — or browse all posts.
@@ -27,7 +27,7 @@ export default function BlogPostError({
             onClick={reset}
             className="bg-brand-gold text-brand-black font-semibold text-sm px-5 py-2.5 rounded-xl hover:bg-gold-light transition-colors"
           >
-            Try again
+            Try Again
           </button>
           <Link
             href="/blog"

@@ -354,7 +354,7 @@ function NavLinks({ pathname, isAdmin, isCoach, userEmail, userFullName, avatarK
             >
               <SignOutIcon />
             </button>
-            <Tooltip label="Sign out" />
+            <Tooltip label="Sign Out" />
           </div>
           <ThemeToggle />
         </div>

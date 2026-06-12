@@ -259,9 +259,9 @@ export default function PlanAheadBucketBand({
   const remainderCents = income > 0 ? income - planned : null;
 
   const rows: { key: Exclude<EditPanel, null>; label: string; cents: number; dot: string }[] = [
-    { key: "fixed",    label: "Fixed bills",         cents: data.fixed_total_cents,     dot: "bg-teal-500" },
-    { key: "daytoday", label: "Day-to-day spending", cents: data.daytoday_budget_cents, dot: "bg-amber-400" },
-    { key: "sinking",  label: "Sinking funds",       cents: data.sinking_total_cents,   dot: "bg-rose-400" },
+    { key: "fixed",    label: "Fixed Bills",         cents: data.fixed_total_cents,     dot: "bg-teal-500" },
+    { key: "daytoday", label: "Day-to-Day Spending", cents: data.daytoday_budget_cents, dot: "bg-amber-400" },
+    { key: "sinking",  label: "Sinking Funds",       cents: data.sinking_total_cents,   dot: "bg-rose-400" },
   ];
 
   return (

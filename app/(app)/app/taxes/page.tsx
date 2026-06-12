@@ -396,7 +396,7 @@ export default async function TaxesPage({
       {/* Self-employed: Schedule C + estimated taxes */}
       {(inputs.scheduleCGrossCents || inputs.quarterlyPaidCents) && (
         <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-4 sm:p-5 space-y-3">
-          <h3 className="text-sm font-bold text-brand-black dark:text-ink-50">Self-employed</h3>
+          <h3 className="text-sm font-bold text-brand-black dark:text-ink-50">Self-Employed</h3>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {inputs.scheduleCGrossCents !== null && (
               <Stat label="Schedule C Gross Receipts" cents={inputs.scheduleCGrossCents} />

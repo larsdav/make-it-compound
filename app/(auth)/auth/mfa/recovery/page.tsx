@@ -5,7 +5,7 @@ import { safeNextPath } from "@/lib/auth/safe-next";
 import RecoveryForm from "./RecoveryForm";
 
 export const metadata: Metadata = {
-  title: "Use a recovery code",
+  title: "Use a Recovery Code",
   robots: { index: false, follow: false },
 };
 
@@ -44,7 +44,7 @@ export default async function RecoveryPage({
           </svg>
         </div>
         <h1 className="text-2xl font-bold text-brand-black text-center mb-2">
-          Use a recovery code
+          Use a Recovery Code
         </h1>
         <p className="text-sm text-gray-600 text-center leading-relaxed mb-8">
           Can&apos;t access your authenticator app? Enter one of the recovery

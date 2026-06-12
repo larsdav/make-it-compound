@@ -379,7 +379,7 @@ export const ARTICLES: HelpArticle[] = [
         </p>
         <h3>Plans</h3>
         <p>
-          Two paid options: monthly or annual. Annual is roughly 25% cheaper
+          Two paid options: monthly or annual. Annual is roughly 30% cheaper
           per month if you want to commit. Both unlock the same features —
           there&apos;s no feature gating between them.
         </p>
@@ -393,13 +393,15 @@ export const ARTICLES: HelpArticle[] = [
           <li>Update your payment method (we use Stripe; the change happens in Stripe&apos;s secure billing portal).</li>
           <li>Cancel — takes effect at the end of your current paid period; you keep access through that date.</li>
         </ul>
-        <h3>Coach Connection Includes the App</h3>
+        <h3>Coach-Sponsored Subscriptions</h3>
         <p>
-          If you connect to a coach who pays for the Compound for Coaches platform,
-          your Compound app subscription is included for as long as you&apos;re
-          connected — you don&apos;t pay separately while the coach connection is
-          active. If the coach connection ends or their subscription lapses,
-          you&apos;ll need your own subscription to keep using the app.
+          Coaches on Compound for Coaches can <strong>sponsor</strong> your seat —
+          their plan covers your Compound subscription and you never see a bill.
+          Your billing page will show &ldquo;Covered by your coach&rdquo; while a
+          sponsorship is active. If the sponsorship ends — your coach stops
+          sponsoring, cancels their plan, or your connection ends — you get a
+          14-day grace period to start your own subscription. Your data is never
+          touched either way.
         </p>
         <h3>Payment Problems</h3>
         <p>
@@ -527,7 +529,7 @@ export const ARTICLES: HelpArticle[] = [
           that answers the question every budget user actually asks:{" "}
           <em>&ldquo;Is it ok if I spend $40 on dinner tonight?&rdquo;</em>
         </p>
-        <h3>The math</h3>
+        <h3>The Math</h3>
         <p>It&apos;s your income this month, minus everything that&apos;s already committed:</p>
         <ul>
           <li><strong>Income this month</strong> — paychecks and other income deposits already received.</li>
@@ -540,7 +542,7 @@ export const ARTICLES: HelpArticle[] = [
           you a <strong>per-day pace</strong> — the most actionable framing. If you spend less
           than your daily pace, the next day&apos;s pace goes up.
         </p>
-        <h3>Why it goes negative</h3>
+        <h3>Why It Goes Negative</h3>
         <p>
           A negative Safe to Spend means you&apos;ve committed more this month than you&apos;ve
           earned. That&apos;s the signal to either trim a goal contribution, postpone a
@@ -569,18 +571,18 @@ export const ARTICLES: HelpArticle[] = [
           carries forward as a credit. A $100 car-maintenance budget with $0 spent rolls
           into next month as <strong>$100 budgeted + $100 carried = $200 available</strong>.
         </p>
-        <h3>When rollover is the right call</h3>
+        <h3>When Rollover Is the Right Call</h3>
         <ul>
           <li><strong>Irregular categories</strong> — car repairs, vet visits, holiday gifts, annual subscriptions. The spend is real but doesn&apos;t hit every month.</li>
           <li><strong>Sinking funds</strong> — saving up for a known future expense (camp, tires, the big trip) by budgeting a steady monthly amount that accumulates.</li>
           <li><strong>Categories where overspending one month is normal</strong> — if your grocery budget naturally varies $50 month-to-month, rollover smooths it.</li>
         </ul>
-        <h3>When to leave it off</h3>
+        <h3>When to Leave It Off</h3>
         <ul>
           <li><strong>Reset-monthly categories</strong> — rent, mortgage, utilities. The bill is the bill; unspent room from one month isn&apos;t bonus money.</li>
           <li><strong>Habit-shaping categories</strong> — restaurants, coffee, shopping. If the goal is to spend less, rolling unspent money forward weakens the constraint.</li>
         </ul>
-        <h3>One important guarantee</h3>
+        <h3>One Important Guarantee</h3>
         <p>
           Overspending <em>never</em> rolls forward as a debt. If you spent $150 on a $100
           rollover budget, next month starts fresh at $100 — you don&apos;t owe $50 against
@@ -602,7 +604,7 @@ export const ARTICLES: HelpArticle[] = [
           insurance, domain renewals. Compound finds them by pattern, not by a fixed
           merchant list.
         </p>
-        <h3>What gets detected</h3>
+        <h3>What Gets Detected</h3>
         <ul>
           <li><strong>Monthly</strong> — a merchant that appears in 3 or more of the last 6 months. Amount can drift (Netflix bumping $14.99 → $15.49 still counts).</li>
           <li><strong>Quarterly</strong> — a merchant with the same dollar amount appearing in two months that are 2–4 months apart. Catches Costco renewals, insurance, domain bills.</li>
@@ -613,7 +615,7 @@ export const ARTICLES: HelpArticle[] = [
           spot most patterns. If you just connected a bank, expect the list to fill in
           over a few weeks.
         </p>
-        <h3>Price-hike flagging</h3>
+        <h3>Price-Hike Flagging</h3>
         <p>
           When the most recent month&apos;s average charge for a subscription is{" "}
           <strong>10% AND $1+ above the median of the prior five months</strong>, the row
@@ -627,7 +629,7 @@ export const ARTICLES: HelpArticle[] = [
           excluded from your monthly total but stay on the list so you can restore them if
           they were just delayed.
         </p>
-        <h3>Fixing detection</h3>
+        <h3>Fixing Detection</h3>
         <ul>
           <li><strong>Wrong merchant flagged?</strong> Hit Exclude to remove it from the list permanently.</li>
           <li><strong>Real subscription missing?</strong> Find it under &ldquo;Other recent merchants&rdquo; and hit Include.</li>
@@ -648,27 +650,27 @@ export const ARTICLES: HelpArticle[] = [
           you fix it, Compound remembers — for that merchant, for everyone in your
           household, forever (until you change it again).
         </p>
-        <h3>The mechanism</h3>
+        <h3>The Mechanism</h3>
         <ol>
           <li>You open a transaction and change its category — say, &ldquo;Trader Joe&apos;s&rdquo; from Shopping to Groceries.</li>
           <li>Compound saves a <strong>rule</strong> tying that merchant to Groceries, scoped to your household so your spouse benefits too.</li>
           <li>Past transactions from the same merchant get re-categorized to Groceries in one pass.</li>
           <li>Future transactions from that merchant skip the guesser entirely and go straight to Groceries.</li>
         </ol>
-        <h3>Why some categories show ✨ Check category</h3>
+        <h3>Why Some Categories Show ✨ Check Category</h3>
         <p>
           When the AI categorizer isn&apos;t confident, the row gets a subtle{" "}
           <strong>✨ Check category</strong> badge. It&apos;s a hint that this is a good
           one to review — your correction will teach the system. The badge clears the
           moment you confirm or change the category.
         </p>
-        <h3>Bulk fixes</h3>
+        <h3>Bulk Fixes</h3>
         <p>
           On the Transactions page, multi-select rows with the checkbox column and use the
           bulk action bar to apply one category to all of them. Each gets a rule, so the
           knowledge sticks.
         </p>
-        <h3>Managing rules</h3>
+        <h3>Managing Rules</h3>
         <p>
           Browse and prune saved rules at{" "}
           <Link href="/app/settings/rules">Settings → Rules</Link>. Stale rules from
@@ -689,13 +691,13 @@ export const ARTICLES: HelpArticle[] = [
           week if every purchase had been rounded up to the next whole dollar — the
           classic &ldquo;keep the change&rdquo; mechanic from older banking apps.
         </p>
-        <h3>How the number is calculated</h3>
+        <h3>How the Number Is Calculated</h3>
         <ul>
           <li>Pull every outflow from the last 7 days, transfers excluded.</li>
           <li>For each, take the gap between the amount and the next whole dollar — a $4.62 coffee yields 38¢.</li>
           <li>Sum across the week.</li>
         </ul>
-        <h3>Applying it</h3>
+        <h3>Applying It</h3>
         <p>
           Tap <strong>Apply</strong> on the card and pick one of your active goals. The
           round-up total is logged as a contribution to that goal — no real money moves,
@@ -721,26 +723,26 @@ export const ARTICLES: HelpArticle[] = [
           health. It answers <em>&ldquo;If I cashed out everything today and paid off
           everything I owe, how much would I have left?&rdquo;</em>
         </p>
-        <h3>The math</h3>
+        <h3>The Math</h3>
         <p><strong>Net worth = Assets − Debts</strong>, where:</p>
         <ul>
           <li><strong>Assets</strong> — checking, savings, investment account balances. Any manual account you&apos;ve added with a positive balance.</li>
           <li><strong>Debts</strong> — credit card balances, loan balances, mortgages. Any manual account you&apos;ve added with a debt balance.</li>
         </ul>
-        <h3>When it updates</h3>
+        <h3>When It Updates</h3>
         <ul>
           <li><strong>Connected accounts</strong> — balances refresh automatically when your bank tells Plaid they&apos;ve changed (usually within a few hours of any swipe clearing).</li>
           <li><strong>Manual accounts</strong> — update the balance yourself from the Accounts page whenever the number changes.</li>
           <li><strong>The dashboard hero number</strong> is the latest known balances, summed. The chart underneath uses a monthly snapshot taken at the start of each month so you can see trend over time.</li>
         </ul>
-        <h3>Month-over-month delta</h3>
+        <h3>Month-over-Month Delta</h3>
         <p>
           The little ▲ or ▼ next to net worth compares the current value to the most
           recent prior month&apos;s snapshot. If you only just connected accounts, the
           delta won&apos;t appear until you have at least one snapshot to compare against
           — that&apos;s normal.
         </p>
-        <h3>What&apos;s deliberately excluded</h3>
+        <h3>What&apos;s Deliberately Excluded</h3>
         <p>
           We don&apos;t auto-include estimated home value, vehicle value, or other
           illiquid assets. If you want to track those, add a manual account with the value
@@ -762,7 +764,7 @@ export const ARTICLES: HelpArticle[] = [
           same budget, goals, and dashboard without sharing one login. Each member keeps
           their own account and their own transaction history.
         </p>
-        <h3>What is shared</h3>
+        <h3>What Is Shared</h3>
         <ul>
           <li><strong>Budgets</strong> — one set of categories + limits, edited by either member.</li>
           <li><strong>Goals and debts</strong> — shared targets you can both contribute toward and watch the progress on.</li>
@@ -770,14 +772,14 @@ export const ARTICLES: HelpArticle[] = [
           <li><strong>Categories and rules</strong> — taught once, applied for both.</li>
           <li><strong>Cash flow + analytics</strong> — combined across both members&apos; transactions.</li>
         </ul>
-        <h3>What stays per-person</h3>
+        <h3>What Stays Per-Person</h3>
         <ul>
           <li><strong>Connected bank accounts</strong> — owned by whoever connected them. Either person leaving the household keeps their own accounts and history.</li>
           <li><strong>Coach connections</strong> — each member connects to their own coach independently.</li>
           <li><strong>Subscriptions and recurring detection</strong> — based on each person&apos;s individual transaction pattern.</li>
           <li><strong>Profile + login + 2FA</strong> — never shared.</li>
         </ul>
-        <h3>Inviting and leaving</h3>
+        <h3>Inviting and Leaving</h3>
         <p>
           Send an invite from <Link href="/app/settings">Settings → Household</Link>.
           Your partner accepts via email, signs in, and the shared rollups appear
@@ -823,7 +825,7 @@ export const ARTICLES: HelpArticle[] = [
           optimal) and <strong>snowball</strong> (smallest balance first — psychologically
           easier) so you can pick the approach that fits.
         </p>
-        <h3>The grey area</h3>
+        <h3>The Grey Area</h3>
         <p>
           A 0% APR balance transfer that needs to be paid off before the promo expires
           can sit in either column. Use it as a <em>debt</em> if you want the payoff

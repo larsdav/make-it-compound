@@ -397,7 +397,7 @@ export default function CoachScreen() {
         title="Disconnect your coach? They'll immediately lose view access to your account."
         actions={[
           {
-            label: "Disconnect coach",
+            label: "Disconnect Coach",
             variant: "danger",
             onPress: () => disconnect.mutate(),
           },

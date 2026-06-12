@@ -50,16 +50,16 @@ export default function CalculatorScreen() {
 
   return (
     <Screen keyboardAware>
-      <Header title="Compound interest" />
+      <Header title="Compound Interest" />
       <ScrollView
         contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: 32 }}
         keyboardShouldPersistTaps="handled"
       >
         <Card>
-          <CurrencyInput label="Starting amount" valueCents={startCents} onChangeCents={setStartCents} />
+          <CurrencyInput label="Starting Amount" valueCents={startCents} onChangeCents={setStartCents} />
           <View className="mt-3">
             <CurrencyInput
-              label="Monthly contribution"
+              label="Monthly Contribution"
               valueCents={monthlyCents}
               onChangeCents={setMonthlyCents}
             />
@@ -67,7 +67,7 @@ export default function CalculatorScreen() {
           <View className="mt-3 flex-row gap-3">
             <View className="flex-1">
               <Input
-                label="Annual return %"
+                label="Annual Return %"
                 value={rateText}
                 onChangeText={setRateText}
                 inputMode="decimal"

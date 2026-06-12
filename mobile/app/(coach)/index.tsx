@@ -211,14 +211,14 @@ export default function CoachDashboardScreen() {
                 icon="🔍"
                 title={`No clients match "${searchText.trim()}"`}
                 body="Try a different name."
-                action={{ label: "Clear search", onPress: () => setSearchText("") }}
+                action={{ label: "Clear Search", onPress: () => setSearchText("") }}
               />
             ) : (
               <EmptyState
                 icon="👥"
                 title="No clients yet"
                 body="Invite your first client and their budget shows up here the moment they connect."
-                action={{ label: "Invite a client", onPress: () => setInviteOpen(true) }}
+                action={{ label: "Invite a Client", onPress: () => setInviteOpen(true) }}
               />
             )
           }

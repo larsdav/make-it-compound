@@ -51,7 +51,7 @@ export default function PlanAheadDaytodayScreen() {
   if (state.isError) {
     return (
       <Screen>
-        <Header title="Day-to-day budget" />
+        <Header title="Day-to-Day Budget" />
         <ErrorState onRetry={() => void state.refetch()} />
       </Screen>
     );
@@ -59,7 +59,7 @@ export default function PlanAheadDaytodayScreen() {
 
   return (
     <Screen>
-      <Header title="Day-to-day budget" />
+      <Header title="Day-to-Day Budget" />
       <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 32 }}>
         {!state.data ? (
           <Card>{[0, 1].map((i) => <SkeletonRow key={i} />)}</Card>

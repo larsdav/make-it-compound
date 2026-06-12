@@ -77,7 +77,7 @@ export default function ForecastScreen() {
         {!f.hasData ? (
           <EmptyState
             icon="🔮"
-            title="Not enough history yet"
+            title="Not Enough History Yet"
             body="The forecast needs a few weeks of transactions to learn your bills, income, and spending rhythm. Check back soon."
           />
         ) : (
@@ -125,7 +125,7 @@ export default function ForecastScreen() {
                     <Text className="font-sans text-sm font-semibold text-foreground">
                       {week.weekLabel}
                     </Text>
-                    {low ? <Badge label="Low week" variant="warning" /> : null}
+                    {low ? <Badge label="Low Week" variant="warning" /> : null}
                   </View>
                   <View className="mt-2 flex-row justify-between">
                     <Text className="font-sans text-xs" style={{ color: colors.success }}>

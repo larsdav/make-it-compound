@@ -98,7 +98,7 @@ export default function CashflowSankey({
     { label: "Income", color: brand.evergreen, cents: incomeCents, y: 0, h: 0, cursor: 0 },
   ];
   if (overspent > 0) {
-    leftNodes.push({ label: "From savings", color: brand.danger, cents: overspent, y: 0, h: 0, cursor: 0 });
+    leftNodes.push({ label: "From Savings", color: brand.danger, cents: overspent, y: 0, h: 0, cursor: 0 });
   }
 
   const rightNodes: Node[] = shown

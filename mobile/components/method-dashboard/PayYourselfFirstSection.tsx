@@ -228,7 +228,7 @@ export function PayYourselfFirstSection() {
             ? [
                 flagTxn.flagged
                   ? {
-                      label: "Remove flag",
+                      label: "Remove Flag",
                       onPress: () => flag.mutate({ transactionId: flagTxn.id, flagged: false }),
                     }
                   : {

@@ -53,10 +53,10 @@ const FREQUENCY_OPTIONS: FreqOption[] = [
   { value: "d:7",   label: "Weekly",            days: 7 },
   { value: "d:14",  label: "Biweekly",          days: 14 },
   { value: "m:1",   label: "Monthly",           clear: true },
-  { value: "m:2",   label: "Every 2 months",    months: 2 },
+  { value: "m:2",   label: "Every 2 Months",    months: 2 },
   { value: "m:3",   label: "Quarterly",         months: 3 },
-  { value: "m:4",   label: "Every 4 months",    months: 4 },
-  { value: "m:6",   label: "Every 6 months",    months: 6 },
+  { value: "m:4",   label: "Every 4 Months",    months: 4 },
+  { value: "m:6",   label: "Every 6 Months",    months: 6 },
   { value: "m:12",  label: "Annual",            months: 12 },
 ];
 

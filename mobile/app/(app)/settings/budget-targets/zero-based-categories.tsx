@@ -386,11 +386,11 @@ export default function ZeroBasedCategoriesScreen() {
         }
         actions={[
           {
-            label: "Move to another category",
+            label: "Move to Another Category",
             onPress: () => setPendingDelete((p) => (p ? { ...p, stage: "pick-target" } : p)),
           },
           {
-            label: "Leave as uncategorized",
+            label: "Leave as Uncategorized",
             variant: "danger",
             onPress: () => void confirmDelete({ orphan: true }),
           },

@@ -55,7 +55,7 @@ export default function IdleWatcher() {
           {
             duration: WARN_BEFORE_MS,
             action: {
-              label: "Stay signed in",
+              label: "Stay Signed In",
               // Triggering any activity already resets the timers, but the
               // user might click the toast directly without moving the mouse
               // first. Fire a no-op fetch to refresh the server-side cookie.

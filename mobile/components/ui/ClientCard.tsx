@@ -78,8 +78,8 @@ export function ClientCard({ client, variant = "compact", onPress }: ClientCardP
               {client.fullName ?? "Client"}
             </Text>
             {client.household?.hasPartner ? <Badge label="Household" variant="info" /> : null}
-            {client.methodChangedAt ? <Badge label="Method changed" variant="warning" /> : null}
-            {client.subscriptionEndedAt ? <Badge label="Subscription ended" variant="default" /> : null}
+            {client.methodChangedAt ? <Badge label="Method Changed" variant="warning" /> : null}
+            {client.subscriptionEndedAt ? <Badge label="Subscription Ended" variant="default" /> : null}
             {needsReauth ? (
               <Text accessibilityLabel="Bank connection needs attention" className="text-base">
                 ⚠️

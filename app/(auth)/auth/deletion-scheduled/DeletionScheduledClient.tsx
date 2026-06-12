@@ -55,7 +55,7 @@ export default function DeletionScheduledClient({ email, daysLeft, formattedDate
           ⏳
         </div>
         <h1 className="text-2xl font-bold text-brand-black dark:text-ink-50 mb-3">
-          Account scheduled for deletion
+          Account Scheduled for Deletion
         </h1>
         <p className="text-sm text-gray-500 dark:text-ink-50/65 mb-2 leading-relaxed">
           Hi {email},

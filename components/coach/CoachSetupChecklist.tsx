@@ -45,7 +45,7 @@ export default function CoachSetupChecklist({ hasPhoto, hasBio, hasClients, conn
   const items: Array<{ done: boolean; label: React.ReactNode; hint?: string }> = [
     {
       done: true,
-      label: "Plan active",
+      label: "Plan Active",
     },
     {
       done: profileDone,

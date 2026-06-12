@@ -114,7 +114,7 @@ export default function CustomFlowScreen() {
           icon="🧭"
           title="No custom framework yet"
           body="This method uses a framework your coach builds. Ask your coach to publish one, or pick a different method."
-          action={{ label: "Pick a different method", onPress: () => router.replace("/onboarding/method") }}
+          action={{ label: "Pick a Different Method", onPress: () => router.replace("/onboarding/method") }}
         />
       </Screen>
     );

@@ -368,7 +368,7 @@ export default function PayYourselfFirstFlow({
 
           <dl className="space-y-3 my-6">
             <div className="flex items-baseline justify-between">
-              <dt className="text-sm text-gray-500 dark:text-ink-50/65">Monthly income</dt>
+              <dt className="text-sm text-gray-500 dark:text-ink-50/65">Monthly Income</dt>
               <dd className="text-base font-semibold text-brand-black dark:text-ink-50 tabular-nums">
                 {incomeCents !== null ? fmtCentsRound(incomeCents) : "—"}
               </dd>
@@ -380,7 +380,7 @@ export default function PayYourselfFirstFlow({
               </dd>
             </div>
             <div className="flex items-baseline justify-between border-t border-stone-100 dark:border-white/8 pt-3">
-              <dt className="text-sm font-semibold text-brand-black dark:text-ink-50">Available to spend</dt>
+              <dt className="text-sm font-semibold text-brand-black dark:text-ink-50">Available to Spend</dt>
               <dd className="text-3xl font-bold text-brand-black dark:text-ink-50 tabular-nums">
                 {availableCents !== null ? fmtCentsRound(availableCents) : "—"}
               </dd>

@@ -168,22 +168,22 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
   const attention: { key: string; label: string; title: string }[] = [];
   if (isDuplicate) attention.push({
     key: "dup",
-    label: "Possible duplicate",
+    label: "Possible Duplicate",
     title: "Same merchant and amount within 3 days of another transaction.",
   });
   if (isSuggestedTransfer) attention.push({
     key: "xfer",
-    label: "Looks like a transfer",
+    label: "Looks Like a Transfer",
     title: "Looks like one leg of a transfer between your accounts. Confirm or reject it in the Suggested transfers card above so it stops counting as spending.",
   });
   if (showLowConfidence && !pillDismissed) attention.push({
     key: "lowconf",
-    label: "Check category",
+    label: "Check Category",
     title: "The auto-categorizer wasn't sure — confirm it below or pick a different category.",
   });
   if (showApprovePill && !pillDismissed) attention.push({
     key: "confirm",
-    label: "Confirm category",
+    label: "Confirm Category",
     title: "Save this merchant→category mapping so future syncs auto-categorize without asking. Confirm below.",
   });
 

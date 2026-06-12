@@ -241,9 +241,9 @@ function HealthScoreModal({ score, color, arcPct, delta, narrative, components, 
               <h3 className="text-xs font-bold text-brand-black dark:text-ink-50 uppercase tracking-wider mb-3">Breakdown</h3>
               <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3 mb-2">
                 {[
-                  { label: "Spending vs. budget",   value: components.spendingVsBudget },
+                  { label: "Spending vs. Budget",   value: components.spendingVsBudget },
                   { label: "Savings Rate",          value: components.savingsRate },
-                  { label: "Category consistency",  value: components.categoryConsistency },
+                  { label: "Category Consistency",  value: components.categoryConsistency },
                   { label: "Engagement",            value: components.engagement },
                 ].map((row) => (
                   <div key={row.label} className="flex items-center justify-between py-1.5 border-b border-stone-100 dark:border-white/8 last:border-0 sm:border-0">

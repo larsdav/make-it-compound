@@ -78,7 +78,7 @@ export default function ForCoachesPage() {
           <ol className="grid grid-cols-1 md:grid-cols-4 gap-6">
             {[
               { n: 1, title: "Apply in Two Minutes",        body: "Tell us about your practice and agree to the Coach Agreement. Every application is reviewed before we grant access to client financial data — you’ll hear back within 2 business days." },
-              { n: 2, title: "Invite Your Clients",          body: "Send an email — they set up their free Compound account in minutes." },
+              { n: 2, title: "Invite Your Clients",          body: "Send an email — they set up their Compound account in minutes. Sponsor their seat (included in your plan) and they never see a bill." },
               { n: 3, title: "See Every Client's Live Data", body: "Budgets, accounts, transactions — read-only, updated in real time." },
               { n: 4, title: "Walk into Every Session Ready", body: "Start every conversation already knowing where they stand." },
             ].map((step) => (
@@ -106,6 +106,8 @@ export default function ForCoachesPage() {
               { title: "Encrypted Session Notes",        body: "Private notes attached to each client. Encrypted at rest. Clients never see them — a hard privacy boundary." },
               { title: "Action Items & Goal Proposals",  body: "Assign follow-ups and propose savings goals your client can accept in one tap. Coaching that continues between sessions." },
               { title: "Two-Way Client Messaging",       body: "A private thread with each client, right next to their numbers. No more chasing context over email." },
+              { title: "Sponsored Client Seats",         body: "Your plan covers your clients' Compound subscriptions — 10 to 60 seats included depending on your tier. Clients never see a bill." },
+              { title: "Your Methodology, Their App",    body: "Assign each client a budgeting method — envelope, zero-based, 50/30/20, pay-yourself-first, and more — or build a fully custom framework with your own buckets and language." },
               { title: "AI Session Brief",               body: "A one-glance summary of what changed since last session, generated automatically before every call." },
               { title: "Meeting Cadence Tracking",       body: "Set a rhythm per client and see at a glance who's overdue for their next check-in." },
               { title: "Compliance-Ready Exports",       body: "One-click PDF of a client's snapshot or your session-notes history — for your records or a compliance file." },
@@ -153,13 +155,14 @@ export default function ForCoachesPage() {
                 )}
                 <h3 className="text-xl font-bold mb-2">{tier.name}</h3>
                 <p className="text-3xl font-bold text-brand-black mb-1">${tier.priceUsd}<span className="text-base font-normal text-gray-500">/mo</span></p>
-                <p className="text-sm text-gray-600 mb-6">{tier.cap}</p>
+                <p className="text-sm text-gray-600 mb-1">{tier.cap}</p>
+                <p className="text-sm font-semibold text-brand-green mb-6">{tier.includedSponsoredSeats} sponsored client seats included</p>
                 <p className="text-xs text-gray-500 leading-relaxed">{tier.description}</p>
               </div>
             ))}
           </div>
           <p className="text-xs text-gray-500 text-center mt-10 max-w-xl mx-auto">
-            Your coach plan includes your own Compound app. Your clients use Compound&apos;s consumer plan at $12/month, billed to their own account.
+            Your coach plan includes your own Compound app, plus sponsored client seats that cover your clients&apos; subscriptions — they never see a bill. Extra seats beyond your allotment are $6/month each, or clients can subscribe themselves at $12/month.
           </p>
         </div>
       </section>
@@ -177,9 +180,9 @@ export default function ForCoachesPage() {
               { q: "Is client financial data secure?",
                 a: "Yes. Bank tokens are encrypted with AES-256-GCM. RLS policies enforce that only the customer, their connected coach, and platform admin can read their rows." },
               { q: "How does client billing work?",
-                a: "Each client pays $12/month for the Compound consumer app, billed to their own account. Your coach plan is separate and includes your own Compound app — you're never double-charged for using the product yourself." },
+                a: "Your plan includes sponsored client seats — 10 on Starter, 30 on Growth, 60 on Pro. Sponsoring a client covers their Compound subscription, so they never see a bill. Extra seats beyond your allotment are $6/month each, or a client can subscribe on their own at $12/month. Your own Compound app is always included — you're never double-charged for using the product yourself." },
               { q: "What happens to my clients if I cancel?",
-                a: "Their data is untouched. They keep their Compound account. The coach connection stays in our records but you lose dashboard access until you resubscribe." },
+                a: "Their data is untouched. They keep their Compound account, and clients on a sponsored seat get a 14-day grace period to start their own subscription. The coach connection stays in our records but you lose dashboard access until you resubscribe." },
               { q: "Who can sign up?",
                 a: "Any financial coach, advisor, or planner — no certification required. Tell us about your practice, agree to the Coach Agreement, and we'll review your application within 2 business days. You add your bio, photo, specialties, and booking link from your coach settings once you're approved." },
             ].map((item) => (

@@ -63,7 +63,7 @@ export default async function AdminUsersPage() {
               <th className="text-left px-6 py-3">Role</th>
               <th className="text-left px-6 py-3">Created</th>
               <th className="text-left px-6 py-3">Onboarded</th>
-              <th className="text-left px-6 py-3">Coach code</th>
+              <th className="text-left px-6 py-3">Coach Code</th>
               <th className="text-left px-6 py-3">AI</th>
             </tr>
           </thead>

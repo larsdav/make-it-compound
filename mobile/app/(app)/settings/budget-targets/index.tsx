@@ -57,7 +57,7 @@ export default function BudgetTargetsScreen() {
   if (state.isError) {
     return (
       <Screen>
-        <Header title="Budget targets" />
+        <Header title="Budget Targets" />
         <ErrorState onRetry={() => void state.refetch()} />
       </Screen>
     );
@@ -65,7 +65,7 @@ export default function BudgetTargetsScreen() {
 
   return (
     <Screen>
-      <Header title="Budget targets" />
+      <Header title="Budget Targets" />
       <ScrollView contentContainerStyle={{ paddingBottom: 32 }}>
         {!s ? (
           <Card style={{ marginHorizontal: 16 }}>{[0, 1, 2].map((i) => <SkeletonRow key={i} />)}</Card>
@@ -98,7 +98,7 @@ export default function BudgetTargetsScreen() {
             {s.method === "plan_ahead" ? (
               <>
                 <Row
-                  label="Day-to-day budget"
+                  label="Day-to-Day Budget"
                   value={s.planAhead ? formatCurrency(s.planAhead.daytodayBudgetCents) : null}
                   onPress={() => router.push("/(app)/settings/budget-targets/three-buckets-daytoday")}
                 />
@@ -153,7 +153,7 @@ export default function BudgetTargetsScreen() {
                 auto-assigns which bucket. Mapping-table methods only. */}
             {s.method === "zero_based" || s.method === "fifty_thirty_twenty" || s.method === "envelope" ? (
               <Row
-                label="Category links"
+                label="Category Links"
                 onPress={() => router.push("/(app)/settings/budget-targets/category-links")}
               />
             ) : null}
@@ -163,7 +163,7 @@ export default function BudgetTargetsScreen() {
             own categorization config — still manageable. */}
         {s && !s.isPartnerView && s.method === "custom" && s.setupComplete ? (
           <Row
-            label="Category links"
+            label="Category Links"
             onPress={() => router.push("/(app)/settings/budget-targets/category-links")}
           />
         ) : null}

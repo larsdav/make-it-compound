@@ -138,7 +138,7 @@ export default async function CoachApplicationsPage() {
                           type="submit"
                           className="w-full px-4 py-2 rounded-xl bg-rose-600 text-white text-sm font-bold hover:bg-rose-700"
                         >
-                          Confirm rejection
+                          Confirm Rejection
                         </button>
                       </form>
                     </details>

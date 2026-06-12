@@ -54,7 +54,7 @@ paths**, deployed to Cloudflare Workers via OpenNext:
 
 | | |
 |---|---|
-| **Primary buyer** | **Coaches / advisors** — $49 / $99 / $199 per month (`coach_subscriptions`). Their plan *includes* their own Compound consumer app. |
+| **Primary buyer** | **Coaches / advisors** — $79 / $159 / $299 per month (`coach_subscriptions`). Their plan *includes* their own Compound consumer app + 10/30/60 sponsored client seats (overage $6/seat/mo). |
 | **Secondary buyer** | **Individuals** — $12/mo or $99/yr (`subscriptions`). Can connect a coach anytime. |
 | **Audience** | Middle-income families. |
 | **Voice** | Motivational, energetic, approachable — not corporate. |

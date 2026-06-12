@@ -83,9 +83,9 @@ export default async function AdminOverviewPage() {
   // Funnel percentages relative to total signups (avoid div-by-zero)
   const funnelBase = metrics.funnelSignups || 1;
   const funnelSteps = [
-    { label: "Signed up",      count: metrics.funnelSignups,      pct: 100 },
+    { label: "Signed Up",      count: metrics.funnelSignups,      pct: 100 },
     { label: "Onboarded",      count: metrics.funnelOnboarded,    pct: Math.round((metrics.funnelOnboarded / funnelBase) * 100) },
-    { label: "Bank connected", count: metrics.funnelBankConnected, pct: Math.round((metrics.funnelBankConnected / funnelBase) * 100) },
+    { label: "Bank Connected", count: metrics.funnelBankConnected, pct: Math.round((metrics.funnelBankConnected / funnelBase) * 100) },
     { label: "Paying",         count: metrics.funnelPaying,        pct: Math.round((metrics.funnelPaying / funnelBase) * 100) },
   ];
 
@@ -129,7 +129,7 @@ export default async function AdminOverviewPage() {
         <SubStat label="Past Due"       value={pastDueCount}   tone="warn" />
         <SubStat label="Cancelled"      value={cancelledCount} tone="bad"  />
         <Stat
-          label="Est. profit margin"
+          label="Est. Profit Margin"
           value={formatPct(metrics.estimatedProfitMargin)}
           sub="after Plaid + Stripe"
           tone={
@@ -205,7 +205,7 @@ export default async function AdminOverviewPage() {
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           <Stat label="Active Items"      value={String(metrics.activeItems)} />
           <Stat label="Needs Reauth"      value={String(metrics.needsReauthItems)} />
-          <Stat label="Est. monthly cost" value={formatUsd(metrics.plaidMonthlyCost)} />
+          <Stat label="Est. Monthly Cost" value={formatUsd(metrics.plaidMonthlyCost)} />
           <Stat
             label="Avg Items / User"
             value={metrics.avgItemsPerUser > 0 ? metrics.avgItemsPerUser.toFixed(2) : "—"}
@@ -371,7 +371,7 @@ export default async function AdminOverviewPage() {
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
           <Stat label="Approved Coaches"  value={String(metrics.coachesApproved)} />
           <Stat
-            label="Revenue / coach"
+            label="Revenue / Coach"
             value={metrics.revenuePerCoach !== null ? formatUsd(metrics.revenuePerCoach) : "—"}
             sub="avg coach MRR"
           />

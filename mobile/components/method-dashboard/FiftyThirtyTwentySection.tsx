@@ -153,7 +153,7 @@ export function FiftyThirtyTwentySection() {
                     </Text>
                   </View>
                 ) : (
-                  <Badge label="Pick bucket" variant="warning" />
+                  <Badge label="Pick Bucket" variant="warning" />
                 )}
               </Pressable>
             ))}

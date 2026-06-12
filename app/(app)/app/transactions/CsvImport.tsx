@@ -233,9 +233,9 @@ export default function CsvImport({ categories, accounts, compact }: { categorie
                 <div className="space-y-3">
                   <p className="text-xs font-semibold text-gray-500 dark:text-ink-50/65 uppercase tracking-widest">Map columns ({rawRows.length} rows detected)</p>
                   {[
-                    { label: "Date column", id: "csv-date-col", value: dateCol, set: setDateCol },
-                    { label: "Description/Merchant column", id: "csv-name-col", value: nameCol, set: setNameCol },
-                    { label: "Amount column", id: "csv-amount-col", value: amountCol, set: setAmountCol },
+                    { label: "Date Column", id: "csv-date-col", value: dateCol, set: setDateCol },
+                    { label: "Description/Merchant Column", id: "csv-name-col", value: nameCol, set: setNameCol },
+                    { label: "Amount Column", id: "csv-amount-col", value: amountCol, set: setAmountCol },
                   ].map(({ label, id, value, set }) => (
                     <div key={label} className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-3">
                       <label htmlFor={id} className="text-sm text-gray-600 dark:text-ink-50/80 sm:w-52 sm:shrink-0">{label}</label>

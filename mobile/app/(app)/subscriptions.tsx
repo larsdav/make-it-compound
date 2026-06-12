@@ -77,7 +77,7 @@ function MerchantRow({
               variant={merchant.priceChange.pctDelta > 0 ? "danger" : "success"}
             />
           ) : null}
-          {merchant.stale ? <Badge label="Possibly cancelled" variant="default" /> : null}
+          {merchant.stale ? <Badge label="Possibly Cancelled" variant="default" /> : null}
           {/* Plan-ahead coverage chip (web subscriptions-page mirror) —
               server sends planAheadCovered only for a completed plan_ahead
               setup and only on non-stale rows; "Not in plan" = the charge
@@ -86,7 +86,7 @@ function MerchantRow({
             <Badge label="In your plan" variant="success" />
           ) : null}
           {merchant.planAheadCovered === false ? (
-            <Badge label="Not in plan" variant="warning" />
+            <Badge label="Not in Plan" variant="warning" />
           ) : null}
         </View>
       ) : null}
@@ -193,7 +193,7 @@ export default function SubscriptionsScreen() {
         ListEmptyComponent={
           <EmptyState
             icon="🔁"
-            title="No recurring merchants found"
+            title="No Recurring Merchants Found"
             body="Once a merchant charges you on a regular rhythm, it shows up here — with an alert if the price ever changes."
           />
         }

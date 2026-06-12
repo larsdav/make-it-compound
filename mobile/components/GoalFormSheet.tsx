@@ -13,9 +13,9 @@ import { MIN_TOUCH_TARGET } from "../constants/spacing";
 
 const GOAL_TYPES = [
   { value: "savings", label: "Savings" },
-  { value: "emergency_fund", label: "Emergency fund" },
-  { value: "sinking_fund", label: "Sinking fund" },
-  { value: "debt_payoff", label: "Debt payoff" },
+  { value: "emergency_fund", label: "Emergency Fund" },
+  { value: "sinking_fund", label: "Sinking Fund" },
+  { value: "debt_payoff", label: "Debt Payoff" },
 ] as const;
 
 const EMOJI_CHOICES = ["🎯", "🏖️", "🏠", "🚗", "💍", "🎓", "🛟", "✈️", "👶", "💻"];

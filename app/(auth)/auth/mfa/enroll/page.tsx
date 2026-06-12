@@ -5,7 +5,7 @@ import { safeNextPath } from "@/lib/auth/safe-next";
 import MfaEnrollForm from "./MfaEnrollForm";
 
 export const metadata: Metadata = {
-  title: "Set up two-factor authentication",
+  title: "Set Up Two-Factor Authentication",
   robots: { index: false, follow: false },
 };
 

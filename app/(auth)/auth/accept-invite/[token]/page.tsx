@@ -5,7 +5,7 @@ import { sha256Hex } from "@/lib/crypto";
 import AcceptInviteForm from "./AcceptInviteForm";
 
 export const metadata: Metadata = {
-  title: "Accept invite",
+  title: "Accept Invite",
   robots: { index: false, follow: false },
 };
 
@@ -46,15 +46,15 @@ export default async function AcceptInvitePage({
 function InvalidState({ reason }: { reason: "not_found" | "expired" | "redeemed" }) {
   const messages = {
     not_found: {
-      title: "Invite not found",
+      title: "Invite Not Found",
       body: "This invitation link doesn't match anything we have on file. Double-check the URL or reach out for a new invite.",
     },
     expired: {
-      title: "Invite expired",
+      title: "Invite Expired",
       body: "This invitation has expired. Reach out and we'll send you a fresh one.",
     },
     redeemed: {
-      title: "Already redeemed",
+      title: "Already Redeemed",
       body: "This invitation has already been used. Sign in below to access your account.",
     },
   } as const;

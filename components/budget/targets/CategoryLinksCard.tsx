@@ -129,7 +129,7 @@ export default function CategoryLinksCard({ method, methodLabel, links, categori
   return (
     <div className="rounded-2xl border border-stone-200/70 dark:border-white/8 bg-white dark:bg-ink-800 shadow-sm px-5 py-4 space-y-3">
       <div>
-        <h3 className="text-sm font-semibold text-brand-black dark:text-ink-50">Category links</h3>
+        <h3 className="text-sm font-semibold text-brand-black dark:text-ink-50">Category Links</h3>
         <p className="text-xs text-gray-500 dark:text-ink-50/65 mt-0.5 leading-relaxed">
           One dropdown instead of two: link a category to a {noun} and setting a
           transaction&apos;s category also assigns the {noun}. You can still override any

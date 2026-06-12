@@ -53,7 +53,7 @@ export function MethodPickerCards({
               <Text className="flex-1 font-sans text-base font-bold text-foreground">
                 {m.name}
               </Text>
-              {recommended ? <Badge label="Coach recommended" variant="success" /> : null}
+              {recommended ? <Badge label="Coach Recommended" variant="success" /> : null}
               {isPending ? (
                 <Text className="font-sans text-xs text-muted-foreground">Saving…</Text>
               ) : null}

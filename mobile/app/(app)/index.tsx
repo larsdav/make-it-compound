@@ -438,7 +438,7 @@ export default function DashboardScreen() {
               { icon: "📊", label: "Reports", href: "/(app)/reports" },
               { icon: "📈", label: "Analytics", href: "/(app)/analytics" },
               { icon: "🔁", label: "Subscriptions", href: "/(app)/subscriptions" },
-              { icon: "💹", label: "Net worth", href: "/(app)/net-worth" },
+              { icon: "💹", label: "Net Worth", href: "/(app)/net-worth" },
             ] as const
           ).map((l) => (
             <Pressable

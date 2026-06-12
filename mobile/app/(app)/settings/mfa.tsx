@@ -150,7 +150,7 @@ export default function MfaSettingsScreen() {
 
   return (
     <Screen keyboardAware>
-      <Header title="Two-factor auth" />
+      <Header title="Two-Factor Auth" />
       <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
         {factors.isLoading ? (
           <Skeleton width="100%" height={140} borderRadius={16} />
@@ -290,7 +290,7 @@ export default function MfaSettingsScreen() {
         title="Turn off two-factor authentication? Your account loses its strongest protection."
         actions={[
           {
-            label: "Turn off",
+            label: "Turn Off",
             variant: "danger",
             onPress: () => {
               setUnenrollOpen(false);

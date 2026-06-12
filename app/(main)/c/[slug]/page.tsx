@@ -29,7 +29,7 @@ interface Params {
 export async function generateMetadata({ params }: { params: Promise<Params> }): Promise<Metadata> {
   const { slug } = await params;
   const coach = await getPublicCoachBySlug(slug);
-  if (!coach) return { title: "Coach not found" };
+  if (!coach) return { title: "Coach Not Found" };
   return {
     title:       `${coach.displayName} — Compound coach`,
     description: coach.shortBio ?? `Work with ${coach.displayName} via Compound, the budgeting app for middle-income families.`,

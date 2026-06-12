@@ -132,7 +132,7 @@ export default function CoachDemoPage() {
                 title="Available in the Live Product"
                 className="shrink-0 inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-stone-200 bg-white text-sm font-semibold text-gray-400 cursor-not-allowed"
               >
-                Download snapshot PDF
+                Download Snapshot PDF
               </button>
             </header>
 
@@ -299,9 +299,9 @@ export default function CoachDemoPage() {
           {/* Action items */}
           <Panel title="Action Items" badge="2 Open" action="+ Add" helper="Visible to the client in their Compound dashboard.">
             <ul className="space-y-2">
-              <ActionItem label="Set up auto-transfer to savings" done />
+              <ActionItem label="Set Up Auto-Transfer to Savings" done />
               <ActionItem label="Cap dining-out at $300 for July" due="Due in 3d" dueTone="soon" />
-              <ActionItem label="Cancel one unused subscription" due="Jul 5" dueTone="later" />
+              <ActionItem label="Cancel One Unused Subscription" due="Jul 5" dueTone="later" />
             </ul>
           </Panel>
 
@@ -369,7 +369,7 @@ export default function CoachDemoPage() {
             <span className="text-brand-green underline">Open full notes →</span>
             <button type="button" disabled title="Available in the Live Product"
               className="px-3 py-1.5 rounded-lg border border-stone-200 bg-white text-gray-400 font-semibold cursor-not-allowed">
-              Export compliance PDF
+              Export Compliance PDF
             </button>
           </div>
         </aside>

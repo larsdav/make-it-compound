@@ -81,7 +81,7 @@ export default async function ReactivatePage() {
 
       <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-6">
         <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-4">
-          Pick a plan to reactivate
+          Pick a Plan to Reactivate
         </h2>
         <CheckoutButtons />
       </div>

@@ -71,11 +71,11 @@ export default async function Home() {
             "Budgeting app built for financial coaches — live read-only client data, encrypted session notes, and client onboarding tools.",
           offers: {
             "@type": "Offer",
-            price: String(COACH_TIERS[0]?.priceUsd ?? 49),
+            price: String(COACH_TIERS[0]?.priceUsd ?? 79),
             priceCurrency: "USD",
             priceSpecification: {
               "@type": "UnitPriceSpecification",
-              price: String(COACH_TIERS[0]?.priceUsd ?? 49),
+              price: String(COACH_TIERS[0]?.priceUsd ?? 79),
               priceCurrency: "USD",
               billingDuration: "P1M",
             },
@@ -240,7 +240,7 @@ function HowItWorksSection() {
     {
       number: "02",
       title: "Invite Your Clients",
-      body:  "Send a single email. Your client sets up their Compound account in minutes, connects their bank securely via Plaid, and you're in.",
+      body:  "Send a single email. Your client sets up their Compound account in minutes, connects their bank securely via Plaid, and you're in. Sponsor their seat — included in your plan — and they never see a bill.",
     },
     {
       number: "03",
@@ -341,6 +341,7 @@ function FeatureSplitSection() {
     "Book-of-business insights — net worth, savings rate, budget health",
     "Encrypted session notes — coach-private by design",
     "Action items, goal proposals & two-way client messaging",
+    "Your methodology, their app — assign each client a budgeting method or build your own custom framework",
     "AI session brief — what changed since last time, before every call",
     "Compliance-ready PDF exports + bulk client outreach",
     "Client invitation system + your own public coach profile",
@@ -350,6 +351,7 @@ function FeatureSplitSection() {
   const clientFeatures = [
     "Automatic bank sync via Plaid — checking, savings, cards, loans",
     "AI-categorized transactions you can correct in one tap",
+    "Six budgeting methods — envelope, zero-based, 50/30/20, pay-yourself-first, and more",
     "12-week cash-flow forecast with bill calendar",
     "Sinking funds, debt payoff, and shared family goals",
     "Year-end tax category map for deductible spending",
@@ -480,7 +482,8 @@ function PricingSection() {
                 </span>
               )}
               <h3 className="text-xl font-bold text-brand-black mb-1">{tier.name}</h3>
-              <p className="text-sm text-gray-500 mb-6">{tier.cap}</p>
+              <p className="text-sm text-gray-500 mb-1">{tier.cap}</p>
+              <p className="text-sm font-semibold text-brand-green mb-6">{tier.includedSponsoredSeats} sponsored client seats included</p>
               <p className="mb-2">
                 <span className="text-5xl font-bold text-brand-black">${tier.priceUsd}</span>
                 <span className="text-gray-500 text-sm ml-1">/ month</span>
@@ -496,10 +499,12 @@ function PricingSection() {
         <p className="mt-6 text-center text-xs text-gray-500">30-day free trial once approved · no credit card required · cancel any time</p>
 
         <p className="mt-4 text-center text-sm text-gray-500 max-w-2xl mx-auto">
-          Your subscription covers your own Compound app — no separate
-          consumer plan needed. Clients pay <strong>${PRICE_MONTHLY_USD}/mo</strong> (or
-          <strong> ${PRICE_ANNUAL_USD}/yr</strong>) for the app, billed to their
-          own account.
+          Your subscription covers your own Compound app — no separate consumer
+          plan needed — and includes <strong>sponsored client seats</strong>: your
+          plan covers your clients&apos; app subscriptions, so they never see a bill.
+          Need more? Extra seats are <strong>$6/mo</strong> each, or clients can
+          subscribe themselves at <strong>${PRICE_MONTHLY_USD}/mo</strong> (or
+          <strong> ${PRICE_ANNUAL_USD}/yr</strong>).
         </p>
       </div>
     </section>
@@ -562,12 +567,12 @@ const FAQ_ITEMS = [
     {
       question: "How does client billing work?",
       answer:
-        `Your coach plan covers the platform for you, including your own Compound app. Each client pays $${PRICE_MONTHLY_USD}/month (or $${PRICE_ANNUAL_USD}/year) for their Compound subscription, billed to their own account — separate from your coach plan.`,
+        `Your coach plan covers the platform for you, including your own Compound app — and it includes sponsored client seats (10 on Starter, 30 on Growth, 60 on Pro). Sponsoring a client covers their Compound subscription, so they never see a bill. Beyond your included seats, extra seats are $6/month each — or a client can subscribe on their own at $${PRICE_MONTHLY_USD}/month (or $${PRICE_ANNUAL_USD}/year).`,
     },
     {
       question: "What happens if a client cancels or I cancel?",
       answer:
-        "If a client cancels, their Compound app pauses but their data stays safe. If you cancel your coach plan, you lose dashboard access but your clients keep everything — Compound is theirs, not yours.",
+        "If a client cancels, their Compound app pauses but their data stays safe. If you cancel your coach plan, you lose dashboard access but your clients keep everything — Compound is theirs, not yours. Clients you were sponsoring get a 14-day grace period to start their own subscription, and their data is never touched.",
     },
     {
       question: "Is client financial data secure?",

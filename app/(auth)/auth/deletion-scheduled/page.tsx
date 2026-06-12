@@ -5,7 +5,7 @@ import { getEnvAsync } from "@/lib/cf-context";
 import DeletionScheduledClient from "./DeletionScheduledClient";
 
 export const metadata: Metadata = {
-  title: "Deletion scheduled",
+  title: "Deletion Scheduled",
   robots: { index: false, follow: false },
 };
 

@@ -427,9 +427,9 @@ export default function PlanAheadFlowScreen() {
   const s = summary.data;
   const summaryRows: { label: string; cents: number; color: string }[] = s
     ? [
-        { label: "Fixed bills", cents: s.fixedTotalCents, color: methodColors.bucketFixed },
-        { label: "Day-to-day", cents: s.daytodayBudgetCents, color: methodColors.bucketDaytoday },
-        { label: "Saved for big expenses", cents: s.sinkingTotalCents, color: methodColors.bucketSinking },
+        { label: "Fixed Bills", cents: s.fixedTotalCents, color: methodColors.bucketFixed },
+        { label: "Day-to-Day", cents: s.daytodayBudgetCents, color: methodColors.bucketDaytoday },
+        { label: "Saved for Big Expenses", cents: s.sinkingTotalCents, color: methodColors.bucketSinking },
       ]
     : [];
   return (

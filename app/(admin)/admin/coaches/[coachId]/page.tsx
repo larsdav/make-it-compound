@@ -10,7 +10,7 @@ import { COACH_PLAN_DISPLAY } from "@/lib/coach/billing";
 import type { CoachSubscriptionPlan, SubscriptionStatus } from "@/lib/types/db";
 
 export const metadata: Metadata = {
-  title: "Admin · Coach detail",
+  title: "Admin · Coach Detail",
   robots: { index: false, follow: false },
 };
 
@@ -246,7 +246,7 @@ export default async function AdminCoachDetailPage({
                     className="w-full px-3 py-2 rounded-xl border border-stone-200 bg-white text-sm text-brand-black focus:outline-none focus:ring-2 focus:ring-rose-300 resize-none"
                   />
                   <button type="submit" className="px-5 py-2 rounded-xl bg-rose-600 text-white text-sm font-bold hover:bg-rose-700">
-                    Confirm rejection
+                    Confirm Rejection
                   </button>
                 </form>
               </details>

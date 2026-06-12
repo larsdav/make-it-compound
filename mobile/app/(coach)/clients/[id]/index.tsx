@@ -43,10 +43,10 @@ const HEALTH_BADGE: Record<
   string,
   { label: string; variant: "success" | "warning" | "danger" | "default" }
 > = {
-  on_track:        { label: "On track", variant: "success" },
-  over_budget:     { label: "Over budget", variant: "danger" },
-  needs_attention: { label: "Needs attention", variant: "warning" },
-  no_data:         { label: "No budget data", variant: "default" },
+  on_track:        { label: "On Track", variant: "success" },
+  over_budget:     { label: "Over Budget", variant: "danger" },
+  needs_attention: { label: "Needs Attention", variant: "warning" },
+  no_data:         { label: "No Budget Data", variant: "default" },
 };
 
 export default function ClientDetailScreen() {
@@ -379,7 +379,7 @@ export default function ClientDetailScreen() {
               [
                 {
                   icon: "📝",
-                  label: "Add note",
+                  label: "Add Note",
                   onPress: () =>
                     router.push({
                       pathname: "/(coach)/clients/[id]/notes",
@@ -388,7 +388,7 @@ export default function ClientDetailScreen() {
                 },
                 {
                   icon: "💰",
-                  label: "Full budget",
+                  label: "Full Budget",
                   onPress: () => router.push(`/(coach)/clients/${clientId}/budget`),
                 },
                 {

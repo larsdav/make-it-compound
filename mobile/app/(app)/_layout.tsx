@@ -127,14 +127,14 @@ export default function AppLayout() {
       <Tabs.Screen name="goals" options={{ title: "Goals" }} />
       <Tabs.Screen name="debts" options={{ title: "Debts" }} />
       <Tabs.Screen name="reports" options={{ title: "Reports" }} />
-      <Tabs.Screen name="net-worth" options={{ title: "Net worth" }} />
+      <Tabs.Screen name="net-worth" options={{ title: "Net Worth" }} />
       <Tabs.Screen name="notifications" options={{ title: "Notifications" }} />
       <Tabs.Screen name="subscriptions" options={{ title: "Subscriptions" }} />
       <Tabs.Screen name="bills" options={{ title: "Bills" }} />
       <Tabs.Screen name="forecast" options={{ title: "Forecast" }} />
       <Tabs.Screen name="analytics" options={{ title: "Analytics" }} />
       <Tabs.Screen name="taxes" options={{ title: "Taxes" }} />
-      <Tabs.Screen name="interest" options={{ title: "Interest paid" }} />
+      <Tabs.Screen name="interest" options={{ title: "Interest Paid" }} />
       <Tabs.Screen name="calculator" options={{ title: "Calculator" }} />
       <Tabs.Screen name="ask" options={{ title: "Ask" }} />
     </Tabs>

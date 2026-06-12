@@ -103,11 +103,11 @@ export default function CoachSettingsScreen() {
           }}
         />
         <Row label="Email" value={profile.data?.email ?? (profile.isLoading ? "…" : "—")} />
-        <Row label="Sign out" danger onPress={() => setSignOutOpen(true)} />
+        <Row label="Sign Out" danger onPress={() => setSignOutOpen(true)} />
 
         <SectionTitle>Notifications</SectionTitle>
         <Row
-          label="Notification preferences"
+          label="Notification Preferences"
           onPress={() => router.push("/(coach)/settings/notifications")}
         />
 
@@ -162,7 +162,7 @@ export default function CoachSettingsScreen() {
         title="Sign out of Compound on this device?"
         actions={[
           {
-            label: "Sign out",
+            label: "Sign Out",
             variant: "danger",
             onPress: () => {
               void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);

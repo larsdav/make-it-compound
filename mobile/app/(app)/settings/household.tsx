@@ -208,7 +208,7 @@ export default function HouseholdSettingsScreen() {
         title="Leave this household? You keep your own data, but lose the shared budget view and coverage under the owner's plan."
         actions={[
           {
-            label: "Leave household",
+            label: "Leave Household",
             variant: "danger",
             onPress: () => {
               leave.mutate();
@@ -229,7 +229,7 @@ export default function HouseholdSettingsScreen() {
         }
         actions={[
           {
-            label: "Remove member",
+            label: "Remove Member",
             variant: "danger",
             onPress: () => {
               if (removeTarget) removeMember.mutate(removeTarget.userId);

@@ -8,7 +8,7 @@ import { lookupMany } from "@/lib/funds/intelligence";
 import { RetirementClient, type AccountWithHoldings, type HoldingRow } from "./RetirementClient";
 
 export const metadata: Metadata = {
-  title: "Retirement projection",
+  title: "Retirement Projection",
   robots: { index: false, follow: false },
 };
 

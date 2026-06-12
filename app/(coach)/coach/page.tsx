@@ -273,9 +273,9 @@ export default async function CoachDashboardPage() {
       {/* Summary cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-8">
         <Stat label="Total clients" value={`${totalClients}${sub.clientLimit ? ` / ${sub.clientLimit}` : ""}`} sub={sub.plan ? `${sub.plan} plan` : "no plan"} />
-        <Stat label="Active this week"   value={String(activeThisWeek)} />
-        <Stat label="Need attention"      value={String(needAttention)}    tone={needAttention > 0 ? "warn" : undefined} />
-        <Stat label="Inactive 30+ days"   value={String(inactive30Plus)}   tone={inactive30Plus > 0 ? "warn" : undefined} />
+        <Stat label="Active This Week"   value={String(activeThisWeek)} />
+        <Stat label="Need Attention"      value={String(needAttention)}    tone={needAttention > 0 ? "warn" : undefined} />
+        <Stat label="Inactive 30+ Days"   value={String(inactive30Plus)}   tone={inactive30Plus > 0 ? "warn" : undefined} />
       </div>
 
       {limit.pct >= 0.8 && limit.limit > 0 && (

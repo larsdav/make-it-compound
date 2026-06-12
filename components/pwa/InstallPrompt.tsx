@@ -68,7 +68,7 @@ export default function InstallPrompt() {
           onClick={dismiss}
           className="min-h-[44px] rounded-xl px-3 py-2 text-sm font-medium text-stone-500 hover:bg-stone-100 dark:text-ink-50/65 dark:hover:bg-ink-750"
         >
-          Not now
+          Not Now
         </button>
         <button
           type="button"

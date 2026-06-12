@@ -101,10 +101,10 @@ export function BucketLinkSheet({ isOpen, onClose, method, bucketId, bucketName,
   });
 
   const modes = [
-    { value: "full", label: "Full amount" },
-    { value: "fixed", label: "Fixed amount" },
+    { value: "full", label: "Full Amount" },
+    { value: "fixed", label: "Fixed Amount" },
     // Principal-only split applies to debts (interest isn't progress).
-    ...(selection?.kind === "debt" ? [{ value: "principal", label: "Principal only" } as const] : []),
+    ...(selection?.kind === "debt" ? [{ value: "principal", label: "Principal Only" } as const] : []),
   ] as const;
 
   function renderOption(kind: "debt" | "goal", id: string, name: string) {
@@ -188,7 +188,7 @@ export function BucketLinkSheet({ isOpen, onClose, method, bucketId, bucketName,
         </View>
         {mode === "fixed" ? (
           <View className="mt-3">
-            <CurrencyInput label="Amount per transaction" valueCents={fixedCents} onChangeCents={setFixedCents} />
+            <CurrencyInput label="Amount per Transaction" valueCents={fixedCents} onChangeCents={setFixedCents} />
           </View>
         ) : null}
         <View className="mt-5 gap-3 pb-6">

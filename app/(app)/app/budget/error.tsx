@@ -27,7 +27,7 @@ export default function BudgetError({
         onClick={reset}
         className="px-5 py-2.5 bg-brand-green dark:bg-pine-deep text-white rounded-xl text-sm font-semibold hover:bg-brand-green/90 transition-colors"
       >
-        Try again
+        Try Again
       </button>
     </div>
   );

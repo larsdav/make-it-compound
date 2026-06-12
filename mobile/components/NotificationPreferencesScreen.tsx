@@ -18,26 +18,26 @@ type BoolPref = Exclude<keyof NotificationPreferences, "nudgeFrequency" | "prefe
 
 const GROUPS: { title: string; items: { key: BoolPref; label: string; hint?: string }[] }[] = [
   {
-    title: "Push & in-app",
+    title: "Push & In-App",
     items: [
-      { key: "inappBudgetAlertsEnabled", label: "Budget alerts", hint: "When a category nears or passes its envelope" },
-      { key: "weeklyDigestEnabled", label: "Weekly digest", hint: "Sunday recap of your week with money" },
-      { key: "inappPlaidEnabled", label: "Bank connection issues", hint: "Reconnect needed / sync problems" },
-      { key: "inappAnomalyEnabled", label: "Unusual spending" },
-      { key: "inappMonthlyReportEnabled", label: "Monthly report ready" },
-      { key: "nudgesEnabled", label: "Spending summary nudges" },
+      { key: "inappBudgetAlertsEnabled", label: "Budget Alerts", hint: "When a category nears or passes its envelope" },
+      { key: "weeklyDigestEnabled", label: "Weekly Digest", hint: "Sunday recap of your week with money" },
+      { key: "inappPlaidEnabled", label: "Bank Connection Issues", hint: "Reconnect needed / sync problems" },
+      { key: "inappAnomalyEnabled", label: "Unusual Spending" },
+      { key: "inappMonthlyReportEnabled", label: "Monthly Report Ready" },
+      { key: "nudgesEnabled", label: "Spending Summary Nudges" },
     ],
   },
   {
     title: "Email",
     items: [
-      { key: "emailReauthEnabled", label: "Bank reconnect needed" },
-      { key: "emailBillRemindersEnabled", label: "Bill reminders" },
-      { key: "emailAnomalyEnabled", label: "Unusual spending" },
-      { key: "emailWinsEnabled", label: "Weekly wins" },
-      { key: "emailMonthlyReportEnabled", label: "Monthly report" },
+      { key: "emailReauthEnabled", label: "Bank Reconnect Needed" },
+      { key: "emailBillRemindersEnabled", label: "Bill Reminders" },
+      { key: "emailAnomalyEnabled", label: "Unusual Spending" },
+      { key: "emailWinsEnabled", label: "Weekly Wins" },
+      { key: "emailMonthlyReportEnabled", label: "Monthly Report" },
       { key: "newsletterEnabled", label: "Newsletter" },
-      { key: "productUpdatesEnabled", label: "Product updates" },
+      { key: "productUpdatesEnabled", label: "Product Updates" },
     ],
   },
 ];

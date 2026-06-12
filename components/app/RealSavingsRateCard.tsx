@@ -58,11 +58,11 @@ function useCountUp(target: number | null, run: boolean): number {
 }
 
 const SEGMENTS = [
-  { key: "cashSavedCents",       label: "Cash saved", cls: "bg-emerald-400",  dot: "bg-emerald-400" },
+  { key: "cashSavedCents",       label: "Cash Saved", cls: "bg-emerald-400",  dot: "bg-emerald-400" },
   { key: "savingsTransferCents", label: "Savings",    cls: "bg-teal-300",     dot: "bg-teal-300" },
   { key: "investTransferCents",  label: "Investing",  cls: "bg-violet-400",   dot: "bg-violet-400" },
   { key: "four01kCents",         label: "401(k)",     cls: "bg-brand-green",  dot: "bg-brand-green" }, // gitleaks:allow
-  { key: "matchCents",           label: "Employer match", cls: "bg-brand-gold", dot: "bg-brand-gold" },
+  { key: "matchCents",           label: "Employer Match", cls: "bg-brand-gold", dot: "bg-brand-gold" },
   { key: "hsaCents",             label: "HSA",        cls: "bg-sky-400",      dot: "bg-sky-400" },
 ] as const;
 
@@ -262,15 +262,15 @@ export default function RealSavingsRateCard({
                 <p className="text-[10px] font-semibold uppercase tracking-wider text-emerald-300/70 mb-2">
                   Income Basis (Monthly Avg)
                 </p>
-                <CalcRow label="Take-home pay" cents={takeHomeCents} />
+                <CalcRow label="Take-Home Pay" cents={takeHomeCents} />
                 {taxesCents > 0 && (
-                  <CalcRow label="Income tax withheld" cents={taxesCents} prefix="+" />
+                  <CalcRow label="Income Tax Withheld" cents={taxesCents} prefix="+" />
                 )}
                 {components.four01kCents > 0 && (
-                  <CalcRow label="401(k) deferral" cents={components.four01kCents} prefix="+" />
+                  <CalcRow label="401(k) Deferral" cents={components.four01kCents} prefix="+" />
                 )}
                 {components.matchCents > 0 && (
-                  <CalcRow label="Employer match" cents={components.matchCents} prefix="+" badge="free" />
+                  <CalcRow label="Employer Match" cents={components.matchCents} prefix="+" badge="free" />
                 )}
                 {components.hsaCents > 0 && (
                   <CalcRow label="HSA (payroll)" cents={components.hsaCents} prefix="+" />
@@ -291,24 +291,24 @@ export default function RealSavingsRateCard({
                 <p className="text-[10px] font-semibold uppercase tracking-wider text-emerald-300/70 mb-2">
                   Savings (Monthly Avg)
                 </p>
-                <CalcRow label="Cash surplus" cents={components.cashSavedCents} />
+                <CalcRow label="Cash Surplus" cents={components.cashSavedCents} />
                 {components.savingsTransferCents > 0 && (
-                  <CalcRow label="Savings transfers" cents={components.savingsTransferCents} prefix="+" />
+                  <CalcRow label="Savings Transfers" cents={components.savingsTransferCents} prefix="+" />
                 )}
                 {components.investTransferCents > 0 && (
-                  <CalcRow label="Investing transfers" cents={components.investTransferCents} prefix="+" />
+                  <CalcRow label="Investing Transfers" cents={components.investTransferCents} prefix="+" />
                 )}
                 {components.four01kCents > 0 && (
                   <CalcRow label="401(k)" cents={components.four01kCents} prefix="+" />
                 )}
                 {components.matchCents > 0 && (
-                  <CalcRow label="Employer match" cents={components.matchCents} prefix="+" badge="free" />
+                  <CalcRow label="Employer Match" cents={components.matchCents} prefix="+" badge="free" />
                 )}
                 {components.hsaCents > 0 && (
                   <CalcRow label="HSA" cents={components.hsaCents} prefix="+" />
                 )}
                 <div className="border-t border-white/15 pt-1.5">
-                  <CalcRow label="Total saving" cents={totalSavedCents} prefix="=" bold />
+                  <CalcRow label="Total Saving" cents={totalSavedCents} prefix="=" bold />
                 </div>
               </div>
 

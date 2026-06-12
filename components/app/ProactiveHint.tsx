@@ -94,7 +94,7 @@ export default function ProactiveHint({ hintKey, title, children, learnMoreHref,
               disabled={pending}
               className="text-xs font-semibold text-gray-500 dark:text-ink-50/65 hover:text-brand-black dark:hover:text-ink-50 transition-colors disabled:opacity-50"
             >
-              Got it
+              Got It
             </button>
           </div>
         </div>

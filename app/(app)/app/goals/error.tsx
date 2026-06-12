@@ -18,7 +18,7 @@ export default function GoalsError({
     <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-4 py-16 text-center">
       <p className="text-4xl mb-4">⚠️</p>
       <h2 className="text-lg font-bold text-brand-black dark:text-ink-50 mb-2">
-        Couldn&apos;t load goals &amp; debts
+        Couldn&apos;t Load Goals &amp; Debts
       </h2>
       <p className="text-sm text-gray-500 dark:text-ink-50/65 mb-6">
         There was a problem loading your goals. Your data is safe — please try again.
@@ -27,7 +27,7 @@ export default function GoalsError({
         onClick={reset}
         className="px-5 py-2.5 bg-brand-green dark:bg-pine-deep text-white rounded-xl text-sm font-semibold hover:bg-brand-green/90 transition-colors"
       >
-        Try again
+        Try Again
       </button>
     </div>
   );

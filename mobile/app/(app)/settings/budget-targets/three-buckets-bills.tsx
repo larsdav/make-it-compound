@@ -84,7 +84,7 @@ export default function PlanAheadFixedBillsScreen() {
   if (state.isError) {
     return (
       <Screen>
-        <Header title="Fixed bills" />
+        <Header title="Fixed Bills" />
         <ErrorState onRetry={() => void state.refetch()} />
       </Screen>
     );
@@ -94,7 +94,7 @@ export default function PlanAheadFixedBillsScreen() {
 
   return (
     <Screen>
-      <Header title="Fixed bills" />
+      <Header title="Fixed Bills" />
       <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 32 }}>
         {bills === null ? (
           <Card>{[0, 1, 2, 3].map((i) => <SkeletonRow key={i} />)}</Card>

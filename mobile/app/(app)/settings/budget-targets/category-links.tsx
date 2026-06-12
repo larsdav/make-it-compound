@@ -116,7 +116,7 @@ export default function CategoryLinksScreen() {
   if (!enabled) {
     return (
       <Screen>
-        <Header title="Category links" />
+        <Header title="Category Links" />
         <Card style={{ marginHorizontal: 16 }}>
           <Text className="font-sans text-sm text-foreground">
             Your budget method doesn&apos;t assign transactions to buckets, so there&apos;s nothing
@@ -182,7 +182,7 @@ export default function CategoryLinksScreen() {
 
   return (
     <Screen>
-      <Header title="Category links" />
+      <Header title="Category Links" />
       {links.isError ? (
         <ErrorState onRetry={() => void links.refetch()} />
       ) : (

@@ -52,7 +52,7 @@ function GoalRow({ goal, onPress }: { goal: Goal; onPress: () => void }) {
           ) : goal.projection.onTrack === false ? (
             <Badge label="Behind" variant="warning" />
           ) : goal.projection.onTrack === true ? (
-            <Badge label="On track" variant="success" />
+            <Badge label="On Track" variant="success" />
           ) : null}
         </View>
         <View className="mt-3">

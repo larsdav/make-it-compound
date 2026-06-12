@@ -123,7 +123,7 @@ export default function BillsScreen() {
         {sorted.length === 0 ? (
           <EmptyState
             icon="📅"
-            title="No recurring bills detected yet"
+            title="No Recurring Bills Detected Yet"
             body="Once a bill charges you a few months in a row, Compound spots the rhythm and reminds you before it hits."
           />
         ) : (

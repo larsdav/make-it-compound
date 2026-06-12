@@ -54,7 +54,7 @@ export default function SmartSearchResults({ query }: { query: string }) {
     <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm dark:shadow-none mb-4 overflow-hidden">
       <div className="px-5 pt-4 pb-2 flex items-center gap-2">
         <span aria-hidden="true" className="text-base">✨</span>
-        <h2 className="text-sm font-bold text-brand-black dark:text-ink-50">Smart matches</h2>
+        <h2 className="text-sm font-bold text-brand-black dark:text-ink-50">Smart Matches</h2>
         <span className="text-xs text-gray-400 dark:text-ink-50/50">
           similar to &ldquo;{query}&rdquo;
         </span>

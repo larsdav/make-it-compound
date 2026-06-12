@@ -37,7 +37,7 @@ export default async function CustomMethodBuilderPage() {
 
   return (
     <PageShell width="wide">
-      <PageHeader eyebrow="Coach · Settings" title="Custom method" />
+      <PageHeader eyebrow="Coach · Settings" title="Custom Method" />
       <p className="text-sm text-gray-500 dark:text-ink-50/65 -mt-4 mb-8">
         <Link href="/coach/settings/methodology" className="font-semibold text-brand-green dark:text-emerald-400 hover:underline">← Methodology</Link>
       </p>

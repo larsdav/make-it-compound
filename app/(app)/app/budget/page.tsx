@@ -91,7 +91,7 @@ export default async function BudgetPage({
           eyebrow={
             <>
               Budget
-              <HelpHint label="How Pay Yourself First works" side="bottom">
+              <HelpHint label="How Pay Yourself First Works" side="bottom">
                 Your method doesn&apos;t use category envelopes — savings come out first,
                 and everything else is yours to spend. The one number that matters is
                 <em> available to spend</em> below. Want more detail someday? You can

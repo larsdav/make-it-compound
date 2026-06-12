@@ -330,11 +330,11 @@ export function CoachWorkflows({ clientId }: { clientId: string }) {
           </Text>
           <Input label="Goal" value={propTitle} onChangeText={setPropTitle} maxLength={100} placeholder="e.g. 3-month emergency fund" />
           <View className="mt-3">
-            <CurrencyInput label="Target amount" valueCents={propCents} onChangeCents={setPropCents} />
+            <CurrencyInput label="Target Amount" valueCents={propCents} onChangeCents={setPropCents} />
           </View>
           <View className="mt-3">
             <Input
-              label="Why this goal (optional)"
+              label="Why This Goal (optional)"
               value={propRationale}
               onChangeText={setPropRationale}
               maxLength={1000}

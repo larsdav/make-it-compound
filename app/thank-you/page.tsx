@@ -42,17 +42,17 @@ const variants = {
     steps: [
       {
         number: "01",
-        title: "Watch for the calendar invite",
+        title: "Watch for the Calendar Invite",
         desc: "A confirmation email with the video call link is headed to your inbox. Add it to your calendar now so you don't forget.",
       },
       {
         number: "02",
-        title: "Prepare one number",
+        title: "Prepare One Number",
         desc: "Before our call, jot down roughly what comes in each month and what your biggest money stress is right now. That's all you need — no spreadsheets required.",
       },
       {
         number: "03",
-        title: "Come with questions",
+        title: "Come with Questions",
         desc: "This is your time. Bring anything you've been confused or worried about. There are no silly questions and zero judgment — just honest, practical guidance.",
       },
     ],

@@ -24,7 +24,7 @@ export default async function SuggestedTransfersCard({ userId }: { userId: strin
       <div className="mb-2 flex items-start justify-between gap-3">
         <div>
           <h2 id="suggested-transfers-heading" className="text-sm font-semibold text-amber-900 dark:text-amber-100">
-            Possible transfers
+            Possible Transfers
           </h2>
           <p className="mt-0.5 text-xs text-amber-800/80 dark:text-amber-200/70">
             We found {suggestions.length} pair{suggestions.length === 1 ? "" : "s"} that look like account-to-account

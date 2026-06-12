@@ -520,12 +520,12 @@ export default function AccountsScreen() {
       <View className="absolute bottom-3 left-4 right-4 flex-row gap-3">
         <View className="flex-1">
           <Button onPress={connectBank} loading={isOpening}>
-            Connect a bank
+            Connect a Bank
           </Button>
         </View>
         <View className="flex-1">
           <Button variant="secondary" onPress={startAdd}>
-            Add manually
+            Add Manually
           </Button>
         </View>
       </View>
@@ -678,7 +678,7 @@ export default function AccountsScreen() {
         }
         actions={[
           {
-            label: "Delete account and transactions",
+            label: "Delete Account and Transactions",
             variant: "danger",
             onPress: () => {
               if (deleteTarget) deleteAccount.mutate(deleteTarget.id);

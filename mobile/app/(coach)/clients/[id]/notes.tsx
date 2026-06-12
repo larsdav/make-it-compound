@@ -230,7 +230,7 @@ export default function ClientNotesScreen() {
 
   return (
     <Screen>
-      <Header title="Session notes" />
+      <Header title="Session Notes" />
       <Text className="px-4 pb-2 font-sans text-xs text-muted-foreground">
         Coach-private and encrypted at rest — your client never sees these.
       </Text>
@@ -326,7 +326,7 @@ export default function ClientNotesScreen() {
             {/* Session date */}
             <View className="mb-3">
               <DateField
-                label="Session date"
+                label="Session Date"
                 value={draftDate}
                 maximumDate={new Date()}
                 onChange={setDraftDate}
@@ -424,7 +424,7 @@ export default function ClientNotesScreen() {
         title="Delete this session note? This can't be undone."
         actions={[
           {
-            label: "Delete note",
+            label: "Delete Note",
             variant: "danger",
             onPress: () => {
               if (deleteTarget) remove.mutate(deleteTarget.id);

@@ -19,7 +19,7 @@ export const metadata: Metadata = {
 const STATUS_LABELS: Record<string, { label: string; tone: "ok" | "warn" | "bad" }> = {
   trialing:    { label: "Trial",          tone: "ok"   },
   active:      { label: "Active",         tone: "ok"   },
-  past_due:    { label: "Payment failed", tone: "bad"  },
+  past_due:    { label: "Payment Failed", tone: "bad"  },
   cancelled:   { label: "Cancelled",      tone: "bad"  },
   paused:      { label: "Paused",         tone: "warn" },
 };
@@ -255,7 +255,7 @@ export default async function BillingPage({
   // flips it, so surface the effective state ("Trial expired", red) rather
   // than the raw "Trial" (green) label which misleadingly implies it's live.
   const statusMeta = isTrialExpired
-    ? { label: "Trial expired", tone: "bad" as const }
+    ? { label: "Trial Expired", tone: "bad" as const }
     : sub
     ? STATUS_LABELS[sub.status]
     : null;

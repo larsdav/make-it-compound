@@ -406,7 +406,7 @@ export default function ZeroBasedDashboard({ canEdit = false }: { canEdit?: bool
           </text>
         </svg>
         <div>
-          <h2 className="text-sm font-bold text-brand-black dark:text-ink-50">Income this month</h2>
+          <h2 className="text-sm font-bold text-brand-black dark:text-ink-50">Income This Month</h2>
           <p className="text-sm text-gray-500 dark:text-ink-50/65 mt-1">
             <strong className="text-brand-black dark:text-ink-50">{fmtCentsRound(data.incomeReceivedCents)}</strong> received
             of {fmtCentsRound(expected)} expected · every dollar assigned across {data.categories.length} categories

@@ -1402,9 +1402,9 @@ function SessionPrepSlideOver({
         {state === "ready" && prep && (
           <div className="space-y-5">
             <p className="text-sm font-semibold text-brand-black dark:text-ink-50">{prep.headline}</p>
-            <PrepList title="Talking points" items={prep.talkingPoints} />
-            <PrepList title="Suggested questions" items={prep.suggestedQuestions} />
-            <PrepList title="Wins to celebrate" items={prep.wins} />
+            <PrepList title="Talking Points" items={prep.talkingPoints} />
+            <PrepList title="Suggested Questions" items={prep.suggestedQuestions} />
+            <PrepList title="Wins to Celebrate" items={prep.wins} />
           </div>
         )}
       </div>

@@ -23,11 +23,11 @@ const NAV = [
 // Secondary admin pages — accessible from the platform overview's quick
 // links, kept in the sidebar so the admin can reach them while reviewing.
 const SECONDARY_NAV = [
-  { label: "All users",        href: "/admin/users" },
+  { label: "All Users",        href: "/admin/users" },
   { label: "Subscriptions",    href: "/admin/subscriptions" },
   { label: "Invites",          href: "/admin/invites" },
-  { label: "Audit log",        href: "/admin/audit" },
-  { label: "Orphaned items",   href: "/admin/orphaned-items" },
+  { label: "Audit Log",        href: "/admin/audit" },
+  { label: "Orphaned Items",   href: "/admin/orphaned-items" },
 ];
 
 interface NavContentProps {
@@ -99,7 +99,7 @@ function NavContent({ pathname, userEmail, onNavigate, onSignOut }: NavContentPr
             onClick={onSignOut}
             className="text-sm text-white/60 hover:text-white transition-colors"
           >
-            Sign out
+            Sign Out
           </button>
           <ThemeToggle />
         </div>

@@ -27,7 +27,7 @@ const FLOW_ROLE_OPTIONS: { value: FlowRole | ""; label: string }[] = [
   { value: "",             label: "None" },
   { value: "saving",       label: "Savings" },
   { value: "investing",    label: "Investing" },
-  { value: "debt_paydown", label: "Debt paydown" },
+  { value: "debt_paydown", label: "Debt Paydown" },
 ];
 
 function kindLabel(kind: string, isIncome: boolean): string {

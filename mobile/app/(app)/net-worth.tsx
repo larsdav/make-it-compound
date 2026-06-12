@@ -46,7 +46,7 @@ export default function NetWorthScreen() {
   if (history.isLoading) {
     return (
       <Screen>
-        <Header title="Net worth" />
+        <Header title="Net Worth" />
         <ChartReportSkeleton label="Loading net worth" chartHeight={220} rows={3} />
       </Screen>
     );
@@ -54,7 +54,7 @@ export default function NetWorthScreen() {
   if (history.isError) {
     return (
       <Screen>
-        <Header title="Net worth" />
+        <Header title="Net Worth" />
         <ErrorState onRetry={() => void history.refetch()} />
       </Screen>
     );
@@ -84,7 +84,7 @@ export default function NetWorthScreen() {
 
   return (
     <Screen>
-      <Header title="Net worth" />
+      <Header title="Net Worth" />
       <ScrollView
         contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: 32 }}
         refreshControl={

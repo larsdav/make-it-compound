@@ -5,7 +5,7 @@ import { assertCoachAccess, logCoachAccess } from "@/lib/coach/access";
 import ClientView from "@/components/coach/ClientView";
 
 export const metadata: Metadata = {
-  title: "Client view",
+  title: "Client View",
   robots: { index: false, follow: false },
 };
 

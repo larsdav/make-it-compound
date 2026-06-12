@@ -4,7 +4,7 @@ import SignInForm from "@/app/(auth)/auth/sign-in/SignInForm";
 import { AUTH_LINK_ERRORS, AUTH_ERRORS } from "@/lib/errors/messages";
 
 export const metadata: Metadata = {
-  title: "Log in",
+  title: "Log In",
   description: "Log in to Make It Compound — magic link, no password.",
   robots: { index: false, follow: false },
 };

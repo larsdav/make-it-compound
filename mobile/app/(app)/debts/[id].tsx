@@ -136,7 +136,7 @@ export default function DebtDetailScreen() {
           <View className="items-center py-2">
             {paidOff ? (
               <View className="mb-2">
-                <Badge label="Paid off 🎉" variant="success" size="md" />
+                <Badge label="Paid Off 🎉" variant="success" size="md" />
               </View>
             ) : null}
             <Text className="font-sans text-3xl font-bold text-foreground">
@@ -256,7 +256,7 @@ export default function DebtDetailScreen() {
         title={`Delete "${d.name}"? Its payment history goes with it.`}
         actions={[
           {
-            label: "Delete debt",
+            label: "Delete Debt",
             variant: "danger",
             onPress: () => {
               setDeleteOpen(false);

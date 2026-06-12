@@ -265,7 +265,7 @@ export default function GoalDetailScreen() {
         title={`Delete "${g.title}"? Its contribution history goes with it.`}
         actions={[
           {
-            label: "Delete goal",
+            label: "Delete Goal",
             variant: "danger",
             onPress: () => {
               setDeleteOpen(false);

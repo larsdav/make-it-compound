@@ -40,7 +40,7 @@ export default function SuggestedTransferActions({ pairId }: { pairId: string })
         aria-busy={pending}
         className="rounded-md bg-emerald-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:ring-offset-1 disabled:opacity-50"
       >
-        It&apos;s a transfer
+        It&apos;s a Transfer
       </button>
       <button
         type="button"
@@ -49,7 +49,7 @@ export default function SuggestedTransferActions({ pairId }: { pairId: string })
         aria-busy={pending}
         className="rounded-md border border-neutral-300 bg-white px-2.5 py-1 text-xs font-medium text-neutral-700 hover:bg-neutral-50 focus:outline-none focus:ring-2 focus:ring-neutral-400 focus:ring-offset-1 disabled:opacity-50 dark:border-white/5 dark:bg-ink-750 dark:text-ink-50 dark:hover:bg-ink-700"
       >
-        Not a transfer
+        Not a Transfer
       </button>
     </div>
   );

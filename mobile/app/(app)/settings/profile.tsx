@@ -179,7 +179,7 @@ export default function ProfileSettingsScreen() {
         </View>
 
         <Input
-          label="Display name"
+          label="Display Name"
           value={name ?? ""}
           onChangeText={setName}
           placeholder="Your name"

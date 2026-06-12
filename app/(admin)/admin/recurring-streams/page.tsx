@@ -6,7 +6,7 @@ import { fmtCents } from "@/lib/format";
 import SyncButton from "./SyncButton";
 
 export const metadata: Metadata = {
-  title: "Admin · Recurring streams",
+  title: "Admin · Recurring Streams",
   robots: { index: false, follow: false },
 };
 
@@ -146,7 +146,7 @@ export default async function RecurringStreamsPage() {
                 <th className="text-right px-4 py-3">Last / Avg</th>
                 <th className="text-left px-4 py-3">PFC</th>
                 <th className="text-left px-4 py-3">Entity</th>
-                <th className="text-left px-4 py-3">Last seen</th>
+                <th className="text-left px-4 py-3">Last Seen</th>
               </tr>
             </thead>
             <tbody>
