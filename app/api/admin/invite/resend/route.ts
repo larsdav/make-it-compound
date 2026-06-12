@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { randomBytes } from "node:crypto";
 import { getApiUser } from "@/lib/auth/api-user";
+import { writeAuditLog } from "@/lib/audit";
 import { getEnvAsync } from "@/lib/cf-context";
 import { SITE_URL, INVITE_TTL_DAYS } from "@/lib/constants";
 import { sendInviteEmail } from "@/lib/email";
@@ -65,17 +66,14 @@ export async function POST(request: NextRequest) {
     .run();
   if (!updateRes.success) return serverError("Could not update invite.");
 
-  await env.DB_AUDIT
-    .prepare(
-      `INSERT INTO audit_log (id, user_id, action, metadata)
-       VALUES (?, ?, 'invite_resent', ?)`,
-    )
-    .bind(
-      crypto.randomUUID(),
-      user.id,
-      JSON.stringify({ email: invite.email, invite_id: id }),
-    )
-    .run();
+  // Hash-chained write (raw INSERTs leave row_hash NULL and sit outside the
+  // tamper-evident chain — 2026-06-12 audit fix).
+  await writeAuditLog(request, {
+    userId:   user.id,
+    action:   "admin.invite_resent",
+    success:  true,
+    metadata: { email: invite.email, invite_id: id },
+  });
 
   const inviteUrl = `${SITE_URL}/auth/accept-invite/${token}`;
 

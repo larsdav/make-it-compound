@@ -166,6 +166,33 @@ export const budgetsResponseSchema = z.object({
   budgets: z.array(budgetRowSchema),
 });
 
+// ── Category sinking-fund targets (GET /api/budget/targets) ─────────────────
+
+export const categoryTargetStatusSchema = z.enum(["no_date", "reached", "overdue", "on_track"]);
+
+/** One per (scope, category). Progress is computed server-side from the
+ *  category's CURRENT-month rollover carry ("saved so far") with the same
+ *  math as the web budget page's targets panel (lib/category-targets.ts). */
+export const categoryTargetSchema = z.object({
+  categoryId:  z.string(),
+  targetCents: z.number(),
+  /** YYYY-MM-DD deadline, or null for an open-ended target. */
+  targetDate:  z.string().nullable(),
+  note:        z.string().nullable(),
+  /** Rollover carry accumulated toward the target (≥ 0). */
+  savedCents:     z.number(),
+  remainingCents: z.number(),
+  /** 0–100. */
+  pctComplete:    z.number(),
+  monthsLeft:     z.number().nullable(),
+  /** ceil(remaining / monthsLeft); null when no deadline or already reached. */
+  suggestedMonthlyCents: z.number().nullable(),
+  status:         categoryTargetStatusSchema,
+});
+export const categoryTargetsResponseSchema = z.object({
+  targets: z.array(categoryTargetSchema),
+});
+
 // ── Goals ───────────────────────────────────────────────────────────────────
 
 export const goalTypeSchema = z.enum(["savings", "emergency_fund", "sinking_fund", "debt_payoff"]);
@@ -665,9 +692,32 @@ export const clientCustomSummarySchema = z.object({
   })),
 });
 
+/** Envelope roster rollup — present only when method === 'envelope'. All
+ *  balances are DERIVED live (funded + carry_in − netSpend) per the
+ *  never-persist-a-computed-balance invariant; carry totals may be NEGATIVE
+ *  (strict carry semantics). */
+export const clientEnvelopeSummarySchema = z.object({
+  envelopeCount:        z.number(),
+  fundedTotalCents:     z.number(),
+  /** Net carry into the current month across envelopes — may be negative. */
+  carryInTotalCents:    z.number(),
+  spentThisMonthCents:  z.number(),
+  /** funded + carryIn − spent across envelopes — may be negative. */
+  remainingTotalCents:  z.number(),
+  /** Envelopes whose net month spend exceeds (funded + carry_in) × 1.05. */
+  envelopesOverBudget:  z.number(),
+  /** Top-3 envelopes by funded $ — drives the client-card mini-bars. */
+  topEnvelopes: z.array(z.object({
+    name:           z.string(),
+    availableCents: z.number(),
+    spentCents:     z.number(),
+  })),
+});
+
 /** Per-client rollup on the coach roster. `planAhead` / `zeroBased` /
- *  `fiftyThirtyTwenty` / `custom` are present only for their own method — the
- *  shape supports future methods without breaking the contract. */
+ *  `fiftyThirtyTwenty` / `custom` / `payYourselfFirst` / `envelope` are
+ *  present only for their own method — the shape supports future methods
+ *  without breaking the contract. */
 export const clientBudgetSummarySchema = z.object({
   method:           budgetMethodSchema.nullable(),
   setupComplete:    z.boolean(),
@@ -684,6 +734,7 @@ export const clientBudgetSummarySchema = z.object({
   fiftyThirtyTwenty: clientFiftyThirtyTwentySummarySchema.optional(),
   custom: clientCustomSummarySchema.optional(),
   payYourselfFirst: clientPayYourselfFirstSummarySchema.optional(),
+  envelope: clientEnvelopeSummarySchema.optional(),
 });
 
 /** GET /api/coach/clients/[clientId]/budget-setup — method-aware detail. */
@@ -765,6 +816,27 @@ export const clientBudgetSetupResponseSchema = z.object({
     /** Coaching cue: 60+ days on PYF with the transfer detected 2+ months in
      *  a row — a good time to introduce a more structured method. */
     upgradeCue: z.boolean(),
+  }).optional(),
+  /** Envelope detail: per-envelope funded/carry/spent/remaining (all balances
+   *  derived live — never persisted) plus the unmapped review count.
+   *  .optional() per the mobile backward-compat rule. */
+  envelope: z.object({
+    envelopes: z.array(z.object({
+      id:             z.string(),
+      name:           z.string(),
+      fundedCents:    z.number(),
+      /** May be NEGATIVE — strict carry semantics. */
+      carryInCents:   z.number(),
+      availableCents: z.number(),
+      spentCents:     z.number(),
+      remainingCents: z.number(),
+    })),
+    fundedTotalCents:    z.number(),
+    carryInTotalCents:   z.number(),
+    spentThisMonthCents: z.number(),
+    remainingTotalCents: z.number(),
+    /** Current-month spend with no envelope yet (awaiting AI/manual review). */
+    unmappedCount: z.number(),
   }).optional(),
   /** Per-client method override on the coach connection (null = none).
    *  .optional() per the mobile backward-compat rule. */
@@ -1180,6 +1252,18 @@ export const budgetTargetsStateResponseSchema = z.object({
       sortOrder: z.number(),
     })),
   }).nullable(),
+  /** Envelope post-setup editor state — funding edits affect FUTURE months
+   *  only (the current month's ledger snapshot is frozen). `.optional()` so
+   *  app builds that predate it keep parsing. */
+  envelope: z.object({
+    envelopes: z.array(z.object({
+      id:                  z.string(),
+      name:                z.string(),
+      color:               customColorRampSchema.nullable(),
+      monthlyFundingCents: z.number(),
+      sortOrder:           z.number(),
+    })),
+  }).nullable().optional(),
 });
 
 /** DELETE /api/settings/budget/zero-based/categories/[id] — Gap 13 deletion
@@ -1491,6 +1575,8 @@ export type CategoryRulesResponse  = z.infer<typeof categoryRulesResponseSchema>
 export type WealthBuildingResponse = z.infer<typeof wealthBuildingSchema>;
 export type BudgetRowResponse      = z.infer<typeof budgetRowSchema>;
 export type BudgetsResponse        = z.infer<typeof budgetsResponseSchema>;
+export type CategoryTargetResponse  = z.infer<typeof categoryTargetSchema>;
+export type CategoryTargetsResponse = z.infer<typeof categoryTargetsResponseSchema>;
 export type GoalType               = z.infer<typeof goalTypeSchema>;
 export type GoalProjectionResponse = z.infer<typeof goalProjectionSchema>;
 export type GoalResponse           = z.infer<typeof goalSchema>;
@@ -1586,6 +1672,7 @@ export type FiftyThirtyTwentySummaryResponse       = z.infer<typeof fiftyThirtyT
 export type PayYourselfFirstTargetTypeWire     = z.infer<typeof pyfTargetTypeSchema>;
 export type PayYourselfFirstTransferStatusWire = z.infer<typeof pyfTransferStatusSchema>;
 export type ClientPayYourselfFirstSummaryResponse = z.infer<typeof clientPayYourselfFirstSummarySchema>;
+export type ClientEnvelopeSummaryResponse = z.infer<typeof clientEnvelopeSummarySchema>;
 export type PayYourselfFirstSetupStateResponse    = z.infer<typeof payYourselfFirstSetupStateResponseSchema>;
 export type BudgetTargetsStateResponse            = z.infer<typeof budgetTargetsStateResponseSchema>;
 export type ZeroBasedCategoryDeleteResponse       = z.infer<typeof zeroBasedCategoryDeleteResponseSchema>;

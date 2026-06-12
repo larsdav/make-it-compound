@@ -105,6 +105,7 @@ export default function FiftyThirtyTwentyDashboard() {
   const [data, setData] = useState<FiftyThirtyTwentySummaryResponse | null>(null);
   const [failed, setFailed] = useState(false);
   const [assigning, setAssigning] = useState<string | null>(null);
+  const [assignError, setAssignError] = useState<string | null>(null);
 
   const load = useCallback((skipMapping: boolean) => {
     fetch(`/api/fifty-thirty-twenty/summary${skipMapping ? "?map=0" : ""}`)
@@ -115,16 +116,42 @@ export default function FiftyThirtyTwentyDashboard() {
 
   useEffect(() => { load(false); }, [load]);
 
-  async function assign(transactionId: string, bucket: string) {
-    if (!bucket) return;
+  async function assign(transactionId: string, bucketRaw: string) {
+    if (!bucketRaw || !data) return;
+    const bucket = bucketRaw as FiftyThirtyTwentySummaryResponse["buckets"][number]["bucket"];
+    const txn = data.transactions.find((t) => t.id === transactionId);
+    if (!txn || txn.bucket === bucket) return;
+    // Optimistic: flip the pill + move the amount between bucket rings
+    // immediately; the post-success reload reconciles with server truth and
+    // a failure restores the snapshot (2026-06-12 audit — Gap 14 §4.1).
+    const previous = data;
+    const income = data.monthlyIncomeCents;
+    setAssignError(null);
     setAssigning(transactionId);
+    setData({
+      ...data,
+      buckets: data.buckets.map((b) => {
+        let actual = b.actualCents;
+        if (b.bucket === txn.bucket) actual -= txn.amountCents;
+        if (b.bucket === bucket)     actual += txn.amountCents;
+        if (actual === b.actualCents) return b;
+        return { ...b, actualCents: actual, actualPct: income ? Math.round((actual / income) * 100) : b.actualPct };
+      }),
+      transactions: data.transactions.map((t) =>
+        t.id === transactionId ? { ...t, bucket, source: "manual" as const } : t,
+      ),
+    });
     try {
       const res = await fetch("/api/fifty-thirty-twenty/mappings", {
         method:  "POST",
         headers: { "Content-Type": "application/json" },
         body:    JSON.stringify({ transactionId, bucket }),
       });
-      if (res.ok) load(true);
+      if (!res.ok) throw new Error(String(res.status));
+      load(true);
+    } catch {
+      setData(previous);
+      setAssignError("Couldn't save that bucket — try again.");
     } finally {
       setAssigning(null);
     }
@@ -232,6 +259,9 @@ export default function FiftyThirtyTwentyDashboard() {
         <p className="text-xs font-semibold text-gray-500 dark:text-ink-50/65 uppercase tracking-wider mb-2">
           Recent transactions
         </p>
+        {assignError && (
+          <p className="text-xs text-rose-600 dark:text-rose-400 mb-2" role="alert">{assignError}</p>
+        )}
         {data.transactions.length === 0 ? (
           <p className="text-sm text-gray-500 dark:text-ink-50/65">No spending yet this month.</p>
         ) : (

@@ -15,6 +15,8 @@ export const queryKeys = {
   budget: {
     all: ["budget"] as const,
     month: (month: string) => ["budget", month] as const,
+    /** GET /api/budget/targets — category sinking-fund targets. */
+    targets: ["budget", "targets"] as const,
   },
   transactions: {
     all: ["transactions"] as const,

@@ -22,6 +22,12 @@ export {
 } from "./transactions";
 
 export {
+  canLearnRule,
+  dbLearnCategoryRuleAndBackApply,
+} from "./category-rule-learn";
+export type { RuleLearnSource } from "./category-rule-learn";
+
+export {
   dbUpdateCategory,
   dbArchiveCategory,
 } from "./categories";
@@ -40,6 +46,12 @@ export {
   dbCoverFromCategory,
   dbDeleteBudget,
 } from "./budgets";
+
+export {
+  dbSetCategoryTarget,
+  dbRemoveCategoryTarget,
+} from "./category-targets";
+export type { CategoryTargetData } from "./category-targets";
 
 export {
   dbApplyRoundupToGoal,

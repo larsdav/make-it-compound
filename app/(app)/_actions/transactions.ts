@@ -9,8 +9,7 @@ import { requireRequestUser } from "@/lib/auth/request-user";
 import { getHouseholdKey, getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import { invalidateRecurringCaches } from "@/lib/recurring";
 import { resolveManualCategoryId } from "@/lib/transfers/auto-tag";
-import { normalizeMerchant, isUsableRuleKey } from "@/lib/merchants/normalize";
-import { isPaymentNetwork } from "@/lib/merchants/variable-spend";
+import { canLearnRule, dbLearnCategoryRuleAndBackApply } from "@/lib/mutations";
 import { uuid as uuidSchema } from "@/schemas/primitives";
 import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
 import { ledgerForUser } from "@/lib/db/ledger";
@@ -70,181 +69,19 @@ export async function updateTransactionCategory(
 
   // Auto-learn: when the user moves a transaction to a real category, create
   // or replace a household-scoped category_rule and back-apply across the
-  // household. Two write paths, picked by what Enrich has populated:
-  //
-  //   1. ENTITY-KEYED (preferred). When merchant_entity_id is set, we write
-  //      the rule with entity_id (+ counterparty_entity_id for pass-throughs).
-  //      Future syncs match on Plaid's stable entity, not our regex-derived
-  //      normalized string — robust across description jitter.
-  //
-  //   2. PATTERN-KEYED (legacy fallback). When the row hasn't been enriched
-  //      yet, fall back to the migration-0019 (pattern_normalized, amount_cents)
-  //      shape. The matcher reads both; whichever is set wins per its pass
-  //      order (entity > pattern). On the next sync after enrich-drain the
-  //      row picks up entity_id and the pattern rule becomes unreachable
-  //      (which is fine — it stays as audit history).
-  const normalizedKey = normalizeMerchant(rawMerchant);
-  // Only payment-network wires (Venmo, Zelle, Cash App, PayPal, Apple
-  // Cash) bind to amount — there a single merchant string covers rent,
-  // daycare, gifts, and reimbursements, so the amount is the only thing
-  // that distinguishes them. Retailers (Amazon, Walmart…) and ordinary
-  // merchants get one merchant-wide rule. Avoids exploding category_rules
-  // with one row per amount the user has ever seen at Walmart.
-  const isWire        = isPaymentNetwork(normalizedKey);
-  const ruleAmount    = isWire && amountCents !== 0 ? amountCents : null;
-  const useEntityKey  = entityId != null;
-
-  if (applyToAll && category_id && (useEntityKey || isUsableRuleKey(normalizedKey))) {
+  // household. The write path (entity-keyed vs legacy pattern-keyed, wire
+  // amount binding) lives in the shared helper so the REST mirror
+  // (`PATCH /api/transactions/[id]` with createRule) behaves identically.
+  if (applyToAll && category_id && canLearnRule({ rawMerchant, entityId })) {
     try {
-      const { householdId } = await getHouseholdKey(user.id, env);
-
-      if (useEntityKey) {
-        // Entity-keyed write. (scope, entity_id, counterparty_entity_id)
-        // is the unique tuple — upsert by deleting any conflicting row
-        // first, then inserting. SQLite has no INSERT … ON CONFLICT for
-        // partial unique indexes that include COALESCE(), so we do this
-        // in two steps.
-        const cpForUnique = counterpartyEntityId ?? "";
-        const existing = householdId
-          ? await core
-              .prepare(`SELECT id FROM category_rules
-                        WHERE household_id = ? AND entity_id = ?
-                          AND COALESCE(counterparty_entity_id, '') = ?
-                        LIMIT 1`)
-              .bind(householdId, entityId, cpForUnique)
-              .first<{ id: string }>()
-          : await core
-              .prepare(`SELECT id FROM category_rules
-                        WHERE user_id = ? AND (household_id IS NULL)
-                          AND entity_id = ?
-                          AND COALESCE(counterparty_entity_id, '') = ?
-                        LIMIT 1`)
-              .bind(user.id, entityId, cpForUnique)
-              .first<{ id: string }>();
-
-        if (existing) {
-          await core
-            .prepare(`UPDATE category_rules SET category_id = ?, match_type = 'contains' WHERE id = ?`)
-            .bind(category_id, existing.id)
-            .run();
-        } else {
-          await core
-            .prepare(
-              `INSERT INTO category_rules
-                 (id, user_id, household_id, pattern, pattern_normalized,
-                  match_type, category_id, entity_id, counterparty_entity_id)
-               VALUES (?, ?, ?, ?, ?, 'contains', ?, ?, ?)`,
-            )
-            .bind(
-              crypto.randomUUID(), user.id, householdId,
-              rawMerchant.trim(), normalizedKey || rawMerchant.trim().toUpperCase(),
-              category_id, entityId, counterpartyEntityId,
-            )
-            .run();
-        }
-      } else {
-        // Legacy pattern-keyed path. Lookup keyed on (scope, pattern, amount)
-        // per migration 0019. Pass-through merchants bind to the exact amount;
-        // normal merchants use amount=NULL.
-        const existing = householdId
-          ? await core
-              .prepare(`SELECT id FROM category_rules
-                        WHERE household_id = ? AND pattern_normalized = ?
-                          AND ((? IS NULL AND amount_cents IS NULL) OR amount_cents = ?)
-                        LIMIT 1`)
-              .bind(householdId, normalizedKey, ruleAmount, ruleAmount)
-              .first<{ id: string }>()
-          : await core
-              .prepare(`SELECT id FROM category_rules
-                        WHERE user_id = ? AND (household_id IS NULL)
-                          AND pattern_normalized = ?
-                          AND ((? IS NULL AND amount_cents IS NULL) OR amount_cents = ?)
-                        LIMIT 1`)
-              .bind(user.id, normalizedKey, ruleAmount, ruleAmount)
-              .first<{ id: string }>();
-
-        if (existing) {
-          await core
-            .prepare(`UPDATE category_rules SET category_id = ?, match_type = 'contains' WHERE id = ?`)
-            .bind(category_id, existing.id)
-            .run();
-        } else {
-          await core
-            .prepare(
-              `INSERT INTO category_rules
-                 (id, user_id, household_id, pattern, pattern_normalized,
-                  match_type, category_id, amount_cents)
-               VALUES (?, ?, ?, ?, ?, 'contains', ?, ?)`,
-            )
-            .bind(crypto.randomUUID(), user.id, householdId, rawMerchant.trim(), normalizedKey, category_id, ruleAmount)
-            .run();
-        }
-      }
-
-      // Back-apply to every other matching transaction in the scope.
-      //   • Entity-keyed: indexed match on (user_id, merchant_entity_id)
-      //     and (when set) counterparty_entity_id. Replaces the prior
-      //     LIKE-on-uppercased-merchant scan with an O(log n) lookup.
-      //   • Pattern-keyed: fall back to the legacy LIKE scan.
-      const scope = await getHouseholdReadScope(user.id, env);
-      const sc = householdScopeSql(scope, "user_id");
-
-      if (useEntityKey) {
-        if (counterpartyEntityId) {
-          await ledger
-            .prepare(
-              `UPDATE transactions SET category_id = ?,
-                 ai_confidence = 'high',
-                 category_source = 'rule',
-                 updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-               WHERE ${sc.whereClause} AND id != ?
-                 AND merchant_entity_id     = ?
-                 AND counterparty_entity_id = ?`,
-            )
-            .bind(category_id, ...sc.binds, id, entityId, counterpartyEntityId)
-            .run();
-        } else {
-          await ledger
-            .prepare(
-              `UPDATE transactions SET category_id = ?,
-                 ai_confidence = 'high',
-                 category_source = 'rule',
-                 updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-               WHERE ${sc.whereClause} AND id != ?
-                 AND merchant_entity_id = ?`,
-            )
-            .bind(category_id, ...sc.binds, id, entityId)
-            .run();
-        }
-      } else {
-        const likePattern = `%${normalizedKey}%`;
-        if (isWire && ruleAmount !== null) {
-          await ledger
-            .prepare(
-              `UPDATE transactions SET category_id = ?,
-                 ai_confidence = 'high',
-                 category_source = 'rule',
-                 updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-               WHERE ${sc.whereClause} AND id != ?
-                 AND amount_cents = ?
-                 AND (UPPER(merchant_name) LIKE ? OR UPPER(name) LIKE ?)`,
-            )
-            .bind(category_id, ...sc.binds, id, ruleAmount, likePattern, likePattern)
-            .run();
-        } else {
-          await ledger
-            .prepare(
-              `UPDATE transactions SET category_id = ?,
-                 ai_confidence = 'high',
-                 category_source = 'rule',
-                 updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-               WHERE ${sc.whereClause} AND id != ?
-                 AND (UPPER(merchant_name) LIKE ? OR UPPER(name) LIKE ?)`,
-            )
-            .bind(category_id, ...sc.binds, id, likePattern, likePattern)
-            .run();
-        }
-      }
+      await dbLearnCategoryRuleAndBackApply(core, ledger, user.id, env, {
+        transactionId:        id,
+        categoryId:           category_id,
+        rawMerchant,
+        amountCents,
+        entityId,
+        counterpartyEntityId,
+      });
     } catch {
       // Rule creation is best-effort — don't fail the user's category
       // change just because the rule write hit a hiccup.

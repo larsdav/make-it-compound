@@ -9,6 +9,11 @@
  *   op "set_frequency" — pin the billing cadence; exactly one of
  *                        frequencyMonths (1–24) / frequencyDays (1–366), or
  *                        neither to clear the pin back to auto.
+ *   op "snooze_stale"  — dismiss the "Possibly cancelled" badge for one
+ *                        detection cycle (subscriptions page). Mirrors the
+ *                        web `snoozeStaleSubscription` Server Action; the
+ *                        snooze window derives from the merchant's cadence
+ *                        (frequencyMonths required, frequencyDays optional).
  *
  * Calls the SAME lib/recurring-overrides helpers as the Server Actions
  * (they normalize the merchant key internally) and busts the recurring
@@ -23,9 +28,11 @@ import {
   setRecurringOverride,
   clearRecurringOverride,
   setRecurringFrequency,
+  setStaleSnoozed,
   type FrequencyValue,
 } from "@/lib/recurring-overrides";
 import { invalidateRecurringCaches } from "@/lib/recurring";
+import { auditAction } from "@/lib/audit";
 import { unauthorized, badRequest, apiError, serverError } from "@/lib/api-error";
 import { logger } from "@/lib/log";
 
@@ -33,10 +40,14 @@ const log = logger.child({ module: "api.recurring-overrides" });
 
 const bodySchema = z.object({
   merchantKey: z.string().min(1).max(256),
-  op: z.enum(["exclude", "clear", "set_frequency"]),
-  /** set_frequency only — 1–24 months. Mutually exclusive with frequencyDays. */
-  frequencyMonths: z.number().int().min(1).max(24).optional(),
-  /** set_frequency only — 1–366 days (7 = weekly, 14 = biweekly). */
+  op: z.enum(["exclude", "clear", "set_frequency", "snooze_stale"]),
+  /**
+   * set_frequency: 1–24 months, mutually exclusive with frequencyDays.
+   * snooze_stale: REQUIRED (1–36) — the merchant's known cadence; the snooze
+   * window is derived from it (gap × 1.5 + 7 days), matching the web action.
+   */
+  frequencyMonths: z.number().int().min(1).max(36).optional(),
+  /** set_frequency: 1–366 days (7 = weekly, 14 = biweekly). snooze_stale: optional day-based cadence. */
   frequencyDays: z.number().int().min(1).max(366).optional(),
 });
 
@@ -57,6 +68,14 @@ export async function POST(request: NextRequest): Promise<Response> {
   if (op === "set_frequency" && frequencyMonths !== undefined && frequencyDays !== undefined) {
     return apiError(400, "Pick a months- or days-based cadence, not both.", { code: "invalid_frequency" });
   }
+  // set_frequency keeps its original 1–24 month pin range (the wider schema
+  // bound exists for snooze_stale, which accepts up to 36 like the web action).
+  if (op === "set_frequency" && frequencyMonths !== undefined && frequencyMonths > 24) {
+    return apiError(400, "Cadence pins go up to 24 months.", { code: "invalid_frequency" });
+  }
+  if (op === "snooze_stale" && frequencyMonths === undefined) {
+    return apiError(400, "frequencyMonths is required to snooze.", { code: "invalid_frequency" });
+  }
 
   const env = await getEnvAsync();
   try {
@@ -64,6 +83,15 @@ export async function POST(request: NextRequest): Promise<Response> {
       await setRecurringOverride(user.id, merchantKey, "exclude", env);
     } else if (op === "clear") {
       await clearRecurringOverride(user.id, merchantKey, env);
+    } else if (op === "snooze_stale") {
+      await setStaleSnoozed(user.id, merchantKey, frequencyMonths as number, frequencyDays ?? null, env);
+      void auditAction({
+        userId:       user.id,
+        action:       "recurring.override_set",
+        resourceType: "recurring_override",
+        success:      true,
+        metadata:     { merchant: merchantKey, snooze: true },
+      });
     } else {
       const frequency: FrequencyValue =
         frequencyMonths !== undefined

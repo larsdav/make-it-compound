@@ -119,6 +119,56 @@ export async function dbReplaceEnvelopes(
   return envelopes.reduce((sum, e) => sum + e.monthlyFundingCents, 0);
 }
 
+/** Insert one envelope post-setup (Gap-13-style edit — never the onboarding
+ *  clean replace). The new envelope joins the carry chain at carry_in = 0 on
+ *  the next lazy roll; no ledger row is written here. Returns the new id. */
+export async function dbInsertEnvelope(
+  db: D1Queryable,
+  userId: string,
+  envelope: { name: string; color: string | null; monthlyFundingCents: number },
+): Promise<string> {
+  const id = crypto.randomUUID();
+  const maxRow = await db
+    .prepare(`SELECT COALESCE(MAX(sort_order), -1) AS m FROM envelope_buckets WHERE user_id = ? AND deleted_at IS NULL`)
+    .bind(userId)
+    .first<{ m: number }>();
+  await db
+    .prepare(
+      `INSERT INTO envelope_buckets (id, user_id, name, color, monthly_funding_cents, sort_order)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+    )
+    .bind(id, userId, envelope.name, envelope.color, envelope.monthlyFundingCents, (maxRow?.m ?? -1) + 1)
+    .run();
+  return id;
+}
+
+/** Patch one ACTIVE envelope post-setup. A funding change affects FUTURE
+ *  months only — the current month's envelope_ledger.funded_cents snapshot is
+ *  frozen by contract and deliberately not touched. Returns false when the
+ *  row doesn't exist for this user or is soft-deleted. */
+export async function dbUpdateEnvelope(
+  db: D1Queryable,
+  userId: string,
+  envelopeId: string,
+  patch: { name?: string; color?: string | null; monthlyFundingCents?: number },
+): Promise<boolean> {
+  const sets: string[] = [];
+  const binds: unknown[] = [];
+  if (patch.name !== undefined)                { sets.push("name = ?");                  binds.push(patch.name); }
+  if (patch.color !== undefined)               { sets.push("color = ?");                 binds.push(patch.color); }
+  if (patch.monthlyFundingCents !== undefined) { sets.push("monthly_funding_cents = ?"); binds.push(patch.monthlyFundingCents); }
+  if (sets.length === 0) return false;
+  const result = await db
+    .prepare(
+      `UPDATE envelope_buckets
+       SET ${sets.join(", ")}, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+       WHERE user_id = ? AND id = ? AND deleted_at IS NULL`,
+    )
+    .bind(...binds, userId, envelopeId)
+    .run();
+  return (result.meta?.changes ?? 0) > 0;
+}
+
 /** Soft delete — ledger rows and mappings are deliberately left in place
  *  ("Archived envelope"). Returns false when the row doesn't exist for this
  *  user or is already deleted. */
@@ -511,4 +561,75 @@ export async function computeEnvelopeSpendForUsers(
     }
   }
   return out;
+}
+
+// ── Month overview (coach surfaces) ──────────────────────────────────────────
+
+export interface EnvelopeMonthOverviewRow {
+  id: string;
+  name: string;
+  fundedCents: number;
+  /** May be NEGATIVE — strict carry semantics. */
+  carryInCents: number;
+  availableCents: number;
+  spentCents: number;
+  remainingCents: number;
+}
+
+export interface EnvelopeMonthOverview {
+  envelopes: EnvelopeMonthOverviewRow[];
+  fundedTotalCents: number;
+  carryInTotalCents: number;
+  spentThisMonthCents: number;
+  remainingTotalCents: number;
+  /** netSpend > (funded + carry_in) × 1.05 — the status ladder's over rule. */
+  envelopesOverBudget: number;
+  unmappedCount: number;
+}
+
+const OVER_BUDGET_TOLERANCE = 1.05;
+
+/**
+ * The coach roster/detail view of one envelope user's current month — the
+ * SAME derivation as GET /api/envelope/summary (ledger snapshot governs
+ * funded; balances derived live from mapped spend, never persisted) so the
+ * coach can't see a different number than the client's dashboard. Triggers
+ * the lazy roll like any envelope-balance read; no AI mapping pass (coach
+ * reads are passive).
+ */
+export async function buildEnvelopeMonthOverview(
+  env: CompoundEnv,
+  userId: string,
+  monthStart: string,
+): Promise<EnvelopeMonthOverview> {
+  const envelopes = await dbListEnvelopes(env.DB_CORE, userId);
+  const { rows: ledgerRows } = await ensureEnvelopeMonth(env.DB_CORE, env, userId, monthStart);
+  const spend = (await computeEnvelopeSpendForUsers([userId], env, monthStart)).get(userId)
+    ?? { spentByEnvelope: new Map<string, number>(), unmapped: [], sourceByTxn: new Map<string, EnvelopeMappingSource>() };
+
+  const carryByEnvelope = new Map(ledgerRows.map((r) => [r.envelopeId, r]));
+  const rows: EnvelopeMonthOverviewRow[] = envelopes.map((e) => {
+    const ledger = carryByEnvelope.get(e.id);
+    const funded  = ledger?.fundedCents ?? e.monthlyFundingCents;
+    const carryIn = ledger?.carryInCents ?? 0;
+    const spent   = spend.spentByEnvelope.get(e.id) ?? 0;
+    return {
+      id:             e.id,
+      name:           e.name,
+      fundedCents:    funded,
+      carryInCents:   carryIn,
+      availableCents: funded + carryIn,
+      spentCents:     spent,
+      remainingCents: funded + carryIn - spent,
+    };
+  });
+  return {
+    envelopes:           rows,
+    fundedTotalCents:    rows.reduce((s, r) => s + r.fundedCents, 0),
+    carryInTotalCents:   rows.reduce((s, r) => s + r.carryInCents, 0),
+    spentThisMonthCents: rows.reduce((s, r) => s + r.spentCents, 0),
+    remainingTotalCents: rows.reduce((s, r) => s + r.remainingCents, 0),
+    envelopesOverBudget: rows.filter((r) => r.spentCents > r.availableCents * OVER_BUDGET_TOLERANCE).length,
+    unmappedCount:       spend.unmapped.length,
+  };
 }

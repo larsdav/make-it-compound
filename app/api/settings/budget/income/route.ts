@@ -11,6 +11,8 @@
  *   • Plan Ahead / zero-based — category/bucket amounts are user-set dollars;
  *     only the income (and therefore the remaining/unassigned display) moves.
  *     The zero-based client shows a "review your categories" hint after save.
+ *   • Envelope — funding amounts are user-set dollars; the stored
+ *     unfunded_income_cents rollup is recomputed from the new income.
  */
 
 import { NextResponse, type NextRequest } from "next/server";
@@ -22,6 +24,7 @@ import { auditAction } from "@/lib/audit";
 import { logger } from "@/lib/log";
 import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
 import { dbGetBudgetSetup, dbUpsertBudgetSetup } from "@/lib/budget-methods/setup";
+import { refreshEnvelopeRollup } from "@/lib/budget-methods/envelope/setup";
 import { payYourselfFirstTargetCents } from "@/lib/budget-methods/types";
 import { requireBudgetOwner } from "@/lib/budget-methods/household";
 
@@ -74,6 +77,12 @@ export async function PATCH(req: NextRequest) {
         budgetMethod:       setup.budgetMethod,
         monthlyIncomeCents: incomeCents,
       });
+      // Envelope keeps a stored unfunded_income_cents rollup (= income −
+      // Σ funding) — recompute it with the new income (PYF rule: derived
+      // values are recomputed on every save, never trusted stale).
+      if (setup.budgetMethod === "envelope") {
+        await refreshEnvelopeRollup(core, user.id, incomeCents);
+      }
     }
 
     void auditAction({

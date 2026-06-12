@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { getApiUser } from "@/lib/auth/api-user";
+import { auditAction } from "@/lib/audit";
 import { getEnvAsync } from "@/lib/cf-context";
 import { apiError } from "@/lib/api-error";
 
@@ -25,7 +26,7 @@ export async function PATCH(
   if (!user) return apiError(401, "Unauthorized");
 
   const { categoryId } = await params;
-  if (!categoryId) return apiError(400, "Missing categoryId");
+  if (!z.string().uuid().safeParse(categoryId).success) return apiError(400, "Invalid categoryId");
 
   let body: z.infer<typeof schema>;
   try {
@@ -48,6 +49,15 @@ export async function PATCH(
     .prepare("UPDATE categories SET tax_line = ? WHERE id = ? AND user_id = ?")
     .bind(body.taxLine ?? null, categoryId, user.id)
     .run();
+
+  void auditAction({
+    userId:       user.id,
+    action:       "category.tax_line_set",
+    resourceType: "category",
+    resourceId:   categoryId,
+    success:      true,
+    metadata:     { taxLine: body.taxLine ?? null },
+  });
 
   return NextResponse.json({ ok: true });
 }

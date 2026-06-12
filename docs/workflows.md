@@ -38,8 +38,11 @@ in isolation instead of restarting the whole run.
 The durable, checkpointed **initial transaction sync** for a freshly-linked (or
 re-linked) bank — the default onboarding path. Triggered from
 [`lib/plaid/trigger-initial-sync.ts`](../lib/plaid/trigger-initial-sync.ts) with
-instance id `plaid-onboard-${userId}-${itemId}-${Date.now()}` (unique per
-trigger, so a re-link genuinely re-syncs rather than dedup-skipping). If the
+instance id `plaid-onboard-${userId}-${itemId.slice(0, 12)}-${Date.now().toString(36)}`
+(unique per trigger, so a re-link genuinely re-syncs rather than dedup-skipping;
+the item_id is truncated because Workflows caps user-provided ids at 100 chars —
+the full UUID + full ~37-char item_id + timestamp exceeded it and every create()
+threw `instance.invalid_id`, silently degrading to the queue path). If the
 binding isn't deployed in an env, it falls back to the `PLAID_QUEUE`
 `initial_link` message. **Only onboarding** uses the workflow; ongoing
 webhook-driven `/sync` deltas keep using the queue.

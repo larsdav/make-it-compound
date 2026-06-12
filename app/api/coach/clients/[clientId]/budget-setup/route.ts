@@ -33,6 +33,7 @@ import {
 } from "@/lib/budget-methods/zero-based/setup";
 import { computeFiftyThirtyTwentySpendForUsers, emptyBucketSpend } from "@/lib/budget-methods/fifty-thirty-twenty/setup";
 import { buildCustomMonthSummary } from "@/lib/budget-methods/custom/summary";
+import { buildEnvelopeMonthOverview } from "@/lib/budget-methods/envelope/setup";
 import {
   computePayYourselfFirstActivityForUsers,
   dbListOpenFlaggedTransactions,
@@ -209,6 +210,27 @@ export async function GET(
           flaggedAt:     f.flaggedAt,
         })),
         upgradeCue,
+      };
+    }
+    if (setup.budgetMethod === "envelope") {
+      // Derived live (lazy roll included) via the same builder as the roster
+      // — never a persisted balance, per the envelope contract.
+      const overview = await buildEnvelopeMonthOverview(env, clientId, monthStart);
+      body.envelope = {
+        envelopes: overview.envelopes.map((e) => ({
+          id:             e.id,
+          name:           e.name,
+          fundedCents:    e.fundedCents,
+          carryInCents:   e.carryInCents,
+          availableCents: e.availableCents,
+          spentCents:     e.spentCents,
+          remainingCents: e.remainingCents,
+        })),
+        fundedTotalCents:    overview.fundedTotalCents,
+        carryInTotalCents:   overview.carryInTotalCents,
+        spentThisMonthCents: overview.spentThisMonthCents,
+        remainingTotalCents: overview.remainingTotalCents,
+        unmappedCount:       overview.unmappedCount,
       };
     }
     if (setup.budgetMethod === "custom") {

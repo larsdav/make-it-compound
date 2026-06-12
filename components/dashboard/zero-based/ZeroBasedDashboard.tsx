@@ -30,6 +30,7 @@ export default function ZeroBasedDashboard() {
   const [data, setData] = useState<ZeroBasedSummaryResponse | null>(null);
   const [failed, setFailed] = useState(false);
   const [assigning, setAssigning] = useState<string | null>(null);
+  const [assignError, setAssignError] = useState<string | null>(null);
 
   const load = useCallback((skipMapping: boolean) => {
     fetch(`/api/zero-based/summary${skipMapping ? "?map=0" : ""}`)
@@ -41,15 +42,35 @@ export default function ZeroBasedDashboard() {
   useEffect(() => { load(false); }, [load]);
 
   async function assign(transactionId: string, categoryId: string) {
-    if (!categoryId) return;
+    if (!categoryId || !data) return;
+    const previous = data;
+    const txn = data.unmapped.find((t) => t.id === transactionId);
+    if (!txn) return;
+    // Optimistic: move the transaction onto the category immediately; the
+    // post-success reload reconciles with server truth, and a failure
+    // restores the snapshot (2026-06-12 audit — Gap 14 §4.1).
+    setAssignError(null);
     setAssigning(transactionId);
+    setData({
+      ...data,
+      unmapped: data.unmapped.filter((t) => t.id !== transactionId),
+      categories: data.categories.map((c) =>
+        c.id === categoryId
+          ? { ...c, spentCents: c.spentCents + txn.amountCents, remainingCents: c.remainingCents - txn.amountCents }
+          : c,
+      ),
+    });
     try {
       const res = await fetch("/api/zero-based/mappings", {
         method:  "POST",
         headers: { "Content-Type": "application/json" },
         body:    JSON.stringify({ transactionId, categoryId }),
       });
-      if (res.ok) load(true);
+      if (!res.ok) throw new Error(String(res.status));
+      load(true);
+    } catch {
+      setData(previous);
+      setAssignError("Couldn't save that category — try again.");
     } finally {
       setAssigning(null);
     }
@@ -176,6 +197,9 @@ export default function ZeroBasedDashboard() {
           <p className="text-xs font-semibold text-gray-500 dark:text-ink-50/65 uppercase tracking-wider mb-2">
             Needs a category ({data.unmapped.length})
           </p>
+          {assignError && (
+            <p className="text-xs text-rose-600 dark:text-rose-400 mb-2" role="alert">{assignError}</p>
+          )}
           <ul className="space-y-2">
             {data.unmapped.slice(0, 8).map((t) => (
               <li key={t.id} className="flex items-center gap-3 text-sm">

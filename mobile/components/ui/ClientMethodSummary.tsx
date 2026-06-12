@@ -162,6 +162,37 @@ export function ClientMethodSummary({ summary }: ClientMethodSummaryProps) {
     );
   }
 
+  if (summary.method === "envelope" && summary.envelope) {
+    const e = summary.envelope;
+    const available = e.fundedTotalCents + e.carryInTotalCents;
+    const over = e.remainingTotalCents < 0;
+    return (
+      <View className="mt-1.5">
+        <Text className="font-sans text-xs text-muted-foreground" numberOfLines={1}>
+          {methodLabel} · {e.envelopeCount} envelopes ·{" "}
+          <Text style={{ color: over ? colors.danger : colors.foreground }}>
+            {formatCurrency(e.spentThisMonthCents, { compact: true })}
+          </Text>{" "}
+          of {formatCurrency(Math.max(0, available), { compact: true })}
+          {e.envelopesOverBudget > 0 ? (
+            <Text style={{ color: colors.danger }}> · {e.envelopesOverBudget} over</Text>
+          ) : null}
+          {e.carryInTotalCents < 0 ? (
+            <Text style={{ color: colors.warning }}>
+              {" "}· −{formatCurrency(Math.abs(e.carryInTotalCents), { compact: true })} carried
+            </Text>
+          ) : null}
+        </Text>
+        <MiniBar
+          segments={[
+            { cents: Math.min(e.spentThisMonthCents, Math.max(0, available)), color: over ? colors.danger : colors.success },
+            { cents: Math.max(0, available - e.spentThisMonthCents), color: colors.muted },
+          ]}
+        />
+      </View>
+    );
+  }
+
   // Method present but its rollup is missing (shape drift / older server) —
   // show the neutral label rather than nothing.
   return (

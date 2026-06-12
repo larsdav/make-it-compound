@@ -2,7 +2,13 @@
  * /api/transactions/[id]
  *
  *   GET    — fetch a single transaction (user-scoped)
- *   PATCH  — update category and/or note. Body: { categoryId?, notes? }
+ *   PATCH  — update category and/or note. Body: { categoryId?, notes?,
+ *            excludedFromRate?, createRule? }. `createRule: true` with a
+ *            real categoryId additionally learns a household category_rule
+ *            from the merchant and back-applies it — the mirror of the web
+ *            "Make this a rule" / always-apply affordance (shared helper:
+ *            lib/mutations/category-rule-learn.ts). Best-effort: a rule
+ *            hiccup never fails the category change itself.
  *
  * The current web app uses Server Actions for these; this API mirror is
  * for mobile and any other non-Next.js client. Both eventually hit the
@@ -16,6 +22,7 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { ledgerForUser } from "@/lib/db/ledger";
 import { unauthorized, badRequest, notFound, serverError } from "@/lib/api-error";
 import { auditAction } from "@/lib/audit";
+import { dbLearnCategoryRuleAndBackApply } from "@/lib/mutations";
 import { invalidateRecurringCaches } from "@/lib/recurring";
 import { detectUnauthorizedAccess } from "@/lib/anomaly";
 import { logger } from "@/lib/log";
@@ -29,6 +36,9 @@ const patchSchema = z.object({
   categoryId:       z.union([z.string().uuid(), z.null()]).optional(),
   notes:            z.string().max(2000).optional(),
   excludedFromRate: z.boolean().optional(),
+  /** Learn a category_rule from this merchant and back-apply it (requires a
+   *  non-null categoryId in the same request). */
+  createRule:       z.boolean().optional(),
 });
 
 interface TransactionRow {
@@ -106,9 +116,12 @@ export async function PATCH(
 
   const parsed = patchSchema.safeParse(body);
   if (!parsed.success) return badRequest("Invalid body", parsed.error.flatten());
-  const { categoryId, notes, excludedFromRate } = parsed.data;
+  const { categoryId, notes, excludedFromRate, createRule } = parsed.data;
   if (categoryId === undefined && notes === undefined && excludedFromRate === undefined) {
     return badRequest("At least one of categoryId, notes, excludedFromRate must be provided");
+  }
+  if (createRule && !categoryId) {
+    return badRequest("createRule requires a non-null categoryId in the same request");
   }
 
   const env = await getEnvAsync();
@@ -158,6 +171,37 @@ export async function PATCH(
     success:      true,
     metadata:     { fields: Object.keys(parsed.data) },
   });
+
+  // "Make this a rule" — learn a household category_rule from the merchant
+  // and back-apply it across history (same shared helper as the web Server
+  // Action). Best-effort by contract: a failure here never fails the PATCH.
+  if (createRule && categoryId) {
+    try {
+      const src = await ledgerForUser(user.id, env)
+        .prepare(
+          `SELECT merchant_name, name, amount_cents,
+                  merchant_entity_id, counterparty_entity_id
+           FROM transactions WHERE id = ? AND user_id = ? LIMIT 1`,
+        )
+        .bind(id, user.id)
+        .first<{
+          merchant_name: string | null; name: string; amount_cents: number;
+          merchant_entity_id: string | null; counterparty_entity_id: string | null;
+        }>();
+      if (src) {
+        await dbLearnCategoryRuleAndBackApply(env.DB_CORE, ledgerForUser(user.id, env), user.id, env, {
+          transactionId:        id,
+          categoryId,
+          rawMerchant:          (src.merchant_name ?? src.name) ?? "",
+          amountCents:          src.amount_cents,
+          entityId:             src.merchant_entity_id,
+          counterpartyEntityId: src.counterparty_entity_id,
+        });
+      }
+    } catch (err) {
+      log.warn("rule_learn_failed", { userId: user.id, transactionId: id, err });
+    }
+  }
 
   // Mirror the web Server Action: a recategorization, note, or excluded-from-rate
   // change shifts recurring detection, savings-rate, and the dashboard cashflow/

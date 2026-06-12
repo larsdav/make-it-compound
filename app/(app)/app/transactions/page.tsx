@@ -311,10 +311,10 @@ export default async function TransactionsPage({
   const txns = txnsBase.map((t) => ({ ...t, splits: splitsByTxn[t.id] ?? [] }));
 
   // ── Method bucket chips (method-aware surfaces) ───────────────────────────
-  // For mapping-table methods (zero-based / 50/30/20 / custom) resolve each
-  // page row's bucket so the list shows the same assignment the method
-  // dashboard does. Mapping rows persist under the budget OWNER's user_id
-  // (Gap 2), so the lookup keys off the owner. Plan-ahead's inferred
+  // For mapping-table methods (zero-based / 50/30/20 / custom / envelope)
+  // resolve each page row's bucket so the list shows the same assignment the
+  // method dashboard does. Mapping rows persist under the budget OWNER's
+  // user_id (Gap 2), so the lookup keys off the owner. Plan-ahead's inferred
   // fixed/day-to-day split is dashboard-only (inference, not assignment),
   // and PYF deliberately has no per-transaction method metadata — both skip.
   const methodCtx = await getMethodPageContext(env, userId);
@@ -323,7 +323,8 @@ export default async function TransactionsPage({
   if (
     pageMethod === "zero_based" ||
     pageMethod === "fifty_thirty_twenty" ||
-    pageMethod === "custom"
+    pageMethod === "custom" ||
+    pageMethod === "envelope"
   ) {
     const mappings = await resolveTransactionMappings(
       env,

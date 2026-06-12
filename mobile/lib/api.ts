@@ -26,6 +26,7 @@ import type {
   BudgetTargetsStateResponse,
   BudgetsResponse,
   BudgetPutBody,
+  CategoryTargetsResponse,
   CustomSetupStateResponse,
   CustomSummaryResponse,
   DaytodayAverageResponse,
@@ -393,6 +394,24 @@ export const api = {
       amountCents: number;
       note?: string;
     }) => request<{ id: string }>("/api/budget/cover", { method: "POST", body: body as Json }),
+    /** Category sinking-fund targets ("save $1,200 for Holiday Gifts by
+     *  December"). Progress comes computed server-side — savedCents is the
+     *  category's current-month rollover carry, same as the web panel. */
+    targets: {
+      list: () => request<CategoryTargetsResponse>("/api/budget/targets"),
+      /** One target per category; PUT is create-or-update. */
+      set: (body: {
+        categoryId: string;
+        targetCents: number;
+        targetDate?: string | null;
+        note?: string | null;
+      }) =>
+        request<{ ok: boolean }>("/api/budget/targets", { method: "PUT", body: body as Json }),
+      remove: (categoryId: string) =>
+        request<{ ok: boolean }>(`/api/budget/targets?categoryId=${encodeURIComponent(categoryId)}`, {
+          method: "DELETE",
+        }),
+    },
   },
 
   goals: {
@@ -485,11 +504,14 @@ export const api = {
     /** Mirror of the web bills-page override actions. `exclude` = "this
      *  isn't a bill"; `clear` = undo every override for the merchant;
      *  `set_frequency` pins the cadence (months XOR days; neither = back to
-     *  auto/monthly). The server normalizes the merchant key. Stable error
-     *  code: invalid_frequency. */
+     *  auto/monthly); `snooze_stale` dismisses the "Possibly cancelled"
+     *  badge for one detection cycle (frequencyMonths REQUIRED — the
+     *  merchant's known cadence; the snooze window derives from it). The
+     *  server normalizes the merchant key. Stable error code:
+     *  invalid_frequency. */
     setOverride: (body: {
       merchantKey: string;
-      op: "exclude" | "clear" | "set_frequency";
+      op: "exclude" | "clear" | "set_frequency" | "snooze_stale";
       frequencyMonths?: number;
       frequencyDays?: number;
     }) =>
@@ -796,6 +818,27 @@ export const api = {
           `/api/settings/budget/zero-based/categories/${categoryId}`,
           { method: "DELETE", body: decision ?? {} },
         ),
+      /** Envelope post-setup edits — a funding change applies from NEXT month
+       *  (the current month's ledger snapshot is frozen). Stable codes:
+       *  method_mismatch | envelope_not_found | too_many_envelopes | owner_only. */
+      addEnvelope: (envelope: { name: string; monthlyFundingCents: number }) =>
+        request<{ saved: boolean; id: string }>("/api/settings/budget/envelope/envelopes", {
+          method: "POST",
+          body: envelope,
+        }),
+      updateEnvelope: (
+        envelopeId: string,
+        patch: { name?: string; monthlyFundingCents?: number },
+      ) =>
+        request<Json>(`/api/settings/budget/envelope/envelopes/${envelopeId}`, {
+          method: "PATCH",
+          body: patch,
+        }),
+      /** Always a soft delete — history and mappings are kept ("Archived envelope"). */
+      archiveEnvelope: (envelopeId: string) =>
+        request<Json>(`/api/settings/budget/envelope/envelopes/${envelopeId}`, {
+          method: "DELETE",
+        }),
     },
 
     planAhead: {

@@ -32,8 +32,11 @@ export async function triggerInitialSync(
       // stable id would dedupe and skip the second link's fresh pull).
       // userId is prefixed (pseudonymous UUID, same as we log) so instances
       // are greppable by user in the Workflows dashboard — no PII in the id.
+      // Workflows caps user-provided ids at 100 chars; the full Plaid item_id
+      // (~37 chars) on top of the UUID + timestamp blew past it and every
+      // create() failed with `instance.invalid_id` (full id lives in params).
       await env.WORKFLOW_PLAID_ONBOARDING.create({
-        id: `plaid-onboard-${userId}-${itemId}-${Date.now()}`,
+        id: `plaid-onboard-${userId}-${itemId.slice(0, 12)}-${Date.now().toString(36)}`,
         params: { itemId, userId },
       });
       log.info("plaid_onboarding_workflow_started", { itemId, userId });

@@ -6,6 +6,9 @@
 export type {
   BudgetRowResponse as BudgetRow,
   BudgetsResponse,
+  // Category sinking-fund targets — 2026-06-12 parity fix
+  CategoryTargetResponse,
+  CategoryTargetsResponse,
   GoalType,
   GoalResponse as Goal,
   GoalsResponse,
@@ -83,6 +86,7 @@ export type {
   // Budget methods (Envelope) — Sprint 7, 2026-06-12
   EnvelopeSetupStateResponse,
   EnvelopeSummaryResponse,
+  ClientEnvelopeSummaryResponse,
 } from "../../../schemas/api/responses";
 
 /** Budget envelope status used by BudgetProgressBar + getBudgetStatus().

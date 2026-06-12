@@ -10,6 +10,7 @@ import {
   currentMonthKey,
   formatCurrency,
   monthLabel,
+  parseApiDate,
   type BudgetsResponse,
   type Category,
   type Transaction,
@@ -28,6 +29,7 @@ import {
   Card,
   CategoryCard,
   CurrencyInput,
+  DateField,
   EmptyState,
   ErrorState,
   Input,
@@ -88,14 +90,66 @@ interface CategorySheetProps {
   onToggleRollover?: (rollover: boolean) => void;
 }
 
-/** Per-category detail sheet: recent transactions, target edit, 6-month trend. */
+/** Per-category detail sheet: recent transactions, target edit, savings
+ *  target (sinking fund), 6-month trend. */
 function CategorySheet({ category, month, onClose, onSaveTarget, onCover, onToggleRollover }: CategorySheetProps) {
   const router = useRouter();
+  const toast = useToast();
   // The editable target is the RAW monthly amount — budgetedCents is the
   // envelope (target + rollover). Prefilling the envelope would silently
   // inflate the target by the rollover on every save.
   const targetCents = category.budgetedCents - (category.rolloverCents ?? 0);
   const [draftCents, setDraftCents] = useState<number | null>(targetCents);
+
+  // Savings target (sinking fund, migration 0059) — web budget page's
+  // Targets panel. "Saved so far" = this envelope's rollover carry,
+  // computed server-side by GET /api/budget/targets.
+  const targetsQuery = useQuery({
+    queryKey: queryKeys.budget.targets,
+    queryFn: api.budget.targets.list,
+    staleTime: 5 * 60 * 1000,
+  });
+  const savingsTarget =
+    (targetsQuery.data?.targets ?? []).find((t) => t.categoryId === category.categoryId) ?? null;
+  const [goalEditorOpen, setGoalEditorOpen] = useState(false);
+  const [goalDraftCents, setGoalDraftCents] = useState<number | null>(null);
+  const [goalDeadlineOn, setGoalDeadlineOn] = useState(false);
+  const [goalDeadline, setGoalDeadline] = useState<Date>(() => {
+    const d = new Date();
+    d.setMonth(d.getMonth() + 6);
+    return d;
+  });
+  const openGoalEditor = () => {
+    setGoalDraftCents(savingsTarget?.targetCents ?? null);
+    setGoalDeadlineOn(savingsTarget?.targetDate != null);
+    if (savingsTarget?.targetDate) setGoalDeadline(parseApiDate(savingsTarget.targetDate));
+    setGoalEditorOpen(true);
+  };
+  const saveSavingsTarget = useMutation({
+    mutationFn: () =>
+      api.budget.targets.set({
+        categoryId: category.categoryId,
+        targetCents: goalDraftCents ?? 0,
+        targetDate: goalDeadlineOn
+          ? `${goalDeadline.getFullYear()}-${String(goalDeadline.getMonth() + 1).padStart(2, "0")}-${String(goalDeadline.getDate()).padStart(2, "0")}`
+          : null,
+      }),
+    onSuccess: () => {
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      setGoalEditorOpen(false);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.budget.targets });
+    },
+    onError: (err) => toast.show({ message: messageForError(err), variant: "error" }),
+  });
+  const removeSavingsTarget = useMutation({
+    mutationFn: () => api.budget.targets.remove(category.categoryId),
+    onSuccess: () => {
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      setGoalEditorOpen(false);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.budget.targets });
+    },
+    onError: (err) => toast.show({ message: messageForError(err), variant: "error" }),
+  });
 
   const sixMonthsAgo = shiftMonth(month, -5);
   const txns = useQuery({
@@ -183,6 +237,105 @@ function CategorySheet({ category, month, onClose, onSaveTarget, onCover, onTogg
             Move money into this envelope
           </Button>
         </View>
+
+        {/* Savings target (sinking fund) — web Targets panel parity. */}
+        <Text className="mb-1 mt-5 font-sans text-sm font-medium text-foreground">
+          Savings target
+        </Text>
+        {goalEditorOpen ? (
+          <View>
+            <CurrencyInput
+              valueCents={goalDraftCents}
+              onChangeCents={setGoalDraftCents}
+              accessibilityLabel={`${category.name} savings target amount`}
+            />
+            <View className="mt-3 flex-row items-center justify-between">
+              <Text className="font-sans text-sm text-foreground">Deadline</Text>
+              <Switch
+                value={goalDeadlineOn}
+                onValueChange={setGoalDeadlineOn}
+                trackColor={{ true: colors.primary }}
+              />
+            </View>
+            {goalDeadlineOn ? (
+              <View className="mt-2">
+                <DateField
+                  value={goalDeadline}
+                  onChange={setGoalDeadline}
+                  minimumDate={new Date()}
+                  accessibilityLabel="Savings target deadline"
+                />
+              </View>
+            ) : null}
+            <View className="mt-3 flex-row gap-2">
+              <View className="flex-1">
+                <Button
+                  size="sm"
+                  loading={saveSavingsTarget.isPending}
+                  disabled={!goalDraftCents || goalDraftCents <= 0}
+                  onPress={() => saveSavingsTarget.mutate()}
+                >
+                  Save target
+                </Button>
+              </View>
+              <Button variant="ghost" size="sm" onPress={() => setGoalEditorOpen(false)}>
+                Cancel
+              </Button>
+            </View>
+            {savingsTarget ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                loading={removeSavingsTarget.isPending}
+                onPress={() => removeSavingsTarget.mutate()}
+              >
+                Remove target
+              </Button>
+            ) : null}
+          </View>
+        ) : savingsTarget ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Edit ${category.name} savings target`}
+            onPress={openGoalEditor}
+            className="active:opacity-70"
+          >
+            <View className="h-2 overflow-hidden rounded-full" style={{ backgroundColor: colors.muted }}>
+              <View
+                className="h-2 rounded-full"
+                style={{
+                  width: `${Math.min(100, savingsTarget.pctComplete)}%`,
+                  backgroundColor: colors.primary,
+                }}
+              />
+            </View>
+            <Text className="mt-1 font-sans text-sm text-foreground">
+              {formatCurrency(savingsTarget.savedCents)} of {formatCurrency(savingsTarget.targetCents)} saved
+              {savingsTarget.targetDate
+                ? ` · by ${parseApiDate(savingsTarget.targetDate).toLocaleDateString("en-US", { month: "short", year: "numeric" })}`
+                : ""}
+            </Text>
+            <Text className="mt-0.5 font-sans text-xs text-muted-foreground">
+              {savingsTarget.status === "reached"
+                ? "Target reached 🎉"
+                : savingsTarget.status === "overdue"
+                  ? `Deadline passed — ${formatCurrency(savingsTarget.remainingCents)} to go`
+                  : savingsTarget.suggestedMonthlyCents
+                    ? `Set aside ~${formatCurrency(savingsTarget.suggestedMonthlyCents)}/mo to stay on track`
+                    : `${formatCurrency(savingsTarget.remainingCents)} to go — rollover builds it up`}
+              {" · Tap to edit"}
+            </Text>
+          </Pressable>
+        ) : (
+          <View className="items-start">
+            <Button variant="ghost" size="sm" onPress={openGoalEditor}>
+              Set a savings target
+            </Button>
+            <Text className="font-sans text-xs text-muted-foreground">
+              Save toward a big irregular expense — unspent budget rolls over and counts as progress.
+            </Text>
+          </View>
+        )}
 
         <Text className="mb-2 mt-5 font-sans text-sm font-medium text-foreground">
           Last 6 months

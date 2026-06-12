@@ -26,7 +26,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
-import { apiError, unauthorized, badRequest, serverError } from "@/lib/api-error";
+import { apiError, unauthorized, badRequest, serverError, rateLimited } from "@/lib/api-error";
 import { auditAction } from "@/lib/audit";
 import { trackEvent } from "@/lib/analytics/events";
 import { logger } from "@/lib/log";
@@ -43,6 +43,7 @@ import {
 } from "@/lib/budget-methods/types";
 import type { BudgetMethodChangeResponse } from "@/schemas/api/responses";
 import { requireBudgetOwner } from "@/lib/budget-methods/household";
+import { rateLimit } from "@/lib/rate-limit";
 
 const log = logger.child({ module: "api.budget-method.change" });
 
@@ -57,6 +58,14 @@ export async function POST(req: NextRequest) {
   // (Gap 2) — stable code `owner_only`.
   const ownerGuard = await requireBudgetOwner(user.id);
   if (ownerGuard) return ownerGuard;
+
+  // A method change archives a setup + appends history + notifies the coach —
+  // cap churn (each change is also a full re-onboarding for the user).
+  const rl = rateLimit(`method-change:${user.id}`, 5, 60 * 60 * 1000);
+  if (!rl.allowed) {
+    const retryAfter = Math.max(1, Math.ceil((rl.resetAt - Date.now()) / 1000));
+    return rateLimited(retryAfter, "Too many method changes — try again later.");
+  }
 
   let raw: unknown;
   try { raw = await req.json(); } catch { return badRequest("Invalid JSON"); }

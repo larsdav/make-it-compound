@@ -29,6 +29,21 @@ describe("triggerInitialSync", () => {
     expect(created[0]!.params).toEqual({ itemId: "item_1", userId: "user_1" });
   });
 
+  it("keeps the instance id within the Workflows 100-char limit for realistic ids", async () => {
+    // Supabase user ids are 36-char UUIDs; Plaid item_ids run ~37 chars. The
+    // unshortened concatenation was ~102 chars and every create() failed with
+    // `instance.invalid_id` (silently degrading to the queue path).
+    const { env, created } = makeEnv({ hasWorkflow: true });
+    const userId = "123e4567-e89b-12d3-a456-426614174000";
+    const itemId = "wz666MBjYWTp2PDzzggYhM6oWWmBbhg9PpM6o";
+    await triggerInitialSync(env, itemId, userId);
+    expect(created).toHaveLength(1);
+    const id = created[0]!.id!;
+    expect(id.length).toBeLessThanOrEqual(100);
+    expect(id).toContain(userId); // greppable-by-user property
+    expect(created[0]!.params).toEqual({ itemId, userId }); // full item_id still in params
+  });
+
   it("falls back to the queue when the workflow binding is absent (e.g. prod not yet deployed)", async () => {
     const { env, sent, created } = makeEnv({ hasWorkflow: false });
     const route = await triggerInitialSync(env, "item_2", "user_2");

@@ -16,6 +16,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { getApiUser } from "@/lib/auth/api-user";
+import { auditAction } from "@/lib/audit";
 import { getEnvAsync } from "@/lib/cf-context";
 import { getHouseholdKey, sharedResourceWhere } from "@/lib/household";
 import { detectUnauthorizedAccess } from "@/lib/anomaly";
@@ -61,6 +62,14 @@ export async function PATCH(
     void detectUnauthorizedAccess({ requestingUserId: user.id, targetResourceId: id, resourceType: "budget" });
     return notFound("Budget not found");
   }
+  void auditAction({
+    userId:       user.id,
+    action:       "budget.rollover_toggled",
+    resourceType: "budget",
+    resourceId:   id,
+    success:      true,
+    metadata:     { rollover: parsed.data.rollover },
+  });
   return NextResponse.json({ ok: true });
 }
 
@@ -92,5 +101,12 @@ export async function DELETE(
     void detectUnauthorizedAccess({ requestingUserId: user.id, targetResourceId: id, resourceType: "budget" });
     return notFound("Budget not found");
   }
+  void auditAction({
+    userId:       user.id,
+    action:       "budget.delete",
+    resourceType: "budget",
+    resourceId:   id,
+    success:      true,
+  });
   return NextResponse.json({ ok: true });
 }

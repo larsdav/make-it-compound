@@ -30,6 +30,7 @@ export default function EnvelopeDashboard() {
   const [data, setData] = useState<EnvelopeSummaryResponse | null>(null);
   const [failed, setFailed] = useState(false);
   const [assigning, setAssigning] = useState<string | null>(null);
+  const [assignError, setAssignError] = useState<string | null>(null);
 
   const load = useCallback((skipMapping: boolean) => {
     fetch(`/api/envelope/summary${skipMapping ? "?map=0" : ""}`)
@@ -41,15 +42,35 @@ export default function EnvelopeDashboard() {
   useEffect(() => { load(false); }, [load]);
 
   async function assign(transactionId: string, envelopeId: string) {
-    if (!envelopeId) return;
+    if (!envelopeId || !data) return;
+    const txn = data.unmapped.find((t) => t.id === transactionId);
+    if (!txn) return;
+    // Optimistic: move the transaction into the envelope immediately; the
+    // post-success reload reconciles with server truth and a failure
+    // restores the snapshot (2026-06-12 audit — Gap 14 §4.1).
+    const previous = data;
+    setAssignError(null);
     setAssigning(transactionId);
+    setData({
+      ...data,
+      unmapped: data.unmapped.filter((t) => t.id !== transactionId),
+      envelopes: data.envelopes.map((e) =>
+        e.id === envelopeId
+          ? { ...e, spentCents: e.spentCents + txn.amountCents, remainingCents: e.remainingCents - txn.amountCents }
+          : e,
+      ),
+    });
     try {
       const res = await fetch("/api/envelope/mappings", {
         method:  "POST",
         headers: { "Content-Type": "application/json" },
         body:    JSON.stringify({ transactionId, envelopeId }),
       });
-      if (res.ok) load(true);
+      if (!res.ok) throw new Error(String(res.status));
+      load(true);
+    } catch {
+      setData(previous);
+      setAssignError("Couldn't save that envelope — try again.");
     } finally {
       setAssigning(null);
     }
@@ -158,6 +179,9 @@ export default function EnvelopeDashboard() {
           <p className="text-xs font-semibold text-gray-500 dark:text-ink-50/65 uppercase tracking-wider mb-2">
             Needs an envelope ({data.unmapped.length})
           </p>
+          {assignError && (
+            <p className="text-xs text-rose-600 dark:text-rose-400 mb-2" role="alert">{assignError}</p>
+          )}
           <ul className="space-y-2">
             {data.unmapped.slice(0, 8).map((t) => (
               <li key={t.id} className="flex items-center gap-3 text-sm">

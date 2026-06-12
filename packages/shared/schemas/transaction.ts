@@ -22,5 +22,8 @@ export const transactionPatchSchema = z.object({
   categoryId:       z.union([z.string().uuid(), z.null()]).optional(),
   notes:            z.string().max(2000).optional(),
   excludedFromRate: z.boolean().optional(),
+  /** With a non-null categoryId: learn a household category_rule from this
+   *  merchant and back-apply it (the web "Make this a rule" affordance). */
+  createRule:       z.boolean().optional(),
 });
 export type TransactionPatch = z.infer<typeof transactionPatchSchema>;

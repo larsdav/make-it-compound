@@ -7,11 +7,13 @@ import { resolveClientBudgetMethod } from "@/lib/budget-methods/resolve";
 import { getBudgetView } from "@/lib/budget-methods/household";
 import { dbListFiftyThirtyTwentyCategories } from "@/lib/budget-methods/fifty-thirty-twenty/setup";
 import { computeZeroBasedSpendForUsers, dbListZeroBasedCategories } from "@/lib/budget-methods/zero-based/setup";
+import { dbListEnvelopes } from "@/lib/budget-methods/envelope/setup";
 import { METHOD_ONBOARDING_PATH, IMPLEMENTED_METHODS } from "@/lib/budget-methods/types";
 import IncomeSection from "./IncomeSection";
 import PlanAheadTargetsEditor from "./PlanAheadTargetsEditor";
 import FiftyThirtyTwentyTargetsEditor from "./FiftyThirtyTwentyTargetsEditor";
 import ZeroBasedTargetsEditor from "./ZeroBasedTargetsEditor";
+import EnvelopeTargetsEditor from "./EnvelopeTargetsEditor";
 
 export const metadata: Metadata = {
   title: "Budget Targets",
@@ -34,6 +36,8 @@ function ReadOnlyNotice({ children }: { children: React.ReactNode }) {
  *   • 50/30/20 — percentage split + category bucket assignments.
  *   • Zero-based — full category editor with inline auto-save + the
  *     soft-delete/orphan flow.
+ *   • Envelope — rename / refund / archive / add envelopes (funding changes
+ *     apply from next month; archive is always a soft delete).
  *   • Custom — read-only (the coach manages the structure).
  *   • PYF — redirects to /app/settings/budget-method, where the savings
  *     target is already editable (Sprint 6).
@@ -152,6 +156,17 @@ export default async function BudgetTargetsSettingsPage() {
           monthlyBudgetCents: c.monthlyBudgetCents,
           sortOrder:          c.sortOrder,
           spentCents:         spend?.spentByCategory.get(c.id) ?? 0,
+        }))}
+      />
+    );
+  } else if (method === "envelope") {
+    const envelopes = await dbListEnvelopes(env.DB_CORE, view.budgetOwnerId);
+    methodEditor = (
+      <EnvelopeTargetsEditor
+        initialEnvelopes={envelopes.map((e) => ({
+          id:                  e.id,
+          name:                e.name,
+          monthlyFundingCents: e.monthlyFundingCents,
         }))}
       />
     );

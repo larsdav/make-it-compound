@@ -89,7 +89,7 @@ export default function TransactionDetailScreen() {
   });
 
   const update = useMutation({
-    mutationFn: (patch: { categoryId?: string; notes?: string; excludedFromRate?: boolean }) =>
+    mutationFn: (patch: { categoryId?: string; notes?: string; excludedFromRate?: boolean; createRule?: boolean }) =>
       api.transactions.update(id, patch),
     onMutate: async (patch) => {
       await queryClient.cancelQueries({ queryKey: detailKey });
@@ -116,6 +116,15 @@ export default function TransactionDetailScreen() {
         trackEvent("transaction_categorized");
         void queryClient.invalidateQueries({ queryKey: queryKeys.dashboard });
         void queryClient.invalidateQueries({ queryKey: queryKeys.budget.all });
+      }
+      if (vars.createRule) {
+        // The rule back-applies across history server-side — refresh the
+        // rules list and every transaction list so the change shows up.
+        void queryClient.invalidateQueries({ queryKey: queryKeys.categoryRules });
+        toast.show({
+          message: "Rule saved — applied to matching transactions.",
+          variant: "success",
+        });
       }
       void queryClient.invalidateQueries({ queryKey: queryKeys.transactions.all });
     },
@@ -198,6 +207,23 @@ export default function TransactionDetailScreen() {
           <Text className="mt-2 font-sans text-xs text-muted-foreground">
             {category ? "Manually categorized" : "Not categorized yet"}
           </Text>
+          {category ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Always use ${category.name} for ${t.merchantName ?? t.name}`}
+              disabled={update.isPending}
+              onPress={() => update.mutate({ categoryId: category.id, createRule: true })}
+              className="mt-2 active:opacity-70"
+              style={{ minHeight: MIN_TOUCH_TARGET, justifyContent: "center" }}
+            >
+              <Text className="font-sans text-sm font-semibold text-primary">
+                Always use this category for {t.merchantName ?? t.name}
+              </Text>
+              <Text className="mt-0.5 font-sans text-xs text-muted-foreground">
+                Creates a rule and re-categorizes matching transactions.
+              </Text>
+            </Pressable>
+          ) : null}
         </Card>
 
         {/* Note */}

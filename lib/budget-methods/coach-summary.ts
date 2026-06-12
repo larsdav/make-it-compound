@@ -11,6 +11,7 @@ import type { CompoundEnv } from "@/lib/db/env";
 import type {
   ClientBudgetSummaryResponse,
   ClientCustomSummaryResponse,
+  ClientEnvelopeSummaryResponse,
   ClientFiftyThirtyTwentySummaryResponse,
   ClientPayYourselfFirstSummaryResponse,
   ClientZeroBasedSummaryResponse,
@@ -33,6 +34,7 @@ import {
   computePayYourselfFirstActivityForUsers,
   detectSavingsTransferForUsers,
 } from "@/lib/budget-methods/pay-yourself-first/setup";
+import { buildEnvelopeMonthOverview } from "@/lib/budget-methods/envelope/setup";
 import { FIFTY_THIRTY_TWENTY_BUCKETS, type FiftyThirtyTwentyBucket } from "@/lib/budget-methods/types";
 
 const CHUNK = 10;
@@ -299,6 +301,31 @@ export async function buildClientBudgetSummaries(
       }
     }
 
+    // Envelope enrichment for the chunk's envelope clients only. Balances are
+    // DERIVED live via the same builder the contract requires of every
+    // envelope surface (never persisted); the read triggers the lazy month
+    // roll, which persists under the client like any envelope-balance read.
+    const envUserIds = ids.filter((uid) => setupByUser.get(uid)?.budgetMethod === "envelope");
+    const envByUser = new Map<string, ClientEnvelopeSummaryResponse>();
+    const envOverByUser = new Map<string, number>();
+    for (const uid of envUserIds) {
+      const overview = await buildEnvelopeMonthOverview(env, uid, monthStart).catch(() => null);
+      if (!overview) continue;
+      envOverByUser.set(uid, overview.envelopesOverBudget);
+      envByUser.set(uid, {
+        envelopeCount:       overview.envelopes.length,
+        fundedTotalCents:    overview.fundedTotalCents,
+        carryInTotalCents:   overview.carryInTotalCents,
+        spentThisMonthCents: overview.spentThisMonthCents,
+        remainingTotalCents: overview.remainingTotalCents,
+        envelopesOverBudget: overview.envelopesOverBudget,
+        topEnvelopes: [...overview.envelopes]
+          .sort((a, b) => b.fundedCents - a.fundedCents)
+          .slice(0, 3)
+          .map((e) => ({ name: e.name, availableCents: e.availableCents, spentCents: e.spentCents })),
+      });
+    }
+
     const actuals = await computeMonthActualsForUsers(ids, fixedByUser, env, monthStart);
 
     for (const uid of ids) {
@@ -314,6 +341,7 @@ export async function buildClientBudgetSummaries(
         customBucketsOverTarget:        customOverByUser.get(uid) ?? 0,
         payYourselfFirstSpentCents:     pyfSpendByUser.get(uid),
         payYourselfFirstFlaggedCount:   pyfFlaggedByUser.get(uid),
+        envelopesOverBudget:            envOverByUser.get(uid) ?? 0,
       });
 
       const summary: ClientBudgetSummaryResponse = {
@@ -346,6 +374,9 @@ export async function buildClientBudgetSummaries(
       }
       if (setup?.budgetMethod === "pay_yourself_first") {
         summary.payYourselfFirst = pyfByUser.get(uid);
+      }
+      if (setup?.budgetMethod === "envelope") {
+        summary.envelope = envByUser.get(uid);
       }
       out.set(uid, { summary, lastTransactionAt: act.lastTransactionAt });
     }

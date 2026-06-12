@@ -1525,3 +1525,28 @@ Server-driven, so mobile work was small (all optional wire fields):
 - PYF threshold-alert pushes, the `pyf_transfer` win, the method-aware
   health score, and the report-email method line are entirely server-side —
   nothing to mirror.
+
+# Method-surface audit fixes (2026-06-12, round 3) — mobile pieces
+
+Closing the envelope/plan-ahead gaps the method-surface audit found (server
+detail: specs/budget-methods.md §Envelope Coach surfaces + Post-setup edits):
+
+- **Envelope targets editor** — `settings/budget-targets/envelopes.tsx`
+  (tap-to-edit name/funding, swipe-to-archive, add; mirrors the zero-based
+  screen's idiom). Funding changes apply from NEXT month (server freezes the
+  current month's ledger snapshot); archive is always a soft delete. API:
+  `api.budgetMethod.targets.{addEnvelope,updateEnvelope,archiveEnvelope}`;
+  state comes back on `BudgetTargetsStateResponse.envelope` (`.optional()` —
+  older builds unaffected). Index row added for envelope users.
+- **Coach roster envelope variant** — `ClientMethodSummary` renders
+  `budgetSummary.envelope` (count · spent-of-available · over/carried
+  chips + MiniBar). Older servers omit the sub-object → neutral label
+  fallback (already in place).
+- **Plan-ahead home band** — `MethodSection`'s plan_ahead case now renders
+  `PlanAheadBucketBand` (was `null`), web-dashboard parity; the
+  Top-categories block stays alongside it (the classic view IS the
+  method's day-to-day surface). Data was already on
+  `BudgetMethodSettingsResponse.planAhead`.
+- **Transactions** — per-row `methodBucket` chips now also arrive for
+  envelope users (server-side change to GET /api/transactions; no client
+  work).

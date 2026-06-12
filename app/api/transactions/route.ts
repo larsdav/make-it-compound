@@ -169,7 +169,7 @@ export async function GET(req: NextRequest) {
   try {
     const methodCtx = await getMethodPageContext(env, user.id);
     const method = framedMethod(methodCtx);
-    if (method === "zero_based" || method === "fifty_thirty_twenty" || method === "custom") {
+    if (method === "zero_based" || method === "fifty_thirty_twenty" || method === "custom" || method === "envelope") {
       methodBuckets = await resolveTransactionMappings(
         env,
         methodCtx.budgetOwnerId,

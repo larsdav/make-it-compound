@@ -222,14 +222,16 @@ export async function sendSummaryEmail(clientId: string) {
     return { error: APP_ERRORS.emailSendFailed };
   }
 
-  const { audit } = await getDbs();
-  await audit
-    .prepare(
-      `INSERT INTO audit_log (id, user_id, action, target_user_id, metadata)
-       VALUES (?, ?, 'admin_send_summary_email', ?, ?)`,
-    )
-    .bind(crypto.randomUUID(), user.id, clientId, JSON.stringify({ month: monthLabel }))
-    .run();
+  // Hash-chained write (raw INSERTs leave row_hash NULL and sit outside the
+  // tamper-evident chain — 2026-06-12 audit fix).
+  void auditAction({
+    userId:       user.id,
+    action:       "admin.summary_email_sent",
+    resourceType: "client",
+    resourceId:   clientId,
+    success:      true,
+    metadata:     { month: monthLabel },
+  });
 
   return {};
 }

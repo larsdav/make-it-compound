@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { randomBytes } from "node:crypto";
 import { getApiUser } from "@/lib/auth/api-user";
+import { writeAuditLog } from "@/lib/audit";
 import { getEnvAsync } from "@/lib/cf-context";
 import { SITE_URL, INVITE_TTL_DAYS } from "@/lib/constants";
 import { sendInviteEmail } from "@/lib/email";
@@ -89,17 +90,14 @@ export async function POST(request: NextRequest) {
     return serverError("Could not create invite.");
   }
 
-  await env.DB_AUDIT
-    .prepare(
-      `INSERT INTO audit_log (id, user_id, action, metadata)
-       VALUES (?, ?, 'invite_created', ?)`,
-    )
-    .bind(
-      crypto.randomUUID(),
-      user.id,
-      JSON.stringify({ email, first_name: firstName, last_name: lastName }),
-    )
-    .run();
+  // Hash-chained write (raw INSERTs leave row_hash NULL and sit outside the
+  // tamper-evident chain — 2026-06-12 audit fix).
+  await writeAuditLog(request, {
+    userId:   user.id,
+    action:   "admin.invite_sent",
+    success:  true,
+    metadata: { email, first_name: firstName, last_name: lastName },
+  });
 
   const inviteUrl = `${SITE_URL}/auth/accept-invite/${token}`;
 

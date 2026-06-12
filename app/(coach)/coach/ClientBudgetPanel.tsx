@@ -40,6 +40,7 @@ const METHOD_LABEL: Record<string, string> = {
   fifty_thirty_twenty: "50/30/20",
   custom:              "Custom",
   pay_yourself_first:  "Pay Yourself First",
+  envelope:            "Envelopes",
 };
 
 // ── Status badge ─────────────────────────────────────────────────────────────
@@ -227,6 +228,45 @@ export function PayYourselfFirstBar({ summary }: { summary: ClientBudgetSummaryR
   );
 }
 
+// ── Envelope mini-bars ───────────────────────────────────────────────────────
+
+/** Top-3 envelopes (largest funded first) for an envelope client — one
+ *  spend-vs-available bar per envelope (semantic status colors), plus chips
+ *  for over-budget envelopes and a negative total carry (strict semantics —
+ *  a deficit follows the client in). */
+export function EnvelopeMiniBars({ summary }: { summary: ClientBudgetSummaryResponse }) {
+  const ev = summary.envelope;
+  if (!ev || ev.topEnvelopes.length === 0) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-3 w-full max-w-[320px]">
+      {ev.topEnvelopes.map((e) => {
+        const pct = e.availableCents > 0 ? Math.min(100, Math.round((e.spentCents / e.availableCents) * 100)) : 100;
+        return (
+          <div key={e.name} className="flex-1 min-w-[60px]" title={`${e.name}: ${fmtCentsRound(e.spentCents)} of ${fmtCentsRound(e.availableCents)} available`}>
+            <div className="h-2 rounded-full bg-stone-200 dark:bg-ink-700 overflow-hidden" role="img" aria-label={`${e.name} ${fmtCentsRound(e.spentCents)} of ${fmtCentsRound(e.availableCents)} available`}>
+              <div className={`h-full ${spendBarColor(e.spentCents, e.availableCents)}`} style={{ width: `${Math.max(4, pct)}%` }} />
+            </div>
+            <span className="block text-[10px] font-semibold text-gray-400 dark:text-ink-50/45 truncate mt-0.5">{e.name}</span>
+          </div>
+        );
+      })}
+      {ev.envelopesOverBudget > 0 && (
+        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-100 text-rose-700 whitespace-nowrap">
+          {ev.envelopesOverBudget} over
+        </span>
+      )}
+      {ev.carryInTotalCents < 0 && (
+        <span
+          className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-100 text-amber-700 whitespace-nowrap"
+          title={`Net ${fmtCentsRound(Math.abs(ev.carryInTotalCents))} overspend carried into this month`}
+        >
+          −{fmtCentsRound(Math.abs(ev.carryInTotalCents))} carried in
+        </span>
+      )}
+    </div>
+  );
+}
+
 // ── Custom mini-cards ────────────────────────────────────────────────────────
 
 /** Design-system ramp → Tailwind families (matches the custom builder). */
@@ -381,6 +421,7 @@ export function ClientBudgetDetailPanel({
   const ftt = detail?.fiftyThirtyTwenty;
   const cu = detail?.custom;
   const pyf = detail?.payYourselfFirst;
+  const ev = detail?.envelope;
   const alert = summary.status === "over_budget" || summary.status === "needs_attention";
 
   return (
@@ -564,6 +605,59 @@ export function ClientBudgetDetailPanel({
           monthlyIncomeCents={detail?.monthlyIncomeCents ?? null}
           onUpdated={() => setDetailVersion((v) => v + 1)}
         />
+      )}
+
+      {/* Envelope detail: per-envelope funded / carry / spent / remaining —
+          all derived live, strict carry semantics (Sprint 7) */}
+      {ev && (
+        <div className="bg-white dark:bg-ink-800 rounded-xl p-4 mb-4">
+          <p className="text-xs font-semibold text-gray-500 dark:text-ink-50/65 uppercase tracking-wider mb-2">
+            Envelopes · {fmtCentsRound(ev.fundedTotalCents)}/mo funded
+            {ev.carryInTotalCents !== 0 && (
+              <span className={`ml-2 normal-case tracking-normal inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold ${
+                ev.carryInTotalCents < 0 ? "bg-amber-100 text-amber-700" : "bg-emerald-100 text-emerald-700"
+              }`}>
+                {ev.carryInTotalCents < 0 ? "−" : "+"}{fmtCentsRound(Math.abs(ev.carryInTotalCents))} carried in
+              </span>
+            )}
+            {ev.unmappedCount > 0 && (
+              <span className="ml-2 normal-case tracking-normal inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-stone-100 text-gray-600 dark:bg-ink-750 dark:text-ink-50/80">
+                {ev.unmappedCount} unsorted
+              </span>
+            )}
+          </p>
+          {ev.envelopes.length === 0 ? (
+            <p className="text-sm text-gray-500 dark:text-ink-50/65">None recorded.</p>
+          ) : (
+            <ul className="space-y-1.5 max-h-72 overflow-y-auto pr-1">
+              {ev.envelopes.map((e) => (
+                <li key={e.id} className="flex items-center gap-3 text-sm">
+                  <span className="flex-1 min-w-0 text-brand-black dark:text-ink-50 truncate">
+                    {e.name}
+                    {e.carryInCents !== 0 && (
+                      <span className={`text-xs ${e.carryInCents < 0 ? "text-rose-600 dark:text-rose-400" : "text-emerald-700 dark:text-emerald-400"}`}>
+                        {" "}· {e.carryInCents < 0 ? "−" : "+"}{fmtCentsRound(Math.abs(e.carryInCents))} carry
+                      </span>
+                    )}
+                  </span>
+                  <span className={`font-semibold ${e.spentCents > e.availableCents ? "text-rose-600" : "text-brand-black dark:text-ink-50"}`}>
+                    {fmtCentsRound(e.spentCents)}
+                  </span>
+                  <span className="text-xs text-gray-500 dark:text-ink-50/65 w-24 text-right">
+                    of {fmtCentsRound(e.availableCents)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="text-sm text-gray-500 dark:text-ink-50/65 mt-3">
+            Spent {fmtCentsRound(ev.spentThisMonthCents)} this month ·{" "}
+            <strong className={ev.remainingTotalCents < 0 ? "text-rose-600" : "text-brand-black dark:text-ink-50"}>
+              {fmtCentsRound(ev.remainingTotalCents)}
+            </strong>{" "}
+            remaining across envelopes
+          </p>
+        </div>
       )}
 
       {/* Custom detail: snapshot buckets with target vs actual + per-client

@@ -1,0 +1,36 @@
+-- Apply to: compound-core
+-- Gap 14 audit (2026-06-12) — index verification pass.
+--
+-- Every table introduced by the budget-method build (Sprints 1-7) was checked
+-- for indexes covering its WHERE / JOIN / ORDER BY columns:
+--
+--   budget_setup                     idx_budget_setup_user, idx_budget_setup_method,
+--                                    idx_budget_setup_active_user (partial unique on archived_at IS NULL)
+--   sinking_funds                    idx_sinking_funds_user
+--   fixed_bills                      idx_fixed_bills_user
+--   zero_based_categories            idx_zero_based_categories_user
+--   zero_based_transaction_mappings  idx_zb_mappings_user_txn (unique user_id+transaction_id)
+--   fifty_thirty_twenty_categories   idx_5320_categories_user, idx_5320_categories_bucket
+--   fifty_thirty_twenty_mappings     idx_5320_mappings_user_txn (unique)
+--   custom_method_templates          idx_custom_template_active_per_coach (unique partial)
+--   custom_method_buckets            idx_custom_buckets_template
+--   custom_method_client_setup       idx_custom_setup_user (unique)
+--   custom_method_bucket_targets     idx_custom_targets_user_bucket (unique)
+--   custom_method_mappings           idx_custom_mappings_user_txn (unique)
+--   budget_method_history            idx_method_history_user
+--   pyf_flagged_transactions         idx_pyf_flags_user_txn (unique), idx_pyf_flags_user_open
+--   envelope_buckets                 idx_envelope_buckets_user
+--   envelope_ledger                  idx_envelope_ledger_user_env_month (unique), idx_envelope_ledger_user_month
+--   envelope_transaction_mappings    idx_envelope_mappings_user_txn (unique), idx_envelope_mappings_user_env
+--   coach_settings                   PK = id (coach id; point lookups only)
+--   coach_onboarding_progress        PK = id (coach id; point lookups only)
+--   households                       idx_households_owner
+--   household_invitations            token UNIQUE, idx_household_inv_household,
+--                                    idx_household_inv_email, idx_household_inv_pending (partial)
+--   profiles.household_id            idx_profiles_household (partial)
+--
+-- Result: NO missing indexes. This migration is intentionally a no-op kept so
+-- the verification is recorded in migration history (the statement below
+-- already exists and is IF NOT EXISTS).
+
+CREATE INDEX IF NOT EXISTS idx_budget_setup_user ON budget_setup(user_id);

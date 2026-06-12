@@ -9,7 +9,7 @@ import { getHouseholdKey, sharedResourceWhere, getHouseholdReadScope, householdS
 import { uuid as uuidSchema } from "@/schemas/primitives";
 import { flushBookmark } from "@/lib/db/server-session";
 import { ledgerForUser } from "@/lib/db/ledger";
-import { dbCoverFromCategory } from "@/lib/mutations";
+import { dbCoverFromCategory, dbSetCategoryTarget, dbRemoveCategoryTarget } from "@/lib/mutations";
 import { track } from "@/lib/analytics/track";
 import { getDbs, log } from "./shared";
 
@@ -115,6 +115,13 @@ export async function upsertBudgets(
   } catch (err) {
     return { error: toUserMessage(err) };
   }
+  void auditAction({
+    userId:       user.id,
+    action:       "budget.upsert",
+    resourceType: "budget",
+    success:      true,
+    metadata:     { count: items.length, months: [...new Set(items.map((i) => i.month))] },
+  });
   track(env, "budget_category_edited", { userId: user.id, value: items.length });
   if (!hadBudgets) track(env, "onboarding_budget_created", { userId: user.id });
   await flushBookmark(core);
@@ -304,6 +311,13 @@ export async function deleteBudget(id: string) {
   } catch (err) {
     return { error: toUserMessage(err) };
   }
+  void auditAction({
+    userId:       user.id,
+    action:       "budget.delete",
+    resourceType: "budget",
+    resourceId:   id,
+    success:      true,
+  });
   await flushBookmark(core);
   revalidatePath("/app/budget");
   return {};
@@ -331,36 +345,22 @@ export async function setCategoryTarget(input: {
   const user = await requireRequestUser();
   const { core, env } = await getDbs();
   const { householdId } = await getHouseholdKey(user.id, env);
-  const scope = sharedResourceWhere(householdId, user.id);
 
   try {
-    const existing = await core
-      .prepare(`SELECT id FROM category_targets WHERE ${scope.sql} AND category_id = ? LIMIT 1`)
-      .bind(...scope.binds, parsed.data.category_id)
-      .first<{ id: string }>();
-
-    if (existing) {
-      await core
-        .prepare(
-          `UPDATE category_targets
-             SET target_cents = ?, target_date = ?, note = ?,
-                 updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-           WHERE id = ?`,
-        )
-        .bind(parsed.data.target_cents, parsed.data.target_date ?? null, parsed.data.note ?? null, existing.id)
-        .run();
-    } else {
-      await core
-        .prepare(
-          `INSERT INTO category_targets (id, user_id, household_id, category_id, target_cents, target_date, note)
-           VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        )
-        .bind(
-          crypto.randomUUID(), user.id, householdId, parsed.data.category_id,
-          parsed.data.target_cents, parsed.data.target_date ?? null, parsed.data.note ?? null,
-        )
-        .run();
-    }
+    await dbSetCategoryTarget(core, user.id, householdId, {
+      categoryId:  parsed.data.category_id,
+      targetCents: parsed.data.target_cents,
+      targetDate:  parsed.data.target_date ?? null,
+      note:        parsed.data.note ?? null,
+    });
+    void auditAction({
+      userId:       user.id,
+      action:       "budget.target_set",
+      resourceType: "category_target",
+      resourceId:   parsed.data.category_id,
+      success:      true,
+      metadata:     { target_cents: parsed.data.target_cents, target_date: parsed.data.target_date ?? null },
+    });
     await flushBookmark(core);
     revalidatePath("/app/budget");
     return { ok: true };
@@ -375,12 +375,15 @@ export async function removeCategoryTarget(categoryId: string) {
   const user = await requireRequestUser();
   const { core, env } = await getDbs();
   const { householdId } = await getHouseholdKey(user.id, env);
-  const scope = sharedResourceWhere(householdId, user.id);
   try {
-    await core
-      .prepare(`DELETE FROM category_targets WHERE ${scope.sql} AND category_id = ?`)
-      .bind(...scope.binds, categoryId)
-      .run();
+    await dbRemoveCategoryTarget(core, user.id, householdId, categoryId);
+    void auditAction({
+      userId:       user.id,
+      action:       "budget.target_removed",
+      resourceType: "category_target",
+      resourceId:   categoryId,
+      success:      true,
+    });
     await flushBookmark(core);
     revalidatePath("/app/budget");
     return { ok: true };
@@ -405,6 +408,14 @@ export async function toggleBudgetRollover(budgetId: string, rollover: boolean) 
   } catch (err) {
     return { error: toUserMessage(err) };
   }
+  void auditAction({
+    userId:       user.id,
+    action:       "budget.rollover_toggled",
+    resourceType: "budget",
+    resourceId:   budgetId,
+    success:      true,
+    metadata:     { rollover },
+  });
   await flushBookmark(core);
   revalidatePath("/app/budget");
   return {};

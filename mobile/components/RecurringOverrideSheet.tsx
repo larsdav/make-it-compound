@@ -34,6 +34,9 @@ export interface RecurringOverrideSheetProps {
   /** Current detected/pinned cadence, for highlighting the active option. */
   frequencyMonths?: number;
   frequencyDays?: number | null;
+  /** Merchant currently flagged "Possibly cancelled" — shows the snooze
+   *  action (mirror of the web `snoozeStaleSubscription` affordance). */
+  stale?: boolean;
   /** Called after a successful "this isn't a bill" exclude, so the screen
    *  can offer an inline Undo. */
   onExcluded?: (merchant: string) => void;
@@ -58,6 +61,7 @@ export function RecurringOverrideSheet({
   merchant,
   frequencyMonths,
   frequencyDays,
+  stale,
   onExcluded,
 }: RecurringOverrideSheetProps) {
   const toast = useToast();
@@ -131,6 +135,32 @@ export function RecurringOverrideSheet({
             </Pressable>
           );
         })}
+
+        {stale ? (
+          <View className="mt-5 border-t border-border pt-4">
+            <Button
+              variant="secondary"
+              loading={override.isPending}
+              onPress={() => {
+                if (merchant) {
+                  override.mutate({
+                    merchantKey: merchant,
+                    op: "snooze_stale",
+                    frequencyMonths: frequencyMonths && frequencyMonths >= 1 ? frequencyMonths : 1,
+                    ...(frequencyDays && frequencyDays > 0 ? { frequencyDays } : {}),
+                  });
+                }
+              }}
+            >
+              Still active — hide the alert
+            </Button>
+            <Text className="mt-2 font-sans text-xs text-muted-foreground">
+              Clears the &quot;Possibly cancelled&quot; badge for one billing cycle. If{" "}
+              {merchant ?? "this merchant"} still doesn&apos;t charge by then, the alert comes back
+              on its own.
+            </Text>
+          </View>
+        ) : null}
 
         <View className="mt-5 border-t border-border pt-4 pb-8">
           <Button

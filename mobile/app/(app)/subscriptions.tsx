@@ -198,6 +198,7 @@ export default function SubscriptionsScreen() {
         merchant={overrideTarget?.display ?? null}
         frequencyMonths={overrideTarget?.frequencyMonths}
         frequencyDays={overrideTarget?.frequencyDays}
+        stale={overrideTarget?.stale ?? false}
         onExcluded={(merchant) => setLastExcluded(merchant)}
       />
     </Screen>

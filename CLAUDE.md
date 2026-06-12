@@ -525,7 +525,7 @@ spec; these are the short enforce-in-review versions kept in always-on context.
     review; at/above it they're written as `source='ai'` so coaches can
     spot model-assigned rows. Manual always wins.
   - **Feature flags for budget methods are GONE** (Sprint 5): the
-    `flag:budget_methodology_*` KV kill-switches were removed and all five
+    `flag:budget_methodology_*` KV kill-switches were removed and all six
     methods ship live. Do not add new feature flags for budget-method
     features — use `coach_settings.allow_client_choice` and
     `coach_connections.budget_method` for access control where needed.

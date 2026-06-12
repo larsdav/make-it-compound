@@ -142,6 +142,13 @@ export default function BudgetTargetsScreen() {
                 onPress={() => router.push("/(app)/settings/budget-targets/zero-based-categories")}
               />
             ) : null}
+            {s.method === "envelope" ? (
+              <Row
+                label="Envelopes"
+                value={s.envelope ? `${s.envelope.envelopes.length}` : null}
+                onPress={() => router.push("/(app)/settings/budget-targets/envelopes")}
+              />
+            ) : null}
           </>
         )}
       </ScrollView>

@@ -393,7 +393,11 @@ drains.
   `components/dashboard/<method>/`** (zero-based:
   `components/dashboard/zero-based/ZeroBasedDashboard.tsx`, rendered on
   `/app` when the setup row is zero_based + complete). Don't put
-  method-specific logic in shared components.
+  method-specific logic in shared components. Plan-ahead is the one method
+  without a self-fetching dashboard component — `/app` (and `/app/budget`)
+  render its `PlanAheadBucketBand` plan band from the setup row directly
+  (mobile mirror: the `MethodSection` plan_ahead case; the classic envelope
+  view stays alongside it as the method's day-to-day surface).
 - **Three-bucket color palette is method-specific.** Teal = fixed bills,
   amber = day-to-day, coral/rose = sinking funds — Plan Ahead only. The
   zero-based views use semantic status colors (emerald under / amber 80–100%
@@ -405,7 +409,10 @@ drains.
   category's month spend > its budget; 50/30/20: any bucket's month spend >
   its derived $ target × 1.05, skipped when income is null; custom: any
   bucket's month spend > its effective target × 1.05, untargeted buckets
-  never count) → `needs_attention` (any sinking fund `updated_at` ≥ 30 days
+  never count; envelope: any envelope's net month spend > (funded +
+  carry_in) × 1.05 — the roster computes it via
+  `buildEnvelopeMonthOverview` and passes `envelopesOverBudget`) →
+  `needs_attention` (any sinking fund `updated_at` ≥ 30 days
   old, OR last transaction ≥ 14 days old or none ever) → `on_track`.
 - **Coach surfaces are read-only on setup data, with ONE sanctioned
   exception:** the explicit method change with `forceReset` on
@@ -427,8 +434,8 @@ drains.
   `coach.custom_method.updated`, `coach.custom_method.client_override`,
   `custom_method.mapping.saved`).
 - **Roster wire contract:** `budgetSummary` stays `.optional()`; `planAhead`
-  / `zeroBased` / `fiftyThirtyTwenty` / `custom` sub-objects are present only
-  for their own method.
+  / `zeroBased` / `fiftyThirtyTwenty` / `custom` / `payYourselfFirst` /
+  `envelope` sub-objects are present only for their own method.
 - Sprint 1 invariants unchanged: setup-nudge KV rate limit (`rate_limited`),
   first-completion-only coach email (both methods' complete routes),
   day-to-day actual via `computeMonthActualsForUsers`, clean-replace screen
@@ -1058,6 +1065,37 @@ allowlisted via `analyticsEnvelopeName`), `envelope.transaction_categorized`
 (ai + confidence / manual), `envelope.month_rolled`
 (negative_carry_count — the strict-carry health signal).
 
+### Coach surfaces (2026-06-12)
+
+The roster (`buildClientBudgetSummaries`) gives envelope clients a
+`budgetSummary.envelope` sub-object (count, funded/carry/spent/remaining
+totals, `envelopesOverBudget`, top-3 envelopes by funded $ → the
+`EnvelopeMiniBars` card bars; mobile `ClientMethodSummary` envelope
+variant), and the detail (`GET .../budget-setup`) carries the full
+per-envelope `envelope` block. Both derive through
+`buildEnvelopeMonthOverview` (lib/budget-methods/envelope/setup.ts) — the
+SAME funded + carry_in − netSpend derivation as `GET /api/envelope/summary`
+(lazy roll included, no AI pass), so the coach can never see a different
+balance than the client's dashboard. The roster passes
+`envelopesOverBudget` into `computeBudgetSetupStatus`, completing the
+envelope leg of the status ladder.
+
+### Post-setup edits (2026-06-12)
+
+Envelope joins the Budget-targets editor (web `/app/settings/budget`
+`EnvelopeTargetsEditor`; mobile `settings/budget-targets/envelopes`):
+- `POST /api/settings/budget/envelope/envelopes` adds one envelope (joins
+  the carry chain at carry_in = 0 on the next lazy roll; cap 50 active,
+  code `too_many_envelopes`).
+- `PATCH/DELETE .../envelopes/[envelopeId]` rename/refund/archive. A
+  funding change affects FUTURE months only — the current month's ledger
+  snapshot stays frozen. DELETE is ALWAYS the soft delete
+  (`envelope_not_found` when missing); history + mappings are kept.
+- Every write recomputes the method_data rollup (`refreshEnvelopeRollup`),
+  and the income PATCH does too (keeps `unfunded_income_cents` fresh).
+  Codes: `method_mismatch`, `envelope_not_found`, `too_many_envelopes`,
+  `owner_only`. Audited as `budget_settings.envelope_{added,updated,archived}`.
+
 ## Edge cases
 
 - Sprint 1 cases unchanged (no Plaid → screen renders; repeat completion
@@ -1142,6 +1180,10 @@ allowlisted via `analyticsEnvelopeName`), `envelope.transaction_categorized`
   reconnect.
 - Sprint 5: `allow_client_choice` flips OFF after a completed change → the
   change stands; only new attempts are rejected (`coach_controls_method`).
+- Gap 14 (2026-06-12): `POST /api/budget-method/change` is rate-limited to
+  5 changes/hour per user (429 + `Retry-After`, standard `rate_limited`
+  shape) — each change archives a setup, appends history, and may email the
+  coach, so churn is capped.
 - Sprint 5: restore attempted on a 'coach_reset' archive → 403
   `not_restorable`.
 - Sprint 5: restore-offer for a custom setup whose coach template was since
@@ -1441,7 +1483,8 @@ The middle ground between onboarding (first-time targets) and method change
 - **Income (all methods)**: `PATCH /api/settings/budget/income`
   (`income_invalid` when ≤ $0; `setup_missing` without an active setup).
   Recompute on save: PYF re-derives `savings_target_cents` +
-  `available_to_spend_cents`; 50/30/20 targets stay read-time-derived
+  `available_to_spend_cents`; envelope re-derives `unfunded_income_cents`
+  (`refreshEnvelopeRollup`); 50/30/20 targets stay read-time-derived
   (nothing persisted); Plan Ahead / zero-based dollar targets deliberately
   do NOT move — the zero-based client shows a "review your categories" hint.
 - **Plan Ahead**: day-to-day target via
@@ -1474,6 +1517,11 @@ The middle ground between onboarding (first-time targets) and method change
   — `..._deleted_orphaned`). Soft-deleted categories can't receive new
   mappings (mappings route filters `deleted_at IS NULL`); duplicate names
   are allowed (a "Groceries" can exist in two groups).
+- **Envelope**: per-envelope add/rename/refund/archive —
+  `POST /api/settings/budget/envelope/envelopes` +
+  `PATCH/DELETE .../envelopes/[envelopeId]` (see §Envelope Post-setup
+  edits). Funding changes apply from NEXT month; archive is always a soft
+  delete (history + mappings kept).
 - **Coach visibility**: no notification — roster/detail reads recompute from
   the same tables, so target edits simply show up.
 - **Out of scope — mid-month "move money" (YNAB-style reallocation)**:
@@ -1556,11 +1604,11 @@ Per-surface behavior (web page + REST mirror + mobile screen ship together):
   `BudgetMethodSettingsResponse`). Envelope math is UNCHANGED — the
   threshold-alert mirror contract holds.
 - **Transactions (`/app/transactions` · GET /api/transactions · mobile
-  list).** Mapping-table methods (zero-based / 50/30/20 / custom) show a
-  per-row method-bucket chip resolved via `resolveTransactionMappings`
-  keyed on the budget OWNER. Plan-ahead (inference-only) and PYF (no
-  transaction metadata, by design) show nothing. Wire: optional
-  `methodBucket` on `transactionSchema`.
+  list).** Mapping-table methods (zero-based / 50/30/20 / custom / envelope)
+  show a per-row method-bucket chip resolved via
+  `resolveTransactionMappings` keyed on the budget OWNER. Plan-ahead
+  (inference-only) and PYF (no transaction metadata, by design) show
+  nothing. Wire: optional `methodBucket` on `transactionSchema`.
 - **Ask (`POST /api/ask`).** The answer prompt gets one method-context line
   (`methodContextLine` in lib/ai/ask.ts — method name + key numbers) and
   the system message instructs method-vocabulary framing. The response
@@ -1577,8 +1625,8 @@ Per-surface behavior (web page + REST mirror + mobile screen ship together):
   lib/budget-methods/analytics-lens.ts): 50/30/20 = per-bucket actual vs
   target (+ `unmappedCents`; NEVER runs the AI mapping pass), plan-ahead =
   fixed vs day-to-day actuals vs plan, PYF = spent vs available + target.
-  Zero-based/custom return null BY DESIGN (their dashboards already
-  itemize per bucket).
+  Zero-based/custom/envelope return null BY DESIGN (their dashboards
+  already itemize per bucket/envelope).
 - **Forecast (lib/forecast-build.ts → web + GET /api/forecast).**
   `methodCommitments` — the method's standing monthly promises (PYF
   savings transfer, plan-ahead sinking set-aside, 50/30/20 savings

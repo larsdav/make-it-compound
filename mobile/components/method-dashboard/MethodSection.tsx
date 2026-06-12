@@ -9,6 +9,7 @@ import { FiftyThirtyTwentySection } from "./FiftyThirtyTwentySection";
 import { CustomSection } from "./CustomSection";
 import { PayYourselfFirstSection } from "./PayYourselfFirstSection";
 import { EnvelopeSection } from "./EnvelopeSection";
+import { PlanAheadBucketBand } from "./PlanAheadBucketBand";
 
 /** Mid-method-change "Setup in progress" card (Sprint 5) — an active setup
  *  row exists but isn't complete; never a blank method section. */
@@ -66,10 +67,11 @@ function ChooseMethodCard() {
 
 /**
  * The dashboard's method-aware budget area — routes on useBudgetMethod()
- * exactly like the web /app page: zero-based / 50/30/20 / custom get their
- * method section; the three-bucket method (plan_ahead) IS the standard
- * envelope dashboard, so it renders nothing extra here (the Top-categories
- * block stays). No method → choose-method card; incomplete setup →
+ * exactly like the web /app page: zero-based / 50/30/20 / custom / PYF /
+ * envelope get their self-fetching method section; plan_ahead gets the
+ * three-bucket plan band (its day-to-day surface IS the standard envelope
+ * view, so the Top-categories block stays alongside it — web-dashboard
+ * parity). No method → choose-method card; incomplete setup →
  * setup-in-progress card. Household partners see the owner's resolved
  * method (server-side Gap 2) — same branches apply.
  */
@@ -111,6 +113,15 @@ export function MethodSection() {
     case "envelope":
       return <EnvelopeSection />;
     case "plan_ahead":
-      return null;
+      return bm.planAhead ? (
+        <View className="mt-5 px-4">
+          <PlanAheadBucketBand
+            fixedTotalCents={bm.planAhead.fixedTotalCents}
+            daytodayBudgetCents={bm.planAhead.daytodayBudgetCents}
+            sinkingTotalCents={bm.planAhead.sinkingTotalCents}
+            monthlyIncomeCents={bm.monthlyIncomeCents}
+          />
+        </View>
+      ) : null;
   }
 }

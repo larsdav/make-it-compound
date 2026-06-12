@@ -50,7 +50,7 @@ export async function GET(req: NextRequest) {
         env.DB_CORE
           .prepare(
             `SELECT completed_at FROM budget_setup
-             WHERE user_id = ? AND archived_at IS NULL AND budget_method = 'custom' LIMIT 1`,
+             WHERE user_id = ? AND archived_at IS NULL AND cancelled_at IS NULL AND budget_method = 'custom' LIMIT 1`,
           )
           .bind(budgetOwnerId)
           .first<{ completed_at: string | null }>(),

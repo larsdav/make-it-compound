@@ -30,7 +30,8 @@ import { parseGapReview } from "@/lib/budget-methods/method-change";
 import { setupGuardRedirect } from "@/lib/budget-methods/migration";
 import { getBudgetView } from "@/lib/budget-methods/household";
 import { BUDGET_METHOD_INFO, METHOD_ONBOARDING_PATH, IMPLEMENTED_METHODS, BUDGET_METHODS } from "@/lib/budget-methods/types";
-import { parsePayYourselfFirstMethodData } from "@/lib/budget-methods/setup";
+import { parseMethodData, parsePayYourselfFirstMethodData } from "@/lib/budget-methods/setup";
+import PlanAheadBucketBand from "@/components/budget/plan-ahead/PlanAheadBucketBand";
 import { trackEvent } from "@/lib/analytics/events";
 import ProactiveHint from "@/components/app/ProactiveHint";
 import { getCachedInsight } from "@/lib/ai/insight-cache";
@@ -141,9 +142,9 @@ export default async function AppDashboard({
   // method surface it gates — belongs to the BUDGET OWNER. For solo users and
   // owners budgetOwnerId === userId, so nothing changes.
   const budgetSetupP = env.DB_CORE
-    .prepare("SELECT budget_method, completed_at, method_data FROM budget_setup WHERE user_id = ? AND archived_at IS NULL AND cancelled_at IS NULL LIMIT 1")
+    .prepare("SELECT budget_method, completed_at, method_data, monthly_income_cents FROM budget_setup WHERE user_id = ? AND archived_at IS NULL AND cancelled_at IS NULL LIMIT 1")
     .bind(budgetView.budgetOwnerId)
-    .first<{ budget_method: string; completed_at: string | null; method_data: string | null }>();
+    .first<{ budget_method: string; completed_at: string | null; method_data: string | null; monthly_income_cents: number | null }>();
 
   // Existing-user migration guard (migration 0089): role + the one-time
   // welcome-back prompt stamp, read alongside the setup row. One PK read.
@@ -309,6 +310,7 @@ export default async function AppDashboard({
         .catch(() => null))
     : false;
 
+  const showPlanAhead = budgetSetupRow?.budget_method === "plan_ahead" && !!budgetSetupRow.completed_at;
   const showZeroBased = budgetSetupRow?.budget_method === "zero_based" && !!budgetSetupRow.completed_at;
   const showFiftyThirtyTwenty = budgetSetupRow?.budget_method === "fifty_thirty_twenty" && !!budgetSetupRow.completed_at;
   const showCustom = budgetSetupRow?.budget_method === "custom" && !!budgetSetupRow.completed_at;
@@ -595,6 +597,17 @@ export default async function AppDashboard({
           in while you were trying a different budget method, so they aren&apos;t sorted
           into your restored plan. Review them when you have a moment — nothing was lost.
         </ProactiveHint>
+      )}
+
+      {/* ── Plan-ahead (three buckets) plan band (method-aware) — the method
+            has no self-fetching dashboard component (the classic budget page
+            IS its day-to-day surface); the band frames the plan here exactly
+            like it does on /app/budget. ── */}
+      {showPlanAhead && budgetSetupRow && (
+        <PlanAheadBucketBand
+          data={parseMethodData(budgetSetupRow.method_data)}
+          monthlyIncomeCents={budgetSetupRow.monthly_income_cents}
+        />
       )}
 
       {/* ── Zero-based budget view (method-aware; Sprint 2) ── */}

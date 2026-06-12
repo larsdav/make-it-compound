@@ -24,6 +24,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { getApiUser } from "@/lib/auth/api-user";
+import { auditAction } from "@/lib/audit";
 import { getEnvAsync } from "@/lib/cf-context";
 import { getHouseholdKey, sharedResourceWhere } from "@/lib/household";
 import { unauthorized, badRequest, apiError, serverError } from "@/lib/api-error";
@@ -96,6 +97,13 @@ export async function POST(req: NextRequest) {
     return serverError();
   }
 
+  void auditAction({
+    userId:       user.id,
+    action:       "budget.copy_last_month",
+    resourceType: "budget",
+    success:      true,
+    metadata:     { sourceMonth: prevMonth, destMonth: dest, copied: prev.length },
+  });
   await flushBookmark(core);
   return NextResponse.json({
     sourceMonth: prevMonth,

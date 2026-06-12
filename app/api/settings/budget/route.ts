@@ -4,10 +4,12 @@
  * Method-aware: resolves the viewer's budget view (household partner →
  * owner's budget, read-only) and the resolved method, then returns the
  * editable state for that method. Plan Ahead carries bills + funds +
- * day-to-day; 50/30/20 carries percentages + bucket categories. The
- * zero-based editor reads /api/zero-based/summary (it needs per-category
- * spent-this-month); custom is coach-managed (no editable block); PYF's
- * target is edited on the budget-method settings screen.
+ * day-to-day; 50/30/20 carries percentages + bucket categories; envelope
+ * carries the active envelopes (name/color/funding — funding edits apply to
+ * FUTURE months only). The zero-based editor reads /api/zero-based/summary
+ * (it needs per-category spent-this-month); custom is coach-managed (no
+ * editable block); PYF's target is edited on the budget-method settings
+ * screen.
  */
 
 import { getApiUser } from "@/lib/auth/api-user";
@@ -19,6 +21,8 @@ import { getBudgetView } from "@/lib/budget-methods/household";
 import { resolveClientBudgetMethod } from "@/lib/budget-methods/resolve";
 import { dbGetBudgetSetup, dbListFixedBills, dbListSinkingFunds } from "@/lib/budget-methods/setup";
 import { dbListFiftyThirtyTwentyCategories } from "@/lib/budget-methods/fifty-thirty-twenty/setup";
+import { dbListEnvelopes } from "@/lib/budget-methods/envelope/setup";
+import { CUSTOM_COLOR_RAMPS } from "@/lib/budget-methods/types";
 import type { BudgetTargetsStateResponse } from "@/schemas/api/responses";
 
 const log = logger.child({ module: "api.settings.budget" });
@@ -43,6 +47,7 @@ export async function GET() {
       monthlyIncomeCents: setup?.monthlyIncomeCents ?? null,
       planAhead:          null,
       fiftyThirtyTwenty:  null,
+      envelope:           null,
     };
 
     if (method === "plan_ahead" && setup) {
@@ -64,6 +69,21 @@ export async function GET() {
           monthlyContributionCents: f.monthlyContributionCents,
           annualTargetCents:        f.annualTargetCents,
           savedToDateCents:         f.savedToDateCents,
+        })),
+      };
+    }
+
+    if (method === "envelope" && setup) {
+      const envelopes = await dbListEnvelopes(env.DB_CORE, view.budgetOwnerId);
+      body.envelope = {
+        envelopes: envelopes.map((e) => ({
+          id:                  e.id,
+          name:                e.name,
+          color:               (CUSTOM_COLOR_RAMPS as readonly string[]).includes(e.color ?? "")
+            ? (e.color as (typeof CUSTOM_COLOR_RAMPS)[number])
+            : null,
+          monthlyFundingCents: e.monthlyFundingCents,
+          sortOrder:           e.sortOrder,
         })),
       };
     }

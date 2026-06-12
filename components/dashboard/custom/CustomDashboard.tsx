@@ -82,6 +82,7 @@ export default function CustomDashboard() {
   // instead of the transient-failure card. The server logs the integrity hit.
   const [setupMissing, setSetupMissing] = useState(false);
   const [assigning, setAssigning] = useState<string | null>(null);
+  const [assignError, setAssignError] = useState<string | null>(null);
 
   const load = useCallback((skipMapping: boolean) => {
     fetch(`/api/custom/summary${skipMapping ? "?map=0" : ""}`)
@@ -97,15 +98,41 @@ export default function CustomDashboard() {
   useEffect(() => { load(false); }, [load]);
 
   async function assign(transactionId: string, bucketId: string) {
-    if (!bucketId) return;
+    if (!bucketId || !data) return;
+    const txn = data.transactions.find((t) => t.id === transactionId);
+    if (!txn || txn.bucketId === bucketId) return;
+    // Optimistic: flip the pill + move the amount between buckets
+    // immediately; the post-success reload reconciles with server truth and
+    // a failure restores the snapshot (2026-06-12 audit — Gap 14 §4.1).
+    const previous = data;
+    setAssignError(null);
     setAssigning(transactionId);
+    setData({
+      ...data,
+      buckets: data.buckets.map((b) => {
+        if (b.bucketId === txn.bucketId) {
+          return { ...b, actualCents: b.actualCents - txn.amountCents, txnCount: b.txnCount - 1 };
+        }
+        if (b.bucketId === bucketId) {
+          return { ...b, actualCents: b.actualCents + txn.amountCents, txnCount: b.txnCount + 1 };
+        }
+        return b;
+      }),
+      transactions: data.transactions.map((t) =>
+        t.id === transactionId ? { ...t, bucketId, source: "manual" as const } : t,
+      ),
+    });
     try {
       const res = await fetch("/api/custom/mappings", {
         method:  "POST",
         headers: { "Content-Type": "application/json" },
         body:    JSON.stringify({ transactionId, bucketId }),
       });
-      if (res.ok) load(true);
+      if (!res.ok) throw new Error(String(res.status));
+      load(true);
+    } catch {
+      setData(previous);
+      setAssignError("Couldn't save that bucket — try again.");
     } finally {
       setAssigning(null);
     }
@@ -196,6 +223,9 @@ export default function CustomDashboard() {
         <p className="text-xs font-semibold text-gray-500 dark:text-ink-50/65 uppercase tracking-wider mb-2">
           Recent transactions
         </p>
+        {assignError && (
+          <p className="text-xs text-rose-600 dark:text-rose-400 mb-2" role="alert">{assignError}</p>
+        )}
         {data.transactions.length === 0 ? (
           <p className="text-sm text-gray-500 dark:text-ink-50/65">No spending yet this month.</p>
         ) : (

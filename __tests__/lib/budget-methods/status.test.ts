@@ -120,6 +120,32 @@ describe("computeBudgetSetupStatus", () => {
     ).toBe("needs_attention");
   });
 
+  it("returns over_budget for an envelope client with an over-spent envelope", () => {
+    expect(
+      computeBudgetSetupStatus({
+        setup: setupRow({
+          budgetMethod: "envelope",
+          envelopeData: { envelope_count: 3, funded_total_cents: 90_000, unfunded_income_cents: 410_000 },
+        }),
+        ...healthyInputs,
+        envelopesOverBudget: 1,
+      }),
+    ).toBe("over_budget");
+  });
+
+  it("stays on_track for an envelope client with no over-spent envelopes", () => {
+    expect(
+      computeBudgetSetupStatus({
+        setup: setupRow({
+          budgetMethod: "envelope",
+          envelopeData: { envelope_count: 3, funded_total_cents: 90_000, unfunded_income_cents: 410_000 },
+        }),
+        ...healthyInputs,
+        envelopesOverBudget: 0,
+      }),
+    ).toBe("on_track");
+  });
+
   it("ignores the day-to-day check when the target is zero (unset)", () => {
     expect(
       computeBudgetSetupStatus({

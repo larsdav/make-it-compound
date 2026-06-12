@@ -17,6 +17,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { getApiUser } from "@/lib/auth/api-user";
+import { auditAction } from "@/lib/audit";
 import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized, badRequest } from "@/lib/api-error";
 import { syncConvertKitChannel } from "@/lib/convertkit";
@@ -173,6 +174,13 @@ export async function PATCH(req: NextRequest) {
       .prepare(`UPDATE notification_preferences SET ${sets.join(", ")} WHERE user_id = ?`)
       .bind(...vals, user.id)
       .run();
+    void auditAction({
+      userId:       user.id,
+      action:       "settings.notification_preferences_updated",
+      resourceType: "notification_preferences",
+      success:      true,
+      metadata:     { fields: Object.keys(COLUMN_MAP).filter((f) => (body.data as Record<string, unknown>)[f] !== undefined) },
+    });
   }
 
   // Best-effort ConvertKit mirror for the marketing channels. Persisted
