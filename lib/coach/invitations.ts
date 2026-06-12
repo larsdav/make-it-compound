@@ -26,6 +26,9 @@ export interface CreateInvitationResult {
   reason?: string;
   limit?: number;
   active?: number;
+  /** Set with reason 'household_partner_of_client' — the existing client
+   *  whose household already covers the invited person. */
+  existingClientName?: string | null;
 }
 
 export async function createCoachInvitation(
@@ -40,6 +43,33 @@ export async function createCoachInvitation(
   }
 
   const env = await getEnvAsync();
+
+  // Household sharing (Gap 2): never create a SECOND coaching relationship
+  // inside one household. If the invited email belongs to a household member
+  // whose household already contains an active client of THIS coach, the
+  // person is covered through that client — block the duplicate invite.
+  const invitedProfile = await env.DB_CORE
+    .prepare("SELECT id, household_id FROM profiles WHERE LOWER(email) = ? LIMIT 1")
+    .bind(invitedEmail.toLowerCase())
+    .first<{ id: string; household_id: string | null }>();
+  if (invitedProfile?.household_id) {
+    const existingClient = await env.DB_CORE
+      .prepare(
+        `SELECT p.full_name FROM profiles p
+         JOIN coach_connections cc ON cc.customer_id = p.id AND cc.status = 'active'
+         WHERE p.household_id = ? AND p.id != ? AND cc.coach_id = ?
+         LIMIT 1`,
+      )
+      .bind(invitedProfile.household_id, invitedProfile.id, coachId)
+      .first<{ full_name: string | null }>();
+    if (existingClient) {
+      return {
+        ok: false,
+        reason: "household_partner_of_client",
+        existingClientName: existingClient.full_name,
+      };
+    }
+  }
   // Store SHA-256 of the token, not the raw value. The raw token leaves this
   // server only via the invitation email URL; redeem hashes the URL token
   // before looking it up. A DB leak therefore cannot be replayed as an invite.

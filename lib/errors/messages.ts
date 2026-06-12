@@ -73,6 +73,18 @@ export const APP_ERRORS = {
   bankSaveFailed:    "We connected your bank but couldn't save it. Please try again.",
 } as const;
 
+/** Household sharing surfaces. */
+export const HOUSEHOLD_ERRORS = {
+  ownerOnly:
+    "This budget is managed by your household's account owner. Ask them to make this change — you can still see everything and sort transactions.",
+  ownerCannotLeave:
+    "As the household owner you can't leave your own household. Remove members instead, from Settings → Household.",
+  leaveFailed:
+    "Leaving the household didn't go through. Nothing changed — try again in a moment.",
+  partnerOfClient:
+    "This person already shares a household budget with one of your clients, so they're covered by that client's coaching relationship.",
+} as const;
+
 /** Stripe / billing surfaces. */
 export const BILLING_ERRORS = {
   paymentFailed:

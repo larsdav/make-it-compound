@@ -3,6 +3,8 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
 import { resolveClientBudgetMethodDetailed } from "@/lib/budget-methods/resolve";
+import { getBudgetView } from "@/lib/budget-methods/household";
+import { needsCoachPlanSelection } from "@/lib/budget-methods/setup-access";
 import { customAvailabilityForClient } from "@/lib/budget-methods/availability";
 import {
   BUDGET_METHODS,
@@ -34,10 +36,14 @@ export default async function MethodPickerPage() {
     .prepare("SELECT role FROM profiles WHERE id = ? LIMIT 1")
     .bind(user.id)
     .first<{ role: string | null }>();
-  if (profile?.role === "coach" || profile?.role === "admin") redirect("/coach/onboarding");
+  if (await needsCoachPlanSelection(profile?.role, user.id)) redirect("/coach/onboarding");
 
   const resolved = await resolveClientBudgetMethodDetailed(env, user.id);
   if (resolved.setupComplete) redirect("/app");
+
+  // Household partners follow the owner's budget (Gap 2) — they never pick
+  // a method or run setup; the dashboard shows the shared budget's state.
+  if ((await getBudgetView(env, user.id)).isPartnerView) redirect("/app");
 
   // A locked or already-chosen method skips the picker entirely.
   if (resolved.method) {

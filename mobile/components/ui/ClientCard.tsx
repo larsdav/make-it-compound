@@ -76,6 +76,7 @@ export function ClientCard({ client, variant = "compact", onPress }: ClientCardP
             >
               {client.fullName ?? "Client"}
             </Text>
+            {client.household?.hasPartner ? <Badge label="Household" variant="info" /> : null}
             {needsReauth ? (
               <Text accessibilityLabel="Bank connection needs attention" className="text-base">
                 ⚠️

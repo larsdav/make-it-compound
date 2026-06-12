@@ -36,7 +36,9 @@ import {
   dbUpsertCustomClientSetup,
 } from "@/lib/budget-methods/custom/setup";
 import { recordMigrationCompletionIfAny } from "@/lib/budget-methods/migration";
+import { trackBudgetSetupCompleted } from "@/lib/budget-methods/setup-analytics";
 import { sendClientSetupCompletedEmail } from "@/lib/email";
+import { requireBudgetOwner } from "@/lib/budget-methods/household";
 
 const log = logger.child({ module: "api.onboarding.custom.complete" });
 
@@ -50,6 +52,10 @@ const bodySchema = z.object({
 export async function POST(req: NextRequest) {
   const user = await getApiUser();
   if (!user) return unauthorized();
+  // Household partners follow the owner's budget and can't modify its setup
+  // (Gap 2) — stable code `owner_only`.
+  const ownerGuard = await requireBudgetOwner(user.id);
+  if (ownerGuard) return ownerGuard;
 
   let raw: unknown;
   try { raw = await req.json(); } catch { return badRequest("Invalid JSON"); }
@@ -124,6 +130,7 @@ export async function POST(req: NextRequest) {
     let migrationCompletion = false;
     if (!alreadyComplete) {
       migrationCompletion = await recordMigrationCompletionIfAny(core, env, user.id, "custom");
+      void trackBudgetSetupCompleted(env, core, user.id, setup, migrationCompletion);
       void notifyCoach(user.id).catch((err) =>
         log.error("coach_notify_failed", { userId: user.id, err }),
       );

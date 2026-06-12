@@ -17,6 +17,7 @@
 import type { AnalyticsEngineDataset } from "@cloudflare/workers-types";
 import type { D1Queryable } from "@/lib/db/server-session";
 import { track } from "@/lib/analytics/track";
+import { trackEvent } from "@/lib/analytics/events";
 import type { BudgetMethod } from "@/lib/budget-methods/types";
 
 export interface SetupMigrationState {
@@ -89,6 +90,24 @@ export async function recordMigrationCompletionIfAny(
   const migrated = await dbMarkMigrationSetupCompleted(core, userId);
   if (migrated) {
     track(env, "budget_method_migration_completed", { userId, metadata: { method } });
+    // Richer Gap-4 event: account age tells how long-dormant users fare in
+    // the migration funnel. Best-effort — never blocks the completion.
+    try {
+      const profile = await core
+        .prepare("SELECT created_at FROM profiles WHERE id = ? LIMIT 1")
+        .bind(userId)
+        .first<{ created_at: string | null }>();
+      const createdMs = profile?.created_at ? Date.parse(profile.created_at) : NaN;
+      trackEvent(env, "migration.completed", {
+        user_id: userId,
+        method,
+        days_since_account_created: Number.isFinite(createdMs)
+          ? Math.max(0, Math.round((Date.now() - createdMs) / 86_400_000))
+          : 0,
+      });
+    } catch {
+      // analytics only — swallow
+    }
   }
   return migrated;
 }

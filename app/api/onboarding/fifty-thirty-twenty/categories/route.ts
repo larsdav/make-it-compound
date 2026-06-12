@@ -15,6 +15,7 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized, badRequest, serverError } from "@/lib/api-error";
 import { jsonPrivate } from "@/lib/http-cache";
 import { auditAction } from "@/lib/audit";
+import { trackEvent } from "@/lib/analytics/events";
 import { logger } from "@/lib/log";
 import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
 import { dbGetBudgetSetup, dbUpsertBudgetSetup } from "@/lib/budget-methods/setup";
@@ -23,6 +24,7 @@ import {
   dbReplaceFiftyThirtyTwentyCategories,
 } from "@/lib/budget-methods/fifty-thirty-twenty/setup";
 import type { FiftyThirtyTwentySetupStateResponse } from "@/schemas/api/responses";
+import { requireBudgetOwner } from "@/lib/budget-methods/household";
 
 const log = logger.child({ module: "api.onboarding.fifty-thirty-twenty.categories" });
 
@@ -68,6 +70,10 @@ const bodySchema = z.object({
 export async function POST(req: NextRequest) {
   const user = await getApiUser();
   if (!user) return unauthorized();
+  // Household partners follow the owner's budget and can't modify its setup
+  // (Gap 2) — stable code `owner_only`.
+  const ownerGuard = await requireBudgetOwner(user.id);
+  if (ownerGuard) return ownerGuard;
 
   let raw: unknown;
   try { raw = await req.json(); } catch { return badRequest("Invalid JSON"); }
@@ -96,6 +102,9 @@ export async function POST(req: NextRequest) {
       resourceType: "budget_setup",
       success:      true,
       metadata:     { count: parsed.data.categories.length },
+    });
+    trackEvent(env, "onboarding.step_completed", {
+      user_id: user.id, method: "fifty_thirty_twenty", step: 3, step_name: "categories",
     });
     await flushBookmark(core);
     return NextResponse.json({ saved: true });

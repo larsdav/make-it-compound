@@ -73,7 +73,62 @@ export type CompoundEvent =
   // Reports / email
   | "report_viewed"
   | "nudge_email_opened"
-  | "nudge_unsubscribed";
+  | "nudge_unsubscribed"
+  // ── Method-aware product events ──────────────────────────────────────────
+  // Defined with Zod payload schemas in lib/analytics/events.ts — fire these
+  // through trackEvent() there, never through track() directly, so every
+  // payload is validated and mapped consistently.
+  | MethodAwareEvent;
+
+/** Budget-method / household / AI product-intelligence events (Gap 4).
+ *  Payload schemas + the typed emitter live in lib/analytics/events.ts. */
+export type MethodAwareEvent =
+  // Onboarding funnel (per budget method)
+  | "onboarding.method_picker_viewed"
+  | "onboarding.method_selected"
+  | "onboarding.step_completed"
+  | "onboarding.abandoned"
+  | "onboarding.completed"
+  // Method change + restore (Sprint 5)
+  | "method.changed"
+  | "method.restore_offered"
+  | "method.restored"
+  | "method.restore_declined"
+  // Household
+  | "household.invite_sent"
+  | "household.invite_accepted"
+  | "household.invite_expired"
+  | "household.partner_removed"
+  | "household.partner_left"
+  // Coach-client
+  | "coach.client_method_changed"
+  | "coach.session_prep_generated"
+  | "coach.nudge_sent"
+  // Plan Ahead sinking funds
+  | "sinking_fund.created"
+  | "sinking_fund.milestone_reached"
+  // Zero-based
+  | "zero_based.category_added"
+  | "zero_based.transaction_categorized"
+  | "zero_based.uncategorized_cleared"
+  // 50/30/20
+  | "fifty_thirty_twenty.preset_selected"
+  | "fifty_thirty_twenty.bucket_over_target"
+  // Custom method (Sprint 4)
+  | "custom.template_created"
+  | "custom.template_updated"
+  | "custom.client_override_applied"
+  // AI summaries (method-aware, Sprint 3)
+  | "ai.spending_summary_generated"
+  | "ai.anomaly_detected"
+  | "ai.re_engagement_sent"
+  // Dashboard engagement
+  | "dashboard.viewed"
+  | "dashboard.transaction_reassigned"
+  // Existing-user migration
+  | "migration.interstitial_shown"
+  | "migration.completed"
+  | "migration.abandoned";
 
 export interface TrackOptions {
   /** Omit for anonymous events (public pages). */

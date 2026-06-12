@@ -85,6 +85,38 @@ drains.
   and new direct connections inherit the new default. Invites SNAPSHOT the
   coach's settings at creation (`client_invitations.budget_method` +
   `allow_client_choice`).
+- **A household shares ONE budget — the budget view is resolved first
+  (Gap 2).** `getBudgetView` / `getBudgetOwnerId`
+  (`lib/budget-methods/household.ts`) decide WHOSE `budget_setup` + method
+  tables a viewer reads, before any method logic runs (the resolver calls it
+  internally). Rules, in order: (1) solo users and household owners view
+  their own budget; (2) a household member WITH their own active setup keeps
+  it (joining never silently swaps a dashboard); (3) a member with NO active
+  setup whose owner HAS one follows the owner's budget — "partner view";
+  (4) neither has one → own (the member may onboard).
+  - **Partner view is read-plus-categorize.** Method summaries
+    (`/api/zero-based/summary`, `/api/fifty-thirty-twenty/summary`,
+    `/api/custom/summary`), the `/app` method dashboards, `GET
+    /api/budget-method`, and the settings card are all served from the
+    budget OWNER's rows. Mapping writes (`POST /api/*/mappings`) are allowed
+    and persist under the OWNER's `user_id` so the shared dashboard sees
+    them; the AI mapping pass in the summaries runs as the owner.
+  - **Method-DEFINING writes are owner-only** — method change/restore/
+    initialize, the method picker POST, and every onboarding write route
+    return 403 with the stable code `owner_only` (`requireBudgetOwner` /
+    `ownerOnlyGuard`) for a partner-view caller; the picker PAGE redirects
+    partners to `/app`. `resolveClientBudgetMethodDetailed` forces
+    `allowClientChoice = false` in partner view.
+  - **Partner-view UI must say whose budget it is.** `/app` shows the
+    "You're viewing [owner]'s budget" banner; the settings card shows the
+    "managed by [owner]" message (wire fields `isSharedBudget` +
+    `sharedBudgetOwnerName` on `BudgetMethodSettingsResponse`, `.optional()`
+    for older app builds).
+  - **One coach card per household.** The coach roster (web dashboard +
+    `GET /api/coach/clients`) carries `household { hasPartner, partnerName }`
+    and renders a "Household" badge; `createCoachInvitation` blocks inviting
+    a person whose household already contains an active client of that coach
+    (reason/stable code `household_partner_of_client`).
 - **All four methods are LIVE — the rollout flags are GONE (Sprint 5).** The
   `flag:budget_methodology_*` KV kill-switches and their checks were removed;
   do not add new feature flags for budget-method features. Access control is
@@ -448,6 +480,15 @@ making it the universal "start/resume setup" entry that emails deep-link
 (nudge + reset emails point at `/app/onboarding/method`). Each method page
 redirects to the other flow if resolution disagrees.
 
+Coaches and the admin may run personal budget setup like any consumer
+(Compound is bundled with a coach subscription). The picker + the four
+method pages share one role gate — `needsCoachPlanSelection`
+(`lib/budget-methods/setup-access.ts`): only a coach with NO active coach
+subscription is redirected to `/coach/onboarding` (plan selection),
+mirroring the middleware's onboarding gate. A blanket coach|admin redirect
+here previously dead-ended the admin's own budget setup at the coach client
+list (fixed 2026-06-11).
+
 **Method picker (`/app/onboarding/method`)** — card grid from
 `BUDGET_METHOD_INFO`; unavailable methods render locked (lock icon +
 reason-specific copy via `unavailableReason`, "Coming soon" fallback when no
@@ -667,7 +708,27 @@ incomplete setup row, audits + fires the
 connect-accounts step already self-skips when a non-disconnected Plaid item
 exists (a revoked item naturally re-surfaces the step as a skippable
 reconnect prompt). Completion stamps `setup_completed_migration = 1` and
-fires `budget_method_migration_completed`.
+fires `budget_method_migration_completed` (plus the richer
+`migration.completed` Gap-4 event with account age).
+
+**Method-aware analytics (Gap 4)** — every funnel/engagement surface in this
+spec emits a Zod-validated event through `trackEvent()`
+(`lib/analytics/events.ts`): the onboarding funnel
+(`onboarding.method_picker_viewed` → `method_selected` → per-method
+`step_completed` → `completed` via `trackBudgetSetupCompleted` in
+`lib/budget-methods/setup-analytics.ts`), method change/restore
+(`method.changed` / `restore_offered` / `restored`; declines are derived, not
+emitted), coach overrides (`coach.client_method_changed`), session prep +
+nudges, method-specific creation events (sinking funds, zero-based
+categories, 50/30/20 preset, custom templates/overrides), AI summary events,
+`dashboard.viewed` (web RSC + mobile mirror, with `is_partner`), and the
+daily-cron time-derived events (`onboarding.abandoned`,
+`household.invite_expired`, `migration.abandoned` —
+`src/workers/cron/budget-method-events.ts`). MUST NOT put free-text user
+content in payloads — preset names are allowlisted via
+`lib/budget-methods/defaults.ts`, everything else becomes `"custom"`. Full
+event→seam map: `docs/product-analytics.md`; dashboard SQL:
+`lib/analytics/queries.ts`.
 
 **Coach review banner (Sprint 5)** — roster cards (mobile card + desktop
 Setup cell) show "[Client] changed methods on [date] — review recommended"
@@ -930,6 +991,32 @@ Existing-user migration files:
   routes (migration-completion stamping)
 - `src/workers/cron/cost-alerts.ts` (checkUsersWithoutBudgetSetup)
 - Tests: `__tests__/lib/budget-methods/migration.test.ts`
+
+Gap 2 files (2026-06-11 — household / spouse shared budget; no migration
+needed: households + `profiles.household_id` already exist):
+- `lib/budget-methods/household.ts` (getBudgetView, getBudgetOwnerId,
+  ownerOnlyGuard, requireBudgetOwner) · `lib/budget-methods/resolve.ts`
+  (partner view resolves as the owner, choice forced off)
+- Owner-scoped reads: `app/(app)/app/page.tsx` (setup read + guard + partner
+  banner) · `app/api/{zero-based,fifty-thirty-twenty,custom}/summary/route.ts`
+  · `app/api/budget-method/route.ts` (`isSharedBudget` +
+  `sharedBudgetOwnerName`) · `app/(app)/app/settings/budget-method/page.tsx`
+  (managed-by-owner message)
+- Owner-stamped mapping writes: `app/api/{zero-based,fifty-thirty-twenty,custom}/mappings/route.ts`
+- `owner_only` guards: `app/api/budget-method/{change,restore,initialize}/route.ts`
+  + every `app/api/onboarding/*` write route ·
+  `app/(app)/app/onboarding/method/page.tsx` (partner redirect)
+- Household membership: `app/api/household/leave/route.ts` (member-initiated
+  exit; `owner_cannot_leave`) · audit on invite/remove/leave ·
+  `app/(app)/app/settings/HouseholdMembersPanel.tsx` (leave UI)
+- Coach: `lib/coach/roster.ts` + `app/(coach)/coach/page.tsx` (`household`
+  enrichment) · `app/(coach)/coach/ClientsTable.tsx` (HouseholdBadge) ·
+  `lib/coach/invitations.ts` (`household_partner_of_client` block) + both
+  invite surfaces · `mobile/components/ui/ClientCard.tsx` (badge)
+- Mobile: `mobile/lib/api.ts` (`household.leave`) ·
+  `mobile/app/(app)/settings/household.tsx` (leave flow, owner-only invite)
+- Errors: `HOUSEHOLD_ERRORS` in `lib/errors/messages.ts`
+- Tests: `__tests__/lib/budget-methods/{household,resolve}.test.ts`
 
 ## Mobile parity
 

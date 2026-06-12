@@ -69,7 +69,7 @@ export default async function CoachDashboardPage() {
   type PlaidItemRow   = { user_id: string; status: "active" | "needs_reauth" | "disconnected" };
   type BudgetSumRow   = { user_id: string; budgeted: number };
   type SpendRow       = { user_id: string; spent: number };
-  type ActivityRow    = { id: string; last_active_at: string | null };
+  type ActivityRow    = { id: string; last_active_at: string | null; household_id: string | null };
   type CadenceRow     = { client_id: string; next_session_at: string | null };
 
   const now2          = new Date();
@@ -108,7 +108,7 @@ export default async function CoachDashboardPage() {
         .bind(...customerIds, monthStart, ...cashExcl.binds)
         .all<SpendRow>(),
       env.DB_CORE
-        .prepare(`SELECT id, last_active_at FROM profiles WHERE id IN (${placeholders})`)
+        .prepare(`SELECT id, last_active_at, household_id FROM profiles WHERE id IN (${placeholders})`)
         .bind(...customerIds)
         .all<ActivityRow>(),
       env.DB_SESSIONS
@@ -136,6 +136,27 @@ export default async function CoachDashboardPage() {
   const nextSessionByUser = new Map<string, string | null>(
     cadenceRows.map((c) => [c.client_id, c.next_session_at]),
   );
+
+  // Household sharing (Gap 2): resolve partner names for clients in a
+  // household so the table shows ONE card with a "Household" badge.
+  const householdByUser = new Map<string, string>();
+  for (const p of profilesActivity) {
+    if (p.household_id) householdByUser.set(p.id, p.household_id);
+  }
+  const householdMembers = new Map<string, Array<{ id: string; full_name: string | null }>>();
+  const distinctHouseholdIds = [...new Set(householdByUser.values())];
+  if (distinctHouseholdIds.length > 0) {
+    const hhPh = distinctHouseholdIds.map(() => "?").join(",");
+    const { results: hhRows } = await env.DB_CORE
+      .prepare(`SELECT id, household_id, full_name FROM profiles WHERE household_id IN (${hhPh})`)
+      .bind(...distinctHouseholdIds)
+      .all<{ id: string; household_id: string; full_name: string | null }>();
+    for (const r of hhRows ?? []) {
+      const list = householdMembers.get(r.household_id) ?? [];
+      list.push({ id: r.id, full_name: r.full_name });
+      householdMembers.set(r.household_id, list);
+    }
+  }
 
   // Budget-method rollups (Plan Ahead three-bucket summary + setup status) —
   // same helper the REST roster uses so web and mobile can't drift.
@@ -179,6 +200,13 @@ export default async function CoachDashboardPage() {
       spentCents:    spent,
       budgetSummary: budgetSummaries.get(c.customerId)?.summary ?? null,
       methodChangedAt: c.methodChangedAt,
+      household: (() => {
+        const hhId = householdByUser.get(c.customerId);
+        const partners = hhId
+          ? (householdMembers.get(hhId) ?? []).filter((m) => m.id !== c.customerId)
+          : [];
+        return { hasPartner: partners.length > 0, partnerName: partners[0]?.full_name ?? null };
+      })(),
     };
   });
 

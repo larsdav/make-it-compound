@@ -18,6 +18,7 @@ import { unauthorized, notFound, serverError } from "@/lib/api-error";
 import { jsonPrivate } from "@/lib/http-cache";
 import { logger } from "@/lib/log";
 import { buildCustomMonthSummary } from "@/lib/budget-methods/custom/summary";
+import { getBudgetOwnerId } from "@/lib/budget-methods/household";
 import { mapUnmappedToCustomBuckets } from "@/lib/budget-methods/custom/categorize";
 import type { CustomSummaryResponse } from "@/schemas/api/responses";
 
@@ -31,21 +32,24 @@ export async function GET(req: NextRequest) {
 
   try {
     const env = await getEnvAsync();
+    // Household partner view (Gap 2): the whole summary is the BUDGET
+    // OWNER's. Solo users/owners resolve to themselves.
+    const budgetOwnerId = await getBudgetOwnerId(env, user.id);
     const now = new Date();
     const monthStart = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}-01`;
 
-    let summary = await buildCustomMonthSummary(env, user.id, monthStart);
+    let summary = await buildCustomMonthSummary(env, budgetOwnerId, monthStart);
     if (!summary) return notFound("No custom budget setup");
 
     // Lazy AI pass over whatever is still unmapped, then re-aggregate.
     const skipMapping = req.nextUrl.searchParams.get("map") === "0";
     if (!skipMapping && summary.spend.unmapped.length > 0) {
-      const written = await mapUnmappedToCustomBuckets(env, user.id, summary.spend.unmapped).catch((err) => {
+      const written = await mapUnmappedToCustomBuckets(env, budgetOwnerId, summary.spend.unmapped).catch((err) => {
         log.error("ai_mapping_failed", { userId: user.id, err });
         return 0;
       });
       if (written > 0) {
-        summary = (await buildCustomMonthSummary(env, user.id, monthStart)) ?? summary;
+        summary = (await buildCustomMonthSummary(env, budgetOwnerId, monthStart)) ?? summary;
       }
     }
 

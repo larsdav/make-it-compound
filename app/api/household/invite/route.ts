@@ -4,6 +4,7 @@ import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { apiError } from "@/lib/api-error";
 import { createHouseholdInvitation } from "@/lib/household";
+import { auditAction } from "@/lib/audit";
 import { rateLimit } from "@/lib/rate-limit";
 
 const schema = z.object({
@@ -50,6 +51,14 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   if (!result.ok) {
     return apiError(400, result.reason ?? "Could not send invitation");
   }
+
+  void auditAction({
+    userId:       user.id,
+    action:       "household.invite_sent",
+    resourceType: "household",
+    success:      true,
+    metadata:     { invited_email: body.email.toLowerCase() },
+  });
 
   return NextResponse.json({ ok: true });
 }

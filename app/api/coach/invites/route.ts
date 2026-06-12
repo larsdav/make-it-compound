@@ -21,7 +21,7 @@ import { createCoachInvitation } from "@/lib/coach/invitations";
 import { sendClientInvitationEmail } from "@/lib/email";
 import { SITE_URL } from "@/lib/constants";
 import { auditAction } from "@/lib/audit";
-import { COACH_ERRORS } from "@/lib/errors/messages";
+import { COACH_ERRORS, HOUSEHOLD_ERRORS } from "@/lib/errors/messages";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "api.coach.invites" });
@@ -64,6 +64,15 @@ export async function POST(req: NextRequest) {
       return apiError(403, "Choose a plan first to invite clients.", {
         code: "no_active_coach_subscription",
       });
+    }
+    if (result.reason === "household_partner_of_client") {
+      return apiError(
+        409,
+        result.existingClientName
+          ? `This person is already connected to your client ${result.existingClientName}'s household. They have access to the shared budget through that relationship.`
+          : HOUSEHOLD_ERRORS.partnerOfClient,
+        { code: "household_partner_of_client" },
+      );
     }
     log.error("create_failed", { userId: user.id, reason: result.reason });
     return serverError(COACH_ERRORS.inviteCreateFailed);

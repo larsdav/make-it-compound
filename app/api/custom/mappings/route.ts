@@ -14,9 +14,11 @@ import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { apiError, unauthorized, badRequest, serverError } from "@/lib/api-error";
 import { auditAction } from "@/lib/audit";
+import { trackEvent } from "@/lib/analytics/events";
 import { logger } from "@/lib/log";
 import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
 import { dbGetCustomClientSetup, dbUpsertCustomMapping } from "@/lib/budget-methods/custom/setup";
+import { getBudgetOwnerId } from "@/lib/budget-methods/household";
 
 const log = logger.child({ module: "api.custom.mappings" });
 
@@ -35,18 +37,21 @@ export async function POST(req: NextRequest) {
   if (!parsed.success) return badRequest("Invalid body", parsed.error.flatten());
 
   const env  = await getEnvAsync();
+  // Household partner view (Gap 2): partners MAY categorize — the mapping is
+  // written under the budget owner's user_id so the shared dashboard sees it.
+  const budgetOwnerId = await getBudgetOwnerId(env, user.id);
   const core = openWriteSession(env.DB_CORE);
   try {
-    const setup = await dbGetCustomClientSetup(core, user.id);
+    const setup = await dbGetCustomClientSetup(core, budgetOwnerId);
     if (!setup) return apiError(404, "No custom budget setup", { code: "setup_not_found" });
     if (!setup.snapshot.buckets.some((b) => b.id === parsed.data.bucketId)) {
       return apiError(404, "Bucket not found", { code: "bucket_not_found" });
     }
 
-    await dbUpsertCustomMapping(core, user.id, parsed.data.transactionId, parsed.data.bucketId, "manual", null);
+    await dbUpsertCustomMapping(core, budgetOwnerId, parsed.data.transactionId, parsed.data.bucketId, "manual", null);
     // Re-stamp the semantic-search metadata with the new bucket (best-effort).
     void import("@/lib/budget-methods/mapping")
-      .then(({ refreshTransactionEmbeddings }) => refreshTransactionEmbeddings(env, user.id, [parsed.data.transactionId]))
+      .then(({ refreshTransactionEmbeddings }) => refreshTransactionEmbeddings(env, budgetOwnerId, [parsed.data.transactionId]))
       .catch((err) => log.warn("embedding_refresh_failed", { userId: user.id, err: String(err) }));
     void auditAction({
       userId:       user.id,
@@ -55,6 +60,9 @@ export async function POST(req: NextRequest) {
       resourceId:   parsed.data.transactionId,
       success:      true,
       metadata:     { bucketId: parsed.data.bucketId, source: "manual" },
+    });
+    trackEvent(env, "dashboard.transaction_reassigned", {
+      user_id: user.id, method: "custom",
     });
     await flushBookmark(core);
     return NextResponse.json({ saved: true });

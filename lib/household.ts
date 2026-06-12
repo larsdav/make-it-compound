@@ -21,6 +21,7 @@ import { SITE_URL } from "@/lib/constants";
 import { sha256Hex } from "@/lib/crypto";
 import { invalidateCategoriesForHousehold } from "@/lib/categories-cache";
 import { invalidateGateCache, invalidateProfileCache } from "@/lib/subscription";
+import { trackEvent } from "@/lib/analytics/events";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "lib.household" });
@@ -274,6 +275,7 @@ export async function createHouseholdInvitation(
 </body></html>`.trim(),
   });
 
+  trackEvent(env, "household.invite_sent", { owner_id: ownerId });
   return { ok: true };
 }
 
@@ -289,12 +291,12 @@ export async function redeemHouseholdInvitation(
   const tokenHash = await sha256Hex(token);
   const inv = await env.DB_CORE
     .prepare(
-      `SELECT id, household_id, invited_by, expires_at, accepted_at
+      `SELECT id, household_id, invited_by, expires_at, accepted_at, created_at
        FROM household_invitations
        WHERE token = ? LIMIT 1`,
     )
     .bind(tokenHash)
-    .first<{ id: string; household_id: string; invited_by: string; expires_at: string; accepted_at: string | null }>();
+    .first<{ id: string; household_id: string; invited_by: string; expires_at: string; accepted_at: string | null; created_at: string }>();
 
   if (!inv) return { ok: false, reason: "Invalid invitation token." };
   if (inv.accepted_at) return { ok: false, reason: "Invitation already redeemed." };
@@ -380,6 +382,15 @@ export async function redeemHouseholdInvitation(
     log.warn("household_join_stripe_cancel_failed", { userId, err });
   }
 
+  const sentMs = Date.parse(inv.created_at);
+  trackEvent(env, "household.invite_accepted", {
+    owner_id:        inv.invited_by,
+    partner_id:      userId,
+    hours_to_accept: Number.isFinite(sentMs)
+      ? Math.max(0, Math.round((Date.now() - sentMs) / 3_600_000))
+      : 0,
+  });
+
   return { ok: true };
 }
 
@@ -430,11 +441,14 @@ async function syncCustomCategoriesOnHouseholdJoin(
   );
 }
 
-/** Remove a member from a household (owner action). */
+/** Remove a member from a household. `removedBy` only affects analytics:
+ *  "owner" = the owner removed them (DELETE /api/household/members),
+ *  "self" = the member left (POST /api/household/leave). */
 export async function removeHouseholdMember(
   memberId:    string,
   householdId: string,
   env:         CompoundEnv,
+  removedBy:   "owner" | "self" = "owner",
 ): Promise<void> {
   // Snapshot membership BEFORE the update so we can invalidate every
   // affected user's scope cache — the removed member AND everyone who
@@ -459,6 +473,39 @@ export async function removeHouseholdMember(
   // their own sub on the next request.
   await invalidateGateCache(env.KV_CACHE, memberId);
   await invalidateProfileCache(env.KV_CACHE, memberId);
+
+  // Tenure from the member's accepted invitation; null when no invitation
+  // row exists (pre-invitation-system memberships). Best-effort analytics —
+  // never blocks the removal.
+  try {
+    const [owner, invite] = await Promise.all([
+      env.DB_CORE
+        .prepare("SELECT owner_id FROM households WHERE id = ? LIMIT 1")
+        .bind(householdId)
+        .first<{ owner_id: string }>(),
+      env.DB_CORE
+        .prepare(
+          `SELECT accepted_at FROM household_invitations
+           WHERE household_id = ? AND accepted_by = ? AND accepted_at IS NOT NULL
+           ORDER BY accepted_at DESC LIMIT 1`,
+        )
+        .bind(householdId, memberId)
+        .first<{ accepted_at: string }>(),
+    ]);
+    if (owner) {
+      const joinedMs = invite ? Date.parse(invite.accepted_at) : NaN;
+      const daysAsHousehold = Number.isFinite(joinedMs)
+        ? Math.max(0, Math.round((Date.now() - joinedMs) / 86_400_000))
+        : null;
+      trackEvent(
+        env,
+        removedBy === "self" ? "household.partner_left" : "household.partner_removed",
+        { owner_id: owner.owner_id, days_as_household: daysAsHousehold },
+      );
+    }
+  } catch (err) {
+    log.warn("partner_removed_event_failed", { memberId, err });
+  }
 }
 
 /**

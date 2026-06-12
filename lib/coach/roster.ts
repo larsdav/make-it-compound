@@ -43,12 +43,13 @@ export async function buildCoachRoster(coachId: string): Promise<CoachRoster> {
   const monthStart = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}-01`;
   const weekAgoIso = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
 
-  const plaidByUser    = new Map<string, "active" | "needs_reauth" | "disconnected">();
-  const budgetedByUser = new Map<string, number>();
-  const spentByUser    = new Map<string, number>();
-  const activityByUser = new Map<string, string | null>();
-  const planByUser     = new Map<string, string>();
-  const lastNoteByUser = new Map<string, string>();
+  const plaidByUser     = new Map<string, "active" | "needs_reauth" | "disconnected">();
+  const budgetedByUser  = new Map<string, number>();
+  const spentByUser     = new Map<string, number>();
+  const activityByUser  = new Map<string, string | null>();
+  const planByUser      = new Map<string, string>();
+  const lastNoteByUser  = new Map<string, string>();
+  const householdByUser = new Map<string, string>();
 
   for (const ids of chunk(customerIds, CHUNK)) {
     const ph = ids.map(() => "?").join(",");
@@ -79,9 +80,9 @@ export async function buildCoachRoster(coachId: string): Promise<CoachRoster> {
         .bind(...ids, monthStart, ...cashExcl.binds)
         .all<{ user_id: string; spent: number }>(),
       env.DB_CORE
-        .prepare(`SELECT id, last_active_at FROM profiles WHERE id IN (${ph})`)
+        .prepare(`SELECT id, last_active_at, household_id FROM profiles WHERE id IN (${ph})`)
         .bind(...ids)
-        .all<{ id: string; last_active_at: string | null }>(),
+        .all<{ id: string; last_active_at: string | null; household_id: string | null }>(),
       env.DB_CORE
         .prepare(`SELECT user_id, plan FROM subscriptions WHERE user_id IN (${ph})`)
         .bind(...ids)
@@ -99,7 +100,10 @@ export async function buildCoachRoster(coachId: string): Promise<CoachRoster> {
     for (const r of plaid.results ?? []) plaidByUser.set(r.user_id, r.status);
     for (const r of budgets.results ?? []) budgetedByUser.set(r.user_id, r.budgeted);
     for (const r of spend.results ?? []) spentByUser.set(r.user_id, r.spent);
-    for (const r of activity.results ?? []) activityByUser.set(r.id, r.last_active_at);
+    for (const r of activity.results ?? []) {
+      activityByUser.set(r.id, r.last_active_at);
+      if (r.household_id) householdByUser.set(r.id, r.household_id);
+    }
     for (const r of plans.results ?? []) planByUser.set(r.user_id, r.plan);
     for (const r of notes.results ?? []) lastNoteByUser.set(r.client_id, r.last_session);
   }
@@ -107,6 +111,24 @@ export async function buildCoachRoster(coachId: string): Promise<CoachRoster> {
   // Budget-method rollups (Plan Ahead three-bucket summary + setup status) —
   // shared with the web coach dashboard via lib/budget-methods/coach-summary.
   const budgetSummaries = await buildClientBudgetSummaries(customerIds, env);
+
+  // Household sharing (Gap 2): one query over the distinct household ids
+  // resolves every member name, so a shared-budget client gets a
+  // "Household — Owner & Partner" badge instead of a second client card.
+  const householdMembers = new Map<string, Array<{ id: string; full_name: string | null }>>();
+  const householdIds = [...new Set(householdByUser.values())];
+  for (const ids of chunk(householdIds, 50)) {
+    const ph = ids.map(() => "?").join(",");
+    const { results } = await env.DB_CORE
+      .prepare(`SELECT id, household_id, full_name FROM profiles WHERE household_id IN (${ph})`)
+      .bind(...ids)
+      .all<{ id: string; household_id: string; full_name: string | null }>();
+    for (const r of results ?? []) {
+      const list = householdMembers.get(r.household_id) ?? [];
+      list.push({ id: r.id, full_name: r.full_name });
+      householdMembers.set(r.household_id, list);
+    }
+  }
 
   const weekRow = await env.DB_SESSIONS
     .prepare(
@@ -138,6 +160,11 @@ export async function buildCoachRoster(coachId: string): Promise<CoachRoster> {
       budgetHealth = "on_track";
     }
 
+    const householdId = householdByUser.get(c.customerId);
+    const partners = householdId
+      ? (householdMembers.get(householdId) ?? []).filter((m) => m.id !== c.customerId)
+      : [];
+
     return {
       clientId:      c.customerId,
       fullName:      c.fullName,
@@ -151,6 +178,10 @@ export async function buildCoachRoster(coachId: string): Promise<CoachRoster> {
       lastSessionAt: lastNoteByUser.get(c.customerId) ?? null,
       budgetSummary: budgetSummaries.get(c.customerId)?.summary,
       methodChangedAt: c.methodChangedAt,
+      household: {
+        hasPartner:  partners.length > 0,
+        partnerName: partners[0]?.full_name ?? null,
+      },
     };
   });
 

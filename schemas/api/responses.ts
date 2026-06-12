@@ -799,6 +799,12 @@ export const budgetMethodSettingsResponseSchema = z.object({
    *  replaced by a "bring it up with your coach" message. */
   allowClientChoice: z.boolean(),
   coachName:        z.string().nullable(),
+  /** Household partner view (Gap 2): true when the caller follows their
+   *  household owner's budget — the change UI is replaced by a "managed by
+   *  [owner]" message. Optional so an app build that ships before the
+   *  server deploy degrades instead of failing parse. */
+  isSharedBudget: z.boolean().optional(),
+  sharedBudgetOwnerName: z.string().nullable().optional(),
 });
 
 /** POST /api/budget-method/change — archive current setup, start the new
@@ -1047,6 +1053,14 @@ export const coachClientSchema = z.object({
    *  reviewed or when never changed. .optional() per the mobile
    *  backward-compat rule. */
   methodChangedAt: z.string().nullable().optional(),
+  /** Household sharing (Gap 2): present when the client shares their budget
+   *  with household members — the coach sees ONE client card with a
+   *  "Household" badge, never a second card for the partner. .optional()
+   *  per the mobile backward-compat rule. */
+  household: z.object({
+    hasPartner:  z.boolean(),
+    partnerName: z.string().nullable(),
+  }).optional(),
 });
 export const coachClientsResponseSchema = z.object({
   clients:          z.array(coachClientSchema),

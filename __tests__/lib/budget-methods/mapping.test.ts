@@ -72,7 +72,11 @@ function fakeEnv(data: FakeData): CompoundEnv {
       };
     },
   };
-  return { DB_CORE: db, DB_LEDGER: db } as unknown as CompoundEnv;
+  // KV stub: the household budget-view resolution (Gap 2) inside
+  // resolveClientBudgetMethod reads the household-scope cache; always-miss
+  // keeps these tests on the solo path.
+  const kv = { get: async () => null, put: async () => undefined, delete: async () => undefined };
+  return { DB_CORE: db, DB_LEDGER: db, KV_CACHE: kv } as unknown as CompoundEnv;
 }
 
 describe("resolveTransactionMappings", () => {

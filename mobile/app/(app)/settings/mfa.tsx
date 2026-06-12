@@ -163,7 +163,7 @@ export default function MfaSettingsScreen() {
               <Badge label="On" variant="success" />
             </View>
             <Text className="mt-1 font-sans text-sm text-muted-foreground">
-              You'll be asked for a 6-digit code when signing in and before sensitive actions.
+              You&apos;ll be asked for a 6-digit code when signing in and before sensitive actions.
             </Text>
             <Pressable
               accessibilityRole="button"
@@ -271,7 +271,7 @@ export default function MfaSettingsScreen() {
                   </Text>
                 ))}
                 <Text className="mt-2 text-center font-sans text-[10px] text-muted-foreground">
-                  Save these somewhere safe — they won't be shown again. Tap to copy.
+                  Save these somewhere safe — they won&apos;t be shown again. Tap to copy.
                 </Text>
               </Pressable>
             ) : null}

@@ -27,6 +27,7 @@ import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized, notFound, serverError, apiError } from "@/lib/api-error";
 import { assertCoachAccess, logCoachAccess } from "@/lib/coach/access";
+import { trackEvent } from "@/lib/analytics/events";
 import {
   generateSessionPrep,
   MethodNotImplementedError,
@@ -65,6 +66,10 @@ export async function POST(
     if (cached) {
       try {
         const parsed = cachedPrepSchema.parse(JSON.parse(cached));
+        trackEvent(env, "coach.session_prep_generated", {
+          coach_id: user.id, client_id: clientId,
+          method: parsed.method, success: true, was_cached: true,
+        });
         const body: SessionPrepResponse = { ...parsed, fromCache: true };
         return NextResponse.json(body);
       } catch { /* stale/corrupt cache — fall through and regenerate */ }
@@ -76,13 +81,25 @@ export async function POST(
     } catch (err) {
       if (err instanceof MethodNotImplementedError) {
         log.warn("method_not_implemented", { clientId, method: err.method });
+        trackEvent(env, "coach.session_prep_generated", {
+          coach_id: user.id, client_id: clientId,
+          method: err.method, success: false, was_cached: false,
+        });
         return apiError(503, "Unable to generate prep", { code: "ai_unavailable" });
       }
       throw err;
     }
     if (!prep) {
+      trackEvent(env, "coach.session_prep_generated", {
+        coach_id: user.id, client_id: clientId,
+        method: null, success: false, was_cached: false,
+      });
       return apiError(503, "Unable to generate prep", { code: "ai_unavailable" });
     }
+    trackEvent(env, "coach.session_prep_generated", {
+      coach_id: user.id, client_id: clientId,
+      method: prep.method, success: true, was_cached: false,
+    });
 
     await env.KV_CACHE.put(cacheKey, JSON.stringify(prep), { expirationTtl: CACHE_TTL_SECONDS });
     void logCoachAccess({

@@ -27,6 +27,7 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { apiError, unauthorized, forbidden, badRequest, serverError } from "@/lib/api-error";
 import { jsonPrivate } from "@/lib/http-cache";
 import { auditAction } from "@/lib/audit";
+import { trackEvent } from "@/lib/analytics/events";
 import { logger } from "@/lib/log";
 import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
 import {
@@ -141,6 +142,20 @@ export async function POST(req: NextRequest) {
     // First template save completes the onboarding "create your custom
     // template" step (no-ops on every save after the first).
     void markCoachOnboardingStep(coach.id, "custom_template_created");
+    if (existing) {
+      trackEvent(env, "custom.template_updated", {
+        coach_id:     coach.id,
+        bucket_count: parsed.data.buckets.length,
+      });
+    } else {
+      trackEvent(env, "custom.template_created", {
+        coach_id:               coach.id,
+        bucket_count:           parsed.data.buckets.length,
+        has_percentage_targets: parsed.data.buckets.some((b) => b.target_type === "percentage"),
+        has_fixed_targets:      parsed.data.buckets.some((b) => b.target_type === "fixed_amount"),
+        has_untargeted_buckets: parsed.data.buckets.some((b) => b.target_type === "untargeted"),
+      });
+    }
     void auditAction({
       userId:       coach.id,
       action:       "coach.custom_method.updated",

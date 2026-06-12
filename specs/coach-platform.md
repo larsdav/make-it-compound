@@ -196,11 +196,24 @@ so web and mobile can't drift).
 - **Empty client list:** once the checklist is gone and the coach has no
   clients, `/coach` shows the "Ready to bring on your first client?" empty
   state with an Invite CTA instead of a blank table.
+- **Household clients show ONE card (Gap 2).** The roster (web `/coach`
+  enrichment + `lib/coach/roster.ts` for `GET /api/coach/clients`) attaches
+  `household { hasPartner, partnerName }` per client; the web ClientsTable
+  and the mobile ClientCard render a "Household" badge (hover/label names
+  both partners). The coaching relationship stays with the household owner's
+  `user_id` — the partner sees coach surfaces read-only through the shared
+  budget, and inviting them separately is blocked (see Client invitation).
 
 ### Client invitation
 1. Coach at `/coach/invite` enters client email + optional message.
 2. `createCoachInvitation` enforces the client limit, generates a 32-byte hex
-   token, inserts `client_invitations` (7-day expiry).
+   token, inserts `client_invitations` (7-day expiry). Household sharing
+   (Gap 2): when the invited email belongs to a household member whose
+   household already contains an active client of THIS coach, the invite is
+   blocked (reason / stable code `household_partner_of_client`) — one
+   household is one client card, never two coaching relationships. Both the
+   web action and `POST /api/coach/invites` surface the message naming the
+   existing client.
 3. Email → client with `${SITE_URL}/signup?invite=<token>`.
 4. `/signup?invite=<token>` validates the token, stores it in an HttpOnly cookie.
 5. After magic-link auth, `/auth/callback` consumes the cookie → `redeemInvitation`

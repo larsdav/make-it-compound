@@ -28,7 +28,9 @@ import PageHeader from "@/components/app/PageHeader";
 import { gapReviewHintKey, getDismissedHints } from "@/lib/hints";
 import { parseGapReview } from "@/lib/budget-methods/method-change";
 import { setupGuardRedirect } from "@/lib/budget-methods/migration";
-import { BUDGET_METHOD_INFO, METHOD_ONBOARDING_PATH, IMPLEMENTED_METHODS } from "@/lib/budget-methods/types";
+import { getBudgetView } from "@/lib/budget-methods/household";
+import { BUDGET_METHOD_INFO, METHOD_ONBOARDING_PATH, IMPLEMENTED_METHODS, BUDGET_METHODS } from "@/lib/budget-methods/types";
+import { trackEvent } from "@/lib/analytics/events";
 import ProactiveHint from "@/components/app/ProactiveHint";
 import { getCachedInsight } from "@/lib/ai/insight-cache";
 import { getSeededHealthScore } from "@/lib/health-score-seed";
@@ -66,10 +68,11 @@ export default async function AppDashboard() {
         .first<{ preferred_timezone: string | null }>()
         .then((r) => r?.preferred_timezone ?? null);
 
-  const [scope, transferIds, timezone] = await Promise.all([
+  const [scope, transferIds, timezone, budgetView] = await Promise.all([
     getHouseholdReadScope(userId, env),
     getTransferCategoryIds(userId, env),
     tzPromise,
+    getBudgetView(env, userId),
   ]);
 
   const { monthStart, monthEnd, monthLabel } = getMonthBoundaries(timezone);
@@ -121,9 +124,12 @@ export default async function AppDashboard() {
   // for onboarding routing.)
   // NOTE: always filter archived_at IS NULL — archived rows are historical
   // setups from method changes and must not appear in active views
+  // Household partner view (Gap 2): the setup row read here — and every
+  // method surface it gates — belongs to the BUDGET OWNER. For solo users and
+  // owners budgetOwnerId === userId, so nothing changes.
   const budgetSetupP = env.DB_CORE
     .prepare("SELECT budget_method, completed_at, method_data FROM budget_setup WHERE user_id = ? AND archived_at IS NULL LIMIT 1")
-    .bind(userId)
+    .bind(budgetView.budgetOwnerId)
     .first<{ budget_method: string; completed_at: string | null; method_data: string | null }>();
 
   // Existing-user migration guard (migration 0089): role + the one-time
@@ -236,6 +242,17 @@ export default async function AppDashboard() {
     });
     if (guardTarget) redirect(guardTarget);
   }
+
+  // Method-aware engagement event. is_partner = household member viewing the
+  // owner's shared budget; method null = setup still in progress.
+  trackEvent(env, "dashboard.viewed", {
+    user_id: userId,
+    method:
+      budgetSetupRow && (BUDGET_METHODS as readonly string[]).includes(budgetSetupRow.budget_method)
+        ? (budgetSetupRow.budget_method as (typeof BUDGET_METHODS)[number])
+        : null,
+    is_partner: scope.isShared && scope.ownerId !== null && scope.ownerId !== userId,
+  });
 
   const showZeroBased = budgetSetupRow?.budget_method === "zero_based" && !!budgetSetupRow.completed_at;
   const showFiftyThirtyTwenty = budgetSetupRow?.budget_method === "fifty_thirty_twenty" && !!budgetSetupRow.completed_at;
@@ -365,6 +382,20 @@ export default async function AppDashboard() {
     <PageShell width="wide" className="space-y-6">
       <PageHeader eyebrow="Money" title="Dashboard" />
 
+      {/* ── Household partner view indicator (Gap 2) — prevents confusion
+            when a partner logs in and sees the shared household budget ── */}
+      {budgetView.isPartnerView && (
+        <div className="flex items-center gap-2 rounded-xl bg-off-white dark:bg-ink-800 border border-stone-200/70 dark:border-white/8 px-4 py-2.5">
+          <svg viewBox="0 0 20 20" fill="currentColor" className="h-4 w-4 shrink-0 text-brand-green dark:text-emerald-400" aria-hidden="true">
+            <path d="M10 2 2.5 8.5V17a1 1 0 0 0 1 1H8v-5h4v5h4.5a1 1 0 0 0 1-1V8.5L10 2Z" />
+          </svg>
+          <p className="text-sm text-gray-600 dark:text-ink-50/65">
+            You&apos;re viewing {budgetView.ownerName ? <strong className="font-semibold text-brand-black dark:text-ink-50">{budgetView.ownerName}&apos;s</strong> : "your household's"} budget
+            — shared with you as a household member.
+          </p>
+        </div>
+      )}
+
       {/* ── Stat strip — the at-a-glance hero. Flushed first. ── */}
       <DashboardStatStrip
         netWorth={netWorth}
@@ -413,14 +444,18 @@ export default async function AppDashboard() {
             You&apos;re setting up {BUDGET_METHOD_INFO[setupInProgressMethod].name}
           </h2>
           <p className="text-sm text-gray-500 dark:text-ink-50/65 leading-relaxed mt-1">
-            Pick up where you left off — the flow resumes at your last completed step.
+            {budgetView.isPartnerView
+              ? "Your household's budget setup is still in progress — it'll appear here once it's finished."
+              : "Pick up where you left off — the flow resumes at your last completed step."}
           </p>
-          <Link
-            href={METHOD_ONBOARDING_PATH[setupInProgressMethod]}
-            className="inline-block mt-4 px-4 py-2 rounded-xl text-sm font-semibold bg-brand-green dark:bg-pine-deep text-white hover:opacity-90 transition-opacity"
-          >
-            Continue setup
-          </Link>
+          {!budgetView.isPartnerView && (
+            <Link
+              href={METHOD_ONBOARDING_PATH[setupInProgressMethod]}
+              className="inline-block mt-4 px-4 py-2 rounded-xl text-sm font-semibold bg-brand-green dark:bg-pine-deep text-white hover:opacity-90 transition-opacity"
+            >
+              Continue setup
+            </Link>
+          )}
         </div>
       )}
 

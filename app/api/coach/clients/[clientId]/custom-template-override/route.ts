@@ -25,6 +25,7 @@ import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { apiError, unauthorized, notFound, badRequest, serverError } from "@/lib/api-error";
 import { auditAction } from "@/lib/audit";
+import { trackEvent } from "@/lib/analytics/events";
 import { logger } from "@/lib/log";
 import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
 import { assertCoachAccess, logCoachAccess } from "@/lib/coach/access";
@@ -169,6 +170,10 @@ export async function POST(
       metadata:   { bucket_count: activeIds.size },
     });
 
+    trackEvent(env, "custom.client_override_applied", {
+      coach_id:  user.id,
+      client_id: clientId,
+    });
     await flushBookmark(core);
 
     // Background: re-judge the last 30 days against the new buckets, then

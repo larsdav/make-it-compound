@@ -6,6 +6,7 @@ import { resolveClientBudgetMethodDetailed } from "@/lib/budget-methods/resolve"
 import { customAvailabilityForClient } from "@/lib/budget-methods/availability";
 import { dbMarkSetupPrompted } from "@/lib/budget-methods/migration";
 import { auditAction } from "@/lib/audit";
+import { trackEvent } from "@/lib/analytics/events";
 import {
   BUDGET_METHODS,
   BUDGET_METHOD_INFO,
@@ -66,7 +67,14 @@ export default async function WelcomeBackPage() {
       resourceId:   user.id,
       success:      true,
     });
+    trackEvent(env, "migration.interstitial_shown", { user_id: user.id });
   }
+  // The interstitial IS the migration path's method picker — every render
+  // (not just the stamping one) is a picker view.
+  trackEvent(env, "onboarding.method_picker_viewed", {
+    user_id: user.id,
+    source:  "migration",
+  });
 
   // A coach-locked method skips the picker — straight into that flow.
   if (resolved.method) {

@@ -16,11 +16,13 @@
  */
 
 import type { CompoundEnv } from "@/lib/db/env";
+import type { BudgetMethod } from "@/lib/budget-methods/types";
 import { resolveClientBudgetMethod } from "@/lib/budget-methods/resolve";
 import { generateInsight, type InsightInput } from "@/lib/ai/insights";
 import { narrateAnomaly, anomalyFallbackText } from "@/lib/ai/anomaly-narration";
 import { generateReengagementEmail, REENGAGE_FALLBACK } from "@/lib/ai/reengage";
 import { isAiOptedOut } from "@/lib/ai/opt-out";
+import { trackEvent } from "@/lib/analytics/events";
 import { logger } from "@/lib/log";
 import { generatorsFor, MethodNotImplementedError } from "@/lib/ai/summaries/router";
 import type {
@@ -85,11 +87,18 @@ export async function generateSpendingSummary(
   // AI opt-out — null makes the caller render its deterministic fallback.
   if (await isAiOptedOut(userId, env)) return null;
 
+  const startedAt = Date.now();
+  let method: BudgetMethod | null = null;
   try {
-    const method = await resolveClientBudgetMethod(env, userId);
+    method = await resolveClientBudgetMethod(env, userId);
     if (method) {
       const result = await generatorsFor("spending-summary", method).spendingSummary(env, userId, input);
-      if (result) return result;
+      if (result) {
+        trackEvent(env, "ai.spending_summary_generated", {
+          user_id: userId, method, success: true, latency_ms: Date.now() - startedAt,
+        });
+        return result;
+      }
     }
   } catch (err) {
     if (!(err instanceof MethodNotImplementedError)) {
@@ -98,7 +107,13 @@ export async function generateSpendingSummary(
   }
   // Method-neutral generator — also the degrade path when the method-specific
   // one returns nothing (e.g. setup row missing despite resolution).
-  return generateInsight(input, env);
+  // success=false = the method-specific generator did not deliver (the
+  // neutral fallback ran instead); latency covers the whole attempt.
+  const fallback = await generateInsight(input, env);
+  trackEvent(env, "ai.spending_summary_generated", {
+    user_id: userId, method, success: false, latency_ms: Date.now() - startedAt,
+  });
+  return fallback;
 }
 
 /**
@@ -120,10 +135,20 @@ export async function generateAnomalyNarration(
     });
   }
 
+  let resolvedMethod: BudgetMethod | null = null;
   try {
-    const method = await resolveClientBudgetMethod(env, userId);
-    if (method) {
-      return await generatorsFor("anomaly-narration", method).anomalyNarration(env, signal);
+    resolvedMethod = await resolveClientBudgetMethod(env, userId);
+  } catch {
+    // resolution failure degrades to the neutral narrator below
+  }
+  // The category-spend spike is the only anomaly detector today; every
+  // narration corresponds to one detected anomaly.
+  trackEvent(env, "ai.anomaly_detected", {
+    user_id: userId, method: resolvedMethod, anomaly_type: "category_spike",
+  });
+  try {
+    if (resolvedMethod) {
+      return await generatorsFor("anomaly-narration", resolvedMethod).anomalyNarration(env, signal);
     }
   } catch (err) {
     if (!(err instanceof MethodNotImplementedError)) {
@@ -155,6 +180,12 @@ export async function generateReengagement(
 
   try {
     const method = await resolveClientBudgetMethod(env, userId);
+    // This helper only runs from the reengage email-queue job, so generating
+    // copy == an email is going out. The queue message doesn't carry the
+    // inactivity window — days_inactive stays null until it does.
+    trackEvent(env, "ai.re_engagement_sent", {
+      user_id: userId, method, days_inactive: null,
+    });
     if (method) {
       const cacheKey = `ai:reengage:m:${userId}:${currentWeekKey()}`;
       const cached = await env.KV_CACHE.get<ReengagementCopy>(cacheKey, "json");

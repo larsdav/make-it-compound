@@ -14,6 +14,7 @@ import { unauthorized, serverError } from "@/lib/api-error";
 import { jsonPrivate } from "@/lib/http-cache";
 import { logger } from "@/lib/log";
 import { dbGetBudgetSetup } from "@/lib/budget-methods/setup";
+import { getBudgetView } from "@/lib/budget-methods/household";
 import { resolveClientBudgetMethodDetailed } from "@/lib/budget-methods/resolve";
 import { BUDGET_METHOD_INFO } from "@/lib/budget-methods/types";
 import type { BudgetMethodSettingsResponse } from "@/schemas/api/responses";
@@ -26,16 +27,20 @@ export async function GET() {
 
   try {
     const env = await getEnvAsync();
+    // Household partner view (Gap 2): the settings card shows the BUDGET
+    // OWNER's method; the resolver already forces allowClientChoice=false
+    // for partners.
+    const view = await getBudgetView(env, user.id);
     const [resolved, setup, connection] = await Promise.all([
       resolveClientBudgetMethodDetailed(env, user.id),
-      dbGetBudgetSetup(env.DB_CORE, user.id),
+      dbGetBudgetSetup(env.DB_CORE, view.budgetOwnerId),
       env.DB_CORE
         .prepare(
           `SELECT p.full_name FROM coach_connections cc
            LEFT JOIN profiles p ON p.id = cc.coach_id
            WHERE cc.customer_id = ? AND cc.status = 'active' LIMIT 1`,
         )
-        .bind(user.id)
+        .bind(view.budgetOwnerId)
         .first<{ full_name: string | null }>(),
     ]);
 
@@ -47,6 +52,8 @@ export async function GET() {
       setupCompletedAt:  setup?.completedAt ?? null,
       allowClientChoice: resolved.allowClientChoice,
       coachName:         connection?.full_name ?? null,
+      isSharedBudget:        view.isPartnerView,
+      sharedBudgetOwnerName: view.ownerName,
     };
     return jsonPrivate(body);
   } catch (err) {

@@ -30,6 +30,8 @@ import { getMonthBoundaries } from "@/lib/month-boundaries";
 import { getRecurringForUser } from "@/lib/recurring";
 import { computeEarmarked } from "@/lib/budget/earmarked";
 import { decryptAccountMask } from "@/lib/encryption";
+import { trackEvent } from "@/lib/analytics/events";
+import { BUDGET_METHODS } from "@/lib/budget-methods/types";
 import { logger } from "@/lib/log";
 import type { MobileDashboardResponse } from "@/schemas/api/responses";
 
@@ -283,6 +285,22 @@ export async function GET() {
       })),
       hasCoach: Boolean(coachRow),
     } satisfies MobileDashboardResponse;
+
+    // Same engagement event the web dashboard RSC fires — one PK-indexed
+    // read for the method; is_partner = household member who isn't the owner.
+    const setupRow = await env.DB_CORE
+      .prepare("SELECT budget_method FROM budget_setup WHERE user_id = ? AND archived_at IS NULL LIMIT 1")
+      .bind(scope.ownerId ?? user.id)
+      .first<{ budget_method: string }>()
+      .catch(() => null);
+    trackEvent(env, "dashboard.viewed", {
+      user_id: user.id,
+      method:
+        setupRow && (BUDGET_METHODS as readonly string[]).includes(setupRow.budget_method)
+          ? (setupRow.budget_method as (typeof BUDGET_METHODS)[number])
+          : null,
+      is_partner: scope.isShared && scope.ownerId !== null && scope.ownerId !== user.id,
+    });
 
     return jsonPrivate(body);
   } catch (err) {

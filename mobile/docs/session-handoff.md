@@ -1163,3 +1163,30 @@ screen (render when `should_show`, hide step 2 unless
 bring on your first client?" empty state on the coach clients list. The
 application-form methodology questions are web-only by nature (coaches apply
 at the marketing site `/coaches/apply`).
+
+
+### Gap 2 — household / spouse shared budget (shipped 2026-06-11)
+
+A household shares ONE budget: a member with no active budget_setup of their
+own follows the OWNER's budget ("partner view") — resolved server-side by
+getBudgetView (lib/budget-methods/household.ts), so every REST surface
+mobile already consumes is household-correct with no client work: the
+method summaries (/api/zero-based/summary, /api/fifty-thirty-twenty/summary,
+/api/custom/summary), GET /api/budget-method (new optional fields
+isSharedBudget + sharedBudgetOwnerName), and the mapping POSTs (mappings a
+partner writes persist under the owner's user_id). Method-defining writes
+(method change/restore/initialize, all onboarding writes) return 403
+owner_only for partners — branch on the stable code.
+
+Mobile shipped now:
+- api.household.leave() → POST /api/household/leave (owner gets 400
+  owner_cannot_leave); Leave-household flow + owner-only invite button on
+  settings/household.tsx.
+- CoachClientResponse.household { hasPartner, partnerName } (optional) →
+  "Household" badge on ClientCard.
+
+**Mobile UI deferred (follow-up, bundle with the budget-method screens):**
+the "Viewing [owner]'s budget" banner on the dashboard (web shows it on
+/app; mobile needs the budget-method screens first), and the managed-by-owner
+message on the future budget-method settings card (read isSharedBudget /
+sharedBudgetOwnerName from GET /api/budget-method).

@@ -35,6 +35,11 @@ dashboard queries depend on those positions.
   deliberately anonymous (pre-auth, only the email is known).
 - Adding an event = add to the `CompoundEvent` union + fire it at the seam
   (shared lib helper where possible, so web + REST mirror both emit).
+- **Method-aware events** (dotted names like `onboarding.method_selected`) are
+  NOT fired through `track()` directly — they go through `trackEvent()` in
+  [lib/analytics/events.ts](../lib/analytics/events.ts), which Zod-validates
+  the payload (an invalid payload is logged and dropped, never written) and
+  maps it onto the blob slots. See "Method-aware events (Gap 4)" below.
 
 ## Where each event fires
 
@@ -102,3 +107,79 @@ GROUP BY blob1
 
 `/api/admin/analytics-test` emits a marker event and reads it back — use it to
 verify the pipeline end-to-end.
+
+## Method-aware events (Gap 4)
+
+Vocabulary + Zod payload schemas: [lib/analytics/events.ts](../lib/analytics/events.ts).
+Emit via `trackEvent(env, name, payload)` only. Datapoint mapping: blob1 =
+event name; blob2/index1 = primary actor (`user_id` → `owner_id` →
+`client_id` → `coach_id` precedence); blob3 = `coach_id`; blob4 = all other
+fields as JSON; double1 = the event's designated numeric field
+(`VALUE_FIELDS`) or 1. Free-text user content never passes through: sinking
+fund names and zero-based group names are allowlisted against the presets in
+`lib/budget-methods/defaults.ts` (anything user-typed becomes `"custom"`).
+
+**Where each fires:**
+
+- **Onboarding funnel:** `onboarding.method_picker_viewed` (GET
+  `/api/onboarding/method`; `/app/welcome-back` for the migration path),
+  `onboarding.method_selected` (POST `/api/onboarding/method`; POST
+  `/api/budget-method/initialize` = migration), `onboarding.step_completed`
+  (each `/api/onboarding/*` step save — plan_ahead: fixed_bills 1 /
+  daytoday_budget 2 / sinking_funds 3; zero_based: income 1 / categories 2;
+  fifty_thirty_twenty: income 1 / percentages 2 / categories 3; custom:
+  income 1), `onboarding.completed` (the four complete routes via
+  `trackBudgetSetupCompleted` in `lib/budget-methods/setup-analytics.ts`),
+  `onboarding.abandoned` (daily cron).
+- **Method change/restore:** `method.changed` (POST `/api/budget-method/change`;
+  the coach client-override route when `forceReset`), `method.restore_offered`
+  (change route when a restorable prior setup exists), `method.restored`
+  (POST `/api/budget-method/restore`). `method.restore_declined` is NEVER
+  emitted — declining is pure client navigation (no beacon by policy); derive
+  it as `restore_offered − restored`.
+- **Household:** `household.invite_sent` / `invite_accepted` /
+  `partner_removed` / `partner_left` fire inside `lib/household.ts`
+  (`createHouseholdInvitation`, `redeemHouseholdInvitation`,
+  `removeHouseholdMember` with `removedBy` owner/self); `invite_expired` =
+  daily cron.
+- **Coach:** `coach.client_method_changed` (client budget-method override
+  route), `coach.session_prep_generated` (session-prep route — covers cached,
+  generated, and failed), `coach.nudge_sent` (setup-nudge route, incl.
+  `rate_limited: true` hits).
+- **Method-specific:** `sinking_fund.created` + `zero_based.category_added`
+  fire on the onboarding saves for genuinely NEW rows only (the routes diff
+  against the pre-replace list, since those screens clean-replace);
+  `zero_based.transaction_categorized` (AI: `mapUnmappedTransactions` with
+  per-row confidence; manual: the mappings route with `confidence: null`);
+  `fifty_thirty_twenty.preset_selected` (percentages route — derived:
+  exact 50/30/20 = `classic`, else `custom`; the named presets are reserved);
+  `custom.template_created`/`template_updated` (coach methodology route) and
+  `custom.client_override_applied` (override route).
+  `sinking_fund.milestone_reached`, `zero_based.uncategorized_cleared`, and
+  `fifty_thirty_twenty.bucket_over_target` are schema-reserved but NOT yet
+  emitted — each needs a detector/endpoint that doesn't exist (see the
+  comments in events.ts).
+- **AI:** `ai.spending_summary_generated` (with latency; success=false = the
+  neutral fallback ran), `ai.anomaly_detected` (`anomaly_type:
+  "category_spike"` — the only detector today), `ai.re_engagement_sent`
+  (`days_inactive` null until the queue message carries it) — all in
+  `lib/ai/summaries/index.ts`.
+- **Dashboard:** `dashboard.viewed` (web dashboard RSC + `/api/mobile/dashboard`,
+  with `method` + `is_partner`), `dashboard.transaction_reassigned` (the three
+  method mappings routes).
+- **Migration:** `migration.interstitial_shown` (`/app/welcome-back` first
+  stamp), `migration.completed` (`recordMigrationCompletionIfAny`),
+  `migration.abandoned` (daily cron, 7 days post-prompt).
+
+**Daily cron emitters** (`src/workers/cron/budget-method-events.ts`, part of
+`runDailyCron`): time-derived events use sliding one-day windows on the
+trigger timestamp so each row fires exactly once — `onboarding.abandoned`
+(setup incomplete, created 24–48h ago), `household.invite_expired` (expired
+in the last day), `migration.abandoned` (prompted 7–8 days ago, no completed
+setup). A missed cron night drops that night's events.
+
+**Dashboard queries:** [lib/analytics/queries.ts](../lib/analytics/queries.ts)
+defines 7 typed SQL builders for the CF Analytics Engine SQL API (onboarding
+completion rate by method, method distribution, abandonment by step, change
+transitions, household adoption, session-prep usage, sinking-fund depth) —
+not wired to any UI; run them against the account SQL endpoint.

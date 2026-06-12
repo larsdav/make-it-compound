@@ -16,11 +16,14 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { apiError, unauthorized, badRequest, serverError } from "@/lib/api-error";
 import { jsonPrivate } from "@/lib/http-cache";
 import { auditAction } from "@/lib/audit";
+import { trackEvent } from "@/lib/analytics/events";
 import { logger } from "@/lib/log";
 import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
 import { dbGetBudgetSetup, dbUpsertBudgetSetup } from "@/lib/budget-methods/setup";
 import { dbListZeroBasedCategories, dbReplaceZeroBasedCategories } from "@/lib/budget-methods/zero-based/setup";
+import { analyticsZeroBasedGroup, isCustomZeroBasedCategory } from "@/lib/budget-methods/defaults";
 import type { ZeroBasedSetupStateResponse } from "@/schemas/api/responses";
+import { requireBudgetOwner } from "@/lib/budget-methods/household";
 
 const log = logger.child({ module: "api.onboarding.zero-based.categories" });
 
@@ -64,6 +67,10 @@ const bodySchema = z.object({
 export async function POST(req: NextRequest) {
   const user = await getApiUser();
   if (!user) return unauthorized();
+  // Household partners follow the owner's budget and can't modify its setup
+  // (Gap 2) — stable code `owner_only`.
+  const ownerGuard = await requireBudgetOwner(user.id);
+  if (ownerGuard) return ownerGuard;
 
   let raw: unknown;
   try { raw = await req.json(); } catch { return badRequest("Invalid JSON"); }
@@ -86,6 +93,13 @@ export async function POST(req: NextRequest) {
         extra: { assignedCents: assigned, incomeCents: setup.monthlyIncomeCents },
       });
     }
+
+    // Snapshot existing names BEFORE the clean-replace so the
+    // `zero_based.category_added` events below only fire for new categories
+    // (a re-save of the screen re-submits the whole list).
+    const existingKeys = new Set(
+      (await dbListZeroBasedCategories(core, user.id)).map((c) => `${c.categoryGroup}:${c.name}`),
+    );
 
     await dbReplaceZeroBasedCategories(
       core,
@@ -112,6 +126,18 @@ export async function POST(req: NextRequest) {
       success:      true,
       metadata:     { count: parsed.data.categories.length, assignedCents: assigned },
     });
+    trackEvent(env, "onboarding.step_completed", {
+      user_id: user.id, method: "zero_based", step: 2, step_name: "categories",
+    });
+    for (const c of parsed.data.categories) {
+      if (existingKeys.has(`${c.group}:${c.name}`)) continue;
+      trackEvent(env, "zero_based.category_added", {
+        user_id:        user.id,
+        // Preset group names pass through; user-typed groups become "custom".
+        category_group: analyticsZeroBasedGroup(c.group),
+        is_custom:      isCustomZeroBasedCategory(c.group, c.name),
+      });
+    }
     await flushBookmark(core);
     return NextResponse.json({ saved: true });
   } catch (err) {

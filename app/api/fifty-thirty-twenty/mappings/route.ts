@@ -14,9 +14,11 @@ import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { apiError, unauthorized, badRequest, serverError } from "@/lib/api-error";
 import { auditAction } from "@/lib/audit";
+import { trackEvent } from "@/lib/analytics/events";
 import { logger } from "@/lib/log";
 import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
 import { dbUpsertBucketMapping } from "@/lib/budget-methods/fifty-thirty-twenty/setup";
+import { getBudgetOwnerId } from "@/lib/budget-methods/household";
 
 const log = logger.child({ module: "api.fifty-thirty-twenty.mappings" });
 
@@ -36,24 +38,27 @@ export async function POST(req: NextRequest) {
   if (!parsed.success) return badRequest("Invalid body", parsed.error.flatten());
 
   const env  = await getEnvAsync();
+  // Household partner view (Gap 2): partners MAY categorize — the mapping is
+  // written under the budget owner's user_id so the shared dashboard sees it.
+  const budgetOwnerId = await getBudgetOwnerId(env, user.id);
   const core = openWriteSession(env.DB_CORE);
   try {
     const categoryId = parsed.data.categoryId ?? null;
     if (categoryId) {
-      // The category must belong to this user (user_id filtered first).
+      // The category must belong to this budget (user_id filtered first).
       const category = await core
         .prepare(`SELECT id FROM fifty_thirty_twenty_categories WHERE user_id = ? AND id = ? LIMIT 1`)
-        .bind(user.id, categoryId)
+        .bind(budgetOwnerId, categoryId)
         .first<{ id: string }>();
       if (!category) {
         return apiError(404, "Category not found", { code: "category_not_found" });
       }
     }
 
-    await dbUpsertBucketMapping(core, user.id, parsed.data.transactionId, parsed.data.bucket, categoryId, "manual");
+    await dbUpsertBucketMapping(core, budgetOwnerId, parsed.data.transactionId, parsed.data.bucket, categoryId, "manual");
     // Re-stamp the semantic-search metadata with the new bucket (best-effort).
     void import("@/lib/budget-methods/mapping")
-      .then(({ refreshTransactionEmbeddings }) => refreshTransactionEmbeddings(env, user.id, [parsed.data.transactionId]))
+      .then(({ refreshTransactionEmbeddings }) => refreshTransactionEmbeddings(env, budgetOwnerId, [parsed.data.transactionId]))
       .catch((err) => log.warn("embedding_refresh_failed", { userId: user.id, err: String(err) }));
     void auditAction({
       userId:       user.id,
@@ -62,6 +67,9 @@ export async function POST(req: NextRequest) {
       resourceId:   parsed.data.transactionId,
       success:      true,
       metadata:     { bucket: parsed.data.bucket, categoryId, source: "manual" },
+    });
+    trackEvent(env, "dashboard.transaction_reassigned", {
+      user_id: user.id, method: "fifty_thirty_twenty",
     });
     await flushBookmark(core);
     return NextResponse.json({ saved: true });

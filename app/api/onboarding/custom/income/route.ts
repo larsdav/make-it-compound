@@ -12,9 +12,11 @@ import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized, badRequest, serverError } from "@/lib/api-error";
 import { auditAction } from "@/lib/audit";
+import { trackEvent } from "@/lib/analytics/events";
 import { logger } from "@/lib/log";
 import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
 import { dbUpsertBudgetSetup } from "@/lib/budget-methods/setup";
+import { requireBudgetOwner } from "@/lib/budget-methods/household";
 
 const log = logger.child({ module: "api.onboarding.custom.income" });
 
@@ -25,6 +27,10 @@ const bodySchema = z.object({
 export async function POST(req: NextRequest) {
   const user = await getApiUser();
   if (!user) return unauthorized();
+  // Household partners follow the owner's budget and can't modify its setup
+  // (Gap 2) — stable code `owner_only`.
+  const ownerGuard = await requireBudgetOwner(user.id);
+  if (ownerGuard) return ownerGuard;
 
   let raw: unknown;
   try { raw = await req.json(); } catch { return badRequest("Invalid JSON"); }
@@ -44,6 +50,9 @@ export async function POST(req: NextRequest) {
       resourceType: "budget_setup",
       success:      true,
       metadata:     { method: "custom", monthlyIncomeCents: parsed.data.monthlyIncomeCents },
+    });
+    trackEvent(env, "onboarding.step_completed", {
+      user_id: user.id, method: "custom", step: 1, step_name: "income",
     });
     await flushBookmark(core);
     return NextResponse.json({ saved: true });

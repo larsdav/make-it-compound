@@ -614,6 +614,8 @@ export const api = {
         method: "DELETE",
         body: { memberId },
       }),
+    /** Member-initiated exit (Gap 2). Owners get 400 `owner_cannot_leave`. */
+    leave: () => request<{ ok: boolean }>("/api/household/leave", { method: "POST" }),
   },
 
   profile: {

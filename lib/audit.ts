@@ -91,6 +91,10 @@ export type AuditAction =
   | "plaid.sync_job_failed"
   | "plaid.reconciliation"
   | "plaid.history_backfill"
+  // Household (Gap 2 — invite/remove/leave membership changes)
+  | "household.invite_sent"
+  | "household.member_removed"
+  | "household.member_left"
   // Profile / settings
   | "profile.update"
   | "profile.avatar.update"
@@ -231,6 +235,7 @@ export type AuditAction =
   | "ADMIN_coach.client_limit_overridden";
 
 export type ResourceType =
+  | "household"
   | "account"
   | "transaction"
   | "budget"

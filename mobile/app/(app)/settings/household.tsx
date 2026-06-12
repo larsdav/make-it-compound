@@ -30,6 +30,7 @@ export default function HouseholdSettingsScreen() {
   const [inviteOpen, setInviteOpen] = useState(false);
   const [inviteEmail, setInviteEmail] = useState("");
   const [removeTarget, setRemoveTarget] = useState<{ userId: string; name: string } | null>(null);
+  const [leaveOpen, setLeaveOpen] = useState(false);
 
   const household = useQuery({
     queryKey: queryKeys.household,
@@ -57,6 +58,17 @@ export default function HouseholdSettingsScreen() {
       // Shared budgets/categories re-scope after a membership change.
       void queryClient.invalidateQueries({ queryKey: queryKeys.budget.all });
       void queryClient.invalidateQueries({ queryKey: queryKeys.dashboard });
+    },
+    onError: (err) => toast.show({ message: messageForError(err), variant: "error" }),
+  });
+
+  const leave = useMutation({
+    mutationFn: () => api.household.leave(),
+    onSuccess: () => {
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      toast.show({ message: "You've left the household.", variant: "success" });
+      // Everything household-scoped re-resolves to the member's own data.
+      void queryClient.invalidateQueries();
     },
     onError: (err) => toast.show({ message: messageForError(err), variant: "error" }),
   });
@@ -143,11 +155,18 @@ export default function HouseholdSettingsScreen() {
         ) : null}
 
         <View className="mt-4">
-          <Button onPress={() => setInviteOpen(true)}>Invite to household</Button>
+          {isOwner ? (
+            <Button onPress={() => setInviteOpen(true)}>Invite to household</Button>
+          ) : (
+            <Button variant="danger" onPress={() => setLeaveOpen(true)} loading={leave.isPending}>
+              Leave household
+            </Button>
+          )}
         </View>
         <Text className="mt-3 font-sans text-xs text-muted-foreground">
-          Household members share budgets, categories, and account visibility — and one
-          subscription covers everyone.
+          {isOwner
+            ? "Household members share budgets, categories, and account visibility — and one subscription covers everyone."
+            : "You share this household's budgets and account visibility, covered by the owner's subscription. Only the owner can invite new members."}
         </Text>
       </ScrollView>
 
@@ -158,7 +177,7 @@ export default function HouseholdSettingsScreen() {
             Invite to your household
           </Text>
           <Text className="mb-3 font-sans text-xs text-muted-foreground">
-            They'll get an email invitation; once they accept, you both see the same shared
+            They&apos;ll get an email invitation; once they accept, you both see the same shared
             budget.
           </Text>
           <Input
@@ -181,6 +200,23 @@ export default function HouseholdSettingsScreen() {
           </View>
         </View>
       </BottomSheet>
+
+      {/* Leave confirmation */}
+      <ActionSheet
+        isOpen={leaveOpen}
+        onClose={() => setLeaveOpen(false)}
+        title="Leave this household? You keep your own data, but lose the shared budget view and coverage under the owner's plan."
+        actions={[
+          {
+            label: "Leave household",
+            variant: "danger",
+            onPress: () => {
+              leave.mutate();
+              setLeaveOpen(false);
+            },
+          },
+        ]}
+      />
 
       {/* Remove confirmation */}
       <ActionSheet

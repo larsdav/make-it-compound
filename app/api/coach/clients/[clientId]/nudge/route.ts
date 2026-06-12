@@ -20,6 +20,7 @@ import { unauthorized, notFound, serverError, apiError } from "@/lib/api-error";
 import { assertCoachAccess } from "@/lib/coach/access";
 import { rateLimitKv } from "@/lib/rate-limit";
 import { auditAction } from "@/lib/audit";
+import { trackEvent } from "@/lib/analytics/events";
 import { dbGetBudgetSetup } from "@/lib/budget-methods/setup";
 import { sendClientSetupNudgeEmail } from "@/lib/email";
 import { logger } from "@/lib/log";
@@ -51,6 +52,9 @@ export async function POST(
 
     const rl = await rateLimitKv(env.KV_CACHE, `nudge:${clientId}`, 1, NUDGE_WINDOW_MS);
     if (!rl.allowed) {
+      trackEvent(env, "coach.nudge_sent", {
+        coach_id: user.id, client_id: clientId, rate_limited: true,
+      });
       const body: SetupNudgeResponse = { sent: false, reason: "rate_limited" };
       return NextResponse.json(body);
     }
@@ -80,6 +84,9 @@ export async function POST(
       coachName:  coachRow?.full_name ?? "Your coach",
     });
 
+    trackEvent(env, "coach.nudge_sent", {
+      coach_id: user.id, client_id: clientId, rate_limited: false,
+    });
     void auditAction({
       userId:       user.id,
       action:       "coach.setup_nudge_sent",

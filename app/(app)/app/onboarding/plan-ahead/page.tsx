@@ -4,6 +4,7 @@ import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
 import { dbGetBudgetSetup } from "@/lib/budget-methods/setup";
 import { resolveClientBudgetMethod } from "@/lib/budget-methods/resolve";
+import { needsCoachPlanSelection } from "@/lib/budget-methods/setup-access";
 import PlanAheadFlow from "./PlanAheadFlow";
 
 export const metadata: Metadata = {
@@ -37,7 +38,7 @@ export default async function PlanAheadOnboardingPage() {
       .first<{ id: string }>(),
   ]);
 
-  if (profile?.role === "coach" || profile?.role === "admin") redirect("/coach/onboarding");
+  if (await needsCoachPlanSelection(profile?.role, user.id)) redirect("/coach/onboarding");
   if (setup?.completedAt) redirect("/app");
 
   // Sprint 2: a client resolved onto a different method goes to its flow.

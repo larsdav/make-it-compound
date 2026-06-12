@@ -19,13 +19,19 @@ import { logger } from "@/lib/log";
 import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
 import { dbGetBudgetSetup } from "@/lib/budget-methods/setup";
 import { recordMigrationCompletionIfAny } from "@/lib/budget-methods/migration";
+import { trackBudgetSetupCompleted } from "@/lib/budget-methods/setup-analytics";
 import { sendClientSetupCompletedEmail } from "@/lib/email";
+import { requireBudgetOwner } from "@/lib/budget-methods/household";
 
 const log = logger.child({ module: "api.onboarding.fifty-thirty-twenty.complete" });
 
 export async function POST() {
   const user = await getApiUser();
   if (!user) return unauthorized();
+  // Household partners follow the owner's budget and can't modify its setup
+  // (Gap 2) — stable code `owner_only`.
+  const ownerGuard = await requireBudgetOwner(user.id);
+  if (ownerGuard) return ownerGuard;
 
   const env  = await getEnvAsync();
   const core = openWriteSession(env.DB_CORE);
@@ -57,6 +63,7 @@ export async function POST() {
         .bind(user.id)
         .run();
       migrationCompletion = await recordMigrationCompletionIfAny(core, env, user.id, "fifty_thirty_twenty");
+      void trackBudgetSetupCompleted(env, core, user.id, setup, migrationCompletion);
       void notifyCoach(user.id).catch((err) =>
         log.error("coach_notify_failed", { userId: user.id, err }),
       );

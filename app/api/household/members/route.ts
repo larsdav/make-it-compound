@@ -4,6 +4,7 @@ import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { apiError } from "@/lib/api-error";
 import { getUserHousehold, removeHouseholdMember } from "@/lib/household";
+import { auditAction } from "@/lib/audit";
 
 const removeSchema = z.object({ memberId: z.string().uuid() });
 
@@ -27,5 +28,15 @@ export async function DELETE(request: NextRequest): Promise<NextResponse> {
   if (body.memberId === user.id) return apiError(400, "Owner cannot remove themselves");
 
   await removeHouseholdMember(body.memberId, household.id, env);
+
+  void auditAction({
+    userId:       user.id,
+    action:       "household.member_removed",
+    resourceType: "household",
+    resourceId:   household.id,
+    success:      true,
+    metadata:     { removed_member_id: body.memberId },
+  });
+
   return NextResponse.json({ ok: true });
 }

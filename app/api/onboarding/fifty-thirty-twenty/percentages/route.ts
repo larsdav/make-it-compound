@@ -15,9 +15,11 @@ import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { apiError, unauthorized, badRequest, serverError } from "@/lib/api-error";
 import { auditAction } from "@/lib/audit";
+import { trackEvent } from "@/lib/analytics/events";
 import { logger } from "@/lib/log";
 import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
 import { dbUpsertBudgetSetup } from "@/lib/budget-methods/setup";
+import { requireBudgetOwner } from "@/lib/budget-methods/household";
 
 const log = logger.child({ module: "api.onboarding.fifty-thirty-twenty.percentages" });
 
@@ -31,6 +33,10 @@ const bodySchema = z.object({
 export async function POST(req: NextRequest) {
   const user = await getApiUser();
   if (!user) return unauthorized();
+  // Household partners follow the owner's budget and can't modify its setup
+  // (Gap 2) — stable code `owner_only`.
+  const ownerGuard = await requireBudgetOwner(user.id);
+  if (ownerGuard) return ownerGuard;
 
   let raw: unknown;
   try { raw = await req.json(); } catch { return badRequest("Invalid JSON"); }
@@ -62,6 +68,16 @@ export async function POST(req: NextRequest) {
       resourceType: "budget_setup",
       success:      true,
       metadata:     { needsPct, wantsPct, savingsPct },
+    });
+    trackEvent(env, "onboarding.step_completed", {
+      user_id: user.id, method: "fifty_thirty_twenty", step: 2, step_name: "percentages",
+    });
+    // The UI exposes sliders, not named presets — derive: the exact 50/30/20
+    // split is 'classic', anything else 'custom' (named presets are reserved
+    // in the event schema for when the UI grows them).
+    trackEvent(env, "fifty_thirty_twenty.preset_selected", {
+      user_id: user.id,
+      preset:  needsPct === 50 && wantsPct === 30 && savingsPct === 20 ? "classic" : "custom",
     });
     await flushBookmark(core);
     return NextResponse.json({ saved: true });

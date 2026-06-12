@@ -23,6 +23,7 @@ import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { apiError, unauthorized, notFound, badRequest, serverError } from "@/lib/api-error";
 import { auditAction } from "@/lib/audit";
+import { trackEvent } from "@/lib/analytics/events";
 import { logger } from "@/lib/log";
 import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
 import { assertCoachAccess, logCoachAccess } from "@/lib/coach/access";
@@ -87,6 +88,25 @@ export async function POST(
       void notifyClientOfReset(clientId, user.id).catch((err) =>
         log.error("reset_email_failed", { clientId, err }),
       );
+    }
+
+    trackEvent(env, "coach.client_method_changed", {
+      coach_id:    user.id,
+      client_id:   clientId,
+      from_method: setup?.budgetMethod ?? null,
+      to_method:   budgetMethod,
+      force_reset: setupReset,
+    });
+    if (setupReset) {
+      // The override actually re-pointed the client's setup — record it in
+      // the same method-change stream the client-initiated path feeds.
+      trackEvent(env, "method.changed", {
+        user_id:     clientId,
+        from_method: setup?.budgetMethod ?? null,
+        to_method:   budgetMethod,
+        changed_by:  "coach",
+        had_coach:   true,
+      });
     }
 
     void auditAction({

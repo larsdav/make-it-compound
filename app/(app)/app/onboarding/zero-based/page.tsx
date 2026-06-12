@@ -4,6 +4,7 @@ import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
 import { dbGetBudgetSetup } from "@/lib/budget-methods/setup";
 import { resolveClientBudgetMethod } from "@/lib/budget-methods/resolve";
+import { needsCoachPlanSelection } from "@/lib/budget-methods/setup-access";
 import ZeroBasedFlow from "./ZeroBasedFlow";
 
 export const metadata: Metadata = {
@@ -38,7 +39,7 @@ export default async function ZeroBasedOnboardingPage() {
     resolveClientBudgetMethod(env, user.id),
   ]);
 
-  if (profile?.role === "coach" || profile?.role === "admin") redirect("/coach/onboarding");
+  if (await needsCoachPlanSelection(profile?.role, user.id)) redirect("/coach/onboarding");
   if (setup?.completedAt) redirect("/app");
   if (resolvedMethod === "plan_ahead") redirect("/app/onboarding/plan-ahead");
   if (resolvedMethod === "fifty_thirty_twenty") redirect("/app/onboarding/fifty-thirty-twenty");

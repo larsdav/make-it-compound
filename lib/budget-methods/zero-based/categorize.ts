@@ -20,6 +20,7 @@ import type { CompoundEnv } from "@/lib/db/env";
 import { aiRunGatewayOpts } from "@/lib/ai/gateway";
 import { isAiOptedOut } from "@/lib/ai/opt-out";
 import { aiBudgetExhausted, recordAiCalls } from "@/lib/ai/budget";
+import { trackEvent } from "@/lib/analytics/events";
 import { logger } from "@/lib/log";
 import {
   buildZeroBasedMappingPrompt,
@@ -164,6 +165,12 @@ export async function mapUnmappedTransactions(
     if (r.categoryId) inserts.push({ transactionId: txnId, categoryId: r.categoryId });
   }
   await dbInsertAiMappings(env.DB_CORE, userId, inserts);
+  for (const [, r] of mapped) {
+    if (!r.categoryId) continue;
+    trackEvent(env, "zero_based.transaction_categorized", {
+      user_id: userId, source: "ai", confidence: r.confidence,
+    });
+  }
   if (inserts.length > 0) {
     // Re-stamp semantic-search metadata for the newly mapped rows
     // (best-effort — never blocks the mapping pass).

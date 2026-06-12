@@ -28,6 +28,7 @@ import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { apiError, unauthorized, badRequest, serverError } from "@/lib/api-error";
 import { auditAction } from "@/lib/audit";
+import { trackEvent } from "@/lib/analytics/events";
 import { logger } from "@/lib/log";
 import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
 import { changeBudgetMethod, flagMethodChangeForCoachStmt } from "@/lib/budget-methods/method-change";
@@ -41,6 +42,7 @@ import {
   type BudgetMethod,
 } from "@/lib/budget-methods/types";
 import type { BudgetMethodChangeResponse } from "@/schemas/api/responses";
+import { requireBudgetOwner } from "@/lib/budget-methods/household";
 
 const log = logger.child({ module: "api.budget-method.change" });
 
@@ -51,6 +53,10 @@ const bodySchema = z.object({
 export async function POST(req: NextRequest) {
   const user = await getApiUser();
   if (!user) return unauthorized();
+  // Household partners follow the owner's budget and can't modify its setup
+  // (Gap 2) — stable code `owner_only`.
+  const ownerGuard = await requireBudgetOwner(user.id);
+  if (ownerGuard) return ownerGuard;
 
   let raw: unknown;
   try { raw = await req.json(); } catch { return badRequest("Invalid JSON"); }
@@ -107,6 +113,37 @@ export async function POST(req: NextRequest) {
     void enqueueVectorizeReindex(env, user.id, "method_change").catch((err) =>
       log.warn("embedding_reindex_enqueue_failed", { userId: user.id, err: String(err) }),
     );
+
+    trackEvent(env, "method.changed", {
+      user_id:     user.id,
+      from_method: result.fromMethod,
+      to_method:   newMethod,
+      changed_by:  "user",
+      had_coach:   !!connection,
+    });
+    if (result.hasPriorSetupForNewMethod) {
+      // The client is about to be routed to the restore-offer interstitial —
+      // record the offer with the age of the setup being offered back.
+      // Declines have no server seam (pure client navigation); derive them
+      // in queries as restore_offered − restored.
+      const prior = await core
+        .prepare(
+          `SELECT archived_at FROM budget_setup
+           WHERE user_id = ? AND budget_method = ? AND archived_at IS NOT NULL
+             AND archived_reason = 'method_change' AND completed_at IS NOT NULL
+           ORDER BY archived_at DESC LIMIT 1`,
+        )
+        .bind(user.id, newMethod)
+        .first<{ archived_at: string }>();
+      const archivedMs = prior ? Date.parse(prior.archived_at) : NaN;
+      trackEvent(env, "method.restore_offered", {
+        user_id:             user.id,
+        method:              newMethod,
+        days_since_archived: Number.isFinite(archivedMs)
+          ? Math.max(0, Math.round((Date.now() - archivedMs) / 86_400_000))
+          : 0,
+      });
+    }
 
     void auditAction({
       userId:       user.id,

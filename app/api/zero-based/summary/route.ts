@@ -17,6 +17,7 @@ import { unauthorized, notFound, serverError } from "@/lib/api-error";
 import { jsonPrivate } from "@/lib/http-cache";
 import { logger } from "@/lib/log";
 import { dbGetBudgetSetup } from "@/lib/budget-methods/setup";
+import { getBudgetOwnerId } from "@/lib/budget-methods/household";
 import {
   computeIncomeReceivedForUser,
   computeZeroBasedSpendForUsers,
@@ -33,7 +34,11 @@ export async function GET(req: NextRequest) {
 
   try {
     const env = await getEnvAsync();
-    const setup = await dbGetBudgetSetup(env.DB_CORE, user.id);
+    // Household partner view (Gap 2): the whole summary — setup, categories,
+    // spend, mappings, income — is the BUDGET OWNER's. Solo users/owners
+    // resolve to themselves.
+    const budgetOwnerId = await getBudgetOwnerId(env, user.id);
+    const setup = await dbGetBudgetSetup(env.DB_CORE, budgetOwnerId);
     if (!setup || setup.budgetMethod !== "zero_based") {
       return notFound("No zero-based setup");
     }
@@ -41,23 +46,23 @@ export async function GET(req: NextRequest) {
     const now = new Date();
     const monthStart = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}-01`;
 
-    const categories = await dbListZeroBasedCategories(env.DB_CORE, user.id);
-    let spend = (await computeZeroBasedSpendForUsers([user.id], env, monthStart)).get(user.id)
+    const categories = await dbListZeroBasedCategories(env.DB_CORE, budgetOwnerId);
+    let spend = (await computeZeroBasedSpendForUsers([budgetOwnerId], env, monthStart)).get(budgetOwnerId)
       ?? { spentByCategory: new Map<string, number>(), unmapped: [], sourceByTxn: new Map() };
 
     // Lazy AI pass over whatever is still unmapped, then re-aggregate.
     const skipMapping = req.nextUrl.searchParams.get("map") === "0";
     if (!skipMapping && spend.unmapped.length > 0) {
-      const written = await mapUnmappedTransactions(env, user.id, spend.unmapped).catch((err) => {
+      const written = await mapUnmappedTransactions(env, budgetOwnerId, spend.unmapped).catch((err) => {
         log.error("ai_mapping_failed", { userId: user.id, err });
         return 0;
       });
       if (written > 0) {
-        spend = (await computeZeroBasedSpendForUsers([user.id], env, monthStart)).get(user.id) ?? spend;
+        spend = (await computeZeroBasedSpendForUsers([budgetOwnerId], env, monthStart)).get(budgetOwnerId) ?? spend;
       }
     }
 
-    const incomeReceivedCents = await computeIncomeReceivedForUser(user.id, env, monthStart);
+    const incomeReceivedCents = await computeIncomeReceivedForUser(budgetOwnerId, env, monthStart);
     const incomeAssignedCents = categories.reduce((sum, c) => sum + c.monthlyBudgetCents, 0);
 
     const body: ZeroBasedSummaryResponse = {

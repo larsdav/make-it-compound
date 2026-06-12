@@ -91,7 +91,7 @@ export default function CalculatorScreen() {
             <Card style={{ marginTop: 12 }}>
               <View className="items-center py-1">
                 <Text className="font-sans text-sm text-muted-foreground">
-                  In {years} years you'd have
+                  In {years} years you&apos;d have
                 </Text>
                 <Text className="font-sans text-3xl font-bold" style={{ color: colors.primary }}>
                   {formatCurrency(final.balanceCents, { compact: true })}

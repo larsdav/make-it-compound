@@ -18,6 +18,7 @@ import { unauthorized, notFound, serverError } from "@/lib/api-error";
 import { jsonPrivate } from "@/lib/http-cache";
 import { logger } from "@/lib/log";
 import { dbGetBudgetSetup } from "@/lib/budget-methods/setup";
+import { getBudgetOwnerId } from "@/lib/budget-methods/household";
 import { fiftyThirtyTwentyTargetCents, FIFTY_THIRTY_TWENTY_BUCKETS } from "@/lib/budget-methods/types";
 import { computeFiftyThirtyTwentySpendForUsers, emptyBucketSpend } from "@/lib/budget-methods/fifty-thirty-twenty/setup";
 import { mapUnmappedToBuckets } from "@/lib/budget-methods/fifty-thirty-twenty/categorize";
@@ -33,7 +34,10 @@ export async function GET(req: NextRequest) {
 
   try {
     const env = await getEnvAsync();
-    const setup = await dbGetBudgetSetup(env.DB_CORE, user.id);
+    // Household partner view (Gap 2): the whole summary is the BUDGET
+    // OWNER's. Solo users/owners resolve to themselves.
+    const budgetOwnerId = await getBudgetOwnerId(env, user.id);
+    const setup = await dbGetBudgetSetup(env.DB_CORE, budgetOwnerId);
     if (!setup || setup.budgetMethod !== "fifty_thirty_twenty") {
       return notFound("No 50/30/20 setup");
     }
@@ -41,18 +45,18 @@ export async function GET(req: NextRequest) {
     const now = new Date();
     const monthStart = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}-01`;
 
-    let spend = (await computeFiftyThirtyTwentySpendForUsers([user.id], env, monthStart)).get(user.id)
+    let spend = (await computeFiftyThirtyTwentySpendForUsers([budgetOwnerId], env, monthStart)).get(budgetOwnerId)
       ?? { spentByBucket: emptyBucketSpend(), transactions: [], unmapped: [] };
 
     // Lazy AI pass over whatever is still unmapped, then re-aggregate.
     const skipMapping = req.nextUrl.searchParams.get("map") === "0";
     if (!skipMapping && spend.unmapped.length > 0) {
-      const written = await mapUnmappedToBuckets(env, user.id, spend.unmapped).catch((err) => {
+      const written = await mapUnmappedToBuckets(env, budgetOwnerId, spend.unmapped).catch((err) => {
         log.error("ai_mapping_failed", { userId: user.id, err });
         return 0;
       });
       if (written > 0) {
-        spend = (await computeFiftyThirtyTwentySpendForUsers([user.id], env, monthStart)).get(user.id) ?? spend;
+        spend = (await computeFiftyThirtyTwentySpendForUsers([budgetOwnerId], env, monthStart)).get(budgetOwnerId) ?? spend;
       }
     }
 

@@ -20,6 +20,7 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { apiError, unauthorized, badRequest, serverError } from "@/lib/api-error";
 import { jsonPrivate } from "@/lib/http-cache";
 import { auditAction } from "@/lib/audit";
+import { trackEvent } from "@/lib/analytics/events";
 import { logger } from "@/lib/log";
 import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
 import { dbUpsertBudgetSetup } from "@/lib/budget-methods/setup";
@@ -27,6 +28,7 @@ import { resolveClientBudgetMethodDetailed } from "@/lib/budget-methods/resolve"
 import { customAvailableForClient, customAvailabilityForClient } from "@/lib/budget-methods/availability";
 import { BUDGET_METHODS, BUDGET_METHOD_INFO } from "@/lib/budget-methods/types";
 import type { MethodPickerResponse } from "@/schemas/api/responses";
+import { requireBudgetOwner } from "@/lib/budget-methods/household";
 
 const log = logger.child({ module: "api.onboarding.method" });
 
@@ -55,6 +57,13 @@ export async function GET() {
       })),
       coachRecommended: resolved.allowClientChoice ? resolved.coachDefault : null,
     };
+    // Funnel top: the picker payload was served. Migration-path users see
+    // the /app/welcome-back interstitial instead (tracked there); here a
+    // coach default in play means the user arrived via a coach invite.
+    trackEvent(env, "onboarding.method_picker_viewed", {
+      user_id: user.id,
+      source:  resolved.coachDefault ? "coach_invite" : "new_signup",
+    });
     return jsonPrivate(body);
   } catch (err) {
     log.error("get_failed", { userId: user.id, err });
@@ -69,6 +78,10 @@ const postSchema = z.object({
 export async function POST(req: NextRequest) {
   const user = await getApiUser();
   if (!user) return unauthorized();
+  // Household partners follow the owner's budget and can't modify its setup
+  // (Gap 2) — stable code `owner_only`.
+  const ownerGuard = await requireBudgetOwner(user.id);
+  if (ownerGuard) return ownerGuard;
 
   let raw: unknown;
   try { raw = await req.json(); } catch { return badRequest("Invalid JSON"); }
@@ -96,6 +109,11 @@ export async function POST(req: NextRequest) {
       resourceType: "budget_setup",
       success:      true,
       metadata:     { method: parsed.data.budgetMethod },
+    });
+    trackEvent(env, "onboarding.method_selected", {
+      user_id: user.id,
+      method:  parsed.data.budgetMethod,
+      source:  resolved.coachDefault ? "coach_invite" : "new_signup",
     });
     await flushBookmark(core);
     return NextResponse.json({ saved: true, budgetMethod: parsed.data.budgetMethod });

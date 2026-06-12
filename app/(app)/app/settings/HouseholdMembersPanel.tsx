@@ -10,6 +10,7 @@
  */
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import type { HouseholdMember } from "@/lib/household";
 import UserAvatar from "@/components/app/UserAvatar";
@@ -21,10 +22,13 @@ interface Props {
 }
 
 export function HouseholdMembersPanel({ currentUserId, isOwner, members }: Props) {
+  const router = useRouter();
   const [memberList, setMemberList] = useState(members);
   const [email, setEmail]           = useState("");
   const [sending, setSending]       = useState(false);
   const [removing, setRemoving]     = useState<string | null>(null);
+  const [leaving, setLeaving]       = useState(false);
+  const [confirmLeave, setConfirmLeave] = useState(false);
 
   async function sendInvite() {
     if (!email.trim()) return;
@@ -57,6 +61,20 @@ export function HouseholdMembersPanel({ currentUserId, isOwner, members }: Props
       toast.success("Member removed from household");
     } finally {
       setRemoving(null);
+    }
+  }
+
+  async function leaveHousehold() {
+    setLeaving(true);
+    try {
+      const res = await fetch("/api/household/leave", { method: "POST" });
+      const json = await res.json() as { error?: string };
+      if (!res.ok) { toast.error(json.error ?? "Could not leave the household"); return; }
+      toast.success("You've left the household");
+      router.refresh();
+    } finally {
+      setLeaving(false);
+      setConfirmLeave(false);
     }
   }
 
@@ -132,7 +150,40 @@ export function HouseholdMembersPanel({ currentUserId, isOwner, members }: Props
           </p>
         </div>
       ) : !isOwner ? (
-        <p className="text-sm text-gray-400 italic">Only the household owner can invite new members.</p>
+        <div className="space-y-4">
+          <p className="text-sm text-gray-400 italic">Only the household owner can invite new members.</p>
+          <div className="border-t border-stone-100 dark:border-white/8 pt-4">
+            {confirmLeave ? (
+              <div className="flex flex-wrap items-center gap-3">
+                <p className="text-sm text-gray-500 dark:text-ink-50/65">
+                  Leave this household? You&apos;ll keep your own data, but lose the shared budget view
+                  and coverage under the owner&apos;s plan.
+                </p>
+                <button
+                  onClick={leaveHousehold}
+                  disabled={leaving}
+                  className="px-3 py-2 rounded-xl text-xs font-semibold bg-rose-600 text-white hover:bg-rose-700 transition-colors disabled:opacity-50 min-h-[36px]"
+                >
+                  {leaving ? "Leaving…" : "Yes, leave household"}
+                </button>
+                <button
+                  onClick={() => setConfirmLeave(false)}
+                  disabled={leaving}
+                  className="px-3 py-2 rounded-xl text-xs font-semibold text-gray-500 dark:text-ink-50/65 hover:text-brand-black dark:hover:text-ink-50 transition-colors min-h-[36px]"
+                >
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <button
+                onClick={() => setConfirmLeave(true)}
+                className="text-xs text-rose-600 hover:text-rose-700 font-medium transition-colors"
+              >
+                Leave household
+              </button>
+            )}
+          </div>
+        </div>
       ) : (
         <p className="text-xs text-gray-400">Household is full (max 5 members).</p>
       )}

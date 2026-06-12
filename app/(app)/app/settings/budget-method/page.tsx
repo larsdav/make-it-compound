@@ -4,6 +4,7 @@ import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
 import { dbGetBudgetSetup } from "@/lib/budget-methods/setup";
 import { resolveClientBudgetMethodDetailed } from "@/lib/budget-methods/resolve";
+import { getBudgetView } from "@/lib/budget-methods/household";
 import { customAvailabilityForClient } from "@/lib/budget-methods/availability";
 import { BUDGET_METHODS, BUDGET_METHOD_INFO } from "@/lib/budget-methods/types";
 import BudgetMethodChanger from "./BudgetMethodChanger";
@@ -26,16 +27,19 @@ export default async function BudgetMethodSettingsPage() {
   if (!user) redirect("/login");
 
   const env = await getEnvAsync();
+  // Household partner view (Gap 2): the card shows the BUDGET OWNER's
+  // method; partners can't change it (the owner does, from their account).
+  const view = await getBudgetView(env, user.id);
   const [resolved, setup, connection, customAvailable] = await Promise.all([
     resolveClientBudgetMethodDetailed(env, user.id),
-    dbGetBudgetSetup(env.DB_CORE, user.id),
+    dbGetBudgetSetup(env.DB_CORE, view.budgetOwnerId),
     env.DB_CORE
       .prepare(
         `SELECT p.full_name FROM coach_connections cc
          LEFT JOIN profiles p ON p.id = cc.coach_id
          WHERE cc.customer_id = ? AND cc.status = 'active' LIMIT 1`,
       )
-      .bind(user.id)
+      .bind(view.budgetOwnerId)
       .first<{ full_name: string | null }>(),
     customAvailabilityForClient(env, user.id),
   ]);
@@ -86,7 +90,13 @@ export default async function BudgetMethodSettingsPage() {
             )}
 
             <div className="mt-5 pt-5 border-t border-stone-100 dark:border-white/8">
-              {coachManaged ? (
+              {view.isPartnerView ? (
+                <p className="text-sm text-gray-500 dark:text-ink-50/65 leading-relaxed">
+                  This is your household&apos;s shared budget
+                  {view.ownerName ? `, managed by ${view.ownerName}` : ""}. Only the
+                  household owner can change the budget method.
+                </p>
+              ) : coachManaged ? (
                 <p className="text-sm text-gray-500 dark:text-ink-50/65 leading-relaxed">
                   {coachName ? `${coachName} manages` : "Your coach manages"} your budget
                   method. If you&apos;d like to try a different approach, bring it up in

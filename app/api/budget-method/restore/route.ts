@@ -31,6 +31,7 @@ import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { apiError, unauthorized, badRequest, serverError } from "@/lib/api-error";
 import { auditAction } from "@/lib/audit";
+import { trackEvent } from "@/lib/analytics/events";
 import { logger } from "@/lib/log";
 import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
 import { restoreArchivedSetup } from "@/lib/budget-methods/method-change";
@@ -38,6 +39,7 @@ import { dbGetCustomClientSetup } from "@/lib/budget-methods/custom/setup";
 import { validateSnapshotIntegrity } from "@/lib/budget-methods/custom/snapshot-validation";
 import { enqueueVectorizeReindex } from "@/lib/budget-methods/reindex";
 import type { BudgetMethodRestoreResponse } from "@/schemas/api/responses";
+import { requireBudgetOwner } from "@/lib/budget-methods/household";
 
 const log = logger.child({ module: "api.budget-method.restore" });
 
@@ -50,6 +52,10 @@ const bodySchema = z.object({
 export async function POST(req: NextRequest) {
   const user = await getApiUser();
   if (!user) return unauthorized();
+  // Household partners follow the owner's budget and can't modify its setup
+  // (Gap 2) — stable code `owner_only`.
+  const ownerGuard = await requireBudgetOwner(user.id);
+  if (ownerGuard) return ownerGuard;
 
   let raw: unknown;
   try { raw = await req.json(); } catch { return badRequest("Invalid JSON"); }
@@ -108,6 +114,16 @@ export async function POST(req: NextRequest) {
     void enqueueVectorizeReindex(env, user.id, "restore").catch((err) =>
       log.warn("embedding_reindex_enqueue_failed", { userId: user.id, err: String(err) }),
     );
+
+    // gapStart is the archived setup's archive date (YYYY-MM-DD).
+    const gapStartMs = Date.parse(result.gapStart);
+    trackEvent(env, "method.restored", {
+      user_id:             user.id,
+      method:              result.budgetMethod,
+      days_since_archived: Number.isFinite(gapStartMs)
+        ? Math.max(0, Math.round((Date.now() - gapStartMs) / 86_400_000))
+        : 0,
+    });
 
     // A forced restore over coach-removed buckets gets its own audit action so
     // support can tell an acknowledged-divergence restore from a clean one.

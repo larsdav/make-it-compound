@@ -33,6 +33,26 @@ export interface ClientRow {
   /** When the client changed their own budget method and the coach hasn't
    *  dismissed the review banner yet (Sprint 5); null once reviewed. */
   methodChangedAt: string | null;
+  /** Household sharing (Gap 2): one card per household — the badge shows
+   *  the coach works with both partners through this single client. */
+  household: { hasPartner: boolean; partnerName: string | null };
+}
+
+function HouseholdBadge({ clientName, partnerName }: { clientName: string | null; partnerName: string | null }) {
+  const label = partnerName
+    ? `Household — ${clientName ?? "Client"} & ${partnerName}`
+    : "Household";
+  return (
+    <span
+      title={label}
+      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-off-white dark:bg-ink-750 text-brand-green dark:text-emerald-400 border border-stone-200/70 dark:border-white/8 whitespace-nowrap align-middle"
+    >
+      <svg viewBox="0 0 20 20" fill="currentColor" className="h-3 w-3" aria-hidden="true">
+        <path d="M10 2 2.5 8.5V17a1 1 0 0 0 1 1H8v-5h4v5h4.5a1 1 0 0 0 1-1V8.5L10 2Z" />
+      </svg>
+      Household
+    </span>
+  );
 }
 
 type Filter = "all" | "active" | "needs_attention" | "inactive";
@@ -191,6 +211,9 @@ export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
                     <div className="min-w-0">
                       <p className="text-sm font-semibold text-brand-black dark:text-ink-50 truncate">
                         {c.fullName ?? <span className="text-gray-500 dark:text-ink-50/65 font-normal">(no name set)</span>}
+                        {c.household.hasPartner && (
+                          <span className="ml-2"><HouseholdBadge clientName={c.fullName} partnerName={c.household.partnerName} /></span>
+                        )}
                       </p>
                       <p className="text-xs text-gray-500 dark:text-ink-50/65 mt-0.5">
                         Last active {c.lastActiveAt ? fmtDate(c.lastActiveAt) : "Never"}
@@ -297,6 +320,9 @@ export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
                   <tr className="border-t border-stone-100 dark:border-white/8">
                     <td className="px-6 py-4 text-sm text-brand-black dark:text-ink-50">
                       {c.fullName ?? <span className="text-gray-500 dark:text-ink-50/65">(no name set)</span>}
+                      {c.household.hasPartner && (
+                        <span className="ml-2"><HouseholdBadge clientName={c.fullName} partnerName={c.household.partnerName} /></span>
+                      )}
                     </td>
                     <td className="px-6 py-4 text-sm text-gray-500 dark:text-ink-50/65">
                       {c.lastActiveAt ? fmtDate(c.lastActiveAt) : <span className="text-gray-500 dark:text-ink-50/65">Never</span>}

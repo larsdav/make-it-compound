@@ -53,7 +53,7 @@ export function StepUpSheet({ isOpen, onClose, onVerified, actionLabel }: StepUp
     <BottomSheet isOpen={isOpen} onClose={onClose} snapPoints={[0.45, 0.9]}>
       <View className="px-4">
         <Text className="mb-1 font-sans text-lg font-semibold text-foreground">
-          Confirm it's you
+          Confirm it&apos;s you
         </Text>
         <Text className="mb-4 font-sans text-sm text-muted-foreground">
           To {actionLabel}, enter the 6-digit code from your authenticator app.

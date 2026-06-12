@@ -449,6 +449,12 @@ spec; these are the short enforce-in-review versions kept in always-on context.
   Never await it; never include PII (email/name/IP/merchant). Blob slots
   blob1–blob4 are position-frozen (dashboards query them); new dimensions are
   APPENDED (planTier = blob5). Event→call-site map: docs/product-analytics.md.
+  **Method-aware events** (dotted names, e.g. `onboarding.method_selected`) go
+  through `trackEvent()` in [lib/analytics/events.ts](lib/analytics/events.ts)
+  (Zod-validated payloads) — never through `track()` directly; free-text user
+  content (fund/group names) is allowlisted against the presets in
+  `lib/budget-methods/defaults.ts` or sent as `"custom"`. Dashboard SQL
+  builders: `lib/analytics/queries.ts`.
 - **`category.kind` vs `flow_role`.** `kind` ('expense'|'income'|'transfer'|'reward'|'interest')
   is the cash-flow axis every savings-rate / safe-to-spend / cash-flow aggregate
   keys off via `transferExclusionClause`. `flow_role` ('saving'|'investing'|'debt_paydown'|null)
@@ -471,6 +477,17 @@ spec; these are the short enforce-in-review versions kept in always-on context.
     Never query `budget_setup.budget_method` directly from feature code —
     the resolved method considers coach overrides
     (`coach_connections.budget_method` → own setup row → coach default).
+  - **A household shares ONE budget (Gap 2).** Budget-method surfaces resolve
+    WHOSE budget the viewer sees via `getBudgetView` / `getBudgetOwnerId`
+    ([lib/budget-methods/household.ts](lib/budget-methods/household.ts))
+    BEFORE reading `budget_setup` or method tables — a household member
+    without their own active setup follows the owner's budget ("partner
+    view"). Partner view is read-plus-categorize: mapping writes persist
+    under the OWNER's user_id; method-defining writes (method change,
+    onboarding, targets) are owner-only — guard new write routes with
+    `requireBudgetOwner` (403, stable code `owner_only`). Coaches see one
+    client card per household; `household_partner_of_client` blocks
+    duplicate invites. Detail: [specs/budget-methods.md](specs/budget-methods.md).
   - **Coach default method change does NOT cascade.** Existing clients keep
     their assigned method; only new invites (which snapshot
     `coach_settings` into `client_invitations`) and new direct signups

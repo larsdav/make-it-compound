@@ -19,6 +19,7 @@ import { PlaidLinkButton } from "@/components/plaid/PlaidLinkButton";
 import { logClientError } from "@/lib/log-client";
 import { GENERIC_ERRORS } from "@/lib/errors/messages";
 import { fmtCentsRound } from "@/lib/format";
+import { ZERO_BASED_DEFAULT_GROUPS } from "@/lib/budget-methods/defaults";
 import type { ZeroBasedSetupStateResponse } from "@/schemas/api/responses";
 
 const STEPS = ["Accounts", "Income", "Categories", "Summary"] as const;
@@ -29,16 +30,9 @@ const labelCls  = "block text-xs font-semibold text-gray-500 dark:text-ink-50/65
 const primaryBtnCls   = "px-6 py-2.5 rounded-xl bg-brand-green dark:bg-pine-deep text-white text-sm font-semibold hover:opacity-90 disabled:opacity-50 min-h-[44px]";
 const secondaryBtnCls = "px-4 py-2.5 rounded-xl border border-stone-200 dark:border-white/8 text-sm font-semibold text-gray-600 dark:text-ink-50/80 hover:border-brand-green min-h-[44px]";
 
-/** Suggested defaults, in display order. */
-const DEFAULT_GROUPS: Array<{ group: string; categories: string[] }> = [
-  { group: "Giving",         categories: ["Tithe", "Charity"] },
-  { group: "Saving",         categories: ["Emergency fund", "Retirement", "Other savings goals"] },
-  { group: "Housing",        categories: ["Rent/mortgage", "Utilities", "Internet", "Phone"] },
-  { group: "Transportation", categories: ["Car payment", "Gas", "Insurance", "Maintenance"] },
-  { group: "Food",           categories: ["Groceries", "Dining out"] },
-  { group: "Personal",       categories: ["Clothing", "Personal care", "Entertainment", "Subscriptions"] },
-  { group: "Lifestyle",      categories: ["Hobbies", "Gifts", "Pets"] },
-];
+/** Suggested defaults, in display order. Shared with the analytics
+ *  allowlist — see lib/budget-methods/defaults.ts. */
+const DEFAULT_GROUPS = ZERO_BASED_DEFAULT_GROUPS;
 
 function parseDollars(value: string): number | null {
   const n = parseFloat(value.replace(/[$,]/g, ""));

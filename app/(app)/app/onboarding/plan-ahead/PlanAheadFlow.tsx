@@ -16,6 +16,7 @@ import { PlaidLinkButton } from "@/components/plaid/PlaidLinkButton";
 import { logClientError } from "@/lib/log-client";
 import { GENERIC_ERRORS } from "@/lib/errors/messages";
 import { fmtCentsRound } from "@/lib/format";
+import { SUGGESTED_SINKING_FUNDS } from "@/lib/budget-methods/defaults";
 import type {
   DaytodayAverageResponse,
   DetectedFixedBillsResponse,
@@ -65,10 +66,8 @@ interface FundDraft {
   targetStr:  string;
 }
 
-const SUGGESTED_FUNDS = [
-  "Car repair", "Home repair", "Travel", "Medical", "Clothing",
-  "Gifts & holidays", "Back to school",
-] as const;
+// Shared with the analytics allowlist — see lib/budget-methods/defaults.ts.
+const SUGGESTED_FUNDS = SUGGESTED_SINKING_FUNDS;
 
 export default function PlanAheadFlow({ hasPlaid }: { hasPlaid: boolean }) {
   const router = useRouter();

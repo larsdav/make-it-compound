@@ -9,7 +9,7 @@ import { BULK_INVITE_MAX } from "@/lib/coach/invite-constants";
 import { sendClientInvitationEmail } from "@/lib/email";
 import { SITE_URL } from "@/lib/constants";
 import { auditAction } from "@/lib/audit";
-import { COACH_ERRORS } from "@/lib/errors/messages";
+import { COACH_ERRORS, HOUSEHOLD_ERRORS } from "@/lib/errors/messages";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "coach.invite.actions" });
@@ -61,6 +61,15 @@ export async function sendCoachInvite(formData: FormData): Promise<InviteResult>
     }
     if (result.reason === "no_active_coach_subscription") {
       return { ok: false, error: "Choose a plan first to invite clients.", reason: result.reason };
+    }
+    if (result.reason === "household_partner_of_client") {
+      return {
+        ok: false,
+        error: result.existingClientName
+          ? `This person is already connected to your client ${result.existingClientName}'s household. They have access to the shared budget through that relationship.`
+          : HOUSEHOLD_ERRORS.partnerOfClient,
+        reason: result.reason,
+      };
     }
     return { ok: false, error: COACH_ERRORS.inviteCreateFailed };
   }
@@ -163,7 +172,9 @@ export async function sendBulkCoachInvites(input: {
           ? `Plan limit reached (${created.limit ?? 0} clients)`
           : created.reason === "no_active_coach_subscription"
             ? "Choose a plan first"
-            : "Could not create invitation";
+            : created.reason === "household_partner_of_client"
+              ? "Already covered by an existing client's household"
+              : "Could not create invitation";
       results.push({ email, ok: false, error });
       // Once we hit the plan ceiling every subsequent invite will fail the
       // same way — stop early and report the rest as skipped.

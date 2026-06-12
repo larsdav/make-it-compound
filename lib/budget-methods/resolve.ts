@@ -15,9 +15,16 @@
  *      recommendation, not an assignment).
  *   4. null — no coach (direct signup) or coach allows choice and the client
  *      hasn't picked yet → send them to /app/onboarding/method.
+ *
+ * Household partner view (Gap 2): the view is resolved FIRST via
+ * getBudgetView — a household member following the owner's budget resolves
+ * exactly as the owner would (the owner's coach override, the owner's
+ * setup, the owner's coach default). Members with their own active setup
+ * resolve as themselves, unchanged.
  */
 
 import type { CompoundEnv } from "@/lib/db/env";
+import { getBudgetView } from "@/lib/budget-methods/household";
 import { dbGetBudgetSetup } from "@/lib/budget-methods/setup";
 import { dbGetCoachSettings } from "@/lib/budget-methods/coach-settings";
 import { BUDGET_METHODS, type BudgetMethod } from "@/lib/budget-methods/types";
@@ -43,21 +50,28 @@ export async function resolveClientBudgetMethodDetailed(
   env: CompoundEnv,
   userId: string,
 ): Promise<ResolvedBudgetMethod> {
+  // Household partner view: resolve as the budget owner (specs/budget-methods.md
+  // §Households). A partner can never pick their own method, so client choice
+  // is forced off for them below.
+  const view = await getBudgetView(env, userId);
+  const subjectId = view.budgetOwnerId;
+
   const [connection, setup] = await Promise.all([
     env.DB_CORE
       .prepare(
         `SELECT coach_id, budget_method FROM coach_connections
          WHERE customer_id = ? AND status = 'active' LIMIT 1`,
       )
-      .bind(userId)
+      .bind(subjectId)
       .first<{ coach_id: string; budget_method: string | null }>(),
-    dbGetBudgetSetup(env.DB_CORE, userId),
+    dbGetBudgetSetup(env.DB_CORE, subjectId),
   ]);
 
   const coachSettings = connection
     ? await dbGetCoachSettings(env.DB_CORE, connection.coach_id)
     : null;
-  const allowClientChoice = !connection || (coachSettings?.allowClientChoice ?? false);
+  const allowClientChoice =
+    !view.isPartnerView && (!connection || (coachSettings?.allowClientChoice ?? false));
   const coachDefault = coachSettings?.defaultBudgetMethod ?? null;
   const setupComplete = !!setup?.completedAt;
 

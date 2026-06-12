@@ -14,10 +14,12 @@
  */
 
 import type {
+  AnalyticsEngineDataset,
   D1Database,
   KVNamespace,
   R2Bucket,
 } from "@cloudflare/workers-types";
+import { emitBudgetMethodAnalytics } from "./budget-method-events";
 import { checkCostThresholds } from "./cost-alerts";
 import { checkCronHeartbeats } from "./heartbeat";
 import { sendFanoutBatch } from "./fanout-producer";
@@ -40,6 +42,10 @@ interface DailyCronEnv {
   DB_CACHE: D1Database;
   KV_CACHE: KVNamespace;
   R2: R2Bucket;
+  // Analytics Engine — time-derived budget-method events (onboarding/
+  // migration abandonment, expired household invites). Optional: emitters
+  // no-op without the binding.
+  ANALYTICS?: AnalyticsEngineDataset;
   // Per-user fan-out queue. Bill reminders, transfer pairing, and coach
   // activation reminders all enqueue one message per affected user and
   // are processed by handleFanoutBatch in the consumer worker.
@@ -157,6 +163,10 @@ export async function runDailyCron(env: DailyCronEnv): Promise<void> {
     // One-time method-metadata backfill for transaction embeddings (Gap 9).
     // No-ops once the completion flag is set; ≤500 transactions per night.
     runVectorizeBackfillCron(env as unknown as import("@/lib/db/env").CompoundEnv),
+    // Time-derived analytics events (Gap 4): onboarding.abandoned,
+    // household.invite_expired, migration.abandoned — sliding one-day
+    // windows so each row fires exactly once.
+    emitBudgetMethodAnalytics(env),
   ]);
 
   const fulfilled = results.filter((r) => r.status === "fulfilled").length;
