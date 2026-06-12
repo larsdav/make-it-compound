@@ -1,4 +1,4 @@
-/**
+﻿/**
  * POST /api/onboarding/plan-ahead/complete — Plan Ahead setup, screen 5 finish.
  *
  * Stamps budget_setup.completed_at (idempotent — a repeat call is a no-op).

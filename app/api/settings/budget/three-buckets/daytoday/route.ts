@@ -1,4 +1,4 @@
-/**
+﻿/**
  * POST /api/settings/budget/plan-ahead/daytoday — post-setup edit of the Plan
  * Ahead day-to-day spending target (Gap 13). Same write as the onboarding
  * route, but audited as a settings edit and gated on an existing Plan Ahead
