@@ -299,14 +299,16 @@ function Stat({ label, value, hint }: { label: string; value: string; hint?: str
 }
 
 /**
- * The three-stop wealth journey: paying off debt → $0 net worth → financially
- * free. The active leg lights up gold based on the current phase.
+ * The three-stop wealth journey: paying off debt → crossing $0 net worth →
+ * financially free. Passed stops render a gold checkmark so the middle
+ * milestone can't be misread as a current net-worth stat; the active leg
+ * lights up gold based on the current phase.
  */
 function JourneyRail({ phase }: { phase: FreedomResult["phase"] }) {
   const inDebt = phase === "debt_payoff";
   const stops = [
     { icon: "💳", label: "Paying off debt", done: !inDebt },
-    { icon: "⚖️", label: "$0 net worth",    done: !inDebt },
+    { icon: "⚖️", label: "Crossed $0",      done: !inDebt },
     { icon: "🌴", label: "Financially free", done: false },
   ];
   // active leg index: 0 = debt→$0, 1 = $0→free
@@ -327,7 +329,7 @@ function JourneyRail({ phase }: { phase: FreedomResult["phase"] }) {
                       : "bg-white/15 text-white ring-white/30"
                 }`}
               >
-                {s.icon}
+                {s.done ? "✓" : s.icon}
               </div>
               <span className="mt-1 hidden text-[10px] text-emerald-100/80 sm:block">{s.label}</span>
             </div>

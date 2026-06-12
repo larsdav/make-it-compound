@@ -56,17 +56,17 @@ export async function buildCustomMonthSummary(
   userId: string,
   monthStart: string,
 ): Promise<CustomMonthSummary | null> {
-  const [setup, clientSetup] = await Promise.all([
+  // Spend + targets only need the userId — fan them out with the setup reads
+  // so the only second-stage read is the live-bucket list (needs templateId).
+  const [setup, clientSetup, targets, spendMap] = await Promise.all([
     dbGetBudgetSetup(env.DB_CORE, userId),
     dbGetCustomClientSetup(env.DB_CORE, userId),
+    dbGetBucketTargets(env.DB_CORE, userId),
+    computeCustomSpendForUsers([userId], env, monthStart),
   ]);
   if (!setup || setup.budgetMethod !== "custom" || !clientSetup) return null;
 
-  const [targets, liveBuckets, spendMap] = await Promise.all([
-    dbGetBucketTargets(env.DB_CORE, userId),
-    dbListBuckets(env.DB_CORE, clientSetup.templateId),
-    computeCustomSpendForUsers([userId], env, monthStart),
-  ]);
+  const liveBuckets = await dbListBuckets(env.DB_CORE, clientSetup.templateId);
   const spend = spendMap.get(userId) ?? {
     spentByBucket: new Map<string, number>(),
     countByBucket: new Map<string, number>(),

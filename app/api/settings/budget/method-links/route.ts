@@ -6,7 +6,9 @@
  *            fixedAmountCents? } — create/replace the bucket's link (one
  *          active link per bucket). Targets must be MANUAL (no linked
  *          account — derived balances would double-count, same rule as
- *          /api/transaction-links).
+ *          /api/transaction-links). Creation back-applies the CURRENT
+ *          MONTH's posted transactions already mapped into the bucket
+ *          (best-effort; outcome returned as backAppliedCount/Cents).
  *   DELETE { method, bucketId } — deactivate the bucket's link. Already-
  *          applied ledger rows are NOT reversed (the spend happened while
  *          the link was the user's stated intent).
@@ -27,7 +29,7 @@ import { getHouseholdKey, sharedResourceWhere } from "@/lib/household";
 import { logger } from "@/lib/log";
 import { openWriteSession, flushBookmark, type D1Queryable } from "@/lib/db/server-session";
 import { dbGetBudgetSetup } from "@/lib/budget-methods/setup";
-import { dbUpsertBucketLink, dbDeactivateBucketLink } from "@/lib/budget-methods/target-links";
+import { dbUpsertBucketLink, dbDeactivateBucketLink, backApplyBucketLinkOnCreate } from "@/lib/budget-methods/target-links";
 import { requireBudgetOwner } from "@/lib/budget-methods/household";
 import type { MethodBucketLinkSaveResponse } from "@/schemas/api/responses";
 
@@ -106,13 +108,21 @@ export async function POST(req: NextRequest) {
       });
     }
 
+    const fixedAmountCents = d.applyMode === "fixed" ? d.fixedAmountCents! : null;
     const id = await dbUpsertBucketLink(core, user.id, {
       method:           d.method,
       bucketId:         d.bucketId,
       targetKind:       d.targetKind,
       targetId:         d.targetId,
       applyMode:        d.applyMode,
-      fixedAmountCents: d.applyMode === "fixed" ? d.fixedAmountCents! : null,
+      fixedAmountCents,
+    });
+
+    // The bucket's current-month spending counts toward the target right
+    // away — without this, linking is invisible until the next mapping write.
+    const backApplied = await backApplyBucketLinkOnCreate(env, core, user.id, {
+      id, method: d.method, bucketId: d.bucketId, targetKind: d.targetKind,
+      targetId: d.targetId, applyMode: d.applyMode, fixedAmountCents,
     });
 
     void auditAction({
@@ -127,7 +137,11 @@ export async function POST(req: NextRequest) {
       user_id: user.id, method: d.method, target_kind: d.targetKind, apply_mode: d.applyMode,
     });
     await flushBookmark(core);
-    const body: MethodBucketLinkSaveResponse = { id };
+    const body: MethodBucketLinkSaveResponse = {
+      id,
+      backAppliedCount: backApplied.appliedCount,
+      backAppliedCents: backApplied.appliedCents,
+    };
     return NextResponse.json(body, { status: 201 });
   } catch (err) {
     log.error("create_failed", { userId: user.id, err });

@@ -40,15 +40,25 @@ export async function GET(req: NextRequest) {
     // spend, mappings, income — is the BUDGET OWNER's. Solo users/owners
     // resolve to themselves.
     const budgetOwnerId = await getBudgetOwnerId(env, user.id);
-    const setup = await dbGetBudgetSetup(env.DB_CORE, budgetOwnerId);
-    if (!setup || setup.budgetMethod !== "zero_based") {
-      return notFound("No zero-based setup");
-    }
 
     const now = new Date();
     const monthStart = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}-01`;
 
-    const categories = await dbListZeroBasedCategories(env.DB_CORE, budgetOwnerId);
+    // Everything after the owner id is independent — fan out in one round
+    // trip instead of five serialized awaits (this route backs the
+    // self-fetching dashboard component, so its latency IS the dashboard's
+    // perceived completion time). The no-setup 404 just wastes the others.
+    const [setup, categories, spendMap, incomeReceivedCents, linkedTargets] = await Promise.all([
+      dbGetBudgetSetup(env.DB_CORE, budgetOwnerId),
+      dbListZeroBasedCategories(env.DB_CORE, budgetOwnerId),
+      computeZeroBasedSpendForUsers([budgetOwnerId], env, monthStart),
+      computeIncomeReceivedForUser(budgetOwnerId, env, monthStart),
+      // Goal/debt links (migration 0099) — name-joined for the linked chip.
+      dbListActiveLinksWithTargetNames(env.DB_CORE, budgetOwnerId, "zero_based"),
+    ]);
+    if (!setup || setup.budgetMethod !== "zero_based") {
+      return notFound("No zero-based setup");
+    }
     // Data-integrity check (Gap 7): a COMPLETED zero-based setup with no
     // categories means the setup row and its method tables disagree. The
     // dashboard shows its "finish your setup" card; this log is the signal
@@ -59,7 +69,7 @@ export async function GET(req: NextRequest) {
         userId: budgetOwnerId,
       });
     }
-    let spend = (await computeZeroBasedSpendForUsers([budgetOwnerId], env, monthStart)).get(budgetOwnerId)
+    let spend = spendMap.get(budgetOwnerId)
       ?? { spentByCategory: new Map<string, number>(), unmapped: [], sourceByTxn: new Map() };
 
     // Lazy AI pass over whatever is still unmapped, then re-aggregate.
@@ -74,10 +84,7 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    const incomeReceivedCents = await computeIncomeReceivedForUser(budgetOwnerId, env, monthStart);
     const incomeAssignedCents = categories.reduce((sum, c) => sum + c.monthlyBudgetCents, 0);
-    // Goal/debt links (migration 0099) — name-joined for the linked chip.
-    const linkedTargets = await dbListActiveLinksWithTargetNames(env.DB_CORE, budgetOwnerId, "zero_based");
 
     const body: ZeroBasedSummaryResponse = {
       monthlyIncomeCents: setup.monthlyIncomeCents,

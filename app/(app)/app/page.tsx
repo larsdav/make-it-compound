@@ -150,10 +150,12 @@ export default async function AppDashboard({
   // welcome-back prompt stamp, read alongside the setup row. One PK read.
   // reactivated_at/last_active_method drive the 24h post-reactivation
   // welcome-back banner (Gap 5) — same PK read, no extra query.
+  // getting_started_dismissed rides on the same PK read — it used to be a
+  // second standalone `profiles` query for the below-fold checklist.
   const migrationGuardP = env.DB_CORE
-    .prepare("SELECT role, setup_prompted_at, reactivated_at, last_active_method FROM profiles WHERE id = ? LIMIT 1")
+    .prepare("SELECT role, setup_prompted_at, reactivated_at, last_active_method, getting_started_dismissed FROM profiles WHERE id = ? LIMIT 1")
     .bind(userId)
-    .first<{ role: string | null; setup_prompted_at: string | null; reactivated_at: string | null; last_active_method: string | null }>()
+    .first<{ role: string | null; setup_prompted_at: string | null; reactivated_at: string | null; last_active_method: string | null; getting_started_dismissed: number }>()
     .catch(() => null);
 
   const goalsResP = env.DB_CORE.prepare(
@@ -224,9 +226,11 @@ export default async function AppDashboard({
     `SELECT 1 AS x FROM category_rules WHERE ${householdScopeSql(scope, "user_id").whereClause} LIMIT 1`,
   ).bind(...householdScopeSql(scope, "user_id").binds).first<{ x: number }>().catch(() => null);
 
-  const getStartedRowP = env.DB_CORE.prepare(
-    "SELECT getting_started_dismissed FROM profiles WHERE id = ?",
-  ).bind(userId).first<{ getting_started_dismissed: number }>().catch(() => null);
+  // Derived from the migration-guard PK read above — keeps the
+  // DashboardBelowFold prop contract without a second profiles query.
+  const getStartedRowP = migrationGuardP.then((r) =>
+    r ? { getting_started_dismissed: r.getting_started_dismissed } : null,
+  );
 
   const dismissedHintsP = getDismissedHints(userId, env).catch(() => new Set<string>());
 

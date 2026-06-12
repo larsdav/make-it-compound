@@ -517,6 +517,80 @@ export async function applyBucketLinksForNewMappings(
   }
 }
 
+export interface BucketLinkBackApplyResult {
+  appliedCount: number;
+  appliedCents: number;
+}
+
+/**
+ * Link-creation back-apply: apply the new link to the CURRENT MONTH's posted
+ * outflow transactions ALREADY mapped into the bucket — without this, linking
+ * an envelope with this month's spending in it does nothing until the next
+ * mapping write, which reads as "the debt didn't drop" (2026-06-12 report).
+ * Current-month only, same window as merchant-rule / category-link back-apply;
+ * historical months are never touched.
+ *
+ * Reverse-then-apply per transaction so REPLACING a link moves this month's
+ * applies from the old target to the new one (prior months keep their applies
+ * — same "the spend happened under the stated intent" stance as DELETE).
+ * Best-effort: never throws; the link save must not fail over an apply error.
+ */
+export async function backApplyBucketLinkOnCreate(
+  env:     CompoundEnv,
+  core:    D1Queryable,
+  ownerId: string,
+  link:    BucketTargetLink,
+): Promise<BucketLinkBackApplyResult> {
+  const out: BucketLinkBackApplyResult = { appliedCount: 0, appliedCents: 0 };
+  try {
+    const table = link.method === "envelope" ? "envelope_transaction_mappings" : "zero_based_transaction_mappings";
+    const bucketCol = link.method === "envelope" ? "envelope_id" : "category_id";
+    const { results } = await core
+      .prepare(`SELECT transaction_id FROM ${table} WHERE user_id = ? AND ${bucketCol} = ?`)
+      .bind(ownerId, link.bucketId)
+      .all<{ transaction_id: string }>();
+    const mappedIds = (results ?? []).map((r) => r.transaction_id);
+    if (mappedIds.length === 0) return out;
+
+    // Current-month posted outflows only (applyBucketLink re-validates per
+    // row; this filter just keeps the loop small).
+    const now = new Date();
+    const monthStart = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}-01`;
+    const ledger = ledgerForUser(ownerId, env);
+    const txns: LedgerTxnLite[] = [];
+    for (let i = 0; i < mappedIds.length; i += 90) {
+      const chunk = mappedIds.slice(i, i + 90);
+      const { results: rows } = await ledger
+        .prepare(
+          `SELECT id, plaid_transaction_id, amount_cents, pending FROM transactions
+           WHERE user_id = ? AND date >= ? AND pending = 0 AND amount_cents > 0
+             AND id IN (${chunk.map(() => "?").join(",")})`,
+        )
+        .bind(ownerId, monthStart, ...chunk)
+        .all<LedgerTxnLite>();
+      txns.push(...(rows ?? []));
+    }
+    if (txns.length === 0) return out;
+
+    const { householdId } = await getHouseholdKey(ownerId, env);
+    for (const txn of txns) {
+      // Reverse first: on a link REPLACE the txn may already be applied to
+      // the old target; a fresh link has nothing to reverse (no-op).
+      await reverseBucketLinkApplication(env, core, ownerId, link.method, sourceKeyFor(txn));
+      const res = await applyBucketLink(env, core, ownerId, householdId, link, txn.id);
+      if (res.applied) {
+        out.appliedCount += 1;
+        out.appliedCents += res.appliedCents;
+      }
+    }
+  } catch (err) {
+    log.error("bucket_link_back_apply_failed", {
+      ownerId, method: link.method, bucketId: link.bucketId, err: String(err),
+    });
+  }
+  return out;
+}
+
 /**
  * Post-sync apply for the pending→posted gap: a transaction mapped into a
  * linked bucket while PENDING is skipped at mapping time (posted-only rule),

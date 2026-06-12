@@ -1180,9 +1180,13 @@ export const methodBucketLinkedTargetSchema = z.object({
   applyMode: z.enum(["full", "fixed", "principal"]),
 });
 
-/** POST /api/settings/budget/method-links — created/replaced link id. */
+/** POST /api/settings/budget/method-links — created/replaced link id, plus
+ *  the current-month back-apply outcome (transactions already mapped into
+ *  the bucket applied at link time). Optional so older app builds degrade. */
 export const methodBucketLinkSaveResponseSchema = z.object({
-  id: z.string(),
+  id:               z.string(),
+  backAppliedCount: z.number().int().optional(),
+  backAppliedCents: z.number().int().optional(),
 });
 
 /** GET /api/zero-based/summary — the zero-based dashboard payload. */

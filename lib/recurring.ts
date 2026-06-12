@@ -296,9 +296,10 @@ async function scopeKey(prefix: string, userId: string, env: CompoundEnv): Promi
  */
 export async function invalidateRecurringCaches(userId: string, env: CompoundEnv): Promise<void> {
   const keys = await Promise.all([
-    scopeKey("recurring", userId, env),
-    scopeKey("bills",     userId, env),
-    scopeKey("income",    userId, env),
+    scopeKey("recurring",        userId, env),
+    scopeKey("bills",            userId, env),
+    scopeKey("income",           userId, env),
+    scopeKey("recurring-badges", userId, env),
   ]);
   // The dashboard cash-flow / prev-3-month aggregates are the same shape of
   // transaction-derived, household-scoped, month-keyed ledger cache, so every
@@ -341,6 +342,78 @@ export async function getRecurringForUser(
     { expirationTtl: TTL_SECONDS },
   );
   return upcoming;
+}
+
+/**
+ * Read-through cache for the transactions page's "Recurring" row badge:
+ * lowercase merchant keys where the same (merchant, dollar-amount) pair
+ * appeared in 2+ distinct calendar months over the last ~3 months. This
+ * used to be an inline 1,000-row ledger scan + bucketing pass on EVERY
+ * transactions-page render; the result only changes when transactions
+ * change, so it lives in the recurring KV family (household-scoped,
+ * month-keyed, busted by invalidateRecurringCaches).
+ */
+export async function getRecurringMerchantBadges(
+  userId: string,
+  env:    CompoundEnv,
+): Promise<string[]> {
+  const key = await scopeKey("recurring-badges", userId, env);
+  const cached = await env.KV_CACHE.get(key);
+  if (cached) {
+    try {
+      const parsed = JSON.parse(cached) as { merchants: string[] };
+      if (Array.isArray(parsed.merchants)) return parsed.merchants;
+    } catch {
+      // fall through to recompute
+    }
+  }
+
+  const scope = await getHouseholdReadScope(userId, env);
+  const sc = householdScopeSql(scope, "user_id");
+  const now = new Date();
+  const threeMonthsAgo = new Date(now.getFullYear(), now.getMonth() - 2, 1)
+    .toISOString().split("T")[0]!;
+
+  // LIMIT 1000 to defend against blow-up on large users — the detector only
+  // needs distinct merchant×month tuples and a few thousand rows is plenty
+  // even for a heavy spender.
+  const { results } = await ledgerForUser(userId, env)
+    .prepare(
+      `SELECT name, merchant_name, amount_cents, date FROM transactions
+       WHERE ${sc.whereClause} AND date >= ? AND amount_cents > 0
+       ORDER BY date DESC LIMIT 1000`,
+    )
+    .bind(...sc.binds, threeMonthsAgo)
+    .all<{ name: string; merchant_name: string | null; amount_cents: number; date: string }>();
+
+  // Recurring = same merchant AND approximately same amount in 2+ different
+  // calendar months. Merchant-alone was too permissive (3 trips to the same
+  // grocery store in different months flagged everything as recurring). The
+  // amount bucket is the dollar amount rounded down — a $9.99 sub that ticks
+  // to $10.00 once still groups together.
+  const buckets: Record<string, Set<string>> = {};
+  for (const t of results ?? []) {
+    // Defensive: legacy or partially-synced rows can have both merchant_name
+    // AND name as null — skip those rows.
+    const merchant = (t.merchant_name ?? t.name ?? "").toLowerCase().trim();
+    if (!merchant) continue;
+    const dollars = Math.floor(t.amount_cents / 100);
+    const bucketKey = `${merchant}|${dollars}`;
+    const mo = t.date.slice(0, 7);
+    (buckets[bucketKey] ??= new Set()).add(mo);
+  }
+  // A merchant is recurring if ANY (merchant, amount) bucket of that merchant
+  // appears in 2+ months. The merchant stays the marker so the UI badge logic
+  // (matches by merchant lowercase) is unchanged.
+  const merchants = new Set<string>();
+  for (const [bucketKey, months] of Object.entries(buckets)) {
+    if (months.size < 2) continue;
+    merchants.add(bucketKey.split("|")[0]!);
+  }
+  const list = Array.from(merchants);
+
+  await env.KV_CACHE.put(key, JSON.stringify({ merchants: list }), { expirationTtl: TTL_SECONDS });
+  return list;
 }
 
 /**

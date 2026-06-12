@@ -119,11 +119,16 @@ export default async function BudgetPage({
 
   // Budgets are household-shared (migration 0010). Transactions are
   // user-scoped so household spending sums across members but each
-  // person's transactions are still attributable.
-  const scope    = await getHouseholdReadScope(user.id, env);
+  // person's transactions are still attributable. The four scope/category
+  // lookups are independent (and mostly KV/React.cache hits) — one round.
+  const [scope, { householdId }, transferIds, rewardIds] = await Promise.all([
+    getHouseholdReadScope(user.id, env),
+    getHouseholdKey(user.id, env),
+    getTransferCategoryIds(user.id, env),
+    getRewardCategoryIds(user.id, env),
+  ]);
   const tSc      = householdScopeSql(scope, "user_id");
   const pSc      = householdScopeSql(scope, "user_id");
-  const { householdId } = await getHouseholdKey(user.id, env);
   const budgetScope = sharedResourceWhere(householdId, user.id);
 
   // Previous-month budget rows (needed to compute rollover credits for
@@ -137,16 +142,24 @@ export default async function BudgetPage({
   // (excluded_from_rate = 1) so an emergency-fund spend doesn't blow up its
   // category envelope. Threshold alerts + GET /api/budget use the same
   // clause — the three must never diverge.
-  const transferIds = await getTransferCategoryIds(user.id, env);
-  const xSc         = budgetSpendExclusionClause(transferIds);
+  const xSc = budgetSpendExclusionClause(transferIds);
   // Card rewards / statement credits: not real income — exclude from the
   // income aggregation below. They never count as spending either, so
   // they're effectively invisible to the budget (net worth handles them
   // via account balance).
-  const rewardIdSet = new Set(await getRewardCategoryIds(user.id, env));
+  const rewardIdSet = new Set(rewardIds);
+
+  // Category links (migration 0098) — mapping-table methods only. The method
+  // is already resolved, so these join the main fan-out below instead of a
+  // second serialized round-trip after it.
+  const linkMethod =
+    method === "zero_based" || method === "fifty_thirty_twenty" ||
+    method === "custom" || method === "envelope"
+      ? method
+      : null;
 
   // Categories from KV cache. Budgets + spend stay in D1 (per-month data).
-  const [rawBudgetsRes, spendRowsRes, allCategories, prevSpendRowsRes, prevBudgetsRes] = await Promise.all([
+  const [rawBudgetsRes, spendRowsRes, allCategories, prevSpendRowsRes, prevBudgetsRes, links, linkBuckets] = await Promise.all([
     env.DB_CORE
       .prepare(
         `SELECT id, user_id, amount_cents, category_id, rollover, rollover_cents
@@ -179,6 +192,15 @@ export default async function BudgetPage({
       )
       .bind(...prevBudgetScope.binds, prevMonthStart)
       .all<{ category_id: string; amount_cents: number; rollover: number }>(),
+    // Category-links manager card data — partners may manage (the links are
+    // categorization config, read-plus-categorize — rows persist under the
+    // owner server-side). Empty for non-mapping methods.
+    linkMethod
+      ? dbListCategoryLinks(env.DB_CORE, methodCtx.budgetOwnerId, linkMethod).catch(() => [])
+      : Promise.resolve([]),
+    linkMethod
+      ? listAssignableBuckets(env, methodCtx.budgetOwnerId, linkMethod).catch(() => [])
+      : Promise.resolve([] as { id: string; name: string }[]),
   ]);
 
   // Full list (archived included) — resolution of existing budget rows.
@@ -186,24 +208,10 @@ export default async function BudgetPage({
   const catById = new Map(allCategories.map((c) => [c.id, c]));
   const activeCats = pickerCategories(allCategories);
 
-  // Category links (migration 0098) — the manager card below the income
-  // section. Mapping-table methods only; partners may manage (the links are
-  // categorization config, read-plus-categorize — rows persist under the
-  // owner server-side).
-  const linkMethod =
-    method === "zero_based" || method === "fifty_thirty_twenty" ||
-    method === "custom" || method === "envelope"
-      ? method
-      : null;
   let categoryLinkRows: CategoryLinkRow[] = [];
-  let linkBuckets: { id: string; name: string }[] = [];
   if (linkMethod) {
-    const [links, buckets] = await Promise.all([
-      dbListCategoryLinks(env.DB_CORE, methodCtx.budgetOwnerId, linkMethod).catch(() => []),
-      listAssignableBuckets(env, methodCtx.budgetOwnerId, linkMethod).catch(() => []),
-    ]);
     const activeIds = new Set(activeCats.map((c) => c.id));
-    const bucketById = new Map(buckets.map((b) => [b.id, b.name]));
+    const bucketById = new Map(linkBuckets.map((b) => [b.id, b.name]));
     categoryLinkRows = links.map((l) => {
       const cat = catById.get(l.categoryId);
       return {
@@ -215,7 +223,6 @@ export default async function BudgetPage({
         targetName:       bucketById.get(l.targetId) ?? null,
       };
     }).sort((a, b) => a.categoryName.localeCompare(b.categoryName, undefined, { sensitivity: "base" }));
-    linkBuckets = buckets;
   }
 
   // Rollover credit: for each category where the user had a budget last
@@ -301,6 +308,20 @@ export default async function BudgetPage({
   // vanishing under the nulled parent row. One-off parents are dropped —
   // their shares must not count against envelopes, matching the direct-row
   // exclusion above.
+  //
+  // The targets, dismissed-hints, and (live month) upcoming-reserved reads
+  // below are independent of the splits and of each other — issue them all
+  // here and await at their use sites, so the page pays one round of
+  // latency instead of four serialized stages.
+  const targetsPromise = loadCategoryTargets(env.DB_CORE, budgetScope.sql, budgetScope.binds);
+  const dismissedHintsPromise = getDismissedHints(user.id, env);
+  const upcomingPromise = viewingCurrentMonth
+    ? Promise.all([
+        getRecurringForUser(user.id, env),
+        getPlannedEvents(user.id, env, scope, monthEnd),
+        dbGetPaySchedule(env.DB_CORE, user.id),
+      ])
+    : null;
   const [splitRowsCurr, splitRowsPrev] = await Promise.all([
     loadSplitsInRange(env, scope.userIds, monthStart, monthEnd, { excludeOneOffs: true }),
     loadSplitsInRange(env, scope.userIds, prevMonthStart, prevMonthEnd, { excludeOneOffs: true }),
@@ -395,12 +416,8 @@ export default async function BudgetPage({
   let upcomingReserved = { totalCents: 0, billsCents: 0, plannedCents: 0, labels: [] as string[] };
   let paySchedule: PayScheduleRow | null = null;
   const todayIso = realNow.toISOString().slice(0, 10);
-  if (viewingCurrentMonth) {
-    const [bills, planned, sched] = await Promise.all([
-      getRecurringForUser(user.id, env),
-      getPlannedEvents(user.id, env, scope, monthEnd),
-      dbGetPaySchedule(env.DB_CORE, user.id),
-    ]);
+  if (upcomingPromise) {
+    const [bills, planned, sched] = await upcomingPromise;
     paySchedule = sched;
     upcomingReserved = computeUpcomingReserved({
       bills: bills.map((b) => ({ typicalCents: b.typicalCents, merchant: b.merchant })),
@@ -426,7 +443,7 @@ export default async function BudgetPage({
   // Sinking-fund targets (migration 0059). "Saved so far" = the category's
   // rollover carry — the existing mechanism for accumulating irregular-expense
   // funds. Suggested monthly is computed server-side and passed to the panel.
-  const targets = await loadCategoryTargets(env.DB_CORE, budgetScope.sql, budgetScope.binds);
+  const targets = await targetsPromise;
   const currentBudgetByCat = new Map(expenseBudgets.map((b) => [b.category_id, b.amount_cents]));
   const targetCatIds = new Set(targets.map((t) => t.categoryId));
   const targetItems: TargetItem[] = targets
@@ -451,7 +468,7 @@ export default async function BudgetPage({
     .filter((c) => !c.is_income && !targetCatIds.has(c.id))
     .map((c) => ({ id: c.id, name: c.name, icon: c.icon }));
 
-  const dismissedHints = await getDismissedHints(user.id, env);
+  const dismissedHints = await dismissedHintsPromise;
   const showRolloverHint =
     viewingCurrentMonth &&
     carriedCount > 0 &&

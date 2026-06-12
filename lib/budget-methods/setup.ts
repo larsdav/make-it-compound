@@ -77,52 +77,80 @@ function parseRawMethodData(raw: string | null): Record<string, unknown> {
   }
 }
 
-/** Tolerant parse of the stored method_data JSON — bad/missing data reads as
- *  zeros rather than throwing, so a coach view never 500s on a client row. */
-export function parseMethodData(raw: string | null): PlanAheadMethodData {
-  const result = planAheadMethodDataSchema.safeParse(parseRawMethodData(raw));
+// Internal per-schema views over an ALREADY-PARSED method_data object —
+// dbGetBudgetSetup parses the JSON once and feeds all six views from it
+// instead of re-running JSON.parse per view. The exported parse* wrappers
+// keep the raw-string signature for callers that hold the raw column.
+function planAheadView(obj: Record<string, unknown>): PlanAheadMethodData {
+  const result = planAheadMethodDataSchema.safeParse(obj);
   return result.success
     ? result.data
     : { daytoday_budget_cents: 0, fixed_total_cents: 0, sinking_total_cents: 0 };
 }
 
-/** Tolerant zero-based view of method_data — same never-throw contract. */
-export function parseZeroBasedMethodData(raw: string | null): ZeroBasedMethodData {
-  const result = zeroBasedMethodDataSchema.safeParse(parseRawMethodData(raw));
+function zeroBasedView(obj: Record<string, unknown>): ZeroBasedMethodData {
+  const result = zeroBasedMethodDataSchema.safeParse(obj);
   return result.success
     ? result.data
     : { category_count: 0, income_assigned_cents: 0 };
 }
 
-/** Tolerant 50/30/20 view of method_data — missing/corrupt fields read as the
- *  classic 50/30/20 defaults, never throw. */
-export function parseFiftyThirtyTwentyMethodData(raw: string | null): FiftyThirtyTwentyMethodData {
-  const result = fiftyThirtyTwentyMethodDataSchema.safeParse(parseRawMethodData(raw));
+function fiftyThirtyTwentyView(obj: Record<string, unknown>): FiftyThirtyTwentyMethodData {
+  const result = fiftyThirtyTwentyMethodDataSchema.safeParse(obj);
   return result.success
     ? result.data
     : { needs_target_pct: 50, wants_target_pct: 30, savings_target_pct: 20 };
 }
 
-/** Tolerant custom view of method_data — same never-throw contract. */
-export function parseCustomMethodData(raw: string | null): CustomMethodData {
-  const result = customMethodDataSchema.safeParse(parseRawMethodData(raw));
+function customView(obj: Record<string, unknown>): CustomMethodData {
+  const result = customMethodDataSchema.safeParse(obj);
   return result.success ? result.data : { template_id: null, bucket_count: 0 };
 }
 
-/** Tolerant envelope view of method_data — same never-throw contract. */
-export function parseEnvelopeMethodData(raw: string | null): EnvelopeMethodData {
-  const result = envelopeMethodDataSchema.safeParse(parseRawMethodData(raw));
+function envelopeView(obj: Record<string, unknown>): EnvelopeMethodData {
+  const result = envelopeMethodDataSchema.safeParse(obj);
   return result.success
     ? result.data
     : { envelope_count: 0, funded_total_cents: 0, unfunded_income_cents: 0 };
 }
 
-/** Tolerant PYF view of method_data — same never-throw contract. */
-export function parsePayYourselfFirstMethodData(raw: string | null): PayYourselfFirstMethodData {
-  const result = payYourselfFirstMethodDataSchema.safeParse(parseRawMethodData(raw));
+function payYourselfFirstView(obj: Record<string, unknown>): PayYourselfFirstMethodData {
+  const result = payYourselfFirstMethodDataSchema.safeParse(obj);
   return result.success
     ? result.data
     : { savings_target_type: "percentage", savings_target_value: 0, savings_target_cents: 0, available_to_spend_cents: 0 };
+}
+
+/** Tolerant parse of the stored method_data JSON — bad/missing data reads as
+ *  zeros rather than throwing, so a coach view never 500s on a client row. */
+export function parseMethodData(raw: string | null): PlanAheadMethodData {
+  return planAheadView(parseRawMethodData(raw));
+}
+
+/** Tolerant zero-based view of method_data — same never-throw contract. */
+export function parseZeroBasedMethodData(raw: string | null): ZeroBasedMethodData {
+  return zeroBasedView(parseRawMethodData(raw));
+}
+
+/** Tolerant 50/30/20 view of method_data — missing/corrupt fields read as the
+ *  classic 50/30/20 defaults, never throw. */
+export function parseFiftyThirtyTwentyMethodData(raw: string | null): FiftyThirtyTwentyMethodData {
+  return fiftyThirtyTwentyView(parseRawMethodData(raw));
+}
+
+/** Tolerant custom view of method_data — same never-throw contract. */
+export function parseCustomMethodData(raw: string | null): CustomMethodData {
+  return customView(parseRawMethodData(raw));
+}
+
+/** Tolerant envelope view of method_data — same never-throw contract. */
+export function parseEnvelopeMethodData(raw: string | null): EnvelopeMethodData {
+  return envelopeView(parseRawMethodData(raw));
+}
+
+/** Tolerant PYF view of method_data — same never-throw contract. */
+export function parsePayYourselfFirstMethodData(raw: string | null): PayYourselfFirstMethodData {
+  return payYourselfFirstView(parseRawMethodData(raw));
 }
 
 // NOTE: active = archived_at IS NULL AND cancelled_at IS NULL — archived rows
@@ -152,6 +180,8 @@ export async function dbGetBudgetSetup(db: D1Queryable, userId: string): Promise
     resolveProfileTakeHomeCents(db, userId),
   ]);
   if (!row) return null;
+  // Parse the JSON column ONCE; the six schema views read the same object.
+  const md = parseRawMethodData(row.method_data);
   return applyProfileTakeHome({
     id:                 row.id,
     userId:             row.user_id,
@@ -159,12 +189,12 @@ export async function dbGetBudgetSetup(db: D1Queryable, userId: string): Promise
     setupVersion:       row.setup_version,
     monthlyIncomeCents: row.monthly_income_cents,
     incomeSource:       row.monthly_income_cents !== null ? "setup" : null,
-    methodData:            parseMethodData(row.method_data),
-    zeroBasedData:         parseZeroBasedMethodData(row.method_data),
-    fiftyThirtyTwentyData: parseFiftyThirtyTwentyMethodData(row.method_data),
-    customData:            parseCustomMethodData(row.method_data),
-    payYourselfFirstData:  parsePayYourselfFirstMethodData(row.method_data),
-    envelopeData:          parseEnvelopeMethodData(row.method_data),
+    methodData:            planAheadView(md),
+    zeroBasedData:         zeroBasedView(md),
+    fiftyThirtyTwentyData: fiftyThirtyTwentyView(md),
+    customData:            customView(md),
+    payYourselfFirstData:  payYourselfFirstView(md),
+    envelopeData:          envelopeView(md),
     completedAt:           row.completed_at,
     createdAt:             row.created_at,
     updatedAt:             row.updated_at,

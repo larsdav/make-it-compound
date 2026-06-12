@@ -39,22 +39,18 @@ export async function GET() {
     // Household partner view (Gap 2): the whole summary is the BUDGET
     // OWNER's. Solo users/owners resolve to themselves.
     const budgetOwnerId = await getBudgetOwnerId(env, user.id);
-    const setup = await dbGetBudgetSetup(env.DB_CORE, budgetOwnerId);
-    if (!setup || setup.budgetMethod !== "pay_yourself_first") {
-      return notFound("No Pay Yourself First setup");
-    }
-    const md = setup.payYourselfFirstData;
 
     const now = new Date();
     const monthStart = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}-01`;
     const monthKey = monthStart.slice(0, 7);
 
-    const [activityMap, transferMap, connection, dismissed] = await Promise.all([
+    // Activity, the coach-connection check, and the dismiss flag don't need
+    // the setup row — fan them out with it. Only transfer detection waits
+    // (it keys off the setup's savings target). The no-setup 404 just
+    // wastes the others.
+    const [setup, activityMap, connection, dismissed] = await Promise.all([
+      dbGetBudgetSetup(env.DB_CORE, budgetOwnerId),
       computePayYourselfFirstActivityForUsers([budgetOwnerId], env, monthStart),
-      detectSavingsTransferForUsers(
-        [budgetOwnerId], env, monthStart,
-        new Map([[budgetOwnerId, md.savings_target_cents]]),
-      ),
       env.DB_CORE
         .prepare("SELECT id FROM coach_connections WHERE customer_id = ? AND status = 'active' LIMIT 1")
         .bind(budgetOwnerId)
@@ -62,6 +58,15 @@ export async function GET() {
         .catch(() => null),
       env.KV_CACHE.get(`pyf_upgrade_prompt_dismissed:${budgetOwnerId}`).catch(() => null),
     ]);
+    if (!setup || setup.budgetMethod !== "pay_yourself_first") {
+      return notFound("No Pay Yourself First setup");
+    }
+    const md = setup.payYourselfFirstData;
+
+    const transferMap = await detectSavingsTransferForUsers(
+      [budgetOwnerId], env, monthStart,
+      new Map([[budgetOwnerId, md.savings_target_cents]]),
+    );
     const activity = activityMap.get(budgetOwnerId) ?? { spentCents: 0, transactions: [], flaggedCount: 0 };
     const transfer = transferMap.get(budgetOwnerId) ?? { status: "untrackable" as const, detectedDate: null, detectedAmountCents: null };
 

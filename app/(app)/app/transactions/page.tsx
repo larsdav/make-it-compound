@@ -17,6 +17,7 @@ import SuggestionBanner from "./SuggestionBanner";
 import SuggestedTransfersCard from "./SuggestedTransfersCard";
 import ProactiveHint from "@/components/app/ProactiveHint";
 import { getDismissedHints, HINT_KEYS } from "@/lib/hints";
+import { getRecurringMerchantBadges } from "@/lib/recurring";
 import { getMethodPageContext, framedMethod } from "@/lib/budget-methods/page-context";
 import { resolveTransactionMappings, listAssignableBuckets } from "@/lib/budget-methods/mapping";
 import { dbListCategoryLinks } from "@/lib/budget-methods/category-links";
@@ -70,8 +71,6 @@ export default async function TransactionsPage({
       }
     } catch { /* invalid cursor → start from the top */ }
   }
-
-  const threeMonthsAgo = new Date(now.getFullYear(), now.getMonth() - 2, 1).toISOString().split("T")[0]!;
 
   type RawTxn = {
     id: string;
@@ -136,7 +135,6 @@ export default async function TransactionsPage({
 
   // Accounts + categories come from KV-cached helpers (10min and 1hr TTLs).
   // Two round-trips replaced by KV reads on the hot path.
-  const recurringScope = householdScopeSql(scope, "user_id");
 
   // All independent reads fan out in parallel. Profiles (household name
   // labels) and transfer_pairs (suggested-transfer badge) used to run
@@ -183,11 +181,30 @@ export default async function TransactionsPage({
     .bind(...uncatParams)
     .first<{ c: number }>();
 
+  // Method framing kicks off NOW, concurrent with the main fan-out — only
+  // the per-row mapping resolution actually needs the page's txn ids, so
+  // the context + assignable buckets + category links resolve while the
+  // transaction list is still loading instead of serially after it.
+  const methodCtxPromise = getMethodPageContext(env, userId);
+  const bucketsAndLinksPromise = methodCtxPromise
+    .then(async (ctx) => {
+      const m = framedMethod(ctx);
+      if (m !== "zero_based" && m !== "fifty_thirty_twenty" && m !== "custom" && m !== "envelope") {
+        return { options: [] as { id: string; name: string }[], links: [] as Awaited<ReturnType<typeof dbListCategoryLinks>> };
+      }
+      const [options, links] = await Promise.all([
+        listAssignableBuckets(env, ctx.budgetOwnerId, m).catch(() => []),
+        dbListCategoryLinks(env.DB_CORE, ctx.budgetOwnerId, m).catch(() => []),
+      ]);
+      return { options, links };
+    })
+    .catch(() => ({ options: [] as { id: string; name: string }[], links: [] as Awaited<ReturnType<typeof dbListCategoryLinks>> }));
+
   const [
     accountsLite,
     cachedCategories,
     txnsRes,
-    recurringRes,
+    recurringSet,
     dismissedHints,
     profilesRes,
     transferPairsRes,
@@ -206,17 +223,9 @@ export default async function TransactionsPage({
       )
       .bind(...params, PAGE_SIZE)
       .all<RawTxn>(),
-    ledgerForUser(userId, env)
-      .prepare(
-        // LIMIT 1000 to defend against blow-up on large users — the recurring
-        // detector only needs distinct merchant×month tuples and a few
-        // thousand rows is plenty even for a heavy spender.
-        `SELECT name, merchant_name, amount_cents, date FROM transactions
-         WHERE ${recurringScope.whereClause} AND date >= ? AND amount_cents > 0
-         ORDER BY date DESC LIMIT 1000`,
-      )
-      .bind(...recurringScope.binds, threeMonthsAgo)
-      .all<{ name: string; merchant_name: string | null; amount_cents: number; date: string }>(),
+    // "Recurring" row badge — KV-cached merchant set (25h, busted with the
+    // other txn-derived caches); was a 1,000-row ledger scan per render.
+    getRecurringMerchantBadges(userId, env).catch(() => [] as string[]),
     getDismissedHints(userId, env).catch(() => new Set<string>()),
     profilesPromise,
     transferPairsPromise,
@@ -230,7 +239,6 @@ export default async function TransactionsPage({
   // pickers below get activeCats so archived categories can't be re-offered.
   const allCategories = cachedCategories;
   const activeCats = pickerCategories(allCategories);
-  const recurringData = recurringRes.results ?? [];
 
   // Display-name lookup for household-shared transaction rows. Members
   // other than the caller get a "Shared from X" badge in the UI.
@@ -280,9 +288,10 @@ export default async function TransactionsPage({
   // Without this the split is saved but invisible — the parent's category_id
   // is nulled on split, so the row would otherwise look uncategorized.
   type RawSplit = { transaction_id: string; category_id: string | null; amount_cents: number; note: string | null };
-  const splitsByTxn: Record<string, TxnSplit[]> = {};
   const pageTxnIds = txnsBase.map((t) => t.id);
-  if (pageTxnIds.length > 0) {
+  const splitsPromise = (async () => {
+    const byTxn: Record<string, TxnSplit[]> = {};
+    if (pageTxnIds.length === 0) return byTxn;
     const splitScope = householdScopeSql(scope, "user_id");
     // Chunk to stay under SQLite's ~999 host-parameter ceiling. PAGE_SIZE is
     // 50 so this is one round-trip in practice.
@@ -301,7 +310,7 @@ export default async function TransactionsPage({
         .all<RawSplit>();
       for (const s of results ?? []) {
         const cat = s.category_id ? catById.get(s.category_id) ?? null : null;
-        (splitsByTxn[s.transaction_id] ??= []).push({
+        (byTxn[s.transaction_id] ??= []).push({
           category_id: s.category_id,
           category_name: cat?.name ?? null,
           category_icon: cat?.icon ?? null,
@@ -311,8 +320,8 @@ export default async function TransactionsPage({
         });
       }
     }
-  }
-  const txns = txnsBase.map((t) => ({ ...t, splits: splitsByTxn[t.id] ?? [] }));
+    return byTxn;
+  })();
 
   // ── Method bucket chips (method-aware surfaces) ───────────────────────────
   // For mapping-table methods (zero-based / 50/30/20 / custom / envelope)
@@ -321,69 +330,43 @@ export default async function TransactionsPage({
   // user_id (Gap 2), so the lookup keys off the owner. Plan-ahead's inferred
   // fixed/day-to-day split is dashboard-only (inference, not assignment),
   // and PYF deliberately has no per-transaction method metadata — both skip.
-  const methodCtx = await getMethodPageContext(env, userId);
+  // The context/buckets/links promises were issued before the main fan-out;
+  // only the per-row mapping lookup waits on the txn ids — it runs
+  // concurrently with the splits query above.
+  const methodCtx = await methodCtxPromise;
   const pageMethod = framedMethod(methodCtx);
-  const methodBuckets: Record<string, string> = {};
-  // Current assignment TARGET ids (what the chip's picker preselects) and
-  // the assignable options — both empty for non-mapping methods.
-  const methodBucketIds: Record<string, string> = {};
-  let methodBucketOptions: { id: string; name: string }[] = [];
   const isMappingMethod =
     pageMethod === "zero_based" ||
     pageMethod === "fifty_thirty_twenty" ||
     pageMethod === "custom" ||
     pageMethod === "envelope";
+  const [splitsByTxn, mappings, bucketsAndLinks] = await Promise.all([
+    splitsPromise,
+    isMappingMethod
+      ? resolveTransactionMappings(env, methodCtx.budgetOwnerId, pageTxnIds, pageMethod)
+          .catch(() => new Map<string, { bucketOrCategory: string | null; bucketOrCategoryId: string | null }>())
+      : Promise.resolve(new Map<string, { bucketOrCategory: string | null; bucketOrCategoryId: string | null }>()),
+    bucketsAndLinksPromise,
+  ]);
+  const txns = txnsBase.map((t) => ({ ...t, splits: splitsByTxn[t.id] ?? [] }));
+
+  const methodBuckets: Record<string, string> = {};
+  // Current assignment TARGET ids (what the chip's picker preselects) and
+  // the assignable options — both empty for non-mapping methods.
+  const methodBucketIds: Record<string, string> = {};
   // Ledger-category→bucket links (migration 0098) — drive the chip's
   // "Always put <category> in <bucket>" offer and the auto-assign toast.
   const categoryLinks: Record<string, string> = {};
-  if (isMappingMethod) {
-    const [mappings, options, links] = await Promise.all([
-      resolveTransactionMappings(env, methodCtx.budgetOwnerId, txns.map((t) => t.id))
-        .catch(() => new Map<string, { bucketOrCategory: string | null; bucketOrCategoryId: string | null }>()),
-      listAssignableBuckets(env, methodCtx.budgetOwnerId, pageMethod).catch(() => []),
-      dbListCategoryLinks(env.DB_CORE, methodCtx.budgetOwnerId, pageMethod).catch(() => []),
-    ]);
-    for (const [id, m] of mappings) {
-      if (m.bucketOrCategory) methodBuckets[id] = m.bucketOrCategory;
-      if (m.bucketOrCategoryId) methodBucketIds[id] = m.bucketOrCategoryId;
-    }
-    methodBucketOptions = options;
-    for (const l of links) categoryLinks[l.categoryId] = l.targetId;
+  for (const [id, m] of mappings) {
+    if (m.bucketOrCategory) methodBuckets[id] = m.bucketOrCategory;
+    if (m.bucketOrCategoryId) methodBucketIds[id] = m.bucketOrCategoryId;
   }
+  const methodBucketOptions = bucketsAndLinks.options;
+  for (const l of bucketsAndLinks.links) categoryLinks[l.categoryId] = l.targetId;
   const methodLabel = pageMethod ? BUDGET_METHOD_INFO[pageMethod].name : null;
 
   // Already decrypted by getAccountsLiteForUser.
   const decryptedAccounts = accountsLite;
-
-  // Detect recurring: same merchant AND approximately same amount in 2+
-  // different calendar months. Merchant-alone was too permissive (3 trips
-  // to the same grocery store in different months flagged everything as
-  // recurring). The amount bucket is the dollar amount rounded down — a
-  // $9.99 sub that ticks to $10.00 once still groups together.
-  const buckets: Record<string, Set<string>> = {};
-  for (const t of recurringData) {
-    // Defensive: legacy or partially-synced rows can have both
-    // merchant_name AND name as null. Calling .toLowerCase() on null
-    // throws and takes down the whole server-component render
-    // (digest 1649254011). Skip those rows.
-    const merchant = (t.merchant_name ?? t.name ?? "").toLowerCase().trim();
-    if (!merchant) continue;
-    const dollars = Math.floor(t.amount_cents / 100);
-    const key = `${merchant}|${dollars}`;
-    const mo  = t.date.slice(0, 7);
-    if (!buckets[key]) buckets[key] = new Set();
-    buckets[key].add(mo);
-  }
-  // A merchant is recurring if ANY (merchant, amount) bucket of that
-  // merchant appears in 2+ months. We keep the merchant as the marker so
-  // the UI badge logic (matches by merchant lowercase) stays unchanged.
-  const recurringMerchants = new Set<string>();
-  for (const [key, months] of Object.entries(buckets)) {
-    if (months.size < 2) continue;
-    const merchant = key.split("|")[0]!;
-    recurringMerchants.add(merchant);
-  }
-  const recurringSet = Array.from(recurringMerchants);
 
   // Month picker shows only months that ACTUALLY contain transactions.
   // No empty options — if a user backfilled 3 months but skipped a

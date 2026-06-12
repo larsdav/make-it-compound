@@ -37,15 +37,21 @@ export async function GET(req: NextRequest) {
     // Household partner view (Gap 2): the whole summary is the BUDGET
     // OWNER's. Solo users/owners resolve to themselves.
     const budgetOwnerId = await getBudgetOwnerId(env, user.id);
-    const setup = await dbGetBudgetSetup(env.DB_CORE, budgetOwnerId);
-    if (!setup || setup.budgetMethod !== "fifty_thirty_twenty") {
-      return notFound("No 50/30/20 setup");
-    }
 
     const now = new Date();
     const monthStart = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}-01`;
 
-    let spend = (await computeFiftyThirtyTwentySpendForUsers([budgetOwnerId], env, monthStart)).get(budgetOwnerId)
+    // Setup row + spend aggregation are independent — fan out together; the
+    // no-setup 404 just wastes the spend read.
+    const [setup, spendMap] = await Promise.all([
+      dbGetBudgetSetup(env.DB_CORE, budgetOwnerId),
+      computeFiftyThirtyTwentySpendForUsers([budgetOwnerId], env, monthStart),
+    ]);
+    if (!setup || setup.budgetMethod !== "fifty_thirty_twenty") {
+      return notFound("No 50/30/20 setup");
+    }
+
+    let spend = spendMap.get(budgetOwnerId)
       ?? { spentByBucket: emptyBucketSpend(), transactions: [], unmapped: [] };
 
     // Lazy AI pass over whatever is still unmapped, then re-aggregate.

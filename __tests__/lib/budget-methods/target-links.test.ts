@@ -14,6 +14,7 @@ import {
   applyBucketLink,
   applyBucketLinksAfterSync,
   applyBucketLinksForNewMappings,
+  backApplyBucketLinkOnCreate,
   dbDeactivateBucketLink,
   dbUpsertBucketLink,
   handleBucketMappingChange,
@@ -40,7 +41,7 @@ interface State {
   goals: Map<string, { current_amount_cents: number; account_id: string | null }>;
   debtPayments: LedgerRow[];
   goalContribs: LedgerRow[];
-  txns: Map<string, { plaid_transaction_id: string | null; amount_cents: number; pending: number }>;
+  txns: Map<string, { plaid_transaction_id: string | null; amount_cents: number; pending: number; date?: string }>;
   envelopeMappings: Array<{ transaction_id: string; envelope_id: string }>;
 }
 
@@ -102,6 +103,19 @@ function fakeEnv(state: State): CompoundEnv {
     }
 
     // ── ledger transactions ─────────────────────────────────────────────────
+    if (sql.includes("date >=")) {
+      // Back-apply's current-month posted-outflow filter. Txns with no date
+      // count as in-month.
+      const [, monthStart, ...ids] = args as [string, string, ...string[]];
+      const rows: Array<{ id: string; plaid_transaction_id: string | null; amount_cents: number; pending: number }> = [];
+      for (const id of ids) {
+        const t = state.txns.get(id);
+        if (!t || t.pending !== 0 || t.amount_cents <= 0) continue;
+        if ((t.date ?? "2999-01-01") < monthStart) continue;
+        rows.push({ id, plaid_transaction_id: t.plaid_transaction_id, amount_cents: t.amount_cents, pending: t.pending });
+      }
+      return { first: rows[0] ?? null, all: rows, changes: 0 };
+    }
     if (sql.includes("plaid_transaction_id IN")) {
       const [, ...plaidIds] = args as [string, ...string[]];
       const rows: Array<{ id: string }> = [];
@@ -121,7 +135,15 @@ function fakeEnv(state: State): CompoundEnv {
       };
     }
 
-    // ── envelope mappings (post-sync lookup) ────────────────────────────────
+    // ── envelope mappings ───────────────────────────────────────────────────
+    if (sql.includes("envelope_id = ?")) {
+      // Back-apply's mappings-by-bucket read.
+      const [, bucketId] = args as [string, string];
+      const rows = state.envelopeMappings
+        .filter((m) => m.envelope_id === bucketId)
+        .map((m) => ({ transaction_id: m.transaction_id }));
+      return { first: rows[0] ?? null, all: rows, changes: 0 };
+    }
     if (sql.includes("FROM envelope_transaction_mappings")) {
       const [, ...txnIds] = args as [string, ...string[]];
       const rows = state.envelopeMappings
@@ -588,6 +610,96 @@ describe("applyBucketLinksAfterSync (pending→posted gap)", () => {
 
     await applyBucketLinksAfterSync(env, USER, { promotedRowIds: ["t1"], postedPlaidIds: ["p"] });
     expect(state.debtPayments).toHaveLength(0);
+  });
+});
+
+describe("backApplyBucketLinkOnCreate", () => {
+  it("applies the bucket's current-month posted spending to a fresh link", async () => {
+    const state = emptyState();
+    state.debts.set("d1", { balance_cents: 50_000, apr_basis_points: 0, account_id: null });
+    state.txns.set("t1", { plaid_transaction_id: "p1", amount_cents: 10_000, pending: 0 });
+    state.txns.set("t2", { plaid_transaction_id: "p2", amount_cents: 2_500, pending: 0 });
+    state.envelopeMappings.push(
+      { transaction_id: "t1", envelope_id: "b1" },
+      { transaction_id: "t2", envelope_id: "b1" },
+    );
+    const env = fakeEnv(state);
+
+    const res = await backApplyBucketLinkOnCreate(env, core(env), USER, link());
+
+    expect(res).toEqual({ appliedCount: 2, appliedCents: 12_500 });
+    expect(state.debts.get("d1")!.balance_cents).toBe(50_000 - 12_500);
+    expect(state.debtPayments).toHaveLength(2);
+  });
+
+  it("skips prior-month, pending, and refund transactions", async () => {
+    const state = emptyState();
+    state.debts.set("d1", { balance_cents: 50_000, apr_basis_points: 0, account_id: null });
+    state.txns.set("old",     { plaid_transaction_id: "p1", amount_cents: 9_000, pending: 0, date: "2001-01-15" });
+    state.txns.set("pending", { plaid_transaction_id: "p2", amount_cents: 9_000, pending: 1 });
+    state.txns.set("refund",  { plaid_transaction_id: "p3", amount_cents: -9_000, pending: 0 });
+    state.envelopeMappings.push(
+      { transaction_id: "old", envelope_id: "b1" },
+      { transaction_id: "pending", envelope_id: "b1" },
+      { transaction_id: "refund", envelope_id: "b1" },
+    );
+    const env = fakeEnv(state);
+
+    const res = await backApplyBucketLinkOnCreate(env, core(env), USER, link());
+    expect(res).toEqual({ appliedCount: 0, appliedCents: 0 });
+    expect(state.debts.get("d1")!.balance_cents).toBe(50_000);
+  });
+
+  it("only touches the linked bucket's mappings", async () => {
+    const state = emptyState();
+    state.debts.set("d1", { balance_cents: 50_000, apr_basis_points: 0, account_id: null });
+    state.txns.set("t1", { plaid_transaction_id: "p1", amount_cents: 10_000, pending: 0 });
+    state.envelopeMappings.push({ transaction_id: "t1", envelope_id: "other-bucket" });
+    const env = fakeEnv(state);
+
+    const res = await backApplyBucketLinkOnCreate(env, core(env), USER, link());
+    expect(res.appliedCount).toBe(0);
+    expect(state.debtPayments).toHaveLength(0);
+  });
+
+  it("replacing a link moves this month's applies to the new target", async () => {
+    const state = emptyState();
+    state.debts.set("d1", { balance_cents: 40_000, apr_basis_points: 0, account_id: null });
+    state.goals.set("g1", { current_amount_cents: 0, account_id: null });
+    state.txns.set("t1", { plaid_transaction_id: "p1", amount_cents: 10_000, pending: 0 });
+    state.envelopeMappings.push({ transaction_id: "t1", envelope_id: "b1" });
+    // Already applied to the OLD target (the debt) under the prior link.
+    state.debtPayments.push({
+      id: "prior", target_id: "d1", amount_cents: 10_000,
+      source_transaction_id: "p1", applied_via: "bucket_link",
+    });
+    const env = fakeEnv(state);
+
+    const res = await backApplyBucketLinkOnCreate(
+      env, core(env), USER, link({ targetKind: "goal", targetId: "g1" }),
+    );
+
+    expect(res).toEqual({ appliedCount: 1, appliedCents: 10_000 });
+    expect(state.debts.get("d1")!.balance_cents).toBe(50_000); // old apply reversed
+    expect(state.debtPayments).toHaveLength(0);
+    expect(state.goals.get("g1")!.current_amount_cents).toBe(10_000);
+  });
+
+  it("never reverses or double-applies a merchant-link row", async () => {
+    const state = emptyState();
+    state.debts.set("d1", { balance_cents: 40_000, apr_basis_points: 0, account_id: null });
+    state.txns.set("t1", { plaid_transaction_id: "p1", amount_cents: 10_000, pending: 0 });
+    state.envelopeMappings.push({ transaction_id: "t1", envelope_id: "b1" });
+    state.debtPayments.push({
+      id: "merchant-row", target_id: "d1", amount_cents: 10_000,
+      source_transaction_id: "p1", applied_via: null,
+    });
+    const env = fakeEnv(state);
+
+    const res = await backApplyBucketLinkOnCreate(env, core(env), USER, link());
+    expect(res.appliedCount).toBe(0);
+    expect(state.debtPayments).toHaveLength(1); // merchant row untouched
+    expect(state.debts.get("d1")!.balance_cents).toBe(40_000);
   });
 });
 

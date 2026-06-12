@@ -67,16 +67,25 @@ function chunk<T>(items: T[], size: number): T[][] {
  * in one or two grouped queries per method. Returns a Map keyed by
  * transaction id; ids absent from the Map belong to a user with no resolved
  * method (the single-id wrapper turns that into null).
+ *
+ * `knownMethod`: callers that already resolved the budget method (the
+ * transactions page/route hold a MethodPageContext) pass it to skip the
+ * internal re-resolution — outside an RSC render React.cache can't dedupe
+ * it, so the resolver would otherwise re-read budget_setup +
+ * coach_connections per call.
  */
 export async function resolveTransactionMappings(
   env: CompoundEnv,
   userId: string,
   transactionIds: string[],
+  knownMethod?: BudgetMethod | null,
 ): Promise<Map<string, TransactionMapping>> {
   const out = new Map<string, TransactionMapping>();
   if (transactionIds.length === 0) return out;
 
-  const method = await resolveClientBudgetMethod(env, userId);
+  const method = knownMethod !== undefined
+    ? knownMethod
+    : await resolveClientBudgetMethod(env, userId);
   if (!method) return out;
 
   // Default every id to "method known, not mapped" — per-method lookups

@@ -15,12 +15,15 @@
  */
 
 import { useState } from "react";
+import Link from "next/link";
 import { toast } from "sonner";
 import { parseDollarsToCents } from "@/components/budget/targets/currency";
+import { fmtCents } from "@/lib/format";
 import type {
   DebtsResponse,
   GoalsResponse,
   MethodBucketLinkedTargetWire,
+  MethodBucketLinkSaveResponse,
 } from "@/schemas/api/responses";
 
 type TargetOption = { kind: "debt" | "goal"; id: string; name: string };
@@ -44,6 +47,9 @@ export default function BucketLinkPicker({
 }) {
   const [expanded, setExpanded] = useState(false);
   const [options, setOptions] = useState<TargetOption[] | null>(null);
+  // True when the caller HAS goals/debts but every one is account-linked —
+  // the empty state then explains the exclusion instead of "create one".
+  const [allAccountLinked, setAllAccountLinked] = useState(false);
   const [selection, setSelection] = useState(linked ? `${linked.kind}:${linked.id}` : "");
   const [applyMode, setApplyMode] = useState<ApplyMode>(linked?.applyMode ?? "full");
   const [fixedAmount, setFixedAmount] = useState("");
@@ -55,15 +61,21 @@ export default function BucketLinkPicker({
       if (!goalsRes.ok || !debtsRes.ok) throw new Error("load failed");
       const goals = (await goalsRes.json()) as GoalsResponse;
       const debts = (await debtsRes.json()) as DebtsResponse;
-      setOptions([
-        // Manual targets only — account-linked ones update automatically.
+      // Manual targets only — account-linked ones update automatically.
+      const manual: TargetOption[] = [
         ...debts.debts.filter((d) => !d.accountId)
           .map((d): TargetOption => ({ kind: "debt", id: d.id, name: d.name })),
         ...goals.goals.filter((g) => !g.accountId && g.status === "active")
           .map((g): TargetOption => ({ kind: "goal", id: g.id, name: g.title })),
-      ]);
+      ];
+      setAllAccountLinked(
+        manual.length === 0 && (debts.debts.length > 0 || goals.goals.length > 0),
+      );
+      setOptions(manual);
     } catch {
-      setOptions([]);
+      // Leave options null and collapse so the next expand retries the load.
+      setOptions(null);
+      setExpanded(false);
       toast.error("Couldn't load your goals and debts. Please try again.");
     }
   }
@@ -97,7 +109,12 @@ export default function BucketLinkPicker({
         toast.error("Couldn't save that link. Please try again.");
         return;
       }
-      toast.success("Linked — transactions in this bucket now count toward it");
+      const saved = (await res.json()) as MethodBucketLinkSaveResponse;
+      toast.success(
+        saved.backAppliedCents
+          ? `Linked — ${fmtCents(saved.backAppliedCents)} already spent this month applied`
+          : "Linked — transactions in this bucket now count toward it",
+      );
       setExpanded(false);
       onSaved();
     } catch {
@@ -140,7 +157,25 @@ export default function BucketLinkPicker({
       >
         {linked ? `Linked to ${linked.name} · change` : "Link to a goal or debt"}
       </button>
-      {expanded && (
+      {expanded && options !== null && options.length === 0 && (
+        <p className="mt-2 text-xs text-gray-500 dark:text-ink-50/65">
+          {allAccountLinked ? (
+            <>
+              Your goals and debts are all tied to connected accounts — they update on their
+              own and don&apos;t need a link. Create a manually-tracked{" "}
+              <Link href="/app/goals" className="font-semibold text-brand-green dark:text-mint hover:underline">goal or debt</Link>
+              {" "}to link it here.
+            </>
+          ) : (
+            <>
+              No goals or debts to link yet — create one on the{" "}
+              <Link href="/app/goals" className="font-semibold text-brand-green dark:text-mint hover:underline">Goals &amp; Debts</Link>
+              {" "}page first.
+            </>
+          )}
+        </p>
+      )}
+      {expanded && (options === null || options.length > 0) && (
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <label className="sr-only" htmlFor={`bucket-link-${bucketId}`}>Goal or debt to link</label>
           <select

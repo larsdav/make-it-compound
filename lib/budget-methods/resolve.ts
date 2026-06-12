@@ -23,6 +23,7 @@
  * resolve as themselves, unchanged.
  */
 
+import { cache } from "react";
 import type { CompoundEnv } from "@/lib/db/env";
 import { getBudgetView } from "@/lib/budget-methods/household";
 import { dbGetBudgetSetup } from "@/lib/budget-methods/setup";
@@ -46,7 +47,11 @@ function asMethod(raw: string | null | undefined): BudgetMethod | null {
   return raw && (BUDGET_METHODS as readonly string[]).includes(raw) ? (raw as BudgetMethod) : null;
 }
 
-export async function resolveClientBudgetMethodDetailed(
+// Wrapped in React.cache (same convention as getBudgetView): pages and the
+// helpers they call (mapping resolution, Vectorize stamping, framing) often
+// re-resolve within one render — each uncached call costs 3-4 D1 reads.
+// Outside a request scope cache() is a transparent pass-through.
+export const resolveClientBudgetMethodDetailed = cache(async function resolveClientBudgetMethodDetailed(
   env: CompoundEnv,
   userId: string,
 ): Promise<ResolvedBudgetMethod> {
@@ -86,7 +91,7 @@ export async function resolveClientBudgetMethodDetailed(
     return { method: coachSettings.defaultBudgetMethod, source: "coach_default", allowClientChoice, coachDefault, setupComplete };
   }
   return { method: null, source: "none", allowClientChoice, coachDefault, setupComplete };
-}
+});
 
 /** Convenience wrapper when only the method matters. */
 export async function resolveClientBudgetMethod(

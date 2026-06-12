@@ -35,6 +35,7 @@ import { ledgerForUser } from "@/lib/db/ledger";
 import { invalidateRecurringCaches } from "@/lib/recurring";
 import { getMethodPageContext, framedMethod } from "@/lib/budget-methods/page-context";
 import { resolveTransactionMappings, type TransactionMapping } from "@/lib/budget-methods/mapping";
+import { jsonPrivate } from "@/lib/http-cache";
 
 const log = logger.child({ module: "api.transactions" });
 
@@ -174,6 +175,7 @@ export async function GET(req: NextRequest) {
         env,
         methodCtx.budgetOwnerId,
         rows.map((r) => r.id),
+        method,
       );
     }
   } catch (err) {
@@ -199,7 +201,10 @@ export async function GET(req: NextRequest) {
     })),
     nextCursor,
   } satisfies TransactionsResponse;
-  return NextResponse.json(body);
+  // Short fresh window: the list mutates often (categorize, splits), so 30s
+  // fresh + SWR gives back-nav/re-mount the instant-paint win without serving
+  // stale rows for long. In-app refreshes invalidate via TanStack Query.
+  return jsonPrivate(body, { maxAge: 30 });
 }
 
 // ── POST: create a manual transaction ────────────────────────────────────────

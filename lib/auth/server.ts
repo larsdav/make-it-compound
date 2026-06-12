@@ -41,14 +41,27 @@ export async function createClient() {
               }
             });
           } catch (err) {
-            // setAll may run from a Server Component where cookies are
-            // read-only. Middleware refreshes sessions, so swallow — but
-            // log so we can see if it's failing in a Server Action
-            // context (which would silently break PKCE).
-            log.error("set_all_threw", {
-              err,
-              cookieNames: cookiesToSet.map((c) => c.name),
-            });
+            // Next.js throws "Cookies can only be modified in a Server
+            // Action or Route Handler" when setAll runs during a Server
+            // Component render, where the cookie store is read-only.
+            // That case is expected and benign — middleware owns session
+            // refresh, so the SDK's rewrite here is a no-op. Keep it out
+            // of Sentry; anything ELSE thrown from a context where writes
+            // should work (Server Action / Route Handler) is a real
+            // failure that would silently break PKCE, so it stays error.
+            const isReadOnlyContext =
+              err instanceof Error &&
+              err.message.includes("Cookies can only be modified");
+            if (isReadOnlyContext) {
+              log.debug("set_all_readonly_context", {
+                cookieNames: cookiesToSet.map((c) => c.name),
+              });
+            } else {
+              log.error("set_all_threw", {
+                err,
+                cookieNames: cookiesToSet.map((c) => c.name),
+              });
+            }
           }
         },
       },

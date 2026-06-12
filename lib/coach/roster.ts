@@ -51,7 +51,20 @@ export async function buildCoachRoster(coachId: string): Promise<CoachRoster> {
   const lastNoteByUser  = new Map<string, string>();
   const householdByUser = new Map<string, string>();
 
-  for (const ids of chunk(customerIds, CHUNK)) {
+  // Chunks are independent (disjoint client ids) — fan them out instead of
+  // paying one round of latency per 10 clients. The budget-method rollup and
+  // the sessions-this-week count don't depend on the chunk reads, so they
+  // run concurrently too.
+  const budgetSummariesPromise = buildClientBudgetSummaries(customerIds, env);
+  const weekRowPromise = env.DB_SESSIONS
+    .prepare(
+      "SELECT COUNT(*) AS n FROM session_notes WHERE coach_id = ? AND created_at >= ?",
+    )
+    .bind(coachId, weekAgoIso)
+    .first<{ n: number }>()
+    .catch(() => null);
+
+  await Promise.all(chunk(customerIds, CHUNK).map(async (ids) => {
     const ph = ids.map(() => "?").join(",");
     const excludedCatIds = await getCashflowExcludedCategoryIdsForUsers(ids, env);
     const cashExcl = transferExclusionClause(excludedCatIds);
@@ -106,18 +119,16 @@ export async function buildCoachRoster(coachId: string): Promise<CoachRoster> {
     }
     for (const r of plans.results ?? []) planByUser.set(r.user_id, r.plan);
     for (const r of notes.results ?? []) lastNoteByUser.set(r.client_id, r.last_session);
-  }
-
-  // Budget-method rollups (Plan Ahead three-bucket summary + setup status) —
-  // shared with the web coach dashboard via lib/budget-methods/coach-summary.
-  const budgetSummaries = await buildClientBudgetSummaries(customerIds, env);
+  }));
 
   // Household sharing (Gap 2): one query over the distinct household ids
   // resolves every member name, so a shared-budget client gets a
   // "Household — Owner & Partner" badge instead of a second client card.
+  // (Needs householdByUser, so it runs after the chunk fan-out; the chunks
+  // themselves are independent of each other.)
   const householdMembers = new Map<string, Array<{ id: string; full_name: string | null }>>();
   const householdIds = [...new Set(householdByUser.values())];
-  for (const ids of chunk(householdIds, 50)) {
+  await Promise.all(chunk(householdIds, 50).map(async (ids) => {
     const ph = ids.map(() => "?").join(",");
     const { results } = await env.DB_CORE
       .prepare(`SELECT id, household_id, full_name FROM profiles WHERE household_id IN (${ph})`)
@@ -128,15 +139,11 @@ export async function buildCoachRoster(coachId: string): Promise<CoachRoster> {
       list.push({ id: r.id, full_name: r.full_name });
       householdMembers.set(r.household_id, list);
     }
-  }
+  }));
 
-  const weekRow = await env.DB_SESSIONS
-    .prepare(
-      "SELECT COUNT(*) AS n FROM session_notes WHERE coach_id = ? AND created_at >= ?",
-    )
-    .bind(coachId, weekAgoIso)
-    .first<{ n: number }>()
-    .catch(() => null);
+  // Budget-method rollups (Plan Ahead three-bucket summary + setup status) —
+  // shared with the web coach dashboard via lib/budget-methods/coach-summary.
+  const [budgetSummaries, weekRow] = await Promise.all([budgetSummariesPromise, weekRowPromise]);
 
   const clients: CoachClientResponse[] = customers.map((c) => {
     const plaid = plaidByUser.get(c.customerId) ?? null;

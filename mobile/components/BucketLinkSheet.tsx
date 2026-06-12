@@ -3,6 +3,7 @@ import { Pressable, ScrollView, Text, View } from "react-native";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
 import type { MethodBucketLinkedTargetWire } from "@compound/shared";
+import { formatCurrency } from "@compound/shared";
 import { api } from "../lib/api";
 import { queryKeys } from "../constants/queryKeys";
 import { queryClient } from "../lib/queryClient";
@@ -25,6 +26,10 @@ function invalidateAfterLinkChange() {
   void queryClient.invalidateQueries({ queryKey: queryKeys.budgetMethod.envelopeSummary });
   void queryClient.invalidateQueries({ queryKey: queryKeys.budgetMethod.zeroBasedSummary });
   void queryClient.invalidateQueries({ queryKey: queryKeys.budgetMethod.targets });
+  // Link creation back-applies the bucket's current-month spending, so the
+  // target's balance/progress may have just changed.
+  void queryClient.invalidateQueries({ queryKey: queryKeys.debts.all });
+  void queryClient.invalidateQueries({ queryKey: queryKeys.goals.all });
 }
 
 /**
@@ -54,6 +59,12 @@ export function BucketLinkSheet({ isOpen, onClose, method, bucketId, bucketName,
   // Manual targets only — account-linked ones update automatically.
   const debtOptions = (debts.data?.debts ?? []).filter((d) => !d.accountId);
   const goalOptions = (goals.data?.goals ?? []).filter((g) => !g.accountId && g.status === "active");
+  // The caller HAS goals/debts but every one is account-linked — the empty
+  // state then explains the exclusion instead of "create one".
+  const allAccountLinked =
+    debtOptions.length === 0 &&
+    goalOptions.length === 0 &&
+    ((debts.data?.debts.length ?? 0) > 0 || (goals.data?.goals.length ?? 0) > 0);
 
   const save = useMutation({
     mutationFn: () =>
@@ -65,12 +76,14 @@ export function BucketLinkSheet({ isOpen, onClose, method, bucketId, bucketName,
         applyMode: mode,
         fixedAmountCents: mode === "fixed" ? fixedCents : null,
       }),
-    onSuccess: () => {
+    onSuccess: (saved) => {
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       invalidateAfterLinkChange();
       onClose();
       toast.show({
-        message: `Linked — spending in ${bucketName} now counts toward it.`,
+        message: saved.backAppliedCents
+          ? `Linked — ${formatCurrency(saved.backAppliedCents)} already spent this month applied.`
+          : `Linked — spending in ${bucketName} now counts toward it.`,
         variant: "success",
       });
     },
@@ -144,8 +157,9 @@ export function BucketLinkSheet({ isOpen, onClose, method, bucketId, bucketName,
             {goalOptions.map((g) => renderOption("goal", g.id, g.title))}
             {!goals.isLoading && !debts.isLoading && debtOptions.length === 0 && goalOptions.length === 0 ? (
               <Text className="font-sans text-sm text-muted-foreground">
-                No manual goals or debts to link yet — create one from the Goals or Debts screen
-                first.
+                {allAccountLinked
+                  ? "Your goals and debts are all tied to connected accounts — they update on their own and don't need a link. Create a manually-tracked goal or debt to link it here."
+                  : "No goals or debts to link yet — create one from the Goals or Debts screen first."}
               </Text>
             ) : null}
           </View>

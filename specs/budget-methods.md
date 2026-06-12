@@ -1343,6 +1343,19 @@ is covered by merchant `transaction_links`, PYF has no mappings by contract.
   `applyBucketLinksForNewMappings` (the lazy rule/link/AI pass + manual-assign
   back-apply: previously-unmapped txns, apply-only). Reverse-then-apply
   covers linked→linked, linked→unlinked, and unlinked→linked transitions.
+- **Link creation back-applies the current month** (2026-06-12 —
+  `backApplyBucketLinkOnCreate`, called by the POST route after the upsert):
+  posted outflow transactions ALREADY mapped into the bucket this month are
+  applied immediately, so linking an envelope with spending in it visibly
+  moves the target right away instead of waiting for the next mapping write.
+  Same current-month-only window as merchant-rule / category-link back-apply;
+  historical months are never touched. Per-transaction reverse-then-apply, so
+  REPLACING a link moves this month's applies from the old target to the new
+  one (prior months keep their applies — the DELETE stance). Best-effort like
+  every apply seam; the outcome rides back on the save response as optional
+  `backAppliedCount`/`backAppliedCents`, and both clients' success toasts
+  show the applied dollar amount when nonzero (mobile also invalidates the
+  goals/debts queries — balances may have just changed).
 - **Posted, positive-amount (outflow) transactions only.** Refunds are
   skipped (v1 — the envelope nets them, the target doesn't). A transaction
   mapped while PENDING is skipped at mapping time and retro-applied by the
@@ -1369,7 +1382,12 @@ is covered by merchant `transaction_links`, PYF has no mappings by contract.
   row cascaded away with it).
 - **Account-linked targets are never linkable** (derived balance —
   double-count guard, same rule as `transaction_links`): excluded from the
-  pickers, rejected with 422 `target_not_linkable`. A target deleted AFTER
+  pickers, rejected with 422 `target_not_linkable`. When the exclusion
+  leaves the picker with nothing to offer, both clients render an explicit
+  empty state instead of an empty list — distinct copy for "everything you
+  have is account-linked (updates on its own)" vs "no goals/debts exist
+  yet", so a populated /api/goals + /api/debts response with zero linkable
+  targets never looks like a broken dropdown. A target deleted AFTER
   linking deactivates the link lazily at apply time — the mapping write
   never fails; apply/reverse are best-effort try/catch by contract.
 - **Definition is owner-only** (`requireBudgetOwner`, 403 `owner_only`) via

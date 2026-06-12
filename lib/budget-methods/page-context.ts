@@ -16,6 +16,7 @@
  * dashboard's own reads costs one extra PK lookup at most.
  */
 
+import { cache } from "react";
 import type { CompoundEnv } from "@/lib/db/env";
 import { getBudgetView } from "@/lib/budget-methods/household";
 import { dbGetBudgetSetup, type BudgetSetupRow } from "@/lib/budget-methods/setup";
@@ -42,7 +43,12 @@ export interface MethodPageContext {
   setup: BudgetSetupRow | null;
 }
 
-export async function getMethodPageContext(
+// Wrapped in React.cache (same convention as getBudgetView) so a page and
+// the helpers it calls (mapping resolution, framing, targets sections) share
+// one resolution — dbGetBudgetSetup costs two D1 reads plus the method_data
+// parse, so repeat calls within a render are pure waste. Outside a request
+// scope cache() is a transparent pass-through.
+export const getMethodPageContext = cache(async function getMethodPageContext(
   env: CompoundEnv,
   userId: string,
 ): Promise<MethodPageContext> {
@@ -60,7 +66,7 @@ export async function getMethodPageContext(
     ownerName: view.ownerName,
     setup,
   };
-}
+});
 
 /** Convenience: the method-framing branch most pages need — a completed
  *  setup on a supported method. */

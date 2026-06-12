@@ -54,9 +54,11 @@ be confused.
   (`lib/dashboard-agg-cache.ts`, household-scoped, month-keyed, 6h TTL). Any
   add/edit/delete/recategorize/split — and any Plaid sync that lands new/changed
   rows — MUST call `invalidateRecurringCaches(userId, env)`, which now busts the
-  recurring caches AND these dashboard aggregates in one call. Web Server Actions
-  bust eagerly; the mobile `/api/*` mutation path relies on the TTL. Active
-  contract in CLAUDE.md.
+  recurring caches (`recurring`/`bills`/`income` + the transactions page's
+  `recurring-badges` merchant set, `getRecurringMerchantBadges` in
+  `lib/recurring.ts`) AND these dashboard aggregates in one call. Web Server
+  Actions bust eagerly; the mobile `/api/*` mutation path relies on the TTL.
+  Active contract in CLAUDE.md.
 - **One-offs are excluded from budget judgment, kept in charts (2026-06-12).**
   The user-marked one-off flag (`excluded_from_rate`, migration 0067) is honored
   by every budget-JUDGMENT surface via `budgetSpendExclusionClause`

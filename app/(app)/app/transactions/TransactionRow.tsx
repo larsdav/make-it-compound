@@ -176,10 +176,10 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
     label: "Looks like a transfer",
     title: "Looks like one leg of a transfer between your accounts. Confirm or reject it in the Suggested transfers card above so it stops counting as spending.",
   });
-  if (showLowConfidence) attention.push({
+  if (showLowConfidence && !pillDismissed) attention.push({
     key: "lowconf",
     label: "Check category",
-    title: "The auto-categorizer wasn't sure — confirm it or pick a different category below.",
+    title: "The auto-categorizer wasn't sure — confirm it below or pick a different category.",
   });
   if (showApprovePill && !pillDismissed) attention.push({
     key: "confirm",
@@ -528,7 +528,7 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
                   </li>
                 ))}
               </ul>
-              {showApprovePill && !pillDismissed && (
+              {(showApprovePill || showLowConfidence) && !pillDismissed && (
                 <button
                   type="button"
                   onClick={(e) => { e.stopPropagation(); approveAiRule(); }}
@@ -536,7 +536,7 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
                   aria-busy={saving}
                   className="text-xs text-brand-green dark:text-brand-gold-light font-semibold bg-brand-green-light dark:bg-emerald-950/30 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 px-2.5 py-1 rounded-md transition-colors disabled:opacity-50"
                 >
-                  ✓ Make this a rule
+                  {showLowConfidence ? "✓ Confirm category" : "✓ Make this a rule"}
                 </button>
               )}
             </div>

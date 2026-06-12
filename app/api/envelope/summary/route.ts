@@ -44,20 +44,29 @@ export async function GET(req: NextRequest) {
     // ledger rows, spend, mappings — is the BUDGET OWNER's. The lazy roll
     // also persists under the owner, like mapping writes.
     const budgetOwnerId = await getBudgetOwnerId(env, user.id);
-    const setup = await dbGetBudgetSetup(env.DB_CORE, budgetOwnerId);
-    if (!setup || setup.budgetMethod !== "envelope") {
-      return notFound("No envelope setup");
-    }
 
     const now = new Date();
     const monthStart = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}-01`;
 
-    const envelopes = await dbListEnvelopes(env.DB_CORE, budgetOwnerId);
+    // Everything after the owner id is independent — fan out in one round
+    // trip instead of five serialized awaits. ensureEnvelopeMonth is the
+    // lazy month roll (idempotent, INSERT OR IGNORE) and is a no-op for a
+    // user with no envelopes, so racing it with the setup read is safe; the
+    // no-setup 404 just wastes the others.
+    const [setup, envelopes, monthRoll, spendMap, linkedTargets] = await Promise.all([
+      dbGetBudgetSetup(env.DB_CORE, budgetOwnerId),
+      dbListEnvelopes(env.DB_CORE, budgetOwnerId),
+      ensureEnvelopeMonth(env.DB_CORE, env, budgetOwnerId, monthStart),
+      computeEnvelopeSpendForUsers([budgetOwnerId], env, monthStart),
+      // Goal/debt links (migration 0099) — name-joined for the linked chip.
+      dbListActiveLinksWithTargetNames(env.DB_CORE, budgetOwnerId, "envelope"),
+    ]);
+    if (!setup || setup.budgetMethod !== "envelope") {
+      return notFound("No envelope setup");
+    }
+    const { rows: ledgerRows, rolled } = monthRoll;
 
-    // Lazy month roll — idempotent re-read after the first call of the month.
-    const { rows: ledgerRows, rolled } = await ensureEnvelopeMonth(env.DB_CORE, env, budgetOwnerId, monthStart);
-
-    let spend = (await computeEnvelopeSpendForUsers([budgetOwnerId], env, monthStart)).get(budgetOwnerId)
+    let spend = spendMap.get(budgetOwnerId)
       ?? { spentByEnvelope: new Map<string, number>(), unmapped: [], sourceByTxn: new Map() };
 
     // Lazy AI pass over whatever is still unmapped, then re-aggregate.
@@ -73,8 +82,6 @@ export async function GET(req: NextRequest) {
     }
 
     const carryByEnvelope = new Map(ledgerRows.map((r) => [r.envelopeId, r]));
-    // Goal/debt links (migration 0099) — name-joined for the linked chip.
-    const linkedTargets = await dbListActiveLinksWithTargetNames(env.DB_CORE, budgetOwnerId, "envelope");
     const body: EnvelopeSummaryResponse = {
       month:              monthStart,
       monthlyIncomeCents: setup.monthlyIncomeCents,
