@@ -16,6 +16,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { fmtCentsRound } from "@/lib/format";
 import SetupIncompleteSection from "@/components/errors/SetupIncompleteSection";
+import { useTargetsSavedListener } from "@/components/budget/targets/targets-refresh";
 import type { ZeroBasedSummaryResponse } from "@/schemas/api/responses";
 
 function barColor(spent: number, budget: number): string {
@@ -40,6 +41,10 @@ export default function ZeroBasedDashboard() {
   }, []);
 
   useEffect(() => { load(false); }, [load]);
+
+  // Inline target edits (BudgetTargetsSection below this dashboard on
+  // /app/budget) broadcast a saved event — refetch so the rows reconcile.
+  useTargetsSavedListener(useCallback(() => load(true), [load]));
 
   async function assign(transactionId: string, categoryId: string) {
     if (!categoryId || !data) return;

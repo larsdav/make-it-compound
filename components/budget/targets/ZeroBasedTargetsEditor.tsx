@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { fmtCentsRound } from "@/lib/format";
 import { parseDollarsToCents, centsToDollarInput } from "./currency";
+import { notifyTargetsSaved } from "./targets-refresh";
 
 interface CategoryRow {
   id: string;
@@ -93,6 +94,7 @@ export default function ZeroBasedTargetsEditor({
         toast.error("Couldn't save that change. Please try again.");
         return false;
       }
+      notifyTargetsSaved();
       return true;
     } catch {
       toast.error("Couldn't reach the server. Please try again.");
@@ -181,6 +183,7 @@ export default function ZeroBasedTargetsEditor({
       setNewAmountInput("");
       setNewGroupName("");
       setAddingToGroup(null);
+      notifyTargetsSaved();
     } catch {
       toast.error("Couldn't reach the server. Please try again.");
     } finally {
@@ -195,6 +198,7 @@ export default function ZeroBasedTargetsEditor({
       if (res.ok) {
         setRows((rs) => rs.filter((r) => r.id !== row.id));
         toast.success(`Deleted ${row.savedName}`);
+        notifyTargetsSaved();
         return;
       }
       const data = (await res.json().catch(() => null)) as { code?: string; count?: number } | null;
@@ -237,6 +241,7 @@ export default function ZeroBasedTargetsEditor({
       const data = (await res.json()) as { transactionsRemapped: number; transactionsOrphaned: number };
       setRows((rs) => rs.filter((r) => r.id !== pendingDelete.categoryId));
       setPendingDelete(null);
+      notifyTargetsSaved();
       if (data.transactionsOrphaned > 0) {
         toast.success(
           `Deleted ${row?.savedName ?? "category"} — ${data.transactionsOrphaned} transactions need to be recategorized`,

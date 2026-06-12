@@ -398,6 +398,7 @@ function CategorySheet({ category, month, onClose, onSaveTarget, onCover, onTogg
 }
 
 export default function BudgetScreen() {
+  const router = useRouter();
   const toast = useToast();
   const bm = useBudgetMethod();
   const [pyfRefreshing, setPyfRefreshing] = useState(false);
@@ -597,6 +598,20 @@ export default function BudgetScreen() {
   const atCurrentMonth = month === currentMonth;
   const openCategory = rows.find((r) => r.categoryId === openCategoryId) ?? null;
 
+  // Web parity (2026-06-12): for a completed mapping-table method the method
+  // section IS the budget — when there are no classic budget rows, demote the
+  // classic category tools behind an expander instead of showing an empty
+  // grid that reads as unfinished setup. Plan-ahead keeps the grid (it IS
+  // that method's day-to-day surface).
+  const isMappingTableMethod =
+    bm.method === "zero_based" ||
+    bm.method === "fifty_thirty_twenty" ||
+    bm.method === "custom" ||
+    bm.method === "envelope";
+  const collapseClassic =
+    atCurrentMonth && bm.isSetupComplete && isMappingTableMethod && rows.length === 0 && !budget.isLoading;
+  const [classicToolsOpen, setClassicToolsOpen] = useState(false);
+
   const onSaveTarget = useCallback(
     (categoryId: string, cents: number) => saveTarget.mutate({ categoryId, cents }),
     [saveTarget],
@@ -604,6 +619,59 @@ export default function BudgetScreen() {
 
   const isLoading = budget.isLoading || categoriesQuery.isLoading;
   const isError = budget.isError || categoriesQuery.isError;
+
+  // Edit-targets entry (web parity, 2026-06-12): targets are edited FROM the
+  // budget surface — the Settings row is gone. The budget-targets index
+  // handles partner/custom/PYF notices and routing itself.
+  const editTargetsRow =
+    bm.isSetupComplete && bm.method ? (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Edit budget targets"
+        onPress={() => router.push("/(app)/settings/budget-targets")}
+        className="mb-3 flex-row items-center justify-between rounded-2xl border border-border bg-surface px-4 py-3 active:opacity-80"
+        style={{ minHeight: MIN_TOUCH_TARGET }}
+      >
+        <View className="flex-1 pr-3">
+          <Text className="font-sans text-sm font-semibold text-foreground">
+            Edit budget targets
+          </Text>
+          <Text className="mt-0.5 font-sans text-xs text-muted-foreground">
+            Income and your method&apos;s targets
+          </Text>
+        </View>
+        <Text className="font-sans text-lg text-muted-foreground">›</Text>
+      </Pressable>
+    ) : null;
+
+  // Method framing (web parity — /app/budget): the method's own view renders
+  // above the classic envelope tools. Current month only — the summary
+  // endpoints are current-month. The sections carry their own px-4.
+  const methodSection = (
+    <>
+      {atCurrentMonth &&
+      bm.isSetupComplete &&
+      (bm.method === "zero_based" ||
+        bm.method === "fifty_thirty_twenty" ||
+        bm.method === "custom" ||
+        bm.method === "envelope") ? (
+        <View style={{ marginHorizontal: -16, marginBottom: 12 }}>
+          {bm.method === "zero_based" ? <ZeroBasedSection /> : null}
+          {bm.method === "fifty_thirty_twenty" ? <FiftyThirtyTwentySection /> : null}
+          {bm.method === "custom" ? <CustomSection /> : null}
+          {bm.method === "envelope" ? <EnvelopeSection /> : null}
+        </View>
+      ) : null}
+      {atCurrentMonth && bm.isSetupComplete && bm.method === "plan_ahead" && bm.planAhead ? (
+        <PlanAheadBucketBand
+          fixedTotalCents={bm.planAhead.fixedTotalCents}
+          daytodayBudgetCents={bm.planAhead.daytodayBudgetCents}
+          sinkingTotalCents={bm.planAhead.sinkingTotalCents}
+          monthlyIncomeCents={bm.monthlyIncomeCents}
+        />
+      ) : null}
+    </>
+  );
 
   // Pay Yourself First replaces the envelope UI entirely (web parity —
   // /app/budget): the method has no transaction categories, and a
@@ -640,6 +708,7 @@ export default function BudgetScreen() {
             </Text>
           </View>
           <PayYourselfFirstSection />
+          <View className="px-4 pt-3">{editTargetsRow}</View>
         </ScrollView>
       </Screen>
     );
@@ -676,6 +745,40 @@ export default function BudgetScreen() {
         <BudgetSkeleton />
       ) : isError ? (
         <ErrorState onRetry={() => void budget.refetch()} />
+      ) : collapseClassic && !classicToolsOpen ? (
+        // The method section IS the budget; classic category tools stay one
+        // tap away instead of rendering as an empty grid.
+        <ScrollView
+          contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 32 }}
+          refreshControl={
+            <RefreshControl
+              refreshing={budget.isRefetching}
+              onRefresh={() => void budget.refetch()}
+              tintColor={colors.primary}
+            />
+          }
+        >
+          {methodSection}
+          {editTargetsRow}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Show optional category budgets"
+            onPress={() => setClassicToolsOpen(true)}
+            className="rounded-2xl border border-border bg-surface px-4 py-3 active:opacity-80"
+            style={{ minHeight: MIN_TOUCH_TARGET }}
+          >
+            <View className="flex-row items-center justify-between">
+              <Text className="font-sans text-sm font-semibold text-foreground">
+                Category budgets (optional)
+              </Text>
+              <Text className="font-sans text-lg text-muted-foreground">›</Text>
+            </View>
+            <Text className="mt-0.5 font-sans text-xs text-muted-foreground">
+              Your method already tracks spending above. Open this to also set classic
+              per-category monthly limits with rollover — an extra layer, not required.
+            </Text>
+          </Pressable>
+        </ScrollView>
       ) : (
         <FlashList
           data={rows}
@@ -690,31 +793,8 @@ export default function BudgetScreen() {
           }
           ListHeaderComponent={
             <View>
-              {/* Method framing (web parity — /app/budget): the method's own
-                  view renders above the envelope tools. Current month only —
-                  the summary endpoints are current-month. The sections carry
-                  their own px-4, so cancel the list's padding around them. */}
-              {atCurrentMonth &&
-              bm.isSetupComplete &&
-              (bm.method === "zero_based" ||
-                bm.method === "fifty_thirty_twenty" ||
-                bm.method === "custom" ||
-                bm.method === "envelope") ? (
-                <View style={{ marginHorizontal: -16, marginBottom: 12 }}>
-                  {bm.method === "zero_based" ? <ZeroBasedSection /> : null}
-                  {bm.method === "fifty_thirty_twenty" ? <FiftyThirtyTwentySection /> : null}
-                  {bm.method === "custom" ? <CustomSection /> : null}
-                  {bm.method === "envelope" ? <EnvelopeSection /> : null}
-                </View>
-              ) : null}
-              {atCurrentMonth && bm.isSetupComplete && bm.method === "plan_ahead" && bm.planAhead ? (
-                <PlanAheadBucketBand
-                  fixedTotalCents={bm.planAhead.fixedTotalCents}
-                  daytodayBudgetCents={bm.planAhead.daytodayBudgetCents}
-                  sinkingTotalCents={bm.planAhead.sinkingTotalCents}
-                  monthlyIncomeCents={bm.monthlyIncomeCents}
-                />
-              ) : null}
+              {methodSection}
+              {editTargetsRow}
               <Card style={{ marginBottom: 12 }}>
                 <View style={{ height: 12, justifyContent: "center" }}>
                   <BudgetProgressBar spentCents={totalSpent} budgetedCents={totalBudgeted} />
@@ -838,10 +918,13 @@ export default function BudgetScreen() {
         />
       )}
 
-      {/* Sticky add button */}
-      <View className="absolute bottom-3 left-4 right-4">
-        <Button onPress={() => setAddOpen(true)}>Add category</Button>
-      </View>
+      {/* Sticky add button — belongs to the classic tools; hidden while
+          they're collapsed behind the expander. */}
+      {!(collapseClassic && !classicToolsOpen) ? (
+        <View className="absolute bottom-3 left-4 right-4">
+          <Button onPress={() => setAddOpen(true)}>Add category</Button>
+        </View>
+      ) : null}
 
       {/* Category detail sheet */}
       <BottomSheet isOpen={openCategory !== null} onClose={() => setOpenCategoryId(null)} snapPoints={[0.6, 0.9]}>

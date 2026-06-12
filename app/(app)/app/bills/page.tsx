@@ -355,7 +355,7 @@ export default async function BillsPage() {
                 <span className="font-bold">{staleBills.length}</span> recurring charge{staleBills.length === 1 ? " hasn't" : "s haven't"} hit the expected window — hidden from the calendar. Review →
               </p>
             </div>
-            <span className="text-2xl" aria-hidden="true">ðŸ’¸</span>
+            <span className="text-2xl" aria-hidden="true">💸</span>
           </div>
         </Link>
       )}
@@ -386,7 +386,7 @@ export default async function BillsPage() {
 
       {!hasData ? (
         <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-10 text-center">
-          <div className="w-14 h-14 rounded-2xl bg-stone-100 dark:bg-ink-750 flex items-center justify-center mx-auto mb-4 text-2xl">ðŸ“…</div>
+          <div className="w-14 h-14 rounded-2xl bg-stone-100 dark:bg-ink-750 flex items-center justify-center mx-auto mb-4 text-2xl">📅</div>
           <p className="text-sm font-semibold text-brand-black dark:text-ink-50 mb-1">No recurring bills yet</p>
           <p className="text-xs text-gray-500 dark:text-ink-50/65 max-w-xs mx-auto">
             We auto-detect bills from 3+ months of transaction history. Once a few subscriptions or utilities show a pattern, they&apos;ll appear here.
@@ -443,7 +443,7 @@ export default async function BillsPage() {
           {(() => {
             const { ym, days, firstDow, byDay, totalCents, paidCents } = byMonth[0]!;
             const remaining = totalCents - paidCents;
-            // Build a 6Ã—7 grid of day numbers (or null for leading/trailing pad).
+            // Build a 6×7 grid of day numbers (or null for leading/trailing pad).
             const cells: (number | null)[] = [];
             for (let i = 0; i < firstDow; i++) cells.push(null);
             for (let d = 1; d <= days; d++) cells.push(d);

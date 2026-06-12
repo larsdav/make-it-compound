@@ -429,7 +429,7 @@ export default async function TaxesPage({
       {/* Empty state — no inputs AND no tagged categories */}
       {!hasItemizedData && !inputs.filingStatus && Object.keys(byTaxLine).length === 0 && (
         <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-6 sm:p-8 text-center space-y-3">
-          <div className="text-3xl">ðŸ“‹</div>
+          <div className="text-3xl">📋</div>
           <p className="text-sm text-brand-black dark:text-ink-50 font-semibold">Start your {taxYear} summary</p>
           <p className="text-xs text-gray-500 dark:text-ink-50/65 max-w-sm mx-auto">
             Open the &ldquo;Your {taxYear} numbers&rdquo; panel above to enter your filing status and 1098s, then tag

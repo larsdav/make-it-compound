@@ -187,9 +187,10 @@ export async function seedDefaultCategoryRules(
   userId: string,
   db: D1Database,
 ): Promise<{ inserted: number }> {
-  // Map category name → id for this user.
+  // Map category name → id for this user. Active only — a re-seeded rule
+  // must not point at a category the user archived.
   const { results: cats } = await db
-    .prepare("SELECT id, name FROM categories WHERE user_id = ?")
+    .prepare("SELECT id, name FROM categories WHERE user_id = ? AND is_archived = 0")
     .bind(userId)
     .all<{ id: string; name: string }>();
   const nameToId = new Map((cats ?? []).map((c) => [c.name, c.id]));

@@ -19,6 +19,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { fmtCentsRound } from "@/lib/format";
+import { useTargetsSavedListener } from "@/components/budget/targets/targets-refresh";
 import type { PayYourselfFirstSummaryResponse } from "@/schemas/api/responses";
 
 /** Progress fill vs available: green < 80%, amber 80–100%, coral over. */
@@ -50,6 +51,10 @@ export default function PayYourselfFirstDashboard() {
   }, []);
 
   useEffect(() => { load(); }, [load]);
+
+  // Inline target edits (BudgetTargetsSection below this dashboard on
+  // /app/budget) broadcast a saved event — refetch so the numbers reconcile.
+  useTargetsSavedListener(load);
 
   async function toggleFlag(transactionId: string, flagged: boolean) {
     setFlagging(transactionId);

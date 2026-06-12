@@ -1,10 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { fmtCentsRound } from "@/lib/format";
 import type { DaytodayAverageResponse } from "@/schemas/api/responses";
 import { parseDollarsToCents, centsToDollarInput } from "./currency";
+import { notifyTargetsSaved } from "./targets-refresh";
 
 interface BillDraft {
   id: string;
@@ -77,6 +79,10 @@ export default function PlanAheadTargetsEditor({
     savedToDateCents: number;
   }[];
 }) {
+  // The plan-ahead bucket band on /app/budget is server-rendered from the
+  // setup row — refresh the route after a save so it reconciles.
+  const router = useRouter();
+
   // ── Day-to-day ─────────────────────────────────────────────────────────────
   const [daytodayInput, setDaytodayInput] = useState(centsToDollarInput(initialDaytodayCents));
   const [savedDaytodayCents, setSavedDaytodayCents] = useState(initialDaytodayCents);
@@ -113,6 +119,8 @@ export default function PlanAheadTargetsEditor({
       }
       setSavedDaytodayCents(cents);
       toast.success("Day-to-day target updated");
+      notifyTargetsSaved();
+      router.refresh();
     } catch {
       toast.error("Couldn't reach the server. Please try again.");
     } finally {
@@ -164,6 +172,8 @@ export default function PlanAheadTargetsEditor({
         return;
       }
       toast.success("Fixed bills updated");
+      notifyTargetsSaved();
+      router.refresh();
     } catch {
       toast.error("Couldn't reach the server. Please try again.");
     } finally {
@@ -221,6 +231,8 @@ export default function PlanAheadTargetsEditor({
         return;
       }
       toast.success("Sinking funds updated");
+      notifyTargetsSaved();
+      router.refresh();
     } catch {
       toast.error("Couldn't reach the server. Please try again.");
     } finally {

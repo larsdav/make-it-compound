@@ -12,7 +12,11 @@
     "splash": {
       "image": "./assets/splash.png",
       "resizeMode": "contain",
-      "backgroundColor": "#FBFAF4"
+      "backgroundColor": "#FBFAF4",
+      "dark": {
+        "image": "./assets/splash-dark.png",
+        "backgroundColor": "#0E1512"
+      }
     },
     "ios": {
       "bundleIdentifier": "com.makeitcompound.app",
@@ -76,6 +80,7 @@
           "resizeMode": "contain",
           "backgroundColor": "#FBFAF4",
           "dark": {
+            "image": "./assets/splash-dark.png",
             "backgroundColor": "#0E1512"
           }
         }

@@ -21,9 +21,9 @@
  */
 
 import type { CompoundEnv } from "@/lib/db/env";
-import { aiRunGatewayOpts } from "@/lib/ai/gateway";
 import { isAiOptedOut } from "@/lib/ai/opt-out";
 import { aiBudgetExhausted, recordAiCalls } from "@/lib/ai/budget";
+import { runMappingBatch } from "@/lib/budget-methods/categorize-shared";
 import { logger } from "@/lib/log";
 import {
   buildCustomMappingPrompt,
@@ -49,34 +49,10 @@ const BATCH_SIZE = 20;
 /** Per-call ceiling — the dashboard read path must never fan out into a
  *  first-link backfill's worth of model calls. */
 const MAX_PER_CALL = 100;
-// Same short-classification model the other method categorizers use.
-const MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
 
 export interface CustomMappingResult {
   bucketId: string | null;
   confidence: number;
-}
-
-interface ModelResponse {
-  response?: string | unknown[] | Record<string, unknown>;
-}
-
-function tryExtractArray(raw: unknown): unknown[] | null {
-  if (Array.isArray(raw)) return raw;
-  if (raw && typeof raw === "object") {
-    for (const key of ["results", "output", "response", "data"] as const) {
-      const v = (raw as Record<string, unknown>)[key];
-      if (Array.isArray(v)) return v;
-    }
-    return null;
-  }
-  if (typeof raw === "string") {
-    const m = raw.match(/\[[\s\S]*\]/);
-    if (m) {
-      try { return JSON.parse(m[0]) as unknown[]; } catch { return null; }
-    }
-  }
-  return null;
 }
 
 function chunk<T>(arr: T[], size: number): T[][] {
@@ -112,14 +88,11 @@ export async function mapTransactionsToCustomBuckets(
 
   await Promise.all(batches.map(async (batch) => {
     try {
-      const out = (await env.AI.run(MODEL, {
-        messages:        [{ role: "user", content: buildCustomMappingPrompt(batch, buckets) }],
-        max_tokens:      1400,
-        response_format: responseFormat,
-      }, aiRunGatewayOpts("custom_method_mapping", 60 * 60 * 24 * 7))) as ModelResponse;
-
-      const parsed = tryExtractArray(out.response ?? "");
-      if (!parsed) throw new Error("no parseable JSON in response");
+      const parsed = await runMappingBatch(env, {
+        feature: "custom_method_mapping",
+        prompt:  buildCustomMappingPrompt(batch, buckets),
+        responseFormat,
+      });
 
       for (const item of parsed) {
         if (!item || typeof item !== "object") continue;
@@ -149,7 +122,8 @@ export async function mapTransactionsToCustomBuckets(
         }
       }
     } catch (err) {
-      // No merchant names or raw model output in logs (financial PII).
+      // No merchant names or raw model output in logs (financial PII) —
+      // the error message carries a shape-only response descriptor.
       log.error("batch_failed", { size: batch.length, err });
     }
   }));

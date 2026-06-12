@@ -27,6 +27,7 @@ import type {
   BudgetsResponse,
   BudgetPutBody,
   CategoryTargetsResponse,
+  InterestSummaryResponse,
   CustomSetupStateResponse,
   CustomSummaryResponse,
   DaytodayAverageResponse,
@@ -323,8 +324,13 @@ export const api = {
   },
 
   categories: {
-    list: () => request<CategoriesResponse>("/api/categories"),
-    /** Active + archived — the settings/categories manager needs both. */
+    /** FULL list, archived included (2026-06-12): archived categories must
+     *  still resolve name/icon for historical transactions — building a
+     *  lookup from an active-only list renders them "Uncategorized". Filter
+     *  `!c.archivedAt` before OFFERING categories in a picker (matches the
+     *  web `pickerCategories` convention). */
+    list: () => request<CategoriesResponse>("/api/categories?includeArchived=1"),
+    /** Deprecated alias of `list` — kept for the settings/categories manager. */
     listAll: () => request<CategoriesResponse>("/api/categories?includeArchived=1"),
     create: (body: {
       name: string;
@@ -570,6 +576,25 @@ export const api = {
       amountCents?: number | null;
     }) => request<Json>("/api/pay-schedule", { method: "PUT", body: body as Json }),
     remove: () => request<void>("/api/pay-schedule", { method: "DELETE" }),
+  },
+
+  interest: {
+    /** Interest Paid summary — the same aggregation as the web /app/interest
+     *  page (lib/interest/summary.ts). Clients derive sorting / MoM / refi
+     *  candidates from the payload. */
+    summary: () => request<InterestSummaryResponse>("/api/interest"),
+  },
+
+  taxInputs: {
+    /** Upsert per-year tax inputs (1098 amounts etc.). Despite the *Cents
+     *  field names, the server's preprocessor accepts DOLLAR strings/numbers
+     *  ("1,234.56") and stores cents — send dollars like the web forms do;
+     *  null clears a field. */
+    put: (body: {
+      taxYear: number;
+      mortgageInterest1098Cents?: string | number | null;
+      studentLoanInterest1098ECents?: string | number | null;
+    }) => request<{ ok: boolean }>("/api/tax-inputs", { method: "PUT", body: body as Json }),
   },
 
   taxSummary: {

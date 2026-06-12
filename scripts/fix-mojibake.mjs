@@ -70,7 +70,58 @@ const FIXES = [
   [A_TIL_BIG + c(0xA4), c(0xE4)], // Ã¤ → ä
 ];
 
-const EXTENSIONS = ["ts", "tsx", "js", "jsx", "mjs", "md", "json", "css", "html"];
+// ── Generic 4-byte emoji repair ──────────────────────────────────────────────
+// Emoji are 4-byte UTF-8 (F0 9F xx yy). Misdecoded as CP1252 they become
+// "ð" (0xF0) + three chars — e.g. 💳 → "ð" "Ÿ" "’" "³". The FIXES table
+// can't enumerate every emoji, so reverse the damage generically: map each
+// of the three trailing chars back to its CP1252 byte, reassemble the
+// 4-byte sequence, and decode it as UTF-8.
+const ETH = c(0xF0); // ð — the head byte of every 4-byte UTF-8 sequence
+
+// CP1252 0x80–0x9F → Unicode (the printable subset; 0x81/8D/8F/90/9D are
+// unmapped in CP1252 and never appear in mojibake text).
+const CP1252_HIGH = {
+  0x20AC: 0x80, 0x201A: 0x82, 0x0192: 0x83, 0x201E: 0x84, 0x2026: 0x85,
+  0x2020: 0x86, 0x2021: 0x87, 0x02C6: 0x88, 0x2030: 0x89, 0x0160: 0x8A,
+  0x2039: 0x8B, 0x0152: 0x8C, 0x017D: 0x8E, 0x2018: 0x91, 0x2019: 0x92,
+  0x201C: 0x93, 0x201D: 0x94, 0x2022: 0x95, 0x2013: 0x96, 0x2014: 0x97,
+  0x02DC: 0x98, 0x2122: 0x99, 0x0161: 0x9A, 0x203A: 0x9B, 0x0153: 0x9C,
+  0x017E: 0x9E, 0x0178: 0x9F,
+};
+
+/** Unicode char (as misdecoded) → original byte, or null if not plausible. */
+function cp1252Byte(ch) {
+  const cp = ch.codePointAt(0);
+  if (cp >= 0xA0 && cp <= 0xFF) return cp;          // Latin-1 range: identity
+  return CP1252_HIGH[cp] ?? null;
+}
+
+function fixEmojiMojibake(text) {
+  if (!text.includes(ETH)) return text;
+  let out = "";
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === ETH && i + 3 < text.length) {
+      const b1 = cp1252Byte(text[i + 1]);
+      const b2 = cp1252Byte(text[i + 2]);
+      const b3 = cp1252Byte(text[i + 3]);
+      // Valid UTF-8 continuation bytes are 0x80–0xBF.
+      const cont = (b) => b !== null && b >= 0x80 && b <= 0xBF;
+      if (cont(b1) && cont(b2) && cont(b3)) {
+        const decoded = Buffer.from([0xF0, b1, b2, b3]).toString("utf8");
+        // Buffer.toString never throws — a bad sequence yields U+FFFD.
+        if (!decoded.includes("�")) {
+          out += decoded;
+          i += 3;
+          continue;
+        }
+      }
+    }
+    out += text[i];
+  }
+  return out;
+}
+
+const EXTENSIONS = ["ts", "tsx", "js", "jsx", "mjs", "md", "json", "css", "html", "sql"];
 
 const files = execSync("git ls-files", { encoding: "utf8" })
   .trim()
@@ -93,6 +144,7 @@ for (const f of files) {
     if (!changed.includes(bad)) continue;
     changed = changed.split(bad).join(good);
   }
+  changed = fixEmojiMojibake(changed);
   if (changed !== content) {
     writeFileSync(f, changed, "utf8");
     touched++;

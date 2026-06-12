@@ -13,12 +13,17 @@
 
 import { Platform } from "react-native";
 import * as Notifications from "expo-notifications";
+import Constants from "expo-constants";
 import * as Sentry from "@sentry/react-native";
 import { api } from "./api";
 
 /** Ask permission (no-op if already granted) and upsert the native token.
  *  Returns true when a token was registered. Never throws. */
 export async function registerForPushNotifications(): Promise<boolean> {
+  // Remote push is not supported in Expo Go (removed in SDK 53). Skip
+  // registration silently — a dev build is required to test push.
+  if (Constants.appOwnership === "expo") return false;
+
   try {
     const settings = await Notifications.getPermissionsAsync();
     let status = settings.status;

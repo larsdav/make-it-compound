@@ -9,6 +9,10 @@ export type {
   // Category sinking-fund targets — 2026-06-12 parity fix
   CategoryTargetResponse,
   CategoryTargetsResponse,
+  // Interest paid — 2026-06-12 parity fix
+  InterestKindWire,
+  InterestAccountResponse,
+  InterestSummaryResponse,
   GoalType,
   GoalResponse as Goal,
   GoalsResponse,

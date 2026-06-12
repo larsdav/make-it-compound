@@ -16,6 +16,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { fmtCentsRound } from "@/lib/format";
+import { useTargetsSavedListener } from "@/components/budget/targets/targets-refresh";
 import type { FiftyThirtyTwentyBucketWire, FiftyThirtyTwentySummaryResponse } from "@/schemas/api/responses";
 
 type Bucket = FiftyThirtyTwentyBucketWire;
@@ -115,6 +116,10 @@ export default function FiftyThirtyTwentyDashboard() {
   }, []);
 
   useEffect(() => { load(false); }, [load]);
+
+  // Inline target edits (BudgetTargetsSection below this dashboard on
+  // /app/budget) broadcast a saved event — refetch so the rings reconcile.
+  useTargetsSavedListener(useCallback(() => load(true), [load]));
 
   async function assign(transactionId: string, bucketRaw: string) {
     if (!bucketRaw || !data) return;

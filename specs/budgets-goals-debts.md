@@ -167,7 +167,10 @@ score, and coach views.
 ## Data model
 
 - Budgets — per `(user/household, month, category)`. `category_targets` (0059) for
-  target amounts.
+  target amounts. Targets have a full REST mirror (`GET`/`PUT`/`DELETE
+  /api/budget/targets`, 2026-06-12) sharing `lib/mutations/category-targets.ts`
+  with the Server Actions; GET computes progress server-side from the
+  category's current-month rollover carry (`lib/category-targets.ts` math).
 - `budget_reallocations` (compound-audit) — cover/reallocate audit trail.
 - Goals — `goals` table; visual/family/coach extras (0017), starting balance
   (0024); contributions sub-resource.

@@ -11,6 +11,7 @@ import { applyCategorizationRulesForUser } from "@/lib/categories/apply-rules";
 import { prepareRuleInput, dbCreateCategoryRule, dbDeleteCategoryRule } from "@/lib/mutations/category-rules";
 import { uuid as uuidSchema } from "@/schemas/primitives";
 import { flushBookmark } from "@/lib/db/server-session";
+import { auditAction } from "@/lib/audit";
 import { getDbs } from "./shared";
 
 // ── Categories ────────────────────────────────────────────────────────────────
@@ -162,6 +163,16 @@ export async function archiveCategory(id: string, archive: boolean) {
   } else {
     await invalidateCategoriesForUser(user.id, env);
   }
+  // Same audit shape as the REST mirror (PATCH /api/categories/[id]) so
+  // "who archived this category" is answerable regardless of client.
+  void auditAction({
+    userId:       user.id,
+    action:       "settings.update",
+    resourceType: "category",
+    resourceId:   id,
+    success:      true,
+    metadata:     { op: archive ? "archive" : "unarchive" },
+  });
   await flushBookmark(core);
   revalidatePath("/app/settings/categories");
   revalidatePath("/app/budget");

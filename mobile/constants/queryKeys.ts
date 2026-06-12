@@ -12,6 +12,8 @@ export const queryKeys = {
   /** Active + archived — the settings/categories manager. */
   categoriesAll: ["categories", "all"] as const,
   categoryRules: ["category-rules"] as const,
+  /** GET /api/interest — the Interest Paid summary. */
+  interest: ["interest"] as const,
   budget: {
     all: ["budget"] as const,
     month: (month: string) => ["budget", month] as const,

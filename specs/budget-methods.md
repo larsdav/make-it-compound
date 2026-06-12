@@ -389,6 +389,15 @@ drains.
   review; at/above it is written as `source='ai'` so coaches can tell
   model-assigned from user-confirmed. Workers AI prompts are versioned PER
   METHOD — one template file per method, never a mega-prompt that branches.
+  The model call + response parsing are method-agnostic and SHARED
+  (`lib/budget-methods/categorize-shared.ts`, all four AI-mapping methods):
+  responses are gateway-cached 7 days keyed on the prompt, so an
+  unparseable response is retried ONCE with the cache bypassed — without
+  that, one truncated/malformed output gets cached and replayed on every
+  dashboard load, wedging the batch for the full TTL (the 2026-06-12
+  envelope `ai_confidence_degradation` incident). Output budget is sized
+  for UUID-dense rows (`MAPPING_MAX_TOKENS`); errors log shape-only
+  descriptors, never model output (financial PII).
 - **Method-specific dashboards/components live in
   `components/dashboard/<method>/`** (zero-based:
   `components/dashboard/zero-based/ZeroBasedDashboard.tsx`, rendered on
@@ -1082,8 +1091,9 @@ envelope leg of the status ladder.
 
 ### Post-setup edits (2026-06-12)
 
-Envelope joins the Budget-targets editor (web `/app/settings/budget`
-`EnvelopeTargetsEditor`; mobile `settings/budget-targets/envelopes`):
+Envelope joins the Budget-targets editor (web: inline on `/app/budget` via
+`EnvelopeTargetsEditor` in `components/budget/targets/`; mobile
+`settings/budget-targets/envelopes`, reached from the Budget tab):
 - `POST /api/settings/budget/envelope/envelopes` adds one envelope (joins
   the carry chain at carry_in = 0 on the next lazy roll; cap 50 active,
   code `too_many_envelopes`).
@@ -1465,21 +1475,43 @@ Sprint 6 files (Pay Yourself First):
   (`budgetMethod.payYourselfFirst`) · `packages/shared/types/budget.ts`
   (wire re-exports)
 
-## Budget targets editor (Gap 13 — /app/settings/budget, 2026-06-12)
+## Budget targets editor (Gap 13 — inline on /app/budget, 2026-06-12)
 
 The middle ground between onboarding (first-time targets) and method change
-(starting over): adjust a LIVE setup's targets in place. Web route
-`/app/settings/budget` ("Budget targets" in the settings nav); mobile
-`(app)/settings/budget-targets/` (index + per-section screens). State read:
-`GET /api/settings/budget` (`budgetTargetsStateResponse`).
+(starting over): adjust a LIVE setup's targets in place. **Targets are edited
+INLINE on the budget surface — one place to edit, next to the numbers they
+drive (2026-06-12; the original `/app/settings/budget` page now redirects to
+`/app/budget` and its settings-nav row is gone).**
 
-- **Access**: completed active setup required — incomplete setups redirect to
-  the method's onboarding flow; no resolved method redirects to the picker.
-  PYF redirects to `/app/settings/budget-method` (its savings target is
-  already editable there, Sprint 6). Custom renders read-only ("your coach
-  manages your budget structure") — coach-side editing is Sprint 4/Gap 11.
-  Household partners (Gap 2) get a read-only notice; every write route
-  carries `requireBudgetOwner` (`owner_only`).
+- **Web**: `BudgetTargetsSection` (async RSC in `components/budget/targets/`)
+  renders an "Edit budget targets" disclosure on `/app/budget` below the
+  method dashboard — income card + the method's editor. Renders nothing
+  without a completed setup. The editors broadcast a
+  `compound:budget-targets-saved` window event (`targets-refresh.ts`) on
+  every successful save; the self-fetching method dashboards
+  (zero-based / 50/30/20 / envelope / PYF) listen and refetch (`?map=0`) so
+  the page reconciles in place. Plan Ahead's server-rendered bucket band
+  reconciles via `router.refresh()` from its editor + the income card.
+- **Mobile**: the `(app)/settings/budget-targets/` screens (index +
+  per-section editors) are reached from an "Edit budget targets" row on the
+  Budget tab (rendered only with a completed setup + resolved method); the
+  Settings → Money row was removed. The index keeps handling
+  partner/custom/PYF notices and routing.
+- State read (mobile index): `GET /api/settings/budget`
+  (`budgetTargetsStateResponse`); the web section loads the same data
+  server-side in the RSC.
+- **Access**: completed active setup required (the inline section simply
+  doesn't render otherwise — onboarding owns incomplete setups). Custom
+  renders read-only ("your coach manages your budget structure") —
+  coach-side editing is Sprint 4/Gap 11. Household partners (Gap 2) get a
+  read-only notice; every write route carries `requireBudgetOwner`
+  (`owner_only`).
+- **Pay Yourself First**: the savings target is editable inline on web
+  (`PayYourselfFirstTargetEditor` → the onboarding
+  `POST /api/onboarding/pay-yourself-first/savings-target`, which has no
+  already-complete guard and recomputes both derived values on every save) —
+  plus on `/app/settings/budget-method` as before. Mobile's budget-targets
+  index still routes PYF to the Budget method screen.
 - **Income (all methods)**: `PATCH /api/settings/budget/income`
   (`income_invalid` when ≤ $0; `setup_missing` without an active setup).
   Recompute on save: PYF re-derives `savings_target_cents` +
@@ -1539,11 +1571,15 @@ Gap 13 files (2026-06-12):
   `.../plan-ahead/daytoday` · `.../fifty-thirty-twenty/{percentages,categories}`
   · `.../zero-based/categories[/​[categoryId]]` ·
   `app/api/zero-based/mappings/route.ts` (deleted_at guard)
-- Web UI: `app/(app)/app/settings/budget/{page,loading,IncomeSection,PlanAheadTargetsEditor,FiftyThirtyTwentyTargetsEditor,ZeroBasedTargetsEditor}.tsx`
-  + the settings-nav row
+- Web UI: `components/budget/targets/{BudgetTargetsSection,IncomeSection,PlanAheadTargetsEditor,FiftyThirtyTwentyTargetsEditor,ZeroBasedTargetsEditor,EnvelopeTargetsEditor,PayYourselfFirstTargetEditor}.tsx`
+  + `targets-refresh.ts` + `currency.ts`, rendered from
+  `app/(app)/app/budget/page.tsx`; `app/(app)/app/settings/budget/page.tsx`
+  is now a redirect to `/app/budget`
 - Mobile: `mobile/app/(app)/settings/budget-targets/{index,income,plan-ahead-daytoday,plan-ahead-bills,plan-ahead-funds,fifty-thirty-twenty-percentages,fifty-thirty-twenty-categories,zero-based-categories}.tsx`
   · `mobile/lib/api.ts` (`budgetMethod.targets.*`, ApiError `body`) ·
-  `mobile/constants/queryKeys.ts` (`budgetMethod.targets`) · settings row
+  `mobile/constants/queryKeys.ts` (`budgetMethod.targets`) · the
+  "Edit budget targets" entry row on `mobile/app/(app)/budget.tsx`
+  (the Settings → Money row was removed 2026-06-12)
 - Schemas: `budgetTargetsStateResponseSchema` +
   `zeroBasedCategoryDeleteResponseSchema` in `schemas/api/responses.ts`
   (re-exported via `packages/shared/types/budget.ts`); the
@@ -1596,13 +1632,26 @@ Per-surface behavior (web page + REST mirror + mobile screen ship together):
 - **Budget (`/app/budget` · mobile `(app)/budget`).** PYF REPLACES the
   envelope UI entirely (no categories is the method — savings-target +
   available-to-spend view, the same self-fetching dashboard component/
-  section). Zero-based / 50/30/20 / custom render their method view ABOVE
-  the classic envelope tools (mobile: current month only). Plan-ahead gets
-  the three-bucket plan band (`components/budget/plan-ahead/
-  PlanAheadBucketBand.tsx`; mobile mirror in `components/method-dashboard/`,
-  fed by the new optional `monthlyIncomeCents` + `planAhead` fields on
-  `BudgetMethodSettingsResponse`). Envelope math is UNCHANGED — the
-  threshold-alert mirror contract holds.
+  section). Zero-based / 50/30/20 / custom / envelope render their method
+  view ABOVE the classic envelope tools (mobile: current month only).
+  **Classic-tools demotion (2026-06-12):** for a COMPLETED mapping-table
+  method (zero-based / 50/30/20 / custom / envelope) whose viewer has ZERO
+  classic `budgets` rows for the viewed month, the classic tools
+  (PayPeriodCard / ReadyToAssign / BudgetEditor / CategoryTargetsPanel) are
+  collapsed behind a "Category budgets (optional)" disclosure (web
+  `<details>`; mobile expander card, current month only) — method buckets
+  live in their own tables and never seed `categories`/`budgets`, so an
+  open empty grid read as unfinished setup next to a populated method
+  section. Any classic row for the month keeps the tools expanded (users
+  who deliberately run both layers); a `?cover=` deep link arrives
+  expanded; never seed the classic grid from method buckets (dual source
+  of truth — spend wouldn't track, the page would contradict itself).
+  Plan-ahead is exempt: the classic grid IS that method's day-to-day
+  surface, and it gets the three-bucket plan band
+  (`components/budget/plan-ahead/PlanAheadBucketBand.tsx`; mobile mirror in
+  `components/method-dashboard/`, fed by the optional `monthlyIncomeCents`
+  + `planAhead` fields on `BudgetMethodSettingsResponse`). Envelope math is
+  UNCHANGED — the threshold-alert mirror contract holds.
 - **Transactions (`/app/transactions` · GET /api/transactions · mobile
   list).** Mapping-table methods (zero-based / 50/30/20 / custom / envelope)
   show a per-row method-bucket chip resolved via

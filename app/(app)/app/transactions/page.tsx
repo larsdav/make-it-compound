@@ -5,7 +5,7 @@ import { getRequestUser } from "@/lib/auth/request-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { ledgerForUser } from "@/lib/db/ledger";
 import { getAccountsLiteForScope } from "@/lib/accounts-cache";
-import { getCategoriesForScope } from "@/lib/categories-cache";
+import { getCategoriesForScope, pickerCategories } from "@/lib/categories-cache";
 import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import PageShell from "@/components/app/PageShell";
 import PageHeader from "@/components/app/PageHeader";
@@ -225,7 +225,10 @@ export default async function TransactionsPage({
 
   const uncategorizedCount = uncatCountRes?.c ?? 0;
 
+  // Full list (archived + every household member) — resolution only. The
+  // pickers below get activeCats so archived categories can't be re-offered.
   const allCategories = cachedCategories;
+  const activeCats = pickerCategories(allCategories);
   const recurringData = recurringRes.results ?? [];
 
   // Display-name lookup for household-shared transaction rows. Members
@@ -458,7 +461,7 @@ export default async function TransactionsPage({
         action={
           <ActionsMenu
             month={activeMonth}
-            categories={allCategories}
+            categories={activeCats}
             accounts={decryptedAccounts.map(a => ({ id: a.id, name: a.name, mask: a.mask }))}
             hasTransactions={txns.length > 0}
           />
@@ -468,7 +471,7 @@ export default async function TransactionsPage({
       <TransactionFilters
         months={months}
         accounts={decryptedAccounts}
-        categories={allCategories.map((c) => ({ id: c.id, name: c.name, icon: c.icon }))}
+        categories={activeCats.map((c) => ({ id: c.id, name: c.name, icon: c.icon }))}
         activeMonth={activeMonth}
         activeAccount={account ?? ""}
         activeCategory={category ?? ""}
@@ -543,7 +546,7 @@ export default async function TransactionsPage({
           <TransactionList
             grouped={{}}
             dates={[]}
-            allCategories={allCategories}
+            allCategories={activeCats}
             recurringSet={recurringSet}
             accounts={decryptedAccounts}
             activeMonth={activeMonth}
@@ -570,7 +573,7 @@ export default async function TransactionsPage({
           <TransactionList
             grouped={grouped}
             dates={dates}
-            allCategories={allCategories}
+            allCategories={activeCats}
             recurringSet={recurringSet}
             accounts={decryptedAccounts}
             activeMonth={activeMonth}

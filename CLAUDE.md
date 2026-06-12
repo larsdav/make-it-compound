@@ -670,7 +670,9 @@ spec; these are the short enforce-in-review versions kept in always-on context.
     the Sprint-6 gap where 'pay_yourself_first' was never added to any CHECK,
     making PYF setup INSERTs fail at the DB level).
 
-  Gap 13 rules (post-setup target edits — /app/settings/budget; detail:
+  Gap 13 rules (post-setup target edits — inline on /app/budget via
+  `components/budget/targets/BudgetTargetsSection`, 2026-06-12; the old
+  /app/settings/budget route redirects there. Detail:
   [specs/budget-methods.md](specs/budget-methods.md) §Budget targets editor):
   - **Zero-based categories are soft-deleted post-setup** (migration 0094
     `deleted_at`) — never hard-delete one outside the onboarding

@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { fmtCentsRound } from "@/lib/format";
 import type { BudgetMethodWire } from "@/schemas/api/responses";
 import { parseDollarsToCents, centsToDollarInput } from "./currency";
+import { notifyTargetsSaved } from "./targets-refresh";
 
 /**
  * The shared "Income" card at the top of /app/settings/budget (Gap 13) —
@@ -50,6 +51,7 @@ export default function IncomeSection({
       setEditing(false);
       if (method === "zero_based") setShowZbHint(true);
       toast.success("Income updated");
+      notifyTargetsSaved();
       router.refresh();
     } catch {
       toast.error("Couldn't reach the server. Please try again.");

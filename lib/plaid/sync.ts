@@ -184,8 +184,10 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
   if (usable.length === 0) return 0;
 
   // ── User's categories: needed for both AI prompt + name→id mapping ─────────
+  // Active only — new transactions must never be assigned into an archived
+  // (retired) category.
   const { results: catRows } = await env.DB_CORE
-    .prepare("SELECT id, name FROM categories WHERE user_id = ?")
+    .prepare("SELECT id, name FROM categories WHERE user_id = ? AND is_archived = 0")
     .bind(userId)
     .all<{ id: string; name: string }>();
   const categoryIdByName = new Map((catRows ?? []).map((c) => [c.name, c.id]));

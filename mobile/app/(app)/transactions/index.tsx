@@ -139,11 +139,16 @@ export default function TransactionsScreen() {
     queryFn: api.categories.list,
     staleTime: 10 * 60 * 1000,
   });
+  // Active only — these feed the filter chips (offering). Resolution uses
+  // the full list below so archived categories still label their history.
   const categories = useMemo(
     () => (categoriesQuery.data?.categories ?? []).filter((c) => !c.archivedAt),
     [categoriesQuery.data],
   );
-  const catById = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
+  const catById = useMemo(
+    () => new Map((categoriesQuery.data?.categories ?? []).map((c) => [c.id, c])),
+    [categoriesQuery.data],
+  );
 
   const listKey = queryKeys.transactions.list(filters);
   const txns = useInfiniteQuery({

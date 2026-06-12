@@ -193,6 +193,69 @@ export const categoryTargetsResponseSchema = z.object({
   targets: z.array(categoryTargetSchema),
 });
 
+// ── Interest paid (GET /api/interest) — 2026-06-12 parity fix ───────────────
+
+export const interestKindSchema = z.enum(["mortgage", "student", "credit_card", "auto", "other"]);
+// Explicit object (not z.record) so the inferred type is a FULL record —
+// every kind key is always present, zero when unused.
+const interestByKindSchema = z.object({
+  mortgage:    z.number(),
+  student:     z.number(),
+  credit_card: z.number(),
+  auto:        z.number(),
+  other:       z.number(),
+});
+
+export const interestAccountSchema = z.object({
+  accountId:       z.string().nullable(),
+  name:            z.string(),
+  institution:     z.string().nullable(),
+  kind:            interestKindSchema,
+  /** YTD interest paid on this account. */
+  cents:           z.number(),
+  /** YTD pace annualized — basis for the effective-APR back-calc. */
+  annualizedCents: z.number(),
+  balanceCents:    z.number(),
+  /** Explicit APR from a tracked debt; null when not set. */
+  aprBps:          z.number().nullable(),
+  /** Back-calc (annualized ÷ balance), flagged "est." in UI; null when an
+   *  explicit APR exists or there is no balance. */
+  effectiveAprBps: z.number().nullable(),
+  debtId:          z.string().nullable(),
+});
+
+export const interestSummaryResponseSchema = z.object({
+  year:                 z.number(),
+  ytdCents:             z.number(),
+  lastYearCents:        z.number(),
+  lifetimeCents:        z.number(),
+  /** Earliest profile created_at in the household (ISO) — "since you joined". */
+  joinedAt:             z.string().nullable(),
+  monthsElapsed:        z.number(),
+  projectedYearCents:   z.number(),
+  householdMonthlyIncomeCents: z.number(),
+  /** Trailing ~13 months, ascending. */
+  monthly: z.array(z.object({
+    ym:         z.string(),
+    totalCents: z.number(),
+    byKind:     interestByKindSchema,
+  })),
+  accounts: z.array(interestAccountSchema),
+  byKind:   interestByKindSchema,
+  /** Newest-first, max 50. */
+  recentCharges: z.array(z.object({
+    date:            z.string(),
+    merchant:        z.string(),
+    amountCents:     z.number(),
+    accountName:     z.string().nullable(),
+    institutionName: z.string().nullable(),
+  })),
+  taxInputs: z.object({
+    mortgageInterest1098Cents:     z.number().nullable(),
+    studentLoanInterest1098ECents: z.number().nullable(),
+  }),
+});
+
 // ── Goals ───────────────────────────────────────────────────────────────────
 
 export const goalTypeSchema = z.enum(["savings", "emergency_fund", "sinking_fund", "debt_payoff"]);
@@ -1577,6 +1640,9 @@ export type BudgetRowResponse      = z.infer<typeof budgetRowSchema>;
 export type BudgetsResponse        = z.infer<typeof budgetsResponseSchema>;
 export type CategoryTargetResponse  = z.infer<typeof categoryTargetSchema>;
 export type CategoryTargetsResponse = z.infer<typeof categoryTargetsResponseSchema>;
+export type InterestKindWire        = z.infer<typeof interestKindSchema>;
+export type InterestAccountResponse = z.infer<typeof interestAccountSchema>;
+export type InterestSummaryResponse = z.infer<typeof interestSummaryResponseSchema>;
 export type GoalType               = z.infer<typeof goalTypeSchema>;
 export type GoalProjectionResponse = z.infer<typeof goalProjectionSchema>;
 export type GoalResponse           = z.infer<typeof goalSchema>;

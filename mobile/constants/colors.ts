@@ -134,6 +134,20 @@ const methodColorsDark: Record<keyof typeof methodColorsLight, string> = {
 
 export type MethodColorToken = keyof typeof methodColorsLight;
 
+/** Interest-paid chart palette — mirrors the web /app/interest KIND_META bar
+ *  colors (indigo/sky/rose/amber/gray Tailwind 400s). Style-prop only; same
+ *  hues both themes (they sit on cards in both). */
+export const interestKindColors: Record<
+  "mortgage" | "student" | "credit_card" | "auto" | "other",
+  string
+> = {
+  mortgage:    "#818CF8", // indigo-400
+  student:     "#38BDF8", // sky-400
+  credit_card: "#FB7185", // rose-400
+  auto:        "#FBBF24", // amber-400
+  other:       "#9CA3AF", // gray-400
+};
+
 /** Custom-method bucket color ramps (server sends the ramp KEY — render via
  *  this map, never a hex from the wire). Same hues both themes. */
 export const customRampColors: Record<CustomRamp, string> = {

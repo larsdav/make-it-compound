@@ -101,7 +101,7 @@ CREATE TABLE IF NOT EXISTS merchant_intelligence_audit (
 CREATE INDEX IF NOT EXISTS idx_merchant_intelligence_audit_called_at
   ON merchant_intelligence_audit(called_at DESC);
 
--- Migration 0022 â€” fund_metrics cache for investment projections.
+-- Migration 0022 — fund_metrics cache for investment projections.
 --
 -- Cached output of Financial Modeling Prep (FMP) /quote + /historical-
 -- price-full endpoints, keyed by symbol. Drives the investment-account
@@ -114,7 +114,7 @@ CREATE INDEX IF NOT EXISTS idx_merchant_intelligence_audit_called_at
 --
 -- Refresh strategy:
 --   * Cold backfill: drain queue pulls one symbol per FMP call, 240/day
---     budget (free tier is 250 â€” 10 left for on-demand). Full universe
+--     budget (free tier is 250 — 10 left for on-demand). Full universe
 --     of ~20k symbols backfills over ~80 days.
 --   * Hot refresh: once last_refreshed_at is older than 7 days, the row
 --     is re-queued at low priority. ~410/day at steady state.
@@ -122,10 +122,10 @@ CREATE INDEX IF NOT EXISTS idx_merchant_intelligence_audit_called_at
 --     never been fetched, queue it at priority=1 so it gets picked next.
 --
 -- fetch_status:
---   'pending'  â€” queued, no data yet
---   'ok'       â€” last fetch succeeded; price + CAGR fields populated
---   'failed'   â€” last fetch returned an error. Re-queued after 7 days.
---   'disabled' â€” FMP_API_KEY not set in this env; placeholder only.
+--   'pending'  — queued, no data yet
+--   'ok'       — last fetch succeeded; price + CAGR fields populated
+--   'failed'   — last fetch returned an error. Re-queued after 7 days.
+--   'disabled' — FMP_API_KEY not set in this env; placeholder only.
 
 CREATE TABLE IF NOT EXISTS fund_metrics (
   symbol             TEXT PRIMARY KEY,                  -- uppercase ticker, e.g. "VTSAX"

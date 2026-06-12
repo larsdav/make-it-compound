@@ -15,7 +15,8 @@ const ITEMS: Item[] = [
   { href: "/app/settings/security",      label: "Security",      match: "prefix" },
   { href: "/app/settings/household",     label: "Household",     match: "prefix" },
   { href: "/app/settings/budget-method", label: "Budget method", match: "prefix" },
-  { href: "/app/settings/budget",        label: "Budget targets", match: "exact" },
+  // Budget targets are edited inline on /app/budget (2026-06-12) — the old
+  // /app/settings/budget route redirects there.
   { href: "/app/settings/coach",         label: "Coach",         match: "prefix" },
   { href: "/app/settings/billing",       label: "Billing",       match: "prefix" },
   { href: "/app/settings/categories",    label: "Categories",    match: "prefix" },

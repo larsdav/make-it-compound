@@ -246,9 +246,10 @@ export async function syncRecurringStreams(
   }
 
   // User's category name → id map, for PFC auto-categorization. Same source
-  // the main sync uses (lib/plaid/sync.ts) so the names line up.
+  // the main sync uses (lib/plaid/sync.ts) so the names line up — active
+  // only, so streams never auto-categorize into an archived category.
   const { results: catRows } = await env.DB_CORE
-    .prepare("SELECT id, name FROM categories WHERE user_id = ?")
+    .prepare("SELECT id, name FROM categories WHERE user_id = ? AND is_archived = 0")
     .bind(item.user_id)
     .all<{ id: string; name: string }>();
   const categoryIdByName = new Map((catRows ?? []).map((c) => [c.name, c.id]));

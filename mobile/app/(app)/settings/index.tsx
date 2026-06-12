@@ -238,11 +238,13 @@ export default function SettingsScreen() {
 
         <SectionTitle>Money</SectionTitle>
         <Row label="Budget method" onPress={() => router.push("/(app)/settings/budget-method")} />
-        <Row label="Budget targets" onPress={() => router.push("/(app)/settings/budget-targets")} />
+        {/* Budget targets are edited from the Budget tab (web parity,
+            2026-06-12) — the screens live on, reached from there. */}
         <Row label="Categories" onPress={() => router.push("/(app)/settings/categories")} />
         <Row label="Auto-categorization rules" onPress={() => router.push("/(app)/settings/rules")} />
         <Row label="Pay schedule" onPress={() => router.push("/(app)/settings/pay-schedule")} />
         <Row label="Tax summary" onPress={() => router.push("/(app)/taxes")} />
+        <Row label="Interest paid" onPress={() => router.push("/(app)/interest")} />
         <Row label="Compound calculator" onPress={() => router.push("/(app)/calculator")} />
 
         <SectionTitle>Appearance</SectionTitle>

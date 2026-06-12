@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { getRequestUser } from "@/lib/auth/request-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { ledgerForUser } from "@/lib/db/ledger";
-import { getCategoriesForScope } from "@/lib/categories-cache";
+import { getCategoriesForScope, pickerCategories } from "@/lib/categories-cache";
 import { getHouseholdReadScope, householdScopeSql, getHouseholdKey, sharedResourceWhere } from "@/lib/household";
 import { getTransferCategoryIds, transferExclusionClause, getRewardCategoryIds } from "@/lib/categories/system";
 import { loadSplitsInRange } from "@/lib/transactions/splits";
@@ -29,6 +29,7 @@ import CustomDashboard from "@/components/dashboard/custom/CustomDashboard";
 import PayYourselfFirstDashboard from "@/components/dashboard/pay-yourself-first/PayYourselfFirstDashboard";
 import EnvelopeDashboard from "@/components/dashboard/envelope/EnvelopeDashboard";
 import PlanAheadBucketBand from "@/components/budget/plan-ahead/PlanAheadBucketBand";
+import BudgetTargetsSection from "@/components/budget/targets/BudgetTargetsSection";
 
 export const metadata: Metadata = {
   title: "Budget",
@@ -94,6 +95,9 @@ export default async function BudgetPage({
           </p>
         )}
         <PayYourselfFirstDashboard />
+        {/* Inline target editing — the sole editing surface for method
+            targets (income + savings target for PYF). */}
+        <BudgetTargetsSection ctx={methodCtx} />
       </PageShell>
     );
   }
@@ -162,7 +166,10 @@ export default async function BudgetPage({
       .all<{ category_id: string; amount_cents: number; rollover: number }>(),
   ]);
 
+  // Full list (archived included) — resolution of existing budget rows.
+  // Pickers (add-to-budget, targets) offer activeCats only.
   const catById = new Map(allCategories.map((c) => [c.id, c]));
+  const activeCats = pickerCategories(allCategories);
 
   // Rollover credit: for each category where the user had a budget last
   // month AND that budget had rollover=1, carry forward the leftover
@@ -391,7 +398,7 @@ export default async function BudgetPage({
       };
     })
     .filter((x): x is TargetItem => x !== null);
-  const availableTargetCategories = allCategories
+  const availableTargetCategories = activeCats
     .filter((c) => !c.is_income && !targetCatIds.has(c.id))
     .map((c) => ({ id: c.id, name: c.name, icon: c.icon }));
 
@@ -400,6 +407,60 @@ export default async function BudgetPage({
     viewingCurrentMonth &&
     carriedCount > 0 &&
     !dismissedHints.has(HINT_KEYS.rolloverCarried);
+
+  // Mapping-table methods (own bucket tables + mapping tables, independent of
+  // `categories`/`budgets`) get the classic tools demoted when unused — see
+  // the comment at the render site.
+  const MAPPING_TABLE_METHODS: readonly string[] = ["zero_based", "fifty_thirty_twenty", "custom", "envelope"];
+  const collapseClassicTools = method !== null && MAPPING_TABLE_METHODS.includes(method) && expenseBudgets.length === 0;
+
+  const classicTools = (
+    <>
+      {/* Ready-to-assign — the "give every dollar a job" reframe. The single
+          canonical summary surface: it's the action, not the recap. The
+          spent-vs-budgeted recap (Budgeted/Spent/Remaining) lives as one
+          progress bar inside BudgetEditor so the numbers can't disagree.
+          Only renders once there's income or a budget for the month. */}
+      {/* Pay-period overlay (Spec 3, Tier A) — live month only. */}
+      {viewingCurrentMonth && (
+        <PayPeriodCard
+          initialSchedule={paySchedule}
+          monthlyExpectedCents={budgetableIncome}
+          todayIso={todayIso}
+        />
+      )}
+
+      <ReadyToAssign
+        incomeCents={budgetableIncome}
+        receivedCents={totalIncome}
+        budgetedCents={totalBudgeted}
+        upcomingCents={upcomingReserved.totalCents}
+        upcomingLabels={upcomingReserved.labels}
+        // "Give every dollar a job" is zero-based vocabulary — pages framed
+        // for another method get neutral copy under their method section.
+        methodTone={method === null || method === "zero_based" ? "zero_based" : "neutral"}
+      />
+
+      <BudgetEditor
+        budgets={expenseBudgets}
+        incomeBudgets={incomeBudgets}
+        allCategories={activeCats}
+        spendByCat={spendByCat}
+        prevSpendByCat={prevSpendByCat}
+        incomeByCat={incomeByCat}
+        totalBudgeted={totalBudgeted}
+        totalSpent={totalSpent}
+        month={activeMonth}
+        monthStart={monthStart}
+        coverCategoryId={cover}
+      />
+
+      {/* Sinking funds — per-category savings targets with a suggested monthly
+          set-aside. Progress tracks the rollover carry. Editor above is left
+          untouched; this is its own section. */}
+      <CategoryTargetsPanel items={targetItems} availableCategories={availableTargetCategories} />
+    </>
+  );
 
   return (
     <PageShell width="standard" className="space-y-6">
@@ -454,49 +515,47 @@ export default async function BudgetPage({
         />
       )}
 
-      {/* Ready-to-assign — the "give every dollar a job" reframe. The single
-          canonical summary surface: it's the action, not the recap. The
-          spent-vs-budgeted recap (Budgeted/Spent/Remaining) lives as one
-          progress bar inside BudgetEditor so the numbers can't disagree.
-          Only renders once there's income or a budget for the month. */}
-      {/* Pay-period overlay (Spec 3, Tier A) — live month only. */}
-      {viewingCurrentMonth && (
-        <PayPeriodCard
-          initialSchedule={paySchedule}
-          monthlyExpectedCents={budgetableIncome}
-          todayIso={todayIso}
-        />
+      {/* Inline target editing (2026-06-12) — the sole editing surface for
+          income + method targets; /app/settings/budget redirects here. The
+          editors broadcast targets-refresh events so the self-fetching
+          method dashboards above reconcile after a save. Renders nothing
+          without a completed setup. */}
+      <BudgetTargetsSection ctx={methodCtx} />
+
+      {/* Classic category tools. For a COMPLETED mapping-table method
+          (zero-based / 50/30/20 / custom / envelope) the method section above
+          IS the budget — its buckets live in the method tables and never seed
+          `categories`/`budgets`, so when the user has no classic budget rows
+          this month an open empty grid reads as unfinished setup and appears
+          to contradict the method view (2026-06-12). Demote it behind a
+          disclosure instead; users who deliberately run both layers (any
+          classic row this month) keep both expanded. Plan-ahead is exempt —
+          this grid IS that method's day-to-day surface. */}
+      {collapseClassicTools ? (
+        // A ?cover= deep link targets the classic editor — arrive expanded.
+        <details
+          open={cover ? true : undefined}
+          className="group rounded-2xl border border-stone-200/70 dark:border-white/8 bg-white dark:bg-ink-800 shadow-sm"
+        >
+          <summary className="cursor-pointer list-none px-5 py-4 flex items-center justify-between min-h-[44px]">
+            <span>
+              <span className="text-sm font-bold text-brand-black dark:text-ink-50">
+                Category budgets (optional)
+              </span>
+              <span className="block text-xs text-gray-500 dark:text-ink-50/65 mt-0.5">
+                Your method already tracks spending above. Open this to ALSO set classic
+                per-category monthly limits with rollover — an extra layer, not required.
+              </span>
+            </span>
+            <span aria-hidden className="text-gray-400 transition-transform group-open:rotate-90">›</span>
+          </summary>
+          <div className="px-0 pb-5 pt-1 space-y-6 border-t border-stone-100 dark:border-white/8 [&>*]:mx-5">
+            {classicTools}
+          </div>
+        </details>
+      ) : (
+        classicTools
       )}
-
-      <ReadyToAssign
-        incomeCents={budgetableIncome}
-        receivedCents={totalIncome}
-        budgetedCents={totalBudgeted}
-        upcomingCents={upcomingReserved.totalCents}
-        upcomingLabels={upcomingReserved.labels}
-        // "Give every dollar a job" is zero-based vocabulary — pages framed
-        // for another method get neutral copy under their method section.
-        methodTone={method === null || method === "zero_based" ? "zero_based" : "neutral"}
-      />
-
-      <BudgetEditor
-        budgets={expenseBudgets}
-        incomeBudgets={incomeBudgets}
-        allCategories={allCategories}
-        spendByCat={spendByCat}
-        prevSpendByCat={prevSpendByCat}
-        incomeByCat={incomeByCat}
-        totalBudgeted={totalBudgeted}
-        totalSpent={totalSpent}
-        month={activeMonth}
-        monthStart={monthStart}
-        coverCategoryId={cover}
-      />
-
-      {/* Sinking funds — per-category savings targets with a suggested monthly
-          set-aside. Progress tracks the rollover carry. Editor above is left
-          untouched; this is its own section. */}
-      <CategoryTargetsPanel items={targetItems} availableCategories={availableTargetCategories} />
     </PageShell>
   );
 }

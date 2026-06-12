@@ -75,7 +75,7 @@ export async function dbReplaceZeroBasedCategories(
   return categories.reduce((sum, c) => sum + c.monthlyBudgetCents, 0);
 }
 
-// ── Gap 13: post-setup category CRUD (/app/settings/budget) ─────────────────
+// ── Gap 13: post-setup category CRUD (inline on /app/budget) ────────────────
 // Unlike the onboarding clean-replace above, these operate on individual rows
 // so existing transaction mappings survive an edit. Deletes are SOFT — see
 // migration 0094; mappings keep their category_id and the spend aggregation

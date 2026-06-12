@@ -55,7 +55,7 @@ beforeEach(() => {
 
 describe("projectFromMetrics", () => {
   it("compounds principal at expected/low/high rates", () => {
-    // 100 shares Ã— $10 = $1,000 = 100,000 cents
+    // 100 shares × $10 = $1,000 = 100,000 cents
     // CAGR 10% (1000 bps), stdev 15% (1500 bps)
     const p = projectFromMetrics(100, 1000, 1000, 1500, [10]);
     expect(p).toHaveLength(1);

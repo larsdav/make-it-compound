@@ -8,6 +8,13 @@ only if its rationale stops being true.
 
 ## What mobile has (full inventory)
 
+**2026-06-12 parity audit additions:** category savings targets (sinking
+funds — budget category sheet, `GET/PUT/DELETE /api/budget/targets`),
+Interest Paid screen (`(app)/interest.tsx`, `GET /api/interest`, incl. Set
+APR + 1098 entry + payoff what-if on shared `amortize`), stale-subscription
+snooze ("Still active" in the override sheet, op `snooze_stale`), and
+one-tap "Always use this category" rule learning (PATCH `createRule`).
+
 **Consumer:** dashboard (insights rail, weekly AI insight + win, coach action
 items/goal proposals, net-worth stat, notification bell with unread badge,
 quick-links rail; accounts moved off the dashboard 2026-06-10 — only a

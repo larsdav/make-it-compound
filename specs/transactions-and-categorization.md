@@ -87,6 +87,13 @@ be confused.
   `lib/categories/apply-rules.ts` — Server Action and REST mirror both call it,
   and it uses the SAME `matchRule` logic as Plaid sync (a previous divergent
   fork made "Apply rules" disagree with sync — don't re-fork it).
+- The categorize-time auto-learn ("make this a rule": entity-keyed vs legacy
+  pattern-keyed rule upsert + household back-apply, payment-network amount
+  binding) is shared in `lib/mutations/category-rule-learn.ts` (2026-06-12) —
+  the `updateTransactionCategory` Server Action (`applyToAll`) and
+  `PATCH /api/transactions/[id]` (`createRule: true`) both call it.
+  Best-effort by contract: a rule-write failure never fails the category
+  change itself.
 
 ### Default category rules (re-seed behavior)
 - The default-rule seed runs on **every login**, not just first login. Without a

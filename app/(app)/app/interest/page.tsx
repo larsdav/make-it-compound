@@ -3,10 +3,13 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getRequestUser } from "@/lib/auth/request-user";
 import { getEnvAsync } from "@/lib/cf-context";
-import { ledgerForUser } from "@/lib/db/ledger";
-import { ensureSystemCategories } from "@/lib/categories/system";
-import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
-import { getTaxInputs } from "@/lib/tax/inputs";
+import {
+  getInterestSummary,
+  kindToDebtType,
+  REFI_THRESHOLD_BPS,
+  BT_THRESHOLD_BPS,
+  type InterestKind,
+} from "@/lib/interest/summary";
 import { Inline1098Form, ManualAprForm, PayoffSlider } from "./InterestClient";
 import PageShell from "@/components/app/PageShell";
 import PageHeader from "@/components/app/PageHeader";
@@ -22,31 +25,6 @@ function monthLabel(ym: string): string {
   return new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString("en-US", { month: "short", year: "numeric", timeZone: "UTC" });
 }
 
-// Map account.subtype → tax-deductibility bucket.
-// Mortgage interest is deductible on Schedule A; student loan interest is an
-// above-the-line adjustment (up to $2,500). CC + auto + everything else is
-// personal interest and non-deductible.
-type InterestKind = "mortgage" | "student" | "credit_card" | "auto" | "other";
-function classifySubtype(type: string | null, subtype: string | null): InterestKind {
-  if (subtype === "mortgage" || subtype === "home equity") return "mortgage";
-  if (subtype === "student") return "student";
-  if (subtype === "credit card" || type === "credit") return "credit_card";
-  if (subtype === "auto") return "auto";
-  return "other";
-}
-
-// debts.type uses different vocabulary than account.subtype — translate so
-// the inline "Set APR" form creates a debt row of the right kind.
-function kindToDebtType(k: InterestKind): string {
-  switch (k) {
-    case "mortgage":    return "mortgage";
-    case "student":     return "student_loan";
-    case "credit_card": return "credit_card";
-    case "auto":        return "auto";
-    default:            return "other";
-  }
-}
-
 const KIND_META: Record<InterestKind, { label: string; tone: string; barColor: string; deductible: string | null }> = {
   mortgage:    { label: "Mortgage",       tone: "text-indigo-700 dark:text-indigo-300", barColor: "bg-indigo-400", deductible: "Deductible on Schedule A (1098 Box 1)" },
   student:     { label: "Student loans",  tone: "text-sky-700 dark:text-sky-300",       barColor: "bg-sky-400",     deductible: "Above-the-line, up to $2,500/yr (1098-E)" },
@@ -55,202 +33,35 @@ const KIND_META: Record<InterestKind, { label: string; tone: string; barColor: s
   other:       { label: "Other interest", tone: "text-gray-700 dark:text-ink-50/80",   barColor: "bg-gray-400",   deductible: null },
 };
 
-// Static thresholds (no live rate feed). Refi only pays for itself well above
-// the prevailing mortgage rate; balance-transfer cards top out around 22% on
-// the back end so anything above that wants a 0% intro card.
-const REFI_THRESHOLD_BPS = 700;   // 7.00% mortgage
-const BT_THRESHOLD_BPS   = 2200;  // 22.00% credit card
-
 export default async function InterestPage() {
   const user = await getRequestUser();
   if (!user) redirect("/login");
 
   const env = await getEnvAsync();
-  const { interestId } = await ensureSystemCategories(user.id, env);
-
   const now = new Date();
-  const thisYear = now.getUTCFullYear();
-  const yearStart = `${thisYear}-01-01`;
-  const yearEnd   = `${thisYear}-12-31`;
-  const trailingStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 12, 1))
-    .toISOString().slice(0, 10);
+
+  // Shared aggregation — same data source as GET /api/interest (mobile).
+  const summary = await getInterestSummary(user.id, env, now);
+  const {
+    year: thisYear,
+    ytdCents,
+    lastYearCents,
+    lifetimeCents,
+    joinedAt,
+    monthsElapsed,
+    projectedYearCents,
+    householdMonthlyIncomeCents,
+    monthly,
+    accounts: perAccountEnriched,
+    byKind,
+    recentCharges: txns,
+    taxInputs,
+  } = summary;
+
   const lastYear = thisYear - 1;
-  const lastYearStart = `${lastYear}-01-01`;
-  const lastYearEnd   = `${lastYear}-12-31`;
   const thisMonth = `${thisYear}-${String(now.getUTCMonth() + 1).padStart(2, "0")}`;
   const lastMonthDate = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1));
   const lastMonth = `${lastMonthDate.getUTCFullYear()}-${String(lastMonthDate.getUTCMonth() + 1).padStart(2, "0")}`;
-
-  const scope = await getHouseholdReadScope(user.id, env);
-  const sc1 = householdScopeSql(scope, "user_id");
-  const sc2 = householdScopeSql(scope, "user_id");
-  const sc3 = householdScopeSql(scope, "user_id");
-  const sc4 = householdScopeSql(scope, "user_id");
-  const sc5 = householdScopeSql(scope, "user_id");
-  const sc6 = householdScopeSql(scope, "user_id");
-  const sc7 = householdScopeSql(scope, "user_id");
-
-  // Profile aggregate (household income + earliest join date) and tax inputs
-  // are both independent of the ledger queries — fold into the parallel
-  // block so they don't extend TTFB.
-  const idsPh = scope.userIds.map(() => "?").join(",");
-
-  const [ytdRow, lastYearRow, monthlyRes, txnsRes, perAccountRes, lifetimeRow, perKindMonthlyRes, profileAgg, taxInputs] = await Promise.all([
-    ledgerForUser(user.id, env).prepare(
-      `SELECT COALESCE(SUM(amount_cents), 0) AS total
-       FROM transactions
-       WHERE ${sc1.whereClause} AND category_id = ? AND date >= ? AND date <= ?`,
-    ).bind(...sc1.binds, interestId, yearStart, yearEnd).first<{ total: number }>(),
-    ledgerForUser(user.id, env).prepare(
-      `SELECT COALESCE(SUM(amount_cents), 0) AS total
-       FROM transactions
-       WHERE ${sc2.whereClause} AND category_id = ? AND date >= ? AND date <= ?`,
-    ).bind(...sc2.binds, interestId, lastYearStart, lastYearEnd).first<{ total: number }>(),
-    ledgerForUser(user.id, env).prepare(
-      `SELECT substr(date, 1, 7) AS ym, SUM(amount_cents) AS total
-       FROM transactions
-       WHERE ${sc3.whereClause} AND category_id = ? AND date >= ?
-       GROUP BY ym ORDER BY ym ASC`,
-    ).bind(...sc3.binds, interestId, trailingStart).all<{ ym: string; total: number }>(),
-    ledgerForUser(user.id, env).prepare(
-      `SELECT date, merchant_name, name, amount_cents, account_id
-       FROM transactions
-       WHERE ${sc4.whereClause} AND category_id = ?
-       ORDER BY date DESC LIMIT 50`,
-    ).bind(...sc4.binds, interestId).all<{
-      date: string; merchant_name: string | null; name: string;
-      amount_cents: number; account_id: string | null;
-    }>(),
-    // Per-account YTD totals — drives the breakdown card.
-    ledgerForUser(user.id, env).prepare(
-      `SELECT account_id, SUM(amount_cents) AS total
-       FROM transactions
-       WHERE ${sc5.whereClause} AND category_id = ? AND date >= ? AND date <= ?
-       GROUP BY account_id`,
-    ).bind(...sc5.binds, interestId, yearStart, yearEnd).all<{ account_id: string | null; total: number }>(),
-    // Lifetime — every interest charge ever recorded. Combined with profile
-    // created_at this becomes the "since you joined Compound" number.
-    ledgerForUser(user.id, env).prepare(
-      `SELECT COALESCE(SUM(amount_cents), 0) AS total
-       FROM transactions
-       WHERE ${sc6.whereClause} AND category_id = ?`,
-    ).bind(...sc6.binds, interestId).first<{ total: number }>(),
-    // Per-(kind, month) totals — drives the stacked monthly bars. We compute
-    // kind in app code (cross-DB) so the SQL just groups by month + account.
-    ledgerForUser(user.id, env).prepare(
-      `SELECT substr(date, 1, 7) AS ym, account_id, SUM(amount_cents) AS total
-       FROM transactions
-       WHERE ${sc7.whereClause} AND category_id = ? AND date >= ?
-       GROUP BY ym, account_id`,
-    ).bind(...sc7.binds, interestId, trailingStart).all<{ ym: string; account_id: string | null; total: number }>(),
-    env.DB_CORE
-      .prepare(
-        `SELECT COALESCE(SUM(monthly_income_cents), 0) AS income,
-                MIN(created_at) AS joined
-         FROM profiles WHERE id IN (${idsPh})`,
-      )
-      .bind(...scope.userIds)
-      .first<{ income: number; joined: string | null }>(),
-    getTaxInputs(user.id, thisYear, env),
-  ]);
-
-  const ytdCents       = ytdRow?.total ?? 0;
-  const lastYearCents  = lastYearRow?.total ?? 0;
-  const monthly        = monthlyRes.results ?? [];
-  const rawTxns        = txnsRes.results ?? [];
-  const perAccount     = perAccountRes.results ?? [];
-  const lifetimeCents  = lifetimeRow?.total ?? 0;
-  const perKindMonthly = perKindMonthlyRes.results ?? [];
-
-  const accountIds = Array.from(new Set([
-    ...rawTxns.map(t => t.account_id),
-    ...perAccount.map(p => p.account_id),
-    ...perKindMonthly.map(p => p.account_id),
-  ].filter(Boolean) as string[]));
-
-  // Account metadata (cross-DB; can't JOIN) — name, institution, type, subtype.
-  // Pull APR + the existing debts.id for any account linked to a tracked debt.
-  // current_balance_cents drives the effective-APR back-calc + the payoff
-  // slider. We also fetch profile.created_at for the "since you joined" line.
-  const accountMap = new Map<string, {
-    name: string; institution_name: string | null;
-    type: string | null; subtype: string | null;
-    balance_cents: number;
-    apr_basis_points: number | null;
-    debt_id: string | null;
-  }>();
-  if (accountIds.length > 0) {
-    const placeholders = accountIds.map(() => "?").join(", ");
-    const acctSc = householdScopeSql(scope, "a.user_id");
-    const { results: acctRows } = await env.DB_CORE
-      .prepare(
-        `SELECT a.id, a.name, a.institution_name, a.type, a.subtype, a.current_balance_cents,
-                d.id AS debt_id, d.apr_basis_points
-           FROM accounts a
-           LEFT JOIN debts d ON d.account_id = a.id
-          WHERE a.id IN (${placeholders}) AND ${acctSc.whereClause}`,
-      )
-      .bind(...accountIds, ...acctSc.binds)
-      .all<{
-        id: string; name: string; institution_name: string | null;
-        type: string | null; subtype: string | null;
-        current_balance_cents: number;
-        debt_id: string | null;
-        apr_basis_points: number | null;
-      }>();
-    for (const a of acctRows ?? []) {
-      accountMap.set(a.id, {
-        name: a.name, institution_name: a.institution_name,
-        type: a.type, subtype: a.subtype,
-        balance_cents: a.current_balance_cents,
-        // apr_basis_points has DEFAULT 0 — treat 0 as "not set".
-        apr_basis_points: a.apr_basis_points && a.apr_basis_points > 0 ? a.apr_basis_points : null,
-        debt_id: a.debt_id ?? null,
-      });
-    }
-  }
-
-  const householdMonthlyIncomeCents = profileAgg?.income ?? 0;
-  const joinedAt = profileAgg?.joined ?? null;
-
-  const txns = rawTxns.map(t => {
-    const meta = t.account_id ? accountMap.get(t.account_id) : undefined;
-    return {
-      ...t,
-      account_name:     meta?.name ?? null,
-      institution_name: meta?.institution_name ?? null,
-    };
-  });
-
-  // Per-account totals enriched with metadata + kind. We compute effective
-  // APR if the user hasn't set one explicitly: (annualized_interest /
-  // current_balance). Imperfect because balance moves through the year — we
-  // flag it as "est." in the UI so users know it's a back-calc.
-  const perAccountEnriched = perAccount
-    .map((p) => {
-      const meta = p.account_id ? accountMap.get(p.account_id) : undefined;
-      const kind = classifySubtype(meta?.type ?? null, meta?.subtype ?? null);
-      const monthsElapsedLocal = now.getUTCMonth() + 1;
-      const annualizedCents = monthsElapsedLocal > 0
-        ? (p.total / monthsElapsedLocal) * 12 : p.total;
-      const balance = Math.abs(meta?.balance_cents ?? 0);
-      const explicitBps = meta?.apr_basis_points ?? null;
-      const effectiveBps = !explicitBps && balance > 0
-        ? Math.round((annualizedCents / balance) * 10000)
-        : null;
-      return {
-        accountId:  p.account_id,
-        name:       meta?.name ?? "Unlinked",
-        institution: meta?.institution_name ?? null,
-        kind,
-        cents:      p.total,
-        annualizedCents,
-        balanceCents: balance,
-        aprBps:     explicitBps,
-        effectiveAprBps: effectiveBps,
-        debtId:     meta?.debt_id ?? null,
-      };
-    });
 
   // ── Rank #1: by dollars (where the actual interest is going)
   const perAccountByDollars = [...perAccountEnriched].sort((a, b) => b.cents - a.cents);
@@ -261,33 +72,11 @@ export default async function InterestPage() {
     .filter((p) => (p.aprBps ?? p.effectiveAprBps ?? 0) > 0 && p.balanceCents > 0)
     .sort((a, b) => (b.aprBps ?? b.effectiveAprBps ?? 0) - (a.aprBps ?? a.effectiveAprBps ?? 0));
 
-  // Per-kind rollup for the deductibility callout.
-  const byKind: Record<InterestKind, number> = {
-    mortgage: 0, student: 0, credit_card: 0, auto: 0, other: 0,
-  };
-  for (const p of perAccountEnriched) byKind[p.kind] += p.cents;
-
-  // Per-(month, kind) grid for the stacked monthly bars. We re-walk
-  // perKindMonthly and use accountMap to classify each row.
-  const stackedByMonth = new Map<string, Record<InterestKind, number>>();
-  for (const m of monthly) {
-    stackedByMonth.set(m.ym, { mortgage: 0, student: 0, credit_card: 0, auto: 0, other: 0 });
-  }
-  for (const row of perKindMonthly) {
-    const bucket = stackedByMonth.get(row.ym);
-    if (!bucket) continue;
-    const meta = row.account_id ? accountMap.get(row.account_id) : undefined;
-    const kind = classifySubtype(meta?.type ?? null, meta?.subtype ?? null);
-    bucket[kind] += row.total;
-  }
-
   const topAccount = perAccountByDollars[0];
-  const monthsElapsed = now.getUTCMonth() + 1;
-  const projectedYearCents = monthsElapsed > 0 ? Math.round((ytdCents / monthsElapsed) * 12) : ytdCents;
 
   // MoM delta — current month vs prior month from the trailing series.
-  const thisMonthCents = monthly.find((m) => m.ym === thisMonth)?.total ?? 0;
-  const lastMonthCents = monthly.find((m) => m.ym === lastMonth)?.total ?? 0;
+  const thisMonthCents = monthly.find((m) => m.ym === thisMonth)?.totalCents ?? 0;
+  const lastMonthCents = monthly.find((m) => m.ym === lastMonth)?.totalCents ?? 0;
   const momDelta       = thisMonthCents - lastMonthCents;
   const momPct         = lastMonthCents > 0 ? (momDelta / lastMonthCents) * 100 : 0;
 
@@ -302,7 +91,7 @@ export default async function InterestPage() {
   const annualReturn    = 0.07;
   const oppCostCents    = Math.round(projectedYearCents * Math.pow(1 + annualReturn, yearsCompounded));
 
-  const maxMonth = Math.max(1, ...monthly.map((m) => m.total));
+  const maxMonth = Math.max(1, ...monthly.map((m) => m.totalCents));
   const hasData = ytdCents > 0 || monthly.length > 0;
 
   // Refi / balance-transfer surfaces — high-rate accounts the user is paying
@@ -575,17 +364,17 @@ export default async function InterestPage() {
               {monthly.length === 0 ? (
                 <p className="text-xs text-gray-400 italic">No data yet for this window.</p>
               ) : monthly.map((m) => {
-                const stack = stackedByMonth.get(m.ym);
+                const stack = m.byKind;
                 const order: InterestKind[] = ["credit_card", "mortgage", "student", "auto", "other"];
                 return (
                   <div key={m.ym} className="flex-1 flex flex-col items-center gap-1.5 min-w-0">
                     <div
                       className="w-full flex flex-col-reverse rounded-t-sm overflow-hidden"
-                      style={{ height: `${Math.max(2, (m.total / maxMonth) * 100)}%` }}
-                      title={`${monthLabel(m.ym)}: ${fmt(m.total)}`}
+                      style={{ height: `${Math.max(2, (m.totalCents / maxMonth) * 100)}%` }}
+                      title={`${monthLabel(m.ym)}: ${fmt(m.totalCents)}`}
                     >
-                      {stack && order.map((k) => {
-                        const h = m.total > 0 ? (stack[k] / m.total) * 100 : 0;
+                      {order.map((k) => {
+                        const h = m.totalCents > 0 ? (stack[k] / m.totalCents) * 100 : 0;
                         if (h === 0) return null;
                         return <div key={k} className={KIND_META[k].barColor} style={{ height: `${h}%` }} />;
                       })}
@@ -608,13 +397,13 @@ export default async function InterestPage() {
                   <div key={`${t.date}-${i}`} className="flex items-center gap-3 px-5 py-3">
                     <div className="flex-1 min-w-0">
                       <p className="text-sm font-medium text-brand-black dark:text-ink-50 truncate">
-                        {t.merchant_name ?? t.name}
+                        {t.merchant}
                       </p>
                       <p className="text-xs text-gray-400 truncate">
-                        {t.institution_name ? `${t.institution_name} · ` : ""}{t.account_name ?? "Account"} · {t.date}
+                        {t.institutionName ? `${t.institutionName} · ` : ""}{t.accountName ?? "Account"} · {t.date}
                       </p>
                     </div>
-                    <span className="text-sm font-semibold text-rose-600 shrink-0">{fmtCents(t.amount_cents)}</span>
+                    <span className="text-sm font-semibold text-rose-600 shrink-0">{fmtCents(t.amountCents)}</span>
                   </div>
                 ))}
               </div>

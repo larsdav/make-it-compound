@@ -4,6 +4,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { fmtCentsRound } from "@/lib/format";
 import type { FiftyThirtyTwentyBucketWire } from "@/schemas/api/responses";
+import { notifyTargetsSaved } from "./targets-refresh";
 
 const BUCKETS: { key: FiftyThirtyTwentyBucketWire; label: string }[] = [
   { key: "needs",   label: "Needs" },
@@ -75,6 +76,7 @@ export default function FiftyThirtyTwentyTargetsEditor({
         return;
       }
       toast.success("Percentage split updated");
+      notifyTargetsSaved();
     } catch {
       toast.error("Couldn't reach the server. Please try again.");
     } finally {
@@ -107,6 +109,7 @@ export default function FiftyThirtyTwentyTargetsEditor({
         return;
       }
       toast.success("Categories updated");
+      notifyTargetsSaved();
     } catch {
       toast.error("Couldn't reach the server. Please try again.");
     } finally {

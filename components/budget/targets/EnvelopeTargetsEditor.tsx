@@ -4,6 +4,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { fmtCentsRound } from "@/lib/format";
 import { parseDollarsToCents, centsToDollarInput } from "./currency";
+import { notifyTargetsSaved } from "./targets-refresh";
 
 interface EnvelopeDraft {
   id: string;
@@ -74,6 +75,7 @@ export default function EnvelopeTargetsEditor({
           ? "Envelope updated — new funding starts next month"
           : "Envelope updated",
       );
+      notifyTargetsSaved();
     } catch {
       toast.error("Couldn't reach the server. Please try again.");
     } finally {
@@ -94,6 +96,7 @@ export default function EnvelopeTargetsEditor({
       }
       setEnvelopes((prev) => prev.filter((e) => e.id !== draft.id));
       toast.success("Envelope archived");
+      notifyTargetsSaved();
     } catch {
       toast.error("Couldn't reach the server. Please try again.");
     } finally {
@@ -125,6 +128,7 @@ export default function EnvelopeTargetsEditor({
       setNewName("");
       setNewFundingInput("");
       toast.success("Envelope added");
+      notifyTargetsSaved();
     } catch {
       toast.error("Couldn't reach the server. Please try again.");
     } finally {

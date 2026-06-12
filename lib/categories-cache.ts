@@ -7,6 +7,15 @@
  * Pulling the list once into KV with a 1-hour TTL eliminates a D1 round
  * trip on the hot path.
  *
+ * ARCHIVED CATEGORIES ARE INCLUDED (v4, 2026-06-12). Archiving is the
+ * non-destructive retire path — historical transactions keep their
+ * category_id — so id→name/icon resolution MUST still work for archived
+ * rows or every old transaction in an archived category renders as
+ * "Uncategorized" (the 2026-06-12 incident). Surfaces that OFFER categories
+ * (pickers, budget add, AI prompt lists) filter via `activeCategories()` /
+ * `getActiveCategoriesForScope()`; surfaces that RESOLVE a category_id use
+ * the full list.
+ *
  * Invalidation: on every mutating server action that touches categories,
  * call `invalidateCategoriesForUser(userId, env)`. The settings page +
  * Plaid sync paths don't read this cache (they read D1 directly for
@@ -36,14 +45,16 @@ export interface CategoryLite {
 }
 
 function key(userId: string): string {
-  // Bumped to v3 when flow_role was added — v2 entries lack the field, so a
-  // bump forces recompute instead of serving rows with flow_role=undefined.
-  return `categories:${userId}:v3`;
+  // v3 → v4: archived categories are now INCLUDED (with is_archived set) so
+  // historical transactions in archived categories still resolve. v3 entries
+  // were active-only, so a bump forces recompute.
+  return `categories:${userId}:v4`;
 }
 
 /**
- * Read-through KV cache. Returns ACTIVE (non-archived) categories sorted
- * by sort_order.
+ * Read-through KV cache. Returns ALL of the user's categories (including
+ * archived — see module doc) sorted by sort_order. Filter with
+ * `activeCategories()` before offering them in a picker.
  */
 export async function getCategoriesForUser(
   userId: string,
@@ -77,7 +88,6 @@ export async function getCategoriesForUser(
     }>();
 
   const list: CategoryLite[] = (results ?? [])
-    .filter((r) => r.is_archived === 0)
     .map((r) => ({
       id:         r.id,
       name:       r.name,
@@ -132,12 +142,41 @@ export async function invalidateCategoriesForHousehold(
   log.info("categories_cache_invalidated_household", { householdId, memberCount: ids.length });
 }
 
+/** Active (non-archived) subset, for surfaces that OFFER categories. */
+export function activeCategories(list: CategoryLite[]): CategoryLite[] {
+  return list.filter((c) => !c.is_archived);
+}
+
 /**
- * Household-aware variant: returns the merged categories list across
- * every user id in the given scope. Each member keeps their own
- * category list — the combined household view just unions them so a
- * member's dashboard can render the owner's category icons against
- * the owner's transactions. Reuses per-user KV caches.
+ * Dedup by case-insensitive name — first copy wins. Household members each
+ * have their own seeded default set, so an un-deduped household picker
+ * would show "Groceries" once per member.
+ */
+export function dedupeByName(list: CategoryLite[]): CategoryLite[] {
+  const seen = new Set<string>();
+  const out: CategoryLite[] = [];
+  for (const c of list) {
+    const key = c.name.trim().toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(c);
+  }
+  return out;
+}
+
+/** Picker-ready subset: active only, household-deduped. */
+export function pickerCategories(list: CategoryLite[]): CategoryLite[] {
+  return dedupeByName(activeCategories(list));
+}
+
+/**
+ * Household-aware variant: returns the FULL merged categories list across
+ * every user id in the given scope — every member's rows, archived
+ * included, NO dedup. This is the resolution list: building an id→category
+ * map from anything narrower silently renders some members' (or archived)
+ * transactions as "Uncategorized". Reuses per-user KV caches.
+ *
+ * For pickers use `getActiveCategoriesForScope` instead.
  */
 export async function getCategoriesForScope(
   userIds: string[],
@@ -146,20 +185,21 @@ export async function getCategoriesForScope(
   const lists = await Promise.all(
     userIds.map((uid) => getCategoriesForUser(uid, env)),
   );
-  const merged = lists.flat();
+  return lists.flat();
+}
 
-  // Categories are per-user — each household member has their own
-  // default set seeded on signup. Without dedup, the household view
-  // would show "Groceries" twice (one row per member). Dedup by
-  // case-insensitive name; the first user's copy wins so category_id
-  // references stay stable for that user's own transactions.
-  const seen = new Set<string>();
-  const out: CategoryLite[] = [];
-  for (const c of merged) {
-    const key = c.name.trim().toLowerCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push(c);
-  }
-  return out;
+/**
+ * Picker variant: active categories only, deduped across the household.
+ *
+ * Categories are per-user — each household member has their own default
+ * set seeded on signup. Without dedup, a household picker would show
+ * "Groceries" twice (one row per member). Dedup by case-insensitive name;
+ * the first user's copy wins so category_id references stay stable for
+ * that user's own transactions.
+ */
+export async function getActiveCategoriesForScope(
+  userIds: string[],
+  env:     CompoundEnv,
+): Promise<CategoryLite[]> {
+  return pickerCategories(await getCategoriesForScope(userIds, env));
 }

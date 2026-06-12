@@ -1550,3 +1550,43 @@ detail: specs/budget-methods.md §Envelope Coach surfaces + Post-setup edits):
 - **Transactions** — per-row `methodBucket` chips now also arrive for
   envelope users (server-side change to GET /api/transactions; no client
   work).
+
+---
+
+## 2026-06-12 parity-audit pass (web feature-audit follow-up)
+
+A full-feature audit found four web surfaces with no REST mirror / mobile
+counterpart and no parity-gaps row. All four were closed in one pass:
+
+1. **Category savings targets** (sinking funds, migration 0059) —
+   `GET/PUT/DELETE /api/budget/targets` (shared writes in
+   `lib/mutations/category-targets.ts`; GET returns server-computed progress,
+   savedCents = current-month rollover carry). Mobile: "Savings target"
+   section in the budget screen's category sheet (`(app)/budget.tsx`
+   CategorySheet) — progress bar, suggested monthly, editor with optional
+   DateField deadline, remove. Query key `queryKeys.budget.targets`.
+2. **Interest Paid** — web page aggregation extracted to
+   `lib/interest/summary.ts`, exposed as `GET /api/interest`
+   (`interestSummaryResponseSchema`). Mobile screen `(app)/interest.tsx`
+   (hidden tab + Settings → Money row): stat cards, biggest-source card with
+   payoff what-if (chips + shared `amortize` from `utils/payoff.ts`, jest
+   sync-guarded against web's `lib/interest/payoff.ts` like brand.ts),
+   by-account list with Set APR sheet (upserts a debts row — web
+   ManualAprForm parity), avalanche payoff order, 1098 entry sheet
+   (PUT /api/tax-inputs accepts dollar strings on the *Cents fields),
+   stacked 13-month chart (`interestKindColors` in constants/colors.ts),
+   recent charges.
+3. **Stale-subscription snooze** — op `snooze_stale` added to
+   `POST /api/recurring/overrides` (requires `frequencyMonths`); the
+   RecurringOverrideSheet shows "Still active — hide the alert" when the
+   merchant is stale (subscriptions screen passes `stale`).
+4. **One-tap rule learning** — `createRule: true` on
+   `PATCH /api/transactions/[id]` (shared
+   `lib/mutations/category-rule-learn.ts`, extracted from the web action);
+   transaction detail screen gained "Always use this category for X".
+   `transactionPatchSchema` in `packages/shared/schemas/transaction.ts`
+   carries the new field.
+
+Specs updated: mobile-and-api.md (mirror map rows), budgets-goals-debts.md,
+transactions-and-categorization.md; web-parity-gaps.md inventory notes the
+additions.

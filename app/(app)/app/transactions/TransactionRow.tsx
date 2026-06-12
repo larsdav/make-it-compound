@@ -392,7 +392,7 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
       >
         <MerchantAvatar
           logoUrl={t.merchant_logo_url ?? null}
-          icon={cat?.icon ?? "ðŸ’³"}
+          icon={cat?.icon ?? "💳"}
           color={cat?.color ?? null}
         />
 
@@ -557,6 +557,12 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
                 className="w-full px-3 py-2 border border-stone-200 dark:border-white/5 rounded-xl text-sm bg-white dark:bg-ink-750 text-brand-black dark:text-ink-50 focus:outline-none focus:ring-2 focus:ring-brand-green disabled:opacity-50"
               >
                 <option value="">Uncategorized</option>
+                {/* Archived categories are excluded from the offered list but
+                    historical rows still point at them — pin the current one
+                    so the select doesn't silently display "Uncategorized". */}
+                {categoryId !== "" && !allCategories.some(c => c.id === categoryId) && cat && (
+                  <option value={categoryId}>{cat.icon ? `${cat.icon} ` : ""}{cat.name} (archived)</option>
+                )}
                 <CategoryOptions categories={allCategories} />
               </select>
             </div>

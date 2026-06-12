@@ -155,7 +155,7 @@ CREATE INDEX IF NOT EXISTS idx_transfer_pairs_outflow
 CREATE INDEX IF NOT EXISTS idx_transfer_pairs_inflow
   ON transfer_pairs(inflow_txn_id) WHERE inflow_txn_id IS NOT NULL;
 
--- Migration 0023 â€” account_holdings on compound-ledger.
+-- Migration 0023 — account_holdings on compound-ledger.
 --
 -- Per-user holdings table: one row per (account, symbol) tuple. Drives
 -- the investment-account projection card. Holdings are user-entered
@@ -195,7 +195,7 @@ CREATE INDEX IF NOT EXISTS idx_account_holdings_account
 CREATE INDEX IF NOT EXISTS idx_account_holdings_household
   ON account_holdings(COALESCE(household_id, user_id), symbol);
 
--- One row per (account, symbol) â€” adding more shares of VTSAX should
+-- One row per (account, symbol) — adding more shares of VTSAX should
 -- UPDATE the existing row, not create a duplicate.
 CREATE UNIQUE INDEX IF NOT EXISTS uniq_account_holdings_account_symbol
   ON account_holdings(account_id, symbol);

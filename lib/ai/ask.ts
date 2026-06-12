@@ -28,7 +28,7 @@ import { aiRunGatewayOpts } from "@/lib/ai/gateway";
 import { withUserBudget } from "@/lib/ai/budget";
 import { isAiOptedOut } from "@/lib/ai/opt-out";
 import { DATA_KEYS, dataFetchers, isDataKey, type DataKey } from "@/lib/ai/ask-data";
-import { getCategoriesForScope } from "@/lib/categories-cache";
+import { getActiveCategoriesForScope } from "@/lib/categories-cache";
 import { getHouseholdReadScope } from "@/lib/household";
 import { track } from "@/lib/analytics/track";
 import { getMethodPageContext, type MethodPageContext } from "@/lib/budget-methods/page-context";
@@ -252,7 +252,9 @@ export async function answerQuestion(
 
   try {
     const scope = await getHouseholdReadScope(userId, env);
-    const categories = await getCategoriesForScope(scope.userIds, env);
+    // Active-only: the classifier prompt lists the categories the user can
+    // act on — archived ones would steer answers toward dead categories.
+    const categories = await getActiveCategoriesForScope(scope.userIds, env);
     const categoryNames = categories.map((c) => c.name);
 
     const classification = await classifyQuestion(question, categoryNames, userId, env);
