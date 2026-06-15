@@ -49,7 +49,7 @@ export interface CoachPlan {
 export const COACH_PLANS: CoachPlan[] = [
   { plan: "starter", name: "Starter", priceUsd: 79,  clientLimit: 10,      includedSponsoredSeats: 10, clients: "up to 10 clients", cap: "Up to 10 clients", description: "Solo practitioners getting started — the app included for every client." },
   { plan: "growth",  name: "Growth",  priceUsd: 159, clientLimit: 30,      includedSponsoredSeats: 30, clients: "up to 30 clients", cap: "Up to 30 clients", description: "A growing book of business.", featured: true },
-  { plan: "pro",     name: "Pro",     priceUsd: 299, clientLimit: 100_000, includedSponsoredSeats: 60, clients: "unlimited clients", cap: "Unlimited Clients", description: "Full practice with a team or large roster." },
+  { plan: "pro",     name: "Pro",     priceUsd: 299, clientLimit: 100_000, includedSponsoredSeats: 50, clients: "unlimited clients", cap: "Unlimited Clients", description: "Full practice with a team or large roster." },
 ];
 
 /**
@@ -62,7 +62,7 @@ export const COACH_PLANS: CoachPlan[] = [
  * and below $4 a roster of heavy 8-account users goes underwater after the
  * Stripe fee and support load.
  */
-export const COACH_SEAT_OVERAGE_USD = 6;
+export const COACH_SEAT_OVERAGE_USD = 10;
 
 /** Keyed lookup by plan enum. */
 export const COACH_PLAN_BY_KEY: Record<CoachSubscriptionPlan, CoachPlan> = COACH_PLANS.reduce(

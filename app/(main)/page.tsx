@@ -12,6 +12,7 @@ import {
   TRIAL_DAYS,
   COACH_TIERS,
 } from "./_home/pricing-constants";
+import { COACH_SEAT_OVERAGE_USD } from "@/lib/coach/plans";
 
 export const metadata: Metadata = {
   title: {
@@ -483,7 +484,8 @@ function PricingSection() {
               )}
               <h3 className="text-xl font-bold text-brand-black mb-1">{tier.name}</h3>
               <p className="text-sm text-gray-500 mb-1">{tier.cap}</p>
-              <p className="text-sm font-semibold text-brand-green mb-6">{tier.includedSponsoredSeats} sponsored client seats included</p>
+              <p className="text-sm font-semibold text-brand-green mb-1">{tier.includedSponsoredSeats} sponsored client seats included</p>
+              <p className="text-xs text-gray-400 mb-6">+${COACH_SEAT_OVERAGE_USD}/mo per extra seat</p>
               <p className="mb-2">
                 <span className="text-5xl font-bold text-brand-black">${tier.priceUsd}</span>
                 <span className="text-gray-500 text-sm ml-1">/ month</span>
@@ -502,7 +504,7 @@ function PricingSection() {
           Your subscription covers your own Compound app — no separate consumer
           plan needed — and includes <strong>sponsored client seats</strong>: your
           plan covers your clients&apos; app subscriptions, so they never see a bill.
-          Need more? Extra seats are <strong>$6/mo</strong> each, or clients can
+          Need more? Extra seats are <strong>${COACH_SEAT_OVERAGE_USD}/mo</strong> each, or clients can
           subscribe themselves at <strong>${PRICE_MONTHLY_USD}/mo</strong> (or
           <strong> ${PRICE_ANNUAL_USD}/yr</strong>).
         </p>
@@ -567,7 +569,7 @@ const FAQ_ITEMS = [
     {
       question: "How does client billing work?",
       answer:
-        `Your coach plan covers the platform for you, including your own Compound app — and it includes sponsored client seats (10 on Starter, 30 on Growth, 60 on Pro). Sponsoring a client covers their Compound subscription, so they never see a bill. Beyond your included seats, extra seats are $6/month each — or a client can subscribe on their own at $${PRICE_MONTHLY_USD}/month (or $${PRICE_ANNUAL_USD}/year).`,
+        `Your coach plan covers the platform for you, including your own Compound app — and it includes sponsored client seats (10 on Starter, 30 on Growth, 50 on Pro). Sponsoring a client covers their Compound subscription, so they never see a bill. Beyond your included seats, extra seats are $${COACH_SEAT_OVERAGE_USD}/month each — or a client can subscribe on their own at $${PRICE_MONTHLY_USD}/month (or $${PRICE_ANNUAL_USD}/year).`,
     },
     {
       question: "What happens if a client cancels or I cancel?",

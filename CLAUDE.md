@@ -884,8 +884,8 @@ STRIPE_ANNUAL_PRICE_ID=              # price_... created in Stripe Dashboard
 # Compound for Coaches — B2B coach price IDs (2026-06-12 repricing; sponsored seats included)
 STRIPE_COACH_STARTER_PRICE_ID=       # $79/mo — up to 10 clients, 10 sponsored seats included
 STRIPE_COACH_GROWTH_PRICE_ID=        # $159/mo — up to 30 clients, 30 sponsored seats included
-STRIPE_COACH_PRO_PRICE_ID=           # $299/mo — unlimited clients, 60 sponsored seats included
-STRIPE_COACH_SEAT_PRICE_ID=          # Sponsored-seat add-on, quantity-billed at $6/seat/mo beyond the included allotment (COACH_SEAT_OVERAGE_USD in lib/coach/plans.ts; floor $4 — COGS note there). Unset = overage sponsorship blocked.
+STRIPE_COACH_PRO_PRICE_ID=           # $299/mo — unlimited clients, 50 sponsored seats included
+STRIPE_COACH_SEAT_PRICE_ID=          # Sponsored-seat add-on, quantity-billed at $10/seat/mo beyond the included allotment (COACH_SEAT_OVERAGE_USD in lib/coach/plans.ts; floor $4 — COGS note there). Unset = overage sponsorship blocked.
 
 # Market data (investment projections)
 FMP_API_KEY=                         # Financial Modeling Prep key. Optional — used as fallback to Yahoo Finance via /stable/profile when Yahoo returns empty. Without it, Yahoo failures surface as "data unavailable" in the projection card. Free Basic tier (250 calls/day) is sufficient.

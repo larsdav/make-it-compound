@@ -91,7 +91,7 @@ export default function Terms() {
             <p>
               The Compound app at <code>/app</code> is available to anyone who
               creates a Compound account and maintains an active subscription —
-              either a consumer subscription (Compound, $12/month or $99/year) or
+              either a consumer subscription (Compound, $12/month or $120/year) or
               an active Compound for Coaches subscription (which includes the
               consumer app). You can sign up at{" "}
               <Link href="/signup">makeitcompound.com/signup</Link>. No invitation

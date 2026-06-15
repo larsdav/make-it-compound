@@ -275,7 +275,7 @@
 		// (the /api/coach/stripe/checkout 500). Coach IDs drive
 		// lib/coach/billing.coachPriceIdForPlan; monthly/annual drive consumer
 		// checkout.
-		"STRIPE_COACH_STARTER_PRICE_ID": "price_1TZyW0QuW6FHaC0ZogUlMSYJ",
+		"STRIPE_COACH_STARTER_PRICE_ID": "price_1TibKTQuW6FHaC0ZF6BRY9V3",
 		"STRIPE_COACH_GROWTH_PRICE_ID":  "price_1TZyWrQuW6FHaC0ZMBAuKdWM",
 		"STRIPE_COACH_PRO_PRICE_ID":     "price_1TZyXSQuW6FHaC0ZLWxvGkZ9",
 		"STRIPE_MONTHLY_PRICE_ID":       "price_1TZyYDQuW6FHaC0ZV3N0PHwF",

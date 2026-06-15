@@ -12,7 +12,7 @@
 
 export const PRICE_MONTHLY_USD = 12;
 
-export const PRICE_ANNUAL_USD  = 99;
+export const PRICE_ANNUAL_USD  = 120;
 
 export const PRICE_ANNUAL_SAVINGS_PCT = Math.round(
   ((PRICE_MONTHLY_USD * 12 - PRICE_ANNUAL_USD) / (PRICE_MONTHLY_USD * 12)) * 100,

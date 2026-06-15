@@ -48,7 +48,7 @@ export default function CheckoutButtons() {
           disabled={busy !== null}
           className="flex-1 px-4 py-3 bg-brand-green dark:bg-pine-deep text-white rounded-xl text-sm font-semibold hover:bg-brand-green/90 transition-colors disabled:opacity-50"
         >
-          {busy === "annual" ? "Opening checkout…" : "Subscribe annual · $108/yr (save 25%)"}
+          {busy === "annual" ? "Opening checkout…" : "Subscribe annual · $120/yr (save 17%)"}
         </button>
       </div>
       {error && (

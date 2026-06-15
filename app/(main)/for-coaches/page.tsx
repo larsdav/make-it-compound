@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { COACH_TIERS } from "@/app/(main)/_home/pricing-constants";
+import { COACH_SEAT_OVERAGE_USD } from "@/lib/coach/plans";
 
 export const metadata: Metadata = {
   title: "Compound for Coaches — your clients' real numbers, right in your corner",
@@ -156,13 +157,14 @@ export default function ForCoachesPage() {
                 <h3 className="text-xl font-bold mb-2">{tier.name}</h3>
                 <p className="text-3xl font-bold text-brand-black mb-1">${tier.priceUsd}<span className="text-base font-normal text-gray-500">/mo</span></p>
                 <p className="text-sm text-gray-600 mb-1">{tier.cap}</p>
-                <p className="text-sm font-semibold text-brand-green mb-6">{tier.includedSponsoredSeats} sponsored client seats included</p>
+                <p className="text-sm font-semibold text-brand-green mb-1">{tier.includedSponsoredSeats} sponsored client seats included</p>
+                <p className="text-xs text-gray-400 mb-6">+${COACH_SEAT_OVERAGE_USD}/mo per extra seat</p>
                 <p className="text-xs text-gray-500 leading-relaxed">{tier.description}</p>
               </div>
             ))}
           </div>
           <p className="text-xs text-gray-500 text-center mt-10 max-w-xl mx-auto">
-            Your coach plan includes your own Compound app, plus sponsored client seats that cover your clients&apos; subscriptions — they never see a bill. Extra seats beyond your allotment are $6/month each, or clients can subscribe themselves at $12/month.
+            Your coach plan includes your own Compound app, plus sponsored client seats that cover your clients&apos; subscriptions — they never see a bill. Extra seats beyond your allotment are ${COACH_SEAT_OVERAGE_USD}/month each, or clients can subscribe themselves at $12/month.
           </p>
         </div>
       </section>
@@ -180,7 +182,7 @@ export default function ForCoachesPage() {
               { q: "Is client financial data secure?",
                 a: "Yes. Bank tokens are encrypted with AES-256-GCM. RLS policies enforce that only the customer, their connected coach, and platform admin can read their rows." },
               { q: "How does client billing work?",
-                a: "Your plan includes sponsored client seats — 10 on Starter, 30 on Growth, 60 on Pro. Sponsoring a client covers their Compound subscription, so they never see a bill. Extra seats beyond your allotment are $6/month each, or a client can subscribe on their own at $12/month. Your own Compound app is always included — you're never double-charged for using the product yourself." },
+                a: `Your plan includes sponsored client seats — 10 on Starter, 30 on Growth, 50 on Pro. Sponsoring a client covers their Compound subscription, so they never see a bill. Extra seats beyond your allotment are $${COACH_SEAT_OVERAGE_USD}/month each, or a client can subscribe on their own at $12/month. Your own Compound app is always included — you're never double-charged for using the product yourself.` },
               { q: "What happens to my clients if I cancel?",
                 a: "Their data is untouched. They keep their Compound account, and clients on a sponsored seat get a 14-day grace period to start their own subscription. The coach connection stays in our records but you lose dashboard access until you resubscribe." },
               { q: "Who can sign up?",

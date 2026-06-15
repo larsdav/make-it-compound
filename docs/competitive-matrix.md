@@ -58,7 +58,7 @@ category→tax-line mapping, pay-schedule modelling, transfer auto-pairing.
 | Client progress tracking | ✅ | 🟡 [verify] | ✅ | Coach action items, goal proposals (client accepts/declines), meeting cadence tracking, cross-client insight signals, client snapshot PDF + compliance export. |
 | White-label / custom branding | 🟡 | ❌ | 🟡 | Coach brand logo on client-facing PDF exports/reports (migration 0033; brand *color* was dropped in 0081). No custom domain, no fully white-labeled client app. |
 | Coach application / approval flow | ✅ | ❌ | ❌ | Public `/coaches/apply` → admin review/approve → credential gate (migration 0079) → coach onboarding checklist. Competitors sell to anyone; Compound curates the directory. |
-| Flat-rate pricing (not per-client) | ✅ | ❌ | ❌ | $79/$159/$299/mo flat, with 10/30/60 sponsored client seats included ($6/seat overage). Monarch for Professionals charges per-client on top of the base [verify]; eMoney is seat-priced at ~$500+/mo. |
+| Flat-rate pricing (not per-client) | ✅ | ❌ | ❌ | $79/$159/$299/mo flat, with 10/30/50 sponsored client seats included ($10/seat overage). Monarch for Professionals charges per-client on top of the base [verify]; eMoney is seat-priced at ~$500+/mo. |
 | Client-facing coach directory | ✅ | ❌ | ❌ | Public find-a-coach directory (`/app/find-a-coach`, KV-cached) + public coach profile pages (`/c/[slug]`) — a client-acquisition channel for coaches, not just a client-management tool. |
 
 ## Compound-Exclusive Advantages
@@ -102,11 +102,11 @@ Acceptable to launch the coach beta without:
 | | Compound | YNAB | Monarch | Monarch for Professionals |
 |-|----------|------|---------|--------------------------|
 | Consumer monthly | $12 | $14.99 [verify] | $14.99 [verify] | N/A |
-| Consumer annual | $99 | $109 [verify] | $99.99 [verify] | N/A |
+| Consumer annual | $120 | $109 [verify] | $99.99 [verify] | N/A |
 | Coach / advisor entry | $79/mo (10 sponsored client seats incl.) | N/A | N/A | $49/mo (+ ~$9/client) [verify] |
 | Coach / advisor mid | $159/mo (30 sponsored client seats incl.) | N/A | N/A | N/A |
-| Coach / advisor top | $299/mo (60 sponsored client seats incl.) | N/A | N/A | N/A |
-| Per-client fee | None within the included seat allotment; $6/seat/mo overage | N/A | N/A | ~$9/client [verify]; eMoney $500+/mo seat |
+| Coach / advisor top | $299/mo (50 sponsored client seats incl.) | N/A | N/A | N/A |
+| Per-client fee | None within the included seat allotment; $10/seat/mo overage | N/A | N/A | ~$9/client [verify]; eMoney $500+/mo seat |
 | Free trial | 14 days | 34 days [verify] | 7 days [verify] | [verify] |
 
 Compound coach math vs Monarch for Professionals at 30 clients: Compound Growth =

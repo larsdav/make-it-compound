@@ -132,7 +132,7 @@ const faqs = [
   {
     question: "How does client billing work?",
     answer:
-      "Coach plans include sponsored client seats (10–60 depending on tier) that cover your clients' Compound subscriptions — they never see a bill. Extra seats are $6/month each, or clients can subscribe themselves at $12/month (or $99/year). Your coach plan also includes your own Compound app.",
+      "Coach plans include sponsored client seats (10–50 depending on tier) that cover your clients' Compound subscriptions — they never see a bill. Extra seats are $10/month each, or clients can subscribe themselves at $12/month (or $120/year). Your coach plan also includes your own Compound app.",
   },
   {
     question: "Can I use Compound just for myself?",

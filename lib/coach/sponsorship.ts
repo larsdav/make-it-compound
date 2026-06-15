@@ -8,7 +8,7 @@
  * household bundle).
  *
  * Seat economics (lib/coach/plans.ts):
- *   - Each plan INCLUDES `includedSponsoredSeats` (10/30/60) in the base
+ *   - Each plan INCLUDES `includedSponsoredSeats` (10/30/50) in the base
  *     price — sponsoring within the allotment never touches Stripe.
  *   - Seats beyond the allotment bill at COACH_SEAT_OVERAGE_USD/seat/mo as a
  *     quantity on the STRIPE_COACH_SEAT_PRICE_ID price attached to the
