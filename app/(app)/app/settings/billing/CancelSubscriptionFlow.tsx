@@ -244,7 +244,9 @@ export default function CancelSubscriptionFlow({
                 </h2>
                 <p className="text-sm text-gray-600 dark:text-ink-50/80 leading-relaxed">
                   Your subscription ends on <strong>{endDateText}</strong>. You keep full
-                  access and your data is available until then.
+                  access and your data is available until then. You won&apos;t be billed
+                  again, and there&apos;s no partial refund for the current period — you
+                  keep what you&apos;ve already paid for through that date.
                 </p>
                 <p className="text-sm text-gray-600 dark:text-ink-50/80 leading-relaxed">
                   After that date your bank connections are disconnected and your account is

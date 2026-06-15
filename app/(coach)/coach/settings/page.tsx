@@ -251,7 +251,9 @@ export default async function CoachSettingsPage({
                   : ` Beyond ${seatUsage.includedSeats}, extra seats are $${seatUsage.overageUnitUsd}/mo each.`}
               </p>
               <p className="text-xs text-gray-500 dark:text-ink-50/65 mt-2">
-                Sponsor or stop sponsoring from each client&apos;s page.
+                Sponsor or stop sponsoring from each client&apos;s page. Extra seats are added
+                to this subscription automatically — no separate checkout — charged prorated
+                that day and renewed in your monthly total.
               </p>
             </section>
           )}

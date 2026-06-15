@@ -107,6 +107,8 @@ export const SPONSORSHIP_ERROR_CODES = {
   alreadySponsored:          "already_sponsored",
   /** 409 — overage seat needed but seat billing isn't configured / no Stripe sub. */
   seatBillingUnavailable:    "seat_billing_unavailable",
+  /** 402 — overage seat's immediate proration charge was declined. */
+  seatPaymentFailed:         "seat_payment_failed",
   /** 404 — revoke called for a client this coach doesn't sponsor. */
   notSponsored:              "not_sponsored",
 } as const;

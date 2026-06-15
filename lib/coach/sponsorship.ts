@@ -47,6 +47,7 @@ export type SponsorErrorCode =
   | "already_sponsored"
   | "client_self_subscribed"
   | "seat_billing_unavailable"
+  | "seat_payment_failed"
   | "not_sponsored";
 
 export interface SeatUsage {
@@ -96,11 +97,12 @@ async function countActiveSeats(coachId: string): Promise<number> {
 
 /** Seat usage for the coach billing/settings + invite surfaces. */
 export async function getSeatUsage(coachId: string): Promise<SeatUsage> {
+  const env = await getEnvAsync();
   const [sub, activeSeats] = await Promise.all([getCoachSub(coachId), countActiveSeats(coachId)]);
   const includedSeats = sub ? COACH_PLAN_BY_KEY[sub.plan].includedSponsoredSeats : 0;
   const overageSeats  = Math.max(0, activeSeats - includedSeats);
   const nextNeedsOverage = activeSeats + 1 > includedSeats;
-  const overageAvailable = !!coachSeatPriceId() && !!sub?.stripe_subscription_id;
+  const overageAvailable = !!coachSeatPriceId(env) && !!sub?.stripe_subscription_id;
   return {
     plan:           sub?.plan ?? null,
     includedSeats,
@@ -111,15 +113,51 @@ export async function getSeatUsage(coachId: string): Promise<SeatUsage> {
   };
 }
 
+/** Force a seat-price quantity item back to `qty` with no proration — used
+ *  to undo a quantity bump after an immediate-charge payment failure so
+ *  Stripe matches the seat the caller is about to roll back. */
+async function revertSeatQuantity(
+  stripe:    ReturnType<typeof getStripe>,
+  subId:     string,
+  seatPrice: string,
+  qty:       number,
+): Promise<void> {
+  const s = await stripe.subscriptions.retrieve(subId);
+  const item = s.items.data.find((i) => i.price?.id === seatPrice);
+  if (!item) {
+    if (qty > 0) {
+      await stripe.subscriptionItems.create({
+        subscription: subId, price: seatPrice, quantity: qty, proration_behavior: "none",
+      });
+    }
+    return;
+  }
+  if (qty <= 0) {
+    await stripe.subscriptionItems.del(item.id, { proration_behavior: "none" });
+  } else if (item.quantity !== qty) {
+    await stripe.subscriptionItems.update(item.id, { quantity: qty, proration_behavior: "none" });
+  }
+}
+
 /**
  * Reconcile the Stripe seat-overage quantity with the active seat count.
  * No-ops when the coach has no Stripe subscription (local trial) — callers
  * must have already blocked overage sponsorship in that state.
+ *
+ * `chargeNow` (sponsor-driven increase only): invoice the prorated charge
+ * immediately and REQUIRE payment. A declined card throws after reverting
+ * the quantity, so the caller rolls back the seat — a seat is never granted
+ * unpaid. Background/revoke callers omit it: increases ride the next invoice
+ * (`create_prorations`), decreases credit the next invoice.
  */
-export async function syncSeatOverage(coachId: string): Promise<void> {
+export async function syncSeatOverage(
+  coachId: string,
+  opts: { chargeNow?: boolean } = {},
+): Promise<void> {
   const sub = await getCoachSub(coachId);
   if (!sub?.stripe_subscription_id) return;
-  const seatPrice = coachSeatPriceId();
+  const env = await getEnvAsync();
+  const seatPrice = coachSeatPriceId(env);
   if (!seatPrice) return;
 
   const activeSeats   = await countActiveSeats(coachId);
@@ -129,22 +167,67 @@ export async function syncSeatOverage(coachId: string): Promise<void> {
   const stripe = getStripe();
   const stripeSub = await stripe.subscriptions.retrieve(sub.stripe_subscription_id);
   const seatItem = stripeSub.items.data.find((i) => i.price?.id === seatPrice);
+  const prevQty  = seatItem?.quantity ?? 0;
 
-  if (overage > 0) {
-    if (seatItem) {
-      if (seatItem.quantity !== overage) {
-        await stripe.subscriptionItems.update(seatItem.id, { quantity: overage });
-      }
-    } else {
-      await stripe.subscriptionItems.create({
-        subscription: sub.stripe_subscription_id,
-        price:        seatPrice,
-        quantity:     overage,
-      });
-    }
-  } else if (seatItem) {
-    await stripe.subscriptionItems.del(seatItem.id);
+  if (overage === 0) {
+    // Dropping back within the included allotment — credit the unused
+    // portion to the next invoice rather than cutting a same-day refund.
+    if (seatItem) await stripe.subscriptionItems.del(seatItem.id, { proration_behavior: "create_prorations" });
+    log.info("seat_overage_synced", { coachId, activeSeats, includedSeats, overage });
+    return;
   }
+
+  if (overage === prevQty) {
+    log.info("seat_overage_synced", { coachId, activeSeats, includedSeats, overage, noop: true });
+    return;
+  }
+
+  const increasing = overage > prevQty;
+
+  // Apply the quantity change with create_prorations so the proration is
+  // queued as a pending invoice item we can invoice (and confirm payment on)
+  // ourselves below. A decrease just credits the next invoice.
+  if (seatItem) {
+    await stripe.subscriptionItems.update(seatItem.id, { quantity: overage, proration_behavior: "create_prorations" });
+  } else {
+    await stripe.subscriptionItems.create({
+      subscription: sub.stripe_subscription_id, price: seatPrice, quantity: overage, proration_behavior: "create_prorations",
+    });
+  }
+
+  // Immediate, payment-verified charge for a sponsor-driven increase.
+  if (opts.chargeNow && increasing) {
+    const customerId = typeof stripeSub.customer === "string" ? stripeSub.customer : stripeSub.customer.id;
+    let invoiceId: string | undefined;
+    try {
+      // Invoicing a subscription pulls in that subscription's pending
+      // proration items by default — do NOT also pass
+      // pending_invoice_items_behavior (Stripe rejects the combination).
+      const invoice = await stripe.invoices.create({
+        customer: customerId,
+        subscription: sub.stripe_subscription_id,
+        auto_advance: false,
+      });
+      invoiceId = invoice.id;
+      const finalized = await stripe.invoices.finalizeInvoice(invoice.id);
+      log.info("seat_overage_invoice", { coachId, invoiceId, amountDue: finalized.amount_due });
+      if ((finalized.amount_due ?? 0) > 0) {
+        await stripe.invoices.pay(finalized.id); // throws StripeCardError on a declined card
+      }
+    } catch (payErr) {
+      // Couldn't confirm payment — void the unpaid invoice (keep it out of
+      // dunning), revert the quantity so Stripe matches the seat we're about
+      // to roll back, then rethrow so sponsorClient fails the sponsor.
+      if (invoiceId) {
+        await stripe.invoices.voidInvoice(invoiceId).catch((e) =>
+          log.error("seat_overage_void_failed", { coachId, invoiceId, err: e }));
+      }
+      await revertSeatQuantity(stripe, sub.stripe_subscription_id, seatPrice, prevQty).catch((e) =>
+        log.error("seat_overage_revert_failed", { coachId, err: e }));
+      throw payErr;
+    }
+  }
+
   log.info("seat_overage_synced", { coachId, activeSeats, includedSeats, overage });
 }
 
@@ -184,7 +267,7 @@ export async function sponsorClient(coachId: string, clientUserId: string): Prom
   const activeSeats   = await countActiveSeats(coachId);
   const includedSeats = COACH_PLAN_BY_KEY[sub!.plan].includedSponsoredSeats;
   const needsOverage  = activeSeats + 1 > includedSeats;
-  if (needsOverage && (!coachSeatPriceId() || !sub!.stripe_subscription_id)) {
+  if (needsOverage && (!coachSeatPriceId(env) || !sub!.stripe_subscription_id)) {
     return { ok: false, code: "seat_billing_unavailable" };
   }
 
@@ -206,16 +289,20 @@ export async function sponsorClient(coachId: string, clientUserId: string): Prom
 
   if (needsOverage) {
     try {
-      await syncSeatOverage(coachId);
+      // chargeNow: bill + confirm payment synchronously. A declined card
+      // throws (after syncSeatOverage reverts the Stripe quantity).
+      await syncSeatOverage(coachId, { chargeNow: true });
     } catch (err) {
-      // Stripe failed — roll the seat back so we never cover a client we
-      // can't bill for, and surface the unavailability to the coach.
-      log.error("seat_overage_sync_failed_rollback", { coachId, clientUserId, err });
+      // Couldn't bill the seat — roll it back so we never cover a client we
+      // can't charge for. A card decline gets its own code/copy; anything
+      // else is surfaced as billing-unavailable.
+      const isCardDecline = (err as { type?: string }).type === "StripeCardError";
+      log.error("seat_overage_sync_failed_rollback", { coachId, clientUserId, isCardDecline, err });
       await env.DB_CORE
         .prepare("DELETE FROM sponsored_seats WHERE id = ?")
         .bind(id)
         .run();
-      return { ok: false, code: "seat_billing_unavailable" };
+      return { ok: false, code: isCardDecline ? "seat_payment_failed" : "seat_billing_unavailable" };
     }
   }
 

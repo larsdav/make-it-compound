@@ -59,6 +59,10 @@ export default function ClientDetailScreen() {
   const [messagesOpen, setMessagesOpen] = useState(false);
   const [messageDraft, setMessageDraft] = useState("");
   const [exporting, setExporting] = useState<"snapshot" | "compliance" | null>(null);
+  // Confirmation gate for adding a BILLABLE (overage) seat — adding a seat
+  // within the included allotment, and any revoke, skip it. Mirrors the web
+  // SponsorshipPanel's confirm step.
+  const [confirmingSeat, setConfirmingSeat] = useState(false);
 
   const exportPdf = async (kind: "snapshot" | "compliance") => {
     if (exporting) return;
@@ -122,9 +126,15 @@ export default function ClientDetailScreen() {
     mutationFn: (sponsor: boolean) =>
       sponsor ? api.coach.sponsorClient(clientId) : api.coach.revokeSponsorship(clientId),
     onSuccess: (_res, sponsor) => {
+      setConfirmingSeat(false);
+      const seatUsage = detail.data?.seatUsage;
+      const wasOverage =
+        sponsor && !!seatUsage && seatUsage.activeSeats + 1 > seatUsage.includedSeats;
       toast.show({
         message: sponsor
-          ? "Seat sponsored — this client's subscription is covered by your plan."
+          ? wasOverage
+            ? `Seat added to your subscription — $${seatUsage!.overageUnitUsd}/mo, prorated to today.`
+            : "Seat sponsored — this client's subscription is covered by your plan."
           : "Sponsorship ended. They keep access for 14 days.",
         variant: "success",
       });
@@ -432,26 +442,79 @@ export default function ClientDetailScreen() {
                   ? "This client's subscription is covered by your plan. Ending it gives them a 14-day grace period."
                   : `Cover this client's subscription with one of your seats (${detail.data.seatUsage.activeSeats} of ${detail.data.seatUsage.includedSeats} included used).`}
               </Text>
-              {!detail.data.sponsoredSeat &&
-                detail.data.seatUsage.activeSeats + 1 > detail.data.seatUsage.includedSeats && (
-                <Text className="font-sans text-xs text-muted-foreground mt-1">
-                  Included seats are full — this adds a seat at $
-                  {detail.data.seatUsage.overageUnitUsd}/mo.
-                </Text>
-              )}
-              <View style={{ marginTop: 10 }}>
-                <Button
-                  variant={detail.data.sponsoredSeat ? "secondary" : "primary"}
-                  loading={toggleSponsorship.isPending}
-                  disabled={
-                    toggleSponsorship.isPending ||
-                    (!detail.data.sponsoredSeat && !detail.data.seatUsage.canSponsorMore)
-                  }
-                  onPress={() => toggleSponsorship.mutate(!detail.data?.sponsoredSeat)}
-                >
-                  {detail.data.sponsoredSeat ? "Stop sponsoring" : "Sponsor this client"}
-                </Button>
-              </View>
+              {(() => {
+                const seatUsage = detail.data.seatUsage;
+                const sponsored = !!detail.data.sponsoredSeat;
+                const overWouldBill =
+                  !sponsored && seatUsage.activeSeats + 1 > seatUsage.includedSeats;
+
+                if (overWouldBill && confirmingSeat) {
+                  return (
+                    <View
+                      className="mt-3 rounded-xl border border-border px-3 py-3"
+                      style={{ backgroundColor: colors.warningSurface }}
+                    >
+                      <Text className="font-sans text-xs font-semibold text-foreground mb-1">
+                        Add a paid seat?
+                      </Text>
+                      <Text className="font-sans text-xs text-muted-foreground mb-3">
+                        This adds a ${seatUsage.overageUnitUsd}/mo seat to your existing
+                        subscription — no separate checkout. The prorated amount for the rest of
+                        this billing period is charged now, then it renews at the new total each
+                        month. Stop sponsoring anytime to remove it.
+                      </Text>
+                      <View className="flex-row" style={{ gap: 8 }}>
+                        <View style={{ flex: 1 }}>
+                          <Button
+                            variant="primary"
+                            loading={toggleSponsorship.isPending}
+                            disabled={toggleSponsorship.isPending}
+                            onPress={() => toggleSponsorship.mutate(true)}
+                          >
+                            {`Add seat · $${seatUsage.overageUnitUsd}/mo`}
+                          </Button>
+                        </View>
+                        <Button
+                          variant="secondary"
+                          disabled={toggleSponsorship.isPending}
+                          onPress={() => setConfirmingSeat(false)}
+                        >
+                          Cancel
+                        </Button>
+                      </View>
+                    </View>
+                  );
+                }
+
+                return (
+                  <>
+                    {overWouldBill && (
+                      <Text className="font-sans text-xs text-muted-foreground mt-1">
+                        Included seats are full — this adds a seat at ${seatUsage.overageUnitUsd}/mo
+                        to your subscription (no separate checkout).
+                      </Text>
+                    )}
+                    <View style={{ marginTop: 10 }}>
+                      <Button
+                        variant={sponsored ? "secondary" : "primary"}
+                        loading={toggleSponsorship.isPending}
+                        disabled={
+                          toggleSponsorship.isPending || (!sponsored && !seatUsage.canSponsorMore)
+                        }
+                        onPress={() => {
+                          if (overWouldBill) {
+                            setConfirmingSeat(true);
+                            return;
+                          }
+                          toggleSponsorship.mutate(!sponsored);
+                        }}
+                      >
+                        {sponsored ? "Stop sponsoring" : "Sponsor this client"}
+                      </Button>
+                    </View>
+                  </>
+                );
+              })()}
             </Card>
           )}
 

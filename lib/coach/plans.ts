@@ -47,9 +47,9 @@ export interface CoachPlan {
 
 /** Ordered for display (Starter → Growth → Pro). */
 export const COACH_PLANS: CoachPlan[] = [
-  { plan: "starter", name: "Starter", priceUsd: 79,  clientLimit: 10,      includedSponsoredSeats: 10, clients: "up to 10 clients", cap: "Up to 10 clients", description: "Solo practitioners getting started — the app included for every client." },
+  { plan: "starter", name: "Starter", priceUsd: 79,  clientLimit: 10,      includedSponsoredSeats: 1, clients: "up to 10 clients", cap: "Up to 10 clients", description: "Solo practitioners getting started — the app included for every client." },
   { plan: "growth",  name: "Growth",  priceUsd: 159, clientLimit: 30,      includedSponsoredSeats: 30, clients: "up to 30 clients", cap: "Up to 30 clients", description: "A growing book of business.", featured: true },
-  { plan: "pro",     name: "Pro",     priceUsd: 299, clientLimit: 100_000, includedSponsoredSeats: 50, clients: "unlimited clients", cap: "Unlimited Clients", description: "Full practice with a team or large roster." },
+  { plan: "pro",     name: "Pro",     priceUsd: 299, clientLimit: 100_000, includedSponsoredSeats: 1, clients: "unlimited clients", cap: "Unlimited Clients", description: "Full practice with a team or large roster." },
 ];
 
 /**
@@ -91,8 +91,8 @@ export function coachPriceIdForPlan(plan: CoachSubscriptionPlan): string | null 
  * shared by all tiers at `COACH_SEAT_OVERAGE_USD`/seat). Null = seat billing
  * not configured; sponsorship beyond the included allotment is then blocked.
  */
-export function coachSeatPriceId(): string | null {
-  return process.env.STRIPE_COACH_SEAT_PRICE_ID ?? null;
+export function coachSeatPriceId(env?: { STRIPE_COACH_SEAT_PRICE_ID?: string }): string | null {
+  return env?.STRIPE_COACH_SEAT_PRICE_ID ?? process.env.STRIPE_COACH_SEAT_PRICE_ID ?? null;
 }
 
 /** Reverse lookup. Returns null when the price id isn't a coach plan. */

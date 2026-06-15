@@ -206,8 +206,10 @@ export default function CancelCoachPlanFlow({ activeClients, endsAtFormatted }: 
                 </h2>
                 <p className="text-sm text-gray-600 dark:text-ink-50/80 leading-relaxed">
                   Your coaching plan ends on <strong>{endDateText}</strong>. You keep full
-                  access until then. When it ends, your client connections close and each
-                  active client is notified by email (your reason is never shared with them).
+                  access until then. You won&apos;t be billed again, and there&apos;s no
+                  partial refund for the current period — you keep what you&apos;ve already
+                  paid for through that date. When it ends, your client connections close and
+                  each active client is notified by email (your reason is never shared with them).
                 </p>
                 <p className="text-sm text-gray-600 dark:text-ink-50/80 leading-relaxed">
                   Your session notes are kept for 90 days after cancellation — resubscribe in

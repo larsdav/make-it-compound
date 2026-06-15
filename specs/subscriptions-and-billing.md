@@ -105,6 +105,27 @@ every cache miss, so it does NOT live in compound-sessions).
   the allotment (`seat_billing_unavailable` beyond it). A failed Stripe sync
   on sponsor ROLLS BACK the seat (never cover a client we can't bill for);
   on revoke it's best-effort (failure costs the coach, never the client).
+- **Overage is added to the EXISTING subscription — no checkout redirect.**
+  `syncSeatOverage` mutates a quantity item on the coach's live subscription
+  using the card already on file. A seat-count INCREASE applies the quantity
+  with `create_prorations`; a DECREASE/removal credits the proration to the
+  next invoice. The client-page sponsor control confirms before adding a
+  billable seat (the panel's `confirming` step) and surfaces the no-redirect,
+  charged-today mechanics in copy.
+- **A sponsor-driven increase charges immediately AND verifies payment —
+  ISOLATED from the main subscription's dunning.** `syncSeatOverage(coachId,
+  { chargeNow: true })` invoices the prorated amount on a SEPARATE invoice
+  (`auto_advance: false`), finalizes it, and calls `invoices.pay`, which
+  throws on a declined card. On failure it VOIDS that invoice (so it never
+  enters dunning) and reverts the Stripe quantity, then rethrows so
+  `sponsorClient` rolls back the seat row — the seat is never granted unpaid.
+  Using a separate, immediately-voided invoice (NOT `always_invoice` on the
+  subscription item) is deliberate: an `always_invoice` failure rides the
+  account's failed-payment policy and can cancel the WHOLE coach subscription
+  (2026-06-15 incident). A card decline returns the stable code
+  `seat_payment_failed` (402); other Stripe failures stay
+  `seat_billing_unavailable`. Background/reconcile + revoke callers omit
+  `chargeNow` (increases ride the next invoice, decreases credit it).
 - **Every status change busts the client's gate cache**
   (`invalidateGateCache`); a coach-sub status flip also busts all sponsored
   clients' gates (`invalidateSponsoredClientGates`, called from the webhook

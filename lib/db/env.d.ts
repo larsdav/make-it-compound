@@ -131,6 +131,7 @@ export interface CompoundEnv {
   STRIPE_COACH_STARTER_PRICE_ID: string;
   STRIPE_COACH_GROWTH_PRICE_ID: string;
   STRIPE_COACH_PRO_PRICE_ID: string;
+  STRIPE_COACH_SEAT_PRICE_ID?: string;
   /** Cloudflare Turnstile secret key. Verifies tokens issued by the
    *  NEXT_PUBLIC_TURNSTILE_SITE_KEY widget. When unset, server-side
    *  verification is skipped (dev / preview). Supabase-routed forms

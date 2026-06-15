@@ -44,16 +44,25 @@ export default function MessageThread({ viewer, customerId, counterpartyName, in
   const [messages, setMessages] = useState<CoachMessage[]>(initialMessages);
   const [draft, setDraft] = useState("");
   const [pending, startTransition] = useTransition();
-  const endRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  // Scroll the messages list to its bottom WITHOUT touching the page scroll.
+  // `scrollIntoView` would scroll every scrollable ancestor (including the
+  // window), jumping the whole page to the bottom on load — scroll the inner
+  // container directly instead.
+  function scrollToBottom() {
+    const el = scrollRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }
 
   // Mark thread read on mount + scroll to bottom.
   useEffect(() => {
     void (viewer === "coach" ? markCoachThreadRead(customerId) : markClientThreadRead()).catch(() => {});
-    endRef.current?.scrollIntoView({ behavior: "auto" });
+    scrollToBottom();
   }, [viewer, customerId]);
 
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: "smooth" });
+    scrollToBottom();
   }, [messages.length]);
 
   function onSubmit(e: React.FormEvent) {
@@ -107,6 +116,7 @@ export default function MessageThread({ viewer, customerId, counterpartyName, in
       </header>
 
       <div
+        ref={scrollRef}
         className="flex-1 overflow-y-auto px-4 py-4 space-y-2"
         aria-live="polite"
         aria-relevant="additions"
@@ -148,7 +158,6 @@ export default function MessageThread({ viewer, customerId, counterpartyName, in
             );
           })
         )}
-        <div ref={endRef} />
       </div>
 
       <form onSubmit={onSubmit} className="border-t border-stone-100 dark:border-white/8 p-3 flex items-end gap-2">
