@@ -46,6 +46,14 @@ jest.mock("@/lib/coach/billing", () => ({
 jest.mock("@/lib/coach/limits", () => ({
   clientLimitForPlan: () => 10,
 }));
+// Price→plan classification moved into the billing provider (parseWebhook),
+// which resolves coach plans via lib/coach/plans (the dep-free source), so the
+// route's processor-neutral handler stays decoupled. Partial-mock just the
+// price-id lookup; keep the rest of the (dependency-free) module real.
+jest.mock("@/lib/coach/plans", () => ({
+  ...jest.requireActual("@/lib/coach/plans"),
+  coachPlanForPriceId: (id: string | null) => (id === "price_coach_starter" ? "starter" : null),
+}));
 
 // createAdminClient is only used to look up emails for transactional
 // notifications. Return a stub so the route doesn't try to hit Supabase.

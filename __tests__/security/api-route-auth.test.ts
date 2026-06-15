@@ -37,6 +37,7 @@ const AUTH_MARKERS: RegExp[] = [
   /\bJOBS_TRIGGER_SECRET\b/,   // internal worker-to-worker shared secret
   /\bHEALTH_CHECK_SECRET\b/,   // uptime-monitor shared secret
   /\bverifyStripeSignature\b/, // Stripe webhook signature
+  /\bparseWebhook\b/,          // billing-provider webhook verify+parse (provider.parseWebhook verifies the signature, then maps to a canonical event — see lib/billing)
   /\bverifyPlaidSignature\b/,  // Plaid webhook JWT verification
   /\bRESEND_WEBHOOK_SECRET\b/, // Resend (svix) webhook signature
   /x-sanity-webhook-secret/,   // Sanity webhook shared-secret header

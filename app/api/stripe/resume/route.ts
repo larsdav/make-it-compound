@@ -12,7 +12,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
-import { getStripe } from "@/lib/stripe";
+import { getBillingProvider } from "@/lib/billing";
 import { apiError, unauthorized, serverError } from "@/lib/api-error";
 import { insertAuditRowWithEnv } from "@/lib/audit-core";
 import { track } from "@/lib/analytics/track";
@@ -37,18 +37,15 @@ export async function POST(req: NextRequest) {
     return apiError(409, "Subscription is not paused.", { code: "not_paused" });
   }
 
-  let stripe: ReturnType<typeof getStripe>;
+  let provider: ReturnType<typeof getBillingProvider>;
   try {
-    stripe = getStripe();
+    provider = getBillingProvider();
   } catch {
     return apiError(503, "Billing not configured", { code: "billing_unconfigured" });
   }
 
   try {
-    // Empty string is Stripe's documented "clear this field" sentinel.
-    await stripe.subscriptions.update(sub.stripe_subscription_id, {
-      pause_collection: "",
-    });
+    await provider.resumeCollection(sub.stripe_subscription_id);
   } catch (err) {
     log.error("stripe_resume_failed", { err });
     return serverError("Could not resume your subscription. Please try again.");

@@ -10,7 +10,7 @@ export const metadata: Metadata = {
 
 import { TERMS_VERSION, COACH_AGREEMENT_VERSION } from "@/lib/legal/versions";
 
-const LAST_UPDATED = "June 12, 2026";
+const LAST_UPDATED = "June 15, 2026";
 const CONTACT_EMAIL = "hello@makeitcompound.com";
 
 export default function Terms() {
@@ -64,15 +64,21 @@ export default function Terms() {
             {/* 2. About Our Services */}
             <h2>2. About Our Services</h2>
             <p>
-              Make It Compound provides financial coaching, educational content, online
-              courses, free resources, and — for active coaching clients — a private client
-              portal that includes personal financial dashboards, budgeting tools, goal
-              tracking, and bank account connectivity.
+              Make It Compound LLC (&ldquo;Make It Compound,&rdquo;
+              &ldquo;we,&rdquo; &ldquo;us,&rdquo; or &ldquo;our&rdquo;) provides
+              a financial-software platform — including a self-serve budgeting
+              and personal-finance app with personal financial dashboards,
+              budgeting tools, goal tracking, and bank account connectivity —
+              along with educational content, online courses, and free
+              resources. Any personalized financial coaching is delivered by
+              independent coaches who use the platform; Make It Compound provides
+              the software, not the coaching itself (see Sections 6 and 13.6).
             </p>
             <p>
               <strong>
-                We are a financial coaching service, not a licensed financial advisor,
-                registered investment advisor, CPA, or attorney.
+                We are a financial-software and educational service, not a
+                licensed financial advisor, registered investment advisor, CPA,
+                or attorney.
               </strong>{" "}
               Nothing on this Site, in our courses, communicated during coaching sessions,
               or displayed in the client portal constitutes legal, tax, accounting, or
@@ -525,9 +531,11 @@ export default function Terms() {
             <h3>Other terms</h3>
             <ul>
               <li>
-                Subscription fees are non-refundable except where required
-                by law (including California Civil Code &sect;1671 et seq.
-                where applicable).
+                <strong>14-day refund guarantee.</strong> You may request a
+                full refund of your most recent subscription charge within{" "}
+                <strong>14 days</strong> of that charge by contacting us at{" "}
+                <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>. Refunds
+                are issued to your original payment method.
               </li>
               <li>
                 If a coach has paid for the Compound for Coaches platform
@@ -939,8 +947,9 @@ export default function Terms() {
               page. Plans renew
               automatically until cancelled. We use Stripe as our payment
               processor; you authorise charges via the Stripe Customer
-              Portal. Subscription fees are non-refundable except where
-              required by law. Your own Compound app is included for the
+              Portal. You may request a full refund of your most recent
+              subscription charge within 14 days of that charge by contacting
+              us at hello@makeitcompound.com. Your own Compound app is included for the
               duration of an active subscription — you are not billed the
               consumer fee separately while your coach subscription is
               active.
@@ -1132,7 +1141,7 @@ export default function Terms() {
               If you have questions about these Terms &amp; Conditions, please contact us:
             </p>
             <p>
-              <strong>Make It Compound</strong>
+              <strong>Make It Compound LLC</strong>
               <br />
               Email:{" "}
               <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>

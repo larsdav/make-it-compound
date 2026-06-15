@@ -22,7 +22,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
-import { getStripe } from "@/lib/stripe";
+import { getBillingProvider } from "@/lib/billing";
 import { apiError, badRequest, unauthorized, serverError } from "@/lib/api-error";
 import { cancellationInputSchema, recordCancellationReason } from "@/lib/billing/cancellation";
 import { track } from "@/lib/analytics/track";
@@ -79,23 +79,16 @@ export async function POST(req: NextRequest) {
   }
 
   // 2. Schedule the cancel at period end.
-  let stripe: ReturnType<typeof getStripe>;
+  let provider: ReturnType<typeof getBillingProvider>;
   try {
-    stripe = getStripe();
+    provider = getBillingProvider();
   } catch {
     return apiError(503, "Billing not configured", { code: "billing_unconfigured" });
   }
 
   try {
-    const updated = await stripe.subscriptions.update(sub.stripe_subscription_id, {
-      cancel_at_period_end: true,
-    });
-    const endsAtSec = updated.cancel_at
-      ?? (updated as { current_period_end?: number }).current_period_end
-      ?? null;
-    const endsAt = endsAtSec
-      ? new Date(endsAtSec * 1000).toISOString()
-      : sub.current_period_ends_at;
+    const { endsAt: scheduledEndsAt } = await provider.scheduleCancelAtPeriodEnd(sub.stripe_subscription_id);
+    const endsAt = scheduledEndsAt ?? sub.current_period_ends_at;
 
     // 3. Analytics — reason as metadata. The webhook fires the terminal
     // `subscription_cancelled` event when the period actually ends.

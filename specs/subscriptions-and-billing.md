@@ -3,13 +3,27 @@
 ## Purpose
 
 Two parallel Stripe-billed surfaces gate access to the app: consumer
-subscriptions (`subscriptions`, $12/mo or $99/yr) and coach subscriptions
+subscriptions (`subscriptions`, $12/mo or $120/yr) and coach subscriptions
 (`coach_subscriptions`, $79/$159/$299/mo). A single gate function, `gateForApp`,
 decides `/app/*` access from BOTH rows, honoring that coach plans bundle the
 consumer app and that households share one subscription.
 
 ## Invariants
 
+- **Outbound processor calls go through the billing-provider abstraction**
+  (`lib/billing` → `getBillingProvider()`), never the Stripe SDK directly.
+  `BillingProvider` (`lib/billing/provider.ts`) owns the outbound seam —
+  checkout, portal, cancel-at-period-end, pause/resume, seat-overage quantity —
+  with one implementation today (`lib/billing/providers/stripe.ts`, a thin
+  adapter over `lib/stripe.ts`). This is the resilience boundary: a second
+  processor (e.g. Paddle as a warm standby against a Stripe account freeze) is
+  a new implementation behind the same interface, selected by the
+  `BILLING_PROVIDER` env var (default `"stripe"`). New billing code MUST call
+  the provider, not add a fresh `getStripe()` call site. **Inbound is still
+  Stripe-direct:** the webhook (`/api/webhooks/stripe`) verifies + parses Stripe
+  events via `lib/stripe.ts`; mapping provider events to the canonical
+  `CanonicalSubscriptionEvent` shape is a deliberate phase-2 follow-up (a
+  behavior-sensitive rewrite that needs its own change + tests).
 - **Subscription writes come from exactly one source: the Stripe webhook**
   (`/api/webhooks/stripe`) using the service-role key. Client-supplied status is
   never trusted. `coach_subscriptions` and `client_invitations` are
@@ -68,7 +82,7 @@ consumer app and that households share one subscription.
 | Plan | Price/mo | Connection cap | Sponsored seats included | Env var |
 |---|---|---|---|---|
 | Individual monthly | $12 | — | — | `STRIPE_MONTHLY_PRICE_ID` |
-| Individual annual | $99/yr | — | — | `STRIPE_ANNUAL_PRICE_ID` |
+| Individual annual | $120/yr | — | — | `STRIPE_ANNUAL_PRICE_ID` |
 | Coach Starter | $79 | 10 clients | 10 | `STRIPE_COACH_STARTER_PRICE_ID` |
 | Coach Growth | $159 | 30 clients | 30 | `STRIPE_COACH_GROWTH_PRICE_ID` |
 | Coach Pro | $299 | unlimited (100k index cap) | 50 | `STRIPE_COACH_PRO_PRICE_ID` |
@@ -299,8 +313,14 @@ seat_billing_unavailable | not_sponsored`. Analytics:
 
 ## Implemented by
 
-- `app/api/webhooks/stripe/route.ts` — the only subscription writer
-- `lib/stripe.ts` — `subscriptionKindForPriceId`, `planForPriceId`,
+- `lib/billing/provider.ts` — `BillingProvider` interface + canonical types;
+  `lib/billing/index.ts` — `getBillingProvider()` resolver (`BILLING_PROVIDER`
+  env); `lib/billing/providers/stripe.ts` — the Stripe implementation (outbound
+  seam: checkout/portal/cancel/pause/resume/seat-overage)
+- `app/api/webhooks/stripe/route.ts` — the only subscription writer (inbound,
+  still Stripe-direct)
+- `lib/stripe.ts` — low-level Stripe SDK wrapper used by the Stripe provider +
+  the webhook: `getStripe`, `subscriptionKindForPriceId`, `planForPriceId`,
   `verifyStripeSignature`
 - `schemas/domain/subscription.ts` — `gateForApp` + coach-bundle logic
 - `lib/coach/plans.ts` — `COACH_PLANS` (single source of caps/prices)

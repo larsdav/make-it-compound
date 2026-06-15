@@ -116,7 +116,7 @@ Every variable the app reads is validated by Zod at startup ([schemas/env.ts](sc
 | `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` | Only if loading Stripe.js client-side directly |
 | `STRIPE_WEBHOOK_SECRET` | `whsec_…` — verifies `/api/webhooks/stripe` |
 | `STRIPE_MONTHLY_PRICE_ID` | `price_…` for the $12/mo consumer plan |
-| `STRIPE_ANNUAL_PRICE_ID` | `price_…` for the $99/yr consumer plan |
+| `STRIPE_ANNUAL_PRICE_ID` | `price_…` for the $120/yr consumer plan |
 
 ### Stripe — coach platform
 

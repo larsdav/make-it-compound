@@ -1,0 +1,7 @@
+# Legal documents are content-hashed (lib/legal/content.ts pins each file's
+# normalised SHA-256, asserted by __tests__/lib/legal/content-hash.test.ts).
+# Force LF so the hash is identical on Windows dev + Linux CI regardless of
+# core.autocrlf — without this, autocrlf smudging introduces stray CRs that the
+# test's \r\n→\n normalisation can't fully undo, making the hash non-deterministic.
+app/(main)/terms/page.tsx text eol=lf
+app/(main)/privacy/page.tsx text eol=lf

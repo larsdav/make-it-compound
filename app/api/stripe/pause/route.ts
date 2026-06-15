@@ -23,7 +23,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
-import { getStripe } from "@/lib/stripe";
+import { getBillingProvider } from "@/lib/billing";
 import { apiError, badRequest, unauthorized, serverError } from "@/lib/api-error";
 import { insertAuditRowWithEnv } from "@/lib/audit-core";
 import { track } from "@/lib/analytics/track";
@@ -65,21 +65,16 @@ export async function POST(req: NextRequest) {
 
   const resumesAt = new Date();
   resumesAt.setUTCMonth(resumesAt.getUTCMonth() + parsed.data.months);
-  const resumesAtSec = Math.floor(resumesAt.getTime() / 1000);
 
-  let stripe: ReturnType<typeof getStripe>;
+  let provider: ReturnType<typeof getBillingProvider>;
   try {
-    stripe = getStripe();
+    provider = getBillingProvider();
   } catch {
     return apiError(503, "Billing not configured", { code: "billing_unconfigured" });
   }
 
   try {
-    await stripe.subscriptions.update(sub.stripe_subscription_id, {
-      pause_collection: { behavior: "void", resumes_at: resumesAtSec },
-      // Accepting the pause supersedes any scheduled cancel.
-      cancel_at_period_end: false,
-    });
+    await provider.pauseCollection(sub.stripe_subscription_id, resumesAt);
   } catch (err) {
     log.error("stripe_pause_failed", { err });
     return serverError("Could not pause your subscription. Please try again.");

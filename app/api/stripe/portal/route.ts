@@ -9,7 +9,7 @@
 import { NextResponse } from "next/server";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
-import { getStripe } from "@/lib/stripe";
+import { getBillingProvider } from "@/lib/billing";
 import { apiError, unauthorized, serverError } from "@/lib/api-error";
 import { logger } from "@/lib/log";
 
@@ -35,19 +35,24 @@ export async function POST() {
     return apiError(409, "No billing record yet. Start your subscription first.", { code: "no_customer" });
   }
 
-  let stripe: ReturnType<typeof getStripe>;
+  let provider: ReturnType<typeof getBillingProvider>;
   try {
-    stripe = getStripe();
+    provider = getBillingProvider();
   } catch {
     return apiError(503, "Billing not configured", { code: "billing_unconfigured" });
   }
 
   try {
-    const session = await stripe.billingPortal.sessions.create({
-      customer:   sub.stripe_customer_id,
-      return_url: `${appUrl()}/app/settings/billing`,
+    const result = await provider.createPortalSession({
+      customerRef: sub.stripe_customer_id,
+      returnUrl:   `${appUrl()}/app/settings/billing`,
     });
-    return NextResponse.json({ url: session.url });
+    if ("error" in result) {
+      // Stale/deleted customer — same outcome as before (the SDK call threw).
+      log.error("portal_failed", { reason: result.error });
+      return serverError("Could not open billing portal.");
+    }
+    return NextResponse.json({ url: result.url });
   } catch (err) {
     log.error("portal_failed", { err });
     return serverError("Could not open billing portal.");

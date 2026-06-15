@@ -249,7 +249,7 @@ describe("#14 Stripe webhook orders mirror after recordProcessed", () => {
     const src = readSource("app/api/webhooks/stripe/route.ts");
     // After signature verify + alreadyProcessed, the next thing must be
     // the handler switch, then recordProcessed, then queue send.
-    const recordIdx = src.indexOf("await recordProcessed(event, rawBody)");
+    const recordIdx = src.indexOf("await recordProcessed(provider.id, evt)");
     const sendIdx   = src.indexOf("env.STRIPE_QUEUE.send");
     expect(recordIdx).toBeGreaterThan(0);
     expect(sendIdx).toBeGreaterThan(recordIdx);

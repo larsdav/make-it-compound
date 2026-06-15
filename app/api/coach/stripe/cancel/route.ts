@@ -22,7 +22,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
-import { getStripe } from "@/lib/stripe";
+import { getBillingProvider } from "@/lib/billing";
 import { apiError, badRequest, serverError } from "@/lib/api-error";
 import { cancellationInputSchema, recordCancellationReason } from "@/lib/billing/cancellation";
 import { track } from "@/lib/analytics/track";
@@ -97,23 +97,16 @@ export async function POST(req: NextRequest) {
     return serverError("Could not record your cancellation. Please try again.");
   }
 
-  let stripe: ReturnType<typeof getStripe>;
+  let provider: ReturnType<typeof getBillingProvider>;
   try {
-    stripe = getStripe();
+    provider = getBillingProvider();
   } catch {
     return apiError(503, "Billing not configured", { code: "billing_unconfigured" });
   }
 
   try {
-    const updated = await stripe.subscriptions.update(sub.stripe_subscription_id, {
-      cancel_at_period_end: true,
-    });
-    const endsAtSec = updated.cancel_at
-      ?? (updated as { current_period_end?: number }).current_period_end
-      ?? null;
-    const endsAt = endsAtSec
-      ? new Date(endsAtSec * 1000).toISOString()
-      : sub.current_period_ends_at;
+    const { endsAt: scheduledEndsAt } = await provider.scheduleCancelAtPeriodEnd(sub.stripe_subscription_id);
+    const endsAt = scheduledEndsAt ?? sub.current_period_ends_at;
 
     track(env, "subscription_cancel_requested", {
       userId:   user.id,

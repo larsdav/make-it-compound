@@ -393,6 +393,17 @@ Live, must-follow rules. The full behavioral context for each is in the linked
 spec; these are the short enforce-in-review versions kept in always-on context.
 
 **Active contracts (enforce in review):**
+- **Billing-provider abstraction.** All processor interaction goes through
+  `getBillingProvider()` ([lib/billing](lib/billing)) — the outbound SDK surface
+  (checkout, portal, cancel, pause/resume, seat-overage) AND inbound webhook
+  parsing (`provider.parseWebhook` → `CanonicalBillingEvent`). New billing code
+  MUST call the provider, never add a fresh `getStripe()` call site
+  ([lib/stripe.ts](lib/stripe.ts) is the Stripe SDK wrapper the Stripe provider
+  wraps). Active provider = `BILLING_PROVIDER` env (default `stripe`); a
+  Paddle skeleton exists as a warm-standby pressure-test (most methods throw —
+  see [docs/billing-provider-paddle-findings.md](docs/billing-provider-paddle-findings.md)).
+  The single-writer invariant is unchanged: the webhook is still the only thing
+  that writes `subscriptions`/`coach_subscriptions`. (Detail: [specs/subscriptions-and-billing.md](specs/subscriptions-and-billing.md).)
 - **Profile-cache invalidation.** The middleware serves the per-request profile
   row from KV (`profile:<userId>`, 300s, in [lib/subscription.ts](lib/subscription.ts)).
   Any new code path that writes a cached profile column — `role`,
@@ -871,6 +882,19 @@ CONVERTKIT_API_KEY=
 CONVERTKIT_TAG_ID_AUDIENCE_COACH=    # Numeric tag ID — coaches segment
 CONVERTKIT_TAG_ID_AUDIENCE_CONSUMER= # Numeric tag ID — consumers segment
 CONVERTKIT_TAG_ID_PRODUCT_UPDATES=   # Optional tag for product-update broadcasts; unset = toggle persists locally with no CK side-effect
+
+# Billing provider
+BILLING_PROVIDER=                    # "stripe" (default) | "paddle". Selects the active payment provider behind getBillingProvider() (lib/billing). Unset = stripe. The Paddle provider is built out (lib/billing/providers/paddle.ts) but UNVERIFIED against a live account and not battle-tested — do not flip prod to it without sandbox testing + the seat charge-before-grant rework (see docs/billing-provider-paddle-findings.md).
+# Paddle (only when BILLING_PROVIDER=paddle) — mirror of the Stripe billing config below
+PADDLE_API_KEY=                      # Bearer token for the Paddle Billing REST API
+PADDLE_ENV=                          # "sandbox" (default) | "production" — selects api base URL
+PADDLE_WEBHOOK_SECRET=               # Notification-destination secret; verifies the Paddle-Signature HMAC on /api/webhooks/* (lib/billing/providers/paddle.ts)
+PADDLE_MONTHLY_PRICE_ID=             # pri_… consumer monthly ($12/mo)
+PADDLE_ANNUAL_PRICE_ID=              # pri_… consumer annual ($120/yr)
+PADDLE_COACH_STARTER_PRICE_ID=       # pri_… coach Starter ($79/mo)
+PADDLE_COACH_GROWTH_PRICE_ID=        # pri_… coach Growth ($159/mo)
+PADDLE_COACH_PRO_PRICE_ID=           # pri_… coach Pro ($299/mo)
+PADDLE_COACH_SEAT_PRICE_ID=          # pri_… sponsored-seat add-on, quantity-billed
 
 # Stripe billing
 STRIPE_SECRET_KEY=                  # sk_live_... (sk_test_... in dev)

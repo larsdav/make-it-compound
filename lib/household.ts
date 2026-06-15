@@ -401,10 +401,8 @@ export async function redeemHouseholdInvitation(
       memberSub?.stripe_subscription_id &&
       (memberSub.status === "active" || memberSub.status === "trialing")
     ) {
-      const { getStripe } = await import("@/lib/stripe");
-      await getStripe().subscriptions.update(memberSub.stripe_subscription_id, {
-        cancel_at_period_end: true,
-      });
+      const { getBillingProvider } = await import("@/lib/billing");
+      await getBillingProvider().scheduleCancelAtPeriodEnd(memberSub.stripe_subscription_id);
     }
   } catch (err) {
     log.warn("household_join_stripe_cancel_failed", { userId, err });
