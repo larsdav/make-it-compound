@@ -58,7 +58,7 @@
     "jspdf": "^4.2.1",
     "jspdf-autotable": "^5.0.7",
     "next": "16.2.7",
-    "next-sanity": "^12.4.5",
+    "next-sanity": "^13.1.0",
     "papaparse": "^5.5.3",
     "plaid": "^42.2.0",
     "react": "19.2.7",
