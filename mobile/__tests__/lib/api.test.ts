@@ -10,6 +10,8 @@ import { api, ApiError } from "../../lib/api";
 
 const { captureException } = vi.hoisted(() => ({ captureException: vi.fn() }));
 vi.mock("@sentry/react-native", () => ({ captureException }));
+vi.mock("react-native", () => ({ Platform: { OS: "ios" } }));
+vi.mock("expo-constants", () => ({ default: { expoConfig: { version: "1.0.0" } } }));
 vi.mock("../../lib/supabase", () => ({
   getAccessToken: vi.fn().mockResolvedValue("test-token"),
 }));

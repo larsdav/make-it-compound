@@ -51,8 +51,9 @@ consumer app and that households share one subscription.
 ## Data model
 
 - `subscriptions` — one row per user; consumer billing. Columns include
-  `status`, `current_period_ends_at`, `cancel_at_period_end` (migration 0072).
-  Read on every `/app/*` request.
+  `status`, `current_period_ends_at`, `cancel_at_period_end` (migration 0072),
+  `entitlement_lost_at` (migration 0103 — set-once non-granting-since stamp the
+  Plaid reaper times revocation from). Read on every `/app/*` request.
 - `coach_subscriptions` — parallel B2B billing, keyed by the same user id.
   `covers_client_subscriptions` (default 0) exists but is currently **unread**
   (planned Pro perk — see below).
@@ -170,6 +171,18 @@ seat_billing_unavailable | not_sponsored`. Analytics:
   `notify(type: subscription_payment_failed)` (in-app bell + WebSocket + native
   push, deduped per invoice id so Stripe retries don't re-alert; deep-links to
   `/app/settings/billing`).
+- **`entitlement_lost_at` (migration 0103) is the Plaid-reaper backstop.** Every
+  webhook writer that moves the consumer sub into a non-granting status
+  (`cancelled`/`past_due`/`paused`) stamps it via `COALESCE(entitlement_lost_at,
+  now)` — **set once**, so repeated dunning `subscription.updated` events don't
+  reset the clock; recovery to `active`/`trialing` (and `applyReactivationLifecycle`)
+  clears it to NULL. The daily entitlement reaper
+  (`lib/billing/entitlement-reaper.ts`, `POST /api/jobs/reap-entitlements`) reads
+  it to revoke Plaid Items per-status grace after the inline
+  `subscription.deleted` revoke misses a state — full behavior in
+  [plaid-integration.md](plaid-integration.md) §Entitlement reaper. Expired
+  bootstrapped trials carry a NULL stamp (no webhook); their lapse derives from
+  `trial_ends_at`.
 - `customer.subscription.trial_will_end` → send trial-ending reminder.
 
 ### Checkout / portal

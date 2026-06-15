@@ -30,6 +30,19 @@ definition sites.)
   inside render (the object is getter-backed and theme-dynamic — never
   snapshot `colors.x` into a module-level constant), or `useColors()` when
   re-render on theme flip must be guaranteed.
+- **How an in-app theme flip actually reaches inline reads:** toggling the
+  theme updates `ThemeProvider` state, which re-renders only its context
+  consumers; a screen subtree otherwise bails out (stable `children` prop), so
+  var()-backed NativeWind classes flip live but inline `colors.x` reads would
+  keep their stale value. `components/layout/Screen.tsx` closes this: it
+  consumes `useTheme()` and **re-keys its root View on `resolved`**, so every
+  mounted screen's body (incl. memoized FlashList rows) remounts on a
+  light↔dark flip and all inline reads re-evaluate. Consequence: a theme
+  toggle resets screen-local transient state (scroll, unsaved inputs) — fine
+  for a deliberate, rare action. Chrome rendered OUTSIDE `Screen` (the
+  navigator's `TabBar`, root `Toast`/`OfflineBanner`) can't ride the remount,
+  so those consume `useColors()` directly. If you add persistent UI outside
+  `Screen`, do the same.
 - NativeWind: use the semantic classes (`bg-background`, `bg-surface`,
   `text-foreground`, `text-muted-foreground`, `border-border`, …) — they are
   var()-backed and flip live. Opacity modifiers (`bg-primary/50`) do NOT work

@@ -8,7 +8,7 @@ import {
   type ViewStyle,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { colors } from "../../constants/colors";
+import { useColors, useTheme } from "../../contexts/ThemeContext";
 
 export interface ScreenProps {
   children: ReactNode;
@@ -29,6 +29,14 @@ export function Screen({
   edgeTop = true,
 }: ScreenProps) {
   const insets = useSafeAreaInsets();
+  // Consuming the theme guarantees Screen re-renders on a light↔dark flip.
+  // Keying the root View on `resolved` (below) then remounts the screen body,
+  // so inline `style={{ ...colors.x }}` reads throughout the tree re-evaluate
+  // against the new theme — NativeWind className tokens flip via vars() on
+  // their own, but inline color reads need this remount because the screen
+  // subtree otherwise bails out of re-rendering (stable `children` prop).
+  const { resolved } = useTheme();
+  const colors = useColors();
 
   const inner = scrollable ? (
     <ScrollView
@@ -55,6 +63,7 @@ export function Screen({
 
   return (
     <View
+      key={resolved}
       className="flex-1"
       style={[
         {

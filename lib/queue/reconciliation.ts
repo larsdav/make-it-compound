@@ -214,6 +214,12 @@ async function reenqueueStuckEvents(): Promise<number> {
  * first signal that our webhook endpoint, signature verification, or DNS is
  * broken — long before any individual item trips the 6h staleness gate.
  *
+ * Production-only: the dev consumer worker runs this same every-30-min cron
+ * and shares `ADMIN_ALERT_EMAIL` with prod, but runs `PLAID_ENV=sandbox` where no
+ * real webhook traffic flows — so leaving it on fired a SECOND, meaningless
+ * "No Plaid webhooks in N min" email alongside the prod one (2026-06-15). We
+ * gate on PLAID_ENV so only the production pipeline alerts.
+ *
  * Suppressed when there are no active Plaid items (no traffic expected).
  * Seeded demo items (`item_id LIKE 'demo-%'`, inserted by scripts/seed-demo.ts)
  * are excluded from the active count: they're fake tokens that never produce
@@ -228,6 +234,11 @@ async function reenqueueStuckEvents(): Promise<number> {
  */
 async function checkPlaidWebhookSilence(): Promise<boolean> {
   const env = await getEnvAsync();
+
+  // Only the production pipeline produces real Plaid webhook traffic. The dev
+  // worker (PLAID_ENV=sandbox) would otherwise fire a duplicate silence alert
+  // to the shared ADMIN_ALERT_EMAIL with a meaningless minutes-since number.
+  if (env.PLAID_ENV !== "production") return false;
 
   const activeItems = await env.DB_CORE
     .prepare("SELECT COUNT(*) AS n FROM plaid_items WHERE status = 'active' AND item_id NOT LIKE 'demo-%'")

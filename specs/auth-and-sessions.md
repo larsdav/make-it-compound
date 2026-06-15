@@ -69,7 +69,20 @@ second factor. A short-lived KV profile cache backs the per-request gate.
 - `mic-activity` cookie — HMAC-signed `<issued>.<last_active>.<sig>`; the only
   state driving idle/absolute expiry.
 - `active_sessions` (migration 0008) — server-side session tracking for
-  revocation on logout / account deletion.
+  revocation on logout / account deletion. Recorded via `recordSignIn`: the web
+  does it at the magic-link callback; the native app auths client-side (no
+  callback), so it's mirrored from `GET /api/mobile/boot` instead (idempotent
+  upsert by sid; device label from the `X-Compound-Client` header → e.g.
+  "Compound app on iOS"). So native devices appear in, and can be revoked from,
+  Settings → Active Sessions.
+- **`profiles.last_active_at`** (drives coach roster / admin "last active") is
+  stamped by `refreshSessionActivity` (`lib/sessions.ts`). Web stamps it from
+  middleware on every authenticated request (sid present). The native/mobile
+  Bearer path is excluded from the middleware matcher, so it stamps from
+  `GET /api/mobile/boot` instead (per-launch, throttled 60s/user). The helper
+  always updates `profiles.last_active_at` regardless of sid; the
+  `active_sessions` row update is gated on the sid (native sessions aren't
+  mirrored in `active_sessions`, so that part is a no-op for them).
 - `mfa_recovery_codes` (migration 0007) — hashed TOTP recovery codes.
 - KV `profile:<userId>` (300s TTL, `lib/subscription.ts`) — cached profile row the
   middleware reads each request. Cached columns: `role`,

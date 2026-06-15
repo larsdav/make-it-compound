@@ -113,10 +113,34 @@ broken items are surfaced for manual re-auth rather than auto-revoked.
   reconcile prompt; both reuse the same popup in `AccountsManager`.
 
 ### Revocation (`lib/plaid/revoke.ts` → `revokeAllUserPlaidItems`)
-Called from: Stripe `customer.subscription.deleted` and `hardDeleteUser`. Calls
+Called from: Stripe `customer.subscription.deleted` (inline fast path),
+`hardDeleteUser`, and the **entitlement reaper** (backstop). Calls
 `/item/remove` for every non-disconnected item, flips local status to
 `disconnected` regardless of Plaid's response, and audit-logs each attempt with
 `metadata.reason`.
+
+### Entitlement reaper (`lib/billing/entitlement-reaper.ts`)
+The inline `customer.subscription.deleted` revoke misses the states that never
+reach `deleted`: `past_due`/`unpaid`/`paused` sitting in dunning, expired
+bootstrapped trials, and missed-webhook cancellations — during which Plaid
+keeps billing per connected account. A **daily** sweep (`POST
+/api/jobs/reap-entitlements`, bearer `JOBS_TRIGGER_SECRET`, triggered by the
+consumer's 09:00 cron over the `MAIN_APP` binding — it runs on the MAIN worker
+because `revokeAllUserPlaidItems` needs `getEnvAsync`) revokes items for
+entitlement-lapsed users.
+- **Timing:** `subscriptions.entitlement_lost_at` (migration 0103) — set ONCE
+  on the webhook transition into a non-granting status (COALESCE so dunning
+  `subscription.updated` events don't reset the clock), cleared on recovery.
+  Expired trials have a NULL stamp; their lapse derives from `trial_ends_at`.
+- **Grace is per-status:** cancelled 3d, expired trial 5d, `past_due`/`paused`
+  21d (must outlast Stripe smart-retries so a recovered payment isn't revoked
+  for nothing). A `bank_disconnect_warning` email fires `WARN_LEAD_DAYS` (4)
+  before, KV-deduped (`reap-warn:<userId>`).
+- **Never revokes a covered user.** Each candidate is re-checked with
+  `isEntitledToApp` ([lib/billing/entitlement.ts](../lib/billing/entitlement.ts)) —
+  the same coach/household/sponsored-seat coverage logic the middleware gate
+  uses — so a member riding another bundle is skipped. Reactivation clears the
+  stamp + `needsPlaidReconnect` already prompts a reconnect.
 
 ## Edge cases & rationale
 
@@ -130,6 +154,22 @@ Called from: Stripe `customer.subscription.deleted` and `hardDeleteUser`. Calls
 - **Investments Transactions is NOT wired** (TODO in `lib/plaid/investments.ts`).
   Holdings ($0.18/account) is gated by `PLAID_INVESTMENTS_ENABLED` via
   `additional_consented_products`.
+- **Investments Holdings MUST be initialized on initial link — Plaid won't fire
+  a HOLDINGS webhook on its own.** Because `investments` is requested as an
+  `additional_consented_products` entry (not an initialized `products` entry),
+  Plaid does not initialize the Investments product or send
+  `HOLDINGS:DEFAULT_UPDATE`/`HISTORICAL_UPDATE` until we call
+  `/investments/holdings/get` at least once. The initial-link sync therefore
+  calls `syncInvestmentHoldings` for the new item in BOTH onboarding paths — the
+  `initial_link` queue handler in `src/workers/queue-consumer.ts` and the
+  `sync-investment-holdings` step in `PlaidOnboardingWorkflow` — alongside the
+  recurring-streams pull. The first call both populates `account_holdings` and
+  initializes the product so ongoing HOLDINGS webhooks follow; a brand-new item
+  may return `PRODUCT_NOT_READY` (handled → empty), with the HISTORICAL_UPDATE
+  webhook filling it in shortly after. Without this call the table stays empty
+  forever for every connected investment account (the 2026-06-15 "Principal 401k
+  holdings never appear" bug). Existing items linked before this fix need a
+  re-link (or a manual holdings sync) to backfill.
 
 ## Cost model (Plaid 2026 — per CONNECTED ACCOUNT, not per item)
 

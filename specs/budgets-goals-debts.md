@@ -230,7 +230,16 @@ score, and coach views.
   see [ai-features.md](ai-features.md).
 - **Retirement / interest** (`/app/retirement`, `/app/interest`) — projections use
   market data (Yahoo Finance, FMP fallback via `FMP_API_KEY`); failures show "data
-  unavailable", never block render.
+  unavailable", never block render. **Current per-share price + value precedence:**
+  the retirement holdings list (and the `/api/funds/holdings` mirror) shows the
+  Plaid-synced `account_holdings.institution_price_cents` /
+  `institution_value_cents` first (authoritative for connected holdings), falling
+  back to the `fund_metrics` FMP cache `latest_price_cents` only when Plaid has no
+  price (manual holdings, or symbols FMP doesn't cover). The FMP cache is the
+  source of CAGR/volatility for the growth projection regardless — a holding can
+  have a live current price (Plaid) while its growth band stays "not yet projected"
+  until CAGR is fetched. (Before 2026-06-15 the page read price ONLY from the FMP
+  cache, so Plaid-synced 401(k)/brokerage holdings showed no current price.)
 - **Net worth** — `upsertNetWorthSnapshot` / `/api/net-worth/snapshot`.
 - **Reports** — monthly report (`/app/reports`, `/api/reports/monthly`) with AI
   narrative; health score (`/api/health-score/*`). The monthly cron also stores a

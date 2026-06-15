@@ -28,6 +28,10 @@ interface HoldingDbRow {
   symbol: string;
   shares: number;
   cost_basis_cents: number | null;
+  source: string | null;
+  institution_price_cents: number | null;
+  institution_value_cents: number | null;
+  last_synced_at: string | null;
 }
 
 export default async function RetirementPage() {
@@ -52,7 +56,9 @@ export default async function RetirementPage() {
       .all<InvestmentAccountRow>(),
     ledgerForUser(user.id, env)
       .prepare(
-        `SELECT id, account_id, symbol, shares, cost_basis_cents
+        `SELECT id, account_id, symbol, shares, cost_basis_cents,
+                source, institution_price_cents, institution_value_cents,
+                last_synced_at
          FROM account_holdings
          WHERE ${holdSc.whereClause}
          ORDER BY symbol ASC`,
@@ -67,12 +73,31 @@ export default async function RetirementPage() {
   const holdingsByAccount = new Map<string, HoldingRow[]>();
   for (const h of holdings ?? []) {
     const m = metrics.get(h.symbol) ?? null;
+
+    // Effective current price: prefer the price Plaid synced from the
+    // institution (authoritative, always present for connected holdings),
+    // fall back to the FMP market cache for manual holdings or when Plaid
+    // hasn't reported a price. This is what fixes the "no current price"
+    // bug — the page used to read ONLY the FMP cache, which is empty for
+    // most mutual-fund tickers and for Plaid name-fallback symbols.
+    const marketPriceCents = m?.latestPriceCents ?? null;
+    const priceCents = h.institution_price_cents ?? marketPriceCents;
+    const priceSource: HoldingRow["priceSource"] =
+      h.institution_price_cents != null ? "plaid" : marketPriceCents != null ? "market" : null;
+    const currentValueCents =
+      h.institution_value_cents ??
+      (priceCents != null ? Math.round(h.shares * priceCents) : null);
+
     const row: HoldingRow = {
       id: h.id,
       accountId: h.account_id,
       symbol: h.symbol,
       shares: h.shares,
       costBasisCents: h.cost_basis_cents,
+      priceCents,
+      priceSource,
+      currentValueCents,
+      lastSyncedAt: h.last_synced_at,
       metrics: m
         ? {
             name: m.name,

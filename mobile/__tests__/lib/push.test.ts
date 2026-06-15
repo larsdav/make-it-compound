@@ -11,7 +11,12 @@ import { describe, expect, it, vi } from "vitest";
 import { pushNotificationType, routeForPushData } from "../../lib/push";
 
 vi.mock("react-native", () => ({ Platform: { OS: "ios" } }));
-vi.mock("expo-notifications", () => ({}));
+// setNotificationHandler runs at module load (foreground presentation);
+// AndroidNotificationPriority is read in its config. Both must exist on the mock.
+vi.mock("expo-notifications", () => ({
+  setNotificationHandler: vi.fn(),
+  AndroidNotificationPriority: { HIGH: "high" },
+}));
 // expo-constants pulls expo-modules-core, whose browser shim reads the
 // native-injected __DEV__ global — undefined under vitest. Mock it out.
 vi.mock("expo-constants", () => ({ default: {} }));

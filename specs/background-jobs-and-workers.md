@@ -33,6 +33,13 @@ runs off the request path so user requests never block.
   `transactions_sync_queue` D1 table for stuck/stale jobs. It is bearer-gated by
   `JOBS_TRIGGER_SECRET` (set on BOTH workers; consumer calls the main worker's
   reconcile route via the `MAIN_APP`/`MAIN_APP` service binding).
+- **The Plaid webhook-silence alert is production-only.** `checkPlaidWebhookSilence`
+  (in `lib/queue/reconciliation.ts`, run by the every-30-min reconcile cron) emails
+  `ADMIN_ALERT_EMAIL` when no Plaid webhook has landed in `WEBHOOK_SILENCE_THRESHOLD_MIN`
+  (180). It early-returns unless `PLAID_ENV === "production"`: the dev consumer runs
+  the same cron with the same `ADMIN_ALERT_EMAIL` but `PLAID_ENV=sandbox` (no real
+  webhook traffic), so without the gate it fired a duplicate, meaningless alert next
+  to the prod one (2026-06-15).
 - **Crons are bounded per invocation.** Batch caps (e.g. archive 200 groups/run,
   weekly-score `BATCH=200`) protect the worker CPU budget; backlogs drain over
   multiple ticks. Lifting a cap multiplies AI/email cost — make the per-user work

@@ -145,6 +145,21 @@ export class PlaidOnboardingWorkflow extends WorkflowEntrypoint<PlaidOnboardingW
         await syncRecurringStreams(itemId, env);
         return { ok: true as const };
       });
+
+      // Pull investment holdings now too. We request `investments` as an
+      // additional_consented_product (not an initialized `products` entry),
+      // so Plaid never initializes the Investments product or fires a HOLDINGS
+      // webhook until we call /investments/holdings/get the first time —
+      // without this, account_holdings stays empty forever for every connected
+      // investment account. This call both populates the table and initializes
+      // the product so ongoing HOLDINGS webhooks follow. Own step (transient
+      // Plaid errors retry in isolation); gated internally by
+      // PLAID_INVESTMENTS_ENABLED; best-effort like recurring.
+      await step.do<{ ok: true }>("sync-investment-holdings", SHORT_STEP, async () => {
+        const { syncInvestmentHoldings } = await import("@/lib/plaid/investments");
+        await syncInvestmentHoldings(itemId, env);
+        return { ok: true as const };
+      });
     }
 
     log.info("onboarding_workflow_completed", { itemId, userId, added, modified, removed, notReady });

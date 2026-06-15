@@ -158,6 +158,10 @@ function fakeEnv(partial: Partial<FakeState> = {}): FakeEnv {
     if (sql.includes("FROM plaid_items")) {
       return s.hasLivePlaidItem ? { hit: 1 } : null;
     }
+    // ── subscriptions (entitlement-loss stamp clear on reactivation) ──
+    if (sql.includes("UPDATE subscriptions") && sql.includes("entitlement_lost_at = NULL")) {
+      return null; // no entitlement_lost_at field tracked in this fake
+    }
     throw new Error(`fakeDb: unhandled SQL: ${sql}`);
   }
 

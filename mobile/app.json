@@ -6,6 +6,12 @@
     "version": "1.0.0",
     "scheme": "compound",
     "orientation": "portrait",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/e1a34496-dee7-4f87-8285-7d7d574dc38f"
+    },
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
     "icon": "./assets/icon.png",

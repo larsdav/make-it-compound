@@ -17,6 +17,24 @@ import Constants from "expo-constants";
 import * as Sentry from "@sentry/react-native";
 import { api } from "./api";
 
+// Foreground presentation. The server sends an FCM `notification` block, so
+// Android auto-displays pushes while the app is backgrounded/killed — but a
+// FOREGROUND push is handed to the app, and without a handler expo-notifications
+// drops it silently (the "works in-app but never pops up as a system
+// notification while the app is open" symptom). This makes it surface as a
+// real heads-up notification regardless of app state. Registered at module
+// load (lib/push is imported by the root layout) so it's set before any push
+// arrives.
+Notifications.setNotificationHandler({
+  handleNotification: async () => ({
+    shouldShowBanner: true,
+    shouldShowList: true,
+    shouldPlaySound: true,
+    shouldSetBadge: true,
+    priority: Notifications.AndroidNotificationPriority.HIGH,
+  }),
+});
+
 /** Ask permission (no-op if already granted) and upsert the native token.
  *  Returns true when a token was registered. Never throws. */
 export async function registerForPushNotifications(): Promise<boolean> {
@@ -37,22 +55,33 @@ export async function registerForPushNotifications(): Promise<boolean> {
       // must match the server's androidChannelForType map in
       // lib/notifications/push.ts (web repo) — keep in lockstep. "default"
       // remains for pushes sent by servers deployed before the channel map.
+      //
+      // Importance HIGH is what makes a notification appear as a heads-up
+      // "pop up" banner; IMPORTANCE.DEFAULT only files it silently in the
+      // shade. NOTE: Android locks a channel's importance once created — these
+      // values apply to fresh installs only. A device that already created a
+      // channel at DEFAULT keeps it until the app is reinstalled / its data is
+      // cleared (or the user raises it in system settings).
       await Promise.all([
         Notifications.setNotificationChannelAsync("default", {
           name: "Default",
-          importance: Notifications.AndroidImportance.DEFAULT,
+          importance: Notifications.AndroidImportance.HIGH,
+          vibrationPattern: [0, 250, 250, 250],
         }),
         Notifications.setNotificationChannelAsync("budget-alerts", {
           name: "Budget alerts",
-          importance: Notifications.AndroidImportance.DEFAULT,
+          importance: Notifications.AndroidImportance.HIGH,
+          vibrationPattern: [0, 250, 250, 250],
         }),
         Notifications.setNotificationChannelAsync("coach-activity", {
           name: "Coach activity",
-          importance: Notifications.AndroidImportance.DEFAULT,
+          importance: Notifications.AndroidImportance.HIGH,
+          vibrationPattern: [0, 250, 250, 250],
         }),
         Notifications.setNotificationChannelAsync("account", {
           name: "Account & security",
           importance: Notifications.AndroidImportance.HIGH,
+          vibrationPattern: [0, 250, 250, 250],
         }),
       ]);
     }
