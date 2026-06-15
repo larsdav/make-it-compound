@@ -44,20 +44,20 @@
     "prepare": "husky"
   },
   "dependencies": {
-    "@marsidev/react-turnstile": "^1.5.2",
+    "@marsidev/react-turnstile": "^1.5.3",
     "@opennextjs/cloudflare": "^1.19.10",
     "@sanity/icons": "^3.7.4",
     "@sanity/image-url": "^2.1.1",
     "@sanity/table": "^2.0.1",
-    "@sentry/cloudflare": "^10.56.0",
-    "@sentry/nextjs": "^10.56.0",
-    "@supabase/ssr": "^0.10.3",
+    "@sentry/cloudflare": "^10.57.0",
+    "@sentry/nextjs": "^10.57.0",
+    "@supabase/ssr": "^0.12.0",
     "@supabase/supabase-js": "^2.107.0",
-    "@tailwindcss/typography": "^0.5.19",
+    "@tailwindcss/typography": "^0.5.20",
     "jose": "^6.2.3",
     "jspdf": "^4.2.1",
     "jspdf-autotable": "^5.0.7",
-    "next": "16.2.7",
+    "next": "16.2.9",
     "next-sanity": "^12.4.5",
     "papaparse": "^5.5.3",
     "plaid": "^42.2.0",
@@ -68,14 +68,14 @@
     "resend": "^6.12.3",
     "sanity": "^5.25.1",
     "sonner": "^2.0.7",
-    "stripe": "^22.2.0",
+    "stripe": "^22.2.1",
     "styled-components": "^6.4.2",
     "web-vitals": "^5.3.0",
     "zod": "^4.4.3"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^4.20260608.1",
-    "@next/bundle-analyzer": "^16.2.7",
+    "@cloudflare/workers-types": "^4.20260615.1",
+    "@next/bundle-analyzer": "^16.2.9",
     "@playwright/test": "^1.60.0",
     "@sanity/vision": "^5.25.1",
     "@tailwindcss/postcss": "^4",
@@ -92,7 +92,7 @@
     "@types/react-dom": "^19",
     "cross-env": "^10.1.0",
     "eslint": "^9",
-    "eslint-config-next": "16.2.7",
+    "eslint-config-next": "16.2.9",
     "husky": "^9.1.7",
     "jest": "^30.4.2",
     "jest-axe": "^10.0.0",
@@ -102,7 +102,7 @@
     "tailwindcss": "^4",
     "ts-node": "^10.9.2",
     "typescript": "^6",
-    "wrangler": "^4.98.0"
+    "wrangler": "^4.100.0"
   },
   "overrides": {
     "tsconfck": {
