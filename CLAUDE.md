@@ -431,7 +431,7 @@ spec; these are the short enforce-in-review versions kept in always-on context.
   via `invalidateCategoriesForUser` (folded in) — so the same two helpers you
   already call for those mutations cover it.
 - **Sponsored-seat coverage (2026-06-12).** Coach plans include sponsored
-  client seats (10/30/60; overage $6/seat via `STRIPE_COACH_SEAT_PRICE_ID`).
+  client seats (10/30/50; overage $10/seat via `STRIPE_COACH_SEAT_PRICE_ID`).
   `sponsored_seats` (compound-core, migration 0100) is a THIRD gate source in
   `gateForApp` (after coach + household bundles) with a 14-day grace after
   revoke/lapse. Every sponsorship status change MUST call

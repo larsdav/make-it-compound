@@ -2,14 +2,14 @@
 
 import { useState } from "react";
 import type { CoachSubscriptionPlan } from "@/lib/types/db";
-import { COACH_PLANS } from "@/lib/coach/plans";
+import { COACH_PLANS, COACH_SEAT_OVERAGE_USD } from "@/lib/coach/plans";
 
 // Derived from the canonical COACH_PLANS — this component previously carried
 // its own hardcoded $49/$99/$199 copy, which silently survived the
 // 2026-06-12 repricing (caught in runtime verification). Never duplicate
 // plan prices; lib/coach/plans.ts is the single source of truth.
-const PLANS: Array<{ id: CoachSubscriptionPlan; name: string; price: number; cap: string }> =
-  COACH_PLANS.map((p) => ({ id: p.plan, name: p.name, price: p.priceUsd, cap: p.cap }));
+const PLANS: Array<{ id: CoachSubscriptionPlan; name: string; price: number; cap: string; includedSeats: number; overageUsd: number }> =
+  COACH_PLANS.map((p) => ({ id: p.plan, name: p.name, price: p.priceUsd, cap: p.cap, includedSeats: p.includedSponsoredSeats, overageUsd: COACH_SEAT_OVERAGE_USD }));
 
 interface Props {
   hasActiveSub: boolean;
@@ -78,7 +78,10 @@ export default function BillingActions({ hasActiveSub, currentPlan }: Props) {
             >
               <h3 className="font-bold text-lg">{p.name}</h3>
               <p className="text-2xl font-bold mt-1">${p.price}<span className="text-sm font-normal text-gray-500 dark:text-ink-50/65">/mo</span></p>
-              <p className="text-sm text-gray-600 mb-4">{p.cap}</p>
+              <p className="text-sm text-gray-600 dark:text-ink-50/65">{p.cap}</p>
+              <p className="text-sm text-gray-500 dark:text-ink-50/50 mb-4">
+                {p.includedSeats} sponsored seats included · +${p.overageUsd}/seat beyond
+              </p>
               <button
                 onClick={() => openCheckout(p.id)}
                 disabled={busy === p.id || isCurrent}

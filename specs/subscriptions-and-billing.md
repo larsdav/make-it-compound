@@ -71,9 +71,9 @@ consumer app and that households share one subscription.
 | Individual annual | $99/yr | — | — | `STRIPE_ANNUAL_PRICE_ID` |
 | Coach Starter | $79 | 10 clients | 10 | `STRIPE_COACH_STARTER_PRICE_ID` |
 | Coach Growth | $159 | 30 clients | 30 | `STRIPE_COACH_GROWTH_PRICE_ID` |
-| Coach Pro | $299 | unlimited (100k index cap) | 60 | `STRIPE_COACH_PRO_PRICE_ID` |
+| Coach Pro | $299 | unlimited (100k index cap) | 50 | `STRIPE_COACH_PRO_PRICE_ID` |
 
-Seats beyond the included allotment bill at `COACH_SEAT_OVERAGE_USD` ($6/seat/
+Seats beyond the included allotment bill at `COACH_SEAT_OVERAGE_USD` ($10/seat/
 mo, floor $4 — see the COGS note in `lib/coach/plans.ts`) as a quantity on the
 `STRIPE_COACH_SEAT_PRICE_ID` price attached to the coach's subscription.
 (No legacy-price grandfathering: there were no paying coaches at the

@@ -374,6 +374,25 @@ const consumerWorker = {
             log.error("reap_entitlements_failed", { status: res.status, body: await res.text() });
           }
         })()));
+
+        // Daily — reconcile each active coach's Stripe seat-overage quantity
+        // with their actual seat count in D1. Closes the gap where a revoke's
+        // best-effort Stripe sync fails and the quantity stays inflated until
+        // the next mutation. syncSeatOverage needs getEnvAsync so it runs via
+        // the MAIN_APP service binding.
+        ctx.waitUntil(withSentryFlush((async () => {
+          if (!env.MAIN_APP || !env.JOBS_TRIGGER_SECRET) {
+            log.warn("reconcile_seats_skipped", { reason: "missing MAIN_APP or JOBS_TRIGGER_SECRET" });
+            return;
+          }
+          const res = await env.MAIN_APP.fetch("https://make-it-compound/api/jobs/reconcile-seats", {
+            method:  "POST",
+            headers: { Authorization: `Bearer ${env.JOBS_TRIGGER_SECRET}` },
+          });
+          if (!res.ok) {
+            log.error("reconcile_seats_failed", { status: res.status, body: await res.text() });
+          }
+        })()));
         return;
       }
       case "*/5 * * * *":
