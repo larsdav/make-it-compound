@@ -355,6 +355,25 @@ const consumerWorker = {
             }
           }),
         ));
+
+        // Daily — revoke Plaid Items for entitlement-lapsed users (cancelled/
+        // past_due/paused past grace, or expired trial) so we stop paying Plaid
+        // per-account for users who can't reach the app. Runs on the MAIN
+        // worker (revokeAllUserPlaidItems needs getEnvAsync); we invoke it over
+        // the service binding, same pattern as hard-delete/reconcile below.
+        ctx.waitUntil(withSentryFlush((async () => {
+          if (!env.MAIN_APP || !env.JOBS_TRIGGER_SECRET) {
+            log.warn("reap_entitlements_skipped", { reason: "missing MAIN_APP or JOBS_TRIGGER_SECRET" });
+            return;
+          }
+          const res = await env.MAIN_APP.fetch("https://make-it-compound/api/jobs/reap-entitlements", {
+            method:  "POST",
+            headers: { Authorization: `Bearer ${env.JOBS_TRIGGER_SECRET}` },
+          });
+          if (!res.ok) {
+            log.error("reap_entitlements_failed", { status: res.status, body: await res.text() });
+          }
+        })()));
         return;
       }
       case "*/5 * * * *":
@@ -524,6 +543,22 @@ async function processPlaidWebhook(msg: PlaidQueueMessage, env: ConsumerEnv): Pr
       await runRecurringSyncForItem(itemId, item.user_id, env, "initial_link");
     } catch (err) {
       log.error("initial_recurring_sync_failed", { itemId, err });
+    }
+    // Pull investment holdings on initial link too. We request `investments`
+    // as an additional_consented_product (not an initialized `products`
+    // entry), so Plaid does NOT initialize the Investments product or fire a
+    // HOLDINGS webhook on its own — it only starts once we call
+    // /investments/holdings/get the first time. Without this call the product
+    // never initializes and account_holdings stays empty forever for every
+    // connected investment account (the table-never-populates bug). On a
+    // brand-new item the data may not be ready yet (PRODUCT_NOT_READY) —
+    // syncInvestmentHoldings returns empty in that case, but the call still
+    // initializes the product so the HISTORICAL_UPDATE webhook follows. Gated
+    // internally by PLAID_INVESTMENTS_ENABLED; best-effort like recurring.
+    try {
+      await runHoldingsSyncForItem(itemId, item.user_id, env, "initial_link");
+    } catch (err) {
+      log.error("initial_holdings_sync_failed", { itemId, err });
     }
     return;
   }

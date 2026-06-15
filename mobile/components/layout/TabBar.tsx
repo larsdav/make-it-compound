@@ -3,7 +3,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { BottomTabBarProps } from "@react-navigation/bottom-tabs";
 import * as Haptics from "expo-haptics";
 import { trackEvent } from "../../lib/analytics";
-import { colors } from "../../constants/colors";
+import { useColors } from "../../contexts/ThemeContext";
 import { MIN_TOUCH_TARGET } from "../../constants/spacing";
 
 export type TabBarVariant = "consumer" | "coach";
@@ -31,6 +31,9 @@ const COACH_TABS: Record<string, TabConfig> = {
 
 export function TabBar({ state, navigation, variant }: BottomTabBarProps & { variant: TabBarVariant }) {
   const insets = useSafeAreaInsets();
+  // TabBar renders outside <Screen> (the navigator owns it), so it can't rely
+  // on Screen's theme-remount — consume the theme directly to flip live.
+  const colors = useColors();
   const tabs = variant === "consumer" ? CONSUMER_TABS : COACH_TABS;
 
   // Hide the bar when the focused tab has navigated into a nested screen

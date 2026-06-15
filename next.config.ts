@@ -183,7 +183,21 @@ const nextConfig: NextConfig = {
 // wrangler.jsonc makes local dev hit the REAL production D1/KV/Queues/
 // Vectorize/AI instead of empty local stubs.
 if (process.env.NODE_ENV !== "production") {
-  initOpenNextCloudflareForDev({ remoteBindings: true });
+  // Called without await per the OpenNext docs — but that makes a failure here
+  // a silent floating rejection, and the only symptom is `getCloudflareContext`
+  // later throwing the misleading "you didn't call initOpenNextCloudflareForDev"
+  // message (it has, but the wrangler getPlatformProxy setup never completed).
+  // `remoteBindings: true` opens a connection to the REAL prod D1/KV/Queues/AI,
+  // so this rejects when offline, missing Cloudflare auth, or behind a VPN
+  // (ProtonVPN) that blocks wrangler. Catch + log so the real cause surfaces.
+  initOpenNextCloudflareForDev({ remoteBindings: true }).catch((err) => {
+    console.error(
+      "[opennext] initOpenNextCloudflareForDev failed — Cloudflare context will be " +
+        "unavailable in dev (getCloudflareContext will throw). Likely wrangler " +
+        "auth/network/VPN. Root cause:",
+      err,
+    );
+  });
 }
 
 // Bundle analysis — `ANALYZE=true npm run build` writes an interactive

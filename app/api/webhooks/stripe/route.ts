@@ -191,6 +191,15 @@ async function handleSubscriptionUpsert(sub: Stripe.Subscription, isCreated: boo
            cancelled_at           = excluded.cancelled_at,
            cancel_at_period_end   = excluded.cancel_at_period_end,
            cancel_at              = excluded.cancel_at,
+           -- Entitlement-loss stamp (migration 0103): cleared on recovery to a
+           -- granting status, set ONCE on entry to a non-granting one. COALESCE
+           -- keeps the first stamp so repeated dunning subscription.updated
+           -- events do not reset the reaper grace clock. Trial expiry stays
+           -- NULL here and is derived from trial_ends_at by the reaper.
+           entitlement_lost_at    = CASE
+             WHEN excluded.status IN ('active', 'trialing') THEN NULL
+             ELSE COALESCE(subscriptions.entitlement_lost_at, strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+           END,
            updated_at             = strftime('%Y-%m-%dT%H:%M:%fZ','now')`,
       )
       .bind(
@@ -339,6 +348,7 @@ async function handleInvoicePaymentFailed(invoice: Stripe.Invoice) {
   await env.DB_CORE
     .prepare(
       `UPDATE subscriptions SET status = 'past_due',
+         entitlement_lost_at = COALESCE(entitlement_lost_at, strftime('%Y-%m-%dT%H:%M:%fZ','now')),
          updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
        WHERE stripe_subscription_id = ?`,
     )
@@ -409,10 +419,11 @@ async function handleSubscriptionDeleted(sub: Stripe.Subscription) {
     .prepare(
       `UPDATE subscriptions
        SET status = 'cancelled', cancelled_at = ?,
+           entitlement_lost_at = COALESCE(entitlement_lost_at, ?),
            updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
        WHERE stripe_subscription_id = ?`,
     )
-    .bind(new Date().toISOString(), sub.id)
+    .bind(new Date().toISOString(), new Date().toISOString(), sub.id)
     .run();
 
   await invalidateCacheByStripeSubId(env, sub.id);

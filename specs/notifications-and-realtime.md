@@ -128,7 +128,19 @@ isolation is enforced at the routing layer by a Durable Object keyed on user id.
   matching channels (plus legacy `default`) in
   `mobile/lib/push.ts registerForPushNotifications`; the two maps MUST stay
   in lockstep — Android silently drops a message addressed to a channel the
-  app never created.
+  app never created. All four channels are created at `AndroidImportance.HIGH`
+  so notifications appear as a heads-up "pop up" banner — `IMPORTANCE.DEFAULT`
+  only files them silently in the shade. Android locks a channel's importance
+  at creation time, so raising it later only affects fresh installs (a device
+  that already created a channel at the old importance needs a reinstall /
+  data-clear to pick up the change).
+- **Foreground presentation (mobile):** `mobile/lib/push.ts` registers a
+  module-level `Notifications.setNotificationHandler` returning
+  `shouldShowBanner/shouldShowList/shouldPlaySound: true` (+ Android priority
+  HIGH). Without it, expo-notifications drops a push that arrives while the app
+  is FOREGROUNDED — the OS only auto-displays the FCM `notification` block when
+  the app is backgrounded/killed. Symptom if removed: in-app notifications work
+  but nothing pops up as a system notification while the app is open.
 - **Winback push complement (Gap 12):** the day-1 and day-7 winback stages
   also send a native push directly via `dispatchPushIfTokens` from the
   consumer cron (day 7 reuses the AI observation as the body; day 30 is

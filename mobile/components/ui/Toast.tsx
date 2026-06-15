@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { Pressable, Text } from "react-native";
 import Animated, { SlideInDown, SlideOutDown } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { colors } from "../../constants/colors";
+import { useColors } from "../../contexts/ThemeContext";
 
 export type ToastVariant = "success" | "error" | "info";
 
@@ -17,17 +17,19 @@ interface ToastContextValue {
 
 const ToastContext = createContext<ToastContextValue | null>(null);
 
-const VARIANT_BG: Record<ToastVariant, string> = {
-  success: colors.primary,
-  error: colors.danger,
-  info: colors.foreground,
-};
-
 const AUTO_DISMISS_MS = 3000;
 
 /** Mount once at the root. Children call `useToast().show(...)` from anywhere. */
 export function ToastProvider({ children }: { children: ReactNode }) {
   const insets = useSafeAreaInsets();
+  const colors = useColors();
+  // Resolved inside render — never snapshot the theme-dynamic tokens into a
+  // module-level constant (they would freeze to the light theme).
+  const variantBg: Record<ToastVariant, string> = {
+    success: colors.primary,
+    error: colors.danger,
+    info: colors.foreground,
+  };
   const [current, setCurrent] = useState<ToastOptions | null>(null);
   const queue = useRef<ToastOptions[]>([]);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -71,11 +73,19 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             right: 16,
             bottom: insets.bottom + 16,
             borderRadius: 14,
-            backgroundColor: VARIANT_BG[current.variant ?? "info"],
+            backgroundColor: variantBg[current.variant ?? "info"],
           }}
         >
           <Pressable accessibilityRole="alert" onPress={advance} className="px-4 py-3">
-            <Text className="font-sans text-sm font-medium text-white">{current.message}</Text>
+            <Text
+              className="font-sans text-sm font-medium"
+              // `info` sits on the foreground (inverse) surface, so its label
+              // must be the background color to stay legible in both themes;
+              // success/danger fills always take white.
+              style={{ color: current.variant === "info" ? colors.background : "#FFFFFF" }}
+            >
+              {current.message}
+            </Text>
           </Pressable>
         </Animated.View>
       ) : null}

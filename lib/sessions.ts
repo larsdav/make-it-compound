@@ -69,10 +69,14 @@ export async function recordSignIn(
     supabaseSid?:  string | null;
     ip?:           string | null;
     userAgent?:    string | null;
+    /** Explicit label override — native clients pass their own (the UA-based
+     *  heuristic can't name a React-Native app). Web callers omit it and get
+     *  the derived "Browser on OS" label. */
+    deviceLabel?:  string | null;
   },
 ): Promise<{ id: string }> {
   const ua = args.userAgent?.slice(0, 250) ?? null;
-  const deviceLabel = deriveDeviceLabel(ua);
+  const deviceLabel = args.deviceLabel || deriveDeviceLabel(ua);
 
   // Path A: we have a sid — upsert by it.
   if (args.supabaseSid) {
@@ -121,25 +125,35 @@ export async function refreshSessionActivity(
   db: D1Database,
   args: { userId: string; supabaseSid: string | null; ip?: string | null },
 ): Promise<void> {
-  if (!args.supabaseSid) return; // can't match a row without a sid
-  const key = `${args.userId}|${args.supabaseSid}`;
+  // Throttle per (user, sid) — or per user when there is no sid. The native
+  // Bearer path (mobile) reaches this from /api/mobile/boot, which is excluded
+  // from the web middleware matcher, so it's the only place a mobile-only
+  // user's profiles.last_active_at advances. profiles.last_active_at is stamped
+  // regardless of sid; the active_sessions row update needs the sid to match a
+  // row (a no-op for native sessions, which aren't mirrored there).
+  const key = args.supabaseSid ? `${args.userId}|${args.supabaseSid}` : args.userId;
   const last = recentRefreshes.get(key) ?? 0;
   const now  = Date.now();
   if (now - last < REFRESH_THROTTLE_MS) return;
   recentRefreshes.set(key, now);
 
   const ts = new Date().toISOString();
-  try {
-    await db.batch([
+  const statements = [
+    db.prepare(
+      "UPDATE profiles SET last_active_at = ? WHERE id = ?",
+    ).bind(ts, args.userId),
+  ];
+  if (args.supabaseSid) {
+    statements.unshift(
       db.prepare(
         "UPDATE active_sessions " +
         "SET last_active_at = ?, ip = COALESCE(?, ip) " +
         "WHERE user_id = ? AND supabase_sid = ? AND revoked_at IS NULL",
       ).bind(ts, args.ip ?? null, args.userId, args.supabaseSid),
-      db.prepare(
-        "UPDATE profiles SET last_active_at = ? WHERE id = ?",
-      ).bind(ts, args.userId),
-    ]);
+    );
+  }
+  try {
+    await db.batch(statements);
   } catch {
     // Best-effort — never let a session-activity write break a request.
     recentRefreshes.delete(key);

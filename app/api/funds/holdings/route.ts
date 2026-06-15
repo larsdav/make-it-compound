@@ -38,10 +38,16 @@ export async function GET(req: NextRequest) {
     shares: number;
     cost_basis_cents: number | null;
     notes: string | null;
+    source: string | null;
+    institution_price_cents: number | null;
+    institution_value_cents: number | null;
+    last_synced_at: string | null;
   };
   const { results } = await ledgerForUser(user.id, env)
     .prepare(
-      `SELECT id, symbol, shares, cost_basis_cents, notes
+      `SELECT id, symbol, shares, cost_basis_cents, notes,
+              source, institution_price_cents, institution_value_cents,
+              last_synced_at
        FROM account_holdings
        WHERE user_id = ? AND account_id = ?
        ORDER BY symbol ASC`,
@@ -56,12 +62,26 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({
     holdings: rows.map((r) => {
       const m = metricsBySymbol.get(r.symbol) ?? null;
+      // Effective current price: prefer the Plaid-synced institution price
+      // (authoritative for connected holdings), fall back to the FMP market
+      // cache. Mirrors the web /app/retirement page so the two never diverge.
+      const marketPriceCents = m?.latestPriceCents ?? null;
+      const priceCents = r.institution_price_cents ?? marketPriceCents;
+      const priceSource =
+        r.institution_price_cents != null ? "plaid" : marketPriceCents != null ? "market" : null;
+      const currentValueCents =
+        r.institution_value_cents ??
+        (priceCents != null ? Math.round(r.shares * priceCents) : null);
       return {
         id: r.id,
         symbol: r.symbol,
         shares: r.shares,
         costBasisCents: r.cost_basis_cents,
         notes: r.notes,
+        priceCents,
+        priceSource,
+        currentValueCents,
+        lastSyncedAt: r.last_synced_at,
         metrics: m
           ? {
               name: m.name,

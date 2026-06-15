@@ -219,6 +219,16 @@ export async function applyReactivationLifecycle(env: LifecycleEnv, userId: stri
       }
     }
 
+    // Entitlement restored (migration 0103): clear the reaper's loss stamp so a
+    // reactivated user isn't revoked by the next sweep. The Stripe upsert that
+    // flipped status→active/trialing already clears it via its ON CONFLICT CASE;
+    // this is the belt-and-braces clear at the canonical reactivation point
+    // (covers any path that lands here without re-running the upsert).
+    await env.DB_CORE
+      .prepare(`UPDATE subscriptions SET entitlement_lost_at = NULL, updated_at = ${NOW_SQL} WHERE user_id = ?`)
+      .bind(userId)
+      .run();
+
     await env.DB_CORE
       .prepare(
         `UPDATE profiles

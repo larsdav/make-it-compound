@@ -5,7 +5,7 @@ import { useEffect, useId, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { upsertHolding, deleteHolding } from "@/app/(app)/actions";
 import { projectHolding, HORIZONS } from "@/lib/projection";
-import { fmtCentsRound } from "@/lib/format";
+import { fmtCents as fmtCentsExact, fmtCentsRound, fmtRelativeTime } from "@/lib/format";
 
 export type HoldingMetrics = {
   name: string | null;
@@ -21,6 +21,14 @@ export type HoldingRow = {
   symbol: string;
   shares: number;
   costBasisCents: number | null;
+  /** Effective current price per share — Plaid institution price, else FMP cache, else null. */
+  priceCents: number | null;
+  /** Where `priceCents` came from, for the staleness/source hint. */
+  priceSource: "plaid" | "market" | null;
+  /** Effective current value — Plaid reported value, else shares × priceCents. */
+  currentValueCents: number | null;
+  /** When Plaid last synced this holding (null for manual holdings). */
+  lastSyncedAt: string | null;
   metrics: HoldingMetrics | null;
 };
 
@@ -56,8 +64,12 @@ export function RetirementClient({ accounts }: { accounts: AccountWithHoldings[]
     for (const a of accounts) {
       for (const h of a.holdings) {
         const m = h.metrics;
-        if (m?.latestPriceCents != null && m.cagr10yBps != null && m.fetchStatus === "ok") {
-          const p = projectHolding(h.shares, m.latestPriceCents, m.cagr10yBps, m.stdev10yBps, years);
+        // Project off the effective current price (Plaid price preferred);
+        // the CAGR/volatility still come from the FMP metrics cache. A
+        // holding with a live price but no CAGR yet is "not yet projected"
+        // but still contributes its current value to the totals above.
+        if (h.priceCents != null && m?.cagr10yBps != null && m.fetchStatus === "ok") {
+          const p = projectHolding(h.shares, h.priceCents, m.cagr10yBps, m.stdev10yBps, years);
           low += p.low; expected += p.expected; high += p.high;
         } else {
           unprojectable += 1;
@@ -225,7 +237,8 @@ function HoldingCard({ holding, isPlaidManaged }: { holding: HoldingRow; isPlaid
   const [pending, startTransition] = useTransition();
   const [editing, setEditing] = useState(false);
   const m = holding.metrics;
-  const currentValueCents = m?.latestPriceCents != null ? holding.shares * m.latestPriceCents : null;
+  const priceCents = holding.priceCents;
+  const currentValueCents = holding.currentValueCents;
 
   function onDelete() {
     if (isPlaidManaged) return;
@@ -255,18 +268,33 @@ function HoldingCard({ holding, isPlaidManaged }: { holding: HoldingRow; isPlaid
           </p>
           <p className="text-xs text-gray-500 dark:text-ink-50/65">
             {holding.shares.toLocaleString(undefined, { maximumFractionDigits: 4 })} shares
+            {priceCents != null && (
+              <> @ <span className="tabular-nums">{fmtCentsExact(priceCents)}</span>/share</>
+            )}
             {currentValueCents != null && (
-              <> · <span className="font-semibold text-brand-black dark:text-ink-50">{fmtCents(currentValueCents)}</span></>
+              <> · <span className="font-semibold text-brand-black dark:text-ink-50 tabular-nums">{fmtCents(currentValueCents)}</span></>
             )}
           </p>
-          {m && (
+          {priceCents != null && (
+            <p className="text-[11px] text-gray-400 dark:text-ink-50/50 mt-0.5">
+              {holding.priceSource === "plaid"
+                ? `Price from your institution${holding.lastSyncedAt ? ` · synced ${fmtRelativeTime(holding.lastSyncedAt)}` : ""}`
+                : "Market price"}
+            </p>
+          )}
+          {priceCents == null && (
+            <p className="text-[11px] text-gray-400 dark:text-ink-50/50 mt-0.5 italic">
+              Current price unavailable
+            </p>
+          )}
+          {m && (m.cagr10yBps != null || m.fetchStatus !== "ok") && (
             <p className="text-[11px] text-gray-500 dark:text-ink-50/65 mt-0.5">
               10y CAGR {fmtPct(m.cagr10yBps)} · vol {fmtPct(m.stdev10yBps)}
               {m.fetchStatus !== "ok" && (
                 <span className="ml-2 italic">
                   {m.fetchStatus === "pending" || m.fetchStatus === "disabled"
-                    ? "data fetching"
-                    : "data unavailable"}
+                    ? "growth data fetching"
+                    : "growth data unavailable"}
                 </span>
               )}
             </p>

@@ -23,6 +23,11 @@ jest.mock("@/lib/queue/sync-queue", () => ({
   failJob:     (...args: unknown[]) => mockFailJob(...args),
 }));
 
+const mockTrackedSend = jest.fn();
+jest.mock("@/lib/email", () => ({
+  trackedSend: (...args: unknown[]) => mockTrackedSend(...args),
+}));
+
 import { runReconciliation } from "@/lib/queue/reconciliation";
 
 type Rows = unknown[];
@@ -34,6 +39,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   coreRows  = [];
   auditRows = [];
+  delete (env as Record<string, unknown>).PLAID_ENV;
 
   env.DB_CORE._stmt.all.mockImplementation(async () => ({
     results: coreRows.shift() ?? [],
@@ -115,5 +121,36 @@ describe("runReconciliation", () => {
     const result = await runReconciliation();
     expect(result.stuckEventsReenqueued).toBe(2);
     expect(mockEnqueueSync).toHaveBeenCalledTimes(2);
+  });
+
+  describe("Plaid webhook silence alert", () => {
+    // Simulate the silence condition: active non-demo items + a last webhook
+    // far past the threshold. `.first()` is used for both lookups (not `.all`).
+    function armSilence() {
+      env.DB_CORE._stmt.first.mockResolvedValue({ n: 3 }); // active items
+      env.DB_AUDIT._stmt.first.mockResolvedValue({
+        received_at: "2020-01-01T00:00:00Z", // ancient → well past threshold
+      });
+    }
+
+    it("does NOT alert when PLAID_ENV is not production (e.g. dev sandbox)", async () => {
+      (env as Record<string, unknown>).PLAID_ENV = "sandbox";
+      armSilence();
+
+      const result = await runReconciliation();
+      expect(result.webhookSilenceAlerted).toBe(false);
+      expect(mockTrackedSend).not.toHaveBeenCalled();
+    });
+
+    it("alerts when PLAID_ENV is production and webhooks have gone silent", async () => {
+      (env as Record<string, unknown>).PLAID_ENV = "production";
+      (env as Record<string, unknown>).ADMIN_ALERT_EMAIL = "ops@test.com";
+      armSilence();
+      mockTrackedSend.mockResolvedValue(undefined);
+
+      const result = await runReconciliation();
+      expect(result.webhookSilenceAlerted).toBe(true);
+      expect(mockTrackedSend).toHaveBeenCalledTimes(1);
+    });
   });
 });

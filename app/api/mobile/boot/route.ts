@@ -29,7 +29,8 @@
  */
 
 import { NextResponse } from "next/server";
-import { getApiUser } from "@/lib/auth/api-user";
+import { headers } from "next/headers";
+import { getApiUser, getApiCallerSid } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { getSubscription } from "@/lib/subscription";
 import { gateForApp, sponsorshipCovers } from "@/schemas/domain/subscription";
@@ -61,6 +62,51 @@ export async function GET() {
   if (!user) return unauthorized();
 
   const env = await getEnvAsync();
+
+  // Native session bookkeeping. The web does both of these at the magic-link
+  // callback (recordSignIn) + on every request in middleware
+  // (refreshSessionActivity), but mobile auths client-side and /api/* is
+  // excluded from the middleware matcher — so boot is the only place a native
+  // session is mirrored + its activity advanced. Best-effort; started here so
+  // it overlaps the fanout and awaited before responding so the Worker keeps
+  // the writes.
+  const activityStamp = (async () => {
+    try {
+      const h = await headers();
+      const sid = await getApiCallerSid();
+      const ip =
+        h.get("cf-connecting-ip") ??
+        h.get("x-forwarded-for")?.split(",")[0]?.trim() ??
+        null;
+      const { recordSignIn, refreshSessionActivity } = await import("@/lib/sessions");
+
+      // Mirror the native session into active_sessions so it shows up in (and
+      // can be revoked from) Settings → Active Sessions. Idempotent upsert by
+      // sid. The label comes from the X-Compound-Client header ("<platform>
+      // <version>") the mobile client sends — the UA heuristic can't name an RN
+      // app. Skipped without a sid (can't key the row).
+      if (sid) {
+        const platform = h.get("x-compound-client")?.split(" ")[0]?.toLowerCase();
+        const deviceLabel =
+          platform === "ios"     ? "Compound app on iOS"
+          : platform === "android" ? "Compound app on Android"
+          : "Compound mobile app";
+        await recordSignIn(env.DB_CORE, {
+          userId:      user.id,
+          supabaseSid: sid,
+          ip,
+          userAgent:   h.get("user-agent"),
+          deviceLabel,
+        });
+      }
+
+      // Stamp profiles.last_active_at (throttled 60s/user); also refreshes the
+      // active_sessions row above.
+      await refreshSessionActivity(env.DB_CORE, { userId: user.id, supabaseSid: sid, ip });
+    } catch (err) {
+      log.warn("activity_stamp_failed", { userId: user.id, err });
+    }
+  })();
 
   // Parallelise everything that doesn't depend on something else.
   let profile:      ProfileRow | null;
@@ -123,6 +169,10 @@ export async function GET() {
   });
   const gateKind: "allow" | "redirect" =
     gate.allow ? "allow" : "redirect";
+
+  // Ensure the best-effort activity stamp completes within this invocation
+  // (it has almost certainly already finished overlapping the fanout above).
+  await activityStamp;
 
   return NextResponse.json({
     user: {

@@ -88,10 +88,17 @@ import type {
   NotificationPreferences,
   NotificationPreferencesPatch,
 } from "@compound/shared";
+import { Platform } from "react-native";
+import Constants from "expo-constants";
 import { getAccessToken } from "./supabase";
 import { getStepUpToken } from "./step-up-state";
 
 const BASE_URL = process.env.EXPO_PUBLIC_API_URL ?? "https://makeitcompound.com";
+
+/** Identifies the native client to the server ("<platform> <appVersion>").
+ *  The boot endpoint turns this into the active_sessions device label so a
+ *  phone shows up as e.g. "Compound app on iOS" in Settings → Active Sessions. */
+const CLIENT_HEADER = `${Platform.OS} ${Constants.expoConfig?.version ?? "1.0.0"}`;
 
 /** lib/coach/action-items.ActionItem wire shape. */
 export interface ActionItem {
@@ -161,6 +168,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
     method: options.method ?? "GET",
     headers: {
       "Content-Type": "application/json",
+      "X-Compound-Client": CLIENT_HEADER,
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
       // Step-up proof for gated routes (account delete, export, session
       // revoke, recovery codes) — harmless elsewhere, so always attached
