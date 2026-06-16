@@ -119,6 +119,11 @@ const optionalSchema = z.object({
   // it — Zod strips undeclared keys before refinements run.
   BILLING_PROVIDER:                   z.string().optional(),
 
+  // Pre-launch signup gate (lib/signups.ts). Declared here so the superRefine
+  // below can read it: Paddle config is only hard-required once signups are
+  // OPEN (you can't take payments before you can take signups). See CLAUDE.md.
+  SIGNUPS_ENABLED:                    z.string().optional(),
+
   // Paddle billing — the sole payment provider (Stripe removed 2026-06-16).
   // Optional at the field level, but the superRefine below HARD-REQUIRES the
   // core four (API key, webhook secret, consumer monthly + annual price IDs) in
@@ -131,22 +136,28 @@ const optionalSchema = z.object({
   //   PADDLE_CLIENT_TOKEN      public client-side token for the /checkout page
   //   PADDLE_MONTHLY_PRICE_ID  pri_...
   //   PADDLE_ANNUAL_PRICE_ID   pri_...
+  // NOTE: price IDs are plain optional strings, NOT `.startsWith("pri_")`.
+  // They are opaque provider ids; a malformed value must surface at the billing
+  // call, never crash boot. Critically, prod carries PLACEHOLDER_pri_* values
+  // pre-launch — a field-level startsWith made assertEnv() throw at startup and
+  // took prod down (2026-06-16). Presence of REAL values is enforced by the
+  // launch-time refine below (prod + signups open + Paddle).
   PADDLE_API_KEY:                     z.string().optional(),
   PADDLE_ENV:                         z.enum(["sandbox", "production"]).optional(),
   PADDLE_WEBHOOK_SECRET:              z.string().optional(),
   PADDLE_CLIENT_TOKEN:                z.string().optional(),
-  PADDLE_MONTHLY_PRICE_ID:            z.string().startsWith("pri_").optional(),
-  PADDLE_ANNUAL_PRICE_ID:             z.string().startsWith("pri_").optional(),
+  PADDLE_MONTHLY_PRICE_ID:            z.string().optional(),
+  PADDLE_ANNUAL_PRICE_ID:             z.string().optional(),
 
   // Compound for Coaches — coach platform plans. Optional so dev/CI runs
   // without them don't fail.
-  PADDLE_COACH_STARTER_PRICE_ID:      z.string().startsWith("pri_").optional(),
-  PADDLE_COACH_GROWTH_PRICE_ID:       z.string().startsWith("pri_").optional(),
-  PADDLE_COACH_PRO_PRICE_ID:          z.string().startsWith("pri_").optional(),
+  PADDLE_COACH_STARTER_PRICE_ID:      z.string().optional(),
+  PADDLE_COACH_GROWTH_PRICE_ID:       z.string().optional(),
+  PADDLE_COACH_PRO_PRICE_ID:          z.string().optional(),
   // Sponsored-seat add-on price (quantity-billed at COACH_SEAT_OVERAGE_USD
   // per seat beyond the plan's included allotment). Unset = overage seat
   // billing unavailable; sponsoring past the included seats is blocked.
-  PADDLE_COACH_SEAT_PRICE_ID:         z.string().startsWith("pri_").optional(),
+  PADDLE_COACH_SEAT_PRICE_ID:         z.string().optional(),
 
   // Health-check shared secret. Sent as `x-health-token` by the uptime
   // monitor and CI smoke test; requests without a matching value get 404
@@ -242,10 +253,20 @@ export const envSchema = requiredSchema.merge(optionalSchema).superRefine((env, 
   // worker missing the API key / webhook secret / consumer price IDs BOOTS
   // FINE and only fails at the first checkout or webhook — silently leaving a
   // paying user gated. Mirror the Turnstile fail-at-deploy behavior: surface
-  // the misconfiguration at startup + /api/health instead. Key off the same
-  // ENVIRONMENT-derived isProd, and only when the provider resolves to Paddle.
+  // the misconfiguration at startup + /api/health instead.
+  //
+  // Gated on signups being OPEN (mirrors lib/signups.ts): during the pre-launch
+  // window prod runs with signups CLOSED and no billing provider configured
+  // (Paddle MoR still pending), so requiring Paddle vars then would block the
+  // pre-launch deploy itself. Requiring them only once signups open enforces the
+  // correct launch order — you cannot open prod signups without billing wired.
   const billingProvider = (env.BILLING_PROVIDER ?? "paddle").toLowerCase();
-  if (isProd && billingProvider === "paddle") {
+  const signupsOpen = (() => {
+    const ex = env.SIGNUPS_ENABLED?.trim().toLowerCase();
+    if (ex != null && ex !== "") return ex === "true" || ex === "1" || ex === "yes";
+    return !isProd; // unset → open everywhere except production
+  })();
+  if (isProd && signupsOpen && billingProvider === "paddle") {
     const requiredPaddle: Array<[keyof typeof env, string]> = [
       ["PADDLE_API_KEY", "Paddle Billing REST API bearer token"],
       ["PADDLE_WEBHOOK_SECRET", "verifies the Paddle-Signature HMAC on /api/webhooks/paddle"],
@@ -257,7 +278,7 @@ export const envSchema = requiredSchema.merge(optionalSchema).superRefine((env, 
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           path: [key as string],
-          message: `${key} is required in production when BILLING_PROVIDER=paddle — ${why}.`,
+          message: `${key} is required to open signups in production on Paddle — ${why}. (Configure Paddle before setting SIGNUPS_ENABLED=true.)`,
         });
       }
     }

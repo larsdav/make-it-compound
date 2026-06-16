@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import ApplyForm from "./ApplyForm";
+import { signupsEnabled } from "@/lib/signups";
 
 export const metadata: Metadata = {
   title: "Apply to Coach on Compound",
@@ -8,6 +10,31 @@ export const metadata: Metadata = {
 };
 
 export default function CoachApplyPage() {
+  // Pre-launch: coach applications are closed. Show a "coming soon" state.
+  if (!signupsEnabled()) {
+    return (
+      <section className="bg-brand-cream">
+        <div className="max-w-2xl mx-auto px-6 lg:px-10 py-20 lg:py-28 text-center">
+          <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-2">
+            Compound for Coaches
+          </p>
+          <h1 className="text-3xl lg:text-5xl font-bold text-brand-black leading-tight">
+            Applications open soon
+          </h1>
+          <p className="mt-4 text-base text-gray-600 leading-relaxed max-w-xl mx-auto">
+            We&apos;re finishing launch preparations and aren&apos;t accepting new
+            coach applications just yet. Check back shortly — we&apos;d love to have you.
+          </p>
+          <Link
+            href="/for-coaches"
+            className="mt-8 inline-block text-brand-green hover:text-brand-gold transition-colors font-medium"
+          >
+            See what Compound offers coaches →
+          </Link>
+        </div>
+      </section>
+    );
+  }
   // Marketing pages on this site are light-only — they force their own
   // background instead of inheriting the body's `dark:bg-ink-900`. Match
   // that so /coaches/apply renders identically to /contact, /about, etc

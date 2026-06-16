@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { getEnvAsync } from "@/lib/cf-context";
 import { sha256Hex } from "@/lib/crypto";
+import { signupsEnabled } from "@/lib/signups";
 import SignupForm from "./SignupForm";
 import { PRICE_MONTHLY_USD, PRICE_ANNUAL_USD, TRIAL_DAYS } from "@/app/(main)/_home/pricing-constants";
 
@@ -64,6 +65,39 @@ export default async function SignupPage({
 }: {
   searchParams: Promise<{ invite?: string; household_invite?: string }>;
 }) {
+  // Pre-launch: account creation is closed. Show a "coming soon" state instead
+  // of the form so every CTA that links here lands somewhere coherent.
+  if (!signupsEnabled()) {
+    return (
+      <div className="w-full max-w-md">
+        <div className="bg-white rounded-3xl shadow-sm p-8 lg:p-10 text-center">
+          <p className="text-gold-deep font-semibold text-xs uppercase tracking-widest mb-3">
+            Launching soon
+          </p>
+          <h1 className="text-2xl font-bold text-brand-black mb-3">
+            Sign-ups aren&apos;t open yet
+          </h1>
+          <p className="text-sm text-gray-600 leading-relaxed mb-6">
+            Make It Compound is putting the finishing touches on launch. New
+            accounts will open shortly — thanks for your patience.
+          </p>
+          <Link
+            href="/"
+            className="text-brand-green hover:text-brand-gold transition-colors font-medium text-sm"
+          >
+            ← Back to home
+          </Link>
+          <p className="text-xs text-gray-400 mt-6 leading-relaxed">
+            Already have an account?{" "}
+            <Link href="/login" className="text-brand-green hover:text-brand-gold transition-colors font-medium">
+              Log in
+            </Link>
+          </p>
+        </div>
+      </div>
+    );
+  }
+
   const { invite } = await searchParams;
   // The household_invite path doesn't need a preview block — middleware
   // already wrote the cookie; the rest of the redemption happens in

@@ -112,24 +112,27 @@ describe("safeParseEnv", () => {
 
   // Paddle is the sole billing provider (default), and every PADDLE_* var is
   // .optional() — without a prod guard a worker missing them boots fine and
-  // only fails at the first checkout/webhook. Mirror the Turnstile fail-fast.
-  const PROD_BILLING_ENV = {
+  // only fails at the first checkout/webhook. The requirement is gated on
+  // signups being OPEN (you can't take payments before signups), so the pre-launch
+  // prod deploy — signups CLOSED, Paddle not yet configured — must still validate.
+  const PROD_SIGNUPS_OPEN_ENV = {
     ...VALID_ENV,
     ENVIRONMENT:          "production",
     TURNSTILE_SECRET_KEY: "0x4AAAAAAA_secret",
+    SIGNUPS_ENABLED:      "true",
   };
 
-  it("requires the core Paddle vars in production when BILLING_PROVIDER defaults to paddle", () => {
-    const r = safeParseEnv(PROD_BILLING_ENV);
+  it("requires the core Paddle vars when opening signups in production on Paddle", () => {
+    const r = safeParseEnv(PROD_SIGNUPS_OPEN_ENV);
     expect(r.ok).toBe(false);
     for (const v of ["PADDLE_API_KEY", "PADDLE_WEBHOOK_SECRET", "PADDLE_MONTHLY_PRICE_ID", "PADDLE_ANNUAL_PRICE_ID"]) {
       expect(r.errors.some((e) => e.variable === v)).toBe(true);
     }
   });
 
-  it("accepts a production env once the core Paddle vars are present", () => {
+  it("accepts open signups in production once the core Paddle vars are present", () => {
     const r = safeParseEnv({
-      ...PROD_BILLING_ENV,
+      ...PROD_SIGNUPS_OPEN_ENV,
       PADDLE_API_KEY:          "pdl_live_xxx",
       PADDLE_WEBHOOK_SECRET:   "pdl_ntfset_xxx",
       PADDLE_MONTHLY_PRICE_ID: "pri_monthly",
@@ -138,15 +141,27 @@ describe("safeParseEnv", () => {
     expect(r.ok).toBe(true);
   });
 
+  it("does NOT require Paddle vars in production while signups are closed (pre-launch)", () => {
+    // The pre-launch state: ENVIRONMENT=production, signups closed by default,
+    // Paddle not yet configured. Must validate so the gated deploy can ship.
+    const r = safeParseEnv({
+      ...VALID_ENV,
+      ENVIRONMENT:          "production",
+      TURNSTILE_SECRET_KEY: "0x4AAAAAAA_secret",
+    });
+    expect(r.ok).toBe(true);
+    expect(r.errors.some((e) => e.variable.startsWith("PADDLE_"))).toBe(false);
+  });
+
   it("does not require Paddle vars outside production", () => {
-    const r = safeParseEnv({ ...VALID_ENV, ENVIRONMENT: "development" });
+    const r = safeParseEnv({ ...VALID_ENV, ENVIRONMENT: "development", SIGNUPS_ENABLED: "true" });
     expect(r.errors.some((e) => e.variable.startsWith("PADDLE_"))).toBe(false);
   });
 
   it("does not require Paddle vars when BILLING_PROVIDER is not paddle", () => {
     // A stale "stripe" value is rejected at runtime by getBillingProvider(), not
     // by env validation — so the env guard must not double-fail on Paddle vars.
-    const r = safeParseEnv({ ...PROD_BILLING_ENV, BILLING_PROVIDER: "stripe" });
+    const r = safeParseEnv({ ...PROD_SIGNUPS_OPEN_ENV, BILLING_PROVIDER: "stripe" });
     expect(r.errors.some((e) => e.variable.startsWith("PADDLE_"))).toBe(false);
   });
 

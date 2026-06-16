@@ -13,6 +13,7 @@ import {
   COACH_TIERS,
 } from "./_home/pricing-constants";
 import { COACH_SEAT_OVERAGE_USD } from "@/lib/coach/plans";
+import { signupsEnabled } from "@/lib/signups";
 
 export const metadata: Metadata = {
   title: {
@@ -114,11 +115,18 @@ export default async function Home() {
 // ── 1. Hero ──────────────────────────────────────────────────────────────────
 
 function HeroSection() {
+  const launchingSoon = !signupsEnabled();
   return (
     <section className="bg-gradient-deep-evergreen text-paper overflow-hidden">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-20 lg:py-28">
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-12 lg:gap-16 items-center">
           <div>
+            {launchingSoon && (
+              <p className="inline-flex items-center gap-2 rounded-full bg-gold/15 border border-gold-light/30 px-3 py-1 text-xs font-semibold text-gold-light uppercase tracking-widest mb-4">
+                <span className="h-1.5 w-1.5 rounded-full bg-gold-light" />
+                Launching soon — sign-ups opening shortly
+              </p>
+            )}
             <p className="text-gold-light font-semibold text-sm uppercase tracking-widest mb-4">
               Compound · For Financial Coaches
             </p>
