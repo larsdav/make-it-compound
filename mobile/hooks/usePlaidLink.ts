@@ -36,6 +36,11 @@ export function usePlaidLink() {
         const { link_token } = await api.plaid.createLinkToken(
           mode === "reauth" && itemId ? { mode: "reauth", itemId } : {},
         );
+        // Guard: handing an undefined token to the native SDK crashes the app
+        // (the cause of the onboarding-stuck bug when the wire field name drifts).
+        if (!link_token) {
+          throw new Error("missing_link_token");
+        }
         create({ token: link_token });
         open({
           onSuccess: (success: LinkSuccess) => {

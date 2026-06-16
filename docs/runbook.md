@@ -226,7 +226,7 @@ degrade-only. Cache is rebuildable from Plaid Enrich over time; notifs has a
      event → **Resend** to the endpoint.
   4. Replays are safe: the handler dedupes by Stripe `event.id` in
      `webhook_events`, and every handler upserts by
-     `stripe_customer_id`/`stripe_subscription_id` — idempotent twice over.
+     `billing_customer_ref`/`billing_subscription_ref` — idempotent twice over.
 - **Recovery time:** minutes after the fix (retries drain automatically).
 - **Data loss window:** none if fixed within 3 days; beyond that, manual
   Resend from the Events log (Stripe retains events 30 days).

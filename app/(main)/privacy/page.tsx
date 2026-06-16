@@ -8,7 +8,7 @@ export const metadata: Metadata = {
     "How Make It Compound collects, uses, and protects your personal information — including financial data in the client portal.",
 };
 
-const LAST_UPDATED = "June 11, 2026";
+const LAST_UPDATED = "June 16, 2026";
 const CONTACT_EMAIL = "hello@makeitcompound.com";
 
 export default function Privacy() {
@@ -467,12 +467,12 @@ export default function Privacy() {
                 </a>
               </li>
               <li>
-                <strong>Stripe</strong> — Subscription billing for the Compound
-                app and Compound for Coaches platform. Stripe receives your
-                email, billing name, and payment details; it never receives
-                your financial data from the portal.{" "}
-                <a href="https://stripe.com/privacy" target="_blank" rel="noopener noreferrer">
-                  Stripe Privacy Policy
+                <strong>Paddle</strong> — Merchant of Record and subscription
+                billing for the Compound app and Compound for Coaches platform.
+                Paddle receives your email, billing name, and payment details;
+                it never receives your financial data from the portal.{" "}
+                <a href="https://www.paddle.com/legal/privacy" target="_blank" rel="noopener noreferrer">
+                  Paddle Privacy Policy
                 </a>
               </li>
               <li>
@@ -938,9 +938,9 @@ export default function Privacy() {
 
             <p><strong>What we share with the coach&apos;s payment processor.</strong> If a
               coach holds a paid Compound for Coaches subscription, we share their
-              name, email, and subscription metadata with Stripe (our payment
-              processor) for billing. We do not share any client data with Stripe.
-              Stripe&apos;s own privacy policy applies to their handling of that data.
+              name, email, and subscription metadata with Paddle (our Merchant
+              of Record) for billing. We do not share any client data with Paddle.
+              Paddle&apos;s own privacy policy applies to their handling of that data.
             </p>
 
             <p><strong>If the coach&apos;s subscription ends.</strong> When a coach&apos;s

@@ -108,9 +108,9 @@ action has a parallel REST mirror backed by the same shared SQL helper.
 | avatar upload (settings) | `POST` / `DELETE /api/profile/avatar` — migrated 2026-06-10 from cookie-only `createClient` to `getApiUser` so mobile multipart uploads authenticate over bearer. |
 
 **Billing cancellation flow** is API-first (no Server Action — the web UI
-calls the same routes mobile would): `POST /api/stripe/cancel` (`{reason,
-details?}`), `POST /api/stripe/pause` (`{months:1|2|3}`), `POST
-/api/stripe/resume`, `POST /api/coach/stripe/cancel` (`{reason, details?,
+calls the same routes mobile would): `POST /api/billing/cancel` (`{reason,
+details?}`), `POST /api/billing/pause` (`{months:1|2|3}`), `POST
+/api/billing/resume`, `POST /api/coach/billing/cancel` (`{reason, details?,
 acknowledgeClients?}`, 409 `acknowledge_required` carries `activeClients`).
 A native cancel/pause screen is **deferred** — mobile users manage billing on
 the web settings page for now.

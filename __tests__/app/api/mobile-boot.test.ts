@@ -44,7 +44,7 @@ beforeEach(() => {
   unreadMock.mockResolvedValue(0);
   subMock.mockResolvedValue({
     id: "s1", user_id: USER_A,
-    stripe_customer_id: null, stripe_subscription_id: null,
+    billing_customer_ref: null, billing_subscription_ref: null,
     plan: "free_trial", status: "trialing",
     trial_ends_at: "2099-01-01T00:00:00Z",
     current_period_ends_at: null, cancelled_at: null,
@@ -109,7 +109,7 @@ describe("GET /api/mobile/boot", () => {
   it("gate=redirect with /app/reactivate when sub is cancelled and no coach sub", async () => {
     subMock.mockResolvedValue({
       id: "s1", user_id: USER_A,
-      stripe_customer_id: null, stripe_subscription_id: null,
+      billing_customer_ref: null, billing_subscription_ref: null,
       plan: "monthly", status: "cancelled",
       trial_ends_at: null, current_period_ends_at: null,
       cancelled_at: "2026-05-01T00:00:00Z",
@@ -127,7 +127,7 @@ describe("GET /api/mobile/boot", () => {
   it("coach trialing sub grants access even when consumer sub is cancelled (bundling)", async () => {
     subMock.mockResolvedValue({
       id: "s1", user_id: USER_A,
-      stripe_customer_id: null, stripe_subscription_id: null,
+      billing_customer_ref: null, billing_subscription_ref: null,
       plan: "monthly", status: "cancelled",
       trial_ends_at: null, current_period_ends_at: null,
       cancelled_at: "2026-05-01T00:00:00Z",

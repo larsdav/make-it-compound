@@ -11,7 +11,7 @@ export default function CheckoutButtons() {
     setBusy(plan);
     setError(null);
     try {
-      const res = await fetch("/api/stripe/checkout", {
+      const res = await fetch("/api/billing/checkout", {
         method:  "POST",
         headers: { "Content-Type": "application/json" },
         body:    JSON.stringify({ plan }),

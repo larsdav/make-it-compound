@@ -3,26 +3,58 @@
 /**
  * One-shot banner for monthly subscribers on /app/settings/billing.
  * Renders if `plan === 'monthly'` and the dismissed flag isn't set in KV.
- * Both clicking through to the portal AND clicking ✕ permanently dismiss
+ * Both clicking through to billing AND clicking ✕ permanently dismiss
  * — nothing's more annoying than a recurring upsell.
+ *
+ * "Upgrade now" opens the provider-neutral billing portal via POST
+ * /api/billing/portal — it routes through getBillingProvider() and opens the
+ * Paddle portal. The customer switches monthly→annual there, where the
+ * proration is confirmed. We POST + redirect rather than linking (the portal
+ * route is POST-only — a GET 405s).
  */
 
 import { useState } from "react";
 
 interface Props {
-  /** Stripe Customer Portal URL pre-built server-side with the annual
-   *  price selected. Generated via /api/stripe/portal?upgrade=annual. */
-  portalUrl:        string;
   initialDismissed: boolean;
 }
 
-export function AnnualUpsellBanner({ portalUrl, initialDismissed }: Props) {
+export function AnnualUpsellBanner({ initialDismissed }: Props) {
   const [dismissed, setDismissed] = useState(initialDismissed);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   if (dismissed) return null;
 
-  async function dismiss() {
+  function dismissForever() {
+    void fetch("/api/billing/annual-upsell/dismiss", { method: "POST" }).catch(() => undefined);
+  }
+
+  function dismiss() {
     setDismissed(true);
-    await fetch("/api/billing/annual-upsell/dismiss", { method: "POST" }).catch(() => undefined);
+    dismissForever();
+  }
+
+  async function upgrade() {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    // Clicking through retires the banner too (fire-and-forget — we're leaving).
+    dismissForever();
+    try {
+      const res = await fetch("/api/billing/portal", { method: "POST" });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setError((data as { error?: string }).error ?? "Could not open billing.");
+        setBusy(false);
+        return;
+      }
+      const { url } = (await res.json()) as { url?: string };
+      if (url) window.location.href = url;
+      else setBusy(false);
+    } catch {
+      setError("Something went wrong. Please try again.");
+      setBusy(false);
+    }
   }
 
   return (
@@ -41,13 +73,17 @@ export function AnnualUpsellBanner({ portalUrl, initialDismissed }: Props) {
           <p className="text-sm text-white/90 leading-relaxed mb-3">
             Same Compound, billed once a year at $120 instead of $144. Locks in today&apos;s price.
           </p>
-          <a
-            href={portalUrl}
-            onClick={() => dismiss()}
-            className="inline-block px-4 py-2 bg-white text-brand-green rounded-xl text-sm font-semibold hover:bg-white/90 transition-colors"
+          <button
+            type="button"
+            onClick={upgrade}
+            disabled={busy}
+            className="inline-block px-4 py-2 bg-white text-brand-green rounded-xl text-sm font-semibold hover:bg-white/90 transition-colors disabled:opacity-50"
           >
-            Upgrade now →
-          </a>
+            {busy ? "Opening…" : "Upgrade now →"}
+          </button>
+          {error && (
+            <p className="mt-2 text-xs text-white/90" role="alert">{error}</p>
+          )}
         </div>
       </div>
     </div>

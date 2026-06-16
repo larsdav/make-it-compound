@@ -109,6 +109,8 @@ export const SPONSORSHIP_ERROR_CODES = {
   seatBillingUnavailable:    "seat_billing_unavailable",
   /** 402 — overage seat's immediate proration charge was declined. */
   seatPaymentFailed:         "seat_payment_failed",
+  /** 409 — overage seat needed but the coach is on a trial (can't bill yet). */
+  trialOverageBlocked:       "trial_overage_blocked",
   /** 404 — revoke called for a client this coach doesn't sponsor. */
   notSponsored:              "not_sponsored",
 } as const;

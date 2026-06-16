@@ -10,7 +10,7 @@ export const metadata: Metadata = {
 
 import { TERMS_VERSION, COACH_AGREEMENT_VERSION } from "@/lib/legal/versions";
 
-const LAST_UPDATED = "June 15, 2026";
+const LAST_UPDATED = "June 16, 2026";
 const CONTACT_EMAIL = "hello@makeitcompound.com";
 
 export default function Terms() {
@@ -305,15 +305,20 @@ export default function Terms() {
 
             <h3>Platform subscriptions</h3>
             <p>
-              Access to Compound and Compound for Coaches is billed via
-              <strong> Stripe</strong> on an automatically renewing subscription
-              basis, as described in detail in Section 10b. If you engaged Make It
+              Access to Compound and Compound for Coaches is sold and billed
+              through <strong>Paddle.com Market Limited (&ldquo;Paddle&rdquo;)</strong>,
+              our Merchant of Record, on an automatically renewing subscription
+              basis, as described in detail in Section 10b. Paddle is the
+              authorized reseller and seller of record for these subscriptions;
+              it processes your payment, appears on your card or bank statement,
+              and is responsible for charging and remitting any applicable sales
+              tax or VAT. If you engaged Make It
               Compound for personalized 1:1 coaching services arranged outside the
               platform (for example, a coaching package agreed before the
               self-serve platform existed), those services may be invoiced
               separately by email under a written agreement between you and Make It
               Compound. Platform subscriptions are governed by Section 10b and
-              Stripe&apos;s terms; any separately-invoiced coaching engagements are
+              Paddle&apos;s buyer terms; any separately-invoiced coaching engagements are
               governed by the written agreement for that engagement.
             </p>
 
@@ -484,11 +489,12 @@ export default function Terms() {
               for Coaches platform are sold on{" "}
               <strong>automatically renewing subscriptions</strong>. By
               clicking &ldquo;Subscribe,&rdquo; &ldquo;Start trial,&rdquo;
-              or an equivalent button at checkout, you authorize Make It
-              Compound, through our payment processor Stripe, to charge
-              your selected payment method on a recurring basis at the
-              price and cadence (monthly or annual) shown on the pricing
-              page until you cancel.
+              or an equivalent button at checkout, you authorize Paddle, our
+              Merchant of Record, to charge your selected payment method on a
+              recurring basis at the price and cadence (monthly or annual)
+              shown on the pricing page until you cancel. Paddle acts as the
+              reseller and seller of record for the subscription, and its
+              charge will appear on your statement.
             </p>
 
             <h3>Pricing, trial, and renewal cadence</h3>
@@ -945,9 +951,10 @@ export default function Terms() {
               sponsorship is active. Additional sponsored seats beyond the
               allotment are billed per seat at the rate shown on the pricing
               page. Plans renew
-              automatically until cancelled. We use Stripe as our payment
-              processor; you authorise charges via the Stripe Customer
-              Portal. You may request a full refund of your most recent
+              automatically until cancelled. Paddle is our Merchant of Record
+              and seller of record for coach subscriptions; you authorise
+              charges and manage your payment method through the Paddle-hosted
+              billing portal. You may request a full refund of your most recent
               subscription charge within 14 days of that charge by contacting
               us at hello@makeitcompound.com. Your own Compound app is included for the
               duration of an active subscription — you are not billed the
@@ -1069,7 +1076,7 @@ export default function Terms() {
               reasonable control, including acts of God, war, terrorism,
               civil unrest, labor disputes, government action, internet
               or telecommunications outages, third-party service-provider
-              failures (including Plaid, Stripe, Supabase, or Cloudflare),
+              failures (including Plaid, Paddle, Supabase, or Cloudflare),
               cyber-attacks, or natural disasters. This Section does not
               excuse your obligation to pay fees due.
             </p>

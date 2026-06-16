@@ -16,7 +16,7 @@ D1. Everything is served from `makeitcompound.com`.
   coexist intentionally; copy MUST NOT replace one with the other. Forbidden
   forms: "Make It Compound App", "The Compound App", "MIC Compound".
 - **One codebase, two billing surfaces.** Consumer billing (`subscriptions`) and
-  coach billing (`coach_subscriptions`) are separate tables, separate Stripe
+  coach billing (`coach_subscriptions`) are separate tables, separate Paddle
   prices, separate gating — but share auth, Plaid, DB, and email infrastructure.
 - **Auth identity is Supabase only.** The verified user id comes from
   `await getUser()` (cookie) or the bearer-JWT path. It is NEVER read from a
@@ -83,7 +83,7 @@ app, `(coach)` coach platform, `(admin)` admin. The full route inventory is in
 | Data | Cloudflare D1 (six databases) |
 | Financial data | Plaid (transactions product only) |
 | CMS/Blog | Sanity |
-| Payments | Stripe |
+| Payments | Paddle (Merchant of Record) |
 | Email | Resend |
 | AI | Cloudflare Workers AI via AI Gateway + Vectorize |
 | Error tracking | Sentry (server, consumer worker, and client/browser all live) |

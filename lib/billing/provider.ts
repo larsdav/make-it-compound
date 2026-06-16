@@ -6,27 +6,26 @@
  * The whole app is already decoupled from the payment processor: subscription
  * STATE lives in D1 (`subscriptions` / `coach_subscriptions`) and `gateForApp`
  * reads those columns, never the processor. The processor is only touched at
- * three seams — outbound SDK calls (checkout/portal/cancel/pause/seats), the
+ * three seams — outbound API calls (checkout/portal/cancel/pause/seats), the
  * inbound webhook, and the price-id config. This interface owns the OUTBOUND
- * seam so a second provider (e.g. Paddle, as a warm standby against a Stripe
- * account freeze) is a new implementation behind one interface rather than a
- * codebase-wide rewrite.
+ * seam so a future second provider is a new implementation behind one interface
+ * rather than a codebase-wide rewrite.
  *
  * SCOPE
  * -----
- * Both directions are abstracted: the OUTBOUND SDK surface (checkout, portal,
+ * Both directions are abstracted: the OUTBOUND API surface (checkout, portal,
  * cancel-at-period-end, pause/resume, seat-overage quantity) AND the INBOUND
  * webhook (`parseWebhook` → `CanonicalBillingEvent`), so the webhook handler in
- * `app/api/webhooks/stripe/route.ts` dispatches on processor-neutral events and
+ * `app/api/webhooks/paddle/route.ts` dispatches on processor-neutral events and
  * the provider owns all processor-specific verification + field extraction.
  *
  * IMPLEMENTATIONS
  * ---------------
- *   - `lib/billing/providers/stripe.ts` (today) — wraps `lib/stripe.ts`.
- *   - a future `paddle.ts` plugs in behind the same interface.
- * The active one is resolved by `getBillingProvider()` in `lib/billing`
- * (selected by the `BILLING_PROVIDER` env var, default "stripe"). This file
- * holds only the interface + types so it has no dependency on any concrete
+ *   - `lib/billing/providers/paddle.ts` — the sole provider (Paddle Billing).
+ *     Stripe was removed 2026-06-16; a future provider plugs in behind the same
+ *     interface.
+ * The active one is resolved by `getBillingProvider()` in `lib/billing`. This
+ * file holds only the interface + types so it has no dependency on any concrete
  * provider (no import cycle).
  *
  * INVARIANT PRESERVED: nothing here writes the `subscriptions` /
@@ -36,7 +35,7 @@
  * canonical subscription state directly.
  */
 
-export type BillingProviderId = "stripe" | "paddle";
+export type BillingProviderId = "paddle";
 
 /** Which subscription product a checkout/customer belongs to. */
 export type BillingKind = "consumer" | "coach";
@@ -44,9 +43,8 @@ export type BillingKind = "consumer" | "coach";
 /**
  * An internal plan/seat identity to resolve into THIS processor's opaque price
  * ref. The outbound counterpart to parseWebhook's price→plan classification —
- * each provider owns its own price map (Stripe reads `STRIPE_*_PRICE_ID`,
- * Paddle reads `PADDLE_*_PRICE_ID`), so callers never touch a processor-named
- * env var directly.
+ * the provider owns its own price map (Paddle reads `PADDLE_*_PRICE_ID`), so
+ * callers never touch a processor-named env var directly.
  */
 export type BillingPriceRefKey =
   | { kind: "consumer"; plan: "monthly" | "annual" }
@@ -56,13 +54,27 @@ export type BillingPriceRefKey =
 /**
  * Thrown by `syncSeatQuantity` when an immediate, payment-verified seat charge
  * is declined. Provider-neutral so callers (`lib/coach/sponsorship.ts`) branch
- * on this instead of a Stripe-specific `err.type === "StripeCardError"`.
+ * on this instead of a processor-specific card-decline error type.
  */
 export class SeatPaymentDeclinedError extends Error {
   readonly code = "seat_payment_declined" as const;
   constructor(message = "Seat payment was declined", readonly cause?: unknown) {
     super(message);
     this.name = "SeatPaymentDeclinedError";
+  }
+}
+
+/**
+ * Thrown by `syncSeatQuantity` when an overage seat can't be added because the
+ * subscription is in trial — some processors (Paddle) forbid adding billable
+ * items to a trialing subscription. Lets `sponsorClient` surface the clear
+ * "available after your trial converts" message instead of a generic failure.
+ */
+export class SeatTrialBlockedError extends Error {
+  readonly code = "seat_trial_blocked" as const;
+  constructor(message = "Overage seats can't be added during a trial", readonly cause?: unknown) {
+    super(message);
+    this.name = "SeatTrialBlockedError";
   }
 }
 
@@ -84,7 +96,7 @@ export interface EnsureCustomerResult {
 
 export interface CreateCheckoutInput {
   kind:        BillingKind;
-  /** Opaque processor price ref (Stripe price id today). */
+  /** Opaque processor price ref (Paddle price id). */
   priceRef:    string;
   /** Resolved customer ref to bill, when we already have one. */
   customerRef?:   string | null;
@@ -95,7 +107,7 @@ export interface CreateCheckoutInput {
   /** Restrict to specific payment methods (consumer flow passes ["card"]);
    *  omit to let the processor use its configured/automatic methods. */
   paymentMethodTypes?: string[];
-  /** Stripe `payment_method_collection: "if_required"` equivalent. */
+  /** Collect a payment method only if the trial/checkout requires it. */
   collectPaymentMethodIfRequired?: boolean;
   allowPromotionCodes?: boolean;
   successUrl:  string;
@@ -189,6 +201,15 @@ export interface BillingProvider {
 
   /** Schedule cancel-at-period-end; returns the effective end (ISO) if known. */
   scheduleCancelAtPeriodEnd(subscriptionRef: string): Promise<{ endsAt: string | null }>;
+
+  /**
+   * Switch the subscription's PLAN price IN PLACE (upgrade/downgrade), keeping
+   * any other items (e.g. the seat add-on). The provider prorates per its own
+   * rules — an active sub is charged/credited immediately; a trial defers to the
+   * first paid period. The canonical state (plan, client_limit) is updated by
+   * the resulting `subscription.updated` webhook, not here.
+   */
+  changePlan(subscriptionRef: string, newPlanPriceRef: string): Promise<void>;
 
   /** Pause billing (void invoices) until `resumesAt`; access is gated meanwhile. */
   pauseCollection(subscriptionRef: string, resumesAt: Date): Promise<void>;

@@ -1,19 +1,15 @@
 /**
- * POST /api/stripe/pause
+ * POST /api/billing/pause
  *
  * The cancel flow's save-offer: pause for 1–3 months instead of cancelling.
  *
- * Implementation note — pause_collection, NOT a Subscription Schedule.
- * Stripe's documented mechanism for pausing an existing subscription is
- * `pause_collection` with a `resumes_at` timestamp; a Subscription Schedule
- * would require releasing the live subscription into a schedule and
- * rebuilding phases, which can silently reset trial/period anchors. With
- * `behavior: "void"` no invoices are generated while paused, the
- * subscription stays `active` in Stripe, and Stripe auto-resumes billing at
- * `resumes_at`. Our webhook maps a set `pause_collection` to the local
- * `paused` status so `gateForApp` suspends access for the unpaid window
- * ("pause and keep your data" — data is retained, Plaid items are NOT
- * revoked, access resumes on unpause).
+ * Implementation note — the billing provider pauses the subscription with a
+ * `resumesAt` timestamp; no invoices are generated while paused and billing
+ * auto-resumes at `resumesAt` (Paddle has a native paused status). Our webhook
+ * maps the provider's paused state to the local `paused` status so
+ * `gateForApp` suspends access for the unpaid window ("pause and keep your
+ * data" — data is retained, Plaid items are NOT revoked, access resumes on
+ * unpause).
  *
  * Body: { months: 1 | 2 | 3 }
  * 200:  { ok: true, resumesAt: string }
@@ -29,7 +25,7 @@ import { insertAuditRowWithEnv } from "@/lib/audit-core";
 import { track } from "@/lib/analytics/track";
 import { logger } from "@/lib/log";
 
-const log = logger.child({ module: "api.stripe.pause" });
+const log = logger.child({ module: "api.billing.pause" });
 
 const pauseInputSchema = z.object({
   months: z.union([z.literal(1), z.literal(2), z.literal(3)]),
@@ -47,13 +43,13 @@ export async function POST(req: NextRequest) {
   const env = await getEnvAsync();
   const sub = await env.DB_CORE
     .prepare(
-      `SELECT stripe_subscription_id, status, cancel_at_period_end
+      `SELECT billing_subscription_ref, status, cancel_at_period_end
        FROM subscriptions WHERE user_id = ? LIMIT 1`,
     )
     .bind(user.id)
-    .first<{ stripe_subscription_id: string | null; status: string; cancel_at_period_end: number }>();
+    .first<{ billing_subscription_ref: string | null; status: string; cancel_at_period_end: number }>();
 
-  if (!sub?.stripe_subscription_id) {
+  if (!sub?.billing_subscription_ref) {
     return apiError(409, "No active subscription to pause.", { code: "no_subscription" });
   }
   if (sub.status === "cancelled") {
@@ -74,13 +70,13 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    await provider.pauseCollection(sub.stripe_subscription_id, resumesAt);
+    await provider.pauseCollection(sub.billing_subscription_ref, resumesAt);
   } catch (err) {
-    log.error("stripe_pause_failed", { err });
+    log.error("billing_pause_failed", { err });
     return serverError("Could not pause your subscription. Please try again.");
   }
 
-  // Audit + analytics — best-effort once Stripe has accepted the pause.
+  // Audit + analytics — best-effort once the provider has accepted the pause.
   try {
     await insertAuditRowWithEnv(env.DB_AUDIT, {
       userId:       user.id,

@@ -10,21 +10,21 @@
  *   - lib/coach/limits.ts    → clientLimitForPlan (numeric enforcement)
  *   - app/(main)/_home/pricing-constants.ts → COACH_TIERS (marketing cards)
  *
- * This file is deliberately dependency-free (no Stripe SDK, no env access) so
+ * This file is deliberately dependency-free (no billing SDK, no env access) so
  * it can be imported by both the marketing bundle and server billing code
- * without bloat or cycles. The Stripe price IDs that these plans map to live
+ * without bloat or cycles. The Paddle price IDs that these plans map to live
  * in `coachPriceIdForPlan` / `coachPlanForPriceId` (lib/coach/billing.ts);
- * billing math always uses Stripe as the source of truth — these values are
- * for display + limit enforcement only.
+ * billing math always uses the billing provider as the source of truth — these
+ * values are for display + limit enforcement only.
  *
- * IMPORTANT: when prices change, update them HERE and verify the Stripe
- * products behind STRIPE_COACH_*_PRICE_ID match.
+ * IMPORTANT: when prices change, update them HERE and verify the Paddle
+ * products behind PADDLE_COACH_*_PRICE_ID match.
  */
 
 import type { CoachSubscriptionPlan } from "@/lib/types/db";
 
 export interface CoachPlan {
-  /** Internal plan key — matches coach_subscriptions.plan + Stripe mapping. */
+  /** Internal plan key — matches coach_subscriptions.plan + Paddle mapping. */
   plan:        CoachSubscriptionPlan;
   name:        string;
   priceUsd:    number;
@@ -34,7 +34,7 @@ export interface CoachPlan {
    * Sponsored client seats bundled into the base price (2026-06-12 repricing).
    * A sponsored seat covers a connected client's consumer subscription so the
    * client never sees a $12/mo bill. Seats beyond this count bill at
-   * `COACH_SEAT_OVERAGE_USD` each via the seat add-on Stripe price.
+   * `COACH_SEAT_OVERAGE_USD` each via the seat add-on Paddle price.
    */
   includedSponsoredSeats: number;
   /** Lowercase inline label, e.g. "up to 10 clients". */
@@ -54,13 +54,13 @@ export const COACH_PLANS: CoachPlan[] = [
 
 /**
  * Price per sponsored client seat beyond the plan's included allotment,
- * USD/month. Billed as a quantity on the seat add-on Stripe price
- * (`STRIPE_COACH_SEAT_PRICE_ID`).
+ * USD/month. Billed as a quantity on the seat add-on Paddle price
+ * (`PADDLE_COACH_SEAT_PRICE_ID`).
  *
  * PRICING FLOOR: never set this below $4. Per-active-client COGS runs
  * ≈$1.50–2.50/mo (Plaid $0.30/connected account × ~4 accounts + CF/AI/email),
  * and below $4 a roster of heavy 8-account users goes underwater after the
- * Stripe fee and support load.
+ * processor fee and support load.
  */
 export const COACH_SEAT_OVERAGE_USD = 10;
 
@@ -74,25 +74,27 @@ export const COACH_PLAN_BY_KEY: Record<CoachSubscriptionPlan, CoachPlan> = COACH
 );
 
 /**
- * Stripe price-id ↔ plan mapping. Lives here (dep-free) so both
- * `lib/coach/billing.ts` and `lib/stripe.ts` can consume it without an
- * import cycle. Re-exported from `lib/coach/billing.ts` for back-compat.
+ * Paddle price-id ↔ plan mapping. Lives here (dep-free) so both
+ * `lib/coach/billing.ts` and the cron email classifiers can consume it without
+ * an import cycle. Re-exported from `lib/coach/billing.ts` for back-compat.
+ * (The provider's own `resolvePriceRef` is the authoritative outbound path;
+ * these helpers cover the reverse lookup used for plan-tier email copy.)
  */
 export function coachPriceIdForPlan(plan: CoachSubscriptionPlan): string | null {
   switch (plan) {
-    case "starter": return process.env.STRIPE_COACH_STARTER_PRICE_ID ?? null;
-    case "growth":  return process.env.STRIPE_COACH_GROWTH_PRICE_ID  ?? null;
-    case "pro":     return process.env.STRIPE_COACH_PRO_PRICE_ID     ?? null;
+    case "starter": return process.env.PADDLE_COACH_STARTER_PRICE_ID ?? null;
+    case "growth":  return process.env.PADDLE_COACH_GROWTH_PRICE_ID  ?? null;
+    case "pro":     return process.env.PADDLE_COACH_PRO_PRICE_ID     ?? null;
   }
 }
 
 /**
- * Stripe price id for the sponsored-seat add-on (one quantity-billed price
+ * Paddle price id for the sponsored-seat add-on (one quantity-billed price
  * shared by all tiers at `COACH_SEAT_OVERAGE_USD`/seat). Null = seat billing
  * not configured; sponsorship beyond the included allotment is then blocked.
  */
-export function coachSeatPriceId(env?: { STRIPE_COACH_SEAT_PRICE_ID?: string }): string | null {
-  return env?.STRIPE_COACH_SEAT_PRICE_ID ?? process.env.STRIPE_COACH_SEAT_PRICE_ID ?? null;
+export function coachSeatPriceId(env?: { PADDLE_COACH_SEAT_PRICE_ID?: string }): string | null {
+  return env?.PADDLE_COACH_SEAT_PRICE_ID ?? process.env.PADDLE_COACH_SEAT_PRICE_ID ?? null;
 }
 
 /** Reverse lookup. Returns null when the price id isn't a coach plan. */

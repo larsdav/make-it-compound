@@ -1,5 +1,5 @@
 /**
- * POST /api/coach/stripe/cancel
+ * POST /api/coach/billing/cancel
  *
  * Coach in-app cancellation. Coaches with active clients must acknowledge
  * the impact (clients lose the coaching relationship; their own Compound
@@ -7,10 +7,10 @@
  * warning, this route re-enforces it server-side via `acknowledgeClients`.
  *
  * Same ordering contract as the consumer route: reason lands in
- * compound-audit BEFORE the Stripe call. The cancel is scheduled at period
- * end; when Stripe fires `customer.subscription.deleted`, the webhook ends
- * all active coach_connections and queues the client notification emails
- * (which never include the coach's reason).
+ * compound-audit BEFORE the billing-provider call. The cancel is scheduled at
+ * period end; when the provider fires the subscription-deleted event, the
+ * webhook ends all active coach_connections and queues the client notification
+ * emails (which never include the coach's reason).
  *
  * Body: { reason, details?, acknowledgeClients?: boolean }
  * 200:  { ok: true, endsAt: string | null, activeClients: number }
@@ -28,7 +28,7 @@ import { cancellationInputSchema, recordCancellationReason } from "@/lib/billing
 import { track } from "@/lib/analytics/track";
 import { logger } from "@/lib/log";
 
-const log = logger.child({ module: "api.coach.stripe.cancel" });
+const log = logger.child({ module: "api.coach.billing.cancel" });
 
 const coachCancelSchema = cancellationInputSchema.extend({
   acknowledgeClients: z.boolean().optional(),
@@ -47,19 +47,19 @@ export async function POST(req: NextRequest) {
   const env = await getEnvAsync();
   const sub = await env.DB_CORE
     .prepare(
-      `SELECT stripe_subscription_id, status, cancel_at_period_end, current_period_ends_at
+      `SELECT billing_subscription_ref, status, cancel_at_period_end, current_period_ends_at
        FROM coach_subscriptions WHERE coach_id = ? LIMIT 1`,
     )
     .bind(user.id)
     .first<{
-      stripe_subscription_id: string | null;
+      billing_subscription_ref: string | null;
       status: string;
       cancel_at_period_end: number;
       current_period_ends_at: string | null;
     }>();
 
   if (!sub) return new NextResponse(null, { status: 404 });
-  if (!sub.stripe_subscription_id) {
+  if (!sub.billing_subscription_ref) {
     return apiError(409, "No paid subscription to cancel.", { code: "no_subscription" });
   }
   if (sub.status === "cancelled") {
@@ -82,7 +82,7 @@ export async function POST(req: NextRequest) {
     });
   }
 
-  // Reason first — abort before Stripe on a failed write.
+  // Reason first — abort before the provider on a failed write.
   try {
     await recordCancellationReason(env.DB_AUDIT, {
       userId:    user.id,
@@ -105,7 +105,7 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const { endsAt: scheduledEndsAt } = await provider.scheduleCancelAtPeriodEnd(sub.stripe_subscription_id);
+    const { endsAt: scheduledEndsAt } = await provider.scheduleCancelAtPeriodEnd(sub.billing_subscription_ref);
     const endsAt = scheduledEndsAt ?? sub.current_period_ends_at;
 
     track(env, "subscription_cancel_requested", {
@@ -116,7 +116,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ ok: true, endsAt, activeClients });
   } catch (err) {
-    log.error("stripe_cancel_failed", { err });
+    log.error("billing_cancel_failed", { err });
     return serverError("Could not cancel your subscription. Please try again.");
   }
 }

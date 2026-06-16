@@ -381,7 +381,7 @@ export default function CoachDemoPage() {
           <h2 className="text-3xl font-bold mb-4">Like What You See? Bring Your Own Clients.</h2>
           <p className="text-white/90 mb-8 leading-relaxed">
             Every client gets a view exactly like this — live, read-only, updated throughout the day.
-            Apply free — 30-day trial once approved, no credit card required.
+            Apply free — 30-day trial once approved; card required, no charge until it ends.
           </p>
           <div className="flex flex-col sm:flex-row gap-3 justify-center">
             <Link href="/coaches/apply" className="px-8 py-4 rounded-xl bg-white text-brand-green font-bold text-sm hover:bg-white/90">

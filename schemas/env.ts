@@ -113,33 +113,32 @@ const optionalSchema = z.object({
   // don't need it configured.
   ADMIN_EMAIL: z.string().email().optional(),
 
-  // Stripe billing — optional in dev. Production requires all five.
-  //   STRIPE_SECRET_KEY        sk_live_... or sk_test_...
-  //   STRIPE_PUBLISHABLE_KEY   pk_live_... or pk_test_... (read client-side
-  //                            via NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY if
-  //                            you ever load Stripe.js directly)
-  //   STRIPE_WEBHOOK_SECRET    whsec_... — verifies inbound webhook signatures
-  //   STRIPE_MONTHLY_PRICE_ID  price_...
-  //   STRIPE_ANNUAL_PRICE_ID   price_...
-  STRIPE_SECRET_KEY:                  z.string().startsWith("sk_").optional(),
-  STRIPE_PUBLISHABLE_KEY:             z.string().startsWith("pk_").optional(),
-  NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: z.string().startsWith("pk_").optional(),
-  STRIPE_WEBHOOK_SECRET:              z.string().startsWith("whsec_").optional(),
-  // Set only during a webhook-secret rotation window; either secret may
-  // verify an inbound event (see verifyStripeSignature in lib/stripe.ts).
-  STRIPE_WEBHOOK_SECRET_PREVIOUS:     z.string().startsWith("whsec_").optional(),
-  STRIPE_MONTHLY_PRICE_ID:            z.string().startsWith("price_").optional(),
-  STRIPE_ANNUAL_PRICE_ID:             z.string().startsWith("price_").optional(),
+  // Paddle billing — the sole payment provider (Stripe removed 2026-06-16).
+  // All optional in the schema (NOT hard-required at boot) so a deploy before
+  // the prod Paddle cutover doesn't fail validation; the provider throws a
+  // clear error if a billing call runs unconfigured.
+  //   PADDLE_API_KEY           Bearer token for the Paddle Billing REST API
+  //   PADDLE_ENV               "sandbox" (default) | "production"
+  //   PADDLE_WEBHOOK_SECRET    verifies the Paddle-Signature HMAC on the webhook
+  //   PADDLE_CLIENT_TOKEN      public client-side token for the /checkout page
+  //   PADDLE_MONTHLY_PRICE_ID  pri_...
+  //   PADDLE_ANNUAL_PRICE_ID   pri_...
+  PADDLE_API_KEY:                     z.string().optional(),
+  PADDLE_ENV:                         z.enum(["sandbox", "production"]).optional(),
+  PADDLE_WEBHOOK_SECRET:              z.string().optional(),
+  PADDLE_CLIENT_TOKEN:                z.string().optional(),
+  PADDLE_MONTHLY_PRICE_ID:            z.string().startsWith("pri_").optional(),
+  PADDLE_ANNUAL_PRICE_ID:             z.string().startsWith("pri_").optional(),
 
-  // Compound for Coaches — coach platform plans. Required when running the
-  // /coach/* surfaces; optional so dev/CI runs without them don't fail.
-  STRIPE_COACH_STARTER_PRICE_ID:      z.string().startsWith("price_").optional(),
-  STRIPE_COACH_GROWTH_PRICE_ID:       z.string().startsWith("price_").optional(),
-  STRIPE_COACH_PRO_PRICE_ID:          z.string().startsWith("price_").optional(),
+  // Compound for Coaches — coach platform plans. Optional so dev/CI runs
+  // without them don't fail.
+  PADDLE_COACH_STARTER_PRICE_ID:      z.string().startsWith("pri_").optional(),
+  PADDLE_COACH_GROWTH_PRICE_ID:       z.string().startsWith("pri_").optional(),
+  PADDLE_COACH_PRO_PRICE_ID:          z.string().startsWith("pri_").optional(),
   // Sponsored-seat add-on price (quantity-billed at COACH_SEAT_OVERAGE_USD
   // per seat beyond the plan's included allotment). Unset = overage seat
   // billing unavailable; sponsoring past the included seats is blocked.
-  STRIPE_COACH_SEAT_PRICE_ID:         z.string().startsWith("price_").optional(),
+  PADDLE_COACH_SEAT_PRICE_ID:         z.string().startsWith("pri_").optional(),
 
   // Health-check shared secret. Sent as `x-health-token` by the uptime
   // monitor and CI smoke test; requests without a matching value get 404

@@ -62,7 +62,7 @@ export default function CancelCoachPlanFlow({ activeClients, endsAtFormatted }: 
     setBusy(true);
     setError("");
     try {
-      const res = await fetch("/api/coach/stripe/cancel", {
+      const res = await fetch("/api/coach/billing/cancel", {
         method:  "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

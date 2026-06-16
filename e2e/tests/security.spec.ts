@@ -53,11 +53,11 @@ test.describe("Webhook endpoints — signature enforcement", () => {
     expect(res.status()).toBeLessThan(500);
   });
 
-  test("Stripe webhook returns 400 without a valid signature", async ({ request }) => {
-    const res = await request.post("/api/webhooks/stripe", {
-      data: { type: "customer.subscription.created" },
+  test("billing webhook returns 400 without a valid signature", async ({ request }) => {
+    const res = await request.post("/api/webhooks/paddle", {
+      data: { event_type: "subscription.created" },
       headers: { "Content-Type": "application/json" },
-      // No stripe-signature header
+      // No paddle-signature header
     });
     expect(res.status()).toBeGreaterThanOrEqual(400);
     expect(res.status()).toBeLessThan(500);

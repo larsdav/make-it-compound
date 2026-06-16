@@ -87,14 +87,14 @@ export function PlaidLinkButton({
           : { mode: "create" },
         ),
       });
-      const json = await res.json() as { linkToken?: string; error?: string };
-      if (!res.ok || !json.linkToken) {
+      const json = await res.json() as { link_token?: string; error?: string };
+      if (!res.ok || !json.link_token) {
         toast.error(json.error ?? "Could not start the bank connection flow.");
         setLinkToken(null);
         return null;
       }
-      setLinkToken(json.linkToken);
-      return json.linkToken;
+      setLinkToken(json.link_token);
+      return json.link_token;
     } finally {
       setLoading(false);
     }

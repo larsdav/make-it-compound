@@ -11,7 +11,7 @@ export default function BillingPortalButton({ disabled }: { disabled?: boolean }
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch("/api/stripe/portal", { method: "POST" });
+      const res = await fetch("/api/billing/portal", { method: "POST" });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
         setError((data as { error?: string }).error ?? "Could not open billing portal.");

@@ -5,11 +5,11 @@ import { SITE_URL } from "@/lib/constants";
 import { apiError, serverError } from "@/lib/api-error";
 import { logger } from "@/lib/log";
 
-const log = logger.child({ module: "api.coach.stripe.portal" });
+const log = logger.child({ module: "api.coach.billing.portal" });
 
 /**
- * POST /api/coach/stripe/portal
- * Returns a Stripe Customer Portal URL the coach can use to manage billing.
+ * POST /api/coach/billing/portal
+ * Returns a billing-provider customer portal URL the coach can use to manage billing.
  */
 export async function POST(): Promise<Response> {
   const user = await getApiUser();

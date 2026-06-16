@@ -1,10 +1,10 @@
 /**
- * POST /api/stripe/resume
+ * POST /api/billing/resume
  *
- * Clears `pause_collection` on a paused subscription so billing (and app
- * access, via the webhook → `gateForApp`) resumes immediately. The billing
- * settings page shows the Resume button while local status is `paused` —
- * that page is always reachable even when gated.
+ * Clears the pause on a paused subscription so billing (and app access, via
+ * the webhook → `gateForApp`) resumes immediately. The billing settings page
+ * shows the Resume button while local status is `paused` — that page is always
+ * reachable even when gated.
  *
  * 200: { ok: true }
  */
@@ -18,7 +18,7 @@ import { insertAuditRowWithEnv } from "@/lib/audit-core";
 import { track } from "@/lib/analytics/track";
 import { logger } from "@/lib/log";
 
-const log = logger.child({ module: "api.stripe.resume" });
+const log = logger.child({ module: "api.billing.resume" });
 
 export async function POST(req: NextRequest) {
   const user = await getApiUser();
@@ -26,11 +26,11 @@ export async function POST(req: NextRequest) {
 
   const env = await getEnvAsync();
   const sub = await env.DB_CORE
-    .prepare("SELECT stripe_subscription_id, status FROM subscriptions WHERE user_id = ? LIMIT 1")
+    .prepare("SELECT billing_subscription_ref, status FROM subscriptions WHERE user_id = ? LIMIT 1")
     .bind(user.id)
-    .first<{ stripe_subscription_id: string | null; status: string }>();
+    .first<{ billing_subscription_ref: string | null; status: string }>();
 
-  if (!sub?.stripe_subscription_id) {
+  if (!sub?.billing_subscription_ref) {
     return apiError(409, "No subscription to resume.", { code: "no_subscription" });
   }
   if (sub.status !== "paused") {
@@ -45,9 +45,9 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    await provider.resumeCollection(sub.stripe_subscription_id);
+    await provider.resumeCollection(sub.billing_subscription_ref);
   } catch (err) {
-    log.error("stripe_resume_failed", { err });
+    log.error("billing_resume_failed", { err });
     return serverError("Could not resume your subscription. Please try again.");
   }
 

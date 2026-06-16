@@ -47,7 +47,7 @@ export async function POST(req: NextRequest) {
     const { results } = await env.DB_CORE
       .prepare(
         `SELECT coach_id FROM coach_subscriptions
-          WHERE stripe_subscription_id IS NOT NULL
+          WHERE billing_subscription_ref IS NOT NULL
             AND status IN ('active', 'past_due')
           LIMIT ?`,
       )

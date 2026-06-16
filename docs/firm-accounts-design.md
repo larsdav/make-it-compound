@@ -23,7 +23,7 @@ matches how coaching firms actually work (each client has *their* coach).
 
 ### Data model (all in `compound-sessions`, per the coach-tables rule)
 
-- `firms` — `id`, `name`, `owner_coach_id`, `stripe_customer_id`,
+- `firms` — `id`, `name`, `owner_coach_id`, `billing_customer_ref`,
   `seat_limit`, `created_at`.
 - `firm_members` — `(firm_id, coach_id, role 'owner'|'member', status)`.
   A coach belongs to ≤1 firm. Partial unique index on active membership.

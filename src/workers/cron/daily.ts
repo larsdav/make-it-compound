@@ -329,7 +329,7 @@ async function notifyCoachesWithoutSubscription(env: DailyCronEnv): Promise<void
                    AND cs.trial_ends_at IS NOT NULL
                    AND cs.trial_ends_at <= ?
                    AND cs.trial_ends_at > ?
-                   AND cs.stripe_subscription_id IS NULL
+                   AND cs.billing_subscription_ref IS NULL
               )
               OR
               -- Pre-auto-provisioning coaches: approved 7+ days ago, no sub row

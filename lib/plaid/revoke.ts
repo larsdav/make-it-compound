@@ -3,7 +3,7 @@
  *
  * Called from two places:
  *   • lib/lifecycle/deletion.hardDeleteUser   — final account erase
- *   • app/api/webhooks/stripe                  — when a subscription is
+ *   • app/api/webhooks/paddle                  — when a subscription is
  *                                                cancelled, so we stop
  *                                                paying Plaid for an Item
  *                                                we no longer need

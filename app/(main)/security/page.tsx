@@ -10,7 +10,7 @@ export const metadata: Metadata = {
 
 export const revalidate = 3600;
 
-const LAST_UPDATED = "June 3, 2026";
+const LAST_UPDATED = "June 16, 2026";
 const SECURITY_EMAIL = "security@makeitcompound.com";
 
 interface Pillar {
@@ -41,7 +41,7 @@ const PILLARS: Pillar[] = [
   },
   {
     title: "Least-Data by Design",
-    body: "We request only the Plaid products a feature actually needs and store only the fields we use — no hoarding of raw bank responses. Card numbers are handled entirely by Stripe and never touch our servers.",
+    body: "We request only the Plaid products a feature actually needs and store only the fields we use — no hoarding of raw bank responses. Card numbers are handled entirely by Paddle and never touch our servers.",
   },
 ];
 
@@ -55,7 +55,7 @@ const PROVIDERS: Provider[] = [
   { name: "Cloudflare", role: "Hosting, Edge Network, and Primary Encrypted Storage", certs: "SOC 2 Type II, ISO 27001, PCI DSS" },
   { name: "Supabase",   role: "Authentication & Identity",                            certs: "SOC 2 Type II" },
   { name: "Plaid",      role: "Bank Connectivity & Transaction Data",                 certs: "SOC 2 Type II, ISO 27001" },
-  { name: "Stripe",     role: "Subscription Billing & Payments",                      certs: "PCI DSS Level 1, SOC 2" },
+  { name: "Paddle",     role: "Merchant of Record, Subscription Billing & Payments",  certs: "PCI DSS Level 1, SOC 2" },
 ];
 
 export default function SecurityPage() {

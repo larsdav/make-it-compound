@@ -1,12 +1,14 @@
 /**
- * Paddle implementation of `BillingProvider` (Paddle Billing API).
+ * Paddle implementation of `BillingProvider` (Paddle Billing API) — the SOLE
+ * payment provider (Stripe was removed 2026-06-16).
  *
- * STATUS: built out but NOT verified against a live Paddle account/sandbox, and
- * NOT the active provider (BILLING_PROVIDER defaults to "stripe"). Everything
- * here is written to documented Paddle Billing shapes; treat as "ready to wire +
- * sandbox-test", not "battle-tested". The two places Paddle genuinely diverges
- * from Stripe are flagged GAP/STRAIN inline and summarised in
- * docs/billing-provider-paddle-findings.md.
+ * STATUS: built out but UNVERIFIED against a live Paddle account; the prod
+ * cutover (live secrets + Default Payment Link + sandbox/live end-to-end
+ * verification + deploy) is a gated follow-up. Everything here is written to
+ * documented Paddle Billing shapes; treat as "ready to wire + sandbox-test".
+ * The two places Paddle genuinely strains (checkout via Default Payment Link,
+ * seat charge-before-grant via poll-confirm) are flagged GAP/STRAIN inline and
+ * summarised in docs/billing-provider-paddle-findings.md.
  *
  * Paddle Billing REST API: https://developer.paddle.com/api-reference/overview
  *   • Auth: Bearer `PADDLE_API_KEY`; base URL differs by `PADDLE_ENV`.
@@ -16,6 +18,7 @@
 
 import {
   SeatPaymentDeclinedError,
+  SeatTrialBlockedError,
   type BillingPriceRefKey,
   type BillingProvider,
   type CanonicalBillingEvent,
@@ -66,7 +69,7 @@ async function paddleApi<T>(path: string, init?: RequestInit): Promise<T> {
   return body?.data as T;
 }
 
-// ── Price map (env-backed, mirrors lib/coach/plans.ts for the Stripe side) ──
+// ── Price map (env-backed; the provider owns outbound price resolution) ──
 
 function paddlePriceEnv(key: BillingPriceRefKey): string | null {
   switch (key.kind) {
@@ -97,7 +100,7 @@ function classifyPaddlePrice(priceRef: string | null): {
   if (priceRef === process.env.PADDLE_COACH_GROWTH_PRICE_ID)  return { productKind: "coach", plan: "growth" };
   if (priceRef === process.env.PADDLE_COACH_PRO_PRICE_ID)     return { productKind: "coach", plan: "pro" };
   // The seat add-on is a coach price but not a PLAN — leave it unknown so
-  // primaryPaddlePrice() skips it the way the Stripe side skips the seat item.
+  // primaryPaddlePrice() skips it so the plan item is the one classified.
   return { productKind: "unknown", plan: null };
 }
 
@@ -113,8 +116,7 @@ function timingSafeEqualHex(a: string, b: string): boolean {
 /**
  * Verify a Paddle webhook. Header form: `ts=<unix>;h1=<hex>`; the signed payload
  * is `${ts}:${rawBody}`, HMAC-SHA256 keyed by `PADDLE_WEBHOOK_SECRET`. Uses Web
- * Crypto (SubtleCrypto) so it works in the Cloudflare Workers runtime — same
- * reason the Stripe path uses constructEventAsync with the Subtle provider.
+ * Crypto (SubtleCrypto) so it works in the Cloudflare Workers runtime.
  */
 async function verifyPaddleSignature(rawBody: string, header: string | null): Promise<void> {
   const secret = process.env.PADDLE_WEBHOOK_SECRET;
@@ -195,6 +197,30 @@ function toCanonicalSubscription(sub: PaddleSubscription, occurredAt: string): C
   };
 }
 
+/**
+ * Poll a subscription's latest transaction until it reaches a terminal state.
+ * Returns true if collected (completed/paid), false on a terminal failure
+ * (canceled/past_due) OR timeout. Used to synchronously confirm an immediate
+ * seat-overage proration charge so the sponsor flow stays fail-closed.
+ *
+ * SANDBOX-VERIFY: the transactions endpoint shape + status vocabulary
+ * (Paddle statuses: draft|ready|billed|paid|completed|canceled|past_due).
+ */
+async function pollSubscriptionChargeCompleted(subscriptionRef: string): Promise<boolean> {
+  const ATTEMPTS = 6;
+  const DELAY_MS = 1500;
+  for (let i = 0; i < ATTEMPTS; i++) {
+    const txns = await paddleApi<{ status?: string }[]>(
+      `/transactions?subscription_id=${subscriptionRef}&order_by=created_at[DESC]&per_page=1`,
+    ).catch(() => null);
+    const status = txns?.[0]?.status;
+    if (status === "completed" || status === "paid") return true;
+    if (status === "canceled" || status === "past_due") return false;
+    if (i < ATTEMPTS - 1) await new Promise((r) => setTimeout(r, DELAY_MS));
+  }
+  return false; // timeout → fail closed
+}
+
 export class PaddleBillingProvider implements BillingProvider {
   readonly id = "paddle" as const;
 
@@ -231,26 +257,32 @@ export class PaddleBillingProvider implements BillingProvider {
     }
   }
 
-  // STRAIN. Hosted-URL path: a Transaction's checkout.url (requires a default
-  // payment link configured in Paddle). Trial can't be granted per-checkout
-  // (Paddle trials live on the Price) → grantTrialDays is intentionally ignored;
-  // model the coach trial as a trial Price instead. See findings.
+  // Create a transaction; Paddle returns its `checkout.url` = the Default
+  // Payment Link (set in Checkout settings to our /checkout Paddle.js page) +
+  // `?_ptxn=<txn>`. We deliberately do NOT pass a per-transaction `checkout.url`
+  // override: that triggers a separate domain-approval requirement
+  // (transaction_checkout_url_domain_is_not_approved), whereas the Default
+  // Payment Link is approved by being set. The post-payment redirect rides in
+  // `custom_data.return_url` as a same-origin PATH (the /checkout page reads it
+  // from the completion event; stored as a path so the open-redirect guard
+  // accepts it). Trial can't be granted per-checkout (Paddle trials live on the
+  // Price) → grantTrialDays is intentionally ignored; model the coach trial as a
+  // trial Price instead. See findings.
   async createCheckout(input: CreateCheckoutInput): Promise<{ url: string }> {
+    const su = new URL(input.successUrl);
     const txn = await paddleApi<{ checkout?: { url?: string } }>("/transactions", {
       method: "POST",
       body: JSON.stringify({
         items: [{ price_id: input.priceRef, quantity: 1 }],
-        customer_id: input.customerRef ?? undefined,
-        collection_mode: "automatic",
-        custom_data: input.metadata,
-        checkout: { url: input.successUrl },
+        ...(input.customerRef ? { customer_id: input.customerRef } : {}),
+        custom_data: { ...input.metadata, return_url: `${su.pathname}${su.search}` },
       }),
     });
     if (!txn.checkout?.url) {
       throw new PaddleNotImplementedError(
         "createCheckout",
-        "no checkout.url — configure a default payment link in Paddle, or adopt " +
-          "Paddle.js client-side checkout (see findings)",
+        "no checkout.url — set the Default Payment Link to your /checkout page in " +
+          "Paddle → Checkout settings",
       );
     }
     return { url: txn.checkout.url };
@@ -283,7 +315,36 @@ export class PaddleBillingProvider implements BillingProvider {
     return { endsAt: sub.scheduled_change?.effective_at ?? null };
   }
 
-  // FIT. Paddle's pause takes resume_at directly (cleaner than Stripe).
+  // Switch the plan price in place. Paddle PATCH replaces items[], so we GET the
+  // current items, swap the PLAN item's price (keeping the seat add-on + its
+  // quantity), and PATCH. Active sub → prorate immediately (charge/credit the
+  // difference); trial → defer to the first paid period (can't charge a trial).
+  async changePlan(subscriptionRef: string, newPlanPriceRef: string): Promise<void> {
+    const sub = await paddleApi<PaddleSubscription>(`/subscriptions/${subscriptionRef}`);
+    const items = sub.items ?? [];
+    const nextItems = items
+      .map((i) => {
+        const id = i.price?.id ?? null;
+        if (!id) return null;
+        // The PLAN item classifies as consumer/coach; the seat add-on is
+        // "unknown" — swap only the plan price, keep everything else.
+        const isPlan = classifyPaddlePrice(id).productKind !== "unknown";
+        return { price_id: isPlan ? newPlanPriceRef : id, quantity: i.quantity ?? 1 };
+      })
+      .filter((i): i is { price_id: string; quantity: number } => i !== null);
+    if (!nextItems.some((i) => i.price_id === newPlanPriceRef)) {
+      nextItems.push({ price_id: newPlanPriceRef, quantity: 1 });
+    }
+    await paddleApi(`/subscriptions/${subscriptionRef}`, {
+      method: "PATCH",
+      body: JSON.stringify({
+        items: nextItems,
+        proration_billing_mode: sub.status === "trialing" ? "prorated_next_billing_period" : "prorated_immediately",
+      }),
+    });
+  }
+
+  // Paddle's pause takes resume_at directly.
   async pauseCollection(subscriptionRef: string, resumesAt: Date): Promise<void> {
     await paddleApi(`/subscriptions/${subscriptionRef}/pause`, {
       method: "POST",
@@ -299,40 +360,67 @@ export class PaddleBillingProvider implements BillingProvider {
     });
   }
 
-  // GAP. Quantity update is a PATCH /subscriptions/{id} with items[] +
-  // proration_billing_mode. The decrease / background path FITS. The
-  // `chargeNowOnIncrease` FAIL-CLOSED guarantee does NOT: Paddle collects the
-  // proration transaction ASYNCHRONOUSLY (no synchronous finalize/pay/void like
-  // Stripe invoices), so we cannot atomically confirm payment before the seat is
-  // granted. `prorated_immediately` bills right away, but a decline surfaces
-  // later via the `transaction.payment_failed` webhook — NOT as a throw here.
+  // Seat-overage quantity. Paddle PATCH /subscriptions/{id} REPLACES items[],
+  // so we fetch current items and resend the full list (plan item(s) unchanged)
+  // with the seat item at the new quantity — otherwise we'd drop the plan.
   //
-  // ⚠️  Before going live on Paddle, sponsorClient() in lib/coach/sponsorship.ts
-  //     must be inverted for this provider to charge-before-grant: create a
-  //     standalone one-time Transaction, confirm it reaches `completed`, THEN
-  //     write the sponsored_seats row. Until that exists, this throws on the
-  //     charge path so we never silently grant an unverified seat.
+  // chargeNowOnIncrease (sponsor-driven increase): bill the proration NOW
+  // (`prorated_immediately`) AND confirm payment before returning, so
+  // sponsorClient's existing write→charge→rollback flow stays fail-closed for
+  // Paddle too. Paddle collects asynchronously, so we poll the resulting
+  // transaction to a terminal state; non-completion reverts the quantity and
+  // throws SeatPaymentDeclinedError (the seat is never granted unpaid).
+  // Decrease/background callers omit it: the change rides the next invoice.
   async syncSeatQuantity(input: SyncSeatQuantityInput): Promise<void> {
-    if (input.chargeNowOnIncrease) {
-      throw new SeatPaymentDeclinedError(
-        "Paddle has no synchronous seat charge-and-verify; sponsorClient must be " +
-          "inverted to charge-before-grant for this provider (see findings)",
-      );
+    const { subscriptionRef, seatPriceRef, quantity, chargeNowOnIncrease } = input;
+
+    const sub = await paddleApi<PaddleSubscription>(`/subscriptions/${subscriptionRef}`);
+    const items = sub.items ?? [];
+    const prevQty = items.find((i) => i.price?.id === seatPriceRef)?.quantity ?? 0;
+    if (quantity === prevQty) return;
+    const increasing = quantity > prevQty;
+
+    // Paddle FORBIDS adding/removing items on a trialing subscription (and any
+    // quantity change must be do_not_bill). So overage seats can't be added
+    // until the trial converts. Read Paddle's LIVE status (our DB copy can lag)
+    // and surface a clear trial block instead of the raw API error. Increases
+    // throw (caller rolls the seat back with the right message); decreases
+    // (revoke) no-op and let the post-conversion reconcile catch up.
+    if (sub.status === "trialing") {
+      if (increasing) throw new SeatTrialBlockedError();
+      return;
     }
-    // Background / decrease path (rides the next invoice): set the seat item's
-    // quantity. Paddle PATCH replaces items[]; the caller passes the FULL
-    // desired billed quantity (already activeSeats − included).
-    await paddleApi(`/subscriptions/${input.subscriptionRef}`, {
+
+    // Every non-seat item unchanged; seat item at the new quantity (dropped at 0).
+    const baseItems = items
+      .filter((i) => i.price?.id && i.price.id !== seatPriceRef)
+      .map((i) => ({ price_id: i.price!.id!, quantity: i.quantity ?? 1 }));
+    const withSeat = (qty: number) =>
+      qty > 0 ? [...baseItems, { price_id: seatPriceRef, quantity: qty }] : baseItems;
+
+    const chargeNow = !!chargeNowOnIncrease && increasing;
+    await paddleApi(`/subscriptions/${subscriptionRef}`, {
       method: "PATCH",
       body: JSON.stringify({
-        items: input.quantity > 0
-          ? [{ price_id: input.seatPriceRef, quantity: input.quantity }]
-          : [],
-        proration_billing_mode: input.quantity > 0
-          ? "prorated_next_billing_period"
-          : "full_next_billing_period",
+        items: withSeat(quantity),
+        proration_billing_mode: chargeNow
+          ? "prorated_immediately"
+          : increasing ? "prorated_next_billing_period" : "do_not_bill",
       }),
     });
+
+    if (!chargeNow) return;
+
+    // Confirm the immediate proration was actually collected. Revert + fail
+    // closed on a decline/timeout so the caller rolls the seat back.
+    const collected = await pollSubscriptionChargeCompleted(subscriptionRef);
+    if (!collected) {
+      await paddleApi(`/subscriptions/${subscriptionRef}`, {
+        method: "PATCH",
+        body: JSON.stringify({ items: withSeat(prevQty), proration_billing_mode: "do_not_bill" }),
+      }).catch((e) => log.error("paddle_seat_revert_failed", { subscriptionRef, err: e }));
+      throw new SeatPaymentDeclinedError("Paddle did not confirm the seat proration payment");
+    }
   }
 
   // Verify the Paddle-Signature HMAC, then map the event to a canonical event.

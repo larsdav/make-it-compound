@@ -52,24 +52,33 @@ interface. None of these block the abstraction; they scope the real Paddle work.
   coach first-checkout-only-trial rule would need a trial price or a
   subscription-level trial, decided up front.
 
-## GAP: seat-overage immediate charge (the hard boundary)
+## Seat-overage immediate charge — IMPLEMENTED (poll-confirm, fail-closed)
 
-This is exactly the boundary called out from the start.
+This was the hard boundary called out from the start; it's now handled WITHOUT
+changing `sponsorClient()` or the Stripe path.
 
-- The **background/decrease** path fits: `PATCH /subscriptions/{id}` with
-  `items[]` + `proration_billing_mode` (`prorated_next_billing_period` /
-  `do_not_bill`).
-- The **`chargeNowOnIncrease` + fail-closed rollback** path does **not** map.
-  Stripe's flow is: bump quantity → create invoice → finalize → `pay` (throws
-  on decline) → void + revert on failure, all synchronously, so a seat is never
-  granted unpaid. Paddle's `prorated_immediately` creates a transaction and
-  collects **asynchronously**; on failure it moves the subscription toward
-  `past_due` rather than letting us atomically void+revert before granting.
-- **Required redesign on Paddle:** charge the seat as a standalone one-time
-  **Transaction** and confirm it reaches `completed` **before** writing the
-  `sponsored_seats` row — i.e. invert the order vs the current "write row →
-  sync overage → roll back on decline." The skeleton throws
-  `SeatPaymentDeclinedError` on this path so callers fail closed today.
+- The **background/decrease** path: `PATCH /subscriptions/{id}` resending the
+  full `items[]` (plan item preserved — Paddle replaces the array wholesale)
+  with `proration_billing_mode: do_not_bill` / `prorated_next_billing_period`.
+- The **`chargeNowOnIncrease`** path: PATCH with `prorated_immediately`, then
+  **poll the subscription's latest transaction** (`pollSubscriptionChargeCompleted`,
+  6×1.5s) to a terminal state. `completed`/`paid` → success; `canceled`/`past_due`
+  or timeout → revert the quantity (`do_not_bill`) and throw
+  `SeatPaymentDeclinedError`. Because the confirmation is synchronous (within
+  the request), `sponsorClient`'s existing write-row → charge → rollback-on-throw
+  flow stays fail-closed unchanged — a seat is never granted unpaid, and the
+  client's gate cache is only busted after the charge confirms.
+- **Why not invert sponsorClient** (the earlier plan): the poll achieves the
+  same "confirm before the request returns success" guarantee without a
+  provider-specific reordering, so Stripe and the shared flow are untouched.
+- Tests: `__tests__/lib/billing/paddle-seats.test.ts` (plan-item preservation,
+  confirmed-charge success, declined-charge revert+throw).
+- **SANDBOX-VERIFY:** the `GET /transactions?subscription_id=…` shape + the
+  status vocabulary (`completed|paid|canceled|past_due`), and whether automatic
+  collection completes within the poll window in practice. The residual edge —
+  charge succeeds at Paddle *after* our timeout (we'd revert + the caller rolls
+  back, but the proration was charged) — is rare; the reconcile-seats sync
+  re-aligns quantity, and the small proration would need manual reconciliation.
 
 ## Config-layer coupling — RESOLVED (price map is now provider-owned)
 
@@ -131,14 +140,22 @@ Done this session: price map (`resolvePriceRef`), all outbound method bodies,
    customers, transactions/checkout, subscription cancel/pause/resume, and the
    webhook payloads. Everything is written to docs but untested against real
    responses.
-3. **Checkout decision:** hosted-URL (needs a default payment link configured in
-   Paddle) vs Paddle.js inline (needs a `{ clientToken, priceRefs }` interface
-   variant + web/mobile UI changes). Plus coach trial modelling (trial Price).
-4. **Seat charge-before-grant (the one real GAP):** invert `sponsorClient()` in
-   `lib/coach/sponsorship.ts` so the Paddle path creates + confirms a one-time
-   Transaction (`completed`) BEFORE writing the `sponsored_seats` row. Until
-   then `syncSeatQuantity` throws on the charge path so we never grant an
-   unverified seat (Stripe's synchronous flow is unchanged).
+3. **Checkout — BLOCKED on a Default Payment Link.** Confirmed in sandbox:
+   `POST /transactions` returns `transaction_default_checkout_url_not_set` until
+   a Default Payment Link is set in Paddle → Checkout settings. Paddle Billing's
+   "hosted" link points to a page running **Paddle.js** (not a no-code hosted
+   page like Stripe), so either (a) set the link to a minimal Paddle.js
+   `/checkout` page we build (needs the public client-side token), or (b) go
+   full Paddle.js inline (a `{ clientToken, priceRefs }` interface variant +
+   web/mobile UI changes). Plus coach trial modelling (trial Price). **This is
+   the current blocker for end-to-end sandbox testing.**
+4. ~~Seat charge-before-grant~~ — **DONE** (2026-06-15). `syncSeatQuantity`'s
+   charge path bills `prorated_immediately` then polls the transaction to a
+   terminal state, reverting + throwing on non-collection — fail-closed within
+   the request, so `sponsorClient` + Stripe are unchanged. Sandbox-verify the
+   transaction status vocabulary + poll-window timing.
 5. **Webhook endpoint:** point a Paddle notification destination at the existing
    `/api/webhooks/stripe` handler (processor-neutral) or add `/api/webhooks/paddle`.
-6. Set the `PADDLE_*` env vars and flip `BILLING_PROVIDER=paddle` (dev first).
+6. ~~Set the `PADDLE_*` env vars and flip `BILLING_PROVIDER=paddle` (dev first)~~
+   — **DONE for dev** (2026-06-15): vars + secrets set on both dev workers,
+   deployed, dev runs on Paddle sandbox.

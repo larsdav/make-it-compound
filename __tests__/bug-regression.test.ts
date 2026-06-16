@@ -115,9 +115,9 @@ describe("#5 weekly-score.ts budget query scopes to month", () => {
 // ─────────────────────────────────────────────────────────────────────
 describe("#6 Stripe invoice handler excludes cancelled rows", () => {
   it("both subscription tables exclude `status = 'cancelled'` from the flip", () => {
-    const src = readSource("app/api/webhooks/stripe/route.ts");
+    const src = readSource("app/api/webhooks/paddle/route.ts");
     const matches = src.match(
-      /UPDATE (?:coach_subscriptions|subscriptions)[\s\S]*?WHERE stripe_subscription_id = \? AND status != 'cancelled'/g,
+      /UPDATE (?:coach_subscriptions|subscriptions)[\s\S]*?WHERE billing_subscription_ref = \? AND status NOT IN \('cancelled', 'trialing'\)/g,
     );
     expect(matches).not.toBeNull();
     expect(matches!.length).toBeGreaterThanOrEqual(2);
@@ -246,11 +246,11 @@ describe("#13 claimNextExportJob is iterative + bounded", () => {
 // ─────────────────────────────────────────────────────────────────────
 describe("#14 Stripe webhook orders mirror after recordProcessed", () => {
   it("source has recordProcessed call BEFORE STRIPE_QUEUE.send", () => {
-    const src = readSource("app/api/webhooks/stripe/route.ts");
+    const src = readSource("app/api/webhooks/paddle/route.ts");
     // After signature verify + alreadyProcessed, the next thing must be
     // the handler switch, then recordProcessed, then queue send.
     const recordIdx = src.indexOf("await recordProcessed(provider.id, evt)");
-    const sendIdx   = src.indexOf("env.STRIPE_QUEUE.send");
+    const sendIdx   = src.indexOf("env.BILLING_QUEUE.send");
     expect(recordIdx).toBeGreaterThan(0);
     expect(sendIdx).toBeGreaterThan(recordIdx);
   });

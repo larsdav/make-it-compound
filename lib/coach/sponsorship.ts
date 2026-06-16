@@ -9,11 +9,11 @@
  *
  * Seat economics (lib/coach/plans.ts):
  *   - Each plan INCLUDES `includedSponsoredSeats` (10/30/50) in the base
- *     price — sponsoring within the allotment never touches Stripe.
+ *     price — sponsoring within the allotment never touches the processor.
  *   - Seats beyond the allotment bill at COACH_SEAT_OVERAGE_USD/seat/mo as a
- *     quantity on the STRIPE_COACH_SEAT_PRICE_ID price attached to the
- *     coach's Stripe subscription (`syncSeatOverage`). Overage therefore
- *     requires a real Stripe subscription — a locally-provisioned trial
+ *     quantity on the PADDLE_COACH_SEAT_PRICE_ID price attached to the
+ *     coach's subscription (`syncSeatOverage`). Overage therefore requires a
+ *     real (non-trial) coach subscription — a locally-provisioned trial
  *     coach sub can sponsor only up to the included allotment.
  *
  * Lifecycle: active → revoked (coach choice) | lapsed (coach sub ended).
@@ -28,7 +28,7 @@
  */
 
 import { getEnvAsync } from "@/lib/cf-context";
-import { getBillingProvider, SeatPaymentDeclinedError } from "@/lib/billing";
+import { getBillingProvider, SeatPaymentDeclinedError, SeatTrialBlockedError } from "@/lib/billing";
 import { COACH_PLAN_BY_KEY, COACH_SEAT_OVERAGE_USD } from "@/lib/coach/plans";
 import type { CoachSubscriptionPlan } from "@/lib/types/db";
 import { invalidateGateCache } from "@/lib/subscription";
@@ -48,6 +48,7 @@ export type SponsorErrorCode =
   | "client_self_subscribed"
   | "seat_billing_unavailable"
   | "seat_payment_failed"
+  | "trial_overage_blocked"
   | "not_sponsored";
 
 export interface SeatUsage {
@@ -59,20 +60,23 @@ export interface SeatUsage {
   overageUnitUsd:  number;
   /** False when the next sponsor call would need overage billing that isn't available. */
   canSponsorMore:  boolean;
+  /** True when the coach is on a trial AND the next seat would be overage —
+   *  overage seats can't be added until the trial converts to a paid plan. */
+  overageBlockedByTrial: boolean;
 }
 
 interface CoachSubRow {
   plan:                   CoachSubscriptionPlan;
   status:                 string;
   trial_ends_at:          string | null;
-  stripe_subscription_id: string | null;
+  billing_subscription_ref: string | null;
 }
 
 async function getCoachSub(coachId: string): Promise<CoachSubRow | null> {
   const env = await getEnvAsync();
   return env.DB_CORE
     .prepare(
-      "SELECT plan, status, trial_ends_at, stripe_subscription_id " +
+      "SELECT plan, status, trial_ends_at, billing_subscription_ref " +
       "FROM coach_subscriptions WHERE coach_id = ? LIMIT 1",
     )
     .bind(coachId)
@@ -101,21 +105,26 @@ export async function getSeatUsage(coachId: string): Promise<SeatUsage> {
   const includedSeats = sub ? COACH_PLAN_BY_KEY[sub.plan].includedSponsoredSeats : 0;
   const overageSeats  = Math.max(0, activeSeats - includedSeats);
   const nextNeedsOverage = activeSeats + 1 > includedSeats;
+  const trialing = sub?.status === "trialing";
   const overageAvailable =
-    !!getBillingProvider().resolvePriceRef({ kind: "coach_seat" }) && !!sub?.stripe_subscription_id;
+    !!getBillingProvider().resolvePriceRef({ kind: "coach_seat" }) && !!sub?.billing_subscription_ref;
+  // Overage seats can't be billed during a trial (no payment is due yet), so
+  // they're blocked until the trial converts — surfaced as a note, not a charge.
+  const overageBlockedByTrial = nextNeedsOverage && !!trialing;
   return {
     plan:           sub?.plan ?? null,
     includedSeats,
     activeSeats,
     overageSeats,
     overageUnitUsd: COACH_SEAT_OVERAGE_USD,
-    canSponsorMore: coachSubLive(sub) && (!nextNeedsOverage || overageAvailable),
+    canSponsorMore: coachSubLive(sub) && (!nextNeedsOverage || (overageAvailable && !trialing)),
+    overageBlockedByTrial,
   };
 }
 
 /**
  * Reconcile the billed seat-overage quantity with the active seat count.
- * No-ops when the coach has no Stripe subscription (local trial) — callers
+ * No-ops when the coach has no processor subscription (local trial) — callers
  * must have already blocked overage sponsorship in that state.
  *
  * `chargeNow` (sponsor-driven increase only): invoice the prorated charge
@@ -133,7 +142,7 @@ export async function syncSeatOverage(
   opts: { chargeNow?: boolean } = {},
 ): Promise<void> {
   const sub = await getCoachSub(coachId);
-  if (!sub?.stripe_subscription_id) return;
+  if (!sub?.billing_subscription_ref) return;
   const provider = getBillingProvider();
   const seatPrice = provider.resolvePriceRef({ kind: "coach_seat" });
   if (!seatPrice) return;
@@ -143,7 +152,7 @@ export async function syncSeatOverage(
   const overage       = Math.max(0, activeSeats - includedSeats);
 
   await provider.syncSeatQuantity({
-    subscriptionRef:     sub.stripe_subscription_id,
+    subscriptionRef:     sub.billing_subscription_ref,
     seatPriceRef:        seatPrice,
     quantity:            overage,
     chargeNowOnIncrease: opts.chargeNow,
@@ -188,7 +197,13 @@ export async function sponsorClient(coachId: string, clientUserId: string): Prom
   const activeSeats   = await countActiveSeats(coachId);
   const includedSeats = COACH_PLAN_BY_KEY[sub!.plan].includedSponsoredSeats;
   const needsOverage  = activeSeats + 1 > includedSeats;
-  if (needsOverage && (!getBillingProvider().resolvePriceRef({ kind: "coach_seat" }) || !sub!.stripe_subscription_id)) {
+  // Overage seats can't be billed during a trial (no payment is due yet) — block
+  // them until the coach converts to a paid plan rather than silently deferring
+  // a charge. Within-allotment seats are always free, so they're unaffected.
+  if (needsOverage && sub!.status === "trialing") {
+    return { ok: false, code: "trial_overage_blocked" };
+  }
+  if (needsOverage && (!getBillingProvider().resolvePriceRef({ kind: "coach_seat" }) || !sub!.billing_subscription_ref)) {
     return { ok: false, code: "seat_billing_unavailable" };
   }
 
@@ -211,19 +226,24 @@ export async function sponsorClient(coachId: string, clientUserId: string): Prom
   if (needsOverage) {
     try {
       // chargeNow: bill + confirm payment synchronously. A declined card
-      // throws (after syncSeatOverage reverts the Stripe quantity).
+      // throws (after syncSeatOverage reverts the processor-side quantity).
       await syncSeatOverage(coachId, { chargeNow: true });
     } catch (err) {
       // Couldn't bill the seat — roll it back so we never cover a client we
       // can't charge for. A card decline gets its own code/copy; anything
       // else is surfaced as billing-unavailable.
-      const isCardDecline = err instanceof SeatPaymentDeclinedError;
-      log.error("seat_overage_sync_failed_rollback", { coachId, clientUserId, isCardDecline, err });
+      // A trial block / card decline get their own codes; anything else is
+      // surfaced as billing-unavailable.
+      const code: SponsorErrorCode =
+        err instanceof SeatTrialBlockedError   ? "trial_overage_blocked"
+        : err instanceof SeatPaymentDeclinedError ? "seat_payment_failed"
+        : "seat_billing_unavailable";
+      log.error("seat_overage_sync_failed_rollback", { coachId, clientUserId, code, err });
       await env.DB_CORE
         .prepare("DELETE FROM sponsored_seats WHERE id = ?")
         .bind(id)
         .run();
-      return { ok: false, code: isCardDecline ? "seat_payment_failed" : "seat_billing_unavailable" };
+      return { ok: false, code };
     }
   }
 
@@ -267,9 +287,9 @@ export async function revokeSponsorship(coachId: string, clientUserId: string): 
     .run();
   if ((result.meta?.changes ?? 0) === 0) return { ok: false, code: "not_sponsored" };
 
-  // Stripe sync is best-effort on revoke — failing to shrink the quantity
-  // costs the COACH money (never the client), and the next sponsor/revoke
-  // or webhook-driven sync reconciles it.
+  // The processor-side sync is best-effort on revoke — failing to shrink the
+  // quantity costs the COACH money (never the client), and the next sponsor/
+  // revoke or webhook-driven sync reconciles it.
   await syncSeatOverage(coachId).catch((err) =>
     log.error("seat_overage_sync_failed_on_revoke", { coachId, err }),
   );
@@ -288,10 +308,10 @@ export async function revokeSponsorship(coachId: string, clientUserId: string): 
 }
 
 /**
- * Lapse every active sponsorship for a coach — called from the Stripe
+ * Lapse every active sponsorship for a coach — called from the billing
  * webhook when the coach subscription is deleted/cancelled. Clients get the
- * standard grace window from `ended_at`. No Stripe sync (the subscription
- * is gone).
+ * standard grace window from `ended_at`. No processor-side sync (the
+ * subscription is gone).
  */
 export async function lapseSponsorshipsForCoach(coachId: string): Promise<number> {
   const env = await getEnvAsync();

@@ -63,7 +63,7 @@ interface ConsumerEnv {
   FMP_API_KEY?: string;
   KV_CACHE: KVNamespace;
   PLAID_QUEUE: Queue<unknown>;
-  STRIPE_QUEUE: Queue<unknown>;
+  BILLING_QUEUE: Queue<unknown>;
   EMAIL_QUEUE: Queue<unknown>;
   FANOUT_QUEUE: Queue<unknown>;
   SYNC_TRIGGER_QUEUE?: Queue<unknown>;
@@ -82,8 +82,6 @@ interface ConsumerEnv {
   PLAID_SECRET: string;
   PLAID_ENV: string;
   PLAID_WEBHOOK_SECRET: string;
-  STRIPE_SECRET_KEY: string;
-  STRIPE_WEBHOOK_SECRET: string;
   DATA_ENCRYPTION_KEY: string;
   RESEND_API_KEY: string;
   CLOUDFLARE_API_TOKEN?: string;
@@ -148,7 +146,7 @@ type PlaidQueueMessage =
       receivedAt: string;
     };
 
-interface StripeQueueMessage {
+interface BillingQueueMessage {
   eventId: string;
   eventType: string;
   rawPayload: string;
@@ -168,7 +166,7 @@ type EmailQueueMessage =
   // `observation` is the day-7 AI-personalized line (one positive fact about
   // the saved budget); absent = render the generic fallback copy.
   | { type: "winback"; userId: string; firstName: string; subject: string; stage: "day_1" | "day_7" | "day_30"; observation?: string }
-  // Sent by the Stripe webhook when a coach's subscription actually ends —
+  // Sent by the billing webhook when a coach's subscription actually ends —
   // one per active client. Deliberately reason-free.
   | { type: "coach_cancelled_client_notice"; userId: string; coachName: string }
   // Client-subscription lifecycle notices to the COACH (userId = coach id;
@@ -265,8 +263,8 @@ const consumerWorker = {
       case "compound-plaid-queue":
         await handlePlaidBatch(batch as MessageBatch<PlaidQueueMessage>, env);
         return;
-      case "compound-stripe-queue":
-        await handleStripeBatch(batch as MessageBatch<StripeQueueMessage>, env);
+      case "compound-billing-queue":
+        await handleBillingBatch(batch as MessageBatch<BillingQueueMessage>, env);
         return;
       case "compound-email-queue":
         await handleEmailBatch(batch as MessageBatch<EmailQueueMessage>, env);
@@ -375,9 +373,9 @@ const consumerWorker = {
           }
         })()));
 
-        // Daily — reconcile each active coach's Stripe seat-overage quantity
+        // Daily — reconcile each active coach's provider seat-overage quantity
         // with their actual seat count in D1. Closes the gap where a revoke's
-        // best-effort Stripe sync fails and the quantity stays inflated until
+        // best-effort provider sync fails and the quantity stays inflated until
         // the next mutation. syncSeatOverage needs getEnvAsync so it runs via
         // the MAIN_APP service binding.
         ctx.waitUntil(withSentryFlush((async () => {
@@ -730,28 +728,28 @@ async function runSyncForItem(
   }
 }
 
-// ── Stripe queue consumer ────────────────────────────────────────────────────
+// ── Billing queue consumer ────────────────────────────────────────────────────
 
-async function handleStripeBatch(
-  batch: MessageBatch<StripeQueueMessage>,
+async function handleBillingBatch(
+  batch: MessageBatch<BillingQueueMessage>,
   env: ConsumerEnv,
 ): Promise<void> {
   for (const message of batch.messages) {
     try {
-      await processStripeEvent(message.body, env);
+      await processBillingEvent(message.body, env);
       message.ack();
     } catch (err) {
-      log.error("stripe_message_failed", { err });
+      log.error("billing_message_failed", { err });
       message.retry();
     }
   }
 }
 
-async function processStripeEvent(msg: StripeQueueMessage, env: ConsumerEnv): Promise<void> {
+async function processBillingEvent(msg: BillingQueueMessage, env: ConsumerEnv): Promise<void> {
   // Same strangler pattern: the heavy lift (subscription upserts, customer
-  // resolution) lives in the main worker's /api/webhooks/stripe route. We
+  // resolution) lives in the main worker's /api/webhooks/paddle route. We
   // just dedupe-record here so the main route can short-circuit duplicates.
-  await writeAudit(env, null, "stripe_queue_received", {
+  await writeAudit(env, null, "billing_queue_received", {
     eventId: msg.eventId,
     eventType: msg.eventType,
   });
@@ -1370,7 +1368,7 @@ async function writeAudit(
 function inferDeadLetterSource(body: unknown): string {
   if (!body || typeof body !== "object") return "unknown";
   const b = body as Record<string, unknown>;
-  if (typeof b.eventId === "string" && typeof b.rawPayload === "string") return "stripe";
+  if (typeof b.eventId === "string" && typeof b.rawPayload === "string") return "billing";
   if (typeof b.jobId === "string" && typeof b.plaidItemId === "string") return "sync-trigger";
   if (typeof b.itemId === "string") return "plaid";
   if (typeof b.type === "string") return "email";

@@ -14,6 +14,7 @@
  */
 
 import { getEnvAsync, waitUntil } from "@/lib/cf-context";
+import type { CompoundEnv } from "@/lib/db/env";
 import type { Json, Notification, NotificationType } from "@/lib/types/db";
 import { androidChannelForType, dispatchPushIfTokens } from "@/lib/notifications/push";
 import { getNotificationPrefs, gateForNotificationType } from "@/lib/notification-prefs";
@@ -49,8 +50,8 @@ export interface NotifyInput {
  * skip expensive work (e.g. an AI narration) when the row would be deduped
  * away anyway. Same (user_id, id) lookup `notify` runs in deterministic mode.
  */
-export async function notificationExists(userId: string, dedupeId: string): Promise<boolean> {
-  const env = await getEnvAsync();
+export async function notificationExists(userId: string, dedupeId: string, env?: CompoundEnv): Promise<boolean> {
+  env ??= await getEnvAsync();
   const seen = await env.DB_NOTIFS
     .prepare(`SELECT 1 FROM notifications WHERE user_id = ? AND id = ? LIMIT 1`)
     .bind(userId, dedupeId)
@@ -62,9 +63,14 @@ export async function notificationExists(userId: string, dedupeId: string): Prom
  * Insert-if-no-duplicate. Replaces the Postgres `upsert_notification` RPC
  * with a TS-level check. Two dedup modes — see `NotifyInput.dedupeId`.
  */
-export async function notify(input: NotifyInput): Promise<string | null> {
+export async function notify(input: NotifyInput, env?: CompoundEnv): Promise<string | null> {
   try {
-    const env = await getEnvAsync();
+    // The web/request path resolves env from the OpenNext request context;
+    // consumer-worker callers (Plaid sync → threshold alerts / reauth /
+    // recurring-detected) have no such context and MUST pass `env` directly,
+    // or getCloudflareContext throws and the notification is silently dropped
+    // (the 2026-06-16 `notify_threw` incident).
+    env ??= await getEnvAsync();
 
     // Honor the user's notification preferences. Bell categories the user has
     // muted (e.g. inapp_plaid_enabled = 0) are dropped before any write or
@@ -136,7 +142,7 @@ export async function notify(input: NotifyInput): Promise<string | null> {
           dismissed_at: null,
           created_at: createdAt,
         },
-      }).catch((err) =>
+      }, env).catch((err) =>
         log.error("push_failed", { userId: input.userId, type: input.type, err }),
       ),
     );
@@ -191,8 +197,8 @@ interface ConsumerBinding {
  * answers a bad secret with 404, never 403). Hitting the edge was the cause
  * of the "push returned 403" Sentry errors.
  */
-async function pushToConsumer(payload: { userId: string; notification: Notification }): Promise<void> {
-  const env = await getEnvAsync();
+async function pushToConsumer(payload: { userId: string; notification: Notification }, env?: CompoundEnv): Promise<void> {
+  env ??= await getEnvAsync();
   const secret = env.JOBS_TRIGGER_SECRET;
   if (!secret) {
     // process.env was unreliable on Workers — we now read from the CF binding env.

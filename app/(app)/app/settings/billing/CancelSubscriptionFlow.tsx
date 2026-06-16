@@ -5,7 +5,7 @@
  *
  *   Step 1 — reason capture (required before anything is sent to Stripe;
  *            the API stores it in compound-audit BEFORE the Stripe call).
- *   Step 2 — pause offer (1–3 months via /api/stripe/pause).
+ *   Step 2 — pause offer (1–3 months via /api/billing/pause).
  *   Step 3 — confirmation of the end date + what happens to data.
  *
  * Cancelling via Stripe's portal is still possible (no reason captured
@@ -71,7 +71,7 @@ export default function CancelSubscriptionFlow({
     setBusy(true);
     setError("");
     try {
-      const res = await fetch("/api/stripe/pause", {
+      const res = await fetch("/api/billing/pause", {
         method:  "POST",
         headers: { "Content-Type": "application/json" },
         body:    JSON.stringify({ months: pauseMonths }),
@@ -92,7 +92,7 @@ export default function CancelSubscriptionFlow({
     setBusy(true);
     setError("");
     try {
-      const res = await fetch("/api/stripe/cancel", {
+      const res = await fetch("/api/billing/cancel", {
         method:  "POST",
         headers: { "Content-Type": "application/json" },
         body:    JSON.stringify({ reason, details: details.trim() || undefined }),
@@ -326,7 +326,7 @@ export function ResumeSubscriptionButton() {
     setBusy(true);
     setError("");
     try {
-      const res = await fetch("/api/stripe/resume", { method: "POST" });
+      const res = await fetch("/api/billing/resume", { method: "POST" });
       const data = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) throw new Error(data.error ?? "Could not resume your subscription.");
       router.refresh();

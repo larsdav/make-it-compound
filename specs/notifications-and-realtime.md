@@ -12,7 +12,7 @@ isolation is enforced at the routing layer by a Durable Object keyed on user id.
   `NotificationHub` DO keyed by `idFromName(userId)` — user isolation is enforced
   at the routing layer, so no cross-user leakage is possible.
 - **Server mutations push invalidation after commit.** Server-side changes that
-  happen without user action (Plaid sync, Stripe status flip, coach access events)
+  happen without user action (Plaid sync, billing status flip, coach access events)
   call `lib/realtime.pushInvalidate(userId, tables)` AFTER commit, which posts
   `mic:invalidate` to the user's DO, fanned out to every open socket.
 - **Pages opt into realtime explicitly via `<RealtimeMount tables={[...]} />`** and
@@ -23,6 +23,16 @@ isolation is enforced at the routing layer by a Durable Object keyed on user id.
   fire-and-forget push dispatch after the in-app row insert + WebSocket fanout.
   It no-ops for users with no `device_tokens` — safe to call for web-only users.
   There is NO feature flag gating push (the old flag system was removed).
+- **Consumer-worker callers MUST pass `env` into `notify()` (and
+  `notificationExists`).** `notify(input, env?)` resolves the Worker env from
+  the OpenNext request context (`getEnvAsync`) only when `env` is omitted —
+  which works on the main worker but THROWS in the consumer worker (queue
+  consumers/crons have no OpenNext context). Code reachable from the consumer
+  (Plaid `incrementalSync` → `checkBudgetThresholds`, `markNeedsReauth`,
+  `syncRecurringStreams`'s `recurring_detected`, `detectAndNotifySpendingAnomalies`)
+  already holds a binding-sourced `env` and threads it through. Omitting it
+  there silently drops the notification via `notify()`'s own catch
+  (`notify_threw` — the 2026-06-16 budget-threshold incident).
 - **Consumer pushes go over the `CONSUMER` service binding, not the public
   domain.** Both consumer-bound POSTs from the main worker — `lib/realtime.pushInvalidate`
   AND `notify()`'s WebSocket fanout (`pushToConsumer` in `lib/notifications.ts`) —

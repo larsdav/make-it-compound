@@ -40,8 +40,8 @@ export function canAccessApp(status: z.infer<typeof subscriptionStatusSchema>): 
 export const subscriptionSchema = z.object({
   id:                     uuid,
   user_id:                uuid,
-  stripe_customer_id:     z.string().nullable(),
-  stripe_subscription_id: z.string().nullable(),
+  billing_customer_ref:     z.string().nullable(),
+  billing_subscription_ref: z.string().nullable(),
   plan:                   subscriptionPlanSchema,
   status:                 subscriptionStatusSchema,
   trial_ends_at:          isoTimestamp.nullable(),

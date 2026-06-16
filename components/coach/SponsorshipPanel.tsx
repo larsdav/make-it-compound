@@ -98,7 +98,9 @@ export default function SponsorshipPanel({ customerId, initialSponsored, initial
 
       {overWouldBill && !confirming && (
         <p className="text-xs text-amber-700 dark:text-gold-light bg-amber-50 dark:bg-ink-750 border border-amber-200 dark:border-white/5 rounded-lg px-3 py-2 mb-3">
-          Your included seats are full — sponsoring this client adds a seat at ${usage.overageUnitUsd}/mo to your subscription.
+          {usage.overageBlockedByTrial
+            ? "Your included seats are full. You can sponsor additional seats once your trial converts to a paid plan."
+            : `Your included seats are full — sponsoring this client adds a seat at $${usage.overageUnitUsd}/mo to your subscription.`}
         </p>
       )}
 

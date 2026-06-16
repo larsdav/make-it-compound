@@ -23,8 +23,8 @@ const TRIAL_MS = TRIAL_DAYS * 24 * 60 * 60 * 1000;
 export interface Subscription {
   id: string;
   user_id: string;
-  stripe_customer_id: string | null;
-  stripe_subscription_id: string | null;
+  billing_customer_ref: string | null;
+  billing_subscription_ref: string | null;
   plan: "legacy_free" | "free_trial" | "monthly" | "annual";
   status: "trialing" | "active" | "past_due" | "cancelled" | "paused";
   trial_ends_at: string | null;
@@ -259,7 +259,7 @@ export async function invalidateHouseholdGateCaches(
 }
 
 const SELECT_COLS =
-  "id, user_id, stripe_customer_id, stripe_subscription_id, plan, status, " +
+  "id, user_id, billing_customer_ref, billing_subscription_ref, plan, status, " +
   "trial_ends_at, current_period_ends_at, cancelled_at, " +
   "cancel_at_period_end, cancel_at, created_at, updated_at";
 

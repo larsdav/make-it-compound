@@ -44,8 +44,8 @@ export default async function BillingPage({
   const [sub, annualDismissed, bundling, householdProfile, sponsorship] = await Promise.all([
     env.DB_CORE
       .prepare(
-        `SELECT plan, status, trial_ends_at, current_period_ends_at, stripe_customer_id,
-                stripe_subscription_id, cancel_at_period_end, cancel_at
+        `SELECT plan, status, trial_ends_at, current_period_ends_at, billing_customer_ref,
+                billing_subscription_ref, cancel_at_period_end, cancel_at
          FROM subscriptions WHERE user_id = ? LIMIT 1`,
       )
       .bind(user.id)
@@ -54,8 +54,8 @@ export default async function BillingPage({
         status: string;
         trial_ends_at: string | null;
         current_period_ends_at: string | null;
-        stripe_customer_id: string | null;
-        stripe_subscription_id: string | null;
+        billing_customer_ref: string | null;
+        billing_subscription_ref: string | null;
         cancel_at_period_end: number | null;
         cancel_at: string | null;
       }>(),
@@ -210,7 +210,7 @@ export default async function BillingPage({
               won&apos;t renew — you won&apos;t be charged after that date.
             </p>
           )}
-          {sub?.stripe_customer_id && (
+          {sub?.billing_customer_ref && (
             <div className="mt-4">
               <BillingPortalButton />
             </div>
@@ -238,9 +238,6 @@ export default async function BillingPage({
     sub?.plan === "monthly"
     && (sub?.status === "active" || sub?.status === "trialing")
     && annualDismissed !== "1";
-  // Portal URL with the annual price pre-flagged — the portal handler
-  // reads ?upgrade=annual and selects STRIPE_ANNUAL_PRICE_ID.
-  const portalUrl = "/api/stripe/portal?upgrade=annual";
 
   // Capture time once. Date.now() is intentional here — server components
   // render once per request, so there's no re-render purity concern.
@@ -262,7 +259,7 @@ export default async function BillingPage({
   const trialEndsAtFormatted = sub?.trial_ends_at
     ? new Date(sub.trial_ends_at).toLocaleDateString("en-US", { timeZone: tz })
     : null;
-  const hasStripeCustomer = !!sub?.stripe_customer_id;
+  const hasStripeCustomer = !!sub?.billing_customer_ref;
   const needsCheckout =
     !hasStripeCustomer ||
     sub?.status === "cancelled" ||
@@ -288,7 +285,7 @@ export default async function BillingPage({
       </div>
 
       {showAnnualUpsell && (
-        <AnnualUpsellBanner portalUrl={portalUrl} initialDismissed={false} />
+        <AnnualUpsellBanner initialDismissed={false} />
       )}
 
       {checkout === "success" && (
@@ -405,7 +402,7 @@ export default async function BillingPage({
               Open Stripe&apos;s billing portal to update your payment method, change plan, or view invoices.
             </p>
             <BillingPortalButton />
-            {!isPendingCancellation && sub?.status !== "paused" && sub?.stripe_subscription_id && (
+            {!isPendingCancellation && sub?.status !== "paused" && sub?.billing_subscription_ref && (
               <div className="mt-4 pt-4 border-t border-stone-100 dark:border-white/8">
                 {/* Pre-cancellation screen (Gap 5): states what's lost and what's
                     kept before the reason/pause/confirm flow. */}

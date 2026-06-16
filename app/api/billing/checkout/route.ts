@@ -1,17 +1,17 @@
 /**
- * POST /api/stripe/checkout
+ * POST /api/billing/checkout
  *
  * Body: { plan: "monthly" | "annual" }
  *
- * Creates a Stripe Checkout session for the authenticated user. The user is
- * either:
- *   • Already trialing (subscriptions row created at first auth) — Checkout
+ * Creates a billing-provider checkout session for the authenticated user. The
+ * user is either:
+ *   • Already trialing (subscriptions row created at first auth) — checkout
  *     attaches a payment method and flips the row to `active` on success
  *     via the webhook.
- *   • A returning user whose subscription was cancelled — Checkout creates
- *     a fresh Stripe subscription and the webhook upserts.
+ *   • A returning user whose subscription was cancelled — checkout creates
+ *     a fresh subscription and the webhook upserts.
  *
- * Returns the Stripe-hosted Checkout URL; client redirects to it.
+ * Returns the provider-hosted checkout URL; client redirects to it.
  */
 
 import { NextResponse, type NextRequest } from "next/server";
@@ -23,7 +23,7 @@ import { validateBody } from "@/lib/validate";
 import { apiError, unauthorized, serverError } from "@/lib/api-error";
 import { logger } from "@/lib/log";
 
-const log = logger.child({ module: "api.stripe.checkout" });
+const log = logger.child({ module: "api.billing.checkout" });
 
 const bodySchema = z.object({
   plan: z.enum(["monthly", "annual"]),
@@ -58,9 +58,9 @@ export async function POST(req: NextRequest) {
   // Reuse the billing customer if we already created one for this user.
   const env = await getEnvAsync();
   const existingSub = await env.DB_CORE
-    .prepare("SELECT stripe_customer_id FROM subscriptions WHERE user_id = ? LIMIT 1")
+    .prepare("SELECT billing_customer_ref FROM subscriptions WHERE user_id = ? LIMIT 1")
     .bind(user.id)
-    .first<{ stripe_customer_id: string | null }>();
+    .first<{ billing_customer_ref: string | null }>();
 
   try {
     // Never grant a processor trial — the local free-trial row created at
@@ -71,7 +71,7 @@ export async function POST(req: NextRequest) {
     const { url } = await provider.createCheckout({
       kind:          "consumer",
       priceRef:      priceId,
-      customerRef:   existingSub?.stripe_customer_id ?? null,
+      customerRef:   existingSub?.billing_customer_ref ?? null,
       customerEmail: user.email,
       paymentMethodTypes: ["card"],
       successUrl:    `${appUrl()}/app?checkout=success`,

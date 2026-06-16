@@ -55,21 +55,22 @@ export function buildCsp(nonce?: string): string {
       "'unsafe-eval'",
       // Fallback allowlist for browsers that don't support strict-dynamic.
       // Under strict-dynamic these are ignored by compliant browsers — they
-      // exist so Plaid/Stripe/Cloudflare scripts still load in older browsers.
+      // exist so Plaid/Paddle/Cloudflare scripts still load in older browsers.
       "https://cdn.plaid.com",
-      "https://js.stripe.com",
+      // Paddle.js (loaded on /checkout to open the Paddle Billing overlay).
+      "https://cdn.paddle.com",
       "https://challenges.cloudflare.com",
       "https://static.cloudflare.com",
       "https://static.cloudflareinsights.com",
       "https://assets.calendly.com",
     ],
-    "style-src": ["'self'", "'unsafe-inline'"],   // Tailwind + Next critical CSS
+    // Tailwind + Next critical CSS + Paddle.js injected overlay styles.
+    "style-src": ["'self'", "'unsafe-inline'", "https://*.paddle.com"],
     "img-src": [
       "'self'",
       "data:",
       "blob:",
       "https://cdn.sanity.io",
-      "https://*.stripe.com",
       "https://assets.calendly.com",
       // Merchant logos — written to transactions.merchant_logo_url during
       // Plaid sync from Plaid Enrich's merchant_intelligence cache or the
@@ -77,6 +78,8 @@ export function buildCsp(nonce?: string): string {
       // to category emojis silently and CSP-violation noise floods the
       // console on /app/transactions.
       "https://plaid-merchant-logos.plaid.com",
+      // Paddle checkout overlay assets/logos.
+      "https://*.paddle.com",
       // User + coach avatars served from R2 via the /api/r2/ proxy which
       // streams from the R2 bucket bound to assets.makeitcompound.com (prod)
       // or dev-assets.makeitcompound.com (dev).
@@ -92,6 +95,8 @@ export function buildCsp(nonce?: string): string {
       "https://m.stripe.network",
       "https://q.stripe.com",
       "https://r.stripe.com",
+      // Paddle.js → Paddle checkout/API (cdn.paddle.com, *-checkout-service, etc.).
+      "https://*.paddle.com",
       "https://production.plaid.com",
       "https://development.plaid.com",
       "https://sandbox.plaid.com",
@@ -121,6 +126,8 @@ export function buildCsp(nonce?: string): string {
       "https://link.plaid.com",
       "https://hosted.plaid.com",
       "https://calendly.com",
+      // Paddle checkout overlay iframe (buy.paddle.com / sandbox-buy.paddle.com).
+      "https://*.paddle.com",
     ],
     "frame-ancestors": ["'none'"],
     // Service worker (/sw.js). Workers are checked against worker-src first;

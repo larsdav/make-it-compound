@@ -180,7 +180,7 @@ export default function SettingsScreen() {
 
   const openPortal = async () => {
     try {
-      const { url } = await api.stripe.portalUrl();
+      const { url } = await api.billing.portalUrl();
       await WebBrowser.openBrowserAsync(url);
     } catch (err) {
       toast.show({ message: messageForError(err), variant: "error" });

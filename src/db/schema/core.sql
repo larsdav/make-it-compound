@@ -137,8 +137,10 @@ CREATE INDEX IF NOT EXISTS idx_invites_redeemed   ON invites(redeemed_at)
 CREATE TABLE IF NOT EXISTS subscriptions (
   id                     TEXT PRIMARY KEY,
   user_id                TEXT NOT NULL UNIQUE REFERENCES profiles(id) ON DELETE CASCADE,
-  stripe_customer_id     TEXT,
-  stripe_subscription_id TEXT UNIQUE,
+  -- Opaque billing-provider refs (Paddle today; renamed from stripe_* in
+  -- migration 0104). The BillingProvider abstraction owns provider specifics.
+  billing_customer_ref     TEXT,
+  billing_subscription_ref TEXT UNIQUE,
   plan                   TEXT NOT NULL
                            CHECK (plan IN ('legacy_free','free_trial','monthly','annual')),
   status                 TEXT NOT NULL
@@ -154,8 +156,8 @@ CREATE TABLE IF NOT EXISTS subscriptions (
   created_at             TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   updated_at             TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
-CREATE INDEX IF NOT EXISTS idx_subscriptions_status   ON subscriptions(status);
-CREATE INDEX IF NOT EXISTS idx_subscriptions_stripe_c ON subscriptions(stripe_customer_id);
+CREATE INDEX IF NOT EXISTS idx_subscriptions_status    ON subscriptions(status);
+CREATE INDEX IF NOT EXISTS idx_subscriptions_billing_c ON subscriptions(billing_customer_ref);
 
 -- ── coach_profiles ──────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS coach_profiles (
@@ -202,8 +204,9 @@ CREATE INDEX IF NOT EXISTS idx_coach_profiles_pending_submitted
 CREATE TABLE IF NOT EXISTS coach_subscriptions (
   id                          TEXT PRIMARY KEY,
   coach_id                    TEXT NOT NULL UNIQUE REFERENCES profiles(id) ON DELETE CASCADE,
-  stripe_customer_id          TEXT,
-  stripe_subscription_id      TEXT UNIQUE,
+  -- Opaque billing-provider refs (renamed from stripe_* in migration 0104).
+  billing_customer_ref        TEXT,
+  billing_subscription_ref    TEXT UNIQUE,
   plan                        TEXT NOT NULL
                                 CHECK (plan IN ('starter','growth','pro')),
   status                      TEXT NOT NULL

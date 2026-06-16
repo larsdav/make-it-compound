@@ -42,8 +42,8 @@ past incident — weakening one re-opens that hole.
   Three legitimate non-Zod exceptions exist and are intentional, not gaps:
   (1) **file-upload routes** (`profile/avatar`, `coach/avatar`, `coach/brand-logo`)
   validate `content-type` + presence + byte-size + a MIME allowlist instead of a
-  body schema; (2) **signature-verified webhooks** (`webhooks/stripe`) validate via
-  `constructEvent`, not a body schema; (3) the `vitals` beacon and
+  body schema; (2) **signature-verified webhooks** (`webhooks/paddle`) validate via
+  the provider's `parseWebhook` (Paddle-Signature HMAC), not a body schema; (3) the `vitals` beacon and
   `onboarding/complete` use narrow inline checks (metric allowlist / single
   `acceptedTerms === true` flag). Any OTHER new route that reads a JSON body MUST
   use `validateBody`. Responses strip excess fields; errors are generic (no stack
@@ -59,7 +59,7 @@ past incident — weakening one re-opens that hole.
   fails on a new unauthenticated route.
 - **CORS locked** to production domain + localhost. HTTP always redirects to HTTPS.
 - **Plaid webhooks validate the `Plaid-Verification` signature** on every request;
-  Stripe + Resend webhooks verify their signatures (`STRIPE_WEBHOOK_SECRET`,
+  Paddle + Resend webhooks verify their signatures (`PADDLE_WEBHOOK_SECRET`,
   Svix `RESEND_WEBHOOK_SECRET`).
 
 ## Audit logging

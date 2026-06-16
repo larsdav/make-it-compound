@@ -8,18 +8,18 @@ import { SITE_URL } from "@/lib/constants";
 import { apiError, unauthorized, badRequest, serverError } from "@/lib/api-error";
 import { logger } from "@/lib/log";
 
-const log = logger.child({ module: "api.coach.stripe.checkout" });
+const log = logger.child({ module: "api.coach.billing.checkout" });
 
 const BodySchema = z.object({
   plan: z.enum(["starter", "growth", "pro"]),
 });
 
 /**
- * POST /api/coach/stripe/checkout
+ * POST /api/coach/billing/checkout
  *
  * Coach-only. Requires the caller to be an approved coach (coach_profiles.
- * application_status='approved'). Returns a Stripe Checkout Session URL
- * the client should redirect to.
+ * application_status='approved'). Returns a billing-provider checkout session
+ * URL the client should redirect to.
  */
 export async function POST(req: NextRequest): Promise<Response> {
   const user = await getApiUser();
@@ -48,6 +48,12 @@ export async function POST(req: NextRequest): Promise<Response> {
   } catch (err) {
     log.error("checkout_session_failed", { coachId: user.id, plan: parsed.data.plan, err });
     return serverError("Could not start checkout. Please try again.");
+  }
+  // Already-subscribed coaches must change plans via the portal — a fresh
+  // checkout would create a second subscription (double-bill). Stable code so
+  // the UI can redirect to the portal instead of showing a raw error.
+  if (result.error === "already_subscribed") {
+    return apiError(409, "You already have an active plan. Use Manage billing to switch plans.", { code: "already_subscribed" });
   }
   if (!result.url) return apiError(500, result.error ?? "checkout_failed", { code: "checkout_failed" });
 

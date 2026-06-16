@@ -19,6 +19,7 @@ interface Props {
 export default function BillingActions({ hasActiveSub, currentPlan }: Props) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
 
   async function parseJsonSafe(res: Response): Promise<{ ok?: boolean; url?: string; error?: string }> {
     const text = await res.text();
@@ -30,11 +31,18 @@ export default function BillingActions({ hasActiveSub, currentPlan }: Props) {
     setBusy(plan);
     setError("");
     try {
-      const res = await fetch("/api/coach/stripe/checkout", {
+      const res = await fetch("/api/coach/billing/checkout", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ plan }),
       });
+      // Already subscribed — a fresh checkout would double-bill. Subscribed
+      // coaches change plans via changePlan() (in-place swap), not checkout.
+      if (res.status === 409) {
+        setBusy(null);
+        setError("You already have an active plan — use the plan cards to switch.");
+        return;
+      }
       const data = await parseJsonSafe(res);
       if (!res.ok || !data.ok || !data.url) {
         throw new Error(data.error ?? (res.status === 404 ? "Coach access required" : `Checkout failed (${res.status})`));
@@ -46,11 +54,36 @@ export default function BillingActions({ hasActiveSub, currentPlan }: Props) {
     }
   }
 
+  // In-place plan switch (upgrade/downgrade) for an already-subscribed coach —
+  // Paddle's portal can't do this. The webhook updates the row a few seconds
+  // later, so we confirm + reload rather than expecting an instant change.
+  async function changePlan(plan: CoachSubscriptionPlan) {
+    setBusy(plan);
+    setError("");
+    setNotice("");
+    try {
+      const res = await fetch("/api/coach/billing/change-plan", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ plan }),
+      });
+      const data = await parseJsonSafe(res);
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error ?? `Plan change failed (${res.status})`);
+      }
+      setNotice("Plan change submitted — it’ll update here in a few seconds.");
+      setTimeout(() => window.location.reload(), 3000);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Plan change failed");
+      setBusy(null);
+    }
+  }
+
   async function openPortal() {
     setBusy("portal");
     setError("");
     try {
-      const res = await fetch("/api/coach/stripe/portal", { method: "POST" });
+      const res = await fetch("/api/coach/billing/portal", { method: "POST" });
       const data = await parseJsonSafe(res);
       if (!res.ok || !data.ok || !data.url) {
         throw new Error(data.error ?? (res.status === 404 ? "Coach access required" : `Portal failed (${res.status})`));
@@ -83,11 +116,17 @@ export default function BillingActions({ hasActiveSub, currentPlan }: Props) {
                 {p.includedSeats} sponsored seats included · +${p.overageUsd}/seat beyond
               </p>
               <button
-                onClick={() => openCheckout(p.id)}
-                disabled={busy === p.id || isCurrent}
+                onClick={() => (hasActiveSub && !isCurrent ? changePlan(p.id) : openCheckout(p.id))}
+                disabled={busy !== null || isCurrent}
                 className="w-full px-4 py-2 rounded-lg bg-brand-green dark:bg-pine-deep text-white text-sm font-semibold hover:bg-brand-green/85 disabled:opacity-60"
               >
-                {isCurrent ? "Current plan" : busy === p.id ? "Opening…" : "Choose"}
+                {isCurrent
+                  ? "Current plan"
+                  : busy === p.id
+                    ? (hasActiveSub ? "Switching…" : "Opening…")
+                    : hasActiveSub
+                      ? `Switch to ${p.name}`
+                      : "Choose"}
               </button>
             </div>
           );
@@ -101,9 +140,15 @@ export default function BillingActions({ hasActiveSub, currentPlan }: Props) {
             disabled={busy === "portal"}
             className="px-5 py-2.5 rounded-lg bg-stone-100 dark:bg-ink-750 text-brand-black dark:text-ink-50 font-semibold text-sm hover:bg-stone-200 dark:hover:bg-ink-700 disabled:opacity-60"
           >
-            {busy === "portal" ? "Opening portal…" : "Manage billing on Stripe →"}
+            {busy === "portal" ? "Opening portal…" : "Manage billing →"}
           </button>
         </div>
+      )}
+
+      {notice && (
+        <p className="text-sm text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-3" role="status">
+          {notice}
+        </p>
       )}
 
       {error && (

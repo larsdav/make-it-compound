@@ -44,7 +44,7 @@ export default function ForCoachesPage() {
               See Pricing
             </Link>
           </div>
-          <p className="mt-4 text-xs text-gray-500">We review every application · 30 days free once approved · no credit card required</p>
+          <p className="mt-4 text-xs text-gray-500">We review every application · 30 days free once approved · card required, no charge until it ends</p>
           <p className="mt-6 text-sm">
             <Link href="/coaches/demo" className="text-brand-green font-semibold underline underline-offset-4 hover:text-brand-green/80">
               Or take a 2-minute tour of a sample client dashboard — no signup →
@@ -210,7 +210,7 @@ export default function ForCoachesPage() {
           >
             Apply to Join
           </Link>
-          <p className="mt-4 text-xs text-gray-500">We review every application within 2 business days · 30 days free once approved · no credit card required</p>
+          <p className="mt-4 text-xs text-gray-500">We review every application within 2 business days · 30 days free once approved · card required, no charge until it ends</p>
         </div>
       </section>
     </main>

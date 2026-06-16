@@ -28,7 +28,7 @@ are the secondary self-serve path.
   `lib/coach/plans.ts` (`COACH_PLANS`, re-exported as `COACH_TIERS`). Consumer
   display: `app/(main)/_home/pricing-constants.ts` (`PRICE_MONTHLY_USD`,
   `PRICE_ANNUAL_USD`, `PRICE_ANNUAL_SAVINGS_PCT`, `TRIAL_DAYS`). Displayed amounts
-  MUST match the live Stripe products. See
+  MUST match the live Paddle products (`PADDLE_*_PRICE_ID`). See
   [subscriptions-and-billing.md](subscriptions-and-billing.md).
 - **Client-billing copy describes sponsored seats (2026-06-12 repricing).** Every
   marketing surface that explains how clients pay (home/pricing/for-coaches FAQs +
@@ -118,7 +118,7 @@ These files are the only source of truth — do not update version/date anywhere
 - **Coach-first is intentional** (pivot 2026-05-25). Don't reorder to lead with
   individuals.
 - **Pricing drift is a launch blocker** — the pre-deployment checklist verifies the
-  constants match Stripe.
+  constants match the live Paddle products.
 
 ## Implemented by
 

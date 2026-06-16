@@ -387,22 +387,22 @@ export async function redeemHouseholdInvitation(
   // they're now covered by the household owner's plan and would otherwise
   // double-pay. cancel_at_period_end lets the current paid period run out
   // before billing stops; the Stripe webhook flips the D1 row to 'cancelled'
-  // when the period ends. Free-trial rows have no stripe_subscription_id so
+  // when the period ends. Free-trial rows have no billing_subscription_ref so
   // they're skipped. Best-effort: household join succeeds even if Stripe fails.
   try {
     const memberSub = await env.DB_CORE
       .prepare(
-        "SELECT stripe_subscription_id, status FROM subscriptions WHERE user_id = ? LIMIT 1",
+        "SELECT billing_subscription_ref, status FROM subscriptions WHERE user_id = ? LIMIT 1",
       )
       .bind(userId)
-      .first<{ stripe_subscription_id: string | null; status: string }>();
+      .first<{ billing_subscription_ref: string | null; status: string }>();
 
     if (
-      memberSub?.stripe_subscription_id &&
+      memberSub?.billing_subscription_ref &&
       (memberSub.status === "active" || memberSub.status === "trialing")
     ) {
       const { getBillingProvider } = await import("@/lib/billing");
-      await getBillingProvider().scheduleCancelAtPeriodEnd(memberSub.stripe_subscription_id);
+      await getBillingProvider().scheduleCancelAtPeriodEnd(memberSub.billing_subscription_ref);
     }
   } catch (err) {
     log.warn("household_join_stripe_cancel_failed", { userId, err });

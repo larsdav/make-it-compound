@@ -162,7 +162,7 @@ async function sendStage(env: TrialEmailEnv, stage: Stage): Promise<number> {
                    updated_at   = strftime('%Y-%m-%dT%H:%M:%fZ','now')
                WHERE user_id = ?
                  AND status = 'trialing'
-                 AND stripe_subscription_id IS NULL`,
+                 AND billing_subscription_ref IS NULL`,
             )
             .bind(c.user_id)
             .run();

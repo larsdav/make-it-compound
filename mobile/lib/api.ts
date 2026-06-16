@@ -1097,10 +1097,10 @@ export const api = {
     },
   },
 
-  stripe: {
-    /** Stripe Customer Portal session — open `url` in a system browser tab
-     *  (expo-web-browser), never a WebView. */
-    portalUrl: () => request<{ url: string }>("/api/stripe/portal", { method: "POST", body: {} }),
+  billing: {
+    /** Billing-provider customer portal session — open `url` in a system
+     *  browser tab (expo-web-browser), never a WebView. */
+    portalUrl: () => request<{ url: string }>("/api/billing/portal", { method: "POST", body: {} }),
   },
 
   analytics: {

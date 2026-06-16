@@ -77,11 +77,11 @@ export default async function CoachSettingsPage({
     getBrandingForCoach(user.id).catch(() => null),
     env.DB_CORE
       .prepare(
-        `SELECT cancel_at_period_end, cancel_at, stripe_subscription_id
+        `SELECT cancel_at_period_end, cancel_at, billing_subscription_ref
          FROM coach_subscriptions WHERE coach_id = ? LIMIT 1`,
       )
       .bind(user.id)
-      .first<{ cancel_at_period_end: number; cancel_at: string | null; stripe_subscription_id: string | null }>()
+      .first<{ cancel_at_period_end: number; cancel_at: string | null; billing_subscription_ref: string | null }>()
       .catch(() => null),
     env.DB_CORE
       .prepare("SELECT COUNT(*) AS n FROM coach_connections WHERE coach_id = ? AND status = 'active'")
@@ -234,7 +234,7 @@ export default async function CoachSettingsPage({
               Your coaching plan is set to cancel
               {cancelEndsAtFormatted ? ` on ${cancelEndsAtFormatted}` : " at the end of the billing period"} and
               won&apos;t renew. You keep full access until then, and your clients will be
-              notified when it ends. Changed your mind? Resume from the Stripe billing portal below.
+              notified when it ends. Changed your mind? Resume from the billing portal below.
             </div>
           )}
 
@@ -260,7 +260,7 @@ export default async function CoachSettingsPage({
 
           <BillingActions hasActiveSub={sub.hasActive} currentPlan={sub.plan} />
 
-          {sub.hasActive && !isPendingCancel && cancelState?.stripe_subscription_id && (
+          {sub.hasActive && !isPendingCancel && cancelState?.billing_subscription_ref && (
             <div className="pt-2 border-t border-stone-100 dark:border-white/8">
               <CancelCoachPlanFlow
                 activeClients={activeClients}
