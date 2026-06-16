@@ -52,6 +52,16 @@ interface. None of these block the abstraction; they scope the real Paddle work.
   time — Paddle trials are modelled on the **Price** (`trial_period`). The
   coach first-checkout-only-trial rule would need a trial price or a
   subscription-level trial, decided up front.
+- **Customer-ref pre-persist (2026-06-16 fix).** The webhook correlates a
+  `subscription.created` back to our user/coach primarily via
+  `billing_customer_ref`; the transaction `custom_data` (`mic_user_id`/`coach_id`)
+  is NOT guaranteed to propagate onto the subscription object, so it can't be the
+  only link. Both checkout paths now `ensureCustomer` and persist
+  `billing_customer_ref` to D1 **before** redirecting (coach: `lib/coach/billing.ts`;
+  consumer: `app/api/billing/checkout/route.ts` — previously the consumer path
+  skipped this and relied on `custom_data` propagation, which would have left a
+  paying user gated if Paddle didn't copy it). SANDBOX-VERIFY whether `custom_data`
+  does propagate, but the pre-persist makes correlation robust either way.
 
 ## Seat-overage immediate charge — IMPLEMENTED (poll-confirm, fail-closed)
 
@@ -61,19 +71,27 @@ changing `sponsorClient()` or the Stripe path.
 - The **background/decrease** path: `PATCH /subscriptions/{id}` resending the
   full `items[]` (plan item preserved — Paddle replaces the array wholesale)
   with `proration_billing_mode: do_not_bill` / `prorated_next_billing_period`.
-- The **`chargeNowOnIncrease`** path: PATCH with `prorated_immediately`, then
-  **poll the subscription's latest transaction** (`pollSubscriptionChargeCompleted`,
-  6×1.5s) to a terminal state. `completed`/`paid` → success; `canceled`/`past_due`
-  or timeout → revert the quantity (`do_not_bill`) and throw
-  `SeatPaymentDeclinedError`. Because the confirmation is synchronous (within
-  the request), `sponsorClient`'s existing write-row → charge → rollback-on-throw
-  flow stays fail-closed unchanged — a seat is never granted unpaid, and the
-  client's gate cache is only busted after the charge confirms.
+- The **`chargeNowOnIncrease`** path: capture the subscription's latest
+  transaction id (`latestTransactionId`) **before** the PATCH, PATCH with
+  `prorated_immediately`, then **poll for the NEW proration transaction**
+  (`pollProrationChargeCompleted`, 6×1.5s) to a terminal state. The poll only
+  evaluates a transaction whose id differs from the pre-PATCH baseline, so a
+  pre-existing already-settled charge can never falsely confirm the proration
+  (the 2026-06-16 stale-transaction guard — before it, the "latest transaction"
+  could be the original subscription charge, granting a seat without the
+  proration ever being collected). `completed`/`paid` → success;
+  `canceled`/`past_due` or timeout (incl. no new txn appearing) → revert the
+  quantity (`do_not_bill`) and throw `SeatPaymentDeclinedError`. Because the
+  confirmation is synchronous (within the request), `sponsorClient`'s existing
+  write-row → charge → rollback-on-throw flow stays fail-closed unchanged — a
+  seat is never granted unpaid, and the client's gate cache is only busted after
+  the charge confirms.
 - **Why not invert sponsorClient** (the earlier plan): the poll achieves the
   same "confirm before the request returns success" guarantee without a
-  provider-specific reordering, so Stripe and the shared flow are untouched.
+  provider-specific reordering, so the shared flow is untouched.
 - Tests: `__tests__/lib/billing/paddle-seats.test.ts` (plan-item preservation,
-  confirmed-charge success, declined-charge revert+throw).
+  confirmed-charge success, declined-charge revert+throw, and the stale-txn
+  guard — no new proration txn fails closed).
 - **SANDBOX-VERIFY:** the `GET /transactions?subscription_id=…` shape + the
   status vocabulary (`completed|paid|canceled|past_due`), and whether automatic
   collection completes within the poll window in practice. The residual edge —

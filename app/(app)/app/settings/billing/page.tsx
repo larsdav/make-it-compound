@@ -260,9 +260,9 @@ export default async function BillingPage({
   const trialEndsAtFormatted = sub?.trial_ends_at
     ? new Date(sub.trial_ends_at).toLocaleDateString("en-US", { timeZone: tz })
     : null;
-  const hasStripeCustomer = !!sub?.billing_customer_ref;
+  const hasBillingCustomer = !!sub?.billing_customer_ref;
   const needsCheckout =
-    !hasStripeCustomer ||
+    !hasBillingCustomer ||
     sub?.status === "cancelled" ||
     sub?.status === "past_due" ||
     isTrialExpired;

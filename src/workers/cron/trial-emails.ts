@@ -152,7 +152,7 @@ async function sendStage(env: TrialEmailEnv, stage: Stage): Promise<number> {
         // the lapse. The gate's date check (`trial_ends_at < now`) is the
         // authoritative cut-off so a missed cron run doesn't leave access
         // open — this just keeps the row consistent with reality. Only
-        // touches subs that haven't been upgraded to a paid Stripe plan.
+        // touches subs that haven't been upgraded to a paid plan.
         if (stage === "day_7") {
           await env.DB_CORE
             .prepare(

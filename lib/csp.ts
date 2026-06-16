@@ -91,10 +91,6 @@ export function buildCsp(nonce?: string): string {
       "'self'",
       supabaseHttp,
       supabaseWss,
-      "https://api.stripe.com",
-      "https://m.stripe.network",
-      "https://q.stripe.com",
-      "https://r.stripe.com",
       // Paddle.js → Paddle checkout/API (cdn.paddle.com, *-checkout-service, etc.).
       "https://*.paddle.com",
       "https://production.plaid.com",
@@ -119,8 +115,6 @@ export function buildCsp(nonce?: string): string {
       "https://makeitcompound.cloudflareaccess.com",
     ],
     "frame-src": [
-      "https://js.stripe.com",
-      "https://hooks.stripe.com",
       "https://challenges.cloudflare.com",
       "https://cdn.plaid.com",
       "https://link.plaid.com",

@@ -14,7 +14,10 @@ import { PaddleBillingProvider } from "@/lib/billing/providers/paddle";
 
 const SECRET = "pdl_ntfset_unit_secret";
 
-function sign(rawBody: string, ts = "1700000000"): string {
+// Default `ts` is NOW — the provider rejects timestamps outside a 5-min
+// tolerance (replay protection), so fixtures must sign with a current time.
+// Pass an explicit `ts` to exercise the stale/replay rejection path.
+function sign(rawBody: string, ts: string = String(Math.floor(Date.now() / 1000))): string {
   const h1 = crypto.createHmac("sha256", SECRET).update(`${ts}:${rawBody}`).digest("hex");
   return `ts=${ts};h1=${h1}`;
 }
@@ -49,6 +52,14 @@ describe("PaddleBillingProvider.parseWebhook — signature", () => {
     const evt = await provider.parseWebhook(body, headers(sign(body)));
     expect(evt.eventId).toBe("evt_x");
     expect(evt.kind).toBe("unhandled");
+  });
+
+  it("rejects a stale timestamp even with a valid HMAC (replay window)", async () => {
+    const body = JSON.stringify({ event_id: "evt_old", event_type: "ping", data: {} });
+    // Correctly signed, but the ts is ~30 min old — outside the 5-min tolerance.
+    const staleTs = String(Math.floor(Date.now() / 1000) - 30 * 60);
+    await expect(provider.parseWebhook(body, headers(sign(body, staleTs))))
+      .rejects.toThrow(/tolerance/);
   });
 });
 

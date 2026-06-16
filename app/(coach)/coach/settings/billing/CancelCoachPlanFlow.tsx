@@ -7,7 +7,7 @@
  *            check an acknowledgement box before continuing (re-enforced
  *            server-side via `acknowledgeClients`).
  *   Step 2 — reason capture (same taxonomy as the consumer flow; stored in
- *            compound-audit before the Stripe call).
+ *            compound-audit before the provider call).
  *   Step 3 — confirmation. The cancel lands at period end; the webhook then
  *            ends client connections and emails each active client (never
  *            including the reason).

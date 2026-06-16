@@ -1,11 +1,11 @@
 /**
  * POST /api/jobs/reconcile-seats
  *
- * Daily cron-triggered sweep that reconciles every active coach's Stripe
+ * Daily cron-triggered sweep that reconciles every active coach's billing
  * seat-overage quantity with their actual active-seat count in D1. Guards
- * against the self-healing gap: when a revoke's best-effort Stripe sync fails
+ * against the self-healing gap: when a revoke's best-effort provider sync fails
  * the quantity stays inflated until the next sponsor/revoke mutation. This
- * job closes that window by walking all coaches who have a live Stripe
+ * job closes that window by walking all coaches who have a live billing
  * subscription and calling syncSeatOverage for each.
  *
  * Bounded at COACH_CAP coaches per run to stay within the Worker CPU budget.
@@ -42,7 +42,7 @@ export async function POST(req: NextRequest) {
   try {
     const env = await getEnvAsync();
 
-    // Only coaches with a real Stripe subscription need reconciliation —
+    // Only coaches with a real billing subscription need reconciliation —
     // trial coaches can't bill overage and syncSeatOverage no-ops for them.
     const { results } = await env.DB_CORE
       .prepare(
@@ -65,7 +65,7 @@ export async function POST(req: NextRequest) {
         await syncSeatOverage(coach_id);
         synced++;
       } catch (err) {
-        // Log and continue — one Stripe failure shouldn't abort the sweep.
+        // Log and continue — one provider failure shouldn't abort the sweep.
         log.error("seat_reconcile_failed", { coachId: coach_id, err });
         failed++;
       }

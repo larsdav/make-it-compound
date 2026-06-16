@@ -26,7 +26,7 @@
 import type { D1Queryable } from "@/lib/db/server-session";
 import type { CompoundEnv } from "@/lib/db/env";
 import { ledgerForUser } from "@/lib/db/ledger";
-import { getCashflowExcludedCategoryIdsForUsers, budgetSpendExclusionClause } from "@/lib/categories/system";
+import { getCashflowExcludedCategoryIdsForUsers } from "@/lib/categories/system";
 import { dbUpsertBudgetSetup } from "@/lib/budget-methods/setup";
 import { resolveProfileTakeHomeCents } from "@/lib/budget-methods/income";
 
@@ -351,11 +351,15 @@ export function chainCarries(input: {
 // ── Lazy roll ────────────────────────────────────────────────────────────────
 
 /** Net spend per (month, envelope) over [windowStart, windowEnd) from mapped
- *  transactions. Refunds (negative rows) net against spend; the standard
- *  budget exclusions apply (transfers + user-flagged one-offs). Note the
- *  carry implication: flipping a one-off flag on a PAST month's transaction
- *  does not ripple into already-materialized carry_in snapshots — same
- *  surfaced-never-auto-healed stance as back-dated edits. */
+ *  transactions. Refunds (negative rows) net against spend. EXPLICIT MAPPING
+ *  WINS: a transaction the user mapped to an envelope counts toward it
+ *  regardless of category kind or the one-off flag — the manual mapping is a
+ *  stronger signal than the transfer/one-off exclusion that suppresses
+ *  *unmapped* rows (a saving/investing envelope is the whole point). Only
+ *  mapped rows are summed here, so no exclusion clause is needed. Note the
+ *  carry implication: a back-dated edit/refund landing in an already-rolled
+ *  month does not ripple into materialized carry_in snapshots — same
+ *  surfaced-never-auto-healed stance as elsewhere. */
 async function netSpendByMonthEnvelope(
   env: CompoundEnv,
   userId: string,
@@ -370,14 +374,12 @@ async function netSpendByMonthEnvelope(
   const envelopeByTxn = new Map((mappings.results ?? []).map((m) => [m.transaction_id, m.envelope_id]));
   if (envelopeByTxn.size === 0) return out;
 
-  const excludedCatIds = await getCashflowExcludedCategoryIdsForUsers([userId], env);
-  const cashExcl = budgetSpendExclusionClause(excludedCatIds);
   const { results } = await ledgerForUser(userId, env)
     .prepare(
       `SELECT id, amount_cents, date FROM transactions
-       WHERE user_id = ? AND date >= ? AND date < ?${cashExcl.sql}`,
+       WHERE user_id = ? AND date >= ? AND date < ?`,
     )
-    .bind(userId, windowStart, windowEnd, ...cashExcl.binds)
+    .bind(userId, windowStart, windowEnd)
     .all<{ id: string; amount_cents: number; date: string }>();
 
   for (const t of results ?? []) {
@@ -508,6 +510,13 @@ export interface EnvelopeMonthSpend {
  * spend); the unmapped review list carries charges only (amount > 0),
  * matching the zero-based dashboard. Roster reads are cross-tenant: routed
  * via the first user's ledger store. Keep ids per call ≤ 10.
+ *
+ * EXPLICIT MAPPING WINS: the transfer/one-off exclusion is applied ONLY to
+ * decide whether an UNmapped transaction surfaces in the review queue (we
+ * never auto-surface transfers or one-offs for envelope assignment — that
+ * caused the 2026-06-12 AI mis-mapping incident). A transaction the user
+ * explicitly mapped to an envelope counts toward it regardless of category
+ * kind or the one-off flag, so saving/investing envelopes work as intended.
  */
 export async function computeEnvelopeSpendForUsers(
   userIds: string[],
@@ -521,19 +530,21 @@ export async function computeEnvelopeSpendForUsers(
   }
 
   const ph = userIds.map(() => "?").join(",");
-  const excludedCatIds = await getCashflowExcludedCategoryIdsForUsers(userIds, env);
-  const cashExcl = budgetSpendExclusionClause(excludedCatIds);
+  // No SQL exclusion: a mapped transfer/one-off must still count toward its
+  // envelope. The exclusion is applied in JS to the unmapped branch only.
+  const excludedCatIds = new Set(await getCashflowExcludedCategoryIdsForUsers(userIds, env));
 
   const [txns, mappings] = await Promise.all([
     ledgerForUser(userIds[0]!, env)
       .prepare(
-        `SELECT id, user_id, COALESCE(merchant_name, name) AS merchant, amount_cents, date
+        `SELECT id, user_id, COALESCE(merchant_name, name) AS merchant, amount_cents, date,
+                category_id, excluded_from_rate
          FROM transactions
-         WHERE user_id IN (${ph}) AND date >= ?${cashExcl.sql}
+         WHERE user_id IN (${ph}) AND date >= ?
          ORDER BY date DESC`,
       )
-      .bind(...userIds, monthStart, ...cashExcl.binds)
-      .all<{ id: string; user_id: string; merchant: string | null; amount_cents: number; date: string }>(),
+      .bind(...userIds, monthStart)
+      .all<{ id: string; user_id: string; merchant: string | null; amount_cents: number; date: string; category_id: string | null; excluded_from_rate: number }>(),
     env.DB_CORE
       .prepare(
         // JOIN against ACTIVE envelopes only — a transaction mapped to a
@@ -558,12 +569,19 @@ export async function computeEnvelopeSpendForUsers(
     if (!entry) continue;
     const mapping = mappingByUserTxn.get(`${t.user_id}:${t.id}`);
     if (mapping) {
+      // Explicit mapping wins — counts regardless of kind / one-off flag.
       entry.spentByEnvelope.set(
         mapping.envelopeId,
         (entry.spentByEnvelope.get(mapping.envelopeId) ?? 0) + t.amount_cents,
       );
       entry.sourceByTxn.set(t.id, mapping.source);
-    } else if (t.amount_cents > 0) {
+    } else if (
+      t.amount_cents > 0 &&
+      t.excluded_from_rate === 0 &&
+      !(t.category_id !== null && excludedCatIds.has(t.category_id))
+    ) {
+      // Unmapped: only surface for review if it's real spend (not a transfer,
+      // not a user-flagged one-off) — never auto-offer transfers/one-offs.
       entry.unmapped.push({
         id:          t.id,
         merchant:    t.merchant ?? "Unknown",

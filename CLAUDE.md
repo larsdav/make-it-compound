@@ -26,7 +26,7 @@ reverted/deleted/regressed.
 |---|---|
 | Product model, zones, tech stack, repo layout, workers | [specs/00-architecture.md](specs/00-architecture.md) |
 | Magic-link auth, sessions, MFA, Turnstile, profile cache | [specs/auth-and-sessions.md](specs/auth-and-sessions.md) |
-| Consumer + coach Stripe billing, gating, household bundle | [specs/subscriptions-and-billing.md](specs/subscriptions-and-billing.md) |
+| Consumer + coach Paddle billing, gating, household bundle | [specs/subscriptions-and-billing.md](specs/subscriptions-and-billing.md) |
 | Plaid: Link, webhook sync, balance cache, item health, cost | [specs/plaid-integration.md](specs/plaid-integration.md) |
 | Coach apply/approve, invites, session notes, limits, gating | [specs/coach-platform.md](specs/coach-platform.md) |
 | Transactions, splits, category `kind`/`flow_role`, rules | [specs/transactions-and-categorization.md](specs/transactions-and-categorization.md) |
@@ -397,13 +397,21 @@ spec; these are the short enforce-in-review versions kept in always-on context.
   `getBillingProvider()` ([lib/billing](lib/billing)) — the outbound SDK surface
   (checkout, portal, cancel, pause/resume, seat-overage) AND inbound webhook
   parsing (`provider.parseWebhook` → `CanonicalBillingEvent`). New billing code
-  MUST call the provider, never add a fresh `getStripe()` call site
-  ([lib/stripe.ts](lib/stripe.ts) is the Stripe SDK wrapper the Stripe provider
-  wraps). Active provider = `BILLING_PROVIDER` env (default `stripe`); a
-  Paddle skeleton exists as a warm-standby pressure-test (most methods throw —
-  see [docs/billing-provider-paddle-findings.md](docs/billing-provider-paddle-findings.md)).
-  The single-writer invariant is unchanged: the webhook is still the only thing
-  that writes `subscriptions`/`coach_subscriptions`. (Detail: [specs/subscriptions-and-billing.md](specs/subscriptions-and-billing.md).)
+  MUST call the provider, never reach for a processor SDK directly.
+  **Paddle is the SOLE provider (Stripe was removed 2026-06-16** — `lib/stripe.ts`
+  is gone, the `stripe` npm dep is gone, and `getBillingProvider()` THROWS on a
+  stale `BILLING_PROVIDER=stripe` rather than silently mis-billing). The
+  `BillingProvider` interface is retained so a future second processor is a
+  drop-in implementation, not a codebase-wide rewrite. The Paddle provider
+  ([lib/billing/providers/paddle.ts](lib/billing/providers/paddle.ts)) is built to
+  documented Paddle Billing shapes but UNVERIFIED against a live account — the
+  prod cutover (live secrets + Default Payment Link config + sandbox end-to-end
+  verification) is a gated follow-up; see
+  [docs/billing-provider-paddle-findings.md](docs/billing-provider-paddle-findings.md).
+  The single-writer invariant is unchanged: the webhook (`/api/webhooks/paddle`)
+  is still the only thing that writes `subscriptions`/`coach_subscriptions` (ref
+  columns stay named `billing_*_ref` — opaque provider ids, deliberately not
+  renamed). (Detail: [specs/subscriptions-and-billing.md](specs/subscriptions-and-billing.md).)
 - **Profile-cache invalidation.** The middleware serves the per-request profile
   row from KV (`profile:<userId>`, 300s, in [lib/subscription.ts](lib/subscription.ts)).
   Any new code path that writes a cached profile column — `role`,
@@ -442,14 +450,14 @@ spec; these are the short enforce-in-review versions kept in always-on context.
   via `invalidateCategoriesForUser` (folded in) — so the same two helpers you
   already call for those mutations cover it.
 - **Sponsored-seat coverage (2026-06-12).** Coach plans include sponsored
-  client seats (10/30/50; overage $10/seat via `STRIPE_COACH_SEAT_PRICE_ID`).
+  client seats (10/30/50; overage $10/seat via `PADDLE_COACH_SEAT_PRICE_ID`).
   `sponsored_seats` (compound-core, migration 0100) is a THIRD gate source in
   `gateForApp` (after coach + household bundles) with a 14-day grace after
   revoke/lapse. Every sponsorship status change MUST call
   `invalidateGateCache(env.KV_CACHE, clientUserId)`; coach-sub status changes
-  must also call `invalidateSponsoredClientGates(coachId)` (the Stripe webhook
+  must also call `invalidateSponsoredClientGates(coachId)` (the billing webhook
   does). Rows are never deleted (revoke/lapse stamp `ended_at`); within the
-  included allotment Stripe is never touched — only overage syncs a seat-item
+  included allotment the billing provider is never touched — only overage syncs a seat-item
   quantity (`syncSeatOverage`). Stable codes in `SPONSORSHIP_ERROR_CODES` —
   never rename. Detail: [specs/subscriptions-and-billing.md](specs/subscriptions-and-billing.md)
   §Sponsored seats.
@@ -793,8 +801,17 @@ spec; these are the short enforce-in-review versions kept in always-on context.
   ([lib/categories/system.ts](lib/categories/system.ts)) — transfers AND
   user-flagged one-offs (`excluded_from_rate = 1`) — never bare
   `transferExclusionClause`. Charts/analytics/cash-flow/income keep counting
-  one-offs. (Detail: [specs/transactions-and-categorization.md](specs/transactions-and-categorization.md)
-  + [specs/budget-methods.md](specs/budget-methods.md) §Invariants.) Gating + the configurable warning % live in
+  one-offs. **Envelope exception — "explicit mapping wins" (2026-06-16):**
+  the envelope method's spend helpers (`computeEnvelopeSpendForUsers` +
+  `netSpendByMonthEnvelope`, [lib/budget-methods/envelope/setup.ts](lib/budget-methods/envelope/setup.ts))
+  apply the exclusion ONLY to the UNmapped review queue — a transaction the
+  user EXPLICITLY maps to an envelope counts toward it regardless of category
+  `kind` or the one-off flag, so saving/investing envelopes (which are by
+  definition `kind='transfer'`) actually show their spend. The exclusion still
+  governs which unmapped rows auto-surface for assignment (never transfers/
+  one-offs — that was the 2026-06-12 AI mis-mapping incident).
+  (Detail: [specs/transactions-and-categorization.md](specs/transactions-and-categorization.md)
+  + [specs/budget-methods.md](specs/budget-methods.md) §Invariants + §Envelope.) Gating + the configurable warning % live in
   `notification_preferences` (`inapp_budget_alerts_enabled`,
   `budget_alert_threshold_pct`); dedup is `budget-<tier>-<categoryId>-<YYYY-MM>`.
   **PYF exception (2026-06-12):** a completed Pay Yourself First setup gets
@@ -883,33 +900,20 @@ CONVERTKIT_TAG_ID_AUDIENCE_COACH=    # Numeric tag ID — coaches segment
 CONVERTKIT_TAG_ID_AUDIENCE_CONSUMER= # Numeric tag ID — consumers segment
 CONVERTKIT_TAG_ID_PRODUCT_UPDATES=   # Optional tag for product-update broadcasts; unset = toggle persists locally with no CK side-effect
 
-# Billing provider
-BILLING_PROVIDER=                    # "stripe" (default) | "paddle". Selects the active payment provider behind getBillingProvider() (lib/billing). Unset = stripe. The Paddle provider is built out (lib/billing/providers/paddle.ts) but UNVERIFIED against a live account and not battle-tested — do not flip prod to it without sandbox testing + the seat charge-before-grant rework (see docs/billing-provider-paddle-findings.md).
-# Paddle (only when BILLING_PROVIDER=paddle) — mirror of the Stripe billing config below
+# Billing provider — Paddle is the SOLE provider (Stripe removed 2026-06-16)
+BILLING_PROVIDER=                    # Optional. Unset = paddle. The only accepted value is "paddle"; getBillingProvider() THROWS on "stripe" (fails loud rather than mis-billing). The Paddle provider (lib/billing/providers/paddle.ts) is built but UNVERIFIED against a live account — sandbox-test before the prod cutover (Default Payment Link config + seat charge-before-grant; see docs/billing-provider-paddle-findings.md).
 PADDLE_API_KEY=                      # Bearer token for the Paddle Billing REST API
 PADDLE_ENV=                          # "sandbox" (default) | "production" — selects api base URL
-PADDLE_WEBHOOK_SECRET=               # Notification-destination secret; verifies the Paddle-Signature HMAC on /api/webhooks/* (lib/billing/providers/paddle.ts)
+PADDLE_WEBHOOK_SECRET=               # Notification-destination secret; verifies the Paddle-Signature HMAC on /api/webhooks/paddle (lib/billing/providers/paddle.ts)
+PADDLE_CLIENT_TOKEN=                 # Public client-side token for the /checkout Paddle.js overlay page (app/checkout)
 PADDLE_MONTHLY_PRICE_ID=             # pri_… consumer monthly ($12/mo)
 PADDLE_ANNUAL_PRICE_ID=              # pri_… consumer annual ($120/yr)
-PADDLE_COACH_STARTER_PRICE_ID=       # pri_… coach Starter ($79/mo)
-PADDLE_COACH_GROWTH_PRICE_ID=        # pri_… coach Growth ($159/mo)
-PADDLE_COACH_PRO_PRICE_ID=           # pri_… coach Pro ($299/mo)
-PADDLE_COACH_SEAT_PRICE_ID=          # pri_… sponsored-seat add-on, quantity-billed
-
-# Stripe billing
-STRIPE_SECRET_KEY=                  # sk_live_... (sk_test_... in dev)
-STRIPE_PUBLISHABLE_KEY=              # pk_live_... — server-side reference
-NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=  # Set only if loading Stripe.js client-side
-STRIPE_WEBHOOK_SECRET=               # whsec_... — verifies /api/webhooks/stripe
-STRIPE_WEBHOOK_SECRET_PREVIOUS=      # Set only during a webhook-secret rotation window — either secret may verify (lib/stripe.ts)
-STRIPE_MONTHLY_PRICE_ID=             # price_... created in Stripe Dashboard
-STRIPE_ANNUAL_PRICE_ID=              # price_... created in Stripe Dashboard
 
 # Compound for Coaches — B2B coach price IDs (2026-06-12 repricing; sponsored seats included)
-STRIPE_COACH_STARTER_PRICE_ID=       # $79/mo — up to 10 clients, 10 sponsored seats included
-STRIPE_COACH_GROWTH_PRICE_ID=        # $159/mo — up to 30 clients, 30 sponsored seats included
-STRIPE_COACH_PRO_PRICE_ID=           # $299/mo — unlimited clients, 50 sponsored seats included
-STRIPE_COACH_SEAT_PRICE_ID=          # Sponsored-seat add-on, quantity-billed at $10/seat/mo beyond the included allotment (COACH_SEAT_OVERAGE_USD in lib/coach/plans.ts; floor $4 — COGS note there). Unset = overage sponsorship blocked.
+PADDLE_COACH_STARTER_PRICE_ID=       # pri_… $79/mo — up to 10 clients, 10 sponsored seats included
+PADDLE_COACH_GROWTH_PRICE_ID=        # pri_… $159/mo — up to 30 clients, 30 sponsored seats included
+PADDLE_COACH_PRO_PRICE_ID=           # pri_… $299/mo — unlimited clients, 50 sponsored seats included
+PADDLE_COACH_SEAT_PRICE_ID=          # pri_… sponsored-seat add-on, quantity-billed at $10/seat/mo beyond the included allotment (COACH_SEAT_OVERAGE_USD in lib/coach/plans.ts; floor $4 — COGS note there). Unset = overage sponsorship blocked.
 
 # Market data (investment projections)
 FMP_API_KEY=                         # Financial Modeling Prep key. Optional — used as fallback to Yahoo Finance via /stable/profile when Yahoo returns empty. Without it, Yahoo failures surface as "data unavailable" in the projection card. Free Basic tier (250 calls/day) is sufficient.
@@ -977,7 +981,7 @@ SENTRY_AUTH_TOKEN=
 - [ ] robots.txt configured — `/app/*` routes set to noindex
 - [ ] Privacy Policy and Terms of Service live and linked from footer and login page
 - [ ] All `[PLACEHOLDER]` markers resolved — `grep -rn "\[PLACEHOLDER" app/ components/ public/`
-- [ ] Pricing constants in `app/(main)/_home/pricing-constants.ts` + `lib/coach/plans.ts` match the Stripe Dashboard products
+- [ ] Pricing constants in `app/(main)/_home/pricing-constants.ts` + `lib/coach/plans.ts` match the Paddle Dashboard products + price IDs
 - [ ] **Mobile parity confirmed** — any new/changed web behavior is mirrored in the REST surface + `mobile/` (or explicitly deferred in `mobile/docs/session-handoff.md`)
 - [x] Better Stack uptime monitors configured (health probe prod + dev; functional monitors homepage/login/pricing)
 - [x] Better Stack status page live at https://status.makeitcompound.com

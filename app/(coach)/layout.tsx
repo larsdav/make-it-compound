@@ -25,7 +25,7 @@ const log = logger.child({ module: "coach.layout" });
  * Whitelisted paths that should be reachable WITHOUT an active subscription
  * (so the coach can pay or read their own status):
  *   • /coach/onboarding — plan selection
- *   • /coach/settings   — profile + billing tabs (billing tab has the Stripe checkout)
+ *   • /coach/settings   — profile + billing tabs (billing tab has the checkout)
  */
 const SUBSCRIPTION_OPTIONAL_PATHS = [
   "/coach/onboarding",

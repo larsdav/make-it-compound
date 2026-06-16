@@ -46,27 +46,62 @@ function paddleBaseUrl(): string {
     : "https://sandbox-api.paddle.com";
 }
 
-/** Minimal Paddle REST helper. Returns `data`; throws on non-2xx. */
+// Outbound Paddle calls run INSIDE a user request (checkout/portal/cancel/plan
+// change). A bare fetch() has no timeout, so a slow/hung Paddle API would stall
+// the user's action for the platform's full wall-clock limit. Bound it so we
+// fail fast instead. One retry on a transient failure (network/timeout/429/5xx)
+// for idempotent GETs only — POSTs that mutate billing state must never be
+// silently retried (double-charge/double-cancel risk; the webhook/poller owns
+// reconciliation).
+const PADDLE_API_TIMEOUT_MS = 10_000;
+
+/** Minimal Paddle REST helper. Returns `data`; throws on non-2xx or timeout. */
 async function paddleApi<T>(path: string, init?: RequestInit): Promise<T> {
   const key = process.env.PADDLE_API_KEY;
   if (!key) throw new Error("PADDLE_API_KEY is not configured");
-  const res = await fetch(`${paddleBaseUrl()}${path}`, {
-    ...init,
-    headers: {
-      "Authorization": `Bearer ${key}`,
-      "Content-Type": "application/json",
-      ...(init?.headers ?? {}),
-    },
-  });
-  const body = (await res.json().catch(() => null)) as { data?: T; error?: { code?: string } } | null;
-  if (!res.ok) {
-    log.error("paddle_api_error", { path, status: res.status, error: body?.error });
-    const err = new Error(`Paddle API ${path} → ${res.status}`) as Error & { paddleCode?: string; status?: number };
-    err.paddleCode = body?.error?.code;
-    err.status = res.status;
-    throw err;
+
+  const method = (init?.method ?? "GET").toUpperCase();
+  const retryable = method === "GET";
+  const maxAttempts = retryable ? 2 : 1;
+
+  let lastErr: unknown;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    let res: Response;
+    try {
+      res = await fetch(`${paddleBaseUrl()}${path}`, {
+        ...init,
+        signal: AbortSignal.timeout(PADDLE_API_TIMEOUT_MS),
+        headers: {
+          "Authorization": `Bearer ${key}`,
+          "Content-Type": "application/json",
+          ...(init?.headers ?? {}),
+        },
+      });
+    } catch (err) {
+      // Network error or timeout (AbortSignal.timeout → TimeoutError).
+      lastErr = err;
+      if (retryable && attempt < maxAttempts) continue;
+      log.error("paddle_api_fetch_failed", { path, attempt, err });
+      throw err;
+    }
+
+    const body = (await res.json().catch(() => null)) as { data?: T; error?: { code?: string } } | null;
+    if (!res.ok) {
+      // Transient server-side / rate-limit responses are worth one retry on GET.
+      if (retryable && attempt < maxAttempts && (res.status === 429 || res.status >= 500)) {
+        lastErr = new Error(`Paddle API ${path} → ${res.status}`);
+        continue;
+      }
+      log.error("paddle_api_error", { path, status: res.status, error: body?.error });
+      const err = new Error(`Paddle API ${path} → ${res.status}`) as Error & { paddleCode?: string; status?: number };
+      err.paddleCode = body?.error?.code;
+      err.status = res.status;
+      throw err;
+    }
+    return body?.data as T;
   }
-  return body?.data as T;
+  // Unreachable in practice (loop either returns or throws), but satisfies TS.
+  throw lastErr ?? new Error(`Paddle API ${path} failed`);
 }
 
 // ── Price map (env-backed; the provider owns outbound price resolution) ──
@@ -113,6 +148,15 @@ function timingSafeEqualHex(a: string, b: string): boolean {
   return diff === 0;
 }
 
+// Replay-protection window. Paddle signs `ts` (unix seconds) into the payload;
+// we reject envelopes whose timestamp is too far from now so a captured-but-
+// never-delivered request can't be replayed indefinitely. Event-id dedup
+// (webhook_events) already blocks replay of a PROCESSED event; this closes the
+// window on one that errored out before recordProcessed ran. 5 min tolerance
+// absorbs clock skew + Paddle's own retry latency. Paddle recommends ~5s but a
+// webhook can legitimately be retried minutes later, so we stay generous.
+const SIGNATURE_TOLERANCE_SECONDS = 5 * 60;
+
 /**
  * Verify a Paddle webhook. Header form: `ts=<unix>;h1=<hex>`; the signed payload
  * is `${ts}:${rawBody}`, HMAC-SHA256 keyed by `PADDLE_WEBHOOK_SECRET`. Uses Web
@@ -132,6 +176,13 @@ async function verifyPaddleSignature(rawBody: string, header: string | null): Pr
   const ts = parts["ts"];
   const h1 = parts["h1"];
   if (!ts || !h1) throw new Error("Malformed Paddle-Signature header");
+
+  // Reject stale/future timestamps BEFORE the HMAC check — bounds the replay
+  // window. A valid signature over an ancient `ts` is still a replay.
+  const tsSeconds = Number(ts);
+  if (!Number.isFinite(tsSeconds)) throw new Error("Malformed Paddle-Signature timestamp");
+  const skew = Math.abs(Date.now() / 1000 - tsSeconds);
+  if (skew > SIGNATURE_TOLERANCE_SECONDS) throw new Error("Paddle signature timestamp outside tolerance");
 
   const enc = new TextEncoder();
   const cryptoKey = await crypto.subtle.importKey(
@@ -197,28 +248,50 @@ function toCanonicalSubscription(sub: PaddleSubscription, occurredAt: string): C
   };
 }
 
+/** The id of a subscription's most-recent transaction, or null if none/error. */
+async function latestTransactionId(subscriptionRef: string): Promise<string | null> {
+  const txns = await paddleApi<{ id?: string }[]>(
+    `/transactions?subscription_id=${subscriptionRef}&order_by=created_at[DESC]&per_page=1`,
+  ).catch(() => null);
+  return txns?.[0]?.id ?? null;
+}
+
 /**
- * Poll a subscription's latest transaction until it reaches a terminal state.
- * Returns true if collected (completed/paid), false on a terminal failure
- * (canceled/past_due) OR timeout. Used to synchronously confirm an immediate
- * seat-overage proration charge so the sponsor flow stays fail-closed.
+ * Poll for the NEW proration transaction created by an immediate-proration
+ * PATCH and wait until it reaches a terminal state. Returns true if collected
+ * (completed/paid), false on a terminal failure (canceled/past_due) OR timeout.
+ * Used to synchronously confirm an immediate seat-overage proration charge so
+ * the sponsor flow stays fail-closed.
+ *
+ * `baselineTxnId` is the latest transaction id captured BEFORE the PATCH: until
+ * a transaction whose id differs from it appears we keep waiting, so we never
+ * confirm on the subscription's pre-existing (already-paid) transaction — which
+ * would grant a seat without the proration ever being collected. If no new
+ * transaction materializes within the window we time out → fail closed.
  *
  * SANDBOX-VERIFY: the transactions endpoint shape + status vocabulary
  * (Paddle statuses: draft|ready|billed|paid|completed|canceled|past_due).
  */
-async function pollSubscriptionChargeCompleted(subscriptionRef: string): Promise<boolean> {
+async function pollProrationChargeCompleted(
+  subscriptionRef: string,
+  baselineTxnId: string | null,
+): Promise<boolean> {
   const ATTEMPTS = 6;
   const DELAY_MS = 1500;
   for (let i = 0; i < ATTEMPTS; i++) {
-    const txns = await paddleApi<{ status?: string }[]>(
+    const txn = await paddleApi<{ id?: string; status?: string }[]>(
       `/transactions?subscription_id=${subscriptionRef}&order_by=created_at[DESC]&per_page=1`,
     ).catch(() => null);
-    const status = txns?.[0]?.status;
-    if (status === "completed" || status === "paid") return true;
-    if (status === "canceled" || status === "past_due") return false;
+    const latest = txn?.[0];
+    // Only evaluate a transaction that is NOT the pre-PATCH baseline — otherwise
+    // a stale, already-completed prior charge would falsely confirm payment.
+    if (latest?.id && latest.id !== baselineTxnId) {
+      if (latest.status === "completed" || latest.status === "paid") return true;
+      if (latest.status === "canceled" || latest.status === "past_due") return false;
+    }
     if (i < ATTEMPTS - 1) await new Promise((r) => setTimeout(r, DELAY_MS));
   }
-  return false; // timeout → fail closed
+  return false; // no confirmed new charge within the window → fail closed
 }
 
 export class PaddleBillingProvider implements BillingProvider {
@@ -399,6 +472,11 @@ export class PaddleBillingProvider implements BillingProvider {
       qty > 0 ? [...baseItems, { price_id: seatPriceRef, quantity: qty }] : baseItems;
 
     const chargeNow = !!chargeNowOnIncrease && increasing;
+    // Capture the latest transaction id BEFORE the PATCH so the post-PATCH poll
+    // can distinguish the new proration charge from any pre-existing (already
+    // settled) transaction on the subscription. Only needed for the chargeNow path.
+    const baselineTxnId = chargeNow ? await latestTransactionId(subscriptionRef) : null;
+
     await paddleApi(`/subscriptions/${subscriptionRef}`, {
       method: "PATCH",
       body: JSON.stringify({
@@ -413,7 +491,7 @@ export class PaddleBillingProvider implements BillingProvider {
 
     // Confirm the immediate proration was actually collected. Revert + fail
     // closed on a decline/timeout so the caller rolls the seat back.
-    const collected = await pollSubscriptionChargeCompleted(subscriptionRef);
+    const collected = await pollProrationChargeCompleted(subscriptionRef, baselineTxnId);
     if (!collected) {
       await paddleApi(`/subscriptions/${subscriptionRef}`, {
         method: "PATCH",

@@ -63,6 +63,28 @@ export async function POST(req: NextRequest) {
     .first<{ billing_customer_ref: string | null }>();
 
   try {
+    // Ensure a provider customer up front and persist its ref BEFORE checkout —
+    // mirrors the coach flow (lib/coach/billing.ts). The webhook correlates a
+    // `subscription.created` back to this user primarily via
+    // `billing_customer_ref` (metadata/custom_data on the transaction is NOT
+    // guaranteed to propagate onto the subscription in Paddle), so the ref must
+    // be in D1 before the first event can arrive. A subscriptions row always
+    // exists here (ensureSubscription runs at first auth), so the UPDATE always
+    // lands. Writing the correlation ref (not plan/status) keeps the webhook's
+    // single-writer-of-state invariant intact — same as the coach path.
+    const { customerRef, created } = await provider.ensureCustomer({
+      kind:                "consumer",
+      email:               user.email,
+      metadata:            { mic_user_id: user.id, subscription_kind: "consumer" },
+      existingCustomerRef: existingSub?.billing_customer_ref ?? null,
+    });
+    if (created || existingSub?.billing_customer_ref !== customerRef) {
+      await env.DB_CORE
+        .prepare("UPDATE subscriptions SET billing_customer_ref = ? WHERE user_id = ?")
+        .bind(customerRef, user.id)
+        .run();
+    }
+
     // Never grant a processor trial — the local free-trial row created at
     // signup is the one and only trial. A subscriptions row already exists for
     // every user who reaches Checkout (ensureSubscription runs at first auth),
@@ -71,7 +93,7 @@ export async function POST(req: NextRequest) {
     const { url } = await provider.createCheckout({
       kind:          "consumer",
       priceRef:      priceId,
-      customerRef:   existingSub?.billing_customer_ref ?? null,
+      customerRef,
       customerEmail: user.email,
       paymentMethodTypes: ["card"],
       successUrl:    `${appUrl()}/app?checkout=success`,

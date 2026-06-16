@@ -3,10 +3,9 @@
  *
  * IMPORTANT: when pricing is finalised before launch, update these constants
  * AND verify the corresponding products + price IDs match in the active
- * billing provider (BILLING_PROVIDER). The checkout flow resolves price refs
- * through getBillingProvider().resolvePriceRef — Paddle uses PADDLE_*_PRICE_ID,
- * Stripe uses STRIPE_*_PRICE_ID — those must be created in the provider's
- * dashboard with these dollar amounts.
+ * billing provider (Paddle). The checkout flow resolves price refs through
+ * getBillingProvider().resolvePriceRef — Paddle uses PADDLE_*_PRICE_ID — those
+ * must be created in the Paddle dashboard with these dollar amounts.
  *
  * Display only — billing math always uses the active provider as the source of truth.
  */

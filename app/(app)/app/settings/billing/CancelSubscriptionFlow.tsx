@@ -3,13 +3,13 @@
 /**
  * In-app cancellation flow (consumer).
  *
- *   Step 1 — reason capture (required before anything is sent to Stripe;
- *            the API stores it in compound-audit BEFORE the Stripe call).
+ *   Step 1 — reason capture (required before anything is sent to the billing
+ *            provider; the API stores it in compound-audit BEFORE the provider call).
  *   Step 2 — pause offer (1–3 months via /api/billing/pause).
  *   Step 3 — confirmation of the end date + what happens to data.
  *
- * Cancelling via Stripe's portal is still possible (no reason captured
- * there) — this flow is the primary path surfaced on the billing page.
+ * Cancelling via the provider's hosted portal is still possible (no reason
+ * captured there) — this flow is the primary path surfaced on the billing page.
  */
 
 import { useEffect, useRef, useState } from "react";

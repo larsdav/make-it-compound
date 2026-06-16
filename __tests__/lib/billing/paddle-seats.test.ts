@@ -14,6 +14,7 @@ interface Call { url: string; method: string; body: Record<string, unknown> | un
 
 let calls: Call[];
 let txnStatus: string;
+let patched: boolean;
 
 function jsonRes(data: unknown) {
   return { ok: true, status: 200, json: async () => ({ data }) } as unknown as Response;
@@ -27,6 +28,7 @@ beforeAll(() => {
 beforeEach(() => {
   calls = [];
   txnStatus = "completed";
+  patched = false;
   global.fetch = jest.fn(async (url: string | URL | Request, init?: RequestInit) => {
     const u = String(url);
     const method = init?.method ?? "GET";
@@ -38,8 +40,19 @@ beforeEach(() => {
         items: [{ price: { id: "pri_plan" }, quantity: 1 }], // plan only — no seat yet
       });
     }
-    if (method === "PATCH" && u.includes("/subscriptions/")) return jsonRes({ id: "sub_1" });
-    if (method === "GET" && u.includes("/transactions")) return jsonRes([{ status: txnStatus }]);
+    if (method === "PATCH" && u.includes("/subscriptions/")) {
+      patched = true;
+      return jsonRes({ id: "sub_1" });
+    }
+    if (method === "GET" && u.includes("/transactions")) {
+      // Before the proration PATCH the only transaction is the pre-existing,
+      // already-settled subscription charge. The proration PATCH spawns a NEW
+      // transaction (different id), which is the only one the poll may confirm
+      // on — proving we never confirm against the stale prior charge.
+      return patched
+        ? jsonRes([{ id: "txn_proration", status: txnStatus }])
+        : jsonRes([{ id: "txn_existing", status: "completed" }]);
+    }
     return jsonRes({});
   }) as unknown as typeof fetch;
 });
@@ -86,6 +99,49 @@ describe("PaddleBillingProvider.syncSeatQuantity — charge & confirm", () => {
     // Reverted to prevQty 0 → seat item dropped.
     const items = revert.body!.items as { price_id: string }[];
     expect(items.some((i) => i.price_id === "pri_seat")).toBe(false);
+  });
+
+  it("does NOT confirm on the pre-existing settled transaction (no new proration txn) → fails closed", async () => {
+    // Simulate the proration PATCH NOT spawning a new transaction: the latest
+    // transaction stays the already-completed prior charge. The poll must never
+    // treat that stale 'completed' as confirmation — it should time out, revert,
+    // and throw, so a seat is never granted without the proration being paid.
+    (global.fetch as jest.Mock).mockImplementation(async (url: string | URL, init?: RequestInit) => {
+      const u = String(url);
+      const method = init?.method ?? "GET";
+      const body = init?.body ? (JSON.parse(init.body as string) as Record<string, unknown>) : undefined;
+      calls.push({ url: u, method, body });
+      if (method === "GET" && u.includes("/subscriptions/") && !u.includes("/transactions")) {
+        return jsonRes({
+          id: "sub_1", customer_id: "ctm_1", status: "active",
+          items: [{ price: { id: "pri_plan" }, quantity: 1 }],
+        });
+      }
+      if (method === "PATCH" && u.includes("/subscriptions/")) return jsonRes({ id: "sub_1" });
+      // Latest transaction is ALWAYS the pre-existing settled one — no new txn.
+      if (method === "GET" && u.includes("/transactions")) {
+        return jsonRes([{ id: "txn_existing", status: "completed" }]);
+      }
+      return jsonRes({});
+    });
+
+    // Fake timers so the poll's inter-attempt delays don't burn real seconds.
+    jest.useFakeTimers();
+    try {
+      const p = provider
+        .syncSeatQuantity({
+          subscriptionRef: "sub_1", seatPriceRef: "pri_seat", quantity: 1, chargeNowOnIncrease: true,
+        })
+        .catch((e) => e);
+      await jest.runAllTimersAsync();
+      expect(await p).toBeInstanceOf(SeatPaymentDeclinedError);
+    } finally {
+      jest.useRealTimers();
+    }
+    // Reverted (do_not_bill) after failing to confirm a new charge.
+    const patches = calls.filter((c) => c.method === "PATCH");
+    expect(patches.length).toBe(2);
+    expect(patches[1]!.body!.proration_billing_mode).toBe("do_not_bill");
   });
 
   it("does NOT poll/charge on a background decrease (no chargeNow)", async () => {

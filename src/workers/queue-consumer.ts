@@ -1,7 +1,7 @@
 /**
  * Compound Queue consumer worker.
  *
- * Hosts the consumers for `compound-plaid-queue`, `compound-stripe-queue`,
+ * Hosts the consumers for `compound-plaid-queue`, `compound-billing-queue`,
  * and `compound-email-queue`. Deployed as a SEPARATE worker from the main
  * Next.js app because OpenNext owns that worker's entry — see
  * `wrangler.consumer.jsonc` for the deployment config.

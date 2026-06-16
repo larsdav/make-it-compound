@@ -131,7 +131,7 @@ export default async function AdminOverviewPage() {
         <Stat
           label="Est. Profit Margin"
           value={formatPct(metrics.estimatedProfitMargin)}
-          sub="after Plaid + Stripe"
+          sub="after Plaid + Paddle"
           tone={
             metrics.estimatedProfitMargin === null ? undefined
             : metrics.estimatedProfitMargin < 0.4 ? "warn"
@@ -312,9 +312,9 @@ export default async function AdminOverviewPage() {
         <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-4">Unit Economics &amp; Infra</h2>
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           <Stat
-            label="Est. Stripe fees / mo"
-            value={formatUsd(metrics.stripeFeesUsd)}
-            sub={`2.9% + $0.30 × ${metrics.activeSubsMonthly} monthly`}
+            label="Est. Paddle fees / mo"
+            value={formatUsd(metrics.processorFeesUsd)}
+            sub={`5% + $0.50 × ${metrics.activeSubsMonthly} monthly`}
           />
           <Stat
             label="Emails This Month"

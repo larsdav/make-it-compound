@@ -91,9 +91,18 @@ drains.
   `transferExclusionClause`. One-off transactions therefore also don't
   appear in the methods' unmapped-review lists (same behavior as
   transfers). Spending charts/analytics/cash-flow and income aggregations
-  still count one-offs. Envelope nuance: flipping the flag on a past
-  month's transaction does NOT recompute materialized `carry_in` snapshots
-  (surfaced, never auto-healed). Transfers need no per-method handling at
+  still count one-offs. **Envelope exception — "explicit mapping wins"
+  (2026-06-16):** `computeEnvelopeSpendForUsers` /
+  `netSpendByMonthEnvelope` apply the exclusion ONLY to the UNmapped review
+  queue. A transaction the user EXPLICITLY mapped to an envelope counts
+  toward it regardless of `kind` or the one-off flag — otherwise a
+  saving/investing envelope (its mapped transfers are `kind='transfer'`)
+  would always read $0 and the mapped row would silently vanish from both
+  the spend total and the review queue. The exclusion still decides which
+  UNmapped rows auto-surface for assignment (never transfers/one-offs — that
+  was the 2026-06-12 AI mis-mapping incident). Envelope nuance: flipping the
+  flag on a past month's transaction does NOT recompute materialized
+  `carry_in` snapshots (surfaced, never auto-healed). Transfers need no per-method handling at
   all — `kind='transfer'` categories are excluded by the same clause; PYF
   savings-transfer DETECTION is the one place transfers are signal, and it
   deliberately reads raw inflows.
@@ -1023,12 +1032,15 @@ Plan Ahead and zero-based (complexity low → high).
   disciplinary signal. (Decided 2026-06-12.)
 - **`carry_out` is never stored.** It is always derived:
   `carry_out(m) = funded_cents + carry_in_cents − netSpend(m)`, where
-  `netSpend` is the EXACT envelope math from `lib/budget/envelopes.ts`
-  (`netSpendByCategory` keyed by envelope id: transfer-excluded, refunds
-  netted, income categories never count). Storing only `carry_in` makes the
+  `netSpend` sums the transactions EXPLICITLY mapped to the envelope, refunds
+  netted. **Explicit mapping wins (2026-06-16):** a mapped transaction counts
+  regardless of category `kind` or the one-off flag — the transfer/one-off
+  exclusion governs only which UNmapped rows auto-surface for assignment, not
+  what an envelope the user already assigned is allowed to hold (so
+  saving/investing envelopes work). Storing only `carry_in` makes the
   snapshot impossible to drift from live spend. Any surface that shows an
-  envelope balance (dashboard, threshold alerts, coach roster, AI prompts)
-  MUST derive it this way — never persist a computed balance.
+  envelope balance (dashboard, coach roster, AI prompts) MUST derive it this
+  way — never persist a computed balance.
 - **The roll is lazy, page-first — there is NO cron.** Same pattern as the
   `budgets.rollover_cents` backfill (see lib/budget/threshold-alerts.ts
   header): the envelope summary read calls `ensureEnvelopeMonth(userId,
@@ -1125,8 +1137,9 @@ refund netting, multi-month back-walk, funding-snapshot freezing,
 mid-stream envelope creation). `ensureEnvelopeMonth(db, env, userId,
 monthStart)` finds the most recent materialized month within the
 12-month bound (`ROLL_WALKBACK_MONTHS`), computes net spend per
-(month, envelope) over the gap from mapped transactions (transfer-excluded,
-refunds netted), chains `carry_in(m+1) = funded(m) + carry_in(m) −
+(month, envelope) over the gap from mapped transactions (explicit mapping
+wins — all mapped rows count, refunds netted), chains
+`carry_in(m+1) = funded(m) + carry_in(m) −
 netSpend(m)`, and INSERT OR IGNOREs every generated row (idempotent —
 concurrent first-reads from web + mobile racing on the 1st settle on one
 row). It returns `{ rows, rolled }`; `rolled: true` (actual materialization)

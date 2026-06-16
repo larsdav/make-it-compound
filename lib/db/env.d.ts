@@ -40,9 +40,11 @@ export interface CompoundEnv {
 
   // Queues (producers — consumers are wired via separate workers)
   PLAID_QUEUE: Queue<unknown>;
-  // Billing-webhook mirror queue. Binding renamed from STRIPE_QUEUE (the
-  // underlying CF queue resource is still `compound-stripe-queue` to avoid a
-  // queue migration).
+  // Billing-webhook mirror queue. Binding renamed from STRIPE_QUEUE; the
+  // underlying CF queue resource is `compound-billing-queue` (see
+  // wrangler[.consumer].jsonc), which the consumer's switch matches on by name.
+  // NOTE: this is a NEW queue resource — it must be created before cutover, and
+  // any messages still sitting in the old `compound-stripe-queue` are abandoned.
   BILLING_QUEUE: Queue<unknown>;
   EMAIL_QUEUE: Queue<unknown>;
   // Optional — wake signal for transactions_sync_queue work. May be absent

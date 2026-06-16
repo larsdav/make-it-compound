@@ -52,7 +52,7 @@ export default async function CancelSettingsPage() {
       .catch(() => null),
   ]);
 
-  // Nothing cancellable (no Stripe sub, already cancelled/scheduled) — the
+  // Nothing cancellable (no active sub, already cancelled/scheduled) — the
   // billing page is the right surface for whatever state they're in.
   if (!sub?.billing_subscription_ref || sub.status === "cancelled" || (sub.cancel_at_period_end ?? 0) === 1) {
     redirect("/app/settings/billing");

@@ -28,8 +28,12 @@ import type { CoachSubscriptionPlan } from "@/lib/types/db";
 export const DEFAULT_PLAID_COST_PER_ACCOUNT_USD      = 0.30;
 export const DEFAULT_PLAID_COST_REFRESH_PER_CALL_USD = 0.12;
 
-export const STRIPE_FEE_PCT = 0.029;
-export const STRIPE_FEE_PER_CHARGE_USD = 0.30;
+// Paddle is our Merchant of Record (Stripe removed 2026-06-16). Paddle's MoR
+// pricing is 5% + $0.50 per transaction — it absorbs the underlying card-network
+// fees + sales-tax/VAT remittance, so the all-in rate is higher than a raw card
+// processor's 2.9% + $0.30.
+export const PADDLE_FEE_PCT = 0.05;
+export const PADDLE_FEE_PER_CHARGE_USD = 0.50;
 
 /** Resend free-tier monthly send limit. Update if you upgrade plans. */
 export const RESEND_PLAN_LIMIT = 3000;
@@ -109,10 +113,10 @@ export interface CostMetrics {
 
   // Revenue
   mrrUsd: number;
-  stripeFeesUsd: number;
+  processorFeesUsd: number;
   coachMrrUsd: number;
   combinedMrrUsd: number;
-  /** Estimated net margin after Plaid + Stripe costs. */
+  /** Estimated net margin after Plaid + payment-processor (Paddle) costs. */
   estimatedProfitMargin: number | null;
   /** Coach MRR ÷ approved coaches. */
   revenuePerCoach: number | null;
@@ -365,7 +369,7 @@ export async function fetchCostMetrics(): Promise<CostMetrics> {
   const plaidPctOfMrr       = mrrUsd > 0 ? plaidMonthlyCost / mrrUsd : null;
   const avgItemsPerUser     = activeSubsTotal > 0 ? activeItems / activeSubsTotal : 0;
   const avgAccountsPerUser  = activeSubsTotal > 0 ? activePlaidAccounts / activeSubsTotal : 0;
-  const stripeFeesUsd = mrrUsd * STRIPE_FEE_PCT + activeMonthly * STRIPE_FEE_PER_CHARGE_USD;
+  const processorFeesUsd = mrrUsd * PADDLE_FEE_PCT + activeMonthly * PADDLE_FEE_PER_CHARGE_USD;
 
   const emailSends    = emailRow?.count ?? 0;
   const emailUsagePct = RESEND_PLAN_LIMIT > 0 ? emailSends / RESEND_PLAN_LIMIT : 0;
@@ -381,7 +385,7 @@ export async function fetchCostMetrics(): Promise<CostMetrics> {
   const funnelPaying         = activeSubsTotal + trialingSubs;
 
   const estimatedProfitMargin = combinedMrrUsd > 0
-    ? (combinedMrrUsd - plaidMonthlyCost - stripeFeesUsd) / combinedMrrUsd
+    ? (combinedMrrUsd - plaidMonthlyCost - processorFeesUsd) / combinedMrrUsd
     : null;
   const revenuePerCoach = coachesApproved > 0 ? coachMrrUsd / coachesApproved : null;
 
@@ -427,7 +431,7 @@ export async function fetchCostMetrics(): Promise<CostMetrics> {
     activeSubsAnnual:  activeAnnual,
     trialingSubs,
     mrrUsd,
-    stripeFeesUsd,
+    processorFeesUsd,
     coachMrrUsd,
     combinedMrrUsd,
     estimatedProfitMargin,
