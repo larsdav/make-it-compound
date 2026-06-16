@@ -1101,6 +1101,12 @@ export const api = {
     /** Billing-provider customer portal session — open `url` in a system
      *  browser tab (expo-web-browser), never a WebView. */
     portalUrl: () => request<{ url: string }>("/api/billing/portal", { method: "POST", body: {} }),
+    /** Switch the consumer plan in place (monthly↔annual) — Paddle's portal
+     *  can't self-serve plan switches. The subscription.updated webhook writes
+     *  the new plan a few seconds later (refetch the gate/boot snapshot after).
+     *  Stable error codes: no_active_subscription | same_plan | price_missing. */
+    changePlan: (plan: "monthly" | "annual") =>
+      request<{ ok: boolean }>("/api/billing/change-plan", { method: "POST", body: { plan } }),
   },
 
   analytics: {

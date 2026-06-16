@@ -115,6 +115,16 @@ acknowledgeClients?}`, 409 `acknowledge_required` carries `activeClients`).
 A native cancel/pause screen is **deferred** — mobile users manage billing on
 the web settings page for now.
 
+**Plan switch (upgrade/downgrade)** is also API-first: `POST
+/api/billing/change-plan` (`{plan: "monthly"|"annual"}`) and `POST
+/api/coach/billing/change-plan` (`{plan: "starter"|"growth"|"pro"}`) switch the
+plan IN PLACE via `provider.changePlan` (Paddle's portal can't self-serve plan
+switches — it only cancels). Stable codes: `no_active_subscription` \|
+`same_plan` \| `price_missing`. Mobile mirror: `api.billing.changePlan` on
+`/app/settings/subscription` (web: `AnnualUpsellBanner` + the billing page's
+`ChangePlanButton`). Full behavior: specs/subscriptions-and-billing.md §Plan
+switch.
+
 **Read-only card mirrors** (server-rendered web cards exposed as GET for the
 mobile dashboard, no Server Action behind them):
 

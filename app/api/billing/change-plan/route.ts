@@ -1,0 +1,48 @@
+import { NextResponse, type NextRequest } from "next/server";
+import { z } from "zod";
+import { getApiUser } from "@/lib/auth/api-user";
+import { changeConsumerPlan } from "@/lib/billing/consumer";
+import { apiError, unauthorized, badRequest, serverError } from "@/lib/api-error";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "api.billing.change-plan" });
+
+const BodySchema = z.object({ plan: z.enum(["monthly", "annual"]) });
+
+/**
+ * POST /api/billing/change-plan
+ *
+ * Switches the authenticated user's consumer plan IN PLACE (monthly↔annual) on
+ * their existing subscription via the provider API — Paddle's customer portal
+ * can't self-serve plan switches (it only offers cancel). The resulting
+ * `subscription.updated` webhook writes the new plan. Initial plan selection
+ * (no live sub) uses checkout. Mirrors /api/coach/billing/change-plan.
+ */
+export async function POST(req: NextRequest): Promise<Response> {
+  const user = await getApiUser();
+  if (!user) return unauthorized();
+
+  const parsed = BodySchema.safeParse(await req.json().catch(() => ({})));
+  if (!parsed.success) return badRequest("invalid_plan", parsed.error.issues);
+
+  let result: Awaited<ReturnType<typeof changeConsumerPlan>>;
+  try {
+    result = await changeConsumerPlan(user.id, parsed.data.plan);
+  } catch (err) {
+    log.error("change_plan_failed", { userId: user.id, plan: parsed.data.plan, err });
+    return serverError("Could not change your plan. Please try again.");
+  }
+
+  if (!result.ok) {
+    if (result.error === "no_active_subscription") {
+      return apiError(409, "Start a plan first — subscribe to choose monthly or annual.", { code: result.error });
+    }
+    if (result.error === "same_plan") {
+      return apiError(409, "You're already on that plan.", { code: result.error });
+    }
+    return apiError(503, "Plan changes aren't available right now.", { code: result.error });
+  }
+
+  log.info("consumer_plan_change_requested", { userId: user.id, plan: parsed.data.plan });
+  return NextResponse.json({ ok: true });
+}

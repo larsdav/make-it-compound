@@ -269,6 +269,28 @@ Paddle never emits it — the trial-ending reminder email does not fire on Paddl
 - Both go through `provider.createCheckout` / `createPortalSession`, which
   return a hosted URL the client redirects to.
 
+### Plan switch (upgrade/downgrade) — in-place, NOT via the portal
+- **Paddle's customer portal cannot switch plans — it only offers cancel.** So
+  an already-subscribed customer/coach changes plan IN PLACE through a dedicated
+  route, never the portal:
+  - Consumer (monthly↔annual): `POST /api/billing/change-plan` →
+    `changeConsumerPlan` ([lib/billing/consumer.ts](../lib/billing/consumer.ts)).
+  - Coach (starter/growth/pro): `POST /api/coach/billing/change-plan` →
+    `changeCoachPlan` ([lib/coach/billing.ts](../lib/coach/billing.ts)).
+- Both call `provider.changePlan(subscriptionRef, newPriceRef)`, which GETs the
+  subscription, swaps ONLY the plan item (keeps the seat add-on + quantity), and
+  PATCHes — prorating immediately on an active sub, deferring to the next period
+  on a trial. The route never writes the row: the resulting `subscription.updated`
+  webhook writes the new plan/`client_limit` and re-syncs seat overage.
+- **Stable error codes** (mobile + web depend on them — never rename):
+  `no_active_subscription` (no live sub / no `billing_subscription_ref` — run
+  checkout instead), `same_plan`, `price_missing`.
+- Consumer UI: the `AnnualUpsellBanner` "Upgrade now" + the billing page's
+  `ChangePlanButton` (both directions) call the route; the "submitted — updates
+  shortly" + reload pattern accounts for webhook lag. Initial selection (no live
+  sub) still uses checkout. Mobile mirror: `api.billing.changePlan` on
+  `/app/settings/subscription`.
+
 ### In-app cancellation flow (consumer)
 - **Pre-cancellation screen (Gap 5): `/app/settings/cancel`** — linked from the
   billing page, one screen, no dark patterns. States what's lost (Plaid
@@ -361,15 +383,16 @@ Paddle never emits it — the trial-ending reminder email does not fire on Paddl
   `SeatPaymentDeclinedError`); `lib/billing/index.ts` — `getBillingProvider()`
   resolver (Paddle-only; throws on a stale `BILLING_PROVIDER=stripe`)
 - `lib/billing/providers/paddle.ts` — the sole provider implementation: outbound
-  seam (resolvePriceRef/ensureCustomer/checkout/portal/cancel/pause/resume/
-  syncSeatQuantity) AND inbound `parseWebhook` (`Paddle-Signature` HMAC +
+  seam (resolvePriceRef/ensureCustomer/checkout/portal/changePlan/cancel/pause/
+  resume/syncSeatQuantity) AND inbound `parseWebhook` (`Paddle-Signature` HMAC +
   event→canonical mapping, `classifyPaddlePrice`, `primaryPaddlePrice`,
   `pollSubscriptionChargeCompleted`)
+- `lib/billing/consumer.ts` — `changeConsumerPlan` (in-place monthly↔annual switch)
 - `app/api/webhooks/paddle/route.ts` — the only subscription writer; dispatches
   on `CanonicalBillingEvent`, processor-neutral
-- `app/api/billing/{checkout,portal,cancel,pause,resume}/route.ts` +
-  `app/api/coach/billing/{checkout,portal,cancel}/route.ts` — outbound routes,
-  all via `getBillingProvider()`
+- `app/api/billing/{checkout,portal,change-plan,cancel,pause,resume}/route.ts` +
+  `app/api/coach/billing/{checkout,portal,change-plan,cancel}/route.ts` —
+  outbound routes, all via `getBillingProvider()`
 - `schemas/domain/subscription.ts` — `gateForApp` + coach-bundle logic
 - `lib/coach/plans.ts` — `COACH_PLANS` (single source of caps/prices)
 - `lib/coach/billing.ts` — `COACH_PLAN_DISPLAY`; `lib/coach/limits.ts` —

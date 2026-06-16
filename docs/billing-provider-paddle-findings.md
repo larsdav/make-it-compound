@@ -32,6 +32,7 @@ interface. None of these block the abstraction; they scope the real Paddle work.
 | `pauseCollection` | **FIT (better than Stripe)** | `POST /subscriptions/{id}/pause` takes `resume_at` directly — the interface already threads `resumesAt`, so it's a cleaner fit here than Stripe's `pause_collection`. |
 | `resumeCollection` | **FIT** | `POST /subscriptions/{id}/resume`. |
 | `createCheckout` | **STRAIN** | See below. |
+| `changePlan` | **FIT** | Added after the original analysis (in-place upgrade/downgrade — Paddle's portal can't switch plans). `PATCH /subscriptions/{id}` resending `items[]` with the plan price swapped (seat add-on preserved); `prorated_immediately` on an active sub, `prorated_next_billing_period` on a trial. Drives both `/api/billing/change-plan` (consumer) and `/api/coach/billing/change-plan`. Tests: `__tests__/lib/billing/change-plan.test.ts`. |
 | `syncSeatQuantity` | **GAP** | See below. |
 
 ## STRAIN: checkout

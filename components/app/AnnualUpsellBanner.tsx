@@ -6,11 +6,11 @@
  * Both clicking through to billing AND clicking ✕ permanently dismiss
  * — nothing's more annoying than a recurring upsell.
  *
- * "Upgrade now" opens the provider-neutral billing portal via POST
- * /api/billing/portal — it routes through getBillingProvider() and opens the
- * Paddle portal. The customer switches monthly→annual there, where the
- * proration is confirmed. We POST + redirect rather than linking (the portal
- * route is POST-only — a GET 405s).
+ * "Upgrade now" switches the plan IN PLACE via POST /api/billing/change-plan
+ * (monthly→annual). Paddle's customer portal can't self-serve plan switches
+ * (it only offers cancel), so we drive the change through the provider API; the
+ * `subscription.updated` webhook writes the new plan a few seconds later, then
+ * we reload to reflect it.
  */
 
 import { useState } from "react";
@@ -38,19 +38,24 @@ export function AnnualUpsellBanner({ initialDismissed }: Props) {
     if (busy) return;
     setBusy(true);
     setError(null);
-    // Clicking through retires the banner too (fire-and-forget — we're leaving).
+    // Switching to annual retires the banner (fire-and-forget); on success the
+    // reload re-renders the page where `plan === 'annual'` hides it anyway.
     dismissForever();
     try {
-      const res = await fetch("/api/billing/portal", { method: "POST" });
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        setError((data as { error?: string }).error ?? "Could not open billing.");
+      const res = await fetch("/api/billing/change-plan", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ plan: "annual" }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+      if (!res.ok || !data.ok) {
+        setError(data.error ?? "Could not switch to annual.");
         setBusy(false);
         return;
       }
-      const { url } = (await res.json()) as { url?: string };
-      if (url) window.location.href = url;
-      else setBusy(false);
+      // The subscription.updated webhook writes the new plan a few seconds
+      // later — reload then to reflect it (button stays disabled meanwhile).
+      setTimeout(() => window.location.reload(), 2500);
     } catch {
       setError("Something went wrong. Please try again.");
       setBusy(false);
@@ -79,7 +84,7 @@ export function AnnualUpsellBanner({ initialDismissed }: Props) {
             disabled={busy}
             className="inline-block px-4 py-2 bg-white text-brand-green rounded-xl text-sm font-semibold hover:bg-white/90 transition-colors disabled:opacity-50"
           >
-            {busy ? "Opening…" : "Upgrade now →"}
+            {busy ? "Switching…" : "Upgrade now →"}
           </button>
           {error && (
             <p className="mt-2 text-xs text-white/90" role="alert">{error}</p>

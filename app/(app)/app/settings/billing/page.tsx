@@ -6,6 +6,7 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { getAppBundlingState } from "@/lib/coach/bundling";
 import BillingPortalButton from "./BillingPortalButton";
 import CheckoutButtons from "./CheckoutButtons";
+import ChangePlanButton from "./ChangePlanButton";
 import { ResumeSubscriptionButton } from "./CancelSubscriptionFlow";
 import { AnnualUpsellBanner } from "@/components/app/AnnualUpsellBanner";
 import { getUserHousehold, getHouseholdMembers } from "@/lib/household";
@@ -391,7 +392,7 @@ export default async function BillingPage({
                 ? "Your data is still here — everything you set up before is waiting. Reactivate to regain access."
                 : isTrialExpired
                 ? "Your data and setup are preserved. Subscribe to pick up right where you left off."
-                : "Subscribe to keep access after your free trial. You'll go to Stripe's secure checkout."}
+                : "Subscribe to keep access after your free trial. You'll go to our secure checkout."}
             </p>
             <CheckoutButtons />
           </>
@@ -399,9 +400,16 @@ export default async function BillingPage({
           <>
             <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-3">Manage Billing</h2>
             <p className="text-sm text-gray-500 dark:text-ink-50/65 mb-5 leading-relaxed">
-              Open Stripe&apos;s billing portal to update your payment method, change plan, or view invoices.
+              Open the billing portal to update your payment method or view invoices.
             </p>
             <BillingPortalButton />
+            {/* In-place plan switch (monthly↔annual). The portal can't switch
+                plans, so we drive it through /api/billing/change-plan. Only for
+                a real (paid) subscription that isn't pending-cancel/paused. */}
+            {!isPendingCancellation && sub?.status !== "paused" && sub?.billing_subscription_ref &&
+              (sub.plan === "monthly" || sub.plan === "annual") && (
+              <ChangePlanButton currentPlan={sub.plan as "monthly" | "annual"} />
+            )}
             {!isPendingCancellation && sub?.status !== "paused" && sub?.billing_subscription_ref && (
               <div className="mt-4 pt-4 border-t border-stone-100 dark:border-white/8">
                 {/* Pre-cancellation screen (Gap 5): states what's lost and what's
