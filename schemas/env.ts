@@ -113,10 +113,18 @@ const optionalSchema = z.object({
   // don't need it configured.
   ADMIN_EMAIL: z.string().email().optional(),
 
+  // Billing provider selector. Unset = "paddle" (the sole provider; Stripe was
+  // removed 2026-06-16). getBillingProvider() throws on "stripe". Declared here
+  // (not just read from process.env) so the superRefine prod guard below can see
+  // it — Zod strips undeclared keys before refinements run.
+  BILLING_PROVIDER:                   z.string().optional(),
+
   // Paddle billing — the sole payment provider (Stripe removed 2026-06-16).
-  // All optional in the schema (NOT hard-required at boot) so a deploy before
-  // the prod Paddle cutover doesn't fail validation; the provider throws a
-  // clear error if a billing call runs unconfigured.
+  // Optional at the field level, but the superRefine below HARD-REQUIRES the
+  // core four (API key, webhook secret, consumer monthly + annual price IDs) in
+  // production when the provider resolves to Paddle — a prod worker missing them
+  // boots fine and only fails at the first checkout/webhook otherwise. A deploy
+  // to a non-prod env (e.g. the dev worker) is unaffected.
   //   PADDLE_API_KEY           Bearer token for the Paddle Billing REST API
   //   PADDLE_ENV               "sandbox" (default) | "production"
   //   PADDLE_WEBHOOK_SECRET    verifies the Paddle-Signature HMAC on the webhook
@@ -226,6 +234,33 @@ export const envSchema = requiredSchema.merge(optionalSchema).superRefine((env, 
         "TURNSTILE_SECRET_KEY is required in production (sign-in/signup fail closed without it). " +
         "Verify the wrangler secret name has no trailing whitespace.",
     });
+  }
+
+  // Billing fails closed in production: Paddle is the SOLE provider
+  // (getBillingProvider() defaults to "paddle" and throws on "stripe"), and
+  // every PADDLE_* var is otherwise .optional(). Without this guard, a prod
+  // worker missing the API key / webhook secret / consumer price IDs BOOTS
+  // FINE and only fails at the first checkout or webhook — silently leaving a
+  // paying user gated. Mirror the Turnstile fail-at-deploy behavior: surface
+  // the misconfiguration at startup + /api/health instead. Key off the same
+  // ENVIRONMENT-derived isProd, and only when the provider resolves to Paddle.
+  const billingProvider = (env.BILLING_PROVIDER ?? "paddle").toLowerCase();
+  if (isProd && billingProvider === "paddle") {
+    const requiredPaddle: Array<[keyof typeof env, string]> = [
+      ["PADDLE_API_KEY", "Paddle Billing REST API bearer token"],
+      ["PADDLE_WEBHOOK_SECRET", "verifies the Paddle-Signature HMAC on /api/webhooks/paddle"],
+      ["PADDLE_MONTHLY_PRICE_ID", "consumer monthly price (checkout fails without it)"],
+      ["PADDLE_ANNUAL_PRICE_ID", "consumer annual price (checkout fails without it)"],
+    ];
+    for (const [key, why] of requiredPaddle) {
+      if (!env[key]) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: [key as string],
+          message: `${key} is required in production when BILLING_PROVIDER=paddle — ${why}.`,
+        });
+      }
+    }
   }
 });
 

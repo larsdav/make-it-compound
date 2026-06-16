@@ -148,7 +148,7 @@ export default function SessionsPanel({ sessions }: { sessions: SessionRow[] }) 
       )}
 
       {error && (
-        <p role="alert" className="mt-3 text-sm text-rose-600 bg-rose-50 border border-rose-200 rounded-xl px-4 py-3">
+        <p role="alert" className="mt-3 text-sm text-rose-600 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/40 rounded-xl px-4 py-3">
           {error}
         </p>
       )}

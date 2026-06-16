@@ -230,7 +230,7 @@ export default async function CoachSettingsPage({
           </section>
 
           {isPendingCancel && (
-            <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 text-sm text-amber-800">
+            <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/40 rounded-xl px-4 py-3 text-sm text-amber-800 dark:text-amber-200">
               Your coaching plan is set to cancel
               {cancelEndsAtFormatted ? ` on ${cancelEndsAtFormatted}` : " at the end of the billing period"} and
               won&apos;t renew. You keep full access until then, and your clients will be

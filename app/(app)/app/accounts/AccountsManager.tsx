@@ -84,14 +84,14 @@ const labelCls = "block text-xs font-semibold text-gray-500 dark:text-ink-50/65 
 const errCls = "text-xs text-rose-600 mt-1";
 
 const SUBTYPE_COLOR: Record<string, string> = {
-  checking:      "bg-blue-50 text-blue-700",
-  savings:       "bg-emerald-50 text-emerald-700",
-  "credit card": "bg-rose-50 text-rose-700",
-  auto:          "bg-amber-50 text-amber-700",
-  mortgage:      "bg-amber-50 text-amber-700",
-  student:       "bg-purple-50 text-purple-700",
-  property:      "bg-teal-50 text-teal-700",
-  vehicle:       "bg-sky-50 text-sky-700",
+  checking:      "bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300",
+  savings:       "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300",
+  "credit card": "bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300",
+  auto:          "bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300",
+  mortgage:      "bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300",
+  student:       "bg-purple-50 text-purple-700 dark:bg-purple-950/40 dark:text-purple-300",
+  property:      "bg-teal-50 text-teal-700 dark:bg-teal-950/40 dark:text-teal-300",
+  vehicle:       "bg-sky-50 text-sky-700 dark:bg-sky-950/40 dark:text-sky-300",
 };
 
 function fmt(cents: number) {
@@ -554,7 +554,7 @@ export default function AccountsManager({
   return (
     <div className="space-y-4">
       {serverError && (
-        <p className="text-sm text-rose-600 bg-rose-50 border border-rose-200 rounded-xl px-4 py-3" role="alert">
+        <p className="text-sm text-rose-600 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/40 rounded-xl px-4 py-3" role="alert">
           {serverError}
         </p>
       )}
@@ -797,7 +797,7 @@ export default function AccountsManager({
                     <button
                       onClick={() => handleDisconnect(it.id, it.institution_name ?? "this bank")}
                       disabled={disconnectingId === it.id}
-                      className="px-2.5 py-1 text-xs font-semibold text-rose-600 border border-rose-200 rounded-lg hover:bg-rose-50 disabled:opacity-50 transition-colors"
+                      className="px-2.5 py-1 text-xs font-semibold text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-900/40 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/30 disabled:opacity-50 transition-colors"
                     >
                       {disconnectingId === it.id ? "Disconnecting…" : "Disconnect"}
                     </button>
@@ -900,7 +900,7 @@ export default function AccountsManager({
                           {/* Plaid badge only in the Type lens — in the Bank
                               lens the whole group is the connected bank, so a
                               per-row badge is redundant. */}
-                          {groupBy === "type" && !a.is_manual && <span className="text-xs bg-blue-50 text-blue-600 font-medium px-1.5 py-0.5 rounded">Plaid</span>}
+                          {groupBy === "type" && !a.is_manual && <span className="text-xs bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-300 font-medium px-1.5 py-0.5 rounded">Plaid</span>}
                           {a.user_id !== currentUserId && (
                             <span
                               className="text-xs bg-stone-100 dark:bg-ink-750 text-gray-600 dark:text-ink-50/80 font-medium px-1.5 py-0.5 rounded"

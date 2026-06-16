@@ -110,6 +110,46 @@ describe("safeParseEnv", () => {
     },
   );
 
+  // Paddle is the sole billing provider (default), and every PADDLE_* var is
+  // .optional() — without a prod guard a worker missing them boots fine and
+  // only fails at the first checkout/webhook. Mirror the Turnstile fail-fast.
+  const PROD_BILLING_ENV = {
+    ...VALID_ENV,
+    ENVIRONMENT:          "production",
+    TURNSTILE_SECRET_KEY: "0x4AAAAAAA_secret",
+  };
+
+  it("requires the core Paddle vars in production when BILLING_PROVIDER defaults to paddle", () => {
+    const r = safeParseEnv(PROD_BILLING_ENV);
+    expect(r.ok).toBe(false);
+    for (const v of ["PADDLE_API_KEY", "PADDLE_WEBHOOK_SECRET", "PADDLE_MONTHLY_PRICE_ID", "PADDLE_ANNUAL_PRICE_ID"]) {
+      expect(r.errors.some((e) => e.variable === v)).toBe(true);
+    }
+  });
+
+  it("accepts a production env once the core Paddle vars are present", () => {
+    const r = safeParseEnv({
+      ...PROD_BILLING_ENV,
+      PADDLE_API_KEY:          "pdl_live_xxx",
+      PADDLE_WEBHOOK_SECRET:   "pdl_ntfset_xxx",
+      PADDLE_MONTHLY_PRICE_ID: "pri_monthly",
+      PADDLE_ANNUAL_PRICE_ID:  "pri_annual",
+    });
+    expect(r.ok).toBe(true);
+  });
+
+  it("does not require Paddle vars outside production", () => {
+    const r = safeParseEnv({ ...VALID_ENV, ENVIRONMENT: "development" });
+    expect(r.errors.some((e) => e.variable.startsWith("PADDLE_"))).toBe(false);
+  });
+
+  it("does not require Paddle vars when BILLING_PROVIDER is not paddle", () => {
+    // A stale "stripe" value is rejected at runtime by getBillingProvider(), not
+    // by env validation — so the env guard must not double-fail on Paddle vars.
+    const r = safeParseEnv({ ...PROD_BILLING_ENV, BILLING_PROVIDER: "stripe" });
+    expect(r.errors.some((e) => e.variable.startsWith("PADDLE_"))).toBe(false);
+  });
+
   it("rejects non-numeric resilience overrides", () => {
     const r = safeParseEnv({ ...VALID_ENV, PLAID_RETRY_MAX: "not-a-number" });
     expect(r.ok).toBe(false);

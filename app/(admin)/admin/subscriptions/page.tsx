@@ -8,10 +8,10 @@ export const metadata: Metadata = {
 };
 
 const STATUS_COLORS: Record<string, string> = {
-  trialing:   "bg-blue-50 text-blue-700",
-  active:     "bg-emerald-50 text-emerald-700",
-  past_due:   "bg-amber-50 text-amber-700",
-  cancelled:  "bg-rose-50 text-rose-700",
+  trialing:   "bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300",
+  active:     "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300",
+  past_due:   "bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300",
+  cancelled:  "bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300",
   paused:     "bg-stone-100 text-stone-700",
 };
 

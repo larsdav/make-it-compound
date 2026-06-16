@@ -88,7 +88,7 @@ export default async function CoachInvitePage() {
       <CoachCodeCard code={profile?.coach_connection_code ?? null} />
 
       {profileIncomplete && (
-        <div className="mb-6 bg-amber-50 border border-amber-200 rounded-2xl p-4 text-sm text-amber-900 flex items-start gap-3">
+        <div className="mb-6 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/40 rounded-2xl p-4 text-sm text-amber-900 dark:text-amber-200 flex items-start gap-3">
           <span aria-hidden="true" className="mt-0.5">👋</span>
           <p>
             Clients see your profile when they get your invite.{" "}

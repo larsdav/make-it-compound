@@ -98,7 +98,7 @@ const BLANK_DEBT_ERRORS: DebtFieldErrors = { name: null, balance: null, original
 const GOAL_TYPES = ["savings", "emergency_fund", "sinking_fund", "debt_payoff"];
 const DEBT_TYPES = ["credit_card", "student_loan", "auto", "mortgage", "personal", "medical", "other"];
 const GOAL_TYPE_LABEL: Record<string, string> = { savings: "Savings Goal", emergency_fund: "Emergency Fund", sinking_fund: "Sinking Fund", debt_payoff: "Debt Payoff" };
-const GOAL_TYPE_COLOR: Record<string, string> = { savings: "bg-blue-50 text-blue-700", emergency_fund: "bg-brand-green/10 text-brand-green", sinking_fund: "bg-amber-50 text-amber-700", debt_payoff: "bg-rose-50 text-rose-700" };
+const GOAL_TYPE_COLOR: Record<string, string> = { savings: "bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300", emergency_fund: "bg-brand-green/10 text-brand-green dark:text-emerald-400", sinking_fund: "bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300", debt_payoff: "bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300" };
 
 function fmt(cents: number) {
   return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
@@ -744,7 +744,7 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
   return (
     <div className="space-y-8">
       {serverError && (
-        <p className="text-sm text-rose-600 bg-rose-50 border border-rose-200 rounded-xl px-4 py-3" role="alert">
+        <p className="text-sm text-rose-600 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/40 rounded-xl px-4 py-3" role="alert">
           {serverError}
         </p>
       )}
@@ -968,7 +968,7 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
 
         {debts.length === 0 && !showAddDebt ? (
           <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm dark:shadow-none p-10 text-center">
-            <div className="w-14 h-14 rounded-2xl bg-rose-50 text-rose-500 flex items-center justify-center mx-auto mb-4 text-2xl" aria-hidden="true">💳</div>
+            <div className="w-14 h-14 rounded-2xl bg-rose-50 dark:bg-rose-950/40 text-rose-500 dark:text-rose-400 flex items-center justify-center mx-auto mb-4 text-2xl" aria-hidden="true">💳</div>
             <p className="text-sm font-semibold text-brand-black dark:text-ink-50 mb-1">No debts tracked</p>
             <p className="text-xs text-gray-500 dark:text-ink-50/65 mb-5 max-w-xs mx-auto">
               Add your credit cards, loans, and other debts to see your payoff timeline and choose the best strategy.

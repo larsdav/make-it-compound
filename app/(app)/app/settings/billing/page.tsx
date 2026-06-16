@@ -26,9 +26,9 @@ const STATUS_LABELS: Record<string, { label: string; tone: "ok" | "warn" | "bad"
 };
 
 const TONE_CLS: Record<string, string> = {
-  ok:   "bg-emerald-50 text-emerald-700 border-emerald-200",
-  warn: "bg-amber-50 text-amber-700 border-amber-200",
-  bad:  "bg-rose-50 text-rose-700 border-rose-200",
+  ok:   "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-900/40",
+  warn: "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-900/40",
+  bad:  "bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-900/40",
 };
 
 export default async function BillingPage({
@@ -290,24 +290,24 @@ export default async function BillingPage({
       )}
 
       {checkout === "success" && (
-        <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-3 text-sm text-emerald-800">
+        <div className="bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900/50 rounded-xl px-4 py-3 text-sm text-emerald-800 dark:text-emerald-200">
           Checkout complete — thanks! Your subscription is being activated.
         </div>
       )}
       {checkout === "cancelled" && (
-        <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 text-sm text-amber-800">
+        <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/40 rounded-xl px-4 py-3 text-sm text-amber-800 dark:text-amber-200">
           Checkout was cancelled. You can start again any time.
         </div>
       )}
 
       {sub?.status === "past_due" && (
-        <div className="bg-rose-50 border border-rose-200 rounded-xl px-4 py-3 text-sm text-rose-800">
+        <div className="bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/40 rounded-xl px-4 py-3 text-sm text-rose-800 dark:text-rose-200">
           Your most recent payment didn&apos;t go through. Update your payment method below to keep your account active.
         </div>
       )}
 
       {isTrialExpired && (
-        <div className="bg-rose-50 border border-rose-200 rounded-xl px-4 py-3 text-sm text-rose-800">
+        <div className="bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/40 rounded-xl px-4 py-3 text-sm text-rose-800 dark:text-rose-200">
           Your free trial ended{trialEndsAtFormatted ? ` on ${trialEndsAtFormatted}` : ""}, so
           your access is paused. Subscribe below to pick up right where you left off — your data
           and setup are still here.
@@ -315,7 +315,7 @@ export default async function BillingPage({
       )}
 
       {sub?.status === "paused" && (
-        <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 text-sm text-amber-800 space-y-3">
+        <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/40 rounded-xl px-4 py-3 text-sm text-amber-800 dark:text-amber-200 space-y-3">
           <p>
             Your subscription is <strong>paused</strong> — you&apos;re not being billed, and
             your data is kept safe. Resume any time to get back in.
@@ -325,7 +325,7 @@ export default async function BillingPage({
       )}
 
       {isPendingCancellation && (
-        <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 text-sm text-amber-800">
+        <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/40 rounded-xl px-4 py-3 text-sm text-amber-800 dark:text-amber-200">
           Your subscription is set to cancel{endsAtFormatted ? ` on ${endsAtFormatted}` : " at the end of the billing period"} and
           won&apos;t renew. You keep full access until then. Changed your mind? Use{" "}
           <span className="font-semibold">Manage Billing</span> below to resume.

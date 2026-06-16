@@ -480,7 +480,7 @@ export default async function DashboardBelowFold({
                   <p className="text-sm font-medium text-brand-black dark:text-ink-50 truncate">{item.merchant}</p>
                   <p className="text-xs text-gray-500 dark:text-ink-50/65">Recurring · typically {fmt(item.typicalCents)}</p>
                 </div>
-                <span className="text-xs font-medium text-amber-600 bg-amber-50 px-2 py-0.5 rounded-full shrink-0">Pending</span>
+                <span className="text-xs font-medium text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/40 px-2 py-0.5 rounded-full shrink-0">Pending</span>
               </div>
             ))}
           </div>

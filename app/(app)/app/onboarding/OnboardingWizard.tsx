@@ -326,7 +326,7 @@ export default function OnboardingWizard({ email, profile, hasAccounts, initialS
             </div>
 
             {serverError && (
-              <p className="text-xs text-rose-500 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2" role="alert">
+              <p className="text-xs text-rose-500 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/40 rounded-xl px-3 py-2" role="alert">
                 {serverError}
               </p>
             )}
@@ -440,7 +440,7 @@ export default function OnboardingWizard({ email, profile, hasAccounts, initialS
             </p>
 
             {serverError && (
-              <p className="text-xs text-rose-500 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2" role="alert">
+              <p className="text-xs text-rose-500 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/40 rounded-xl px-3 py-2" role="alert">
                 {serverError}
               </p>
             )}

@@ -215,7 +215,7 @@ export default function CancelCoachPlanFlow({ activeClients, endsAtFormatted }: 
                   Your session notes are kept for 90 days after cancellation — resubscribe in
                   that window and you can re-invite your clients and pick up where you left off.
                 </p>
-                {error && <p className="text-sm text-rose-700" role="alert">{error}</p>}
+                {error && <p className="text-sm text-rose-700 dark:text-rose-400" role="alert">{error}</p>}
                 <div className="flex justify-end gap-2">
                   <button type="button" onClick={close} disabled={busy} className="px-4 py-2 min-h-11 rounded-lg text-sm font-medium text-gray-600 dark:text-ink-50/80 hover:bg-stone-100 dark:hover:bg-ink-750 disabled:opacity-50">
                     Keep my plan
