@@ -1,12 +1,12 @@
 /**
- * POST /api/webhooks/stripe
+ * POST /api/webhooks/paddle
  *
  * Billing webhook handler — D1 edition.
  *
  *   1. Read the raw body BEFORE parsing — the processor signs the bytes.
  *   2. `provider.parseWebhook` verifies the signature + maps the processor
  *      event to a processor-neutral `CanonicalBillingEvent` (reject 400 on a
- *      bad signature). All Stripe-specific parsing lives in the provider.
+ *      bad signature). All processor-specific parsing lives in the provider.
  *   3. Dedupe by the canonical event id (processors replay on connection error).
  *   4. Dispatch on the canonical event kind — each handler is idempotent
  *      because we upsert by customer/subscription ref.
@@ -15,9 +15,11 @@
  * Idempotency: the event id is unique. We record processed events in
  * `webhook_events` (compound-audit) so any retry is a no-op.
  *
- * NOTE: the route path is still `/stripe` and the mirror queue is
- * `STRIPE_QUEUE` for continuity; the handler itself is processor-neutral and
- * driven by whichever provider `getBillingProvider()` resolves.
+ * NOTE: the handler is processor-neutral and driven by whichever provider
+ * `getBillingProvider()` resolves (Paddle today). The `subscriptions` /
+ * `coach_subscriptions` ref columns are still named `billing_customer_ref` /
+ * `billing_subscription_ref` — they are opaque provider refs (now Paddle ids),
+ * deliberately not renamed to avoid a six-DB migration.
  */
 
 import { NextResponse, type NextRequest } from "next/server";
@@ -41,7 +43,7 @@ import { logger } from "@/lib/log";
 import { writeMetric } from "@/lib/analytics/metric";
 import { track } from "@/lib/analytics/track";
 
-const log = logger.child({ module: "api.webhooks.stripe" });
+const log = logger.child({ module: "api.webhooks.paddle" });
 
 /**
  * In-app churn alert for the platform admin when a customer (or coach)
@@ -53,7 +55,7 @@ const log = logger.child({ module: "api.webhooks.stripe" });
 async function notifyAdminOfScheduledCancel(opts: {
   kind:      "consumer" | "coach";
   endsAtIso: string | null;
-  stripeSubId: string;
+  subscriptionRefVal: string;
 }): Promise<void> {
   try {
     const env = await getEnvAsync();
@@ -77,8 +79,8 @@ async function notifyAdminOfScheduledCancel(opts: {
       actionUrl: "/admin",
       // Once per scheduled-cancel window: re-cancelling after a resume (new
       // cancel_at) fires a fresh alert; processor retries of the same window don't.
-      dedupeId:  `admin_churn:${opts.stripeSubId}:${opts.endsAtIso ?? "period_end"}`,
-      metadata:  { kind: opts.kind, stripe_subscription_id: opts.stripeSubId, ends_at: opts.endsAtIso },
+      dedupeId:  `admin_churn:${opts.subscriptionRefVal}:${opts.endsAtIso ?? "period_end"}`,
+      metadata:  { kind: opts.kind, billing_subscription_ref: opts.subscriptionRefVal, ends_at: opts.endsAtIso },
     });
   } catch (err) {
     log.error("admin_churn_notify_failed", { err });
@@ -88,7 +90,7 @@ async function notifyAdminOfScheduledCancel(opts: {
 async function userIdForCustomer(customerRef: string): Promise<string | null> {
   const env = await getEnvAsync();
   const row = await env.DB_CORE
-    .prepare("SELECT user_id FROM subscriptions WHERE stripe_customer_id = ? LIMIT 1")
+    .prepare("SELECT user_id FROM subscriptions WHERE billing_customer_ref = ? LIMIT 1")
     .bind(customerRef)
     .first<{ user_id: string }>();
   return row?.user_id ?? null;
@@ -113,7 +115,7 @@ async function handleSubscriptionUpsert(c: CanonicalSubscriptionData, isCreated:
   // detect a reactivation (locally cancelled → active/trialing) for the
   // setup-restore lifecycle.
   const existingRow = await env.DB_CORE
-    .prepare("SELECT user_id, plan, status, cancel_at_period_end FROM subscriptions WHERE stripe_customer_id = ? LIMIT 1")
+    .prepare("SELECT user_id, plan, status, cancel_at_period_end FROM subscriptions WHERE billing_customer_ref = ? LIMIT 1")
     .bind(customerId)
     .first<{ user_id: string; plan: string | null; status: string; cancel_at_period_end: number | null }>();
   const metaUserId = c.metadata.mic_user_id ?? null;
@@ -138,13 +140,13 @@ async function handleSubscriptionUpsert(c: CanonicalSubscriptionData, isCreated:
     await env.DB_CORE
       .prepare(
         `INSERT INTO subscriptions
-           (id, user_id, stripe_customer_id, stripe_subscription_id, plan, status,
+           (id, user_id, billing_customer_ref, billing_subscription_ref, plan, status,
             trial_ends_at, current_period_ends_at, cancelled_at,
             cancel_at_period_end, cancel_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(user_id) DO UPDATE SET
-           stripe_customer_id     = excluded.stripe_customer_id,
-           stripe_subscription_id = excluded.stripe_subscription_id,
+           billing_customer_ref     = excluded.billing_customer_ref,
+           billing_subscription_ref = excluded.billing_subscription_ref,
            plan                   = excluded.plan,
            status                 = excluded.status,
            trial_ends_at          = excluded.trial_ends_at,
@@ -181,7 +183,7 @@ async function handleSubscriptionUpsert(c: CanonicalSubscriptionData, isCreated:
     log.error("subscription_upsert_failed", { err });
     throw err;
   }
-  writeMetric(env, "stripe.subscription.upserted", { label1: plan, label2: status });
+  writeMetric(env, "billing.subscription.upserted", { label1: plan, label2: status });
 
   // Product analytics — fire-and-forget, never awaited.
   if (isCreated) {
@@ -220,30 +222,31 @@ async function handleSubscriptionUpsert(c: CanonicalSubscriptionData, isCreated:
     await notifyAdminOfScheduledCancel({
       kind:        "consumer",
       endsAtIso:   cancelAt ?? currentPeriodEndsAt,
-      stripeSubId: c.subscriptionRef,
+      subscriptionRefVal: c.subscriptionRef,
     });
   }
 }
 
-async function handlePaymentSucceeded(stripeSubId: string | null, periodEndIso: string | null) {
-  if (!stripeSubId || !periodEndIso) return;
+async function handlePaymentSucceeded(subscriptionRefVal: string | null, periodEndIso: string | null) {
+  if (!subscriptionRefVal || !periodEndIso) return;
   const env = await getEnvAsync();
 
-  // Update whichever subscription table owns this stripe_subscription_id.
-  // coach_subscriptions and subscriptions are separate tables — both need
-  // to handle a payment success to flip trialing → active.
+  // Update whichever subscription table owns this billing_subscription_ref.
+  // A successful payment bumps the period end + flips a paying row to active.
   //
-  // Exclude `cancelled` rows from the flip: a catchup invoice arriving for a
-  // subscription the user already cancelled (final-period billing, a delayed
-  // retry, etc.) must NOT resurrect them as `active`.
+  // Exclude `cancelled` (a catchup/late charge must not resurrect a cancelled
+  // sub) AND `trialing`: Paddle fires transaction.completed for the $0 trial
+  // setup, which must NOT activate a trial — the `subscription.*` events own
+  // the status (a trial converts via subscription.activated/updated). Without
+  // this, a trialing coach is wrongly shown as active (2026-06-16 incident).
   await env.DB_CORE
     .prepare(
       `UPDATE coach_subscriptions
        SET status = 'active', current_period_ends_at = ?,
            updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-       WHERE stripe_subscription_id = ? AND status != 'cancelled'`,
+       WHERE billing_subscription_ref = ? AND status NOT IN ('cancelled', 'trialing')`,
     )
-    .bind(periodEndIso, stripeSubId)
+    .bind(periodEndIso, subscriptionRefVal)
     .run();
 
   await env.DB_CORE
@@ -251,46 +254,46 @@ async function handlePaymentSucceeded(stripeSubId: string | null, periodEndIso: 
       `UPDATE subscriptions
        SET status = 'active', current_period_ends_at = ?,
            updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-       WHERE stripe_subscription_id = ? AND status != 'cancelled'`,
+       WHERE billing_subscription_ref = ? AND status NOT IN ('cancelled', 'trialing')`,
     )
-    .bind(periodEndIso, stripeSubId)
+    .bind(periodEndIso, subscriptionRefVal)
     .run();
 
-  await invalidateCacheByStripeSubId(env, stripeSubId);
+  await invalidateCacheBySubscriptionRef(env, subscriptionRefVal);
 }
 
 /**
  * Resolve the user_id for whichever subscription table owns this
- * stripe_subscription_id and drop the cached gate row. Two-table lookup
+ * billing_subscription_ref and drop the cached gate row. Two-table lookup
  * because subscription kind isn't passed in to invoice handlers.
  */
-async function invalidateCacheByStripeSubId(
+async function invalidateCacheBySubscriptionRef(
   env:         Awaited<ReturnType<typeof getEnvAsync>>,
-  stripeSubId: string,
+  subscriptionRefVal: string,
 ): Promise<void> {
   const { invalidateGateCache, invalidateHouseholdGateCaches } = await import("@/lib/subscription");
   const consumerRow = await env.DB_CORE
-    .prepare("SELECT user_id FROM subscriptions WHERE stripe_subscription_id = ? LIMIT 1")
-    .bind(stripeSubId)
+    .prepare("SELECT user_id FROM subscriptions WHERE billing_subscription_ref = ? LIMIT 1")
+    .bind(subscriptionRefVal)
     .first<{ user_id: string }>();
   // Consumer sub change fans out to household members (owner bundling);
   // coach sub change does not (coach bundling is unrelated to households).
   if (consumerRow?.user_id) await invalidateHouseholdGateCaches(env, consumerRow.user_id);
   const coachRow = await env.DB_CORE
-    .prepare("SELECT coach_id FROM coach_subscriptions WHERE stripe_subscription_id = ? LIMIT 1")
-    .bind(stripeSubId)
+    .prepare("SELECT coach_id FROM coach_subscriptions WHERE billing_subscription_ref = ? LIMIT 1")
+    .bind(subscriptionRefVal)
     .first<{ coach_id: string }>();
   if (coachRow?.coach_id) await invalidateGateCache(env.KV_CACHE, coachRow.coach_id);
 }
 
-async function handlePaymentFailed(stripeSubId: string | null, invoiceRef: string | null) {
-  if (!stripeSubId) return;
+async function handlePaymentFailed(subscriptionRefVal: string | null, invoiceRef: string | null) {
+  if (!subscriptionRefVal) return;
   const env   = await getEnvAsync();
   const admin = createAdminClient();
 
   const subRow = await env.DB_CORE
-    .prepare("SELECT user_id FROM subscriptions WHERE stripe_subscription_id = ? LIMIT 1")
-    .bind(stripeSubId)
+    .prepare("SELECT user_id FROM subscriptions WHERE billing_subscription_ref = ? LIMIT 1")
+    .bind(subscriptionRefVal)
     .first<{ user_id: string }>();
 
   await env.DB_CORE
@@ -298,13 +301,13 @@ async function handlePaymentFailed(stripeSubId: string | null, invoiceRef: strin
       `UPDATE subscriptions SET status = 'past_due',
          entitlement_lost_at = COALESCE(entitlement_lost_at, strftime('%Y-%m-%dT%H:%M:%fZ','now')),
          updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-       WHERE stripe_subscription_id = ?`,
+       WHERE billing_subscription_ref = ?`,
     )
-    .bind(stripeSubId)
+    .bind(subscriptionRefVal)
     .run();
 
-  await invalidateCacheByStripeSubId(env, stripeSubId);
-  writeMetric(env, "stripe.payment.failed", {});
+  await invalidateCacheBySubscriptionRef(env, subscriptionRefVal);
+  writeMetric(env, "billing.payment.failed", {});
   if (subRow?.user_id) track(env, "subscription_payment_failed", { userId: subRow.user_id });
 
   if (subRow?.user_id) {
@@ -336,13 +339,13 @@ async function handleSubscriptionDeleted(c: CanonicalSubscriptionData) {
         `UPDATE coach_subscriptions
          SET status = 'cancelled', cancelled_at = ?,
              updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-         WHERE stripe_subscription_id = ?`,
+         WHERE billing_subscription_ref = ?`,
       )
       .bind(new Date().toISOString(), c.subscriptionRef)
       .run();
-    await invalidateCacheByStripeSubId(env, c.subscriptionRef);
+    await invalidateCacheBySubscriptionRef(env, c.subscriptionRef);
     const coachRow = await env.DB_CORE
-      .prepare("SELECT coach_id, plan FROM coach_subscriptions WHERE stripe_subscription_id = ? LIMIT 1")
+      .prepare("SELECT coach_id, plan FROM coach_subscriptions WHERE billing_subscription_ref = ? LIMIT 1")
       .bind(c.subscriptionRef)
       .first<{ coach_id: string; plan: string | null }>();
     if (coachRow?.coach_id) {
@@ -368,15 +371,15 @@ async function handleSubscriptionDeleted(c: CanonicalSubscriptionData) {
        SET status = 'cancelled', cancelled_at = ?,
            entitlement_lost_at = COALESCE(entitlement_lost_at, ?),
            updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-       WHERE stripe_subscription_id = ?`,
+       WHERE billing_subscription_ref = ?`,
     )
     .bind(new Date().toISOString(), new Date().toISOString(), c.subscriptionRef)
     .run();
 
-  await invalidateCacheByStripeSubId(env, c.subscriptionRef);
+  await invalidateCacheBySubscriptionRef(env, c.subscriptionRef);
 
   const subRow = await env.DB_CORE
-    .prepare("SELECT user_id FROM subscriptions WHERE stripe_subscription_id = ? LIMIT 1")
+    .prepare("SELECT user_id FROM subscriptions WHERE billing_subscription_ref = ? LIMIT 1")
     .bind(c.subscriptionRef)
     .first<{ user_id: string }>();
 
@@ -519,7 +522,7 @@ async function upsertCoachSubscription(c: CanonicalSubscriptionData, isCreated: 
   // Resolve coach user id + prior cancel state: existing row by customer,
   // else metadata.coach_id.
   const existing = await env.DB_CORE
-    .prepare("SELECT coach_id, plan, cancel_at_period_end FROM coach_subscriptions WHERE stripe_customer_id = ? LIMIT 1")
+    .prepare("SELECT coach_id, plan, cancel_at_period_end FROM coach_subscriptions WHERE billing_customer_ref = ? LIMIT 1")
     .bind(customerId)
     .first<{ coach_id: string; plan: string | null; cancel_at_period_end: number | null }>();
 
@@ -543,13 +546,13 @@ async function upsertCoachSubscription(c: CanonicalSubscriptionData, isCreated: 
   await env.DB_CORE
     .prepare(
       `INSERT INTO coach_subscriptions
-         (id, coach_id, stripe_customer_id, stripe_subscription_id, plan, status,
+         (id, coach_id, billing_customer_ref, billing_subscription_ref, plan, status,
           client_limit, covers_client_subscriptions, trial_ends_at,
           current_period_ends_at, cancelled_at, cancel_at_period_end, cancel_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?)
        ON CONFLICT(coach_id) DO UPDATE SET
-         stripe_customer_id     = excluded.stripe_customer_id,
-         stripe_subscription_id = excluded.stripe_subscription_id,
+         billing_customer_ref     = excluded.billing_customer_ref,
+         billing_subscription_ref = excluded.billing_subscription_ref,
          plan                   = excluded.plan,
          status                 = excluded.status,
          client_limit           = excluded.client_limit,
@@ -592,13 +595,22 @@ async function upsertCoachSubscription(c: CanonicalSubscriptionData, isCreated: 
       (rank[coachPlan] ?? 0) > (rank[existing.plan] ?? 0) ? "subscription_upgraded" : "subscription_downgraded",
       { userId: coachId, coachId, planTier: coachPlan, metadata: { from: existing.plan } },
     );
+    // A plan change shifts the included sponsored-seat allotment, so the billed
+    // overage quantity must follow. Re-sync now (reads the just-written new
+    // plan) instead of waiting up to a day for the reconcile-seats cron — a
+    // downgrade that pushes seats into overage starts billing immediately, an
+    // upgrade credits the freed seats. Best-effort: a failure here is caught by
+    // the daily cron. Decrease path (no chargeNow) — rides the next invoice.
+    const { syncSeatOverage } = await import("@/lib/coach/sponsorship");
+    await syncSeatOverage(coachId).catch((err) =>
+      log.error("seat_resync_on_plan_change_failed", { coachId, err }));
   }
 
   if (newlyScheduledCancel) {
     await notifyAdminOfScheduledCancel({
       kind:        "coach",
       endsAtIso:   cancelAt ?? periodEndIso,
-      stripeSubId: c.subscriptionRef,
+      subscriptionRefVal: c.subscriptionRef,
     });
   }
 
@@ -669,7 +681,7 @@ export async function POST(req: NextRequest) {
 
   if (await alreadyProcessed(provider.id, evt.eventId)) {
     const env = await getEnvAsync().catch(() => null);
-    if (env) writeMetric(env, "stripe.webhook.duplicate", { label1: evt.eventType });
+    if (env) writeMetric(env, "billing.webhook.duplicate", { label1: evt.eventType });
     return NextResponse.json({ received: true, duplicate: true });
   }
 
@@ -693,7 +705,7 @@ export async function POST(req: NextRequest) {
           const env   = await getEnvAsync();
           const admin = createAdminClient();
           const subRow = await env.DB_CORE
-            .prepare("SELECT user_id FROM subscriptions WHERE stripe_subscription_id = ? LIMIT 1")
+            .prepare("SELECT user_id FROM subscriptions WHERE billing_subscription_ref = ? LIMIT 1")
             .bind(evt.subscriptionRef)
             .first<{ user_id: string }>();
           if (subRow?.user_id) {
@@ -719,7 +731,7 @@ export async function POST(req: NextRequest) {
     // Metric: one data point per processed event type.
     {
       const mEnv = await getEnvAsync().catch(() => null);
-      if (mEnv) writeMetric(mEnv, "stripe.webhook.processed", { label1: evt.eventType });
+      if (mEnv) writeMetric(mEnv, "billing.webhook.processed", { label1: evt.eventType });
     }
 
     // Mirror to the Cloudflare Queue last — purely an observer. A queue send
@@ -727,7 +739,7 @@ export async function POST(req: NextRequest) {
     // above, hence best-effort + caught.
     try {
       const env = await getEnvAsync();
-      await env.STRIPE_QUEUE.send({
+      await env.BILLING_QUEUE.send({
         eventId:    evt.eventId,
         eventType:  evt.eventType,
         rawPayload: evt.rawBody,
