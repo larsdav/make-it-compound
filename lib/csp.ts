@@ -57,8 +57,16 @@ export function buildCsp(nonce?: string): string {
       // Under strict-dynamic these are ignored by compliant browsers — they
       // exist so Plaid/Paddle/Cloudflare scripts still load in older browsers.
       "https://cdn.plaid.com",
-      // Paddle.js (loaded on /checkout to open the Paddle Billing overlay).
+      // Paddle.js — /checkout (Paddle Billing overlay) + site-wide Paddle Retain
+      // (loaded beforeInteractive in app/layout.tsx, initialized by
+      // components/billing/PaddleScript on the homepage + /app portal). Next
+      // nonces the beforeInteractive tag so strict-dynamic permits it; this host
+      // entry is the older-browser fallback.
       "https://cdn.paddle.com",
+      // Paddle Retain / ProfitWell engagement snippet (app/layout.tsx) loads
+      // public.profitwell.com/js/profitwell.js. Nonce-trusted under
+      // strict-dynamic; this host is the older-browser fallback.
+      "https://public.profitwell.com",
       "https://challenges.cloudflare.com",
       "https://static.cloudflare.com",
       "https://static.cloudflareinsights.com",
@@ -80,6 +88,8 @@ export function buildCsp(nonce?: string): string {
       "https://plaid-merchant-logos.plaid.com",
       // Paddle checkout overlay assets/logos.
       "https://*.paddle.com",
+      // ProfitWell/Retain in-app intervention assets.
+      "https://*.profitwell.com",
       // User + coach avatars served from R2 via the /api/r2/ proxy which
       // streams from the R2 bucket bound to assets.makeitcompound.com (prod)
       // or dev-assets.makeitcompound.com (dev).
@@ -93,6 +103,8 @@ export function buildCsp(nonce?: string): string {
       supabaseWss,
       // Paddle.js → Paddle checkout/API (cdn.paddle.com, *-checkout-service, etc.).
       "https://*.paddle.com",
+      // ProfitWell/Retain engagement telemetry (profitwell.js → public/api.profitwell.com).
+      "https://*.profitwell.com",
       "https://production.plaid.com",
       "https://development.plaid.com",
       "https://sandbox.plaid.com",

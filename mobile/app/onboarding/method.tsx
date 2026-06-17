@@ -8,6 +8,7 @@ import { api, ApiError } from "@/lib/api";
 import { queryKeys } from "@/constants/queryKeys";
 import { queryClient } from "@/lib/queryClient";
 import { useBudgetMethod } from "@/hooks/useBudgetMethod";
+import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useOnboardingStore } from "@/stores/onboarding";
 import { trackEvent } from "@/lib/analytics";
 import { messageForError } from "@/lib/errors/messages";
@@ -28,8 +29,20 @@ export default function MethodPickerScreen() {
   const toast = useToast();
   const setStep = useOnboardingStore((s) => s.setStep);
   const setMethodName = useOnboardingStore((s) => s.setMethodName);
+  const acceptedTerms = useOnboardingStore((s) => s.acceptedTerms);
   const resolved = useBudgetMethod();
+  const { profile } = useCurrentUser();
   const [pendingMethod, setPendingMethod] = useState<BudgetMethodWire | null>(null);
+
+  // A user whose budget setup is already complete but whose ACCOUNT
+  // onboarding never finished (onboarding_completed_at null) must finish on
+  // the celebration screen — that is the only place mobile POSTs
+  // /api/onboarding/complete. Sending them to /(app) instead would bounce off
+  // the (app) gate straight back to /onboarding/welcome (the trap a user with
+  // a stamped budget_setup.completed_at but onboarding_step 0 hit). Mirrors
+  // useFinishMethodSetup's new-user branch.
+  const isNewUser = profile?.onboardingCompletedAt === null;
+  const completeTarget = isNewUser ? "/onboarding/complete" : "/(app)";
 
   const picker = useQuery({
     queryKey: queryKeys.budgetMethod.picker,
@@ -42,17 +55,17 @@ export default function MethodPickerScreen() {
   useEffect(() => {
     if (resolved.isLoading || pendingMethod !== null) return;
     if (resolved.isSetupComplete) {
-      router.replace("/(app)");
+      router.replace(completeTarget);
       return;
     }
     if (resolved.method) {
       setMethodName(resolved.methodName);
       router.replace(METHOD_FLOW_ROUTE[resolved.method]);
     }
-  }, [resolved.isLoading, resolved.isSetupComplete, resolved.method, resolved.methodName, pendingMethod, router, setMethodName]);
+  }, [resolved.isLoading, resolved.isSetupComplete, resolved.method, resolved.methodName, pendingMethod, completeTarget, router, setMethodName]);
 
   const select = useMutation({
-    mutationFn: (method: BudgetMethodWire) => api.budgetMethod.select(method),
+    mutationFn: (method: BudgetMethodWire) => api.budgetMethod.select(method, acceptedTerms),
     onSuccess: ({ budgetMethod }) => {
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       trackEvent("onboarding_step_completed", { step: "method-picker" });
@@ -66,7 +79,7 @@ export default function MethodPickerScreen() {
     onError: (err) => {
       setPendingMethod(null);
       if (err instanceof ApiError && err.code === "already_complete") {
-        router.replace("/(app)");
+        router.replace(completeTarget);
         return;
       }
       toast.show({ message: messageForError(err), variant: "error" });

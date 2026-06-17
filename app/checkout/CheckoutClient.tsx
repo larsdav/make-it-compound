@@ -6,15 +6,16 @@ import { safeReturnPath } from "./safe-return";
 
 type PaddleEvent = { name?: string; data?: { custom_data?: { return_url?: string } } };
 
-declare global {
-  interface Window {
-    Paddle?: {
-      Environment?: { set: (env: string) => void };
-      Initialize: (opts: { token: string; eventCallback?: (e: PaddleEvent) => void }) => void;
-      Checkout: { open: (opts: Record<string, unknown>) => void };
-    };
-  }
-}
+// Local structural view of the global `window.Paddle` this page uses. We read it
+// via a cast rather than augmenting `Window` globally: the `@paddle/paddle-js`
+// package (used by components/billing/PaddleScript) already declares
+// `Window.Paddle`, and a second global augmentation with a different shape would
+// collide ("subsequent property declarations must have the same type").
+type PaddleCheckoutGlobal = {
+  Environment?: { set: (env: string) => void };
+  Initialize: (opts: { token: string; eventCallback?: (e: PaddleEvent) => void }) => void;
+  Checkout: { open: (opts: Record<string, unknown>) => void };
+};
 
 // Open-redirect guard: `url` is attacker-influenceable (it comes from the
 // `?return=` query param via the `returnUrl` prop, OR from the Paddle event's
@@ -40,7 +41,7 @@ export function CheckoutClient({
   const [error, setError] = useState<string | null>(null);
 
   function openCheckout() {
-    const Paddle = window.Paddle;
+    const Paddle = (window as unknown as { Paddle?: PaddleCheckoutGlobal }).Paddle;
     if (!Paddle) return setError("Checkout failed to load. Please try again.");
     if (!token) return setError("Checkout isn’t configured. Please contact support.");
     if (!transactionId) return setError("Missing checkout reference. Please restart from billing.");

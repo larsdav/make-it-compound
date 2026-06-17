@@ -159,7 +159,11 @@
       "mcp__claude_ai_Cloudflare_Developer_Platform__search_cloudflare_documentation",
       "Skill(run)",
       "Skill(run:*)",
-      "Read(//c/Users/micro/AppData/Local/Temp/**)"
+      "Read(//c/Users/micro/AppData/Local/Temp/**)",
+      "mcp__plugin_playwright_playwright__browser_close",
+      "WebFetch(domain:www.paddle.com)",
+      "mcp__plugin_sentry_sentry__search_events",
+      "WebFetch(domain:developer.paddle.com)"
     ],
     "additionalDirectories": [
       "c:\\make-it-compound\\app\\(admin)\\admin\\clients\\[id]",

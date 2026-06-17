@@ -320,6 +320,7 @@ export async function POST(req: NextRequest) {
       email:           user.email,
       institutionName,
       accountCount:    accounts.length,
+      itemId:          plaidItemId,
     }).catch((err) => {
       log.error("connection_success_email_failed", { err });
     });

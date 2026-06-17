@@ -76,6 +76,17 @@ their own write on a replica. The shared parameter type is `D1Queryable` (satisf
 by `D1Database` and `D1DatabaseSession`). Shared write SQL lives in `lib/mutations/`
 — see [budgets-goals-debts.md](budgets-goals-debts.md) and CLAUDE.md "Mobile API".
 
+**Transient-error retry (single statements).** Every single-statement D1 call
+made through `createSession()` (`exec`/`first`/`all` in `lib/db/session-db.ts`) is
+wrapped in a bounded retry (3 attempts, 50ms jittered back-off) on transient D1
+infrastructure errors — `D1_ERROR: Network connection lost`, "storage caused
+object to be reset", DO code-update resets, and generic internal errors
+(`isTransientD1Error`). Deterministic SQL failures (constraint/syntax/no-such-
+column) are NEVER retried — they'd fail identically. A single D1 statement is
+effectively transactional, so re-running one of these blips is safe (the prior
+attempt did not commit). `batch()` is intentionally NOT wrapped — re-running a
+partially-applied multi-statement batch is unsafe.
+
 ## Connection model
 
 The Supabase JS client uses the REST endpoint (auth only) — there is no direct

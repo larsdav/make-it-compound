@@ -14,6 +14,7 @@ import {
 } from "./_home/pricing-constants";
 import { COACH_SEAT_OVERAGE_USD } from "@/lib/coach/plans";
 import { signupsEnabled } from "@/lib/signups";
+import { PaddleScript } from "@/components/billing/PaddleScript";
 
 export const metadata: Metadata = {
   title: {
@@ -33,8 +34,16 @@ export const metadata: Metadata = {
 export const revalidate = 3600;
 
 export default async function Home() {
+  // Public Paddle client token + environment for Paddle Retain (payment
+  // recovery). Read at render from runtime wrangler vars — same pattern as
+  // signupsEnabled() below, which already reads process.env on this page.
+  const paddleToken = process.env.PADDLE_CLIENT_TOKEN ?? "";
+  const paddleEnv: "sandbox" | "production" =
+    (process.env.PADDLE_ENV ?? "sandbox") === "production" ? "production" : "sandbox";
+
   return (
     <>
+      <PaddleScript token={paddleToken} environment={paddleEnv} />
       <HeroSection />
       <SocialProofBar />
       <ProblemSection />

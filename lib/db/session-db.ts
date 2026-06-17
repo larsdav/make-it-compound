@@ -10,8 +10,64 @@
 // force the primary; reads pass the prior bookmark.
 
 import type { D1Database, D1Result } from "@cloudflare/workers-types";
+import { withRetry } from "../resilience";
 
 export type Bookmark = string | null;
+
+/**
+ * Transient D1 infrastructure errors that are safe to retry. These are NOT
+ * SQL/constraint errors (those are deterministic and would just fail again) —
+ * they're connection/storage blips where the statement almost certainly never
+ * committed:
+ *
+ *   - "Network connection lost"      — the Worker↔D1 connection dropped mid-call
+ *   - "storage caused object to be reset" / "reset because its code was updated"
+ *                                      — the backing DO was recycled
+ *   - "Cannot resolve" / "internal error" — generic transient backend failure
+ *
+ * A single D1 statement is effectively transactional, so retrying one of these
+ * is safe (the prior attempt did not land). We do NOT retry constraint
+ * violations, syntax errors, or "no such column/table".
+ */
+const TRANSIENT_D1_PATTERNS = [
+  "network connection lost",
+  "storage caused object to be reset",
+  "reset because its code was updated",
+  "cannot resolve d1",
+  "d1_error: internal error",
+];
+
+export function isTransientD1Error(err: unknown): boolean {
+  const msg = (err instanceof Error ? err.message : String(err)).toLowerCase();
+  if (!msg) return false;
+  // Never retry a deterministic SQL failure even if it mentions a transient-ish
+  // word — a constraint/parse error will fail identically on every attempt.
+  if (
+    msg.includes("constraint failed") ||
+    msg.includes("no such column") ||
+    msg.includes("no such table") ||
+    msg.includes("syntax error") ||
+    msg.includes("unique constraint")
+  ) {
+    return false;
+  }
+  return TRANSIENT_D1_PATTERNS.some((p) => msg.includes(p));
+}
+
+/**
+ * Run a single D1 statement with a bounded retry on transient connection/storage
+ * errors. Short, jittered back-off (50ms base). Applies to single-statement
+ * reads and writes only — `batch()` is intentionally NOT wrapped, since
+ * re-running a partially-applied multi-statement batch is not safe.
+ */
+function withD1Retry<T>(fn: () => Promise<T>): Promise<T> {
+  return withRetry(fn, {
+    maxAttempts: 3,
+    baseDelayMs: 50,
+    maxDelayMs: 1_000,
+    isRetryable: isTransientD1Error,
+  });
+}
 
 export interface D1SessionClient {
   /** INSERT/UPDATE/DELETE/DDL. Returns the run() result. */
@@ -52,23 +108,29 @@ export function createSession(
 
   return {
     async exec(query, params = []) {
-      return session
-        .prepare(query)
-        .bind(...(params as unknown[]))
-        .run();
+      return withD1Retry(() =>
+        session
+          .prepare(query)
+          .bind(...(params as unknown[]))
+          .run(),
+      );
     },
     async first<T>(query: string, params: unknown[] = []) {
-      const row = await session
-        .prepare(query)
-        .bind(...(params as unknown[]))
-        .first<T>();
+      const row = await withD1Retry(() =>
+        session
+          .prepare(query)
+          .bind(...(params as unknown[]))
+          .first<T>(),
+      );
       return row ?? null;
     },
     async all<T>(query: string, params: unknown[] = []) {
-      const res = await session
-        .prepare(query)
-        .bind(...(params as unknown[]))
-        .all<T>();
+      const res = await withD1Retry(() =>
+        session
+          .prepare(query)
+          .bind(...(params as unknown[]))
+          .all<T>(),
+      );
       return (res.results ?? []) as T[];
     },
     bookmark() {

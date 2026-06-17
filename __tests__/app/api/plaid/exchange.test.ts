@@ -191,6 +191,7 @@ describe("happy path", () => {
       email:           USER.email,
       institutionName: "Test Bank",
       accountCount:    2,
+      itemId:          "plaid-item-1",
     });
   });
 });

@@ -10,10 +10,9 @@
  * Idempotent: if the row already has a completion timestamp, this is a
  * no-op (returns the existing value).
  *
- * Side effects (same as the Server Action):
- *   - Audit-log entry
- *   - Welcome email (fire-and-forget)
- *   - "You're all set up" in-app notification (fire-and-forget)
+ * Side effects (via markOnboardingComplete): audit-log entry, welcome email,
+ * "You're all set up" in-app notification (both fire-and-forget) — and a
+ * profile-cache bust so the gate sees the completion immediately.
  *
  * Web continues to use the Server Action so it can `redirect("/app")`
  * server-side. Mobile gets a JSON response and routes client-side.
@@ -25,19 +24,18 @@
  * prior acceptance is already on file — completion is rejected, so we never
  * mark onboarding complete (or grant /app access) without a recorded,
  * server-verified acceptance.
+ *
+ * NOTE: the budget-method `complete` routes also call markOnboardingComplete
+ * (with no `legal` — relying on the acceptance recorded at method selection)
+ * so onboarding finishes atomically with budget setup. This route remains the
+ * celebration-screen path and the inline-acceptance recorder.
  */
 
 import { NextResponse } from "next/server";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
-import { auditAction } from "@/lib/audit";
-import { ONBOARDING_TOTAL_STEPS } from "@/schemas/domain/lifecycle";
-import { TERMS_VERSION, PRIVACY_VERSION } from "@/lib/legal/versions";
-import { TERMS_CONTENT_HASH, PRIVACY_CONTENT_HASH } from "@/lib/legal/content";
-import { unauthorized, serverError, badRequest } from "@/lib/api-error";
-import { logger } from "@/lib/log";
-
-const log = logger.child({ module: "api.onboarding.complete" });
+import { markOnboardingComplete } from "@/lib/onboarding/complete";
+import { unauthorized, badRequest } from "@/lib/api-error";
 
 export async function POST(req: Request) {
   const user = await getApiUser();
@@ -51,131 +49,30 @@ export async function POST(req: Request) {
     acceptedTerms = body?.acceptedTerms === true;
   } catch { /* empty / non-JSON body — treated as no acceptance flag */ }
 
-  const existing = await env.DB_CORE
-    .prepare("SELECT onboarding_completed_at, terms_accepted_at FROM profiles WHERE id = ? LIMIT 1")
-    .bind(user.id)
-    .first<{ onboarding_completed_at: string | null; terms_accepted_at: string | null }>();
+  // The acceptance IP + User-Agent are the durable consent record (audit_log
+  // is purged after 90 days; the profiles columns are permanent). Pass them
+  // only when the client asserts acceptance — when it doesn't and none is on
+  // file, markOnboardingComplete refuses rather than stamp unverified consent.
+  const legal = acceptedTerms
+    ? {
+        ip:
+          req.headers.get("cf-connecting-ip") ??
+          req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
+          null,
+        ua: req.headers.get("user-agent")?.slice(0, 512) ?? null,
+        surface: "mobile_onboarding",
+      }
+    : null;
 
-  if (existing?.onboarding_completed_at) {
-    return NextResponse.json({ completedAt: existing.onboarding_completed_at });
-  }
+  const result = await markOnboardingComplete(env.DB_CORE, env, user.id, {
+    source:    "mobile",
+    userEmail: user.email,
+    legal,
+  });
 
-  // Require a server-verified acceptance: either already on file, or sent now.
-  if (!existing?.terms_accepted_at && !acceptedTerms) {
+  if (!result.completed) {
     return badRequest("You must accept the Terms & Conditions and Privacy Policy to continue.");
   }
 
-  const completedAt = new Date().toISOString();
-
-  // Record acceptance inline if it isn't already on file. COALESCE preserves
-  // any earlier timestamp. This is the durable consent record for mobile.
-  if (!existing?.terms_accepted_at) {
-    // The acceptance IP + User-Agent go into audit_log AND onto the profiles
-    // row — audit_log is purged after 90 days, so the profiles columns are the
-    // permanent record. The content hash pins the exact document text accepted.
-    const ip =
-      req.headers.get("cf-connecting-ip") ??
-      req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
-      null;
-    const ua = req.headers.get("user-agent")?.slice(0, 512) ?? null;
-    try {
-      await env.DB_CORE
-        .prepare(
-          `UPDATE profiles SET
-             terms_accepted_at   = COALESCE(terms_accepted_at,   ?),
-             terms_version       = COALESCE(terms_version,       ?),
-             terms_accepted_ip   = COALESCE(terms_accepted_ip,   ?),
-             terms_accepted_ua   = COALESCE(terms_accepted_ua,   ?),
-             terms_content_hash  = COALESCE(terms_content_hash,  ?),
-             privacy_accepted_at = COALESCE(privacy_accepted_at, ?),
-             privacy_version     = COALESCE(privacy_version,     ?),
-             privacy_accepted_ip = COALESCE(privacy_accepted_ip, ?),
-             privacy_accepted_ua = COALESCE(privacy_accepted_ua, ?),
-             privacy_content_hash = COALESCE(privacy_content_hash, ?),
-             updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-           WHERE id = ?`,
-        )
-        .bind(
-          completedAt, TERMS_VERSION, ip, ua, TERMS_CONTENT_HASH,
-          completedAt, PRIVACY_VERSION, ip, ua, PRIVACY_CONTENT_HASH,
-          user.id,
-        )
-        .run();
-    } catch (err) {
-      log.error("legal_stamp_failed", { userId: user.id, err });
-      return serverError();
-    }
-
-    void auditAction({
-      userId:       user.id,
-      action:       "legal.terms_accepted",
-      resourceType: "profile",
-      resourceId:   user.id,
-      success:      true,
-      metadata:     { version: TERMS_VERSION, content_hash: TERMS_CONTENT_HASH, accepted_at: completedAt, ip, ua, surface: "mobile_onboarding" },
-    });
-    void auditAction({
-      userId:       user.id,
-      action:       "legal.privacy_accepted",
-      resourceType: "profile",
-      resourceId:   user.id,
-      success:      true,
-      metadata:     { version: PRIVACY_VERSION, content_hash: PRIVACY_CONTENT_HASH, accepted_at: completedAt, ip, ua, surface: "mobile_onboarding" },
-    });
-  }
-
-  try {
-    await env.DB_CORE
-      .prepare(
-        `UPDATE profiles SET onboarding_step = ?,
-           onboarding_completed_at = ?,
-           updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-         WHERE id = ?`,
-      )
-      .bind(ONBOARDING_TOTAL_STEPS - 1, completedAt, user.id)
-      .run();
-  } catch (err) {
-    log.error("update_failed", { userId: user.id, err });
-    return serverError();
-  }
-
-  // `onboarding_completed_at` is a gate column cached in KV (`profile:<userId>`)
-  // and read by middleware on every /app request. Bust it so the next
-  // /api/mobile/boot doesn't redirect a just-finished user back into
-  // onboarding for the 30s TTL. Mirrors the Server Action path.
-  try {
-    const { invalidateProfileCache } = await import("@/lib/subscription");
-    await invalidateProfileCache(env.KV_CACHE, user.id);
-  } catch { /* non-fatal — 30s TTL covers it */ }
-
-  void auditAction({
-    userId:       user.id,
-    action:       "onboarding.completed",
-    resourceType: "profile",
-    resourceId:   user.id,
-    success:      true,
-    metadata:     { completed_at: completedAt, source: "mobile" },
-  });
-
-  // Welcome email + in-app notification — fire-and-forget. Failures
-  // shouldn't block the caller from finishing onboarding.
-  if (user.email) {
-    void import("@/lib/email").then(({ sendWelcomeEmail }) => {
-      const profile = env.DB_CORE
-        .prepare("SELECT full_name FROM profiles WHERE id = ? LIMIT 1")
-        .bind(user.id)
-        .first<{ full_name: string | null }>();
-      return profile.then((p) => sendWelcomeEmail(user.email!, p?.full_name?.split(" ")[0] ?? null));
-    }).catch((e) => log.error("welcome_email_failed", { userId: user.id, err: e }));
-  }
-
-  void import("@/lib/notifications").then(({ notify }) => notify({
-    userId:    user.id,
-    type:      "system",
-    title:     "You're all set up",
-    body:      "Connect a bank to start tracking transactions, or jump in and build your first budget.",
-    actionUrl: "/app/accounts",
-  })).catch((e) => log.error("notify_failed", { userId: user.id, err: e }));
-
-  return NextResponse.json({ completedAt });
+  return NextResponse.json({ completedAt: result.completedAt });
 }

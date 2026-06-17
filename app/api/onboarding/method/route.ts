@@ -29,6 +29,7 @@ import { customAvailableForClient, customAvailabilityForClient } from "@/lib/bud
 import { BUDGET_METHODS, BUDGET_METHOD_INFO, METHOD_PICKER_ORDER } from "@/lib/budget-methods/types";
 import type { MethodPickerResponse } from "@/schemas/api/responses";
 import { requireBudgetOwner } from "@/lib/budget-methods/household";
+import { recordTermsAcceptanceIfMissing } from "@/lib/onboarding/complete";
 
 const log = logger.child({ module: "api.onboarding.method" });
 
@@ -75,6 +76,12 @@ export async function GET() {
 
 const postSchema = z.object({
   budgetMethod: z.enum(BUDGET_METHODS),
+  // Mobile records the welcome-step Terms checkbox here (no separate
+  // accept-terms step) so onboarding can complete ATOMICALLY when the method
+  // setup flow finishes — keeping onboarding_completed_at from lagging
+  // budget_setup.completed_at. Web omits it (consent already recorded at the
+  // Accounts step before the picker).
+  acceptedTerms: z.boolean().optional(),
 });
 
 export async function POST(req: NextRequest) {
@@ -105,6 +112,23 @@ export async function POST(req: NextRequest) {
 
     const core = openWriteSession(env.DB_CORE);
     await dbUpsertBudgetSetup(core, user.id, { budgetMethod: parsed.data.budgetMethod });
+    // Record the Terms acceptance now (mobile's welcome-step checkbox) so the
+    // method `complete` route can finish onboarding atomically. Idempotent +
+    // best-effort — never blocks method selection.
+    if (parsed.data.acceptedTerms) {
+      try {
+        await recordTermsAcceptanceIfMissing(core, user.id, {
+          ip:
+            req.headers.get("cf-connecting-ip") ??
+            req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
+            null,
+          ua: req.headers.get("user-agent")?.slice(0, 512) ?? null,
+          surface: "mobile_method_selection",
+        });
+      } catch (err) {
+        log.error("terms_record_failed", { userId: user.id, err });
+      }
+    }
     void auditAction({
       userId:       user.id,
       action:       "budget_setup.method.selected",

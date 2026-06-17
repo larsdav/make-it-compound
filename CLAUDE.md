@@ -906,7 +906,7 @@ BILLING_PROVIDER=                    # Optional. Unset = paddle. The only accept
 PADDLE_API_KEY=                      # Bearer token for the Paddle Billing REST API
 PADDLE_ENV=                          # "sandbox" (default) | "production" — selects api base URL
 PADDLE_WEBHOOK_SECRET=               # Notification-destination secret; verifies the Paddle-Signature HMAC on /api/webhooks/paddle (lib/billing/providers/paddle.ts)
-PADDLE_CLIENT_TOKEN=                 # Public client-side token for the /checkout Paddle.js overlay page (app/checkout)
+PADDLE_CLIENT_TOKEN=                 # Public client-side token for Paddle.js (@paddle/paddle-js). Used by the /checkout overlay page (app/checkout) AND the Paddle Retain init (components/billing/PaddleScript) mounted on the marketing homepage + the authenticated /app portal layout. A LIVE token authenticates both Billing and Retain; Retain features only load on live accounts. ALSO seeds the legacy ProfitWell engagement snippet in app/layout.tsx: the snippet's pw-auth token is derived as `paddletoken_${PADDLE_CLIENT_TOKEN}` (verified against the live profitwell.js request) so the raw-HTML snippet that Paddle's Retain engagement-snippet checker greps for (id="profitwell-js" + public.profitwell.com/js/profitwell.js, loader-only per Paddle's SPA guide) is present — no separate PROFITWELL_TOKEN var needed. Set per-env in wrangler.jsonc (prod `live_…`, dev `test_…`).
 PADDLE_MONTHLY_PRICE_ID=             # pri_… consumer monthly ($12/mo)
 PADDLE_ANNUAL_PRICE_ID=              # pri_… consumer annual ($120/yr)
 

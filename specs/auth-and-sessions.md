@@ -107,6 +107,26 @@ second factor. A short-lived KV profile cache backs the per-request gate.
    `onboarding_step_completed`, `onboarding_skipped`, `onboarding_completed`);
    `magic_link_sent` / `login_completed` / `logout` fire on the corresponding
    auth paths. Event→call-site map: docs/product-analytics.md.
+
+   **Completion ordering (web vs mobile) — `onboarding_completed_at` must never
+   lag `budget_setup.completed_at`.** Web stamps `onboarding_completed_at` at
+   the **Accounts step** (`completeOnboarding`), BEFORE budget-method setup, so
+   the picker → method flow → `/app` path is never gated. Mobile's flow is
+   inverted (separate routes: welcome → connect-bank → method picker → method
+   flow → celebration screen), so each budget-method `complete` route
+   (`/api/onboarding/<method>/complete`) ALSO finishes account onboarding via
+   the shared `markOnboardingComplete` ([lib/onboarding/complete.ts](../lib/onboarding/complete.ts))
+   — idempotent, and a no-op on web (already complete). Mobile records the
+   welcome-step Terms acceptance at **method selection** (`POST
+   /api/onboarding/method` `acceptedTerms`) so that helper's terms-gate passes;
+   the celebration screen's `POST /api/onboarding/complete` is then an
+   idempotent no-op. This closed the 2026-06-17 trap where a user (a coach)
+   finished budget setup but never tapped the celebration button, leaving
+   `budget_setup.completed_at` set + `onboarding_completed_at` null — re-entry
+   bounced the method picker (`setupComplete → /(app)`) against the onboarding
+   gate forever. The mobile `(app)` gate also exempts coaches from the consumer
+   wizard (mirror of the middleware coach bypass), and the picker routes a
+   not-yet-onboarded user to `/onboarding/complete` rather than `/(app)`.
 6. If an invite cookie is present, `/auth/callback` consumes it and redeems the
    coach/household invitation (see [coach-platform.md](coach-platform.md)).
 

@@ -91,6 +91,28 @@ export default async function RootLayout({
   // is the correct server-side default.
   const darkClass = isPortalPath && themeCookie === "dark" ? "dark" : "";
 
+  // Per-request CSP nonce — middleware forwards the full CSP (with
+  // `'nonce-<nonce>'` in script-src) on the request header (middleware.ts).
+  // We pull it back out so the literal Paddle.js <script> below carries the
+  // matching nonce and `strict-dynamic` allows it. Absent on any path the
+  // middleware doesn't CSP (then the tag is simply omitted — Paddle.js still
+  // loads via PaddleScript's client-side initializePaddle).
+  const cspNonce =
+    h.get("content-security-policy")?.match(/'nonce-([^']+)'/)?.[1] ?? "";
+
+  // ProfitWell/Retain engagement-snippet "pw-auth" token. Paddle derives it from
+  // the Paddle.js client token by prefixing `paddletoken_` — verified against
+  // the live profitwell.js request (PADDLE_CLIENT_TOKEN
+  // `live_355…` → `?auth=paddletoken_live_355…`). So we reuse the already-
+  // configured PADDLE_CLIENT_TOKEN (set per-env in wrangler.jsonc) rather than a
+  // separate secret. Paddle's Retain engagement-snippet checker greps the RAW
+  // HTML for the legacy ProfitWell snippet (`id="profitwell-js"` +
+  // public.profitwell.com/js/profitwell.js) and reports "snippet not found"
+  // otherwise, because paddle.js loads profitwell.js only at runtime — invisible
+  // to a raw-HTML grep. Empty token (unset) → snippet not rendered.
+  const paddleClientToken = process.env.PADDLE_CLIENT_TOKEN ?? "";
+  const profitwellToken = paddleClientToken ? `paddletoken_${paddleClientToken}` : "";
+
   return (
     <html lang="en" className={`${inter.variable} h-full ${darkClass}`.trim()} suppressHydrationWarning>
       <head>
@@ -107,6 +129,56 @@ export default async function RootLayout({
         <link rel="dns-prefetch" href="https://gateway.ai.cloudflare.com" />
       </head>
       <body className="min-h-full flex flex-col antialiased bg-brand-cream dark:bg-ink-900 text-brand-black dark:text-ink-50">
+        {/* Paddle.js (Paddle Retain) — emitted as a LITERAL <script src> tag in
+            the server-rendered HTML so Paddle's installation/snippet checker
+            (which fetches the page and greps the HTML for the paddle.js tag)
+            can detect it. NOTE: next/script `strategy="beforeInteractive"` does
+            NOT do this — Next renders it as a <link rel=preload> + a __next_s
+            bootstrap entry, with no literal <script src> tag, so the checker
+            found nothing (the cause of the "snippet checker is being blocked,
+            validate manually" report). A raw <script> renders verbatim in SSR
+            HTML. It carries the per-request CSP nonce so `strict-dynamic`
+            allows it (cdn.paddle.com is also in the script-src fallback for
+            older browsers). NO Subresource Integrity hash here — Paddle
+            mandates loading paddle.js directly from cdn.paddle.com and rolls
+            the file forward for security/feature updates, so a pinned
+            integrity= would break it on their next push; the nonce +
+            strict-dynamic CSP is the sanctioned protection. This sets
+            window.Paddle + window.PaddleBillingV1;
+            PaddleScript's client-side initializePaddle then reuses that global
+            (no double load) to Initialize with our token on the homepage + the
+            /app portal. `async` keeps it off the critical render path. */}
+        <script
+          src="https://cdn.paddle.com/paddle/v2/paddle.js"
+          nonce={cspNonce || undefined}
+          async
+        />
+        {/* ProfitWell / Paddle Retain engagement snippet — the LITERAL legacy
+            snippet Paddle's Retain engagement-snippet checker greps the raw HTML
+            for (`id="profitwell-js"` + data-pw-auth + the IIFE that loads
+            public.profitwell.com/js/profitwell.js). Per Paddle's SPA install
+            guide this loader goes ONCE on the root document with NO
+            `profitwell('start'…)` call — user identity is attached separately
+            after login (paddle.js's initializePaddle + pwCustomer already does
+            that on /app). Matches the documented snippet verbatim minus the
+            start call. Nonce-stamped so strict-dynamic permits the inline IIFE;
+            it then injects profitwell.js (allowed via strict-dynamic, with
+            public.profitwell.com in the script-src fallback). Rendered whenever
+            PADDLE_CLIENT_TOKEN is set (both envs). */}
+        {profitwellToken && (
+          <script
+            id="profitwell-js"
+            data-pw-auth={profitwellToken}
+            nonce={cspNonce || undefined}
+            dangerouslySetInnerHTML={{
+              __html:
+                "(function(i,s,o,g,r,a,m){i[o]=i[o]||function(){(i[o].q=i[o].q||[]).push(arguments)};" +
+                "a=s.createElement(g);m=s.getElementsByTagName(g)[0];a.async=1;a.src=r+'?auth='+" +
+                "s.getElementById(o+'-js').getAttribute('data-pw-auth');m.parentNode.insertBefore(a,m);" +
+                "})(window,document,'profitwell','script','https://public.profitwell.com/js/profitwell.js');",
+            }}
+          />
+        )}
         <a
           href="#main-content"
           className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[60] focus:px-4 focus:py-2 focus:bg-brand-black focus:text-white focus:rounded-lg focus:shadow-lg"

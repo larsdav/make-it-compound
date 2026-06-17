@@ -21,6 +21,7 @@ import { recordMigrationCompletionIfAny } from "@/lib/budget-methods/migration";
 import { trackBudgetSetupCompleted } from "@/lib/budget-methods/setup-analytics";
 import { sendClientSetupCompletedEmail } from "@/lib/email";
 import { requireBudgetOwner } from "@/lib/budget-methods/household";
+import { markOnboardingComplete } from "@/lib/onboarding/complete";
 
 const log = logger.child({ module: "api.onboarding.pay-yourself-first.complete" });
 
@@ -65,6 +66,18 @@ export async function POST() {
       void notifyCoach(user.id).catch((err) =>
         log.error("coach_notify_failed", { userId: user.id, err }),
       );
+    }
+
+    // Finishing budget setup also finishes ACCOUNT onboarding for a new user,
+    // so profiles.onboarding_completed_at can't lag budget_setup.completed_at
+    // (the drift that trapped a user mid-setup — 2026-06-17). Idempotent +
+    // best-effort: no-op when onboarding is already done or no Terms acceptance
+    // is on file yet (recorded at method selection); a failure never blocks
+    // budget completion. Web no-ops here (onboarding done at the Accounts step).
+    try {
+      await markOnboardingComplete(core, env, user.id, { source: "budget_setup_complete", userEmail: user.email });
+    } catch (err) {
+      log.error("onboarding_autocomplete_failed", { userId: user.id, err });
     }
 
     void auditAction({

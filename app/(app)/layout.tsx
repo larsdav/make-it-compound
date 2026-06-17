@@ -13,6 +13,7 @@ import TimezoneSync from "@/components/portal/TimezoneSync";
 import ServiceWorkerRegister from "@/components/pwa/ServiceWorkerRegister";
 import InstallPrompt from "@/components/pwa/InstallPrompt";
 import SessionFollowListener from "@/components/portal/SessionFollowListener";
+import { PaddleScript } from "@/components/billing/PaddleScript";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "app.layout" });
@@ -73,8 +74,35 @@ export default async function AppLayout({
   const coachBranding = await getBrandingForClient(user.id).catch(() => null);
   const coachLogoUrl = coachBranding?.logoR2Key ? r2Url(coachBranding.logoR2Key) : null;
 
+  // Paddle Retain on authenticated pages — enables in-app payment-recovery /
+  // term-optimization notifications and Retain's cancellation flows. Public
+  // client token + environment from runtime wrangler vars (same read as
+  // app/checkout). Best-effort; PaddleScript no-ops when the token is unset.
+  const paddleToken = process.env.PADDLE_CLIENT_TOKEN ?? "";
+  const paddleEnv: "sandbox" | "production" =
+    (process.env.PADDLE_ENV ?? "sandbox") === "production" ? "production" : "sandbox";
+
+  // Retain requires the viewer's Paddle CUSTOMER id (`ctm_…`) on authenticated
+  // pages to target in-app notifications/cancellation flows at the right
+  // customer. It's null until first checkout (free-trial users) — PaddleScript
+  // then inits without `pwCustomer`. Best-effort read; never blocks the layout.
+  let paddleCustomerId: string | null = null;
+  if (paddleToken) {
+    try {
+      const env = await getEnvAsync();
+      const sub = await env.DB_CORE
+        .prepare("SELECT billing_customer_ref FROM subscriptions WHERE user_id = ? LIMIT 1")
+        .bind(user.id)
+        .first<{ billing_customer_ref: string | null }>();
+      paddleCustomerId = sub?.billing_customer_ref ?? null;
+    } catch (err) {
+      log.error("paddle_customer_lookup_failed", { userId: user.id, err });
+    }
+  }
+
   return (
     <ThemeProvider initialTheme={initialTheme}>
+      <PaddleScript token={paddleToken} environment={paddleEnv} pwCustomerId={paddleCustomerId} />
       {/* Sidebar Link prefetch (Next's default) warms each route's loading
           boundary + shared shell into the router cache, so a click shows the
           loading.tsx skeleton instantly instead of waiting on a server

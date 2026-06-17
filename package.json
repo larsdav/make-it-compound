@@ -46,6 +46,7 @@
   "dependencies": {
     "@marsidev/react-turnstile": "^1.5.2",
     "@opennextjs/cloudflare": "^1.19.10",
+    "@paddle/paddle-js": "^1.6.4",
     "@sanity/icons": "^3.7.4",
     "@sanity/image-url": "^2.1.1",
     "@sanity/table": "^2.0.1",

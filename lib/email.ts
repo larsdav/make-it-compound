@@ -863,7 +863,20 @@ export function sendBankConnectionSuccessEmail(input: {
   email:           string;
   institutionName: string;
   accountCount:    number;
+  /**
+   * Stable Plaid item id. Folded into the idempotency key so each bank gets
+   * its own daily dedup slot — without it, connecting a second bank the same
+   * day reuses `bank-connected/<email>/<date>` with a different body
+   * (institution + account count), which Resend rejects. Falls back to a slug
+   * of the institution name.
+   */
+  itemId?:         string;
 }): Promise<void> {
+  const scope = (input.itemId ?? input.institutionName)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 64) || "bank";
   return billingEmail(
     input.email,
     `${input.institutionName} connected to ${SITE_NAME}`,
@@ -872,7 +885,7 @@ export function sendBankConnectionSuccessEmail(input: {
      <p style="margin:0 0 16px;font-size:15px;color:#5B7567;line-height:1.6">Your bank credentials are never sent to or stored by Compound — Plaid handles the connection. You can disconnect any time from your Accounts page.</p>`,
     `${SITE_URL}/app/accounts`,
     "View accounts",
-    `bank-connected/${input.email}/${new Date().toISOString().slice(0, 10)}`,
+    `bank-connected/${input.email}/${scope}/${new Date().toISOString().slice(0, 10)}`,
   );
 }
 
@@ -884,7 +897,20 @@ export function sendBankConnectionSuccessEmail(input: {
 export function sendBankReauthRequiredEmail(input: {
   email:           string;
   institutionName: string;
+  /**
+   * Stable Plaid item id. Folded into the idempotency key so each bank gets
+   * its own once-per-month dedup slot — without it, a second bank flipping to
+   * needs_reauth in the same month reuses `bank-reauth/<email>/<month>` with a
+   * different `institutionName` in the body, which Resend rejects ("request
+   * body was modified"). Falls back to a slug of the institution name.
+   */
+  itemId?:         string;
 }): Promise<void> {
+  const scope = (input.itemId ?? input.institutionName)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 64) || "bank";
   return billingEmail(
     input.email,
     `${SITE_NAME}: ${input.institutionName} needs a quick reconnect`,
@@ -893,7 +919,7 @@ export function sendBankReauthRequiredEmail(input: {
      <p style="margin:0 0 16px;font-size:15px;color:#5B7567;line-height:1.6">Reconnecting takes ~30 seconds and won't lose any of your data.</p>`,
     `${SITE_URL}/app/accounts`,
     "Reconnect now",
-    `bank-reauth/${input.email}/${new Date().toISOString().slice(0, 7)}`,
+    `bank-reauth/${input.email}/${scope}/${new Date().toISOString().slice(0, 7)}`,
   );
 }
 

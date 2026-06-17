@@ -269,6 +269,25 @@ Paddle never emits it — the trial-ending reminder email does not fire on Paddl
 - Both go through `provider.createCheckout` / `createPortalSession`, which
   return a hosted URL the client redirects to.
 
+### Paddle Retain (Paddle.js init for payment recovery)
+- `PaddleScript` ([components/billing/PaddleScript.tsx](../components/billing/PaddleScript.tsx))
+  calls `initializePaddle({ token: PADDLE_CLIENT_TOKEN, environment: PADDLE_ENV })`
+  so Paddle Retain (dunning, term-optimization, in-app cancellation flows) can
+  operate. No separate Retain script/key — a **live** client token authenticates
+  Billing AND Retain; Retain features only load on LIVE accounts (sandbox init is
+  a harmless no-op).
+- Mounted on **(a) the public homepage** ([app/(main)/page.tsx](../app/(main)/page.tsx)) —
+  standard init, no `pwCustomer` — so Retain emails can redirect back to a page
+  that completes a payment action; and **(b) the authenticated `/app` portal**
+  ([app/(app)/layout.tsx](../app/(app)/layout.tsx)) — which MUST pass
+  `pwCustomer: { id }` where `id` is the viewer's Paddle **customer** id
+  (`subscriptions.billing_customer_ref`, a `ctm_…` value — NOT our user id; other
+  ids don't work with Retain) so in-app recovery/cancellation notifications target
+  the right customer. Free-trial users have no customer ref yet → init omits
+  `pwCustomer` (tolerated). The read is best-effort and never blocks the layout.
+- **Gap:** the coach portal (`/coach`) does not yet mount `PaddleScript`; coach
+  Retain (`coach_subscriptions.billing_customer_ref`) is a tracked follow-up.
+
 ### Plan switch (upgrade/downgrade) — in-place, NOT via the portal
 - **Paddle's customer portal cannot switch plans — it only offers cancel.** So
   an already-subscribed customer/coach changes plan IN PLACE through a dedicated

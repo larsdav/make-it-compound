@@ -146,6 +146,7 @@ async function markNeedsReauth(plaidItemId: string, errorMessage: string, envArg
         void sendBankReauthRequiredEmail({
           email: user.email,
           institutionName: institution,
+          itemId: plaidItemId,
         }).catch((err) =>
           log.error("reauth_email_failed", { userId: item.user_id, plaidItemId, err }),
         );

@@ -770,12 +770,15 @@ export const api = {
     /** Method picker cards (locked custom carries `unavailableReason`). */
     picker: () => request<MethodPickerResponse>("/api/onboarding/method"),
     /** New-user selection — creates the budget_setup row (completed_at NULL).
-     *  Stable codes: method_unavailable | method_locked | already_complete |
-     *  owner_only. */
-    select: (budgetMethod: BudgetMethodWire) =>
+     *  `acceptedTerms` forwards the welcome-step checkbox so the server can
+     *  record consent now and finish onboarding atomically when method setup
+     *  completes (keeps onboarding_completed_at from lagging
+     *  budget_setup.completed_at). Stable codes: method_unavailable |
+     *  method_locked | already_complete | owner_only. */
+    select: (budgetMethod: BudgetMethodWire, acceptedTerms?: boolean) =>
       request<{ saved: boolean; budgetMethod: BudgetMethodWire }>("/api/onboarding/method", {
         method: "POST",
-        body: { budgetMethod },
+        body: { budgetMethod, acceptedTerms },
       }),
     /** Existing-user migration (welcome-back interstitial) — same gating as
      *  select but audited separately. */

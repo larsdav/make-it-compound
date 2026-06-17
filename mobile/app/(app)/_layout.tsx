@@ -67,7 +67,7 @@ function BootSkeleton() {
 }
 
 export default function AppLayout() {
-  const { session, isInitialized } = useSession();
+  const { session, isInitialized, isCoach } = useSession();
   const { profile, gate, staleLegalDocs, isLoading, isBootError, refetch } = useCurrentUser();
   const [pushRegistered, setPushRegistered] = useState(false);
 
@@ -101,8 +101,14 @@ export default function AppLayout() {
     return <LegalReacceptScreen staleDocs={staleLegalDocs} />;
   }
 
-  // New users finish onboarding before anything else.
-  if (profile && profile.onboardingCompletedAt === null) {
+  // New users finish onboarding before anything else — but coaches skip the
+  // CONSUMER wizard, mirroring the web middleware's coach bypass
+  // (middleware.ts "Onboarding gate"). Mobile has no /coach/onboarding
+  // plan-selection route, so an un-onboarded coach falls through to the
+  // subscription gate below (lapsed → Paywall) and the coach zone's own
+  // banner, never the consumer onboarding flow — which would force a coach
+  // through a completed-budget loop (2026-06-17 trapped-coach incident).
+  if (profile && profile.onboardingCompletedAt === null && !isCoach) {
     return <Redirect href="/onboarding/welcome" />;
   }
 
