@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
-import { revokeAllUserPlaidItems } from "@/lib/plaid/revoke";
+import { revokeOrphanedPlaidItems } from "@/lib/plaid/revoke";
 import { auditAction } from "@/lib/audit";
 
 async function assertAdmin(): Promise<string> {
@@ -27,16 +27,17 @@ async function assertAdmin(): Promise<string> {
 }
 
 /**
- * Manual revocation — admin confirms one or more orphans. Calls the shared
- * revoke helper, then marks every unresolved orphan row for the user as
- * resolved with the chosen resolution tag.
+ * Manual revocation — admin confirms one or more orphans. Revokes ONLY the
+ * Items flagged orphaned for this user (never their healthy, still-syncing
+ * banks — that was the 2026-06-17 incident), then marks every unresolved
+ * orphan row for the user as resolved with the chosen resolution tag.
  */
 export async function revokeOrphan(formData: FormData): Promise<void> {
   const actorId = await assertAdmin();
   const userId  = String(formData.get("userId") ?? "");
   if (!userId) throw new Error("Missing userId");
 
-  const result = await revokeAllUserPlaidItems(userId, "admin_orphan_cleanup");
+  const result = await revokeOrphanedPlaidItems(userId, "admin_orphan_cleanup");
 
   const env = await getEnvAsync();
   await env.DB_CORE

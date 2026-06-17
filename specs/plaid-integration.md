@@ -147,6 +147,17 @@ entitlement-lapsed users.
 - **"item not found" dead-letters** come from orphaned Items created by a failed
   initial link, not from account removal. The worker now skips them rather than
   retrying forever.
+- **Orphan resolution revokes ONLY the flagged Items.** `revokeOrphan` in the
+  admin tool calls `revokeOrphanedPlaidItems(userId)`
+  ([lib/plaid/revoke.ts](../lib/plaid/revoke.ts)) — which revokes only the
+  `plaid_items` referenced by that user's unresolved `plaid_orphaned_items`
+  rows, NOT `revokeAllUserPlaidItems`. A user can own orphaned Items AND healthy,
+  still-syncing banks; nuking everything was the 2026-06-17 incident (resolving
+  one orphan disconnected four live banks). The two detectors populate
+  `plaid_orphaned_items.plaid_item_id` differently — `stale-items.ts` stores
+  Plaid's external `item_id`, `cost-alerts.ts` the internal `id` (normalized to
+  `item_id` 2026-06-17 for new rows) — so the revoke matches a candidate on
+  EITHER column.
 - **Recurring streams** ($0.15/account) are merged into heuristic bill detection
   via `lib/recurring.ts enrichBillsWithPlaidStreams` — they augment, not replace,
   the heuristics. Webhook: `RECURRING_TRANSACTIONS:DEFAULT_UPDATE/HISTORICAL_UPDATE`

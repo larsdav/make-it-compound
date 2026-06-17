@@ -195,9 +195,12 @@ async function checkHouseholdPlaidCost(env: CostAlertEnv, alerts: Alert[]): Prom
  */
 async function detectOrphanedPlaidItems(env: CostAlertEnv, alerts: Alert[]): Promise<void> {
   const today = new Date().toISOString().slice(0, 10);
+  // Store Plaid's external `item_id` (NOT the internal pi.id) so this matches
+  // the stale-items detector — the orphan-resolution revoke matches on either,
+  // but keeping both detectors consistent avoids future drift.
   const res = await env.DB_CORE
     .prepare(
-      `SELECT pi.id AS plaid_item_id, pi.user_id, s.status AS subscription_status
+      `SELECT pi.item_id AS plaid_item_id, pi.user_id, s.status AS subscription_status
        FROM plaid_items pi
        JOIN subscriptions s ON s.user_id = pi.user_id
        WHERE pi.status = 'active'

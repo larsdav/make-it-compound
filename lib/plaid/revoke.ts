@@ -51,8 +51,67 @@ export async function revokeAllUserPlaidItems(
        WHERE user_id = ? AND status != 'disconnected'`,
     )
     .bind(userId)
-    .all<{ id: string; item_id: string; access_token_encrypted: string }>();
+    .all<PlaidItemRow>();
 
+  return revokeItems(env, userId, items ?? [], reason);
+}
+
+/**
+ * Revoke ONLY the Plaid Items a user has flagged as orphaned (the unresolved
+ * rows in `plaid_orphaned_items`) — never their healthy, still-syncing banks.
+ *
+ * This is the resolution path for the admin /admin/orphaned-items tool. It must
+ * NOT use revokeAllUserPlaidItems: a user can own both orphaned items AND
+ * healthy connected banks, and nuking everything is exactly the 2026-06-17
+ * incident where resolving one orphan disconnected four live banks.
+ *
+ * The orphan table's `plaid_item_id` column is populated inconsistently by the
+ * two detectors — stale-items.ts stores Plaid's external `item_id`, while
+ * cost-alerts.ts historically stored the internal `id`. We therefore match a
+ * candidate item if EITHER its internal `id` OR its Plaid `item_id` appears in
+ * the unresolved orphan set, so both formats resolve correctly.
+ */
+export async function revokeOrphanedPlaidItems(
+  userId: string,
+  reason: string,
+): Promise<RevokeAllResult> {
+  const env = await getEnvAsync();
+
+  const { results: items } = await env.DB_CORE
+    .prepare(
+      `SELECT id, item_id, access_token_encrypted FROM plaid_items
+       WHERE user_id = ? AND status != 'disconnected'
+         AND (
+           id IN (
+             SELECT plaid_item_id FROM plaid_orphaned_items
+             WHERE user_id = ? AND resolved_at IS NULL
+           )
+           OR item_id IN (
+             SELECT plaid_item_id FROM plaid_orphaned_items
+             WHERE user_id = ? AND resolved_at IS NULL
+           )
+         )`,
+    )
+    .bind(userId, userId, userId)
+    .all<PlaidItemRow>();
+
+  return revokeItems(env, userId, items ?? [], reason);
+}
+
+interface PlaidItemRow {
+  id: string;
+  item_id: string;
+  access_token_encrypted: string;
+}
+
+/** Shared revoke loop: Plaid /item/remove (best-effort) + local disconnect +
+ *  audit, for an already-selected set of items. */
+async function revokeItems(
+  env: Awaited<ReturnType<typeof getEnvAsync>>,
+  userId: string,
+  items: PlaidItemRow[],
+  reason: string,
+): Promise<RevokeAllResult> {
   if (!items || items.length === 0) {
     return { attempted: 0, revoked: 0, failed: 0, skippedDev: 0 };
   }
