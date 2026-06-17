@@ -203,6 +203,20 @@ export interface BillingProvider {
   scheduleCancelAtPeriodEnd(subscriptionRef: string): Promise<{ endsAt: string | null }>;
 
   /**
+   * Cancel a subscription IMMEDIATELY at the processor — no period-end grace.
+   * Used by ACCOUNT DELETION: the user/coach is being hard-deleted, so there's
+   * no "keep access until the period ends" — billing must stop now, before the
+   * local `subscriptions`/`coach_subscriptions` row (and its
+   * `billing_subscription_ref`) is wiped. MUST be idempotent: cancelling a
+   * subscription that is already cancelled, or one the processor no longer knows
+   * (404), is a no-op that resolves, NOT a throw — so a retried deletion step
+   * doesn't get stuck. Any other processor failure throws (the caller's durable
+   * retry handles it; deletion must not proceed to wipe the ref while the
+   * processor still bills).
+   */
+  cancelImmediately(subscriptionRef: string): Promise<void>;
+
+  /**
    * Switch the subscription's PLAN price IN PLACE (upgrade/downgrade), keeping
    * any other items (e.g. the seat add-on). The provider prorates per its own
    * rules — an active sub is charged/credited immediately; a trial defers to the

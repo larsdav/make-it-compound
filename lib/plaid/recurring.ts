@@ -186,6 +186,48 @@ async function categorizeStreamTransactions(
 }
 
 /**
+ * Delete every recurring_streams row tied to a set of internal account ids.
+ *
+ * Plaid recurring streams are scoped to a live Plaid Item — its stream_ids are
+ * item-scoped and only refreshed while that Item syncs. Once the Item is
+ * removed at Plaid (disconnect/revoke) its streams are orphaned forever: Plaid
+ * will never TOMBSTONE them (it no longer knows about them), so loadPlaidStreams
+ * keeps surfacing them as live bills. Worse, re-linking the same bank issues a
+ * NEW Item with NEW stream_ids while the repointed account keeps the same
+ * internal id — leaving the dead streams AND the fresh ones both active, which
+ * enrichBillsWithPlaidStreams renders as DUPLICATE subscriptions/bills.
+ *
+ * So whenever an account stops belonging to its current Item — on disconnect,
+ * and on re-link repoint — drop its streams. The next recurring sync repopulates
+ * a clean set from the live Item. Chunked at 90 to respect D1's bound-param cap.
+ */
+export async function deleteRecurringStreamsForAccounts(
+  userId:     string,
+  accountIds: string[],
+  env:        CompoundEnv,
+): Promise<number> {
+  const unique = Array.from(new Set(accountIds.filter(Boolean)));
+  if (unique.length === 0) return 0;
+  const ledger = ledgerForUser(userId, env);
+  let deleted = 0;
+  const CHUNK = 90;
+  for (let i = 0; i < unique.length; i += CHUNK) {
+    const batch = unique.slice(i, i + CHUNK);
+    const ph = batch.map(() => "?").join(",");
+    try {
+      const res = await ledger
+        .prepare(`DELETE FROM recurring_streams WHERE user_id = ? AND account_id IN (${ph})`)
+        .bind(userId, ...batch)
+        .run();
+      deleted += res.meta?.changes ?? 0;
+    } catch {
+      // Table may not exist pre-migration — degrade silently.
+    }
+  }
+  return deleted;
+}
+
+/**
  * Sync recurring streams for one Plaid item into recurring_streams.
  * Returns counts of upserted + tombstoned rows.
  */

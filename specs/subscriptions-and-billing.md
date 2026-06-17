@@ -14,8 +14,10 @@ consumer app and that households share one subscription.
   (`lib/billing` → `getBillingProvider()`), never a processor SDK directly.
   `BillingProvider` (`lib/billing/provider.ts`) owns BOTH seams: the OUTBOUND
   API surface — `resolvePriceRef`, `ensureCustomer`, `createCheckout`,
-  `createPortalSession`, `scheduleCancelAtPeriodEnd`, `pauseCollection`/
-  `resumeCollection`, `syncSeatQuantity` — AND the INBOUND webhook
+  `createPortalSession`, `scheduleCancelAtPeriodEnd`, `cancelImmediately`
+  (account-deletion only — cancels NOW, no period-end grace; idempotent on
+  already-cancelled/404), `pauseCollection`/`resumeCollection`,
+  `syncSeatQuantity` — AND the INBOUND webhook
   (`parseWebhook` → `CanonicalBillingEvent`), so the webhook handler dispatches
   on processor-neutral events and the provider owns all processor-specific
   signature verification + field extraction.
@@ -355,6 +357,14 @@ Paddle never emits it — the trial-ending reminder email does not fire on Paddl
   also send a native push to users with registered device tokens (Gap 12 —
   day 7 reuses the AI observation as the push body; day 30 is deliberately
   email-only; quiet-hours suppressed, not deferred).
+- **Account deletion cancels the processor subscription immediately.** Distinct
+  from in-app cancel (which schedules cancel-at-period-end and keeps the data):
+  the account-deletion workflow's `cancel-billing` step (`cancelBillingForUser`
+  → `provider.cancelImmediately`) cancels the consumer AND coach subscription at
+  the processor BEFORE the D1 rows (and `billing_subscription_ref`) are wiped.
+  Without it the processor keeps charging a deleted account and a re-signup
+  stacks a second subscription (2026-06-17 double-bill incident). See
+  [data-lifecycle-and-retention.md](data-lifecycle-and-retention.md).
 - **Resubscription restores everything within 12 months** — cancel never
   deletes data (only account deletion does); checkout from `/app/reactivate`
   or the billing page reactivates against the same user row and the webhook's

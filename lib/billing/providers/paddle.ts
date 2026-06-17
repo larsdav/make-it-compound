@@ -388,6 +388,26 @@ export class PaddleBillingProvider implements BillingProvider {
     return { endsAt: sub.scheduled_change?.effective_at ?? null };
   }
 
+  // effective_from=immediately cancels NOW (used by account deletion, before the
+  // local ref is wiped). Idempotent: a subscription that's already cancelled
+  // (paddleCode `subscription_update_when_canceled`) or one Paddle no longer
+  // knows (404) is treated as success so a retried deletion step doesn't wedge.
+  async cancelImmediately(subscriptionRef: string): Promise<void> {
+    try {
+      await paddleApi(`/subscriptions/${subscriptionRef}/cancel`, {
+        method: "POST",
+        body: JSON.stringify({ effective_from: "immediately" }),
+      });
+    } catch (err) {
+      const e = err as Error & { paddleCode?: string; status?: number };
+      if (e.status === 404 || e.paddleCode === "subscription_update_when_canceled") {
+        log.info("paddle_cancel_immediately_idempotent", { subscriptionRef, paddleCode: e.paddleCode, status: e.status });
+        return;
+      }
+      throw err;
+    }
+  }
+
   // Switch the plan price in place. Paddle PATCH replaces items[], so we GET the
   // current items, swap the PLAN item's price (keeping the seat add-on + its
   // quantity), and PATCH. Active sub → prorate immediately (charge/credit the

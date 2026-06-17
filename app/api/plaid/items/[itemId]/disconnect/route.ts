@@ -105,6 +105,19 @@ export async function POST(
     .bind(user.id, itemId)
     .all<{ id: string; name: string; mask: string | null }>();
 
+  // Drop this Item's recurring streams. The Item is gone at Plaid, so its
+  // streams can never refresh or TOMBSTONE — leaving them would surface ghost
+  // subscriptions/bills, and re-linking the bank would then double them up.
+  // Transactions are still retained as history (only streams are detection
+  // inputs for a now-dead Item).
+  try {
+    const acctIds = (acctRows.results ?? []).map((a) => a.id);
+    const { deleteRecurringStreamsForAccounts } = await import("@/lib/plaid/recurring");
+    await deleteRecurringStreamsForAccounts(user.id, acctIds, env);
+    const { invalidateRecurringCaches } = await import("@/lib/recurring");
+    await invalidateRecurringCaches(user.id, env);
+  } catch { /* best-effort — the 25h TTL backstops cache, streams retry next link */ }
+
   const ledger = ledgerForUser(user.id, env);
   const accounts: Array<{ id: string; name: string; mask: string | null; transactionCount: number }> = [];
   for (const a of acctRows.results ?? []) {

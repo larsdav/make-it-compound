@@ -69,6 +69,18 @@ them safe and cheap.
   backfill cron.
 - **Every AI call has a deterministic fallback.** An AI call MUST NEVER block page
   render or a critical path. On model failure, show a templated message.
+  - **Batch categorization retries once uncached, then degrades quietly.**
+    `runBatch` (`lib/ai/categorize.ts`) and `runMappingBatch`
+    (`lib/budget-methods/categorize-shared.ts`) both retry ONCE with the gateway
+    cache bypassed (`cacheTtlSec: 0`, charging one extra `recordAiCalls`) when the
+    model response is empty/truncated/unparseable — an empty response or a poisoned
+    cache entry is the common transient cause, not a code bug. If the retry also
+    fails, the batch's rows fall back to `category: null` (uncategorized — later
+    picked up by rules / lazy recategorization) and it is logged at **`log.warn`,
+    not `log.error`** so this designed, fully-handled degradation does NOT forward
+    to Sentry as an Issue (`log.error` forwards; `warn` is tail-only — see
+    [lib/log.ts](../lib/log.ts)). Watch the `plaid.categorize.*` metrics for the
+    rate. Never raise this back to `error` without a real unhandled failure.
 - **Privacy.** Financial data stays inside Cloudflare's network. Session notes are
   encrypted at rest before any AI summary is stored.
 - **Only the documented surfaces are wired.** The table below is the source of
@@ -140,8 +152,13 @@ Rules:
   `['method_not_implemented', method]`), so a Plan Ahead prompt regression
   surfaces separately from a zero-based one. The per-method categorizers
   additionally emit `['ai_confidence_degradation', method]` when a mapping
-  pass of ≥10 candidates writes zero mappings (systemic prompt failure, not
-  individual hard transactions). The `fingerprint` log field is honored by
+  pass of ≥10 candidates writes zero mappings AND the model actually ran
+  (systemic prompt failure, not individual hard transactions). Each
+  `mapTransactions*` mapper returns `{ results, aiRan }`; the alert is gated
+  on `aiRan` so a budget-exhausted skip (`budget_exhausted_skip` warn) or a
+  total batch failure (already logged as `batch_failed`) does not masquerade
+  as confidence degradation — degradation means "ran but nothing cleared the
+  threshold." The `fingerprint` log field is honored by
   both the consumer-worker capture path and `/__sentry-forward`
   (specs/budget-methods.md §Error states).
 - **Output shapes are method-agnostic** (`SessionPrepOutput` etc. in

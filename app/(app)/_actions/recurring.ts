@@ -180,11 +180,15 @@ export async function snoozeStaleSubscription(
   frequencyDays:   number | null,
 ) {
   if (!merchantKeySchema.safeParse(merchantKey).success) return { error: "Invalid merchant" };
-  if (!Number.isInteger(frequencyMonths) || frequencyMonths < 1 || frequencyMonths > 36) {
+  // Days-based cadences (weekly/biweekly) carry frequencyMonths=0 — the cadence
+  // lives in frequencyDays. Only range-check frequencyMonths when it's the
+  // active unit (no frequencyDays); otherwise 0 is valid and expected.
+  if (frequencyDays !== null) {
+    if (!Number.isInteger(frequencyDays) || frequencyDays < 1 || frequencyDays > 365) {
+      return { error: "Frequency must be 1-365 days" };
+    }
+  } else if (!Number.isInteger(frequencyMonths) || frequencyMonths < 1 || frequencyMonths > 36) {
     return { error: "Frequency must be 1-36 months" };
-  }
-  if (frequencyDays !== null && (!Number.isInteger(frequencyDays) || frequencyDays < 1 || frequencyDays > 365)) {
-    return { error: "Frequency must be 1-365 days" };
   }
   const user = await requireRequestUser();
   const { env }  = await getDbs();

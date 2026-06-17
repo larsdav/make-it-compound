@@ -43,10 +43,11 @@ const bodySchema = z.object({
   op: z.enum(["exclude", "clear", "set_frequency", "snooze_stale"]),
   /**
    * set_frequency: 1–24 months, mutually exclusive with frequencyDays.
-   * snooze_stale: REQUIRED (1–36) — the merchant's known cadence; the snooze
-   * window is derived from it (gap × 1.5 + 7 days), matching the web action.
+   * snooze_stale: the merchant's known cadence (0–36); 0 is the sentinel for a
+   * days-based cadence carried in frequencyDays (weekly/biweekly subs). The
+   * snooze window is derived from it (gap × 1.5 + 7 days), matching the web action.
    */
-  frequencyMonths: z.number().int().min(1).max(36).optional(),
+  frequencyMonths: z.number().int().min(0).max(36).optional(),
   /** set_frequency: 1–366 days (7 = weekly, 14 = biweekly). snooze_stale: optional day-based cadence. */
   frequencyDays: z.number().int().min(1).max(366).optional(),
 });
@@ -70,11 +71,16 @@ export async function POST(request: NextRequest): Promise<Response> {
   }
   // set_frequency keeps its original 1–24 month pin range (the wider schema
   // bound exists for snooze_stale, which accepts up to 36 like the web action).
-  if (op === "set_frequency" && frequencyMonths !== undefined && frequencyMonths > 24) {
+  // A months pin of 0 is meaningless — only snooze_stale tolerates 0 (it's the
+  // sentinel for a days-based cadence carried in frequencyDays).
+  if (op === "set_frequency" && frequencyMonths !== undefined && (frequencyMonths < 1 || frequencyMonths > 24)) {
     return apiError(400, "Cadence pins go up to 24 months.", { code: "invalid_frequency" });
   }
-  if (op === "snooze_stale" && frequencyMonths === undefined) {
-    return apiError(400, "frequencyMonths is required to snooze.", { code: "invalid_frequency" });
+  // snooze_stale derives its window from whatever cadence the caller knows.
+  // Weekly/biweekly subs send frequencyMonths=0 + frequencyDays — accept either
+  // unit, but require at least one.
+  if (op === "snooze_stale" && frequencyMonths === undefined && frequencyDays === undefined) {
+    return apiError(400, "A cadence (frequencyMonths or frequencyDays) is required to snooze.", { code: "invalid_frequency" });
   }
 
   const env = await getEnvAsync();
@@ -84,7 +90,7 @@ export async function POST(request: NextRequest): Promise<Response> {
     } else if (op === "clear") {
       await clearRecurringOverride(user.id, merchantKey, env);
     } else if (op === "snooze_stale") {
-      await setStaleSnoozed(user.id, merchantKey, frequencyMonths as number, frequencyDays ?? null, env);
+      await setStaleSnoozed(user.id, merchantKey, frequencyMonths ?? 0, frequencyDays ?? null, env);
       void auditAction({
         userId:       user.id,
         action:       "recurring.override_set",

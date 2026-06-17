@@ -58,6 +58,7 @@ const STEP_CONFIG: WorkflowStepConfig = {
 
 interface LookupResult { exists: boolean; email: string | null }
 interface RevokeResult { revoked: number; failed: number }
+interface CancelBillingResult { cancelled: number; skipped: number }
 interface AuthResult   { idempotent: boolean }
 interface OkResult     { ok: true }
 
@@ -80,6 +81,14 @@ export class AccountDeletionWorkflow extends WorkflowEntrypoint<AccountDeletionW
       callStep<RevokeResult>(this.env, "revoke-plaid", { userId }),
     );
     log.info("deletion_step_plaid_revoked", { userId, revoked: revoke.revoked, failed: revoke.failed });
+
+    // MUST precede delete-d1: cancelling the processor subscription needs the
+    // billing_subscription_ref that delete-d1 wipes. Skipping this is what let a
+    // deleted account keep getting billed (2026-06-17 double-bill incident).
+    const billing = await step.do<CancelBillingResult>("cancel-billing", STEP_CONFIG, async () =>
+      callStep<CancelBillingResult>(this.env, "cancel-billing", { userId }),
+    );
+    log.info("deletion_step_billing_cancelled", { userId, cancelled: billing.cancelled, skipped: billing.skipped });
 
     await step.do<OkResult>("delete-ai-embeddings", STEP_CONFIG, async () => {
       await callStep(this.env, "delete-embeddings", { userId });

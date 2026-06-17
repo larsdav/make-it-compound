@@ -15,6 +15,7 @@ import { createAdminClient } from "@/lib/auth/admin";
 import { ledgerForUser } from "@/lib/db/ledger";
 import { getEnvAsync } from "@/lib/cf-context";
 import { revokeAllUserPlaidItems } from "@/lib/plaid/revoke";
+import { getBillingProvider } from "@/lib/billing";
 import { sendDeletionScheduledEmail, sendDeletionCompletedEmail } from "@/lib/email";
 import { auditAction } from "@/lib/audit";
 import { invalidateProfileCache } from "@/lib/subscription";
@@ -168,6 +169,68 @@ export async function revokePlaidForUser(userId: string): Promise<{ revoked: num
   return { revoked: r.revoked, failed: r.failed };
 }
 
+/**
+ * Step 2b: cancel any live processor subscription IMMEDIATELY, BEFORE the local
+ * `billing_subscription_ref` is wiped by deleteUserD1Rows.
+ *
+ * WHY THIS EXISTS: account deletion previously revoked Plaid and wiped the
+ * `subscriptions` row but never told the billing processor to stop charging.
+ * The processor kept billing the card; re-signing up then created a SECOND live
+ * subscription — the user saw a double bill (2026-06-17 incident). Cancellation
+ * MUST happen here, while we still hold the ref, and immediately (the user is
+ * being hard-deleted — there is no period-end grace to honor).
+ *
+ * The user may hold a consumer sub (`subscriptions.user_id`) AND a coach sub
+ * (`coach_subscriptions.coach_id` = the same id), so both are cancelled.
+ *
+ * Idempotency / failure policy (mirrors revokePlaidForUser):
+ *   • No ref (no sub, already-cancelled, or pre-launch with billing unconfigured)
+ *     → nothing to do.
+ *   • Provider cancel is itself idempotent (already-cancelled / 404 → no-op).
+ *   • A genuine processor failure on a live ref THROWS so the workflow step
+ *     retries and never proceeds to wipe the ref while the processor still bills.
+ *   • If billing is entirely unconfigured (getBillingProvider throws) yet a ref
+ *     exists, we log loudly and skip rather than permanently brick the deletion
+ *     — a configured prod always has the provider; this guards pre-launch/dev.
+ */
+export async function cancelBillingForUser(userId: string): Promise<{ cancelled: number; skipped: number }> {
+  const env = await getEnvAsync();
+
+  const [consumer, coach] = await Promise.all([
+    env.DB_CORE
+      .prepare("SELECT billing_subscription_ref FROM subscriptions WHERE user_id = ? AND status != 'cancelled' LIMIT 1")
+      .bind(userId)
+      .first<{ billing_subscription_ref: string | null }>(),
+    env.DB_CORE
+      .prepare("SELECT billing_subscription_ref FROM coach_subscriptions WHERE coach_id = ? AND status != 'cancelled' LIMIT 1")
+      .bind(userId)
+      .first<{ billing_subscription_ref: string | null }>(),
+  ]);
+
+  const refs = [consumer?.billing_subscription_ref, coach?.billing_subscription_ref].filter(
+    (r): r is string => typeof r === "string" && r.length > 0,
+  );
+  if (refs.length === 0) return { cancelled: 0, skipped: 0 };
+
+  let provider: ReturnType<typeof getBillingProvider>;
+  try {
+    provider = getBillingProvider();
+  } catch (err) {
+    // Billing not configured but a ref exists — don't brick deletion. Loud log
+    // so ops can cancel the orphaned subscription by hand.
+    log.error("cancel_billing_provider_unconfigured", { userId, refs, err });
+    return { cancelled: 0, skipped: refs.length };
+  }
+
+  let cancelled = 0;
+  for (const ref of refs) {
+    await provider.cancelImmediately(ref);
+    cancelled++;
+  }
+  log.info("cancel_billing_done", { userId, cancelled });
+  return { cancelled, skipped: 0 };
+}
+
 /** Step 3: no-op — transaction Vectorize pipeline removed. */
 export async function deleteUserVectorizeEmbeddings(_userId: string): Promise<{ count: number }> {
   return { count: 0 };
@@ -305,6 +368,9 @@ export async function hardDeleteUser(userId: string): Promise<HardDeleteResult> 
       `Resolve at /admin/orphaned-items and rerun.`,
     );
   }
+  // Cancel any live processor subscription BEFORE deleteUserD1Rows wipes the
+  // ref — otherwise the processor keeps billing a user that no longer exists.
+  await cancelBillingForUser(userId);
   await deleteUserVectorizeEmbeddings(userId);
   await signOutUserSessions(userId);
   await deleteUserD1Rows(userId);

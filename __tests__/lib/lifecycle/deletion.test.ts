@@ -40,10 +40,20 @@ jest.mock("@/lib/email", () => ({
 
 jest.mock("@/lib/audit", () => ({ auditAction: jest.fn() }));
 
+const mockCancelImmediately = jest.fn(async () => undefined);
+let billingProviderThrows = false;
+jest.mock("@/lib/billing", () => ({
+  getBillingProvider: () => {
+    if (billingProviderThrows) throw new Error("billing not configured");
+    return { cancelImmediately: mockCancelImmediately };
+  },
+}));
+
 import {
   scheduleDeletion,
   cancelDeletion,
   hardDeleteUser,
+  cancelBillingForUser,
   deleteUserD1Rows,
   findDueDeletions,
 } from "@/lib/lifecycle/deletion";
@@ -51,6 +61,8 @@ import { sendDeletionScheduledEmail, sendDeletionCompletedEmail } from "@/lib/em
 
 // D1 mailbox
 let profileRow: { deletion_scheduled_at: string | null } | null = null;
+let subscriptionRow: { billing_subscription_ref: string | null } | null = null;
+let coachSubscriptionRow: { billing_subscription_ref: string | null } | null = null;
 let ledgerTxIds: { id: string }[] = [];
 let dueDeletionIds: { id: string }[] = [];
 
@@ -63,6 +75,9 @@ beforeEach(() => {
   authUser = null;
   deleteUserError = null;
   profileRow = null;
+  subscriptionRow = null;
+  coachSubscriptionRow = null;
+  billingProviderThrows = false;
   ledgerTxIds = [];
   dueDeletionIds = [];
   coreCalls = [];
@@ -84,6 +99,8 @@ beforeEach(() => {
     });
     stmt.first.mockImplementation(async () => {
       if (lastCall.sql.includes("FROM profiles")) return profileRow;
+      if (lastCall.sql.includes("FROM coach_subscriptions")) return coachSubscriptionRow;
+      if (lastCall.sql.includes("FROM subscriptions")) return subscriptionRow;
       return null;
     });
     stmt.all.mockImplementation(async () => {
@@ -215,6 +232,39 @@ describe("hardDeleteUser", () => {
     authUser = { id: "user-1", email: "a@b.co" };
     deleteUserError = { message: "DB connection refused" };
     await expect(hardDeleteUser("user-1")).rejects.toThrow(/connection refused/);
+  });
+});
+
+describe("cancelBillingForUser", () => {
+  it("does nothing when the user has no active subscription", async () => {
+    subscriptionRow = null;
+    coachSubscriptionRow = null;
+    const r = await cancelBillingForUser("user-1");
+    expect(r).toEqual({ cancelled: 0, skipped: 0 });
+    expect(mockCancelImmediately).not.toHaveBeenCalled();
+  });
+
+  it("cancels both a consumer AND a coach subscription immediately", async () => {
+    subscriptionRow = { billing_subscription_ref: "sub_consumer" };
+    coachSubscriptionRow = { billing_subscription_ref: "sub_coach" };
+    const r = await cancelBillingForUser("user-1");
+    expect(r).toEqual({ cancelled: 2, skipped: 0 });
+    expect(mockCancelImmediately).toHaveBeenCalledWith("sub_consumer");
+    expect(mockCancelImmediately).toHaveBeenCalledWith("sub_coach");
+  });
+
+  it("propagates a real provider cancel failure so the workflow step retries", async () => {
+    subscriptionRow = { billing_subscription_ref: "sub_consumer" };
+    mockCancelImmediately.mockRejectedValueOnce(new Error("paddle 500"));
+    await expect(cancelBillingForUser("user-1")).rejects.toThrow(/paddle 500/);
+  });
+
+  it("skips (does not throw) when billing is unconfigured but a ref exists", async () => {
+    subscriptionRow = { billing_subscription_ref: "sub_consumer" };
+    billingProviderThrows = true;
+    const r = await cancelBillingForUser("user-1");
+    expect(r).toEqual({ cancelled: 0, skipped: 1 });
+    expect(mockCancelImmediately).not.toHaveBeenCalled();
   });
 });
 

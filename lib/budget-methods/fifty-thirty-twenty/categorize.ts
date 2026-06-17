@@ -69,15 +69,21 @@ export async function mapTransactionsToBuckets(
   env: CompoundEnv,
   transactions: FiftyThirtyTwentyPromptTxn[],
   categories: FiftyThirtyTwentyPromptCategory[],
-): Promise<Map<string, FiftyThirtyTwentyMappingResult>> {
+): Promise<{ results: Map<string, FiftyThirtyTwentyMappingResult>; aiRan: boolean }> {
+  // aiRan distinguishes "the model ran and produced a confident-free result"
+  // (a real degradation signal) from "the model never ran" — budget exhausted
+  // or every batch threw (already logged as batch_failed). The caller gates
+  // the Gap-7 ai_confidence_degradation alert on it to avoid false positives.
   const results = new Map<string, FiftyThirtyTwentyMappingResult>();
   for (const t of transactions) results.set(t.id, { bucket: null, categoryId: null, confidence: 0 });
-  if (transactions.length === 0) return results;
+  if (transactions.length === 0) return { results, aiRan: false };
 
   if (await aiBudgetExhausted(env)) {
     log.warn("budget_exhausted_skip", { skipped: transactions.length });
-    return results;
+    return { results, aiRan: false };
   }
+
+  let aiRan = false;
 
   const toMap = transactions.slice(0, MAX_PER_CALL);
   const validCategoryIds = new Set(categories.map((c) => c.id));
@@ -91,6 +97,7 @@ export async function mapTransactionsToBuckets(
         prompt:         buildFiftyThirtyTwentyMappingPrompt(batch, categories),
         responseFormat: FIFTY_THIRTY_TWENTY_RESPONSE_FORMAT,
       });
+      aiRan = true; // the model call returned (vs. threw / was skipped)
 
       for (const item of parsed) {
         if (!item || typeof item !== "object") continue;
@@ -118,7 +125,7 @@ export async function mapTransactionsToBuckets(
     }
   }));
 
-  return results;
+  return { results, aiRan };
 }
 
 /**
@@ -162,7 +169,7 @@ export async function mapUnmappedToBuckets(
   if (remaining.length > 0 && !(await isAiOptedOut(userId, env))) {
     const categories = await dbListFiftyThirtyTwentyCategories(env.DB_CORE, userId);
 
-    const mapped = await mapTransactionsToBuckets(
+    const { results: mapped, aiRan } = await mapTransactionsToBuckets(
       env,
       remaining.map((t) => ({ id: t.id, merchant: t.merchant, amountCents: t.amountCents })),
       categories.map((c) => ({ id: c.id, bucket: c.bucket, name: c.name })),
@@ -171,9 +178,12 @@ export async function mapUnmappedToBuckets(
     for (const [txnId, r] of mapped) {
       if (r.bucket) inserts.push({ transactionId: txnId, bucket: r.bucket, categoryId: r.categoryId });
     }
-    // Systemic-degradation signal (Gap 7): a sizeable pass where NOTHING met
-    // the confidence threshold — grouped per method in Sentry. (No merchants.)
-    if (remaining.length >= 10 && inserts.length === 0) {
+    // Systemic-degradation signal (Gap 7): a sizeable pass where the model RAN
+    // but NOTHING met the confidence threshold. Gated on aiRan so
+    // budget-exhaustion and total batch failure (already logged as
+    // budget_exhausted_skip / batch_failed) don't masquerade as degradation.
+    // Grouped per method in Sentry. (No merchants.)
+    if (aiRan && remaining.length >= 10 && inserts.length === 0) {
       log.error("ai_confidence_degradation", {
         userId, attempted: remaining.length,
         err: new Error("50/30/20 mapping pass wrote 0 mappings"),

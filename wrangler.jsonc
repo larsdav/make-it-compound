@@ -188,7 +188,13 @@
 		"head_sampling_rate": 1,
 		"logs": {
 			"enabled": true,
-			"invocation_logs": true,
+			// invocation_logs OFF for the Sentry forward: the auto per-request
+			// "GET/POST <url>" line was flooding Sentry's Logs product with one
+			// info entry per page load / RSC prefetch / token poll (no error
+			// signal). Cloudflare's own Observability dashboard still keeps the
+			// full request logs for tail debugging; explicit console/structured
+			// logs and error issues (lib/log.ts forwardToSentry) are unaffected.
+			"invocation_logs": false,
 			"destinations": ["sentry-logs"]
 		},
 		"traces": {
@@ -412,7 +418,7 @@
 				// to the same Sentry endpoints as prod for dev-side visibility.
 				"enabled": true,
 				"head_sampling_rate": 0.1,
-				"logs": { "enabled": true, "invocation_logs": true, "destinations": ["sentry-logs"] },
+				"logs": { "enabled": true, "invocation_logs": false, "destinations": ["sentry-logs"] },
 				"traces": { "enabled": true, "persist": false, "head_sampling_rate": 0.01, "destinations": ["sentry-traces"] }
 			},
 			"limits": { "cpu_ms": 15000 },

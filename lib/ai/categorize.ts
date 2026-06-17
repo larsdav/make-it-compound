@@ -281,17 +281,31 @@ async function runBatch(
 ): Promise<void> {
   let rawResponse: ModelResponse["response"] = "";
   try {
-    const out = (await env.AI.run(MODEL, {
-      messages:        [{ role: "user", content: buildPrompt(batch, validCategories, safeExamples) }],
-      // A full BATCH_SIZE batch is ~20 objects × ~40-60 tokens ≈ 1,000-1,200
-      // tokens of JSON; the old 600 cap truncated mid-array and produced the
-      // "no parseable JSON" failures. 1,400 leaves headroom for the longest batch.
-      max_tokens:      1400,
-      response_format: RESPONSE_FORMAT,
-    }, aiRunGatewayOpts("categorize", 60 * 60 * 24 * 7))) as ModelResponse;
-    rawResponse = out.response ?? "";
+    const prompt = buildPrompt(batch, validCategories, safeExamples);
+    const run = async (cacheTtlSec: number): Promise<ModelResponse["response"]> => {
+      const out = (await env.AI.run(MODEL, {
+        messages:        [{ role: "user", content: prompt }],
+        // A full BATCH_SIZE batch is ~20 objects × ~40-60 tokens ≈ 1,000-1,200
+        // tokens of JSON; the old 600 cap truncated mid-array and produced the
+        // "no parseable JSON" failures. 1,400 leaves headroom for the longest batch.
+        max_tokens:      1400,
+        response_format: RESPONSE_FORMAT,
+      }, aiRunGatewayOpts("categorize", cacheTtlSec))) as ModelResponse;
+      return out.response ?? "";
+    };
 
-    const parsed = tryExtractJsonArray(rawResponse);
+    rawResponse = await run(60 * 60 * 24 * 7);
+    let parsed = tryExtractJsonArray(rawResponse);
+    if (!parsed) {
+      // An empty/truncated response (Workers AI hiccup) or a poisoned gateway
+      // cache entry both surface here. Retry ONCE with the cache bypassed
+      // before giving up — parity with runMappingBatch in
+      // lib/budget-methods/categorize-shared.ts. The caller pre-recorded one
+      // call per batch; charge the extra retry call here.
+      await recordAiCalls(env, 1);
+      rawResponse = await run(0);
+      parsed = tryExtractJsonArray(rawResponse);
+    }
     if (!parsed) throw new Error("no parseable JSON in response");
 
     for (const item of parsed) {
@@ -315,7 +329,15 @@ async function runBatch(
     // Do NOT log merchant names or the raw model response — both echo real
     // merchant strings (financial PII) into Worker logs. Size + the parse
     // error name is enough to triage a malformed-JSON batch.
-    log.error("batch_failed", {
+    //
+    // WARN, not ERROR: a failed batch is a designed, fully-handled
+    // degradation — the rows below fall back to category=null (uncategorized,
+    // later picked up by rules / lazy recategorization), the sync continues,
+    // and we already retried uncached above. error-level forwards to Sentry as
+    // an Issue (lib/log.ts), which turned this transient Workers AI hiccup into
+    // recurring noise; warn keeps it in `wrangler tail` without an Issue. The
+    // plaid.categorize.* metrics track AI coverage if the rate needs watching.
+    log.warn("batch_failed", {
       size: batch.length,
       rawLength: typeof rawResponse === "string" ? rawResponse.length : undefined,
       err,

@@ -72,15 +72,21 @@ export async function mapTransactionsToCustomBuckets(
   env: CompoundEnv,
   transactions: CustomPromptTxn[],
   buckets: CustomPromptBucket[],
-): Promise<Map<string, CustomMappingResult>> {
+): Promise<{ results: Map<string, CustomMappingResult>; aiRan: boolean }> {
+  // aiRan distinguishes "the model ran and produced a confident-free result"
+  // (a real degradation signal) from "the model never ran" — budget exhausted
+  // or every batch threw (already logged as batch_failed). The caller gates
+  // the Gap-7 ai_confidence_degradation alert on it to avoid false positives.
   const results = new Map<string, CustomMappingResult>();
   for (const t of transactions) results.set(t.id, { bucketId: null, confidence: 0 });
-  if (transactions.length === 0 || buckets.length === 0) return results;
+  if (transactions.length === 0 || buckets.length === 0) return { results, aiRan: false };
 
   if (await aiBudgetExhausted(env)) {
     log.warn("budget_exhausted_skip", { skipped: transactions.length });
-    return results;
+    return { results, aiRan: false };
   }
+
+  let aiRan = false;
 
   const toMap = transactions.slice(0, MAX_PER_CALL);
   const bucketById = new Map(buckets.map((b) => [b.id, b]));
@@ -95,6 +101,7 @@ export async function mapTransactionsToCustomBuckets(
         prompt:  buildCustomMappingPrompt(batch, buckets),
         responseFormat,
       });
+      aiRan = true; // the model call returned (vs. threw / was skipped)
 
       for (const item of parsed) {
         if (!item || typeof item !== "object") continue;
@@ -130,7 +137,7 @@ export async function mapTransactionsToCustomBuckets(
     }
   }));
 
-  return results;
+  return { results, aiRan };
 }
 
 /**
@@ -185,7 +192,7 @@ export async function mapUnmappedToCustomBuckets(
   // AI opt-out (Privacy Policy §9) — transactions stay unmapped for manual review.
   const inserts: Array<{ transactionId: string; bucketId: string; confidence: number; source: CustomMappingSource }> = [];
   if (remaining.length > 0 && !(await isAiOptedOut(userId, env))) {
-    const mapped = await mapTransactionsToCustomBuckets(
+    const { results: mapped, aiRan } = await mapTransactionsToCustomBuckets(
       env,
       remaining.map((t) => ({ id: t.id, merchant: t.merchant, amountCents: t.amountCents })),
       buckets,
@@ -194,9 +201,12 @@ export async function mapUnmappedToCustomBuckets(
     for (const [txnId, r] of mapped) {
       if (r.bucketId) inserts.push({ transactionId: txnId, bucketId: r.bucketId, confidence: r.confidence, source });
     }
-    // Systemic-degradation signal (Gap 7): a sizeable pass where NOTHING met
-    // the confidence threshold — grouped per method in Sentry. (No merchants.)
-    if (remaining.length >= 10 && inserts.length === 0) {
+    // Systemic-degradation signal (Gap 7): a sizeable pass where the model RAN
+    // but NOTHING met the confidence threshold. Gated on aiRan so
+    // budget-exhaustion and total batch failure (already logged as
+    // budget_exhausted_skip / batch_failed) don't masquerade as degradation.
+    // Grouped per method in Sentry. (No merchants.)
+    if (aiRan && remaining.length >= 10 && inserts.length === 0) {
       log.error("ai_confidence_degradation", {
         userId, attempted: remaining.length,
         err: new Error("custom mapping pass wrote 0 mappings"),

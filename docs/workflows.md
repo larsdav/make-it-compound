@@ -201,8 +201,9 @@ user; the longest real step (Plaid revocation) is bounded to ~10s × items.
 ### Step-by-step
 
 ```
-lookup-user → revoke-plaid-tokens → delete-ai-embeddings → revoke-sessions
-  → delete-d1-data → delete-supabase-auth → send-confirmation-email
+lookup-user → revoke-plaid-tokens → cancel-billing → delete-ai-embeddings
+  → revoke-sessions → delete-d1-data → delete-supabase-auth
+  → send-confirmation-email
 ```
 
 Every step is one bearer-authed `fetch` over `MAIN_APP` into the dispatcher
@@ -216,6 +217,7 @@ Every step is one bearer-authed `fetch` over `MAIN_APP` into the dispatcher
       │                         │◀─── { exists, email } ───│                            │
       │                         │ exists=false → return early (user_not_found)          │
       │                         │ revoke-plaid-tokens ────▶│ revokePlaidForUser ───────▶│ Plaid (stop billing)
+      │                         │ cancel-billing ─────────▶│ cancelBillingForUser ─────▶│ Paddle (cancel sub now)
       │                         │ delete-ai-embeddings ───▶│ (no-op)                     │
       │                         │ revoke-sessions ────────▶│ signOutUserSessions ──────▶│ Supabase
       │                         │ delete-d1-data ─────────▶│ deleteUserD1Rows ─────────▶│ core ⇒cascade, ledger, sessions
@@ -227,6 +229,7 @@ Every step is one bearer-authed `fetch` over `MAIN_APP` into the dispatcher
 |---|---|---|---|
 | `lookup-user` | `lookup` | `lookupAuthUserForDeletion` | Supabase admin `getUserById`; returns `{ exists, email }`. **If `exists === false` the workflow returns early** (`user_not_found`) — already deleted. |
 | `revoke-plaid-tokens` | `revoke-plaid` | `revokePlaidForUser` | Revokes every Plaid item (`revokeAllUserPlaidItems`, reason `account_deletion`). Idempotent — already-disconnected items skipped. Returns `{ revoked, failed }`. Stops the per-account billing. |
+| `cancel-billing` | `cancel-billing` | `cancelBillingForUser` | Cancels the consumer + coach processor subscription IMMEDIATELY (`provider.cancelImmediately`) **before** `delete-d1-data` wipes `billing_subscription_ref`. Idempotent (already-cancelled/404 → no-op); a real processor failure throws so the step retries. Unconfigured billing with a live ref logs + skips. Returns `{ cancelled, skipped }`. Prevents the post-deletion double-bill (2026-06-17). |
 | `delete-ai-embeddings` | `delete-embeddings` | `deleteUserVectorizeEmbeddings` | Currently a **no-op** (`{ count: 0 }`) — the transaction Vectorize pipeline was removed. Kept as a step so the sequence + history stay stable. |
 | `revoke-sessions` | `sign-out` | `signOutUserSessions` | Supabase admin `signOut(userId, "global")` — kills every active session. Idempotent; logs and swallows errors. |
 | `delete-d1-data` | `delete-d1` | `deleteUserD1Rows` | Wipes user rows across the D1 DBs (see below). **Throws on any per-DB failure** so the step retries — never proceeds to the auth delete with rows still present. |

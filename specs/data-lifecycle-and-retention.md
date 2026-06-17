@@ -10,9 +10,22 @@ deletion fully erases a user; bank disconnection erases that bank's data.
 ## Invariants
 
 - **Account deletion is a complete erase, in order.** (1) revoke all sessions,
-  (2) revoke all Plaid access tokens via `revokeAllUserPlaidItems`, (3) delete all
+  (2) revoke all Plaid access tokens via `revokeAllUserPlaidItems`,
+  (2b) **cancel any live billing-processor subscription IMMEDIATELY via
+  `cancelBillingForUser` → `provider.cancelImmediately`**, (3) delete all
   transactions/accounts/financial data, (4) delete the user record, (5) confirm no
   orphaned records remain. Driven by the account-deletion workflow.
+- **Billing cancellation MUST precede the D1 wipe.** Step 2b cancels the
+  consumer (`subscriptions.user_id`) AND coach (`coach_subscriptions.coach_id`)
+  subscription at the processor BEFORE step 3 deletes the row holding
+  `billing_subscription_ref`. Omitting it is what let a deleted account keep
+  getting charged — re-signing up then created a SECOND live subscription and a
+  double bill (2026-06-17 incident). `cancelImmediately` is idempotent
+  (already-cancelled / 404 → no-op); a genuine processor failure throws so the
+  durable workflow step retries instead of wiping the ref while billing
+  continues. If billing is entirely unconfigured (pre-launch) yet a ref exists,
+  the step logs `cancel_billing_provider_unconfigured` and skips rather than
+  bricking deletion.
 - **The grace-period drain is cron-driven.** `/api/account/delete` only stamps
   `deletion_scheduled_at` (7-day grace). The hard delete is dispatched by the
   consumer's **hourly (`0 * * * *`) cron**, which POSTs the main worker's
@@ -140,7 +153,10 @@ per-user reads never fan out. Procedure:
   `checkD1Sizes`, retention sweeps, orphan detection, cost checks
 - `src/workers/workflows/account-deletion.ts` + `/api/account/delete`,
   `/api/jobs/hard-delete`, `/api/internal/account-deletion/step`
+- `lib/lifecycle/deletion.ts` — step helpers incl. `cancelBillingForUser`
+  (processor cancel before the D1 wipe)
 - `lib/plaid/revoke.ts` — token revocation on delete/disconnect
+- `lib/billing/provider.ts` `cancelImmediately` + `lib/billing/providers/paddle.ts` — immediate processor cancel used by deletion
 - `lib/db/ledger.ts` — the ledger seam (`ledgerForUser`, `allLedgerShards`, `BUCKET_MAP`)
 - `app/api/transactions/export/route.ts` — R2 fallback reference impl
 - [docs/data-retention.md](../docs/data-retention.md),

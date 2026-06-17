@@ -111,6 +111,17 @@ broken items are surfaced for manual re-auth rather than auto-revoked.
   per account (removes the account row AND its ledger transactions); **Keep** =
   the default retain-as-history behavior. Mirrors the per-account
   reconcile prompt; both reuse the same popup in `AccountsManager`.
+- **Recurring streams ARE dropped on disconnect** (unlike transactions, which
+  are kept as history). A removed Item's `recurring_streams` are orphaned —
+  Plaid will never refresh or TOMBSTONE them — so leaving them surfaces ghost
+  subscriptions/bills, and a later re-link of the same bank would double every
+  bill (the dead streams + the new Item's fresh streams both render via
+  `enrichBillsWithPlaidStreams`). Disconnect calls
+  `deleteRecurringStreamsForAccounts` ([lib/plaid/recurring.ts](../lib/plaid/recurring.ts))
+  for the Item's accounts and busts the recurring caches. The re-link **repoint**
+  path in `/api/plaid/exchange` does the same for the accounts it repoints, so a
+  re-add catches stale streams left by ANY removal path (Plaid-side, revoke),
+  not only our disconnect route.
 
 ### Revocation (`lib/plaid/revoke.ts` → `revokeAllUserPlaidItems`)
 Called from: the billing webhook's `subscription_deleted` handler (inline fast

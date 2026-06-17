@@ -78,7 +78,7 @@ export async function recategorizeRecentTransactions(
       exampleTransactions: b.example_transactions,
     }));
 
-  const mapped = await mapTransactionsToCustomBuckets(
+  const { results: mapped } = await mapTransactionsToCustomBuckets(
     env,
     toRemap.map((t) => ({ id: t.id, merchant: t.merchant ?? "Unknown", amountCents: t.amount_cents })),
     buckets,

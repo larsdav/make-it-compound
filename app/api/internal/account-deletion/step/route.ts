@@ -10,7 +10,8 @@
  * Auth: bearer JOBS_TRIGGER_SECRET (constant-time compare). Returns 404 (not
  * 401) on auth failure so the endpoint cannot be enumerated.
  *
- * Body: { step: "lookup" | "revoke-plaid" | "delete-embeddings" | "sign-out"
+ * Body: { step: "lookup" | "revoke-plaid" | "cancel-billing"
+ *               | "delete-embeddings" | "sign-out"
  *               | "delete-d1" | "delete-auth" | "send-email",
  *         userId: string,
  *         email?: string | null }
@@ -26,6 +27,7 @@ import { verifyJobsTrigger } from "@/lib/queue/auth";
 import {
   lookupAuthUserForDeletion,
   revokePlaidForUser,
+  cancelBillingForUser,
   deleteUserVectorizeEmbeddings,
   signOutUserSessions,
   deleteUserD1Rows,
@@ -40,6 +42,7 @@ const BodySchema = z.object({
   step: z.enum([
     "lookup",
     "revoke-plaid",
+    "cancel-billing",
     "delete-embeddings",
     "sign-out",
     "delete-d1",
@@ -76,6 +79,10 @@ export async function POST(req: NextRequest) {
       }
       case "revoke-plaid": {
         const r = await revokePlaidForUser(userId);
+        return NextResponse.json(r);
+      }
+      case "cancel-billing": {
+        const r = await cancelBillingForUser(userId);
         return NextResponse.json(r);
       }
       case "delete-embeddings": {

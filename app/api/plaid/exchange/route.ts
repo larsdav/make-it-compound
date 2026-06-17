@@ -191,6 +191,7 @@ export async function POST(req: NextRequest) {
   const itemRowId  = crypto.randomUUID();
   const encrypted  = encryptPlaidAccessToken(accessToken);
   let repointed = 0;
+  const repointedAccountIds: string[] = [];
 
   const stmts: D1PreparedStatement[] = [
     env.DB_CORE
@@ -208,6 +209,7 @@ export async function POST(req: NextRequest) {
     if (existingId) {
       // Repoint the existing account at the new plaid_item_id + new Plaid account_id.
       repointed++;
+      repointedAccountIds.push(existingId);
       stmts.push(
         env.DB_CORE
           .prepare(
@@ -273,6 +275,20 @@ export async function POST(req: NextRequest) {
   }
   if (repointed > 0) {
     log.info("relink_repointed_accounts", { repointed, itemRowId });
+    // The repointed accounts were previously synced by the now-removed Item.
+    // Its recurring streams are orphaned (item-scoped stream_ids that Plaid
+    // will never refresh or TOMBSTONE) and the new Item's recurring sync emits
+    // a fresh set — leaving the stale ones live would duplicate every bill /
+    // subscription. Drop them; the new sync repopulates cleanly. Best-effort.
+    try {
+      const { deleteRecurringStreamsForAccounts } = await import("@/lib/plaid/recurring");
+      const removed = await deleteRecurringStreamsForAccounts(user.id, repointedAccountIds, env);
+      const { invalidateRecurringCaches } = await import("@/lib/recurring");
+      await invalidateRecurringCaches(user.id, env);
+      if (removed > 0) log.info("relink_streams_cleared", { removed, itemRowId });
+    } catch (err) {
+      log.warn("relink_stream_cleanup_failed", { itemRowId, err });
+    }
   }
 
   // 5. Initial transactions sync. triggerInitialSync starts the durable

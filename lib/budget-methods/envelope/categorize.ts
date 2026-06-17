@@ -68,15 +68,21 @@ export async function mapTransactionsToEnvelopes(
   env: CompoundEnv,
   transactions: EnvelopePromptTxn[],
   envelopes: EnvelopePromptBucket[],
-): Promise<Map<string, EnvelopeMappingResult>> {
+): Promise<{ results: Map<string, EnvelopeMappingResult>; aiRan: boolean }> {
+  // aiRan distinguishes "the model ran and produced a confident-free result"
+  // (a real degradation signal) from "the model never ran" — budget exhausted
+  // or every batch threw (already logged as batch_failed). The caller gates
+  // the Gap-7 ai_confidence_degradation alert on it to avoid false positives.
   const results = new Map<string, EnvelopeMappingResult>();
   for (const t of transactions) results.set(t.id, { envelopeId: null, confidence: 0 });
-  if (transactions.length === 0 || envelopes.length === 0) return results;
+  if (transactions.length === 0 || envelopes.length === 0) return { results, aiRan: false };
 
   if (await aiBudgetExhausted(env)) {
     log.warn("budget_exhausted_skip", { skipped: transactions.length });
-    return results;
+    return { results, aiRan: false };
   }
+
+  let aiRan = false;
 
   const toMap = transactions.slice(0, MAX_PER_CALL);
   const validIds = new Set(envelopes.map((e) => e.id));
@@ -90,6 +96,7 @@ export async function mapTransactionsToEnvelopes(
         prompt:         buildEnvelopeMappingPrompt(batch, envelopes),
         responseFormat: ENVELOPE_RESPONSE_FORMAT,
       });
+      aiRan = true; // the model call returned (vs. threw / was skipped)
 
       for (const item of parsed) {
         if (!item || typeof item !== "object") continue;
@@ -112,7 +119,7 @@ export async function mapTransactionsToEnvelopes(
     }
   }));
 
-  return results;
+  return { results, aiRan };
 }
 
 /**
@@ -158,7 +165,7 @@ export async function mapUnmappedTransactions(
   // AI opt-out (Privacy Policy §9) — transactions stay unmapped for manual review.
   const inserts: Array<{ transactionId: string; envelopeId: string }> = [];
   if (remaining.length > 0 && !(await isAiOptedOut(userId, env))) {
-    const mapped = await mapTransactionsToEnvelopes(
+    const { results: mapped, aiRan } = await mapTransactionsToEnvelopes(
       env,
       remaining.map((t) => ({ id: t.id, merchant: t.merchant, amountCents: t.amountCents })),
       envelopes.map((e) => ({ id: e.id, name: e.name })),
@@ -167,10 +174,12 @@ export async function mapUnmappedTransactions(
     for (const [txnId, r] of mapped) {
       if (r.envelopeId) inserts.push({ transactionId: txnId, envelopeId: r.envelopeId });
     }
-    // Systemic-degradation signal (Gap 7): a sizeable pass where NOTHING met
-    // the confidence threshold points at the prompt/model failing wholesale.
-    // Grouped per method in Sentry. (No merchants — PII.)
-    if (remaining.length >= 10 && inserts.length === 0) {
+    // Systemic-degradation signal (Gap 7): a sizeable pass where the model RAN
+    // but NOTHING met the confidence threshold points at the prompt/model
+    // failing wholesale. Gated on aiRan so budget-exhaustion and total batch
+    // failure (already logged as budget_exhausted_skip / batch_failed) don't
+    // masquerade as degradation. Grouped per method in Sentry. (No merchants — PII.)
+    if (aiRan && remaining.length >= 10 && inserts.length === 0) {
       log.error("ai_confidence_degradation", {
         userId, attempted: remaining.length,
         err: new Error("envelope mapping pass wrote 0 mappings"),
