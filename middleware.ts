@@ -68,7 +68,7 @@ export async function middleware(request: NextRequest) {
   // separated IPs), only requests from those IPs reach any route. Used
   // to keep dev.makeitcompound.com from being a public sandbox before
   // launch. Allowlist exemptions:
-  //   - Plaid/Stripe/Resend webhooks need to be reachable (their IPs
+  //   - Plaid/Paddle/Resend webhooks need to be reachable (their IPs
   //     rotate, so we exempt the webhook paths entirely)
   //   - Internal worker-to-worker via MAIN_APP service binding skips
   //     the public DNS, so it never hits middleware

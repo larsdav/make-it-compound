@@ -8,7 +8,7 @@
  *
  * Used by /app/settings to collapse the consumer billing surface — bundled
  * coaches see a "managed in your coach plan" panel and a deep link to
- * /coach/settings/billing instead of the normal Stripe checkout/portal UI.
+ * /coach/settings/billing instead of the normal Paddle checkout/portal UI.
  */
 
 import { getEnvAsync } from "@/lib/cf-context";

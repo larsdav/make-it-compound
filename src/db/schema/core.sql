@@ -148,7 +148,7 @@ CREATE TABLE IF NOT EXISTS subscriptions (
   trial_ends_at          TEXT,
   current_period_ends_at TEXT,
   cancelled_at           TEXT,
-  -- Pending cancel-at-period-end (migration 0072). Stripe keeps status
+  -- Pending cancel-at-period-end (migration 0072). Paddle keeps status
   -- `active` until the period actually ends; these flag the scheduled churn
   -- so the UI shows "Cancels on <date>" instead of "Renews <date>".
   cancel_at_period_end   INTEGER NOT NULL DEFAULT 0,
@@ -178,7 +178,7 @@ CREATE TABLE IF NOT EXISTS coach_profiles (
   is_accepting_clients  INTEGER NOT NULL DEFAULT 1,
   -- DEPRECATED: denormalized copy of coach_subscriptions.client_limit.
   -- No enforcement code reads this column anymore (see lib/coach/limits.ts).
-  -- The Stripe webhook still writes it for back-compat. Safe to drop in a
+  -- The Paddle webhook still writes it for back-compat. Safe to drop in a
   -- future migration once any external readers (analytics dumps, exports)
   -- are updated to read from coach_subscriptions instead.
   client_limit          INTEGER NOT NULL DEFAULT 10,

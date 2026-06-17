@@ -180,7 +180,7 @@ const RATE_LIMIT_RULES = [
   //   expression:  `starts_with(http.request.uri.path, "/api/")`,
   //   ratelimit:   { characteristics: ["ip.src"], period: 60, requests_per_period: 180, mitigation_timeout: 60 },
   //   action:      "block",
-  //   // Plaid + Stripe webhooks hit this — add a skip rule above with their IPs if you see false positives.
+  //   // Plaid + Paddle webhooks hit this — add a skip rule above with their IPs if you see false positives.
   // },
 ];
 

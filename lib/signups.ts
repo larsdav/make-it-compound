@@ -2,10 +2,10 @@
  * Pre-launch signup gate.
  *
  * Self-serve account creation — consumer signup (magic-link + password) AND
- * coach application — is CLOSED in production until launch. There is no payment
- * provider live yet (Stripe was removed; Paddle awaits MoR approval), so the
- * marketing site shows a "coming soon" state and every account-creation server
- * path fails closed with `SIGNUPS_CLOSED_MESSAGE`.
+ * coach application — is gated by `SIGNUPS_ENABLED`. Paddle is the live billing
+ * provider (Stripe removed 2026-06-16). When the gate is CLOSED the marketing
+ * site shows a "coming soon" state and every account-creation server path fails
+ * closed with `SIGNUPS_CLOSED_MESSAGE`.
  *
  * Controlled by `SIGNUPS_ENABLED` (see CLAUDE.md). Resolution:
  *   - `SIGNUPS_ENABLED` explicitly set ("true"/"1"/"yes" | anything else) → honored.

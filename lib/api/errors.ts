@@ -105,7 +105,7 @@ export const SPONSORSHIP_ERROR_CODES = {
   notConnectedClient:        "not_connected_client",
   /** 409 — the client already has an active sponsorship (any coach). */
   alreadySponsored:          "already_sponsored",
-  /** 409 — overage seat needed but seat billing isn't configured / no Stripe sub. */
+  /** 409 — overage seat needed but seat billing isn't configured / no paid sub. */
   seatBillingUnavailable:    "seat_billing_unavailable",
   /** 402 — overage seat's immediate proration charge was declined. */
   seatPaymentFailed:         "seat_payment_failed",

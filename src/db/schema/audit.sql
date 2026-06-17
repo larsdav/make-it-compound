@@ -37,7 +37,7 @@ CREATE INDEX IF NOT EXISTS idx_audit_log_row_hash
 -- Idempotency ledger for inbound webhooks. payload_hash = provider event id.
 CREATE TABLE IF NOT EXISTS webhook_events (
   id               TEXT PRIMARY KEY,
-  source           TEXT NOT NULL, -- 'plaid','stripe','resend','sanity'
+  source           TEXT NOT NULL, -- 'plaid','paddle','resend','sanity'
   payload_hash     TEXT NOT NULL,
   webhook_type     TEXT,
   webhook_code     TEXT,

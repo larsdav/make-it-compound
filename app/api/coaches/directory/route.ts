@@ -6,7 +6,7 @@
  * currently accepting clients. Cursor-paginated; no offset math.
  *
  * Privacy: we return display name → first name + last initial only.
- * The coach's email, full last name, and stripe IDs never leave the API.
+ * The coach's email, full last name, and billing IDs never leave the API.
  */
 
 import { type NextRequest } from "next/server";

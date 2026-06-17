@@ -48,7 +48,7 @@ export interface EnsureSubscriptionResult {
 // Middleware reads both `subscriptions` and `coach_subscriptions` on every
 // authenticated portal request to call gateForApp(). At ~100 page loads /
 // user / day, 10k MAU = 2M D1 reads/day just for gating. Cache the gate
-// inputs for 60s; invalidate explicitly on every write (Stripe webhook
+// inputs for 60s; invalidate explicitly on every write (Paddle webhook
 // branches + billing helpers). The cache key is keyed only to userId, so
 // rolling over a row to a fresh subscription_id still hits the same key.
 
@@ -123,7 +123,7 @@ export async function setCachedGateRows(
 
 /**
  * Drop the cached gate for a user. Call from every code path that writes
- * subscriptions OR coach_subscriptions. Stripe webhooks, billing helpers,
+ * subscriptions OR coach_subscriptions. Paddle webhooks, billing helpers,
  * trial bootstrap, manual admin overrides — all must call this.
  */
 export async function invalidateGateCache(
@@ -228,7 +228,7 @@ export async function invalidateProfileCache(
  * (gateForApp household bundling), so any change to the owner's consumer sub
  * must bust the members' cached gate rows too, or they'd see stale access for
  * up to 60s. Call this instead of `invalidateGateCache` from every path that
- * writes a CONSUMER `subscriptions` row (Stripe webhooks). Coach-sub writes
+ * writes a CONSUMER `subscriptions` row (Paddle webhooks). Coach-sub writes
  * stay on `invalidateGateCache` — coach bundling is unrelated to households.
  */
 export async function invalidateHouseholdGateCaches(

@@ -383,12 +383,12 @@ export async function redeemHouseholdInvitation(
   await invalidateGateCache(env.KV_CACHE, userId);
   await invalidateProfileCache(env.KV_CACHE, userId);
 
-  // Cancel the new member's own consumer Stripe subscription at period end —
+  // Cancel the new member's own consumer Paddle subscription at period end —
   // they're now covered by the household owner's plan and would otherwise
   // double-pay. cancel_at_period_end lets the current paid period run out
-  // before billing stops; the Stripe webhook flips the D1 row to 'cancelled'
+  // before billing stops; the Paddle webhook flips the D1 row to 'cancelled'
   // when the period ends. Free-trial rows have no billing_subscription_ref so
-  // they're skipped. Best-effort: household join succeeds even if Stripe fails.
+  // they're skipped. Best-effort: household join succeeds even if the cancel fails.
   try {
     const memberSub = await env.DB_CORE
       .prepare(
@@ -405,7 +405,7 @@ export async function redeemHouseholdInvitation(
       await getBillingProvider().scheduleCancelAtPeriodEnd(memberSub.billing_subscription_ref);
     }
   } catch (err) {
-    log.warn("household_join_stripe_cancel_failed", { userId, err });
+    log.warn("household_join_billing_cancel_failed", { userId, err });
   }
 
   const sentMs = Date.parse(inv.created_at);

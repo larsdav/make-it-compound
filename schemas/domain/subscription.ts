@@ -2,7 +2,7 @@
  * Subscription domain schemas.
  *
  * Mirrors the public.subscriptions table. Used by:
- *   • Stripe webhook handler (validates the row before write)
+ *   • Paddle webhook handler (validates the row before write)
  *   • Middleware (reads status to gate /app/*)
  *   • Settings UI (displays current plan + trial countdown)
  */
@@ -78,7 +78,7 @@ export type GateDecision =
 
 // ── Coach sponsorship (sponsored seats, migration 0100) ─────────────────────
 // Pure helpers kept here (not lib/coach/sponsorship.ts) so middleware can
-// import them at the edge without dragging in the Stripe SDK.
+// import them at the edge without dragging in the billing SDK.
 
 /** Days a client keeps app access after a sponsorship ends. */
 export const SPONSORSHIP_GRACE_DAYS = 14;
@@ -87,7 +87,7 @@ export const SPONSORSHIP_GRACE_DAYS = 14;
  * Whether a sponsorship row currently covers its client.
  *
  *   active                                  → covered (a dead coach sub is a
- *     transient state — the Stripe webhook lapses rows promptly, and the
+ *     transient state — the Paddle webhook lapses rows promptly, and the
  *     grace window applies from that moment)
  *   revoked/lapsed within the grace window  → covered
  */
@@ -215,7 +215,7 @@ export function gateForApp(
     return deny("/pricing", "no_subscription");
   }
   if (canAccessApp(subscription.status)) {
-    // Bootstrapped trials live entirely in D1 (no Stripe subscription = no
+    // Bootstrapped trials live entirely in D1 (no Paddle subscription = no
     // webhook to flip status when the date passes). Enforce expiry here so
     // a non-upgrading user can't stay in `trialing` indefinitely. The daily
     // trial-emails cron also flips the row to `cancelled` for consistency,
@@ -235,7 +235,7 @@ export function gateForApp(
   if (subscription.status === "past_due") {
     return deny("/app/settings/billing", "past_due");
   }
-  // Cancelled-but-still-within-paid-period: Stripe marks the subscription
+  // Cancelled-but-still-within-paid-period: Paddle marks the subscription
   // `canceled` immediately when cancel_at_period_end fires the deletion event,
   // but the user has already paid through current_period_ends_at. Grant access
   // until that date passes, then fall through to the billing redirect.

@@ -74,7 +74,7 @@ export class NotificationHub {
     }
 
     // ── Live UI invalidation ────────────────────────────────────────────────
-    // Server-side mutation paths (Plaid sync, Stripe webhook, etc.) call
+    // Server-side mutation paths (Plaid sync, Paddle webhook, etc.) call
     // pushInvalidate(userId, tables) which lands here. Broadcasting tells
     // every live socket for the user to nudge router.refresh().
     if (url.pathname === "/invalidate" && request.method === "POST") {

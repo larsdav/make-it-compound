@@ -9,7 +9,7 @@
  * Rules:
  *  - Display sites import from here instead of hardcoding strings, so copy
  *    is reviewable in one place and never drifts per-surface.
- *  - NEVER put a raw provider error (Plaid/Stripe/Supabase/D1) in any of
+ *  - NEVER put a raw provider error (Plaid/Paddle/Supabase/D1) in any of
  *    these. Raw detail goes to logs/Sentry via lib/log — the user gets the
  *    constant. (Plaid-specific copy lives in the USER_MESSAGES map in
  *    lib/plaid.ts, keyed by Plaid error code — same rules apply there.)
@@ -90,7 +90,7 @@ export const HOUSEHOLD_ERRORS = {
     "This person already shares a household budget with one of your clients, so they're covered by that client's coaching relationship.",
 } as const;
 
-/** Stripe / billing surfaces. */
+/** Billing surfaces. */
 export const BILLING_ERRORS = {
   paymentFailed:
     "Your payment didn't go through. Check that your card details are current — your access continues until the end of the period already paid for.",

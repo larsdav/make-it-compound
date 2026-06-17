@@ -22,7 +22,7 @@ export async function enforceClientLimit(coachId: string): Promise<ClientLimitSt
   const env = await getEnvAsync();
 
   // The authoritative client limit lives in `coach_subscriptions.client_limit`,
-  // written by the Stripe webhook when the plan is chosen. We deliberately
+  // written by the Paddle webhook when the plan is chosen. We deliberately
   // do NOT read `coach_profiles.client_limit` anymore — it was a
   // denormalized copy of the same value and a sync hazard. The column
   // remains in the schema for now (deprecated; safe to drop in a future

@@ -1,7 +1,7 @@
 /**
  * Subscription / billing types — derived from lib/subscription.ts plans and
  * the GET /api/mobile/boot `subscription` object. Coach tiers mirror the
- * three Stripe coach price IDs (lib/coach/plans.ts).
+ * three Paddle coach price IDs (lib/coach/plans.ts).
  */
 
 /** Consumer plan, as serialized by GET /api/mobile/boot. */

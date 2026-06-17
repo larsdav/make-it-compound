@@ -29,7 +29,7 @@ export interface ObservabilityContext {
   requestId?: string;
   /** User id, when available — never includes PII like email. */
   userId?:    string | null;
-  /** Route or component name, e.g. "api/coach/stripe/checkout". */
+  /** Route or component name, e.g. "api/coach/billing/checkout". */
   source?:    string;
   /** Explicit Sentry grouping key. Use when the stack trace is the WRONG
    *  grouping axis — e.g. AI summary failures group per budget method
