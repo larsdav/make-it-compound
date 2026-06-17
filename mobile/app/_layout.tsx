@@ -13,6 +13,7 @@ import { PersistQueryClientProvider, type Persister } from "@tanstack/react-quer
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
+import * as Sentry from "@sentry/react-native";
 import { initSentry } from "../lib/sentry";
 import { queryClient } from "../lib/queryClient";
 import { initQueryPersister } from "../lib/queryPersist";
@@ -40,7 +41,7 @@ const PERSIST_DEHYDRATE = {
 // auth gate never flashes the welcome screen at a signed-in user.
 void SplashScreen.preventAutoHideAsync();
 
-export default function RootLayout() {
+function RootLayout() {
   const initialize = useAuthStore((s) => s.initialize);
   const isInitialized = useAuthStore((s) => s.isInitialized);
   // undefined = persister still bootstrapping; null = bootstrap failed
@@ -183,3 +184,9 @@ function ThemedStatusBar() {
 
   return <StatusBar style={resolved === "dark" ? "light" : "dark"} />;
 }
+
+// Wrap the root so Sentry installs its error boundary + navigation/touch
+// instrumentation (initSentry() above sets the DSN/options; this captures the
+// React tree). The DSN comes from EXPO_PUBLIC_SENTRY_DSN — set in the EAS
+// "production" environment, inlined into the production bundle at build time.
+export default Sentry.wrap(RootLayout);

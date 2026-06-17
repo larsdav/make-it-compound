@@ -106,7 +106,13 @@
           "sounds": []
         }
       ],
-      "@sentry/react-native/expo",
+      [
+        "@sentry/react-native/expo",
+        {
+          "organization": "make-it-compound",
+          "project": "make-it-compound"
+        }
+      ],
       "expo-web-browser",
       "@react-native-community/datetimepicker"
     ],
