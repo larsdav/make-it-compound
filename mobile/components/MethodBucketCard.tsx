@@ -49,6 +49,8 @@ export function MethodBucketCard({ transactionId, currentName, currentId, catego
   const [sheetOpen, setSheetOpen] = useState(false);
   // Optimistic label so the card updates before the refetch lands.
   const [optimistic, setOptimistic] = useState<{ id: string; name: string } | null>(null);
+  // Optimistic "back to unmapped" after a remove (clears the current label).
+  const [cleared, setCleared] = useState(false);
 
   const mappingMethod: MappingMethod | null =
     method === "zero_based" || method === "fifty_thirty_twenty" || method === "custom" || method === "envelope"
@@ -133,7 +135,7 @@ export function MethodBucketCard({ transactionId, currentName, currentId, catego
         default: throw new Error("no mapping method");
       }
     },
-    onMutate: ({ id, name }) => setOptimistic({ id, name }),
+    onMutate: ({ id, name }) => { setCleared(false); setOptimistic({ id, name }); },
     onSuccess: (_data, vars) => {
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
       trackEvent("transaction_categorized", { method: mappingMethod ?? "unknown" });
@@ -145,6 +147,23 @@ export function MethodBucketCard({ transactionId, currentName, currentId, catego
     },
     onError: (err) => {
       setOptimistic(null);
+      toast.show({ message: messageForError(err), variant: "error" });
+    },
+    onSettled: () => setSheetOpen(false),
+  });
+
+  // Remove the envelope mapping entirely (back to the "needs an envelope"
+  // queue). Envelope only — the other methods have no DELETE mapping route.
+  const remove = useMutation({
+    mutationFn: () => api.budgetMethod.envelope.unmapTransaction(transactionId),
+    onMutate: () => { setOptimistic(null); setCleared(true); },
+    onSuccess: () => {
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      void queryClient.invalidateQueries({ queryKey: ["budget-method"] });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.transactions.all });
+    },
+    onError: (err) => {
+      setCleared(false);
       toast.show({ message: messageForError(err), variant: "error" });
     },
     onSettled: () => setSheetOpen(false),
@@ -181,8 +200,10 @@ export function MethodBucketCard({ transactionId, currentName, currentId, catego
     );
   }
 
-  const shownId = optimistic?.id ?? currentId ?? null;
-  const shownName = optimistic?.name ?? currentName ?? null;
+  const shownId = cleared ? null : (optimistic?.id ?? currentId ?? null);
+  const shownName = cleared ? null : (optimistic?.name ?? currentName ?? null);
+  const canRemove = mappingMethod === "envelope" && shownId !== null;
+  const busy = assign.isPending || remove.isPending;
 
   return (
     <>
@@ -194,7 +215,7 @@ export function MethodBucketCard({ transactionId, currentName, currentId, catego
           accessibilityRole="button"
           accessibilityLabel="Change budget assignment"
           onPress={() => setSheetOpen(true)}
-          disabled={assign.isPending}
+          disabled={busy}
           className="mt-2 flex-row items-center justify-between active:opacity-70"
           style={{ minHeight: MIN_TOUCH_TARGET }}
         >
@@ -226,7 +247,7 @@ export function MethodBucketCard({ transactionId, currentName, currentId, catego
                 key={o.id}
                 accessibilityRole="button"
                 accessibilityLabel={`Assign to ${o.name}`}
-                disabled={assign.isPending}
+                disabled={busy}
                 onPress={() => assign.mutate(o)}
                 className="flex-row items-center justify-between border-b border-border py-3 active:opacity-70"
                 style={{ minHeight: MIN_TOUCH_TARGET }}
@@ -237,6 +258,20 @@ export function MethodBucketCard({ transactionId, currentName, currentId, catego
                 ) : null}
               </Pressable>
             ))}
+            {canRemove ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Remove from budget"
+                disabled={busy}
+                onPress={() => remove.mutate()}
+                className="flex-row items-center py-3 active:opacity-70"
+                style={{ minHeight: MIN_TOUCH_TARGET }}
+              >
+                <Text className="font-sans text-base font-semibold text-danger">
+                  Remove from budget
+                </Text>
+              </Pressable>
+            ) : null}
           </ScrollView>
         )}
       </BottomSheet>

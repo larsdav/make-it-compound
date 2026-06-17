@@ -1174,7 +1174,15 @@ EnvelopeSection.tsx`: month rollup (total remaining / available / funded +
 carry), per-envelope spend-down bars against `available = funded +
 carry_in` with the carry chip (green surplus / red deficit), and the
 "Needs an envelope" queue → `POST /api/envelope/mappings`
-(`envelope_not_found` for archived/foreign envelopes; manual wins). Wire
+(`envelope_not_found` for archived/foreign envelopes; manual wins). A mapped
+transaction can be removed from its envelope entirely (back to the unmapped
+review queue) via `DELETE /api/envelope/mappings` (`{ transactionId }`;
+idempotent — `{ removed: false }` when already unmapped) — it reverses any
+auto-applied goal/debt link (reverse-only `handleBucketMappingChange`) but
+learns/unlearns no rule. Surfaced on the transactions-list `MethodBucketChip`
+("Remove from budget" option) and the mobile `MethodBucketCard` sheet;
+envelope-only (the other mapping methods have no DELETE route yet — reassign
+only). Wire
 shapes: `envelopeSummaryResponseSchema` / `envelopeSetupStateResponseSchema`
 in `schemas/api/responses.ts`. Events: `envelope.envelope_added` (names
 allowlisted via `analyticsEnvelopeName`), `envelope.transaction_categorized`

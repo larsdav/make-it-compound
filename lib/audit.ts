@@ -129,6 +129,7 @@ export type AuditAction =
   // Envelope (Sprint 7)
   | "budget_setup.envelopes.saved"
   | "envelope.mapping.saved"
+  | "envelope.mapping.removed"
   // 50/30/20 (Sprint 3)
   | "budget_setup.fifty_thirty_twenty_percentages.saved"
   | "budget_setup.fifty_thirty_twenty_categories.saved"

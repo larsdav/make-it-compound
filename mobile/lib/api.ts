@@ -987,6 +987,14 @@ export const api = {
           method: "POST",
           body: { transactionId, envelopeId },
         }),
+      /** Remove a transaction's envelope mapping entirely (back to the
+       *  "needs an envelope" queue). Idempotent — { removed: false } when it
+       *  was already unmapped. */
+      unmapTransaction: (transactionId: string) =>
+        request<Json>("/api/envelope/mappings", {
+          method: "DELETE",
+          body: { transactionId },
+        }),
     },
 
     fiftyThirtyTwenty: {

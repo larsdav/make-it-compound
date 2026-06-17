@@ -258,6 +258,28 @@ export async function dbUpsertEnvelopeMapping(
     .run();
 }
 
+/** Remove a transaction's envelope mapping entirely (back to unmapped — the
+ *  row resurfaces in the "needs an envelope" review queue). Returns the prior
+ *  envelope id (null when there was no mapping) so the caller can reverse any
+ *  auto-applied goal/debt link. Unlike a reassign, this learns nothing — any
+ *  merchant/category rule the original assign created is left in place. */
+export async function dbDeleteEnvelopeMapping(
+  db: D1Queryable,
+  userId: string,
+  transactionId: string,
+): Promise<{ priorEnvelopeId: string | null }> {
+  const prior = await db
+    .prepare(`SELECT envelope_id FROM envelope_transaction_mappings WHERE user_id = ? AND transaction_id = ?`)
+    .bind(userId, transactionId)
+    .first<{ envelope_id: string }>();
+  if (!prior) return { priorEnvelopeId: null };
+  await db
+    .prepare(`DELETE FROM envelope_transaction_mappings WHERE user_id = ? AND transaction_id = ?`)
+    .bind(userId, transactionId)
+    .run();
+  return { priorEnvelopeId: prior.envelope_id };
+}
+
 /** Insert AI/rule mappings without clobbering existing manual ones. */
 export async function dbInsertAiEnvelopeMappings(
   db: D1Queryable,
