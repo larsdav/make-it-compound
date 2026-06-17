@@ -28,7 +28,7 @@ import type { CoachSubscriptionPlan, SubscriptionStatus } from "@/lib/types/db";
  * 2–4 weeks. (The consumer trial is `TRIAL_DAYS` = 34 for the same
  * see-a-full-month-cycle reason.)
  */
-export const COACH_TRIAL_DAYS = 30;
+export const COACH_TRIAL_DAYS = 34;
 
 /** Keyed plan display data. Derived from the canonical `COACH_PLANS`. */
 export const COACH_PLAN_DISPLAY: Record<CoachSubscriptionPlan, { name: string; priceUsd: number; clients: string }> =

@@ -5,12 +5,12 @@ export const metadata: Metadata = {
   alternates: { canonical: "/terms" },
   title: "Terms & Conditions",
   description:
-    "Terms and conditions governing your use of Make It Compound — including the client portal, coaching services, and bank connection features.",
+    "Terms and conditions governing your use of Make It Compound — including the budgeting app, the coach platform, and bank connection features.",
 };
 
 import { TERMS_VERSION, COACH_AGREEMENT_VERSION } from "@/lib/legal/versions";
 
-const LAST_UPDATED = "June 16, 2026";
+const LAST_UPDATED = "June 17, 2026";
 const CONTACT_EMAIL = "hello@makeitcompound.com";
 
 export default function Terms() {
@@ -42,15 +42,19 @@ export default function Terms() {
             {/* 1. Acceptance of Terms */}
             <h2>1. Acceptance of Terms</h2>
             <p>
-              By accessing or using <a href="https://makeitcompound.com">makeitcompound.com</a>{" "}
-              (the &ldquo;Site&rdquo;), logging into the client portal, purchasing our courses,
-              or engaging our coaching services, you agree to be bound by these Terms &amp;
-              Conditions (&ldquo;Terms&rdquo;). If you do not agree to these Terms, please do
+              These Terms &amp; Conditions (&ldquo;Terms&rdquo;) are a binding
+              agreement between you and <strong>Make It Compound LLC</strong>{" "}
+              (&ldquo;Make It Compound,&rdquo; &ldquo;we,&rdquo; &ldquo;us,&rdquo;
+              or &ldquo;our&rdquo;). By accessing or using{" "}
+              <a href="https://makeitcompound.com">makeitcompound.com</a>{" "}
+              (the &ldquo;Site&rdquo;), logging into the client portal,
+              or subscribing to our software, you agree to be bound by these Terms.
+              If you do not agree to these Terms, please do
               not use the Site, the portal, or our services.
             </p>
             <p>
-              These Terms apply to all visitors, newsletter subscribers, course students,
-              coaching clients, and client portal users. We reserve the right to update these
+              These Terms apply to all visitors, newsletter subscribers,
+              app subscribers, coaches, and client portal users. We reserve the right to update these
               Terms at any time — see Section 15 for details.
             </p>
             <p>
@@ -64,12 +68,11 @@ export default function Terms() {
             {/* 2. About Our Services */}
             <h2>2. About Our Services</h2>
             <p>
-              Make It Compound LLC (&ldquo;Make It Compound,&rdquo;
-              &ldquo;we,&rdquo; &ldquo;us,&rdquo; or &ldquo;our&rdquo;) provides
+              Make It Compound provides
               a financial-software platform — including a self-serve budgeting
               and personal-finance app with personal financial dashboards,
               budgeting tools, goal tracking, and bank account connectivity —
-              along with educational content, online courses, and free
+              along with educational content and free
               resources. Any personalized financial coaching is delivered by
               independent coaches who use the platform; Make It Compound provides
               the software, not the coaching itself (see Sections 6 and 13.6).
@@ -80,8 +83,8 @@ export default function Terms() {
                 licensed financial advisor, registered investment advisor, CPA,
                 or attorney.
               </strong>{" "}
-              Nothing on this Site, in our courses, communicated during coaching sessions,
-              or displayed in the client portal constitutes legal, tax, accounting, or
+              Nothing on this Site or displayed in the client
+              portal constitutes legal, tax, accounting, or
               investment advice. All content is educational and informational in nature.
             </p>
             <p>
@@ -289,18 +292,18 @@ export default function Terms() {
               the accuracy of that content.
             </p>
 
-            {/* 6. Coaching Services */}
-            <h2>6. Coaching Services</h2>
+            {/* 6. Connecting With a Coach */}
+            <h2>6. Connecting With a Coach</h2>
 
-            <h3>Booking</h3>
             <p>
-              Coaching sessions are booked through Calendly. By booking a session, you
-              agree to{" "}
-              <a href="https://calendly.com/terms" target="_blank" rel="noopener noreferrer">
-                Calendly&apos;s Terms of Service
-              </a>{" "}
-              in addition to these Terms. A session is confirmed only after you receive
-              a calendar confirmation email.
+              <strong>Make It Compound is software, not a coaching service.</strong>{" "}
+              We provide a self-serve budgeting app and the Compound for Coaches
+              SaaS platform, and these software subscriptions are the only
+              products sold and billed through Paddle (see Section 10b). We do
+              not provide financial coaching ourselves. Any coaching is provided
+              by <strong>independent third-party coaches</strong> to their own
+              clients using the platform; Make It Compound supplies only the
+              software and is not a party to, and does not deliver, that coaching.
             </p>
 
             <h3>Platform subscriptions</h3>
@@ -312,14 +315,8 @@ export default function Terms() {
               authorized reseller and seller of record for these subscriptions;
               it processes your payment, appears on your card or bank statement,
               and is responsible for charging and remitting any applicable sales
-              tax or VAT. If you engaged Make It
-              Compound for personalized 1:1 coaching services arranged outside the
-              platform (for example, a coaching package agreed before the
-              self-serve platform existed), those services may be invoiced
-              separately by email under a written agreement between you and Make It
-              Compound. Platform subscriptions are governed by Section 10b and
-              Paddle&apos;s buyer terms; any separately-invoiced coaching engagements are
-              governed by the written agreement for that engagement.
+              tax or VAT. Platform subscriptions are governed by Section 10b and
+              Paddle&apos;s buyer terms.
             </p>
 
             <h3>Connecting with a coach</h3>
@@ -338,20 +335,15 @@ export default function Terms() {
               13.6).
             </p>
 
-            <h3>Cancellations &amp; Rescheduling</h3>
+            <h3>Results disclaimer</h3>
             <p>
-              We require at least <strong>24 hours&apos; notice</strong> to reschedule
-              or cancel a coaching session. Requests received with less than 24 hours&apos;
-              notice may result in forfeiture of that session.
-            </p>
-
-            <h3>Results Disclaimer</h3>
-            <p>
-              Financial results from coaching are not guaranteed. Outcomes depend on
-              each client&apos;s effort, circumstances, starting financial position,
-              and consistency of implementation. Testimonials shared on this Site
-              represent individual experiences and are not a guarantee of similar
-              results for any other person.
+              Financial results are not guaranteed. Any coaching you obtain from
+              an independent coach through the platform is that coach&apos;s own
+              service, and its outcomes depend on each client&apos;s effort,
+              circumstances, starting financial position, and consistency of
+              implementation &mdash; Make It Compound does not guarantee them.
+              Testimonials shared on this Site represent individual experiences
+              and are not a guarantee of similar results for any other person.
             </p>
 
             {/* 8. Free Resources */}
@@ -372,7 +364,7 @@ export default function Terms() {
             <h2>8. Intellectual Property</h2>
             <p>
               All content on this Site and in the client portal — including text,
-              graphics, logos, videos, course materials, blog posts, free downloads,
+              graphics, logos, videos, blog posts, free downloads,
               portal software and design, and the Make It Compound brand — is owned by
               Make It Compound and protected by applicable copyright and intellectual
               property law.
@@ -534,15 +526,175 @@ export default function Terms() {
               cancellation link.
             </p>
 
-            <h3>Other terms</h3>
+            <h3>Refunds</h3>
+            <p>
+              Paddle acts as the authorised reseller and Merchant of Record for
+              purchases of products supplied by Make It Compound LLC, and all
+              refunds are processed by Paddle. This policy matches Paddle&apos;s
+              Refund Policy, which forms part of the Paddle Buyer Terms and
+              Conditions; if there is any inconsistency, the Paddle Buyer Terms
+              and Conditions apply. Where local consumer-protection law gives you
+              additional or non-waivable rights, the highest level of rights will
+              always apply, and nothing in this policy limits your mandatory
+              consumer rights. For any refund request or question, contact
+              Paddle&apos;s buyer support at{" "}
+              <a href="https://paddle.net" target="_blank" rel="noopener noreferrer">paddle.net</a>{" "}
+              or email us at{" "}
+              <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>.
+            </p>
+
+            <p><strong>Global refund policy.</strong></p>
             <ul>
               <li>
-                <strong>14-day refund guarantee.</strong> You may request a
-                full refund of your most recent subscription charge within{" "}
-                <strong>14 days</strong> of that charge by contacting us at{" "}
-                <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>. Refunds
-                are issued to your original payment method.
+                Unless required by applicable law, all transactions are
+                non-refundable and non-exchangeable.
               </li>
+              <li>
+                Paddle may issue refunds on a discretionary basis (see
+                &ldquo;Discretionary refunds&rdquo; below) or where you exercise
+                an applicable statutory withdrawal or refund right (see
+                &ldquo;Country-specific rules&rdquo; below).
+              </li>
+              <li>
+                Refunds will not be issued where there is evidence of fraud,
+                refund abuse, or other manipulative behaviour.
+              </li>
+              <li>
+                This policy does not affect your rights in relation to products
+                which are not as described, faulty, or not fit for purpose.
+              </li>
+              <li>
+                Refund requests must be made within the applicable statutory or
+                discretionary period described below.
+              </li>
+              <li>
+                If you receive a refund, access to the relevant product will
+                cease.
+              </li>
+            </ul>
+
+            <p>
+              <strong>Country-specific rules.</strong> Where local
+              consumer-protection laws grant unconditional withdrawal rights,
+              those rights apply and override this policy. Each window below runs
+              from the date of the transaction:
+            </p>
+            <ul>
+              <li>
+                <strong>European Union / EEA / Switzerland / United Kingdom
+                &mdash; 14 days.</strong> Consumers have a 14-day statutory right
+                to withdraw from certain digital content and service contracts
+                and receive a full refund. This applies to one-off purchases and
+                to the first payment of a subscription, but not to subsequent
+                subscription payments. If you completed the transaction in the UK
+                and have an annual subscription, a new 14-day period begins each
+                time the subscription auto-renews for another year. If a
+                subscription includes a free trial, a new 14-day period begins as
+                soon as the free trial ends. The right to withdraw does not apply
+                to digital content that has started to be downloaded, streamed,
+                or otherwise used where you have given express consent to waive
+                your withdrawal rights. To exercise this right, request a refund
+                within 14 days of the transaction.
+              </li>
+              <li>
+                <strong>Turkey / Israel &mdash; 14 days.</strong> Consumers have
+                a 14-day statutory right to withdraw and receive a full refund.
+                To exercise this right, request a refund within 14 days of the
+                transaction.
+              </li>
+              <li>
+                <strong>South Korea / Brazil / China &mdash; 7 days.</strong>{" "}
+                Consumers have a 7-day unconditional right to cancel after
+                delivery and receive a full refund. To exercise this right,
+                request a refund within 7 days of the transaction.
+              </li>
+              <li>
+                <strong>Canada &mdash; 7 days.</strong> Consumers have a 7-day
+                unconditional right to cancel after delivery and receive a full
+                refund. To exercise this right, request a refund within 7 days of
+                the transaction.
+              </li>
+              <li>
+                <strong>Singapore &mdash; 5 days.</strong> Consumers have a 5-day
+                unconditional right to cancel after delivery or first access and
+                receive a full refund. To exercise this right, request a refund
+                within 5 days of the transaction.
+              </li>
+            </ul>
+
+            <p>
+              <strong>How to withdraw and request a refund.</strong> Use the
+              &ldquo;View receipt&rdquo; or &ldquo;Manage subscription&rdquo;
+              link in your transaction confirmation email, submit a request via
+              the support link in your receipt or your account&apos;s billing
+              page, or visit{" "}
+              <a href="https://paddle.net" target="_blank" rel="noopener noreferrer">paddle.net</a>{" "}
+              and select &ldquo;Request refund.&rdquo; If eligible, refunds are
+              processed using the same payment method where possible and within
+              14 days of approval of the request. If a transaction is not
+              eligible for a refund, you may still cancel the subscription at any
+              time to prevent future billing; the cancellation takes effect at
+              the end of the current billing period.
+            </p>
+
+            <p>
+              <strong>Refunds for technical or product defects.</strong> If you
+              experience persistent technical issues or a material defect that
+              prevents you from accessing the features or benefits as described,
+              contact us first at{" "}
+              <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a> to attempt
+              to resolve the issue. If it cannot be resolved, contact
+              Paddle&apos;s support team with details of the issue and any
+              response received. Where there is evidence of a material technical
+              or product defect, Paddle will issue a refund in accordance with
+              applicable consumer-protection laws.
+            </p>
+
+            <p>
+              <strong>Add-ons and one-time transactions.</strong> Add-ons linked
+              to a main subscription (for example, sponsored client seats on a
+              coach plan) expire when the main subscription ends, unless
+              otherwise stated. Refund eligibility for add-ons and one-time
+              transactions follows the same criteria as the main transaction,
+              unless local law provides otherwise. Items that are delivered and
+              fully accessible immediately may be non-refundable once delivered,
+              except where required by law.
+            </p>
+
+            <p>
+              <strong>Chargebacks and payment disputes.</strong> We encourage you
+              to contact us or Paddle before raising a chargeback or a dispute
+              with your bank, card issuer, or other payment provider. If you
+              initiate a chargeback or payment reversal, access to the relevant
+              product may be temporarily suspended while the matter is reviewed.
+              On receipt of the chargeback or dispute, Paddle will provide the
+              payment provider with payment details and, where relevant, your
+              consent to waive statutory rights. This does not affect your lawful
+              rights to dispute a charge under card-scheme or consumer-protection
+              rules.
+            </p>
+
+            <p>
+              <strong>Discretionary refunds.</strong> Paddle may, at its sole
+              discretion, issue a refund if a request is submitted within 14 days
+              of your transaction date. Submission of a request within this
+              14-day period does not guarantee a refund. All requests are
+              reviewed on a case-by-case basis, considering factors such as the
+              nature of the product, the reason for the request, usage or
+              consumption, and any applicable contractual terms; Paddle may
+              approve a refund in full, approve a partial refund, or decline the
+              request. Any discretionary refund is voluntary and does not create
+              an obligation to provide refunds in the future.
+            </p>
+
+            <p>
+              <strong>Updates.</strong> This policy may be updated from time to
+              time; the version in effect at the time of your transaction governs
+              that transaction.
+            </p>
+
+            <h3>Other terms</h3>
+            <ul>
               <li>
                 If a coach has paid for the Compound for Coaches platform
                 while you are connected to them, your Compound app
@@ -582,8 +734,8 @@ export default function Terms() {
 
             <h3>11.1 Disclaimer of warranties</h3>
             <p>
-              The Site, the client portal, our courses, and our coaching
-              services are provided <strong>&ldquo;as is&rdquo; and
+              The Site, the client portal, and the Compound
+              software are provided <strong>&ldquo;as is&rdquo; and
               &ldquo;as available&rdquo;</strong> without warranties of
               any kind, whether express, implied, or statutory. To the
               maximum extent permitted by law, Make It Compound disclaims
@@ -604,7 +756,7 @@ export default function Terms() {
               exemplary, or punitive damages</strong>, or for any loss of
               profits, revenue, data, goodwill, or business opportunity,
               arising out of or related to your use of the Site, the
-              portal, our courses, or our coaching services &mdash;
+              portal, or the Compound software &mdash;
               including but not limited to:
             </p>
             <ul>
@@ -618,7 +770,7 @@ export default function Terms() {
             <p>
               Subject to Section 11.4 below, our total cumulative liability
               arising out of or related to your use of the Site, Compound,
-              Compound for Coaches, our courses, or our coaching services
+              or Compound for Coaches
               shall not exceed the greater of (i) the total fees you have
               paid to Make It Compound in the{" "}
               <strong>twelve (12) months</strong> preceding the event
@@ -954,9 +1106,11 @@ export default function Terms() {
               automatically until cancelled. Paddle is our Merchant of Record
               and seller of record for coach subscriptions; you authorise
               charges and manage your payment method through the Paddle-hosted
-              billing portal. You may request a full refund of your most recent
-              subscription charge within 14 days of that charge by contacting
-              us at hello@makeitcompound.com. Your own Compound app is included for the
+              billing portal. Refunds for coach subscriptions are processed by
+              Paddle and governed by the same Refunds policy set out in Section
+              10b above (and by Paddle&apos;s Buyer Terms): unless required by
+              applicable law, charges are non-refundable, with discretionary and
+              statutory refunds handled as described there. Your own Compound app is included for the
               duration of an active subscription — you are not billed the
               consumer fee separately while your coach subscription is
               active.

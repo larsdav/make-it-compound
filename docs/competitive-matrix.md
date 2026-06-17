@@ -91,7 +91,7 @@ Acceptable to launch the coach beta without:
 - ~~Retirement/holdings projection UI~~ — shipped 2026-06-10 (`/app/retirement`).
 - **Multi-aggregator fallback** (MX/Finicity) — Plaid coverage is adequate for US beta.
 - **Credit score monitoring** — Monarch doesn't have it either; Credit Karma territory.
-- **Built-in scheduling** — Calendly embed covers coach booking (intentional: external embeds for courses/booking/video).
+- **Built-in scheduling** — Calendly embed covers coach booking (intentional: external embeds for booking/video).
 - **Investment performance analytics / planning-grade projections** — eMoney-class planning is explicitly not the product.
 - **Full white-label (custom domain, themed client app)** — logo-on-PDF is enough for beta; upsell later.
 - **Zapier / public API for coaches** — the REST surface exists but is mobile-scoped, not a public developer API.

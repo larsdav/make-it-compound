@@ -8,7 +8,7 @@ export const metadata: Metadata = {
     "How Make It Compound collects, uses, and protects your personal information — including financial data in the client portal.",
 };
 
-const LAST_UPDATED = "June 16, 2026";
+const LAST_UPDATED = "June 17, 2026";
 const CONTACT_EMAIL = "hello@makeitcompound.com";
 
 export default function Privacy() {
@@ -78,7 +78,7 @@ export default function Privacy() {
                 email address and, optionally, your first name.
               </li>
               <li>
-                <strong>Book a coaching call</strong> — When you schedule through
+                <strong>Book a demo or sales call</strong> — When you schedule through
                 Calendly, you provide your name, email address, and any information
                 you choose to share in the booking form.
               </li>
@@ -399,7 +399,7 @@ export default function Privacy() {
             </p>
             <p>
               Plaid access tokens are stored encrypted in our database. We use Plaid
-              solely to retrieve your financial data for display in your coaching
+              solely to retrieve your financial data for display in your client
               portal — we do not use it for credit decisions, marketing profiling, or
               any purpose other than powering your personal financial dashboard.
             </p>
@@ -498,15 +498,9 @@ export default function Privacy() {
                 </a>
               </li>
               <li>
-                <strong>Calendly</strong> — Appointment booking for coaching calls.{" "}
+                <strong>Calendly</strong> — Appointment booking for demos and sales calls.{" "}
                 <a href="https://calendly.com/privacy" target="_blank" rel="noopener noreferrer">
                   Calendly Privacy Policy
-                </a>
-              </li>
-              <li>
-                <strong>Teachable</strong> — Online course hosting and delivery.{" "}
-                <a href="https://teachable.com/privacy-policy" target="_blank" rel="noopener noreferrer">
-                  Teachable Privacy Policy
                 </a>
               </li>
               <li>

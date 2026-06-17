@@ -5,7 +5,7 @@ export const metadata: Metadata = {
   alternates: { canonical: "/disclaimer" },
   title: "Disclaimer",
   description:
-    "Important disclaimers regarding the financial education and coaching content provided by Make It Compound.",
+    "Important disclaimers regarding the financial education and software provided by Make It Compound.",
 };
 
 const LAST_UPDATED = "May 13, 2026";
@@ -36,9 +36,9 @@ export default function Disclaimer() {
           {/* ── Gold accent box — key legal statement ── */}
           <div className="border-l-4 border-brand-gold bg-brand-gold/5 rounded-r-2xl px-6 py-5 mb-10">
             <p className="text-brand-black font-semibold text-base leading-relaxed">
-              Make It Compound provides financial education and coaching for
-              informational purposes only. Nothing on this website, in our courses,
-              emails, or coaching sessions constitutes personalized investment advice,
+              Make It Compound provides financial software and education for
+              informational purposes only. Nothing on this website, in our
+              emails, or the Compound app constitutes personalized investment advice,
               tax advice, or legal advice.{" "}
               <strong>
                 Always consult a licensed financial advisor, CPA, or attorney before
@@ -52,14 +52,14 @@ export default function Disclaimer() {
             {/* 1. Not Financial Advice */}
             <h2>1. Not Financial Advice</h2>
             <p>
-              Make It Compound is a financial coaching and education service. We are
+              Make It Compound is a financial-software and education service. We are
               not a registered investment advisor, broker-dealer, licensed financial
               planner, CPA, or attorney. We do not hold any securities licenses.
             </p>
             <p>
               All content published on this website — including blog posts, free
-              downloads, course materials, email newsletters, social media posts, and
-              information shared during coaching sessions — is provided for{" "}
+              downloads, email newsletters, social media posts, and
+              information displayed in the Compound app — is provided for{" "}
               <strong>educational and informational purposes only</strong>. It is
               general in nature and does not take into account your individual financial
               situation, goals, risk tolerance, tax circumstances, or legal needs.
@@ -88,8 +88,8 @@ export default function Disclaimer() {
               income, existing debt, market conditions, personal effort, and
               consistency of implementation. We make no representations or guarantees
               that you will achieve any specific financial result from using our
-              website, following our content, enrolling in our courses, or participating
-              in coaching.
+              website, following our content, using the
+              Compound app, or working with an independent coach through the platform.
             </p>
             <p>
               Testimonials and client stories shared on this site represent the
@@ -98,7 +98,7 @@ export default function Disclaimer() {
               materially.
             </p>
             <p>
-              Coaching and education can be powerful tools — but they are not a
+              Budgeting software and education can be powerful tools — but they are not a
               substitute for disciplined action, good judgment, and professional
               advice where appropriate.
             </p>
@@ -107,7 +107,7 @@ export default function Disclaimer() {
             <h2>3. Third-Party Links &amp; Services</h2>
             <p>
               This website may contain links to third-party websites and services,
-              including but not limited to Teachable, Calendly, ConvertKit, and
+              including but not limited to Calendly, ConvertKit, and
               YouTube. These links are provided for your convenience and do not
               constitute an endorsement of the content, products, or practices of
               those sites.

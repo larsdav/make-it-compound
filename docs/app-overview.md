@@ -108,7 +108,7 @@ contract list in [CLAUDE.md](../CLAUDE.md). Deep dive:
 | CMS / blog | **Sanity** (Studio at `/studio`, dev-only) |
 | AI | Cloudflare Workers AI via AI Gateway + Vectorize |
 | Errors | Sentry (server + consumer + browser all live) |
-| Courses/booking/video | Teachable / Calendly / YouTube (external embeds) |
+| Booking/video | Calendly / YouTube (external embeds) |
 
 ### Two deployed workers
 

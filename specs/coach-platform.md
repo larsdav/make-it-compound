@@ -122,7 +122,8 @@ consumer app but runs separate billing, RLS surfaces, and role logic.
   `GET /api/assignments` + `PATCH /api/assignments/[id]`
   (`{status}` or `{clientNote}`). Mobile screens deferred with a note in
   mobile/docs/session-handoff.md (API methods + queryKeys are wired). V1 is
-  text homework — video/curriculum stays on Teachable (Out of Scope holds).
+  text homework — video/curriculum stays out of scope, on whatever external
+  tool the coach uses (Out of Scope holds).
 - `coach_messages` — lightweight threaded coach↔client chat (see Messaging
   flow below). Plaintext on purpose (routine check-ins; anything sensitive
   belongs in the encrypted `session_notes`). `(coach_id, client_id,

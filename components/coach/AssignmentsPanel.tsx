@@ -3,7 +3,7 @@
 /**
  * Coach-side homework panel (client detail aside). Create / dismiss
  * assignments and read the client's response notes. V1 is text homework —
- * curriculum/video stays on Teachable.
+ * curriculum/video stays out of scope, on the coach's own external tool.
  */
 
 import { useState, useTransition } from "react";

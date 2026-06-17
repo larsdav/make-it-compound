@@ -146,7 +146,7 @@ export default function Cookies() {
             <h3>Third-Party Cookies</h3>
             <p>
               When you interact with embedded tools on our Site — such as the Calendly
-              booking widget, ConvertKit email forms, or Teachable course pages — those
+              booking widget or ConvertKit email forms — those
               services may set their own cookies on your device. These cookies are
               governed by the respective provider&apos;s privacy and cookie policies,
               not ours. See Section 3 for a full list of known cookies.

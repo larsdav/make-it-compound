@@ -279,13 +279,13 @@
 		// Payment Link, verify, deploy) is a gated follow-up. Until then prod
 		// billing is unconfigured and createCheckout/portal 503 cleanly.
 		"PADDLE_ENV":                    "production",
-		"PADDLE_CLIENT_TOKEN":           "PLACEHOLDER_live_client_token",
-		"PADDLE_COACH_STARTER_PRICE_ID": "PLACEHOLDER_pri_coach_starter",
-		"PADDLE_COACH_GROWTH_PRICE_ID":  "PLACEHOLDER_pri_coach_growth",
-		"PADDLE_COACH_PRO_PRICE_ID":     "PLACEHOLDER_pri_coach_pro",
-		"PADDLE_MONTHLY_PRICE_ID":       "PLACEHOLDER_pri_monthly",
-		"PADDLE_ANNUAL_PRICE_ID":        "PLACEHOLDER_pri_annual",
-		"PADDLE_COACH_SEAT_PRICE_ID":    "PLACEHOLDER_pri_coach_seat",
+		"PADDLE_CLIENT_TOKEN":           "live_355bd1988695a0ed33bbd11b659",
+		"PADDLE_COACH_STARTER_PRICE_ID": "pri_01kvb199r30x7r5v9rxfsc6ykq",
+		"PADDLE_COACH_GROWTH_PRICE_ID":  "pri_01kvb18k805av5nhvvmadssgh1",
+		"PADDLE_COACH_PRO_PRICE_ID":     "pri_01kvb17wxjf59eg7ny12fmeg34",
+		"PADDLE_MONTHLY_PRICE_ID":       "pri_01kvb177edehytz7evq40dz34b",
+		"PADDLE_ANNUAL_PRICE_ID":        "pri_01kvb16mrxdf2s47gz6mvbqrw3",
+		"PADDLE_COACH_SEAT_PRICE_ID":    "pri_01kvb11hwbe0583h18b4s3whnh",
 		"RESEND_FROM_EMAIL": "noreply@makeitcompound.com"
 	},
 	// ── Dev environment ────────────────────────────────────────────────────
