@@ -13,9 +13,10 @@ export const metadata: Metadata = {
 export const dynamic = "force-dynamic";
 
 /**
- * Shown when a coach has no active subscription — either their 30-day trial
- * has expired, or they are an older coach approved before auto-provisioning
- * was in place. If they already have an active subscription we bounce to /coach.
+ * Shown when a coach has no active subscription — either they haven't picked
+ * a plan yet (the coach trial runs through Paddle, started at first checkout),
+ * or their trial has expired. If they already have an active subscription we
+ * bounce to /coach.
  */
 export default async function CoachOnboardingPage() {
   const supabase = await createClient();
@@ -24,9 +25,10 @@ export default async function CoachOnboardingPage() {
   const sub = await getCoachSubscriptionState(user.id);
   if (sub.hasActive) redirect("/coach");
 
-  // Distinguish between a trial that has run out vs. a brand-new coach with
-  // no subscription row at all (edge case for coaches approved before the
-  // auto-provisioning change).
+  // Distinguish between a Paddle trial that has run out (status still
+  // 'trialing' but trial_ends_at passed, so hasActive is false) vs. a coach who
+  // hasn't picked a plan yet (no subscription row at all — the normal
+  // post-approval state).
   const trialExpired = sub.status === "trialing";
 
   const included = [
@@ -56,7 +58,7 @@ export default async function CoachOnboardingPage() {
               Pick a plan to unlock your dashboard, invite your clients, and start every session with their real numbers in front of you.
             </p>
             <p className="mt-3 text-sm font-semibold text-brand-green">
-              30 days free · card required, no charge until it ends · cancel any time
+              34 days free · card required, no charge until it ends · cancel any time
             </p>
           </>
         )}

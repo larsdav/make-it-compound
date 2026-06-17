@@ -302,11 +302,11 @@ async function retryTransferPairing(env: DailyCronEnv): Promise<void> {
 
 // ── Coach activation reminder ───────────────────────────────────────────────
 //
-// Coaches get a 30-day auto-provisioned trial when approved. Seven days before
-// the trial expires, send a single email reminding them to pick a paid plan.
-// Also catches older coaches approved before auto-provisioning who have no
-// subscription row at all (approved 7+ days ago). Dedup via KV — one reminder
-// per coach, ever, no follow-ups.
+// The coach trial runs through Paddle (started at first checkout). Seven days
+// before a trialing coach's trial expires, send a single email reminding them
+// their card is about to be charged. Also catches approved coaches who never
+// picked a plan and have no subscription row at all (approved 7+ days ago).
+// Dedup via KV — one reminder per coach, ever, no follow-ups.
 
 async function notifyCoachesWithoutSubscription(env: DailyCronEnv): Promise<void> {
   try {
@@ -332,7 +332,7 @@ async function notifyCoachesWithoutSubscription(env: DailyCronEnv): Promise<void
                    AND cs.billing_subscription_ref IS NULL
               )
               OR
-              -- Pre-auto-provisioning coaches: approved 7+ days ago, no sub row
+              -- Coaches who never picked a plan: approved 7+ days ago, no sub row
               (
                 cp.approved_at IS NOT NULL
                 AND cp.approved_at <= ?

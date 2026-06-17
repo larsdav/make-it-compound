@@ -296,19 +296,15 @@ export async function approveCoachApplication(
   // A newly approved coach can now surface in the directory — bust its shared cache.
   await invalidateCoachDirectoryCache(env);
 
-  // Auto-provision a 30-day trial subscription so the coach can access the
-  // dashboard immediately without going through Stripe Checkout first.
-  // ON CONFLICT DO NOTHING preserves any existing subscription (e.g., if
-  // approveCoachApplication is called again after billing is already set up).
-  const trialEndsAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
-  await env.DB_CORE
-    .prepare(
-      `INSERT INTO coach_subscriptions (id, coach_id, plan, status, client_limit, trial_ends_at)
-       VALUES (?, ?, 'starter', 'trialing', 10, ?)
-       ON CONFLICT(coach_id) DO NOTHING`,
-    )
-    .bind(crypto.randomUUID(), applicantId, trialEndsAt)
-    .run();
+  // NO local trial row is provisioned here. The coach trial runs entirely
+  // through Paddle: an approved coach lands on /coach/onboarding (the
+  // (coach)/layout gate redirects no-active-subscription coaches there) and
+  // picks a plan, which starts the single COACH_TRIAL_DAYS Paddle trial
+  // (card collected up front, no charge until it ends). The Paddle webhook is
+  // then the sole writer of `coach_subscriptions` state — keeping the
+  // single-writer invariant intact (see CLAUDE.md → Billing-provider
+  // abstraction). Provisioning a second local trial here caused a double
+  // trial (local + Paddle) and is deliberately removed.
 
   // Pre-configure methodology settings from the application answers so the
   // coach doesn't have to discover /coach/settings/methodology on their own.

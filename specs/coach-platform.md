@@ -172,8 +172,7 @@ consumer app but runs separate billing, RLS surfaces, and role logic.
 5. On **approve**: `adminApproveCoach` calls `approveCoachApplication(coachId,
    adminId)` — **self-approval is blocked** (`applicantId === approvedById` returns
    an error). This flips `profiles.role`→`coach`, generates
-   `profiles.coach_connection_code`, provisions a 30-day trial
-   `coach_subscriptions` row, seeds `coach_settings` from the application's
+   `profiles.coach_connection_code`, seeds `coach_settings` from the application's
    methodology answers (`ON CONFLICT DO NOTHING`; fallback `plan_ahead`/0 when
    unanswered; a `custom` preference also seeds a `plan_ahead` DEFAULT because
    custom can't be a default before a template exists — the onboarding checklist

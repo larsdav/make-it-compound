@@ -68,7 +68,9 @@ describe("approveCoachApplication — Coach Agreement gate", () => {
 
     expect(res.ok).toBe(true);
     expect(res.connectionCode).toBe("MIC-ABC123");
-    // role flip happens in the batch; cache busted; trial provisioned.
+    // role flip happens in the batch; cache busted. No coach_subscriptions
+    // trial row is provisioned — the coach trial runs through Paddle (started
+    // at first checkout from /coach/onboarding).
     expect(env.DB_CORE.batch).toHaveBeenCalledTimes(1);
     expect(mockInvalidate).toHaveBeenCalledWith(env.KV_CACHE, "user-1");
   });

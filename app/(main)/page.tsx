@@ -146,7 +146,7 @@ function HeroSection() {
                 See a Live Client Dashboard →
               </Button>
             </div>
-            <p className="mt-4 text-xs text-white/50">Apply free · 30-day trial once approved · card required, no charge until it ends</p>
+            <p className="mt-4 text-xs text-white/50">Apply free · 34-day trial once approved · card required, no charge until it ends</p>
             <p className="mt-3 text-xs text-white/40">Every coach application reviewed by a human.</p>
           </div>
 
@@ -506,7 +506,7 @@ function PricingSection() {
           ))}
         </div>
 
-        <p className="mt-6 text-center text-xs text-gray-500">30-day free trial once approved · card required, no charge until it ends · cancel any time</p>
+        <p className="mt-6 text-center text-xs text-gray-500">34-day free trial once approved · card required, no charge until it ends · cancel any time</p>
 
         <p className="mt-4 text-center text-sm text-gray-500 max-w-2xl mx-auto">
           Your subscription covers your own Compound app — no separate consumer

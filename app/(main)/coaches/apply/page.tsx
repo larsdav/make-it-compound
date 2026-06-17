@@ -48,7 +48,7 @@ export default function CoachApplyPage() {
           <p className="mt-4 text-base text-gray-600 leading-relaxed">
             Tell us about your practice and agree to the Coach Agreement. No certification required —
             financial coaching is an unregulated title and coaches at every stage are welcome. We
-            review every application within 2 business days, then you&apos;ll get 30 days free to
+            review every application within 2 business days, then you&apos;ll get 34 days free to
             explore the platform with real clients.
           </p>
         </header>

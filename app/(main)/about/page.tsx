@@ -145,7 +145,7 @@ export default function About() {
         <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
           <SectionHeading
             title="Ready to Upgrade Your Practice?"
-            subtitle="Apply for Compound for Coaches — every application reviewed before we grant access to client financial data. 30 days free once approved."
+            subtitle="Apply for Compound for Coaches — every application reviewed before we grant access to client financial data. 34 days free once approved."
             goldAccent
           />
           <div className="flex flex-col sm:flex-row gap-4 justify-center mt-10">

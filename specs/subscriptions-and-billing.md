@@ -134,7 +134,7 @@ every cache miss, so it does NOT live in compound-sessions).
 - **Within the included allotment, the processor is never touched.** Only
   overage seats (active seats − `includedSponsoredSeats`) bill, as a quantity
   on the seat price (`syncSeatOverage` → `provider.syncSeatQuantity`). Overage
-  requires a real (non-trial) coach subscription — a locally-provisioned coach
+  requires a real (non-trial) coach subscription — a coach still on the Paddle
   trial can sponsor only up to the allotment (`seat_billing_unavailable`
   beyond it). A failed sync on sponsor ROLLS BACK the seat (never cover a
   client we can't bill for); on revoke it's best-effort (failure costs the

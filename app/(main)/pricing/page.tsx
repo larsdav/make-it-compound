@@ -80,7 +80,7 @@ export default function PricingPage() {
           Pricing Built Around Your Client Load.
         </h1>
         <p className="text-lg text-gray-600 max-w-xl mx-auto">
-          Apply to join — we review every application within 2 business days. 30-day free trial once approved; a card is required to start, but you&rsquo;re not charged until the trial ends.
+          Apply to join — we review every application within 2 business days. 34-day free trial once approved; a card is required to start, but you&rsquo;re not charged until the trial ends.
         </p>
         <p className="mt-5 text-sm">
           <Link href="/coaches/demo" className="text-brand-green font-semibold underline underline-offset-4 hover:text-brand-green/80">

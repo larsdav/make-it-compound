@@ -44,7 +44,7 @@ export default function ForCoachesPage() {
               See Pricing
             </Link>
           </div>
-          <p className="mt-4 text-xs text-gray-500">We review every application · 30 days free once approved · card required, no charge until it ends</p>
+          <p className="mt-4 text-xs text-gray-500">We review every application · 34 days free once approved · card required, no charge until it ends</p>
           <p className="mt-6 text-sm">
             <Link href="/coaches/demo" className="text-brand-green font-semibold underline underline-offset-4 hover:text-brand-green/80">
               Or take a 2-minute tour of a sample client dashboard — no signup →
@@ -144,7 +144,7 @@ export default function ForCoachesPage() {
       <section id="pricing" className="bg-white">
         <div className="max-w-5xl mx-auto px-6 lg:px-10 py-20">
           <h2 className="text-3xl lg:text-4xl font-bold text-center mb-2">Coach Plans</h2>
-          <p className="text-sm text-gray-500 text-center mb-12">30-day free trial once approved · cancel any time · all plans include unlimited sessions and notes</p>
+          <p className="text-sm text-gray-500 text-center mb-12">34-day free trial once approved · cancel any time · all plans include unlimited sessions and notes</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
             {COACH_TIERS.map((tier) => (
               <div
@@ -210,7 +210,7 @@ export default function ForCoachesPage() {
           >
             Apply to Join
           </Link>
-          <p className="mt-4 text-xs text-gray-500">We review every application within 2 business days · 30 days free once approved · card required, no charge until it ends</p>
+          <p className="mt-4 text-xs text-gray-500">We review every application within 2 business days · 34 days free once approved · card required, no charge until it ends</p>
         </div>
       </section>
     </main>
