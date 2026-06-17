@@ -9,7 +9,7 @@ import {
 } from "react-native";
 import { FlashList } from "@shopify/flash-list";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
 import {
   formatDate,
@@ -158,6 +158,10 @@ export default function TransactionsScreen() {
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.nextCursor ?? undefined,
     staleTime: 2 * 60 * 1000,
+    // Search/category/date filters change the query key in-place — keep the
+    // previous results on screen while the new ones load instead of dropping
+    // to a skeleton on every keystroke or chip tap.
+    placeholderData: keepPreviousData,
   });
 
   const recategorize = useMutation({

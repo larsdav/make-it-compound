@@ -11,6 +11,9 @@ import { useAuthStore } from "../../stores/auth";
 
 const signOutMock = vi.fn().mockResolvedValue({ error: null });
 vi.mock("@sentry/react-native", () => ({ captureException: vi.fn() }));
+// queryPersist pulls in react-native-mmkv (a native Nitro module) — mock it so
+// the node test never loads RN's Flow-typed source.
+vi.mock("../../lib/queryPersist", () => ({ clearPersistedCache: vi.fn() }));
 vi.mock("../../lib/supabase", () => ({
   supabase: {
     auth: {

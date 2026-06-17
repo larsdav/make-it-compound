@@ -1379,6 +1379,27 @@ Face-ID copy in Session 3).
   render "Can't reach Compound" copy. The dashboard keeps cached data on a
   failed refetch and shows a "Showing saved data — last updated HH:MM" wash
   instead of the full-screen error (full error only when there is no cache).
+- **Cross-launch query persistence (2026-06-17)** — the React Query cache is
+  now persisted to disk so a cold start (or an iOS memory eviction) hydrates
+  instantly from the last session and refetches in the background, instead of
+  re-showing skeletons. `lib/queryPersist.ts` builds a
+  `PersistQueryClientProvider` persister over **encrypted MMKV**
+  (`react-native-mmkv` v4, a Nitro module — `react-native-nitro-modules` is a
+  direct dep; AES key generated once via `expo-crypto` and kept in
+  expo-secure-store, never in MMKV). Wired in `app/_layout.tsx`: the splash is
+  held until the persister resolves, the provider is gated on it, and the
+  `buster` embeds `${userId}:${appVersion}` so a different account's blob is
+  discarded rather than restored. `boot` is excluded from dehydration
+  (session/gate is always fetched fresh); `signOut` calls
+  `clearPersistedCache()` to wipe on explicit logout. `gcTime` was raised to
+  24h to match the persisted `maxAge` (a shorter gcTime would GC restored
+  queries on hydration). **Build impact: this adds a native module — a new
+  dev-client / EAS build is required (does NOT work in Expo Go).** Also added
+  `placeholderData: keepPreviousData` to the transactions infinite query so
+  changing the search/category/date filters keeps the previous rows on screen
+  instead of flashing a skeleton (the only in-screen param-swap list;
+  analytics/net-worth use fixed keys and `reports/[month]` is route-based, so
+  neither benefits).
 
 **Needs a server deploy** (both envs) before the corresponding behavior
 lights up: analytics allowlist additions, `data.type`/`channel_id` on

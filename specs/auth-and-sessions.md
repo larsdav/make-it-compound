@@ -65,6 +65,23 @@ second factor. A short-lived KV profile cache backs the per-request gate.
 
 ## Data model
 
+- **First-touch provisioning (`ensureUserBootstrap`, `lib/auth/bootstrap.ts`).**
+  A `profiles` row is the parent every other table FKs to (`active_sessions`,
+  `subscriptions`, categories, …); D1 has no Supabase-style insert trigger, so
+  it's created explicitly on first authenticated touch, together with the
+  free-trial subscription. **Both transports MUST run it:** web from
+  `completePostAuth` (every login), mobile from `GET /api/mobile/boot` (every
+  boot — mobile auths client-side and never hits the web callback). It is
+  idempotent (`INSERT OR IGNORE` profile, `ensureSubscription` no-ops on an
+  existing row) and **must run BEFORE `recordSignIn`** — `active_sessions` FKs
+  to `profiles(id)`, so a mobile-first signup with no profile row otherwise
+  fails the session insert with `FOREIGN KEY constraint failed` and lands on
+  the subscription wall (the 2026-06-17 mobile-signup incident). Default
+  category/rule seeding is web-only-every-login (the `dismissed_default_rules`
+  tombstone re-seed); mobile seeds once on profile creation
+  (`seedDefaultsOnCreate`). A user stuck pre-fix self-heals on their next app
+  open. Mirror any change to the profile-insert or trial logic across both
+  callers — that's why the insert + `ensureSubscription` live in the one helper.
 - **Supabase Auth** — users, magic-link sessions, refresh tokens (external).
 - `mic-activity` cookie — HMAC-signed `<issued>.<last_active>.<sig>`; the only
   state driving idle/absolute expiry.

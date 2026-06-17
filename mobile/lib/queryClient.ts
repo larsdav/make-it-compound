@@ -18,7 +18,10 @@ export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       staleTime: 5 * 60 * 1000,
-      gcTime: 30 * 60 * 1000,
+      // 24h so it covers the persisted cache's maxAge (lib/queryPersist.ts) —
+      // a shorter gcTime would GC restored queries the instant they hydrate,
+      // defeating cross-launch persistence.
+      gcTime: 24 * 60 * 60 * 1000,
       retry: (failureCount, error) => {
         // 4xx are deterministic (auth, validation, not-found) — retrying
         // can't help and 429s would make things worse.

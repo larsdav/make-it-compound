@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { cookies } from "next/headers";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { writeAuditLog, auditAction } from "@/lib/audit";
-import { ensureSubscription } from "@/lib/subscription";
+import { ensureUserBootstrap } from "@/lib/auth/bootstrap";
 import { redeemInvitation } from "@/lib/coach/invitations";
 import { redeemHouseholdInvitation } from "@/lib/household";
 import { getEnvAsync } from "@/lib/cf-context";
@@ -52,15 +52,12 @@ export async function completePostAuth(
     // will reject the insert with a FK constraint error.
     try {
       const env = await getEnvAsync();
-      const newUnsubToken = Array.from(
-        crypto.getRandomValues(new Uint8Array(24)),
-      ).map(b => b.toString(16).padStart(2, "0")).join("");
-      await env.DB_CORE
-        .prepare(
-          "INSERT OR IGNORE INTO profiles (id, email, role, onboarding_step, unsubscribe_token) VALUES (?, ?, 'customer', 0, ?)",
-        )
-        .bind(user.id, user.email ?? null, newUnsubToken)
-        .run();
+      // Profile row + free-trial subscription. Shared with the mobile boot
+      // endpoint via ensureUserBootstrap so the FK-critical insert + trial
+      // can't drift between the two transports. seedDefaultsOnCreate:false —
+      // web seeds defaults on EVERY login further down (re-seeds undismissed
+      // defaults), so letting the helper also seed would double-seed.
+      await ensureUserBootstrap(env, { id: user.id, email: user.email ?? null }, { seedDefaultsOnCreate: false });
 
       // Backfill / refresh the denormalized email (migration 0073) for any
       // existing row whose stored email is missing or stale. Cheap idempotent
@@ -191,17 +188,9 @@ export async function completePostAuth(
       log.error("ensureProfile_failed", { userId: user.id, err });
     }
 
-    // Bootstrap a TRIAL_DAYS free trial for new self-serve customers. Idempotent —
-    // existing users (including the grandfathered legacy_free cohort) keep
-    // their current row. We block on this so the subsequent middleware
-    // subscription check sees the new row instead of bouncing to /pricing.
-    try {
-      await ensureSubscription(user.id);
-    } catch (err) {
-      // Don't fail auth if the subscription bootstrap fails — log it and let
-      // the user through; middleware will handle the missing-row case.
-      log.error("ensureSubscription_failed", { userId: user.id, err });
-    }
+    // (The TRIAL_DAYS free-trial bootstrap now runs inside ensureUserBootstrap
+    // above, alongside the profile insert — same idempotent ensureSubscription
+    // call, shared with mobile.)
 
     // Pre-warm the KV-backed caches the next page render will read. Fire-and-
     // forget — never block the redirect on cache warmup. The accounts-lite

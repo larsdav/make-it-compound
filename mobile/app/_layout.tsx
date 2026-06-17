@@ -1,18 +1,21 @@
 import "../global.css";
-import { useEffect } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { AppState, Platform } from "react-native";
 import { Stack, router } from "expo-router";
+import Constants from "expo-constants";
 import * as NavigationBar from "expo-navigation-bar";
 import * as Notifications from "expo-notifications";
 import * as SplashScreen from "expo-splash-screen";
 import { presentForegroundPush, pushNotificationType, routeForPushData } from "../lib/push";
 import { trackEvent } from "../lib/analytics";
 import { QueryClientProvider } from "@tanstack/react-query";
+import { PersistQueryClientProvider, type Persister } from "@tanstack/react-query-persist-client";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
 import { initSentry } from "../lib/sentry";
 import { queryClient } from "../lib/queryClient";
+import { initQueryPersister } from "../lib/queryPersist";
 import { useAuthStore } from "../stores/auth";
 import { ThemeProvider, useTheme } from "../contexts/ThemeContext";
 import { ToastProvider } from "../components/ui/Toast";
@@ -22,6 +25,17 @@ import { AppLock } from "../components/AppLock";
 
 initSentry();
 
+const APP_VERSION = Constants.expoConfig?.version ?? "1.0.0";
+// 24h on disk — older blobs are discarded on restore. Matches the queryClient
+// gcTime so a hydrated query isn't immediately collected.
+const PERSIST_MAX_AGE = 24 * 60 * 60 * 1000;
+// `boot` establishes the session/gate — always re-fetched fresh, never served
+// stale from disk.
+const PERSIST_DEHYDRATE = {
+  shouldDehydrateQuery: (query: { state: { status: string }; queryKey: readonly unknown[] }) =>
+    query.state.status === "success" && query.queryKey[0] !== "boot",
+};
+
 // Hold the splash screen until the persisted session is restored, so the
 // auth gate never flashes the welcome screen at a signed-in user.
 void SplashScreen.preventAutoHideAsync();
@@ -29,14 +43,23 @@ void SplashScreen.preventAutoHideAsync();
 export default function RootLayout() {
   const initialize = useAuthStore((s) => s.initialize);
   const isInitialized = useAuthStore((s) => s.isInitialized);
+  // undefined = persister still bootstrapping; null = bootstrap failed
+  // (memory-only mode); Persister = ready.
+  const [persister, setPersister] = useState<Persister | null | undefined>(undefined);
 
   useEffect(() => {
     void initialize();
   }, [initialize]);
 
   useEffect(() => {
-    if (isInitialized) void SplashScreen.hideAsync();
-  }, [isInitialized]);
+    void initQueryPersister().then(setPersister);
+  }, []);
+
+  useEffect(() => {
+    // Hold the splash until BOTH the session and the persister have resolved,
+    // so the first frame already has its restored cache (no skeleton flash).
+    if (isInitialized && persister !== undefined) void SplashScreen.hideAsync();
+  }, [isInitialized, persister]);
 
   // Route notification taps to the matching screen (the server puts the web
   // actionUrl in data.url; routeForPushData maps it onto the mobile router).
@@ -95,22 +118,52 @@ export default function RootLayout() {
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
         <ThemeProvider>
-          <QueryClientProvider client={queryClient}>
-            <ToastProvider>
-              <ThemedStatusBar />
-              {/* UpdateGate (kill switch / maintenance) wraps everything;
-                  AppLock covers the signed-in session behind Face ID. */}
-              <UpdateGate>
-                <AppLock>
-                  <Stack screenOptions={{ headerShown: false }} />
-                  <OfflineBanner />
-                </AppLock>
-              </UpdateGate>
-            </ToastProvider>
-          </QueryClientProvider>
+          {/* Wait for the persister to resolve before mounting the query tree
+              so the restored cache is in place on the first render (the native
+              splash is still up — see the hideAsync gate above). */}
+          {persister !== undefined ? (
+            <QueryProviders persister={persister}>
+              <ToastProvider>
+                <ThemedStatusBar />
+                {/* UpdateGate (kill switch / maintenance) wraps everything;
+                    AppLock covers the signed-in session behind Face ID. */}
+                <UpdateGate>
+                  <AppLock>
+                    <Stack screenOptions={{ headerShown: false }} />
+                    <OfflineBanner />
+                  </AppLock>
+                </UpdateGate>
+              </ToastProvider>
+            </QueryProviders>
+          ) : null}
         </ThemeProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>
+  );
+}
+
+/**
+ * Mounts the query client with on-disk persistence when available, falling
+ * back to memory-only if the persister failed to bootstrap. The `buster`
+ * embeds the signed-in user id so a different account's persisted cache is
+ * discarded rather than restored, and the app version so a release that
+ * changes wire shapes starts fresh.
+ */
+function QueryProviders({ persister, children }: { persister: Persister | null; children: ReactNode }) {
+  const userId = useAuthStore((s) => s.session?.user.id) ?? "anon";
+  const buster = `${userId}:${APP_VERSION}`;
+  const persistOptions = useMemo(
+    () => ({ persister: persister!, maxAge: PERSIST_MAX_AGE, buster, dehydrateOptions: PERSIST_DEHYDRATE }),
+    [persister, buster],
+  );
+
+  if (!persister) {
+    return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
+  }
+  return (
+    <PersistQueryClientProvider client={queryClient} persistOptions={persistOptions}>
+      {children}
+    </PersistQueryClientProvider>
   );
 }
 

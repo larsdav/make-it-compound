@@ -32,6 +32,7 @@ import { NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { getApiUser, getApiCallerSid } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
+import { ensureUserBootstrap } from "@/lib/auth/bootstrap";
 import { getSubscription } from "@/lib/subscription";
 import { gateForApp, sponsorshipCovers } from "@/schemas/domain/subscription";
 import { countUnread } from "@/lib/notifications";
@@ -62,6 +63,20 @@ export async function GET() {
   if (!user) return unauthorized();
 
   const env = await getEnvAsync();
+
+  // First-touch provisioning. The web magic-link callback (completePostAuth)
+  // creates the profiles row + free-trial subscription, but mobile clients
+  // authenticate directly against Supabase and never hit that callback — boot
+  // is the only server touchpoint, so it must run the same bootstrap. MUST run
+  // BEFORE recordSignIn below: active_sessions has a FK → profiles(id), so a
+  // mobile-first signup with no profile row would fail the session insert with
+  // FOREIGN KEY constraint failed (2026-06-17 incident). Awaited (not
+  // best-effort) because the gate read + session insert depend on it.
+  try {
+    await ensureUserBootstrap(env, { id: user.id, email: user.email }, { seedDefaultsOnCreate: true });
+  } catch (err) {
+    log.error("bootstrap_failed", { userId: user.id, err });
+  }
 
   // Native session bookkeeping. The web does both of these at the magic-link
   // callback (recordSignIn) + on every request in middleware

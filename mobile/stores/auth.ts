@@ -4,6 +4,7 @@ import * as Sentry from "@sentry/react-native";
 import type { MobileBootResponse } from "@compound/shared";
 import { supabase } from "../lib/supabase";
 import { clearStepUpToken } from "../lib/step-up-state";
+import { clearPersistedCache } from "../lib/queryPersist";
 
 interface AuthState {
   session: Session | null;
@@ -77,6 +78,10 @@ export const useAuthStore = create<AuthState>((set) => ({
       await supabase.auth.signOut();
     } finally {
       clearStepUpToken();
+      // Wipe the encrypted on-disk query cache so this account's financial data
+      // never lingers after logout (the per-user buster blocks cross-user
+      // restore; this is the privacy wipe on an explicit sign-out).
+      clearPersistedCache();
       set({ session: null, boot: null, isCoach: false });
     }
   },
