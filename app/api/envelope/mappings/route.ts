@@ -3,7 +3,10 @@
  * user's envelopes. A manual assign replaces any AI row (source becomes
  * 'manual', which always wins).
  *
- * Body: { transactionId, envelopeId }.
+ * DELETE /api/envelope/mappings — remove a transaction's envelope mapping
+ * entirely (back to unmapped). Reverses any auto-applied goal/debt link.
+ *
+ * Body (both): { transactionId } (+ { envelopeId } for POST).
  */
 
 import { NextResponse, type NextRequest } from "next/server";
@@ -15,7 +18,7 @@ import { auditAction } from "@/lib/audit";
 import { trackEvent } from "@/lib/analytics/events";
 import { logger } from "@/lib/log";
 import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
-import { dbUpsertEnvelopeMapping, dbInsertAiEnvelopeMappings } from "@/lib/budget-methods/envelope/setup";
+import { dbUpsertEnvelopeMapping, dbInsertAiEnvelopeMappings, dbDeleteEnvelopeMapping } from "@/lib/budget-methods/envelope/setup";
 import { dbLearnMappingRuleAndBackApply } from "@/lib/budget-methods/mapping-rules";
 import { handleBucketMappingChange, applyBucketLinksForNewMappings } from "@/lib/budget-methods/target-links";
 import { getBudgetOwnerId } from "@/lib/budget-methods/household";
@@ -122,6 +125,64 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ saved: true });
   } catch (err) {
     log.error("save_failed", { userId: user.id, err });
+    return serverError();
+  }
+}
+
+const deleteBodySchema = z.object({
+  transactionId: z.string().min(1).max(128),
+});
+
+export async function DELETE(req: NextRequest) {
+  const user = await getApiUser();
+  if (!user) return unauthorized();
+
+  let raw: unknown;
+  try { raw = await req.json(); } catch { return badRequest("Invalid JSON"); }
+  const parsed = deleteBodySchema.safeParse(raw);
+  if (!parsed.success) return badRequest("Invalid body", parsed.error.flatten());
+
+  const env = await getEnvAsync();
+  // Household partner view (Gap 2): the mapping lives under the budget owner,
+  // so a partner removes from the shared budget just like they assign.
+  const budgetOwnerId = await getBudgetOwnerId(env, user.id);
+  const core = openWriteSession(env.DB_CORE);
+  try {
+    const { priorEnvelopeId } = await dbDeleteEnvelopeMapping(core, budgetOwnerId, parsed.data.transactionId);
+    if (priorEnvelopeId === null) {
+      // Idempotent: nothing was mapped → success (the row is already unmapped).
+      await flushBookmark(core);
+      return NextResponse.json({ removed: false });
+    }
+
+    // Reverse any auto-applied goal/debt link (newBucketId null = reverse-only).
+    // Best-effort by contract — never fails the removal.
+    await handleBucketMappingChange(env, core, budgetOwnerId, {
+      method:        "envelope",
+      transactionId: parsed.data.transactionId,
+      priorBucketId: priorEnvelopeId,
+      newBucketId:   null,
+    });
+
+    // Re-stamp the semantic-search metadata now that the txn is unmapped.
+    void import("@/lib/budget-methods/mapping")
+      .then(({ refreshTransactionEmbeddings }) => refreshTransactionEmbeddings(env, budgetOwnerId, [parsed.data.transactionId]))
+      .catch((err) => log.warn("embedding_refresh_failed", { userId: user.id, err: String(err) }));
+    void auditAction({
+      userId:       user.id,
+      action:       "envelope.mapping.removed",
+      resourceType: "envelope_transaction_mapping",
+      resourceId:   parsed.data.transactionId,
+      success:      true,
+      metadata:     { priorEnvelopeId },
+    });
+    trackEvent(env, "dashboard.transaction_reassigned", {
+      user_id: user.id, method: "envelope",
+    });
+    await flushBookmark(core);
+    return NextResponse.json({ removed: true });
+  } catch (err) {
+    log.error("remove_failed", { userId: user.id, err });
     return serverError();
   }
 }

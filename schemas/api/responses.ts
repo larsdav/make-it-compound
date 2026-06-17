@@ -45,6 +45,14 @@ export const accountSchema = z.object({
 });
 export const accountsResponseSchema = z.object({ accounts: z.array(accountSchema) });
 
+/** POST /api/plaid/link-token/create — the token web + mobile hand to the
+ *  native/JS Plaid Link SDK. `link_token` is Plaid's own field name; drifting
+ *  it to camelCase crashed the mobile SDK with an undefined token (2026-06-16). */
+export const plaidLinkTokenResponseSchema = z.object({
+  link_token: z.string(),
+  expiration: z.string(),
+});
+
 // ── Transactions ──────────────────────────────────────────────────────────────
 
 export const transactionSchema = z.object({
@@ -1305,6 +1313,9 @@ export const coachSeatUsageSchema = z.object({
   overageSeats:   z.number().int(),
   overageUnitUsd: z.number(),
   canSponsorMore: z.boolean(),
+  /** True when on a trial AND the next seat would be overage — overage seats
+   *  can't be added until the trial converts. Optional (older clients degrade). */
+  overageBlockedByTrial: z.boolean().optional(),
 });
 
 /** POST/DELETE /api/coach/clients/[clientId]/sponsorship. */
@@ -1773,6 +1784,7 @@ export const sessionBriefResponseSchema = z.object({
 
 export type AccountResponse        = z.infer<typeof accountSchema>;
 export type AccountsResponse       = z.infer<typeof accountsResponseSchema>;
+export type PlaidLinkTokenResponse = z.infer<typeof plaidLinkTokenResponseSchema>;
 export type TransactionResponse    = z.infer<typeof transactionSchema>;
 export type TransactionsResponse   = z.infer<typeof transactionsResponseSchema>;
 export type CategoryResponse       = z.infer<typeof categorySchema>;

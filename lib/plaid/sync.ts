@@ -132,7 +132,7 @@ async function markNeedsReauth(plaidItemId: string, errorMessage: string, envArg
       body: "Your bank revoked access — reconnect to resume syncing transactions.",
       actionUrl: "/app/accounts",
       metadata: { plaid_item_row_id: item.id, plaid_item_id: plaidItemId },
-    });
+    }, env);
 
     // The in-app bell notification above is gated by inapp_plaid_enabled
     // inside notify(); the email has its own opt-out (email_reauth_enabled).

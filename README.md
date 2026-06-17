@@ -3,8 +3,8 @@
 One product, two purchase paths, under one Next.js app:
 
 - **Compound** — the budgeting app. Marketed coach-first at `makeitcompound.com`.
-- **Primary buyer:** financial coaches, advisors, and planners — pay $79 / $159 / $299 per month via `coach_subscriptions`, get the `/coach/*` dashboard + their own Compound app included, plus 10/30/60 sponsored client seats (extra seats $6/mo each).
-- **Secondary buyer:** individuals — pay $12/mo or $99/yr via `subscriptions` to use `/app/*` on their own.
+- **Primary buyer:** financial coaches, advisors, and planners — pay $79 / $159 / $299 per month via `coach_subscriptions`, get the `/coach/*` dashboard + their own Compound app included, plus 10/30/50 sponsored client seats (extra seats $10/mo each).
+- **Secondary buyer:** individuals — pay $12/mo or $120/yr via `subscriptions` to use `/app/*` on their own.
 
 Everything runs on the same codebase at `makeitcompound.com`, uses Supabase for auth identity (data lives in Cloudflare D1), and shares Stripe for billing (with separate product/price IDs per buyer path).
 
@@ -116,7 +116,7 @@ Every variable the app reads is validated by Zod at startup ([schemas/env.ts](sc
 | `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` | Only if loading Stripe.js client-side directly |
 | `STRIPE_WEBHOOK_SECRET` | `whsec_…` — verifies `/api/webhooks/stripe` |
 | `STRIPE_MONTHLY_PRICE_ID` | `price_…` for the $12/mo consumer plan |
-| `STRIPE_ANNUAL_PRICE_ID` | `price_…` for the $99/yr consumer plan |
+| `STRIPE_ANNUAL_PRICE_ID` | `price_…` for the $120/yr consumer plan |
 
 ### Stripe — coach platform
 
@@ -124,8 +124,8 @@ Every variable the app reads is validated by Zod at startup ([schemas/env.ts](sc
 |---|---|
 | `STRIPE_COACH_STARTER_PRICE_ID` | `price_…` for $79/mo, 10-client plan (10 sponsored seats included) |
 | `STRIPE_COACH_GROWTH_PRICE_ID` | `price_…` for $159/mo, 30-client plan (30 sponsored seats included) |
-| `STRIPE_COACH_PRO_PRICE_ID` | `price_…` for $299/mo, unlimited (60 sponsored seats included) |
-| `STRIPE_COACH_SEAT_PRICE_ID` | `price_…` for the $6/seat/mo sponsored-seat overage add-on |
+| `STRIPE_COACH_PRO_PRICE_ID` | `price_…` for $299/mo, unlimited (50 sponsored seats included) |
+| `STRIPE_COACH_SEAT_PRICE_ID` | `price_…` for the $10/seat/mo sponsored-seat overage add-on |
 
 ### Email + tracking
 

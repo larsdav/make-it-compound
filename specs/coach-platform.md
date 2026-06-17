@@ -5,7 +5,7 @@
 The B2B coach platform is the second product on this codebase. Coaches apply,
 pass a credential review by the platform admin, then pick a plan, invite clients,
 and get read-only access to connected clients' financial data plus encrypted
-private session notes. It shares auth/Stripe/Plaid/DB infrastructure with the
+private session notes. It shares auth/billing/Plaid/DB infrastructure with the
 consumer app but runs separate billing, RLS surfaces, and role logic.
 
 ## Invariants
@@ -184,8 +184,8 @@ consumer app but runs separate billing, RLS surfaces, and role logic.
    adminId, reason)` — sets `application_status='rejected'`, records reason and
    `admin_review_note`, sends `sendCoachApplicationRejectedEmail`. `profiles.role`
    stays `'customer'`. Audit: `coach.application_rejected`.
-7. Coach signs in → `/coach/onboarding` → picks plan → Stripe Checkout.
-8. Stripe webhook upserts `coach_subscriptions`; layout unblocks `/coach/*`.
+7. Coach signs in → `/coach/onboarding` → picks plan → Paddle Checkout.
+8. The billing webhook upserts `coach_subscriptions`; layout unblocks `/coach/*`.
 9. **Activation reminder cron** (`notifyCoachesWithoutSubscription`) emails coaches
    once if 7+ days approved with no active sub. Queries `WHERE
    application_status='approved'` — pending applicants are never targeted. Dedup via
@@ -285,9 +285,9 @@ so web and mobile can't drift).
 ### Coach cancellation
 1. `/coach/settings?tab=billing` → `CancelCoachPlanFlow`: impact warning with
    the active-client count + required acknowledgement checkbox → reason capture
-   → confirm. `POST /api/coach/stripe/cancel` re-enforces the acknowledgement
+   → confirm. `POST /api/coach/billing/cancel` re-enforces the acknowledgement
    (409 `acknowledge_required`), stores the reason in compound-audit **before**
-   the Stripe call, then schedules cancel-at-period-end.
+   the processor call, then schedules cancel-at-period-end.
 2. Coach keeps full access until period end (gate honors `active` status).
 3. On `customer.subscription.deleted`, the webhook ends all pending/active
    `coach_connections` (`removed`), revokes pending `client_invitations`, and
@@ -365,7 +365,7 @@ so web and mobile can't drift).
   `app/api/coach/clients/[clientId]/messages` + `app/api/coach/messages` —
   REST mirrors; `apps/mobile/app/(app)/coach-messages.tsx` — mobile screen
 - `app/(coach)/*` — coach pages; `app/(coach)/layout.tsx` — gating
-- `app/api/coach/*` — connect, disconnect, stripe, avatar, client briefs/exports
+- `app/api/coach/*` — connect, disconnect, billing, avatar, client briefs/exports
 - `app/api/coaches/directory/route.ts` — public directory (avatar fallback).
   Non-personalized payload → results KV-cached shared across users (~10min, keyed
   by specialty/cursor/limit) via `lib/coach/directory-cache.ts`; busted by

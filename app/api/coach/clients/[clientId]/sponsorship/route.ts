@@ -7,7 +7,8 @@
  *
  * Stable error codes (SPONSORSHIP_ERROR_CODES in lib/api/errors.ts — part of
  * the mobile contract): no_active_coach_subscription, not_connected_client,
- * already_sponsored, seat_billing_unavailable, not_sponsored.
+ * already_sponsored, seat_billing_unavailable, seat_payment_failed,
+ * not_sponsored.
  *
  * Coach-owned resource: sponsorship is the coach's billing relationship, so
  * this is a permitted coach-zone mutation (it never writes client data).
@@ -29,6 +30,8 @@ const ERROR_STATUS: Record<SponsorErrorCode, number> = {
   already_sponsored:            409,
   client_self_subscribed:       409,
   seat_billing_unavailable:     409,
+  seat_payment_failed:          402,
+  trial_overage_blocked:        409,
   not_sponsored:                404,
 };
 
@@ -38,6 +41,8 @@ const ERROR_COPY: Record<SponsorErrorCode, string> = {
   already_sponsored:            "This client is already covered by a sponsored seat.",
   client_self_subscribed:       "This client already pays for their own subscription.",
   seat_billing_unavailable:     "You've used all the seats included in your plan, and additional-seat billing isn't available right now. Contact support or upgrade your plan.",
+  seat_payment_failed:          "Your card was declined for the additional seat, so it wasn't added. Update your payment method in billing and try again.",
+  trial_overage_blocked:        "Your included seats are full. You can sponsor additional seats once your trial converts to a paid plan.",
   not_sponsored:                "You don't currently sponsor this client.",
 };
 

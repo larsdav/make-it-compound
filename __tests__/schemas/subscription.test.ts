@@ -57,8 +57,8 @@ describe("subscriptionSchema", () => {
   const minValid = {
     id:                     "11111111-1111-4111-8111-111111111111",
     user_id:                "22222222-2222-4222-8222-222222222222",
-    stripe_customer_id:     null,
-    stripe_subscription_id: null,
+    billing_customer_ref:     null,
+    billing_subscription_ref: null,
     plan:                   "legacy_free" as const,
     status:                 "active"      as const,
     trial_ends_at:          null,
@@ -77,8 +77,8 @@ describe("subscriptionSchema", () => {
       ...minValid,
       plan:                   "free_trial" as const,
       status:                 "trialing"   as const,
-      stripe_customer_id:     "cus_test",
-      stripe_subscription_id: "sub_test",
+      billing_customer_ref:     "cus_test",
+      billing_subscription_ref: "sub_test",
       trial_ends_at:          "2026-02-01T00:00:00Z",
     };
     expect(subscriptionSchema.safeParse(trialing).success).toBe(true);

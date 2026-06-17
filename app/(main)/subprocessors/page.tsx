@@ -8,7 +8,7 @@ export const metadata: Metadata = {
     "The third-party service providers (sub-processors) Make It Compound uses to operate Compound, what each processes, and where.",
 };
 
-const LAST_UPDATED = "June 2, 2026";
+const LAST_UPDATED = "June 16, 2026";
 const CONTACT_EMAIL = "hello@makeitcompound.com";
 
 interface Subprocessor {
@@ -45,11 +45,11 @@ const subprocessors: Subprocessor[] = [
     location: "United States",
   },
   {
-    name: "Stripe, Inc.",
-    href: "https://stripe.com/privacy",
-    purpose: "Subscription billing and payment processing (consumer and coach plans).",
-    data: "Billing email, payment-method and subscription metadata. Card numbers are handled by Stripe and never touch our servers.",
-    location: "United States",
+    name: "Paddle.com Market Limited",
+    href: "https://www.paddle.com/legal/privacy",
+    purpose: "Merchant of Record, subscription billing and payment processing (consumer and coach plans).",
+    data: "Billing email, payment-method and subscription metadata. Card numbers are handled by Paddle and never touch our servers.",
+    location: "United Kingdom & United States",
   },
   {
     name: "Resend (Plus Five Five, Inc.)",

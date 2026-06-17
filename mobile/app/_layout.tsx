@@ -5,7 +5,7 @@ import { Stack, router } from "expo-router";
 import * as NavigationBar from "expo-navigation-bar";
 import * as Notifications from "expo-notifications";
 import * as SplashScreen from "expo-splash-screen";
-import { pushNotificationType, routeForPushData } from "../lib/push";
+import { presentForegroundPush, pushNotificationType, routeForPushData } from "../lib/push";
 import { trackEvent } from "../lib/analytics";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
@@ -61,6 +61,10 @@ export default function RootLayout() {
       trackEvent("push_notification_received", {
         notification_type: pushNotificationType(notification.request.content.data),
       });
+      // Android drops foreground notification-block pushes (expo/expo#11068);
+      // re-present them manually so the heads-up banner shows while the app is
+      // open. No-op on iOS and for our own re-presented copy.
+      void presentForegroundPush(notification);
     });
     return () => {
       sub.remove();

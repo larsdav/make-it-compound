@@ -28,9 +28,9 @@ interface Insight {
 }
 
 const ACCENT: Record<InsightType, string> = {
-  spending: "bg-amber-50 border-amber-200 text-amber-900",
-  savings:  "bg-emerald-50 border-emerald-200 text-emerald-900",
-  debt:     "bg-rose-50 border-rose-200 text-rose-900",
+  spending: "bg-amber-50 border-amber-200 text-amber-900 dark:bg-amber-950/30 dark:border-amber-900/40 dark:text-amber-200",
+  savings:  "bg-emerald-50 border-emerald-200 text-emerald-900 dark:bg-emerald-950/30 dark:border-emerald-900/50 dark:text-emerald-200",
+  debt:     "bg-rose-50 border-rose-200 text-rose-900 dark:bg-rose-950/30 dark:border-rose-900/40 dark:text-rose-200",
   wins:     "bg-brand-green-light border-brand-green/20 text-brand-green",
   general:  "bg-stone-50 border-stone-200 text-brand-black",
 };

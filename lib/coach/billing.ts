@@ -1,20 +1,20 @@
 /**
  * Compound for Coaches billing.
  *
- * Three Stripe products map to internal plans:
+ * Three Paddle products map to internal plans:
  *
- *   starter  $79/mo   10 clients      STRIPE_COACH_STARTER_PRICE_ID
- *   growth   $159/mo  30 clients      STRIPE_COACH_GROWTH_PRICE_ID
- *   pro      $299/mo  unlimited       STRIPE_COACH_PRO_PRICE_ID
+ *   starter  $79/mo   10 clients      PADDLE_COACH_STARTER_PRICE_ID
+ *   growth   $159/mo  30 clients      PADDLE_COACH_GROWTH_PRICE_ID
+ *   pro      $299/mo  unlimited       PADDLE_COACH_PRO_PRICE_ID
  *
- * The Stripe webhook handler in app/api/webhooks/stripe upserts
+ * The billing webhook handler in app/api/webhooks/paddle upserts
  * coach_subscriptions rows whenever a coach's subscription changes. Reads
  * here are convenience wrappers used by /coach/* layouts and middleware
  * to gate access on active subscription status.
  */
 
 import { getEnvAsync } from "@/lib/cf-context";
-import { getStripe } from "@/lib/stripe";
+import { getBillingProvider } from "@/lib/billing";
 import { clientLimitForPlan } from "@/lib/coach/limits";
 import { COACH_PLAN_BY_KEY, coachPriceIdForPlan, coachPlanForPriceId } from "@/lib/coach/plans";
 import type { CoachSubscriptionPlan, SubscriptionStatus } from "@/lib/types/db";
@@ -34,9 +34,9 @@ export const COACH_TRIAL_DAYS = 30;
 export const COACH_PLAN_DISPLAY: Record<CoachSubscriptionPlan, { name: string; priceUsd: number; clients: string }> =
   COACH_PLAN_BY_KEY;
 
-// Stripe price-id ↔ plan mapping lives in lib/coach/plans.ts (dep-free, no
-// import cycle with lib/stripe.ts). Re-exported here for back-compat with
-// existing callers/tests that import them from this module.
+// Paddle price-id ↔ plan mapping lives in lib/coach/plans.ts (dep-free).
+// Re-exported here for back-compat with existing callers/tests that import
+// them from this module.
 export { coachPriceIdForPlan, coachPlanForPriceId };
 
 export interface CoachSubscriptionState {
@@ -81,8 +81,8 @@ export async function getCoachSubscriptionState(coachId: string): Promise<CoachS
 }
 
 /**
- * Create a Stripe Checkout Session for a coach selecting a plan post-approval.
- * Returns the redirect URL the client should follow.
+ * Create a billing-provider checkout session for a coach selecting a plan
+ * post-approval. Returns the redirect URL the client should follow.
  */
 export async function createCoachCheckoutSession(input: {
   coachId:    string;
@@ -91,99 +91,123 @@ export async function createCoachCheckoutSession(input: {
   successUrl: string;
   cancelUrl:  string;
 }): Promise<{ url: string | null; error?: string }> {
-  const priceId = coachPriceIdForPlan(input.plan);
-  if (!priceId) return { url: null, error: `Missing STRIPE_COACH_${input.plan.toUpperCase()}_PRICE_ID` };
+  const provider = getBillingProvider();
 
-  const stripe = getStripe();
+  const priceId = provider.resolvePriceRef({ kind: "coach", plan: input.plan });
+  if (!priceId) return { url: null, error: `Missing price id for coach plan "${input.plan}"` };
 
-  // Reuse an existing Stripe customer if we have one for this coach.
+  // Reuse an existing customer if we have one for this coach.
   const env = await getEnvAsync();
   const existingSub = await env.DB_CORE
-    .prepare("SELECT stripe_customer_id FROM coach_subscriptions WHERE coach_id = ? LIMIT 1")
+    .prepare("SELECT billing_customer_ref, status, trial_ends_at FROM coach_subscriptions WHERE coach_id = ? LIMIT 1")
     .bind(input.coachId)
-    .first<{ stripe_customer_id: string | null }>();
+    .first<{ billing_customer_ref: string | null; status: string | null; trial_ends_at: string | null }>();
 
-  let customerId = existingSub?.stripe_customer_id ?? undefined;
-  if (customerId) {
-    try {
-      const existing = await stripe.customers.retrieve(customerId);
-      if ((existing as { deleted?: boolean }).deleted) customerId = undefined;
-    } catch (err) {
-      const code = (err as { code?: string; statusCode?: number })?.code;
-      const status = (err as { statusCode?: number })?.statusCode;
-      if (code === "resource_missing" || status === 404) {
-        customerId = undefined;
-      } else {
-        throw err;
-      }
-    }
-  }
-  if (!customerId) {
-    const customer = await stripe.customers.create({
-      email: input.coachEmail,
-      metadata: { coach_id: input.coachId, subscription_kind: "coach" },
-    });
-    customerId = customer.id;
-    // Clear the stale id so the webhook can rebind to the new customer on first event.
-    if (existingSub) {
-      await env.DB_CORE
-        .prepare("UPDATE coach_subscriptions SET stripe_customer_id = ? WHERE coach_id = ?")
-        .bind(customerId, input.coachId)
-        .run();
-    }
+  // Footgun guard: never run a fresh checkout for a coach who already has a LIVE
+  // subscription. Checkout creates a NEW subscription, so a "switch plan" click
+  // would double-bill — the old sub keeps charging while the DB tracks only the
+  // new one (ON CONFLICT(coach_id) overwrites the row). Plan changes must go
+  // through the billing portal (in-place swap + proration). Initial selection
+  // (no live sub) proceeds as before.
+  const subLive =
+    existingSub?.status === "active" ||
+    (existingSub?.status === "trialing" &&
+      (!existingSub.trial_ends_at || new Date(existingSub.trial_ends_at) > new Date()));
+  if (subLive) {
+    return { url: null, error: "already_subscribed" };
   }
 
-  const session = await stripe.checkout.sessions.create({
-    mode: "subscription",
-    customer: customerId,
-    line_items: [{ price: priceId, quantity: 1 }],
-    success_url: input.successUrl,
-    cancel_url:  input.cancelUrl,
-    // Don't force a card up front — the marketing promises "no credit card
-    // required" for the trial. Stripe collects payment details only when the
-    // trial converts. Pairs with `trial_period_days` below.
-    payment_method_collection: "if_required",
-    subscription_data: {
-      // Only grant the 30-day trial on a coach's first Checkout. If a
-      // coach_subscriptions row already exists they've had their trial
-      // (active, cancelled, or otherwise) — no second trial on re-subscribe.
-      ...(!existingSub ? { trial_period_days: COACH_TRIAL_DAYS } : {}),
-      metadata: { coach_id: input.coachId, subscription_kind: "coach", plan: input.plan },
-    },
+  const { customerRef, created } = await provider.ensureCustomer({
+    kind:                "coach",
+    email:               input.coachEmail,
+    metadata:            { coach_id: input.coachId, subscription_kind: "coach" },
+    existingCustomerRef: existingSub?.billing_customer_ref ?? null,
+  });
+  // A freshly-created customer when a row already existed means the stored id
+  // was stale — rebind it so the webhook can correlate on the first event.
+  if (created && existingSub) {
+    await env.DB_CORE
+      .prepare("UPDATE coach_subscriptions SET billing_customer_ref = ? WHERE coach_id = ?")
+      .bind(customerRef, input.coachId)
+      .run();
+  }
+
+  const { url } = await provider.createCheckout({
+    kind:        "coach",
+    priceRef:    priceId,
+    customerRef,
+    successUrl:  input.successUrl,
+    cancelUrl:   input.cancelUrl,
+    // Paddle checkout always collects a card for a trialing subscription
+    // (charge deferred until the trial ends), which is why the coach-facing
+    // copy says "card required, no charge until it ends" rather than "no
+    // credit card required". Pairs with `grantTrialDays`.
+    collectPaymentMethodIfRequired: true,
+    // Only grant the 30-day trial on a coach's first Checkout. If a
+    // coach_subscriptions row already exists they've had their trial — no
+    // second trial on re-subscribe.
+    ...(!existingSub ? { grantTrialDays: COACH_TRIAL_DAYS } : {}),
+    allowPromotionCodes: true,
     metadata: { coach_id: input.coachId, subscription_kind: "coach", plan: input.plan },
-    allow_promotion_codes: true,
   });
 
-  return { url: session.url };
+  return { url };
 }
 
-/** Create a Stripe Customer Portal session for the coach to manage billing. */
+/** Create a billing-provider customer portal session for the coach to manage billing. */
 export async function createCoachPortalSession(input: {
   coachId:   string;
   returnUrl: string;
 }): Promise<{ url: string | null; error?: string }> {
   const env = await getEnvAsync();
   const data = await env.DB_CORE
-    .prepare("SELECT stripe_customer_id FROM coach_subscriptions WHERE coach_id = ? LIMIT 1")
+    .prepare("SELECT billing_customer_ref FROM coach_subscriptions WHERE coach_id = ? LIMIT 1")
     .bind(input.coachId)
-    .first<{ stripe_customer_id: string | null }>();
-  if (!data?.stripe_customer_id) return { url: null, error: "No Stripe customer for this coach" };
+    .first<{ billing_customer_ref: string | null }>();
+  if (!data?.billing_customer_ref) return { url: null, error: "No billing customer for this coach" };
 
-  const stripe = getStripe();
-  try {
-    const session = await stripe.billingPortal.sessions.create({
-      customer: data.stripe_customer_id,
-      return_url: input.returnUrl,
-    });
-    return { url: session.url };
-  } catch (err) {
-    const code = (err as { code?: string; statusCode?: number })?.code;
-    const status = (err as { statusCode?: number })?.statusCode;
-    if (code === "resource_missing" || status === 404) {
-      return { url: null, error: "Stripe customer no longer exists — please choose a plan to start a new subscription." };
-    }
-    throw err;
+  const provider = getBillingProvider();
+  const result = await provider.createPortalSession({
+    customerRef: data.billing_customer_ref,
+    returnUrl:   input.returnUrl,
+  });
+  if ("error" in result) {
+    return { url: null, error: "Billing customer no longer exists — please choose a plan to start a new subscription." };
   }
+  return { url: result.url };
+}
+
+/**
+ * Switch a coach's plan IN PLACE (upgrade/downgrade) on their existing
+ * subscription. Paddle's customer portal can't self-serve plan switches, so we
+ * drive the change through the provider API. The resulting `subscription.updated`
+ * webhook is what writes the new plan + client_limit (and re-syncs seat
+ * overage) — this never writes the row itself. Returns a stable error rather
+ * than throwing so the route can map it to a status/copy.
+ */
+export async function changeCoachPlan(
+  coachId: string,
+  plan: CoachSubscriptionPlan,
+): Promise<{ ok: true } | { ok: false; error: "no_active_subscription" | "same_plan" | "price_missing" }> {
+  const provider = getBillingProvider();
+  const newPriceRef = provider.resolvePriceRef({ kind: "coach", plan });
+  if (!newPriceRef) return { ok: false, error: "price_missing" };
+
+  const env = await getEnvAsync();
+  const sub = await env.DB_CORE
+    .prepare("SELECT plan, status, trial_ends_at, billing_subscription_ref FROM coach_subscriptions WHERE coach_id = ? LIMIT 1")
+    .bind(coachId)
+    .first<{ plan: string; status: string; trial_ends_at: string | null; billing_subscription_ref: string | null }>();
+
+  const live = !!sub && (sub.status === "active" ||
+    (sub.status === "trialing" && (!sub.trial_ends_at || new Date(sub.trial_ends_at) > new Date())));
+  // In-place switch needs a real provider subscription. A coach with no live sub
+  // should run checkout (initial selection), not a plan change.
+  if (!live || !sub!.billing_subscription_ref) return { ok: false, error: "no_active_subscription" };
+  if (sub!.plan === plan) return { ok: false, error: "same_plan" };
+
+  await provider.changePlan(sub!.billing_subscription_ref, newPriceRef);
+  return { ok: true };
 }
 
 /** Client-limit-for-plan re-export so callers don't need two imports. */

@@ -7,6 +7,7 @@ import { rateLimitKv } from "@/lib/rate-limit";
 import { getEnvAsync } from "@/lib/cf-context";
 import { verifyTurnstileToken } from "@/lib/turnstile";
 import { submitCoachApplication } from "@/lib/coach/applications";
+import { signupsEnabled, SIGNUPS_CLOSED_MESSAGE } from "@/lib/signups";
 import { BUDGET_METHODS } from "@/lib/budget-methods/types";
 import {
   sendCoachApplicationReceivedEmail,
@@ -55,6 +56,9 @@ export type CoachApplyResult =
   | { ok: false; error: string };
 
 export async function submitCoachApplyForm(formData: FormData): Promise<CoachApplyResult> {
+  // Pre-launch: coach account creation is closed in production.
+  if (!signupsEnabled()) return { ok: false, error: SIGNUPS_CLOSED_MESSAGE };
+
   const headersList = await headers();
   const ip =
     headersList.get("cf-connecting-ip") ??

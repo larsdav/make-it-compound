@@ -26,7 +26,7 @@ reverted/deleted/regressed.
 |---|---|
 | Product model, zones, tech stack, repo layout, workers | [specs/00-architecture.md](specs/00-architecture.md) |
 | Magic-link auth, sessions, MFA, Turnstile, profile cache | [specs/auth-and-sessions.md](specs/auth-and-sessions.md) |
-| Consumer + coach Stripe billing, gating, household bundle | [specs/subscriptions-and-billing.md](specs/subscriptions-and-billing.md) |
+| Consumer + coach Paddle billing, gating, household bundle | [specs/subscriptions-and-billing.md](specs/subscriptions-and-billing.md) |
 | Plaid: Link, webhook sync, balance cache, item health, cost | [specs/plaid-integration.md](specs/plaid-integration.md) |
 | Coach apply/approve, invites, session notes, limits, gating | [specs/coach-platform.md](specs/coach-platform.md) |
 | Transactions, splits, category `kind`/`flow_role`, rules | [specs/transactions-and-categorization.md](specs/transactions-and-categorization.md) |
@@ -393,6 +393,25 @@ Live, must-follow rules. The full behavioral context for each is in the linked
 spec; these are the short enforce-in-review versions kept in always-on context.
 
 **Active contracts (enforce in review):**
+- **Billing-provider abstraction.** All processor interaction goes through
+  `getBillingProvider()` ([lib/billing](lib/billing)) — the outbound SDK surface
+  (checkout, portal, cancel, pause/resume, seat-overage) AND inbound webhook
+  parsing (`provider.parseWebhook` → `CanonicalBillingEvent`). New billing code
+  MUST call the provider, never reach for a processor SDK directly.
+  **Paddle is the SOLE provider (Stripe was removed 2026-06-16** — `lib/stripe.ts`
+  is gone, the `stripe` npm dep is gone, and `getBillingProvider()` THROWS on a
+  stale `BILLING_PROVIDER=stripe` rather than silently mis-billing). The
+  `BillingProvider` interface is retained so a future second processor is a
+  drop-in implementation, not a codebase-wide rewrite. The Paddle provider
+  ([lib/billing/providers/paddle.ts](lib/billing/providers/paddle.ts)) is built to
+  documented Paddle Billing shapes but UNVERIFIED against a live account — the
+  prod cutover (live secrets + Default Payment Link config + sandbox end-to-end
+  verification) is a gated follow-up; see
+  [docs/billing-provider-paddle-findings.md](docs/billing-provider-paddle-findings.md).
+  The single-writer invariant is unchanged: the webhook (`/api/webhooks/paddle`)
+  is still the only thing that writes `subscriptions`/`coach_subscriptions` (ref
+  columns stay named `billing_*_ref` — opaque provider ids, deliberately not
+  renamed). (Detail: [specs/subscriptions-and-billing.md](specs/subscriptions-and-billing.md).)
 - **Profile-cache invalidation.** The middleware serves the per-request profile
   row from KV (`profile:<userId>`, 300s, in [lib/subscription.ts](lib/subscription.ts)).
   Any new code path that writes a cached profile column — `role`,
@@ -431,14 +450,14 @@ spec; these are the short enforce-in-review versions kept in always-on context.
   via `invalidateCategoriesForUser` (folded in) — so the same two helpers you
   already call for those mutations cover it.
 - **Sponsored-seat coverage (2026-06-12).** Coach plans include sponsored
-  client seats (10/30/60; overage $6/seat via `STRIPE_COACH_SEAT_PRICE_ID`).
+  client seats (10/30/50; overage $10/seat via `PADDLE_COACH_SEAT_PRICE_ID`).
   `sponsored_seats` (compound-core, migration 0100) is a THIRD gate source in
   `gateForApp` (after coach + household bundles) with a 14-day grace after
   revoke/lapse. Every sponsorship status change MUST call
   `invalidateGateCache(env.KV_CACHE, clientUserId)`; coach-sub status changes
-  must also call `invalidateSponsoredClientGates(coachId)` (the Stripe webhook
+  must also call `invalidateSponsoredClientGates(coachId)` (the billing webhook
   does). Rows are never deleted (revoke/lapse stamp `ended_at`); within the
-  included allotment Stripe is never touched — only overage syncs a seat-item
+  included allotment the billing provider is never touched — only overage syncs a seat-item
   quantity (`syncSeatOverage`). Stable codes in `SPONSORSHIP_ERROR_CODES` —
   never rename. Detail: [specs/subscriptions-and-billing.md](specs/subscriptions-and-billing.md)
   §Sponsored seats.
@@ -782,8 +801,17 @@ spec; these are the short enforce-in-review versions kept in always-on context.
   ([lib/categories/system.ts](lib/categories/system.ts)) — transfers AND
   user-flagged one-offs (`excluded_from_rate = 1`) — never bare
   `transferExclusionClause`. Charts/analytics/cash-flow/income keep counting
-  one-offs. (Detail: [specs/transactions-and-categorization.md](specs/transactions-and-categorization.md)
-  + [specs/budget-methods.md](specs/budget-methods.md) §Invariants.) Gating + the configurable warning % live in
+  one-offs. **Envelope exception — "explicit mapping wins" (2026-06-16):**
+  the envelope method's spend helpers (`computeEnvelopeSpendForUsers` +
+  `netSpendByMonthEnvelope`, [lib/budget-methods/envelope/setup.ts](lib/budget-methods/envelope/setup.ts))
+  apply the exclusion ONLY to the UNmapped review queue — a transaction the
+  user EXPLICITLY maps to an envelope counts toward it regardless of category
+  `kind` or the one-off flag, so saving/investing envelopes (which are by
+  definition `kind='transfer'`) actually show their spend. The exclusion still
+  governs which unmapped rows auto-surface for assignment (never transfers/
+  one-offs — that was the 2026-06-12 AI mis-mapping incident).
+  (Detail: [specs/transactions-and-categorization.md](specs/transactions-and-categorization.md)
+  + [specs/budget-methods.md](specs/budget-methods.md) §Invariants + §Envelope.) Gating + the configurable warning % live in
   `notification_preferences` (`inapp_budget_alerts_enabled`,
   `budget_alert_threshold_pct`); dedup is `budget-<tier>-<categoryId>-<YYYY-MM>`.
   **PYF exception (2026-06-12):** a completed Pay Yourself First setup gets
@@ -851,6 +879,7 @@ HEALTH_CHECK_SECRET=                # Random 32+ char token — uptime monitor a
 JOBS_TRIGGER_SECRET=                # Bearer token for /api/jobs/reconcile + /api/jobs/process. Set as a wrangler secret on BOTH the main worker and the consumer worker (consumer uses it to call the main worker's reconcile route via MAIN_APP service binding). `openssl rand -hex 32`.
 MAINTENANCE_BYPASS_TOKEN=           # Token to bypass maintenance mode via ?mic-bypass=<token>. Sets a 24h HttpOnly cookie. `openssl rand -hex 32`.
 ADMIN_EMAIL=                        # Email of the single platform admin. /admin/* is gated by this AND role='admin'.
+SIGNUPS_ENABLED=                    # Pre-launch gate for self-serve account creation (consumer signup + coach application). "true"/"1"/"yes" = open; any other explicit value = closed. UNSET = open everywhere EXCEPT production (keyed off ENVIRONMENT, like the env schema) so dev/CI/jest/seed are unaffected while the prod worker is closed by default. Enforced server-side in lib/signups.ts (requestSignupMagicLink, signupWithPassword, submitCoachApplyForm + submitCoachApplication backstop); /signup, /coaches/apply, and the homepage hero render a "coming soon" state when closed. Set SIGNUPS_ENABLED=true on the prod worker to launch (no code deploy).
 NEXT_SERVER_ACTIONS_ENCRYPTION_KEY= # Stable Server-Action ID/closure-encryption key. Next.js BASE64-DECODES it (atob) and imports as a raw AES-GCM key, so it MUST be base64 of 32 random bytes — `openssl rand -base64 32` (~44 chars). NOT a 64-char hex string: hex base64-decodes to 48 bytes (384 bits) and importKey throws "DataError: Imported AES key length ... provided 384" at render time on any page with a closure-binding Server Action (2026-06-11 /admin/coaches/[coachId] incident). Same value MUST be set at BUILD time (CI secret + local .env.local) AND on the main worker runtime, or action IDs diverge ("Failed to find Server Action"). Rotate only on a security incident.
 TURNSTILE_SECRET_KEY=               # Cloudflare Turnstile secret. Verification fails CLOSED if missing/misnamed (incl. deployed dev). Required in prod by schemas/env.ts.
 NEXT_PUBLIC_TURNSTILE_SITE_KEY=     # Matching client widget key. Empty/unset disables the widget (dev); the client then sends the sentinel captchaToken="dev", which the server rejects in prod.
@@ -872,20 +901,20 @@ CONVERTKIT_TAG_ID_AUDIENCE_COACH=    # Numeric tag ID — coaches segment
 CONVERTKIT_TAG_ID_AUDIENCE_CONSUMER= # Numeric tag ID — consumers segment
 CONVERTKIT_TAG_ID_PRODUCT_UPDATES=   # Optional tag for product-update broadcasts; unset = toggle persists locally with no CK side-effect
 
-# Stripe billing
-STRIPE_SECRET_KEY=                  # sk_live_... (sk_test_... in dev)
-STRIPE_PUBLISHABLE_KEY=              # pk_live_... — server-side reference
-NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=  # Set only if loading Stripe.js client-side
-STRIPE_WEBHOOK_SECRET=               # whsec_... — verifies /api/webhooks/stripe
-STRIPE_WEBHOOK_SECRET_PREVIOUS=      # Set only during a webhook-secret rotation window — either secret may verify (lib/stripe.ts)
-STRIPE_MONTHLY_PRICE_ID=             # price_... created in Stripe Dashboard
-STRIPE_ANNUAL_PRICE_ID=              # price_... created in Stripe Dashboard
+# Billing provider — Paddle is the SOLE provider (Stripe removed 2026-06-16)
+BILLING_PROVIDER=                    # Optional. Unset = paddle. The only accepted value is "paddle"; getBillingProvider() THROWS on "stripe" (fails loud rather than mis-billing). The Paddle provider (lib/billing/providers/paddle.ts) is built but UNVERIFIED against a live account — sandbox-test before the prod cutover (Default Payment Link config + seat charge-before-grant; see docs/billing-provider-paddle-findings.md).
+PADDLE_API_KEY=                      # Bearer token for the Paddle Billing REST API
+PADDLE_ENV=                          # "sandbox" (default) | "production" — selects api base URL
+PADDLE_WEBHOOK_SECRET=               # Notification-destination secret; verifies the Paddle-Signature HMAC on /api/webhooks/paddle (lib/billing/providers/paddle.ts)
+PADDLE_CLIENT_TOKEN=                 # Public client-side token for the /checkout Paddle.js overlay page (app/checkout)
+PADDLE_MONTHLY_PRICE_ID=             # pri_… consumer monthly ($12/mo)
+PADDLE_ANNUAL_PRICE_ID=              # pri_… consumer annual ($120/yr)
 
 # Compound for Coaches — B2B coach price IDs (2026-06-12 repricing; sponsored seats included)
-STRIPE_COACH_STARTER_PRICE_ID=       # $79/mo — up to 10 clients, 10 sponsored seats included
-STRIPE_COACH_GROWTH_PRICE_ID=        # $159/mo — up to 30 clients, 30 sponsored seats included
-STRIPE_COACH_PRO_PRICE_ID=           # $299/mo — unlimited clients, 60 sponsored seats included
-STRIPE_COACH_SEAT_PRICE_ID=          # Sponsored-seat add-on, quantity-billed at $6/seat/mo beyond the included allotment (COACH_SEAT_OVERAGE_USD in lib/coach/plans.ts; floor $4 — COGS note there). Unset = overage sponsorship blocked.
+PADDLE_COACH_STARTER_PRICE_ID=       # pri_… $79/mo — up to 10 clients, 10 sponsored seats included
+PADDLE_COACH_GROWTH_PRICE_ID=        # pri_… $159/mo — up to 30 clients, 30 sponsored seats included
+PADDLE_COACH_PRO_PRICE_ID=           # pri_… $299/mo — unlimited clients, 50 sponsored seats included
+PADDLE_COACH_SEAT_PRICE_ID=          # pri_… sponsored-seat add-on, quantity-billed at $10/seat/mo beyond the included allotment (COACH_SEAT_OVERAGE_USD in lib/coach/plans.ts; floor $4 — COGS note there). Unset = overage sponsorship blocked.
 
 # Market data (investment projections)
 FMP_API_KEY=                         # Financial Modeling Prep key. Optional — used as fallback to Yahoo Finance via /stable/profile when Yahoo returns empty. Without it, Yahoo failures surface as "data unavailable" in the projection card. Free Basic tier (250 calls/day) is sufficient.
@@ -902,7 +931,7 @@ SENTRY_AUTH_TOKEN=
 ```
 
 **Rules:**
-- Env validated on startup via Zod (`schemas/env.ts`). Hard-required: the Supabase trio, `DATA_ENCRYPTION_KEY`, `RESEND_API_KEY` (plus `TURNSTILE_SECRET_KEY` when `ENVIRONMENT=production`) — the app will not start without them. Everything else in the schema is optional/feature-gated, and some secrets (`SESSION_TIMEOUT_SECRET`, `STEP_UP_SECRET`, `MAINTENANCE_BYPASS_TOKEN`, `FCM_SERVICE_ACCOUNT_JSON`, `CLOUDFLARE_API_TOKEN`, `FMP_API_KEY`) are read directly and NOT schema-validated — a typo there fails silently at the feature, not at boot.
+- Env validated on startup via Zod (`schemas/env.ts`). Hard-required: the Supabase trio, `DATA_ENCRYPTION_KEY`, `RESEND_API_KEY` (plus `TURNSTILE_SECRET_KEY` when `ENVIRONMENT=production`) — the app will not start without them. **Conditionally hard-required in production:** when `ENVIRONMENT=production` AND signups are OPEN (`SIGNUPS_ENABLED=true`) AND the billing provider resolves to Paddle (the default), the superRefine also requires `PADDLE_API_KEY`, `PADDLE_WEBHOOK_SECRET`, `PADDLE_MONTHLY_PRICE_ID`, and `PADDLE_ANNUAL_PRICE_ID` — these fail at deploy/boot rather than silently at the first checkout/webhook (mirrors the Turnstile fail-fast). The requirement is gated on signups being open so the **pre-launch** prod state (signups closed, Paddle/MoR not yet configured) still validates — and so you can't open prod signups without billing wired (the correct launch order). The dev worker (`ENVIRONMENT=development`) is unaffected. Everything else in the schema is optional/feature-gated, and some secrets (`SESSION_TIMEOUT_SECRET`, `STEP_UP_SECRET`, `MAINTENANCE_BYPASS_TOKEN`, `FCM_SERVICE_ACCOUNT_JSON`, `CLOUDFLARE_API_TOKEN`, `FMP_API_KEY`) are read directly and NOT schema-validated — a typo there fails silently at the feature, not at boot.
 - `SUPABASE_SERVICE_ROLE_KEY` and `DATA_ENCRYPTION_KEY` are server-side only — never prefixed with `NEXT_PUBLIC_`.
 - Separate values for development and production (no staging env).
 - Secrets the consumer worker needs (Resend, encryption, Plaid, `JOBS_TRIGGER_SECRET`, D1/KV/Queue bindings) must be set on the consumer worker too — see [specs/background-jobs-and-workers.md](specs/background-jobs-and-workers.md).
@@ -953,7 +982,7 @@ SENTRY_AUTH_TOKEN=
 - [ ] robots.txt configured — `/app/*` routes set to noindex
 - [ ] Privacy Policy and Terms of Service live and linked from footer and login page
 - [ ] All `[PLACEHOLDER]` markers resolved — `grep -rn "\[PLACEHOLDER" app/ components/ public/`
-- [ ] Pricing constants in `app/(main)/_home/pricing-constants.ts` + `lib/coach/plans.ts` match the Stripe Dashboard products
+- [ ] Pricing constants in `app/(main)/_home/pricing-constants.ts` + `lib/coach/plans.ts` match the Paddle Dashboard products + price IDs
 - [ ] **Mobile parity confirmed** — any new/changed web behavior is mirrored in the REST surface + `mobile/` (or explicitly deferred in `mobile/docs/session-handoff.md`)
 - [x] Better Stack uptime monitors configured (health probe prod + dev; functional monitors homepage/login/pricing)
 - [x] Better Stack status page live at https://status.makeitcompound.com

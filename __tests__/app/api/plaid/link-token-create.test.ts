@@ -78,6 +78,10 @@ it("create mode requests products and no update block", async () => {
   expect(arg.products).toEqual(["transactions"]);
   expect(arg.update).toBeUndefined();
   expect(arg.access_token).toBeUndefined();
+  // Wire contract (PlaidLinkTokenResponse): snake_case `link_token`. Drifting
+  // to camelCase crashes the mobile Plaid SDK with an undefined token.
+  const body = (await res.json()) as { link_token?: string };
+  expect(body.link_token).toBe("link-sandbox-xyz");
 });
 
 it("reauth mode passes the access_token, omits products, and does NOT enable Account Select", async () => {

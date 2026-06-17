@@ -390,7 +390,7 @@ export const ARTICLES: HelpArticle[] = [
         </p>
         <ul>
           <li>Upgrade from monthly to annual.</li>
-          <li>Update your payment method (we use Stripe; the change happens in Stripe&apos;s secure billing portal).</li>
+          <li>Update your payment method (billing is handled by Paddle, our Merchant of Record; the change happens in Paddle&apos;s secure billing portal).</li>
           <li>Cancel — takes effect at the end of your current paid period; you keep access through that date.</li>
         </ul>
         <h3>Coach-Sponsored Subscriptions</h3>
@@ -503,7 +503,7 @@ export const ARTICLES: HelpArticle[] = [
         </ul>
         <h3>Operations</h3>
         <ul>
-          <li>Webhook signatures from Plaid and Stripe are verified before any data is processed.</li>
+          <li>Webhook signatures from Plaid and Paddle are verified before any data is processed.</li>
           <li>Anomaly detection runs continuously — unusual sign-in patterns or read volumes alert the admin.</li>
           <li>Daily automated database integrity checks. Append-only audit log of every administrative or coach access.</li>
           <li>Account deletion is fully automated after a 7-day grace period; no manual support ticket required to ensure timely erasure.</li>

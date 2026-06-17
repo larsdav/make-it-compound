@@ -2,8 +2,8 @@
  * Entitlement reaper — stop paying Plaid for users who can no longer reach the
  * app.
  *
- * The fast path already revokes inline: `customer.subscription.deleted` →
- * revokeAllUserPlaidItems (app/api/webhooks/stripe). This daily sweep is the
+ * The fast path already revokes inline: a subscription-deleted event →
+ * revokeAllUserPlaidItems (app/api/webhooks/paddle). This daily sweep is the
  * BACKSTOP for the states that path misses:
  *   • past_due / unpaid / paused that sit in dunning and may NEVER reach
  *     `deleted` (the largest avoidable leak),
@@ -15,7 +15,7 @@
  * coverage) so a user still covered by another source is never revoked. Timing
  * comes from `entitlement_lost_at` (migration 0103, set-once on the webhook
  * transition) with a trial_ends_at fallback. Grace is per-status: terminal
- * states reap fast, recoverable dunning waits out Stripe's retry cycle.
+ * states reap fast, recoverable dunning waits out the provider's retry cycle.
  *
  * Runs in the MAIN worker (via /api/jobs/reap-entitlements) because
  * revokeAllUserPlaidItems needs the Next.js env (Plaid client + encryption key
@@ -32,7 +32,7 @@ const log = logger.child({ module: "billing.entitlement-reaper" });
 const GRACE_DAYS: Record<string, number> = {
   cancelled: 3,  // terminal; the inline deleted-handler usually already revoked
   trialing:  5,  // terminal trial expiry; lapse is exact (trial_ends_at)
-  past_due:  21, // recoverable — must outlast Stripe smart-retries (~3 weeks)
+  past_due:  21, // recoverable — must outlast the provider's dunning retries (~3 weeks)
   paused:    21, // recoverable
 };
 const DEFAULT_GRACE_DAYS = 21;

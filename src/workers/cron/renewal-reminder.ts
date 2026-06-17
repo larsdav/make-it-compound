@@ -53,7 +53,7 @@ export async function runRenewalReminderCron(env: RenewalReminderEnv): Promise<v
          WHERE s.plan = 'annual'
            AND s.status = 'active'
            AND s.cancel_at_period_end = 0
-           AND s.stripe_subscription_id IS NOT NULL
+           AND s.billing_subscription_ref IS NOT NULL
            AND s.current_period_ends_at LIKE ?
            AND p.deletion_scheduled_at IS NULL
            AND s.user_id > ?

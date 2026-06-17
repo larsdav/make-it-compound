@@ -102,7 +102,7 @@ const TABLES: TableSpec[] = [
   {
     pg: "subscriptions", db: "core",
     columns: [
-      "id", "user_id", "stripe_customer_id", "stripe_subscription_id",
+      "id", "user_id", "billing_customer_ref", "billing_subscription_ref",
       "plan", "status",
       { pg: "trial_ends_at",          transform: tt.ts },
       { pg: "current_period_ends_at", transform: tt.ts },
@@ -131,7 +131,7 @@ const TABLES: TableSpec[] = [
   {
     pg: "coach_subscriptions", db: "core",
     columns: [
-      "id", "coach_id", "stripe_customer_id", "stripe_subscription_id",
+      "id", "coach_id", "billing_customer_ref", "billing_subscription_ref",
       "plan", "status", "client_limit",
       { pg: "covers_client_subscriptions", transform: tt.bool },
       { pg: "trial_ends_at",          transform: tt.ts },

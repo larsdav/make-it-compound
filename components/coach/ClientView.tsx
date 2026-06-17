@@ -342,7 +342,7 @@ export default async function ClientView({ customerId, backHref, backLabel, isAd
       <Link href={backHref} className="text-sm text-brand-green dark:text-emerald-400 hover:underline">← {backLabel}</Link>
 
       {isAdminBypass && (
-        <div className="mt-4 bg-amber-50 border border-amber-200 rounded-xl px-4 py-2 text-xs text-amber-800 inline-block">
+        <div className="mt-4 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/40 rounded-xl px-4 py-2 text-xs text-amber-800 dark:text-amber-200 inline-block">
           Admin access — viewing without a coach connection. This is logged with an ADMIN_ prefix in the client&apos;s transparency log.
         </div>
       )}

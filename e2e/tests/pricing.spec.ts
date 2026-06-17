@@ -7,7 +7,7 @@
  *
  * Source of truth for amounts:
  *   - Coach tiers:     $79 (Starter), $159 (Growth), $299 (Pro)  — from lib/coach/plans.ts
- *   - Individual:      $12/mo, $99/yr  — from pricing-constants.ts
+ *   - Individual:      $12/mo, $120/yr  — from pricing-constants.ts
  *
  * All tests run against next dev (no CF bindings needed).
  */

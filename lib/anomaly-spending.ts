@@ -129,7 +129,7 @@ export async function detectAndNotifySpendingAnomalies(userId: string): Promise<
       })));
       const pending = (
         await Promise.all(
-          members.map(async (m) => ((await notificationExists(m.memberId, m.dedupeId)) ? null : m)),
+          members.map(async (m) => ((await notificationExists(m.memberId, m.dedupeId, env)) ? null : m)),
         )
       ).filter((m): m is { memberId: string; dedupeId: string } => m !== null);
       if (pending.length === 0) continue; // already notified this month — no AI call needed
@@ -156,7 +156,7 @@ export async function detectAndNotifySpendingAnomalies(userId: string): Promise<
         actionUrl: "/app/transactions",
         metadata:  { category: cat.name, percentAbove: pct, currentCents: row.current_cents, tier },
         dedupeId,
-      })));
+      }, env)));
 
       triggered.push({ category: cat.name, pct, tier, narration: body });
     }

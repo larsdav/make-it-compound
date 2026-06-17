@@ -16,7 +16,7 @@ D1. Everything is served from `makeitcompound.com`.
   coexist intentionally; copy MUST NOT replace one with the other. Forbidden
   forms: "Make It Compound App", "The Compound App", "MIC Compound".
 - **One codebase, two billing surfaces.** Consumer billing (`subscriptions`) and
-  coach billing (`coach_subscriptions`) are separate tables, separate Stripe
+  coach billing (`coach_subscriptions`) are separate tables, separate Paddle
   prices, separate gating — but share auth, Plaid, DB, and email infrastructure.
 - **Auth identity is Supabase only.** The verified user id comes from
   `await getUser()` (cookie) or the bearer-JWT path. It is NEVER read from a
@@ -54,8 +54,8 @@ D1. Everything is served from `makeitcompound.com`.
 |---|---|
 | **Brand / company** | Make It Compound |
 | **Product** | Compound — the budgeting app |
-| **Primary buyer** | Coaches / advisors / planners — $79 / $159 / $299 per month via `coach_subscriptions`. Their plan **includes** their own Compound consumer app + 10/30/60 sponsored client seats (overage $6/seat/mo). |
-| **Secondary buyer** | Individuals — $12/mo or $99/yr via `subscriptions`. May connect a coach at any time. |
+| **Primary buyer** | Coaches / advisors / planners — $79 / $159 / $299 per month via `coach_subscriptions`. Their plan **includes** their own Compound consumer app + 10/30/50 sponsored client seats (overage $10/seat/mo). |
+| **Secondary buyer** | Individuals — $12/mo or $120/yr via `subscriptions`. May connect a coach at any time. |
 | **Audience** | Middle-income families. |
 | **Brand voice** | Motivational, energetic, approachable — not corporate. |
 
@@ -83,7 +83,7 @@ app, `(coach)` coach platform, `(admin)` admin. The full route inventory is in
 | Data | Cloudflare D1 (six databases) |
 | Financial data | Plaid (transactions product only) |
 | CMS/Blog | Sanity |
-| Payments | Stripe |
+| Payments | Paddle (Merchant of Record) |
 | Email | Resend |
 | AI | Cloudflare Workers AI via AI Gateway + Vectorize |
 | Error tracking | Sentry (server, consumer worker, and client/browser all live) |

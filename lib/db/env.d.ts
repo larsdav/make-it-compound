@@ -40,7 +40,12 @@ export interface CompoundEnv {
 
   // Queues (producers — consumers are wired via separate workers)
   PLAID_QUEUE: Queue<unknown>;
-  STRIPE_QUEUE: Queue<unknown>;
+  // Billing-webhook mirror queue. Binding renamed from STRIPE_QUEUE; the
+  // underlying CF queue resource is `compound-billing-queue` (see
+  // wrangler[.consumer].jsonc), which the consumer's switch matches on by name.
+  // NOTE: this is a NEW queue resource — it must be created before cutover, and
+  // any messages still sitting in the old `compound-stripe-queue` are abandoned.
+  BILLING_QUEUE: Queue<unknown>;
   EMAIL_QUEUE: Queue<unknown>;
   // Optional — wake signal for transactions_sync_queue work. May be absent
   // in test env / older deploys, in which case enqueueSync() falls back to
@@ -124,13 +129,17 @@ export interface CompoundEnv {
   /** Financial Modeling Prep API key. When unset, fund_metrics rows stay
    *  in 'disabled' status and the drain cron is a no-op. */
   FMP_API_KEY?: string;
-  STRIPE_SECRET_KEY: string;
-  STRIPE_WEBHOOK_SECRET: string;
-  STRIPE_MONTHLY_PRICE_ID: string;
-  STRIPE_ANNUAL_PRICE_ID: string;
-  STRIPE_COACH_STARTER_PRICE_ID: string;
-  STRIPE_COACH_GROWTH_PRICE_ID: string;
-  STRIPE_COACH_PRO_PRICE_ID: string;
+  // Paddle billing (sole payment provider; Stripe removed 2026-06-16).
+  PADDLE_API_KEY?: string;
+  PADDLE_ENV?: string;            // "sandbox" (default) | "production"
+  PADDLE_WEBHOOK_SECRET?: string;
+  PADDLE_CLIENT_TOKEN?: string;   // public client-side token for the /checkout page
+  PADDLE_MONTHLY_PRICE_ID?: string;
+  PADDLE_ANNUAL_PRICE_ID?: string;
+  PADDLE_COACH_STARTER_PRICE_ID?: string;
+  PADDLE_COACH_GROWTH_PRICE_ID?: string;
+  PADDLE_COACH_PRO_PRICE_ID?: string;
+  PADDLE_COACH_SEAT_PRICE_ID?: string;
   /** Cloudflare Turnstile secret key. Verifies tokens issued by the
    *  NEXT_PUBLIC_TURNSTILE_SITE_KEY widget. When unset, server-side
    *  verification is skipped (dev / preview). Supabase-routed forms

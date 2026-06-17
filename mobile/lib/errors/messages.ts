@@ -29,6 +29,10 @@ export const CODE_MESSAGES: Record<string, string> = {
   // Billing
   no_customer:          "No billing record yet. Start your subscription on the web first.",
   billing_unconfigured: "Billing is temporarily unavailable. Please try again later.",
+  // Plan switch (monthly↔annual) — stable slugs from /api/billing/change-plan
+  no_active_subscription: "Start a paid plan first to switch between monthly and annual.",
+  same_plan:              "You're already on that plan.",
+  price_missing:          "Plan changes aren't available right now. Please try again later.",
   // Budget cover flow (stable slugs mobile depends on — never renamed)
   same_category:        "Pick two different categories to move money between.",
   missing_from:         "Pick a category to move money from.",

@@ -143,7 +143,7 @@ export async function checkBudgetThresholds(userId: string, env: CompoundEnv): P
             : `You've spent ${fmtCents(spent)} of the ${fmtCents(available)} available after your savings this month.`,
         actionUrl: "/app/budget",
         metadata: { spentCents: spent, limitCents: available, pct, method: "pay_yourself_first" },
-      });
+      }, env);
       return;
     }
 
@@ -215,7 +215,7 @@ export async function checkBudgetThresholds(userId: string, env: CompoundEnv): P
         // (Spec 2); the warning tier just opens the budget.
         actionUrl: tier === "over" ? `/app/budget?cover=${b.category_id}` : "/app/budget",
         metadata: { categoryId: b.category_id, spentCents: spent, limitCents: envelope, pct },
-      });
+      }, env);
 
       // Contextual find-a-coach nudge (2026-06-12): a category going OVER in
       // 3+ of the last 4 months is exactly the moment a human helps more
@@ -300,7 +300,7 @@ async function maybeCoachNudge(
     body: `${categoryName} has gone over budget ${COACH_NUDGE_MONTHS_REQUIRED}+ months running. Sometimes a human helps more than another alert — Compound coaches offer free intro calls.`,
     actionUrl: "/app/find-a-coach",
     metadata: { subtype: "coach_nudge", categoryId },
-  });
+  }, env);
 
   if (sent) {
     const { track } = await import("@/lib/analytics/track");

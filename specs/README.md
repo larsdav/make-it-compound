@@ -75,7 +75,7 @@ Each domain spec uses this skeleton:
 |---|---|
 | [00-architecture.md](00-architecture.md) | Product model, zones, tech stack, workers, repo layout |
 | [auth-and-sessions.md](auth-and-sessions.md) | Magic-link auth, session lifetime, MFA, idle/absolute caps, profile cache |
-| [subscriptions-and-billing.md](subscriptions-and-billing.md) | Consumer + coach Stripe billing, gating, household bundling |
+| [subscriptions-and-billing.md](subscriptions-and-billing.md) | Consumer + coach Paddle billing, gating, household bundling |
 | [plaid-integration.md](plaid-integration.md) | Link, webhook-driven sync, balance cache, item health, revocation, cost |
 | [coach-platform.md](coach-platform.md) | Apply→approve, invitations, session notes, client limits, coach RLS/gating |
 | [transactions-and-categorization.md](transactions-and-categorization.md) | Transactions, splits, category rules, kind vs flow_role, auto-categorization |

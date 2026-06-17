@@ -3,26 +3,63 @@
 /**
  * One-shot banner for monthly subscribers on /app/settings/billing.
  * Renders if `plan === 'monthly'` and the dismissed flag isn't set in KV.
- * Both clicking through to the portal AND clicking ✕ permanently dismiss
+ * Both clicking through to billing AND clicking ✕ permanently dismiss
  * — nothing's more annoying than a recurring upsell.
+ *
+ * "Upgrade now" switches the plan IN PLACE via POST /api/billing/change-plan
+ * (monthly→annual). Paddle's customer portal can't self-serve plan switches
+ * (it only offers cancel), so we drive the change through the provider API; the
+ * `subscription.updated` webhook writes the new plan a few seconds later, then
+ * we reload to reflect it.
  */
 
 import { useState } from "react";
 
 interface Props {
-  /** Stripe Customer Portal URL pre-built server-side with the annual
-   *  price selected. Generated via /api/stripe/portal?upgrade=annual. */
-  portalUrl:        string;
   initialDismissed: boolean;
 }
 
-export function AnnualUpsellBanner({ portalUrl, initialDismissed }: Props) {
+export function AnnualUpsellBanner({ initialDismissed }: Props) {
   const [dismissed, setDismissed] = useState(initialDismissed);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   if (dismissed) return null;
 
-  async function dismiss() {
+  function dismissForever() {
+    void fetch("/api/billing/annual-upsell/dismiss", { method: "POST" }).catch(() => undefined);
+  }
+
+  function dismiss() {
     setDismissed(true);
-    await fetch("/api/billing/annual-upsell/dismiss", { method: "POST" }).catch(() => undefined);
+    dismissForever();
+  }
+
+  async function upgrade() {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    // Switching to annual retires the banner (fire-and-forget); on success the
+    // reload re-renders the page where `plan === 'annual'` hides it anyway.
+    dismissForever();
+    try {
+      const res = await fetch("/api/billing/change-plan", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ plan: "annual" }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+      if (!res.ok || !data.ok) {
+        setError(data.error ?? "Could not switch to annual.");
+        setBusy(false);
+        return;
+      }
+      // The subscription.updated webhook writes the new plan a few seconds
+      // later — reload then to reflect it (button stays disabled meanwhile).
+      setTimeout(() => window.location.reload(), 2500);
+    } catch {
+      setError("Something went wrong. Please try again.");
+      setBusy(false);
+    }
   }
 
   return (
@@ -37,17 +74,21 @@ export function AnnualUpsellBanner({ portalUrl, initialDismissed }: Props) {
       <div className="flex items-start gap-4 pr-6">
         <span className="text-3xl shrink-0" aria-hidden="true">💰</span>
         <div className="flex-1 min-w-0">
-          <h3 className="text-base font-bold mb-1">Switch to Annual and Save $45 This Year</h3>
+          <h3 className="text-base font-bold mb-1">Switch to Annual and Save $24 This Year</h3>
           <p className="text-sm text-white/90 leading-relaxed mb-3">
-            Same Compound, billed once a year at $99 instead of $144. Locks in today&apos;s price.
+            Same Compound, billed once a year at $120 instead of $144. Locks in today&apos;s price.
           </p>
-          <a
-            href={portalUrl}
-            onClick={() => dismiss()}
-            className="inline-block px-4 py-2 bg-white text-brand-green rounded-xl text-sm font-semibold hover:bg-white/90 transition-colors"
+          <button
+            type="button"
+            onClick={upgrade}
+            disabled={busy}
+            className="inline-block px-4 py-2 bg-white text-brand-green rounded-xl text-sm font-semibold hover:bg-white/90 transition-colors disabled:opacity-50"
           >
-            Upgrade now →
-          </a>
+            {busy ? "Switching…" : "Upgrade now →"}
+          </button>
+          {error && (
+            <p className="mt-2 text-xs text-white/90" role="alert">{error}</p>
+          )}
         </div>
       </div>
     </div>

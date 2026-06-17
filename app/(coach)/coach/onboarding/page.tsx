@@ -56,7 +56,7 @@ export default async function CoachOnboardingPage() {
               Pick a plan to unlock your dashboard, invite your clients, and start every session with their real numbers in front of you.
             </p>
             <p className="mt-3 text-sm font-semibold text-brand-green">
-              30 days free · no credit card required · cancel any time
+              30 days free · card required, no charge until it ends · cancel any time
             </p>
           </>
         )}

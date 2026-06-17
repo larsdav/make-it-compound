@@ -519,7 +519,7 @@ export default function PortalSidebar({
         <div className={`border-b border-stone-100 dark:border-white/8 flex items-center shrink-0 ${collapsed ? "justify-center py-[18px] px-2" : "px-5 py-5 gap-2"}`}>
           {collapsed ? (
             // Collapsed: coach logo (if white-labelled) else the "C" monogram
-            <Link href="/" aria-label={branding?.logoUrl ? branding.displayName : "Make It Compound"} className="text-base font-bold text-brand-green dark:text-emerald-400">
+            <Link href="/app" aria-label={branding?.logoUrl ? branding.displayName : "Make It Compound"} className="text-base font-bold text-brand-green dark:text-emerald-400">
               {branding?.logoUrl ? (
                 <Image
                   src={branding.logoUrl}
@@ -541,7 +541,7 @@ export default function PortalSidebar({
               )}
             </Link>
           ) : (
-            <Link href="/" className="flex-1 min-w-0 block">
+            <Link href="/app" className="flex-1 min-w-0 block">
               {branding?.logoUrl ? (
                 <Image
                   src={branding.logoUrl}
@@ -608,7 +608,7 @@ export default function PortalSidebar({
         >
           <HamburgerIcon />
         </button>
-        <Link href="/" className="block min-w-0" aria-label={branding?.logoUrl ? branding.displayName : "Make It Compound"}>
+        <Link href="/app" className="block min-w-0" aria-label={branding?.logoUrl ? branding.displayName : "Make It Compound"}>
           {branding?.logoUrl ? (
             <Image
               src={branding.logoUrl}
@@ -665,7 +665,7 @@ export default function PortalSidebar({
         aria-hidden={!mobileOpen}
       >
         <div className="px-5 py-4 border-b border-stone-100 dark:border-white/8 flex items-center justify-between shrink-0">
-          <Link href="/" onClick={() => setMobileOpen(false)} className="min-w-0">
+          <Link href="/app" onClick={() => setMobileOpen(false)} className="min-w-0">
             {branding?.logoUrl ? (
               <Image
                 src={branding.logoUrl}

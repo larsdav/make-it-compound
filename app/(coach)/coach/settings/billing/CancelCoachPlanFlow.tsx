@@ -7,7 +7,7 @@
  *            check an acknowledgement box before continuing (re-enforced
  *            server-side via `acknowledgeClients`).
  *   Step 2 — reason capture (same taxonomy as the consumer flow; stored in
- *            compound-audit before the Stripe call).
+ *            compound-audit before the provider call).
  *   Step 3 — confirmation. The cancel lands at period end; the webhook then
  *            ends client connections and emails each active client (never
  *            including the reason).
@@ -62,7 +62,7 @@ export default function CancelCoachPlanFlow({ activeClients, endsAtFormatted }: 
     setBusy(true);
     setError("");
     try {
-      const res = await fetch("/api/coach/stripe/cancel", {
+      const res = await fetch("/api/coach/billing/cancel", {
         method:  "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -206,14 +206,16 @@ export default function CancelCoachPlanFlow({ activeClients, endsAtFormatted }: 
                 </h2>
                 <p className="text-sm text-gray-600 dark:text-ink-50/80 leading-relaxed">
                   Your coaching plan ends on <strong>{endDateText}</strong>. You keep full
-                  access until then. When it ends, your client connections close and each
-                  active client is notified by email (your reason is never shared with them).
+                  access until then. You won&apos;t be billed again, and there&apos;s no
+                  partial refund for the current period — you keep what you&apos;ve already
+                  paid for through that date. When it ends, your client connections close and
+                  each active client is notified by email (your reason is never shared with them).
                 </p>
                 <p className="text-sm text-gray-600 dark:text-ink-50/80 leading-relaxed">
                   Your session notes are kept for 90 days after cancellation — resubscribe in
                   that window and you can re-invite your clients and pick up where you left off.
                 </p>
-                {error && <p className="text-sm text-rose-700" role="alert">{error}</p>}
+                {error && <p className="text-sm text-rose-700 dark:text-rose-400" role="alert">{error}</p>}
                 <div className="flex justify-end gap-2">
                   <button type="button" onClick={close} disabled={busy} className="px-4 py-2 min-h-11 rounded-lg text-sm font-medium text-gray-600 dark:text-ink-50/80 hover:bg-stone-100 dark:hover:bg-ink-750 disabled:opacity-50">
                     Keep my plan

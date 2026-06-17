@@ -77,15 +77,23 @@ interface Props {
   linkedTargetId?: string | null;
 }
 
+/** Sentinel select value for the "remove from budget" option. */
+const REMOVE_VALUE = "__remove__";
+
 export default function MethodBucketChip({ transactionId, method, methodLabel, options, currentId, currentName, readOnly, categoryId, categoryName, linkedTargetId }: Props) {
   const router = useRouter();
   const [saving, setSaving] = useState(false);
   // Optimistic label so the chip updates before router.refresh() lands.
   const [optimistic, setOptimistic] = useState<{ id: string; name: string } | null>(null);
+  // Optimistic "back to unmapped" after a remove (clears any current label).
+  const [cleared, setCleared] = useState(false);
 
-  const shownId   = optimistic?.id ?? currentId ?? "";
-  const shownName = optimistic?.name ?? currentName;
+  const shownId   = cleared ? "" : (optimistic?.id ?? currentId ?? "");
+  const shownName = cleared ? null : (optimistic?.name ?? currentName);
   const pickerKind = PICKER_KIND[method];
+  // Removal only exists for envelope today (the only method with a DELETE
+  // mapping route); show it only when there's an assignment to clear.
+  const canRemove = method === "envelope" && shownId !== "";
 
   async function createLink(catId: string, catName: string, picked: { id: string; name: string }) {
     try {
@@ -111,11 +119,38 @@ export default function MethodBucketChip({ transactionId, method, methodLabel, o
     }
   }
 
+  async function remove() {
+    setSaving(true);
+    setCleared(true);
+    setOptimistic(null);
+    try {
+      const { url } = ENDPOINTS[method];
+      const res = await fetch(url, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ transactionId }),
+      });
+      if (!res.ok) {
+        setCleared(false);
+        toast.error("Could not remove the budget assignment");
+        return;
+      }
+      toast.success("Removed from your budget");
+      router.refresh();
+    } catch {
+      setCleared(false);
+      toast.error("Couldn't reach the server. Please try again.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function assign(bucketId: string) {
     if (!bucketId || bucketId === shownId) return;
     const picked = options.find((o) => o.id === bucketId);
     if (!picked) return;
     setSaving(true);
+    setCleared(false);
     setOptimistic(picked);
     try {
       const { url, key } = ENDPOINTS[method];
@@ -181,7 +216,7 @@ export default function MethodBucketChip({ transactionId, method, methodLabel, o
         title={methodLabel ? `${methodLabel} budget${shownName ? `: assigned to ${shownName}` : ": not assigned yet"}` : undefined}
         value={shownId}
         disabled={saving}
-        onChange={(e) => assign(e.target.value)}
+        onChange={(e) => (e.target.value === REMOVE_VALUE ? remove() : assign(e.target.value))}
         className="absolute inset-0 w-full opacity-0 cursor-pointer"
       >
         <option value="" disabled>{methodLabel ? `Assign (${methodLabel})` : "Assign"}</option>
@@ -197,6 +232,7 @@ export default function MethodBucketChip({ transactionId, method, methodLabel, o
             <option key={o.id} value={o.id}>{o.name}</option>
           ))
         )}
+        {canRemove && <option value={REMOVE_VALUE}>Remove from budget</option>}
       </select>
     </span>
   );

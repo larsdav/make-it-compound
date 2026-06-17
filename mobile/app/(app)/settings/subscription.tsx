@@ -18,13 +18,14 @@ const PLAN_LABEL: Record<string, string> = {
 
 export default function SubscriptionSettingsScreen() {
   const toast = useToast();
-  const { subscription, sponsorship } = useCurrentUser();
+  const { subscription, sponsorship, refetch } = useCurrentUser();
   const [opening, setOpening] = useState(false);
+  const [switching, setSwitching] = useState(false);
 
   const openPortal = async () => {
     setOpening(true);
     try {
-      const { url } = await api.stripe.portalUrl();
+      const { url } = await api.billing.portalUrl();
       await WebBrowser.openBrowserAsync(url);
     } catch (err) {
       toast.show({ message: messageForError(err), variant: "error" });
@@ -32,6 +33,29 @@ export default function SubscriptionSettingsScreen() {
       setOpening(false);
     }
   };
+
+  // In-place plan switch (monthly↔annual). Paddle's portal can't self-serve
+  // plan switches, so we drive it through /api/billing/change-plan; the
+  // subscription.updated webhook writes the new plan a few seconds later, so we
+  // refetch the boot snapshot after a short delay rather than expect it instant.
+  const switchPlan = async (target: "monthly" | "annual") => {
+    setSwitching(true);
+    try {
+      await api.billing.changePlan(target);
+      toast.show({ message: "Plan change submitted — it'll update shortly.", variant: "success" });
+      setTimeout(() => void refetch(), 3000);
+    } catch (err) {
+      toast.show({ message: messageForError(err), variant: "error" });
+    } finally {
+      setSwitching(false);
+    }
+  };
+
+  // Only offer a switch for a real paid plan (monthly/annual) that's live.
+  const canSwitch =
+    (subscription?.plan === "monthly" || subscription?.plan === "annual") &&
+    (subscription?.status === "active" || subscription?.status === "trialing");
+  const switchTarget: "monthly" | "annual" = subscription?.plan === "monthly" ? "annual" : "monthly";
 
   const statusBadge = (status: string): "success" | "warning" | "danger" | "default" => {
     if (status === "active" || status === "trialing") return "success";
@@ -84,14 +108,27 @@ export default function SubscriptionSettingsScreen() {
               No subscription on file. Start one from the web app at makeitcompound.com.
             </Text>
           )}
+          {canSwitch ? (
+            <View className="mt-4">
+              <Button
+                variant="secondary"
+                onPress={() => void switchPlan(switchTarget)}
+                loading={switching}
+                disabled={opening}
+              >
+                {switchTarget === "annual"
+                  ? "Switch to annual · $120/yr (save $24)"
+                  : "Switch to monthly · $12/mo"}
+              </Button>
+            </View>
+          ) : null}
           <View className="mt-4">
-            <Button onPress={() => void openPortal()} loading={opening}>
+            <Button onPress={() => void openPortal()} loading={opening} disabled={switching}>
               Manage subscription
             </Button>
           </View>
           <Text className="mt-3 font-sans text-xs text-muted-foreground">
-            Upgrades, downgrades, payment methods, and cancellation are handled securely by
-            Stripe in your browser.
+            Payment methods and cancellation are handled securely in your browser.
           </Text>
         </Card>
       </ScrollView>

@@ -113,14 +113,14 @@ broken items are surfaced for manual re-auth rather than auto-revoked.
   reconcile prompt; both reuse the same popup in `AccountsManager`.
 
 ### Revocation (`lib/plaid/revoke.ts` → `revokeAllUserPlaidItems`)
-Called from: Stripe `customer.subscription.deleted` (inline fast path),
-`hardDeleteUser`, and the **entitlement reaper** (backstop). Calls
+Called from: the billing webhook's `subscription_deleted` handler (inline fast
+path), `hardDeleteUser`, and the **entitlement reaper** (backstop). Calls
 `/item/remove` for every non-disconnected item, flips local status to
 `disconnected` regardless of Plaid's response, and audit-logs each attempt with
 `metadata.reason`.
 
 ### Entitlement reaper (`lib/billing/entitlement-reaper.ts`)
-The inline `customer.subscription.deleted` revoke misses the states that never
+The inline `subscription_deleted` revoke misses the states that never
 reach `deleted`: `past_due`/`unpaid`/`paused` sitting in dunning, expired
 bootstrapped trials, and missed-webhook cancellations — during which Plaid
 keeps billing per connected account. A **daily** sweep (`POST
@@ -133,8 +133,8 @@ entitlement-lapsed users.
   `subscription.updated` events don't reset the clock), cleared on recovery.
   Expired trials have a NULL stamp; their lapse derives from `trial_ends_at`.
 - **Grace is per-status:** cancelled 3d, expired trial 5d, `past_due`/`paused`
-  21d (must outlast Stripe smart-retries so a recovered payment isn't revoked
-  for nothing). A `bank_disconnect_warning` email fires `WARN_LEAD_DAYS` (4)
+  21d (must outlast the processor's payment retries so a recovered payment isn't
+  revoked for nothing). A `bank_disconnect_warning` email fires `WARN_LEAD_DAYS` (4)
   before, KV-deduped (`reap-warn:<userId>`).
 - **Never revokes a covered user.** Each candidate is re-checked with
   `isEntitledToApp` ([lib/billing/entitlement.ts](../lib/billing/entitlement.ts)) —

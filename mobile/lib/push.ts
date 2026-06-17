@@ -17,23 +17,111 @@ import Constants from "expo-constants";
 import * as Sentry from "@sentry/react-native";
 import { api } from "./api";
 
-// Foreground presentation. The server sends an FCM `notification` block, so
-// Android auto-displays pushes while the app is backgrounded/killed — but a
-// FOREGROUND push is handed to the app, and without a handler expo-notifications
-// drops it silently (the "works in-app but never pops up as a system
-// notification while the app is open" symptom). This makes it surface as a
-// real heads-up notification regardless of app state. Registered at module
-// load (lib/push is imported by the root layout) so it's set before any push
-// arrives.
+// Marks a notification we re-presented ourselves (see presentForegroundPush)
+// so it doesn't loop back through the foreground handler / received listener.
+const FOREGROUND_PRESENTED_FLAG = "__micForegroundPresented";
+
+/** True for a remote (FCM/APNs) push, as opposed to a local notification. The
+ *  trigger union includes input shapes without a `type`, so narrow defensively. */
+function isRemotePushTrigger(trigger: Notifications.NotificationTrigger | null): boolean {
+  return !!trigger && typeof trigger === "object" && "type" in trigger && trigger.type === "push";
+}
+
+// Foreground presentation. The server sends an FCM `notification` block so the
+// OS auto-displays pushes while the app is backgrounded/killed. A FOREGROUND
+// push is instead handed to the app:
+//   - iOS honours this handler and shows the banner — so we present here.
+//   - Android does NOT: for a message carrying a `notification` block,
+//     setNotificationHandler is bypassed and nothing is posted to the tray
+//     (expo/expo#11068, #10133 — the "works backgrounded, never shows while
+//     the app is open, Android only" symptom). We re-present those manually in
+//     presentForegroundPush() (called from the root layout's received
+//     listener), so here we SUPPRESS expo's own attempt for a foreground
+//     Android remote push to avoid an empty/duplicate tray entry.
+// Registered at module load (lib/push is imported by the root layout) so it's
+// set before any push arrives.
 Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowBanner: true,
-    shouldShowList: true,
-    shouldPlaySound: true,
-    shouldSetBadge: true,
-    priority: Notifications.AndroidNotificationPriority.HIGH,
-  }),
+  handleNotification: async (notification) => {
+    if (isRemotePushTrigger(notification.request.trigger) && Platform.OS === "android") {
+      return {
+        shouldShowBanner: false,
+        shouldShowList: false,
+        shouldPlaySound: false,
+        shouldSetBadge: true,
+      };
+    }
+    return {
+      shouldShowBanner: true,
+      shouldShowList: true,
+      shouldPlaySound: true,
+      shouldSetBadge: true,
+      priority: Notifications.AndroidNotificationPriority.HIGH,
+    };
+  },
 });
+
+/**
+ * Android notification channel per server-stamped notification type. MUST stay
+ * in lockstep with `androidChannelForType` in the web repo's
+ * lib/notifications/push.ts (the channel the server stamps on the FCM message)
+ * AND with the channels created in registerForPushNotifications below.
+ */
+export function androidChannelForType(type: string | undefined): string {
+  switch (type) {
+    case "budget_threshold_warning":
+    case "budget_threshold_over":
+    case "spending_anomaly":
+    case "recurring_detected":
+    case "monthly_report":
+      return "budget-alerts";
+    case "coach_message":
+    case "coach_connected":
+    case "coach_disconnected":
+      return "coach-activity";
+    default:
+      // Plaid health, billing, security, lifecycle, system.
+      return "account";
+  }
+}
+
+/**
+ * Re-present a foreground remote push on Android. No-op on iOS (the handler
+ * already shows it) and for anything that isn't a remote push (local
+ * notifications, incl. the copy we present here — flagged to break the loop).
+ *
+ * Android silently drops foreground notification-block pushes
+ * (expo/expo#11068); the received listener still fires, so we rebuild the
+ * notification as an immediate local one on the same per-type channel as the
+ * server stamped, restoring the heads-up banner. Never throws.
+ */
+export async function presentForegroundPush(
+  notification: Notifications.Notification,
+): Promise<void> {
+  if (Platform.OS !== "android") return;
+  if (!isRemotePushTrigger(notification.request.trigger)) return;
+
+  const content = notification.request.content;
+  const data = (content.data ?? {}) as Record<string, unknown>;
+  if (data[FOREGROUND_PRESENTED_FLAG]) return;
+  // A notification-block push always carries a title; bail if somehow absent
+  // (a data-only message has nothing to show and is handled elsewhere).
+  if (!content.title && !content.body) return;
+
+  const type = typeof data.type === "string" ? data.type : undefined;
+  try {
+    await Notifications.scheduleNotificationAsync({
+      content: {
+        title: content.title ?? undefined,
+        body: content.body ?? undefined,
+        data: { ...data, [FOREGROUND_PRESENTED_FLAG]: "1" },
+      },
+      // ChannelAwareTriggerInput: present immediately on a specific channel.
+      trigger: { channelId: androidChannelForType(type) },
+    });
+  } catch (err) {
+    Sentry.captureException(err);
+  }
+}
 
 /** Ask permission (no-op if already granted) and upsert the native token.
  *  Returns true when a token was registered. Never throws. */

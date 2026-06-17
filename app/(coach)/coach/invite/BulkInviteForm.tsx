@@ -72,8 +72,8 @@ export default function BulkInviteForm() {
     const failures = result.results.filter((r) => !r.ok);
     return (
       <div className="space-y-4">
-        <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-3">
-          <p className="text-sm font-semibold text-emerald-800">
+        <div className="rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900/50 px-4 py-3">
+          <p className="text-sm font-semibold text-emerald-800 dark:text-emerald-200">
             Sent {result.sent} invitation{result.sent === 1 ? "" : "s"}
             {result.failed > 0 && <span className="text-amber-700"> · {result.failed} need attention</span>}
           </p>
@@ -154,7 +154,7 @@ export default function BulkInviteForm() {
       </label>
 
       {error && (
-        <p className="text-sm text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-4 py-3" role="alert">{error}</p>
+        <p className="text-sm text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/40 rounded-xl px-4 py-3" role="alert">{error}</p>
       )}
 
       <button

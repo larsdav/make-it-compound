@@ -6,6 +6,7 @@ import { track } from "@/lib/analytics/track";
 import { ensureCoachOnboardingProgress } from "@/lib/coach/onboarding";
 import type { BudgetMethod } from "@/lib/budget-methods/types";
 import { COACH_ERRORS } from "@/lib/errors/messages";
+import { signupsEnabled, SIGNUPS_CLOSED_MESSAGE } from "@/lib/signups";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "coach.applications" });
@@ -59,6 +60,10 @@ export interface ApplicationResult {
 export async function submitCoachApplication(
   input: CoachApplicationInput,
 ): Promise<ApplicationResult> {
+  // Pre-launch backstop: never create a coach account while signups are closed,
+  // even if a future caller bypasses the server-action guard.
+  if (!signupsEnabled()) return { ok: false, error: SIGNUPS_CLOSED_MESSAGE };
+
   const admin = createAdminClient();
   const env = await getEnvAsync();
 

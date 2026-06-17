@@ -113,6 +113,8 @@ describe("detectAndNotifySpendingAnomalies", () => {
         actionUrl: "/app/transactions",
         dedupeId: expect.stringMatching(/^spend_anom_/),
       }),
+      // notify() now receives the resolved env as a second arg (consumer-path fix).
+      expect.anything(),
     );
 
     expect(mockSpendingEmail).toHaveBeenCalledTimes(1);
@@ -135,6 +137,7 @@ describe("detectAndNotifySpendingAnomalies", () => {
       expect.objectContaining({
         dedupeId: `spend_anom_hash(user-1|${month}|cat-gas|t100)`,
       }),
+      expect.anything(),
     );
   });
 

@@ -101,10 +101,9 @@ export default async function RootLayout({
             their own preconnect via next/head. */}
         <link rel="dns-prefetch" href="https://vhtgxnhchlbucrkonogx.supabase.co" />
         <link rel="dns-prefetch" href="https://cdn.plaid.com" />
-        <link rel="dns-prefetch" href="https://js.stripe.com" />
+        <link rel="dns-prefetch" href="https://cdn.paddle.com" />
         <link rel="dns-prefetch" href="https://cdn.sanity.io" />
         <link rel="dns-prefetch" href="https://production.plaid.com" />
-        <link rel="dns-prefetch" href="https://api.stripe.com" />
         <link rel="dns-prefetch" href="https://gateway.ai.cloudflare.com" />
       </head>
       <body className="min-h-full flex flex-col antialiased bg-brand-cream dark:bg-ink-900 text-brand-black dark:text-ink-50">

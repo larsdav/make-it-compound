@@ -50,10 +50,10 @@ export default function DataExportPanel({ email, recentExports }: Props) {
     new Date(iso).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
 
   const STATUS_LABELS: Record<string, { label: string; class: string }> = {
-    pending:     { label: "Pending",     class: "bg-amber-50 text-amber-700 border-amber-200" },
-    processing:  { label: "Processing",  class: "bg-blue-50  text-blue-700  border-blue-200"  },
-    completed:   { label: "Emailed",     class: "bg-emerald-50 text-emerald-700 border-emerald-200" },
-    failed:      { label: "Retrying",    class: "bg-rose-50  text-rose-700  border-rose-200"  },
+    pending:     { label: "Pending",     class: "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-900/40" },
+    processing:  { label: "Processing",  class: "bg-blue-50  text-blue-700  border-blue-200 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-900/40"  },
+    completed:   { label: "Emailed",     class: "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-900/40" },
+    failed:      { label: "Retrying",    class: "bg-rose-50  text-rose-700  border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-900/40"  },
     dead_letter: { label: "Failed",      class: "bg-rose-100 text-rose-800 border-rose-300"  },
   };
 

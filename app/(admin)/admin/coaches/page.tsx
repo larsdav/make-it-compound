@@ -39,7 +39,7 @@ export default async function AdminCoachesPage() {
         {pendingCount > 0 && (
           <Link
             href="/admin/coaches/applications"
-            className="inline-flex items-center gap-2 mt-3 px-4 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-sm font-semibold hover:bg-amber-100 transition-colors"
+            className="inline-flex items-center gap-2 mt-3 px-4 py-2 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/40 text-amber-800 dark:text-amber-200 text-sm font-semibold hover:bg-amber-100 dark:hover:bg-amber-900/40 transition-colors"
           >
             <span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-amber-500 text-white text-xs font-bold">{pendingCount}</span>
             pending application{pendingCount === 1 ? "" : "s"} awaiting review →
@@ -68,7 +68,7 @@ export default async function AdminCoachesPage() {
                 <td className="px-6 py-4 text-sm text-gray-500">{emailMap.get(c.id) ?? "—"}</td>
                 <td className="px-6 py-4">
                   <span className={`text-xs px-2 py-0.5 rounded-full ${
-                    c.role === "admin" ? "bg-amber-50 text-amber-700" : "bg-stone-100 text-stone-700"
+                    c.role === "admin" ? "bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300" : "bg-stone-100 text-stone-700 dark:bg-ink-700 dark:text-ink-50/65"
                   }`}>
                     {c.role}
                   </span>

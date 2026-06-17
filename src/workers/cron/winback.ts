@@ -2,7 +2,7 @@
  * Post-cancellation re-engagement email sequence (Gap 5).
  *
  * Runs daily from the 09:00 UTC dispatcher (see queue-consumer.ts). Targets
- * PAID consumer subscriptions that were cancelled (stripe_subscription_id
+ * PAID consumer subscriptions that were cancelled (billing_subscription_ref
  * IS NOT NULL — trial lapses already get the trial day-7 email) and are
  * still cancelled:
  *
@@ -100,7 +100,7 @@ async function pickCandidates(env: WinbackEnv, stage: Stage, cursor: string): Pr
        LEFT JOIN households h ON h.id = p.household_id AND h.owner_id <> p.id
        LEFT JOIN subscriptions os ON os.user_id = h.owner_id
        WHERE s.status = 'cancelled'
-         AND s.stripe_subscription_id IS NOT NULL
+         AND s.billing_subscription_ref IS NOT NULL
          AND s.cancelled_at LIKE ?
          AND p.deletion_scheduled_at IS NULL
          AND COALESCE(np.product_updates_enabled, 1) = 1

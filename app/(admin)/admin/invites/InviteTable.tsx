@@ -35,7 +35,7 @@ function InviteRow({ inv }: { inv: Invite }) {
     ? { label: "Redeemed", cls: "bg-brand-green-light text-brand-green" }
     : expired
       ? { label: "Expired", cls: "bg-stone-100 text-gray-500" }
-      : { label: "Pending", cls: "bg-amber-50 text-amber-700" };
+      : { label: "Pending", cls: "bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300" };
 
   async function handleResend() {
     setResending(true);

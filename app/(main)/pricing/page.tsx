@@ -8,6 +8,7 @@ import {
   PRICE_ANNUAL_SAVINGS_PCT as SAVINGS_PCT,
   COACH_TIERS,
 } from "@/app/(main)/_home/pricing-constants";
+import { COACH_SEAT_OVERAGE_USD } from "@/lib/coach/plans";
 
 export const metadata: Metadata = {
   title: "Pricing — Compound for Coaches",
@@ -53,7 +54,7 @@ const FAQ = [
   },
   {
     q: "How does client billing work?",
-    a: `Your plan includes sponsored client seats — 10 on Starter, 30 on Growth, 60 on Pro. Sponsoring a client covers their Compound subscription, so they never see a bill. Beyond your included seats, extra seats are $6/month each, or a client can subscribe on their own at $${MONTHLY_USD}/month (or $${ANNUAL_USD}/year). Your own Compound app is always included.`,
+    a: `Your plan includes sponsored client seats — 10 on Starter, 30 on Growth, 50 on Pro. Sponsoring a client covers their Compound subscription, so they never see a bill. Beyond your included seats, extra seats are $${COACH_SEAT_OVERAGE_USD}/month each, or a client can subscribe on their own at $${MONTHLY_USD}/month (or $${ANNUAL_USD}/year). Your own Compound app is always included.`,
   },
   {
     q: "What happens if I cancel?",
@@ -79,7 +80,7 @@ export default function PricingPage() {
           Pricing Built Around Your Client Load.
         </h1>
         <p className="text-lg text-gray-600 max-w-xl mx-auto">
-          Apply to join — we review every application within 2 business days. 30-day free trial once approved, no credit card required.
+          Apply to join — we review every application within 2 business days. 30-day free trial once approved; a card is required to start, but you&rsquo;re not charged until the trial ends.
         </p>
         <p className="mt-5 text-sm">
           <Link href="/coaches/demo" className="text-brand-green font-semibold underline underline-offset-4 hover:text-brand-green/80">
@@ -107,7 +108,8 @@ export default function PricingPage() {
               )}
               <h2 className={`text-xl font-bold mb-1 ${tier.featured ? "text-paper" : "text-brand-black"}`}>{tier.name}</h2>
               <p className={`text-sm mb-1 ${tier.featured ? "text-paper/70" : "text-gray-500"}`}>{tier.cap}</p>
-              <p className={`text-sm font-semibold mb-6 ${tier.featured ? "text-gold-light" : "text-brand-green"}`}>{tier.includedSponsoredSeats} sponsored client seats included</p>
+              <p className={`text-sm font-semibold mb-1 ${tier.featured ? "text-gold-light" : "text-brand-green"}`}>{tier.includedSponsoredSeats} sponsored client seats included</p>
+              <p className={`text-xs mb-6 ${tier.featured ? "text-paper/60" : "text-gray-400"}`}>+${COACH_SEAT_OVERAGE_USD}/mo per extra seat</p>
               <p className="mb-1">
                 <span className={`text-5xl font-bold ${tier.featured ? "text-paper" : "text-brand-black"}`}>${tier.priceUsd}</span>
                 <span className={`text-sm ml-1 ${tier.featured ? "text-paper/70" : "text-gray-500"}`}>/ month</span>

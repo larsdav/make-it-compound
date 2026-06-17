@@ -79,11 +79,22 @@ function emit(level: LogLevel, base: LogFields, event: string, fields?: LogField
   };
   const line = { lvl: level, ts: new Date().toISOString(), evt: event, ...merged };
   const serialised = safeStringify(line);
-  switch (level) {
-    case "debug": (globalThis.console).debug(serialised); break;
-    case "info":  (globalThis.console).info(serialised);  break;
-    case "warn":  (globalThis.console).warn(serialised);  break;
-    case "error": (globalThis.console).error(serialised); break;
+  // TEMPORARY (2026-06-16): suppress debug + info in deployed builds. Every
+  // console.* line is shipped to Sentry via the Cloudflare Workers Logs
+  // `sentry-logs` OTLP destination (wrangler[.consumer].jsonc observability),
+  // which has no per-level filter — so the only lever to stop debug/info from
+  // reaching Sentry is to not emit them. Cost: deployed `wrangler tail` loses
+  // these two levels too. warn/error still flow to tail + Sentry. Remove this
+  // gate (or move to a real OTLP-side filter) when reinstating verbose logs.
+  if (PROD && (level === "debug" || level === "info")) {
+    // dropped from console → never enters Workers Logs → never hits Sentry
+  } else {
+    switch (level) {
+      case "debug": (globalThis.console).debug(serialised); break;
+      case "info":  (globalThis.console).info(serialised);  break;
+      case "warn":  (globalThis.console).warn(serialised);  break;
+      case "error": (globalThis.console).error(serialised); break;
+    }
   }
   // Forward info/warn/error to Sentry Logs (Sentry.logger.*). debug
   // stays console-only — it's intended for noisy local-dev tracing.

@@ -11,6 +11,7 @@ import { requestMagicLinkSchema } from "@/schemas/api";
 import { accountPasswordSchema } from "@/lib/auth/password-schema";
 import { verifyTurnstileToken } from "@/lib/turnstile";
 import { track } from "@/lib/analytics/track";
+import { signupsEnabled, SIGNUPS_CLOSED_MESSAGE } from "@/lib/signups";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "auth.sign-in.actions" });
@@ -25,6 +26,9 @@ const log = logger.child({ module: "auth.sign-in.actions" });
  * leaking which emails were attempted.
  */
 export async function requestSignupMagicLink(input: { email: string; redirectTo: string; captchaToken?: string }) {
+  // Pre-launch: self-serve account creation is closed in production.
+  if (!signupsEnabled()) return { error: SIGNUPS_CLOSED_MESSAGE };
+
   const parsed = requestMagicLinkSchema.safeParse(input);
   if (!parsed.success) return { error: "Invalid request." };
 
@@ -132,6 +136,9 @@ export async function signupWithPassword(input: {
   redirectTo: string;
   captchaToken?: string;
 }) {
+  // Pre-launch: self-serve account creation is closed in production.
+  if (!signupsEnabled()) return { error: SIGNUPS_CLOSED_MESSAGE };
+
   const parsed = requestMagicLinkSchema.safeParse({
     email: input.email,
     redirectTo: input.redirectTo,

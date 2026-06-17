@@ -25,7 +25,7 @@ interface OrphanRow {
  * Lists Plaid Items belonging to users with a cancelled subscription.
  * Detection is automatic (daily cost-monitor edge function); revocation
  * here is manual — pressing "Revoke" hits the same shared helper used
- * by hardDeleteUser and the Stripe subscription.deleted webhook.
+ * by hardDeleteUser and the subscription-cancelled billing webhook.
  */
 export default async function OrphanedItemsPage() {
   const env = await getEnvAsync();

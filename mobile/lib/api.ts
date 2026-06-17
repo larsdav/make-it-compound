@@ -987,6 +987,14 @@ export const api = {
           method: "POST",
           body: { transactionId, envelopeId },
         }),
+      /** Remove a transaction's envelope mapping entirely (back to the
+       *  "needs an envelope" queue). Idempotent — { removed: false } when it
+       *  was already unmapped. */
+      unmapTransaction: (transactionId: string) =>
+        request<Json>("/api/envelope/mappings", {
+          method: "DELETE",
+          body: { transactionId },
+        }),
     },
 
     fiftyThirtyTwenty: {
@@ -1097,10 +1105,16 @@ export const api = {
     },
   },
 
-  stripe: {
-    /** Stripe Customer Portal session — open `url` in a system browser tab
-     *  (expo-web-browser), never a WebView. */
-    portalUrl: () => request<{ url: string }>("/api/stripe/portal", { method: "POST", body: {} }),
+  billing: {
+    /** Billing-provider customer portal session — open `url` in a system
+     *  browser tab (expo-web-browser), never a WebView. */
+    portalUrl: () => request<{ url: string }>("/api/billing/portal", { method: "POST", body: {} }),
+    /** Switch the consumer plan in place (monthly↔annual) — Paddle's portal
+     *  can't self-serve plan switches. The subscription.updated webhook writes
+     *  the new plan a few seconds later (refetch the gate/boot snapshot after).
+     *  Stable error codes: no_active_subscription | same_plan | price_missing. */
+    changePlan: (plan: "monthly" | "annual") =>
+      request<{ ok: boolean }>("/api/billing/change-plan", { method: "POST", body: { plan } }),
   },
 
   analytics: {

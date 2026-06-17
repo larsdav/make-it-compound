@@ -36,9 +36,17 @@ export function AppLock({ children }: { children: ReactNode }) {
   const { authenticate, label } = useBiometrics();
   const [lock, setLock] = useState<LockState>("loading");
   const prompting = useRef(false);
+  // Mirror `lock` for the AppState listener (registered once) so it reads the
+  // current value without re-subscribing.
+  const lockRef = useRef<LockState>("loading");
+  lockRef.current = lock;
 
   const prompt = useCallback(async () => {
-    if (prompting.current) return;
+    // Never prompt unless the app is actually in the foreground — on Android a
+    // BiometricPrompt can't attach to a non-resumed Activity, so a prompt
+    // fired during the background re-lock is wasted and wedges this guard,
+    // leaving the user stuck on the lock screen until a full restart.
+    if (prompting.current || AppState.currentState !== "active") return;
     prompting.current = true;
     try {
       const ok = await authenticate("Unlock Compound");
@@ -61,21 +69,27 @@ export function AppLock({ children }: { children: ReactNode }) {
   }, []);
 
   // Re-lock when the app leaves the foreground (background only — iOS fires
-  // "inactive" for control-center swipes, which shouldn't lock).
+  // "inactive" for control-center swipes, which shouldn't lock); prompt again
+  // on the return-to-foreground ("active") transition. Prompting is tied to
+  // becoming active, NOT to the lock-state change, so it can't fire while the
+  // app is still backgrounded.
   useEffect(() => {
     const sub = AppState.addEventListener("change", (state) => {
       if (state === "background") {
         void SecureStore.getItemAsync(BIOMETRIC_LOCK_KEY).then((v) => {
           if (v === "1") setLock("locked");
         });
+      } else if (state === "active" && session !== null && lockRef.current === "locked") {
+        void prompt();
       }
     });
     return () => sub.remove();
-  }, []);
+  }, [session, prompt]);
 
   const shouldCover = session !== null && lock !== "unlocked";
 
-  // Auto-prompt when the lock screen becomes visible.
+  // Auto-prompt when the lock screen first becomes visible (cold start /
+  // sign-in) — only while foreground (`prompt` self-guards on AppState).
   useEffect(() => {
     if (session !== null && lock === "locked") void prompt();
   }, [session, lock, prompt]);

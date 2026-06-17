@@ -63,8 +63,8 @@ be confused.
   The user-marked one-off flag (`excluded_from_rate`, migration 0067) is honored
   by every budget-JUDGMENT surface via `budgetSpendExclusionClause`
   (`lib/categories/system.ts`): all six method spend aggregations
-  (`compute*SpendForUsers`, envelope `netSpendByMonthEnvelope` — so one-offs
-  never enter the carry chain — `MonthActuals`, PYF month activity), the classic
+  (`compute*SpendForUsers`, envelope `netSpendByMonthEnvelope`,
+  `MonthActuals`, PYF month activity), the classic
   budget page + GET `/api/budget` (`lib/budget/envelopes.ts`), threshold alerts,
   the wins detector, and the AI summary spend lines. Split shares of a one-off
   parent are dropped too (`loadSplitsInRange(..., { excludeOneOffs: true })`,
@@ -74,7 +74,13 @@ be confused.
   filter. The flag is expense-only (income can't be marked). Flipping the flag
   on a PAST month's transaction does not recompute materialized envelope
   `carry_in` snapshots or persisted budget `rollover_cents` — surfaced, never
-  auto-healed.
+  auto-healed. **Envelope exception — "explicit mapping wins" (2026-06-16):**
+  the envelope method's helpers (`computeEnvelopeSpendForUsers` +
+  `netSpendByMonthEnvelope`) apply the transfer/one-off exclusion ONLY to the
+  UNmapped review queue; a transaction the user EXPLICITLY mapped to an
+  envelope counts regardless of `kind` or the one-off flag, so saving/
+  investing envelopes (mapped transfers) show their spend instead of reading
+  $0. (Detail: [budget-methods.md](budget-methods.md) §Envelope.)
 - **Every transaction query filters by `user_id`** (D1 has no RLS) and uses a
   `LIMIT`. No `SELECT *`; cursor pagination, not OFFSET. See
   [database-and-migrations.md](database-and-migrations.md).

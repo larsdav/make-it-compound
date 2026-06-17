@@ -34,6 +34,7 @@ import {
 import { decryptPlaidAccessToken } from "@/lib/encryption";
 import { logger } from "@/lib/log";
 import { CountryCode, Products } from "plaid";
+import type { PlaidLinkTokenResponse } from "@/schemas/api/responses";
 
 const BodySchema = z.union([
   z.object({ mode: z.literal("create").optional() }),
@@ -111,7 +112,13 @@ export async function POST(req: NextRequest) {
   try {
     const client = createPlaidClient();
     const { data } = await callPlaid(() => client.linkTokenCreate(request));
-    return NextResponse.json({ linkToken: data.link_token, expiration: data.expiration });
+    // Wire shape is the shared contract (`PlaidLinkTokenResponse`): snake_case
+    // `link_token`, matching Plaid's own field name. Both web + mobile read it.
+    // `satisfies` pins the route to the single-source-of-truth shape so the
+    // key can't silently drift again (the 2026-06-16 mobile crash).
+    return NextResponse.json(
+      { link_token: data.link_token, expiration: data.expiration } satisfies PlaidLinkTokenResponse,
+    );
   } catch (err) {
     const info = classifyPlaidError(err);
     // Capture the underlying Plaid error so 502s here are diagnosable from

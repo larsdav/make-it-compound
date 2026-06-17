@@ -59,7 +59,7 @@
   "queues": {
     "producers": [
       { "binding": "PLAID_QUEUE",        "queue": "compound-plaid-queue" },
-      { "binding": "STRIPE_QUEUE",       "queue": "compound-stripe-queue" },
+      { "binding": "BILLING_QUEUE",       "queue": "compound-billing-queue" },
       { "binding": "EMAIL_QUEUE",        "queue": "compound-email-queue" },
       // Per-user fan-out for daily-cron tasks that used to run as a
       // sequential 500-user inner loop inside runDailyCron. Producers
@@ -85,7 +85,7 @@
         "dead_letter_queue": "compound-dlq"
       },
       {
-        "queue": "compound-stripe-queue",
+        "queue": "compound-billing-queue",
         "max_batch_size": 10,
         "max_batch_timeout": 5,
         "max_retries": 3,
@@ -254,16 +254,18 @@
     "ADMIN_ALERT_EMAIL": "david.larsen@makeitcompound.com",
     "NEXT_PUBLIC_SUPABASE_URL": "https://vhtgxnhchlbucrkonogx.supabase.co",
     "AI_GATEWAY_URL": "https://gateway.ai.cloudflare.com/v1/64aa1ee0afc40580ee580b68139fd0ed/make-it-compound",
-    // Stripe price IDs — needed by cron + queue handlers that generate
-    // coach billing events and emails (e.g. plan-tier lookup in coach emails).
-    // Must match the mode of STRIPE_SECRET_KEY on this worker (live in prod).
-    "STRIPE_COACH_STARTER_PRICE_ID": "price_1TZyW0QuW6FHaC0ZogUlMSYJ",
-    "STRIPE_COACH_GROWTH_PRICE_ID":  "price_1TZyWrQuW6FHaC0ZMBAuKdWM",
-    "STRIPE_COACH_PRO_PRICE_ID":     "price_1TZyXSQuW6FHaC0ZLWxvGkZ9",
-    "STRIPE_MONTHLY_PRICE_ID":       "price_1TZyYDQuW6FHaC0ZV3N0PHwF",
-    "STRIPE_ANNUAL_PRICE_ID":        "price_1TZyXsQuW6FHaC0Z69c1gYgP",
-    "STRIPE_PUBLISHABLE_KEY":        "pk_live_51TZWV2QuW6FHaC0ZtHVphdDN2YBxCSNawa1FbEKV6NqOHYhNJlII6MwTEWCT2FZIZBrDjnrwLRjl1kADJEunIKzR004Ky1t0Gm",
-    "NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY": "pk_live_51TZWV2QuW6FHaC0ZtHVphdDN2YBxCSNawa1FbEKV6NqOHYhNJlII6MwTEWCT2FZIZBrDjnrwLRjl1kADJEunIKzR004Ky1t0Gm",
+    // Paddle price IDs — needed by cron + queue handlers that generate
+    // coach billing events and emails (e.g. plan-tier lookup via
+    // coachPlanForPriceId in coach emails). PLACEHOLDERS until the prod Paddle
+    // cutover (gated follow-up); fill with the live pri_… ids that match the
+    // main worker.
+    "PADDLE_COACH_STARTER_PRICE_ID": "PLACEHOLDER_pri_coach_starter",
+    "PADDLE_COACH_GROWTH_PRICE_ID":  "PLACEHOLDER_pri_coach_growth",
+    "PADDLE_COACH_PRO_PRICE_ID":     "PLACEHOLDER_pri_coach_pro",
+    "PADDLE_MONTHLY_PRICE_ID":       "PLACEHOLDER_pri_monthly",
+    "PADDLE_ANNUAL_PRICE_ID":        "PLACEHOLDER_pri_annual",
+    "PADDLE_COACH_SEAT_PRICE_ID":    "PLACEHOLDER_pri_coach_seat",
+    "PADDLE_ENV":                    "production",
   },
   // ── Dev environment ────────────────────────────────────────────────────
   // Deploy: `npm run consumer:deploy:dev`. Lives at
@@ -294,14 +296,14 @@
       "queues": {
         "producers": [
           { "binding": "PLAID_QUEUE",        "queue": "compound-plaid-queue-dev" },
-          { "binding": "STRIPE_QUEUE",       "queue": "compound-stripe-queue-dev" },
+          { "binding": "BILLING_QUEUE",       "queue": "compound-billing-queue-dev" },
           { "binding": "EMAIL_QUEUE",        "queue": "compound-email-queue-dev" },
           { "binding": "FANOUT_QUEUE",       "queue": "compound-fanout-queue-dev" },
           { "binding": "SYNC_TRIGGER_QUEUE", "queue": "compound-sync-trigger-queue-dev" }
         ],
         "consumers": [
           { "queue": "compound-plaid-queue-dev",         "max_batch_size": 10, "max_batch_timeout": 5,  "max_retries": 3, "dead_letter_queue": "compound-dlq-dev" },
-          { "queue": "compound-stripe-queue-dev",        "max_batch_size": 10, "max_batch_timeout": 5,  "max_retries": 3, "dead_letter_queue": "compound-dlq-dev" },
+          { "queue": "compound-billing-queue-dev",       "max_batch_size": 10, "max_batch_timeout": 5,  "max_retries": 3, "dead_letter_queue": "compound-dlq-dev" },
           { "queue": "compound-email-queue-dev",         "max_batch_size": 25, "max_batch_timeout": 10, "max_retries": 3, "dead_letter_queue": "compound-dlq-dev" },
           { "queue": "compound-fanout-queue-dev",        "max_batch_size": 25, "max_batch_timeout": 5,  "max_retries": 3, "dead_letter_queue": "compound-dlq-dev" },
           { "queue": "compound-sync-trigger-queue-dev",  "max_batch_size": 50, "max_batch_timeout": 2,  "max_retries": 3, "dead_letter_queue": "compound-dlq-dev" },
@@ -394,18 +396,16 @@
         "ADMIN_ALERT_EMAIL": "david.larsen@makeitcompound.com",
         "NEXT_PUBLIC_SUPABASE_URL": "https://dkbkxcjoasijpditqrqw.supabase.co",
         "AI_GATEWAY_URL": "https://gateway.ai.cloudflare.com/v1/64aa1ee0afc40580ee580b68139fd0ed/make-it-compound",
-        // Stripe price IDs (TEST mode) — must match the test-mode
-        // STRIPE_SECRET_KEY on the dev consumer worker.
-        "STRIPE_COACH_STARTER_PRICE_ID": "price_1TZWpHQzXLZUxSN6g6ka2Zhs",
-        "STRIPE_COACH_GROWTH_PRICE_ID":  "price_1TZWt9QzXLZUxSN6XPT2hmuc",
-        "STRIPE_COACH_PRO_PRICE_ID":     "price_1TZWtgQzXLZUxSN6NojkU6fn",
-        "STRIPE_MONTHLY_PRICE_ID":       "price_1TZWrtQzXLZUxSN6Wad8ySTC",
-        "STRIPE_ANNUAL_PRICE_ID":        "price_1TZWsVQzXLZUxSN6faD9IJAP",
-        // STRIPE_SECRET_KEY is a `wrangler secret` (set with
-        // `wrangler secret put STRIPE_SECRET_KEY --config wrangler.consumer.jsonc --env dev`)
-        // — never commit a secret key here, even a test-mode one.
-        "STRIPE_PUBLISHABLE_KEY":        "pk_test_51TZWVGQzXLZUxSN6jPHSZraBXQ66ighozafFTr67BBUxp4zykwwBr5j4mpyeFgLq6I0JAnOTZyOKrnBOmPOA7yug00SViDxGYk",
-        "NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY": "pk_test_51TZWVGQzXLZUxSN6jPHSZraBXQ66ighozafFTr67BBUxp4zykwwBr5j4mpyeFgLq6I0JAnOTZyOKrnBOmPOA7yug00SViDxGYk"
+        // Paddle (SANDBOX) — dev runs on the Paddle sandbox (Stripe was
+        // removed 2026-06-16). Mirrors the main worker's dev block.
+        // PADDLE_API_KEY + PADDLE_WEBHOOK_SECRET are `wrangler secret put`.
+        "PADDLE_ENV":                    "sandbox",
+        "PADDLE_COACH_STARTER_PRICE_ID": "pri_01kv6evcnpkt12vanwr4gemte6",
+        "PADDLE_COACH_GROWTH_PRICE_ID":  "pri_01kv6ex0m287qdqamtpphh4hsz",
+        "PADDLE_COACH_PRO_PRICE_ID":     "pri_01kv6ext6xxpr4dtgw9w1cdtxg",
+        "PADDLE_MONTHLY_PRICE_ID":       "pri_01kv6ezmbc1aqyyhzmt14t10sb",
+        "PADDLE_ANNUAL_PRICE_ID":        "pri_01kv6f0hf7vh10jw0rc48s3cgz",
+        "PADDLE_COACH_SEAT_PRICE_ID":    "pri_01kv6f9mdph1hhc1a1gzt4wcpf"
       }
     }
   }

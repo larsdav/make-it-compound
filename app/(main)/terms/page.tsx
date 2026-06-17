@@ -10,7 +10,7 @@ export const metadata: Metadata = {
 
 import { TERMS_VERSION, COACH_AGREEMENT_VERSION } from "@/lib/legal/versions";
 
-const LAST_UPDATED = "June 12, 2026";
+const LAST_UPDATED = "June 16, 2026";
 const CONTACT_EMAIL = "hello@makeitcompound.com";
 
 export default function Terms() {
@@ -64,15 +64,21 @@ export default function Terms() {
             {/* 2. About Our Services */}
             <h2>2. About Our Services</h2>
             <p>
-              Make It Compound provides financial coaching, educational content, online
-              courses, free resources, and — for active coaching clients — a private client
-              portal that includes personal financial dashboards, budgeting tools, goal
-              tracking, and bank account connectivity.
+              Make It Compound LLC (&ldquo;Make It Compound,&rdquo;
+              &ldquo;we,&rdquo; &ldquo;us,&rdquo; or &ldquo;our&rdquo;) provides
+              a financial-software platform — including a self-serve budgeting
+              and personal-finance app with personal financial dashboards,
+              budgeting tools, goal tracking, and bank account connectivity —
+              along with educational content, online courses, and free
+              resources. Any personalized financial coaching is delivered by
+              independent coaches who use the platform; Make It Compound provides
+              the software, not the coaching itself (see Sections 6 and 13.6).
             </p>
             <p>
               <strong>
-                We are a financial coaching service, not a licensed financial advisor,
-                registered investment advisor, CPA, or attorney.
+                We are a financial-software and educational service, not a
+                licensed financial advisor, registered investment advisor, CPA,
+                or attorney.
               </strong>{" "}
               Nothing on this Site, in our courses, communicated during coaching sessions,
               or displayed in the client portal constitutes legal, tax, accounting, or
@@ -91,7 +97,7 @@ export default function Terms() {
             <p>
               The Compound app at <code>/app</code> is available to anyone who
               creates a Compound account and maintains an active subscription —
-              either a consumer subscription (Compound, $12/month or $99/year) or
+              either a consumer subscription (Compound, $12/month or $120/year) or
               an active Compound for Coaches subscription (which includes the
               consumer app). You can sign up at{" "}
               <Link href="/signup">makeitcompound.com/signup</Link>. No invitation
@@ -299,15 +305,20 @@ export default function Terms() {
 
             <h3>Platform subscriptions</h3>
             <p>
-              Access to Compound and Compound for Coaches is billed via
-              <strong> Stripe</strong> on an automatically renewing subscription
-              basis, as described in detail in Section 10b. If you engaged Make It
+              Access to Compound and Compound for Coaches is sold and billed
+              through <strong>Paddle.com Market Limited (&ldquo;Paddle&rdquo;)</strong>,
+              our Merchant of Record, on an automatically renewing subscription
+              basis, as described in detail in Section 10b. Paddle is the
+              authorized reseller and seller of record for these subscriptions;
+              it processes your payment, appears on your card or bank statement,
+              and is responsible for charging and remitting any applicable sales
+              tax or VAT. If you engaged Make It
               Compound for personalized 1:1 coaching services arranged outside the
               platform (for example, a coaching package agreed before the
               self-serve platform existed), those services may be invoiced
               separately by email under a written agreement between you and Make It
               Compound. Platform subscriptions are governed by Section 10b and
-              Stripe&apos;s terms; any separately-invoiced coaching engagements are
+              Paddle&apos;s buyer terms; any separately-invoiced coaching engagements are
               governed by the written agreement for that engagement.
             </p>
 
@@ -478,11 +489,12 @@ export default function Terms() {
               for Coaches platform are sold on{" "}
               <strong>automatically renewing subscriptions</strong>. By
               clicking &ldquo;Subscribe,&rdquo; &ldquo;Start trial,&rdquo;
-              or an equivalent button at checkout, you authorize Make It
-              Compound, through our payment processor Stripe, to charge
-              your selected payment method on a recurring basis at the
-              price and cadence (monthly or annual) shown on the pricing
-              page until you cancel.
+              or an equivalent button at checkout, you authorize Paddle, our
+              Merchant of Record, to charge your selected payment method on a
+              recurring basis at the price and cadence (monthly or annual)
+              shown on the pricing page until you cancel. Paddle acts as the
+              reseller and seller of record for the subscription, and its
+              charge will appear on your statement.
             </p>
 
             <h3>Pricing, trial, and renewal cadence</h3>
@@ -525,9 +537,11 @@ export default function Terms() {
             <h3>Other terms</h3>
             <ul>
               <li>
-                Subscription fees are non-refundable except where required
-                by law (including California Civil Code &sect;1671 et seq.
-                where applicable).
+                <strong>14-day refund guarantee.</strong> You may request a
+                full refund of your most recent subscription charge within{" "}
+                <strong>14 days</strong> of that charge by contacting us at{" "}
+                <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>. Refunds
+                are issued to your original payment method.
               </li>
               <li>
                 If a coach has paid for the Compound for Coaches platform
@@ -937,10 +951,12 @@ export default function Terms() {
               sponsorship is active. Additional sponsored seats beyond the
               allotment are billed per seat at the rate shown on the pricing
               page. Plans renew
-              automatically until cancelled. We use Stripe as our payment
-              processor; you authorise charges via the Stripe Customer
-              Portal. Subscription fees are non-refundable except where
-              required by law. Your own Compound app is included for the
+              automatically until cancelled. Paddle is our Merchant of Record
+              and seller of record for coach subscriptions; you authorise
+              charges and manage your payment method through the Paddle-hosted
+              billing portal. You may request a full refund of your most recent
+              subscription charge within 14 days of that charge by contacting
+              us at hello@makeitcompound.com. Your own Compound app is included for the
               duration of an active subscription — you are not billed the
               consumer fee separately while your coach subscription is
               active.
@@ -1060,7 +1076,7 @@ export default function Terms() {
               reasonable control, including acts of God, war, terrorism,
               civil unrest, labor disputes, government action, internet
               or telecommunications outages, third-party service-provider
-              failures (including Plaid, Stripe, Supabase, or Cloudflare),
+              failures (including Plaid, Paddle, Supabase, or Cloudflare),
               cyber-attacks, or natural disasters. This Section does not
               excuse your obligation to pay fees due.
             </p>
@@ -1132,7 +1148,7 @@ export default function Terms() {
               If you have questions about these Terms &amp; Conditions, please contact us:
             </p>
             <p>
-              <strong>Make It Compound</strong>
+              <strong>Make It Compound LLC</strong>
               <br />
               Email:{" "}
               <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>

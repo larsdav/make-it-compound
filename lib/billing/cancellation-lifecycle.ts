@@ -1,9 +1,9 @@
 /**
  * Subscription cancellation & reactivation lifecycle (Gap 5).
  *
- * Called from the Stripe webhook (the only writer of subscription state):
+ * Called from the billing webhook (the only writer of subscription state):
  *
- *   • applyCancellationLifecycle — on `customer.subscription.deleted`
+ *   • applyCancellationLifecycle — on a subscription-deleted event
  *     (consumer branch), AFTER the existing Plaid revocation. Stamps
  *     budget_setup.cancelled_at on the active setup, snapshots the method
  *     onto profiles.last_active_method (so /app/reactivate can render "your
@@ -23,7 +23,7 @@
  *     counters that drive the dashboard welcome-back banner.
  *
  * Both functions are idempotent (every UPDATE is guarded by the stamp it
- * sets) so a Stripe webhook replay is a no-op apart from best-effort email
+ * sets) so a webhook replay is a no-op apart from best-effort email
  * enqueues, which run last and never throw.
  *
  * The re-engagement email sequence (day 1/7/30) is NOT enqueued here — the
@@ -220,7 +220,7 @@ export async function applyReactivationLifecycle(env: LifecycleEnv, userId: stri
     }
 
     // Entitlement restored (migration 0103): clear the reaper's loss stamp so a
-    // reactivated user isn't revoked by the next sweep. The Stripe upsert that
+    // reactivated user isn't revoked by the next sweep. The subscription upsert that
     // flipped status→active/trialing already clears it via its ON CONFLICT CASE;
     // this is the belt-and-braces clear at the canonical reactivation point
     // (covers any path that lands here without re-running the upsert).

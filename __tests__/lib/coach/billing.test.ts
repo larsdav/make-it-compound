@@ -8,9 +8,9 @@ import { coachPlanForPriceId, coachPriceIdForPlan, COACH_PLAN_DISPLAY } from "@/
 import { clientLimitForPlan } from "@/lib/coach/limits";
 
 beforeEach(() => {
-  process.env.STRIPE_COACH_STARTER_PRICE_ID = "price_starter";
-  process.env.STRIPE_COACH_GROWTH_PRICE_ID  = "price_growth";
-  process.env.STRIPE_COACH_PRO_PRICE_ID     = "price_pro";
+  process.env.PADDLE_COACH_STARTER_PRICE_ID = "price_starter";
+  process.env.PADDLE_COACH_GROWTH_PRICE_ID  = "price_growth";
+  process.env.PADDLE_COACH_PRO_PRICE_ID     = "price_pro";
 });
 
 describe("coachPlanForPriceId", () => {
@@ -38,7 +38,7 @@ describe("coachPriceIdForPlan", () => {
   });
 
   it("returns null when the env var isn't configured", () => {
-    delete process.env.STRIPE_COACH_PRO_PRICE_ID;
+    delete process.env.PADDLE_COACH_PRO_PRICE_ID;
     expect(coachPriceIdForPlan("pro")).toBeNull();
   });
 });

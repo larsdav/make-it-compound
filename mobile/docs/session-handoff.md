@@ -265,6 +265,19 @@ changes were needed:
   `routeForPushData()` maps web paths + notification types onto mobile
   routes. Tap handler (incl. cold-start via
   `getLastNotificationResponseAsync`) is in root `app/_layout.tsx`.
+- **Foreground display (Android fix, 2026-06-17):** the server sends an FCM
+  `notification` block, so the OS auto-displays pushes while backgrounded.
+  Android silently DROPS a foreground notification-block push —
+  `setNotificationHandler` is bypassed for it (expo/expo#11068), so it never
+  reaches the tray while the app is open (iOS is unaffected). Fix is
+  mobile-only (no server change): `presentForegroundPush()` in `lib/push.ts`,
+  called from the root `addNotificationReceivedListener`, rebuilds the push as
+  an immediate local notification on the per-type channel
+  (`androidChannelForType`, kept in lockstep with the server map). The
+  handler suppresses expo's own foreground attempt for an Android remote push
+  to avoid an empty/duplicate entry; the re-presented copy is flagged
+  (`__micForegroundPresented`) so it doesn't loop. Covered by
+  `__tests__/lib/push-foreground.test.ts`.
 - **Preferences:** the notifications settings screen drives the REAL
   server fields (`notificationPreferencesSchema`), not the brief's invented
   toggle list. PATCH is `.strict()` — never send unknown keys.
@@ -1341,7 +1354,9 @@ Face-ID copy in Session 3).
   an Android `channel_id` (`androidChannelForType` in
   lib/notifications/push.ts: `budget-alerts` / `coach-activity` / `account`);
   the client creates the matching channels (plus legacy `default`) in
-  `registerForPushNotifications` — KEEP THE TWO MAPS IN LOCKSTEP.
+  `registerForPushNotifications` AND mirrors the type→channel map in its own
+  `androidChannelForType` (used by `presentForegroundPush`) — KEEP ALL THREE
+  IN LOCKSTEP.
   `routeForPushData` gained bills/subscriptions/reports/goals/debts/
   notifications paths + spending_anomaly/recurring_detected/monthly_report/
   plaid_connected/subscription_trial_ending/coach_disconnected type

@@ -403,7 +403,7 @@ export async function syncRecurringStreams(
         actionUrl: "/app/subscriptions",
         metadata:  { plaid_stream_id: n.streamId, cents: n.cents, frequency: n.frequency },
         dedupeId:  `recurring_detected:${n.streamId}`,
-      });
+      }, env);
     }
     log.info("recurring_new_charges_notified", { userId: item.user_id, count: newlyDetected.length });
   }

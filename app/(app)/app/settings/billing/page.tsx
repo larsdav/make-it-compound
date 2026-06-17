@@ -6,6 +6,7 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { getAppBundlingState } from "@/lib/coach/bundling";
 import BillingPortalButton from "./BillingPortalButton";
 import CheckoutButtons from "./CheckoutButtons";
+import ChangePlanButton from "./ChangePlanButton";
 import { ResumeSubscriptionButton } from "./CancelSubscriptionFlow";
 import { AnnualUpsellBanner } from "@/components/app/AnnualUpsellBanner";
 import { getUserHousehold, getHouseholdMembers } from "@/lib/household";
@@ -25,9 +26,9 @@ const STATUS_LABELS: Record<string, { label: string; tone: "ok" | "warn" | "bad"
 };
 
 const TONE_CLS: Record<string, string> = {
-  ok:   "bg-emerald-50 text-emerald-700 border-emerald-200",
-  warn: "bg-amber-50 text-amber-700 border-amber-200",
-  bad:  "bg-rose-50 text-rose-700 border-rose-200",
+  ok:   "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-900/40",
+  warn: "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-900/40",
+  bad:  "bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-900/40",
 };
 
 export default async function BillingPage({
@@ -44,8 +45,8 @@ export default async function BillingPage({
   const [sub, annualDismissed, bundling, householdProfile, sponsorship] = await Promise.all([
     env.DB_CORE
       .prepare(
-        `SELECT plan, status, trial_ends_at, current_period_ends_at, stripe_customer_id,
-                stripe_subscription_id, cancel_at_period_end, cancel_at
+        `SELECT plan, status, trial_ends_at, current_period_ends_at, billing_customer_ref,
+                billing_subscription_ref, cancel_at_period_end, cancel_at
          FROM subscriptions WHERE user_id = ? LIMIT 1`,
       )
       .bind(user.id)
@@ -54,8 +55,8 @@ export default async function BillingPage({
         status: string;
         trial_ends_at: string | null;
         current_period_ends_at: string | null;
-        stripe_customer_id: string | null;
-        stripe_subscription_id: string | null;
+        billing_customer_ref: string | null;
+        billing_subscription_ref: string | null;
         cancel_at_period_end: number | null;
         cancel_at: string | null;
       }>(),
@@ -210,7 +211,7 @@ export default async function BillingPage({
               won&apos;t renew — you won&apos;t be charged after that date.
             </p>
           )}
-          {sub?.stripe_customer_id && (
+          {sub?.billing_customer_ref && (
             <div className="mt-4">
               <BillingPortalButton />
             </div>
@@ -238,9 +239,6 @@ export default async function BillingPage({
     sub?.plan === "monthly"
     && (sub?.status === "active" || sub?.status === "trialing")
     && annualDismissed !== "1";
-  // Portal URL with the annual price pre-flagged — the portal handler
-  // reads ?upgrade=annual and selects STRIPE_ANNUAL_PRICE_ID.
-  const portalUrl = "/api/stripe/portal?upgrade=annual";
 
   // Capture time once. Date.now() is intentional here — server components
   // render once per request, so there's no re-render purity concern.
@@ -262,9 +260,9 @@ export default async function BillingPage({
   const trialEndsAtFormatted = sub?.trial_ends_at
     ? new Date(sub.trial_ends_at).toLocaleDateString("en-US", { timeZone: tz })
     : null;
-  const hasStripeCustomer = !!sub?.stripe_customer_id;
+  const hasBillingCustomer = !!sub?.billing_customer_ref;
   const needsCheckout =
-    !hasStripeCustomer ||
+    !hasBillingCustomer ||
     sub?.status === "cancelled" ||
     sub?.status === "past_due" ||
     isTrialExpired;
@@ -288,28 +286,28 @@ export default async function BillingPage({
       </div>
 
       {showAnnualUpsell && (
-        <AnnualUpsellBanner portalUrl={portalUrl} initialDismissed={false} />
+        <AnnualUpsellBanner initialDismissed={false} />
       )}
 
       {checkout === "success" && (
-        <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-3 text-sm text-emerald-800">
+        <div className="bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900/50 rounded-xl px-4 py-3 text-sm text-emerald-800 dark:text-emerald-200">
           Checkout complete — thanks! Your subscription is being activated.
         </div>
       )}
       {checkout === "cancelled" && (
-        <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 text-sm text-amber-800">
+        <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/40 rounded-xl px-4 py-3 text-sm text-amber-800 dark:text-amber-200">
           Checkout was cancelled. You can start again any time.
         </div>
       )}
 
       {sub?.status === "past_due" && (
-        <div className="bg-rose-50 border border-rose-200 rounded-xl px-4 py-3 text-sm text-rose-800">
+        <div className="bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/40 rounded-xl px-4 py-3 text-sm text-rose-800 dark:text-rose-200">
           Your most recent payment didn&apos;t go through. Update your payment method below to keep your account active.
         </div>
       )}
 
       {isTrialExpired && (
-        <div className="bg-rose-50 border border-rose-200 rounded-xl px-4 py-3 text-sm text-rose-800">
+        <div className="bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/40 rounded-xl px-4 py-3 text-sm text-rose-800 dark:text-rose-200">
           Your free trial ended{trialEndsAtFormatted ? ` on ${trialEndsAtFormatted}` : ""}, so
           your access is paused. Subscribe below to pick up right where you left off — your data
           and setup are still here.
@@ -317,7 +315,7 @@ export default async function BillingPage({
       )}
 
       {sub?.status === "paused" && (
-        <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 text-sm text-amber-800 space-y-3">
+        <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/40 rounded-xl px-4 py-3 text-sm text-amber-800 dark:text-amber-200 space-y-3">
           <p>
             Your subscription is <strong>paused</strong> — you&apos;re not being billed, and
             your data is kept safe. Resume any time to get back in.
@@ -327,7 +325,7 @@ export default async function BillingPage({
       )}
 
       {isPendingCancellation && (
-        <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 text-sm text-amber-800">
+        <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/40 rounded-xl px-4 py-3 text-sm text-amber-800 dark:text-amber-200">
           Your subscription is set to cancel{endsAtFormatted ? ` on ${endsAtFormatted}` : " at the end of the billing period"} and
           won&apos;t renew. You keep full access until then. Changed your mind? Use{" "}
           <span className="font-semibold">Manage Billing</span> below to resume.
@@ -394,7 +392,7 @@ export default async function BillingPage({
                 ? "Your data is still here — everything you set up before is waiting. Reactivate to regain access."
                 : isTrialExpired
                 ? "Your data and setup are preserved. Subscribe to pick up right where you left off."
-                : "Subscribe to keep access after your free trial. You'll go to Stripe's secure checkout."}
+                : "Subscribe to keep access after your free trial. You'll go to our secure checkout."}
             </p>
             <CheckoutButtons />
           </>
@@ -402,10 +400,17 @@ export default async function BillingPage({
           <>
             <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-3">Manage Billing</h2>
             <p className="text-sm text-gray-500 dark:text-ink-50/65 mb-5 leading-relaxed">
-              Open Stripe&apos;s billing portal to update your payment method, change plan, or view invoices.
+              Open the billing portal to update your payment method or view invoices.
             </p>
             <BillingPortalButton />
-            {!isPendingCancellation && sub?.status !== "paused" && sub?.stripe_subscription_id && (
+            {/* In-place plan switch (monthly↔annual). The portal can't switch
+                plans, so we drive it through /api/billing/change-plan. Only for
+                a real (paid) subscription that isn't pending-cancel/paused. */}
+            {!isPendingCancellation && sub?.status !== "paused" && sub?.billing_subscription_ref &&
+              (sub.plan === "monthly" || sub.plan === "annual") && (
+              <ChangePlanButton currentPlan={sub.plan as "monthly" | "annual"} />
+            )}
+            {!isPendingCancellation && sub?.status !== "paused" && sub?.billing_subscription_ref && (
               <div className="mt-4 pt-4 border-t border-stone-100 dark:border-white/8">
                 {/* Pre-cancellation screen (Gap 5): states what's lost and what's
                     kept before the reason/pause/confirm flow. */}

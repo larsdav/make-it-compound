@@ -6,9 +6,6 @@
 export type {
   AccountResponse as Account,
   AccountsResponse,
+  /** POST /api/plaid/link-token/create response. */
+  PlaidLinkTokenResponse,
 } from "../../../schemas/api/responses";
-
-/** POST /api/plaid/link-token/create response. */
-export interface PlaidLinkTokenResponse {
-  link_token: string;
-}

@@ -42,16 +42,16 @@ export default async function HouseholdCoverageEndedPage() {
 
   return (
     <div className="mx-auto max-w-xl px-4 py-16">
-      <div className="rounded-2xl border border-amber-200 bg-amber-50 p-8 text-center">
-        <h1 className="text-2xl font-bold text-gray-900">
+      <div className="rounded-2xl border border-amber-200 bg-amber-50 dark:border-amber-900/40 dark:bg-amber-950/20 p-8 text-center">
+        <h1 className="text-2xl font-bold text-gray-900 dark:text-ink-50">
           Your household&rsquo;s Compound plan has ended
         </h1>
-        <p className="mt-4 text-gray-700">
+        <p className="mt-4 text-gray-700 dark:text-ink-50/80">
           {ownerName
             ? `The subscription managed by ${ownerName} is no longer active, so shared access to Compound has paused.`
             : "The subscription that covered your household is no longer active, so shared access to Compound has paused."}
         </p>
-        <p className="mt-2 text-gray-700">
+        <p className="mt-2 text-gray-700 dark:text-ink-50/80">
           Ask your household owner to update billing to restore everyone&rsquo;s
           access &mdash; or start your own subscription below to keep going on
           your own.
@@ -60,13 +60,13 @@ export default async function HouseholdCoverageEndedPage() {
         <div className="mt-8 flex flex-col items-center gap-3">
           <Link
             href="/pricing"
-            className="inline-flex min-h-[44px] items-center justify-center rounded-lg bg-emerald-600 px-6 font-semibold text-white transition hover:bg-emerald-700"
+            className="inline-flex min-h-[44px] items-center justify-center rounded-lg bg-emerald-600 dark:bg-pine-deep px-6 font-semibold text-white transition hover:bg-emerald-700 dark:hover:bg-evergreen"
           >
             Subscribe individually
           </Link>
           <Link
             href="/app/settings/household"
-            className="text-sm font-medium text-gray-600 underline-offset-2 hover:underline"
+            className="text-sm font-medium text-gray-600 dark:text-ink-50/65 underline-offset-2 hover:underline"
           >
             View household settings
           </Link>

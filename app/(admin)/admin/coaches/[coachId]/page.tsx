@@ -226,7 +226,7 @@ export default async function AdminCoachDetailPage({
                 </button>
               </form>
               <details className="group">
-                <summary className="cursor-pointer px-5 py-2 rounded-xl border border-rose-200 text-rose-700 text-sm font-bold text-center hover:bg-rose-50 list-none select-none">
+                <summary className="cursor-pointer px-5 py-2 rounded-xl border border-rose-200 dark:border-rose-900/40 text-rose-700 dark:text-rose-400 text-sm font-bold text-center hover:bg-rose-50 dark:hover:bg-rose-950/30 list-none select-none">
                   Reject
                 </summary>
                 <form action={async (fd: FormData) => {

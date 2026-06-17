@@ -124,13 +124,13 @@ export function HouseholdSharePanel({ initialLinks, maxLinks }: Props) {
               <button
                 onClick={() => copy(`${l.url}?view=teen`)}
                 title="Copy teen-friendly link (simplified view for kids)"
-                className="px-3 py-1.5 text-xs font-semibold border border-purple-200 text-purple-600 rounded-lg hover:bg-purple-50 transition-colors"
+                className="px-3 py-1.5 text-xs font-semibold border border-purple-200 dark:border-purple-900/40 text-purple-600 dark:text-purple-300 rounded-lg hover:bg-purple-50 dark:hover:bg-purple-950/30 transition-colors"
               >
                 Teen view
               </button>
               <button
                 onClick={() => revoke(l.id)}
-                className="px-3 py-1.5 text-xs font-semibold text-rose-600 border border-rose-200 rounded-lg hover:bg-rose-50 transition-colors"
+                className="px-3 py-1.5 text-xs font-semibold text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-900/40 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors"
               >
                 Revoke
               </button>

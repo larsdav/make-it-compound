@@ -77,11 +77,11 @@ export default async function CoachSettingsPage({
     getBrandingForCoach(user.id).catch(() => null),
     env.DB_CORE
       .prepare(
-        `SELECT cancel_at_period_end, cancel_at, stripe_subscription_id
+        `SELECT cancel_at_period_end, cancel_at, billing_subscription_ref
          FROM coach_subscriptions WHERE coach_id = ? LIMIT 1`,
       )
       .bind(user.id)
-      .first<{ cancel_at_period_end: number; cancel_at: string | null; stripe_subscription_id: string | null }>()
+      .first<{ cancel_at_period_end: number; cancel_at: string | null; billing_subscription_ref: string | null }>()
       .catch(() => null),
     env.DB_CORE
       .prepare("SELECT COUNT(*) AS n FROM coach_connections WHERE coach_id = ? AND status = 'active'")
@@ -230,11 +230,11 @@ export default async function CoachSettingsPage({
           </section>
 
           {isPendingCancel && (
-            <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 text-sm text-amber-800">
+            <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/40 rounded-xl px-4 py-3 text-sm text-amber-800 dark:text-amber-200">
               Your coaching plan is set to cancel
               {cancelEndsAtFormatted ? ` on ${cancelEndsAtFormatted}` : " at the end of the billing period"} and
               won&apos;t renew. You keep full access until then, and your clients will be
-              notified when it ends. Changed your mind? Resume from the Stripe billing portal below.
+              notified when it ends. Changed your mind? Resume from the billing portal below.
             </div>
           )}
 
@@ -251,14 +251,16 @@ export default async function CoachSettingsPage({
                   : ` Beyond ${seatUsage.includedSeats}, extra seats are $${seatUsage.overageUnitUsd}/mo each.`}
               </p>
               <p className="text-xs text-gray-500 dark:text-ink-50/65 mt-2">
-                Sponsor or stop sponsoring from each client&apos;s page.
+                Sponsor or stop sponsoring from each client&apos;s page. Extra seats are added
+                to this subscription automatically — no separate checkout — charged prorated
+                that day and renewed in your monthly total.
               </p>
             </section>
           )}
 
           <BillingActions hasActiveSub={sub.hasActive} currentPlan={sub.plan} />
 
-          {sub.hasActive && !isPendingCancel && cancelState?.stripe_subscription_id && (
+          {sub.hasActive && !isPendingCancel && cancelState?.billing_subscription_ref && (
             <div className="pt-2 border-t border-stone-100 dark:border-white/8">
               <CancelCoachPlanFlow
                 activeClients={activeClients}

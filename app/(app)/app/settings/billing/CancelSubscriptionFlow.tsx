@@ -3,13 +3,13 @@
 /**
  * In-app cancellation flow (consumer).
  *
- *   Step 1 — reason capture (required before anything is sent to Stripe;
- *            the API stores it in compound-audit BEFORE the Stripe call).
- *   Step 2 — pause offer (1–3 months via /api/stripe/pause).
+ *   Step 1 — reason capture (required before anything is sent to the billing
+ *            provider; the API stores it in compound-audit BEFORE the provider call).
+ *   Step 2 — pause offer (1–3 months via /api/billing/pause).
  *   Step 3 — confirmation of the end date + what happens to data.
  *
- * Cancelling via Stripe's portal is still possible (no reason captured
- * there) — this flow is the primary path surfaced on the billing page.
+ * Cancelling via the provider's hosted portal is still possible (no reason
+ * captured there) — this flow is the primary path surfaced on the billing page.
  */
 
 import { useEffect, useRef, useState } from "react";
@@ -71,7 +71,7 @@ export default function CancelSubscriptionFlow({
     setBusy(true);
     setError("");
     try {
-      const res = await fetch("/api/stripe/pause", {
+      const res = await fetch("/api/billing/pause", {
         method:  "POST",
         headers: { "Content-Type": "application/json" },
         body:    JSON.stringify({ months: pauseMonths }),
@@ -92,7 +92,7 @@ export default function CancelSubscriptionFlow({
     setBusy(true);
     setError("");
     try {
-      const res = await fetch("/api/stripe/cancel", {
+      const res = await fetch("/api/billing/cancel", {
         method:  "POST",
         headers: { "Content-Type": "application/json" },
         body:    JSON.stringify({ reason, details: details.trim() || undefined }),
@@ -215,7 +215,7 @@ export default function CancelSubscriptionFlow({
                     <option value={3}>3 months</option>
                   </select>
                 </div>
-                {error && <p className="text-sm text-rose-700" role="alert">{error}</p>}
+                {error && <p className="text-sm text-rose-700 dark:text-rose-400" role="alert">{error}</p>}
                 <div className="flex flex-col sm:flex-row justify-end gap-2">
                   <button
                     type="button"
@@ -244,7 +244,9 @@ export default function CancelSubscriptionFlow({
                 </h2>
                 <p className="text-sm text-gray-600 dark:text-ink-50/80 leading-relaxed">
                   Your subscription ends on <strong>{endDateText}</strong>. You keep full
-                  access and your data is available until then.
+                  access and your data is available until then. You won&apos;t be billed
+                  again, and there&apos;s no partial refund for the current period — you
+                  keep what you&apos;ve already paid for through that date.
                 </p>
                 <p className="text-sm text-gray-600 dark:text-ink-50/80 leading-relaxed">
                   After that date your bank connections are disconnected and your account is
@@ -254,7 +256,7 @@ export default function CancelSubscriptionFlow({
                 <p className="text-sm text-gray-600 dark:text-ink-50/80 leading-relaxed">
                   Changed your mind? Resubscribe anytime at the same price.
                 </p>
-                {error && <p className="text-sm text-rose-700" role="alert">{error}</p>}
+                {error && <p className="text-sm text-rose-700 dark:text-rose-400" role="alert">{error}</p>}
                 <div className="flex justify-end gap-2">
                   <button type="button" onClick={close} disabled={busy} className="px-4 py-2 min-h-11 rounded-lg text-sm font-medium text-gray-600 dark:text-ink-50/80 hover:bg-stone-100 dark:hover:bg-ink-750 disabled:opacity-50">
                     Keep my subscription
@@ -324,7 +326,7 @@ export function ResumeSubscriptionButton() {
     setBusy(true);
     setError("");
     try {
-      const res = await fetch("/api/stripe/resume", { method: "POST" });
+      const res = await fetch("/api/billing/resume", { method: "POST" });
       const data = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) throw new Error(data.error ?? "Could not resume your subscription.");
       router.refresh();
@@ -344,7 +346,7 @@ export function ResumeSubscriptionButton() {
       >
         {busy ? "Resuming…" : "Resume subscription"}
       </button>
-      {error && <p className="mt-2 text-sm text-rose-700" role="alert">{error}</p>}
+      {error && <p className="mt-2 text-sm text-rose-700 dark:text-rose-400" role="alert">{error}</p>}
     </div>
   );
 }

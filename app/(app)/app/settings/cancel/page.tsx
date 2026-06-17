@@ -31,14 +31,14 @@ export default async function CancelSettingsPage() {
   const [sub, profile, coachConn] = await Promise.all([
     env.DB_CORE
       .prepare(
-        `SELECT status, current_period_ends_at, stripe_subscription_id, cancel_at_period_end
+        `SELECT status, current_period_ends_at, billing_subscription_ref, cancel_at_period_end
          FROM subscriptions WHERE user_id = ? LIMIT 1`,
       )
       .bind(user.id)
       .first<{
         status: string;
         current_period_ends_at: string | null;
-        stripe_subscription_id: string | null;
+        billing_subscription_ref: string | null;
         cancel_at_period_end: number | null;
       }>(),
     env.DB_CORE
@@ -52,9 +52,9 @@ export default async function CancelSettingsPage() {
       .catch(() => null),
   ]);
 
-  // Nothing cancellable (no Stripe sub, already cancelled/scheduled) — the
+  // Nothing cancellable (no active sub, already cancelled/scheduled) — the
   // billing page is the right surface for whatever state they're in.
-  if (!sub?.stripe_subscription_id || sub.status === "cancelled" || (sub.cancel_at_period_end ?? 0) === 1) {
+  if (!sub?.billing_subscription_ref || sub.status === "cancelled" || (sub.cancel_at_period_end ?? 0) === 1) {
     redirect("/app/settings/billing");
   }
 
