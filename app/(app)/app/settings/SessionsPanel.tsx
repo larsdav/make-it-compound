@@ -160,7 +160,7 @@ export default function SessionsPanel({ sessions }: { sessions: SessionRow[] }) 
             role="dialog"
             aria-modal="true"
             aria-labelledby="revoke-all-dialog-title"
-            className="bg-white dark:bg-ink-800 rounded-2xl p-6 max-w-sm w-full shadow-xl"
+            className="bg-white dark:bg-ink-800 rounded-2xl p-6 max-w-sm w-full shadow-xl max-h-[90vh] overflow-y-auto"
           >
             <h2 id="revoke-all-dialog-title" className="text-lg font-bold text-brand-black dark:text-ink-50 mb-2">
               Sign Out Everywhere Else?

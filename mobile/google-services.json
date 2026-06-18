@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "774728849097",
+    "project_id": "make-it-compound",
+    "storage_bucket": "make-it-compound.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:774728849097:android:a9482d36ae6c341c8edf18",
+        "android_client_info": {
+          "package_name": "com.makeitcompound.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAmlfmcir-rizGOmLaXmpwZzrqgRH-opBw"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

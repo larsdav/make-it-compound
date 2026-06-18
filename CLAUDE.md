@@ -1012,7 +1012,7 @@ SENTRY_AUTH_TOKEN=
 - [ ] App Store listing assets from [mobile/docs/app-store-metadata.md](mobile/docs/app-store-metadata.md) (copy + 10 screenshots)
 - [ ] `mobile/.env` values set per env + `compound://auth/verify` added to the Supabase auth redirect allowlist
 - [ ] Apply migration 0018 (`device_tokens`) to all D1 envs
-- [ ] `wrangler secret put FCM_SERVICE_ACCOUNT_JSON` on the main worker (and on the consumer worker for the winback push complement)
+- [x] `wrangler secret put FCM_SERVICE_ACCOUNT_JSON` on the main worker (and on the consumer worker for the winback push complement) — set on all 4 targets (main + consumer, prod + dev) 2026-06-18, from Firebase project `make-it-compound`. Android client wired via `mobile/google-services.json` + `app.json` `android.googleServicesFile` (same project — required for token/sender to match; takes effect only in a fresh native build). iOS still needs the APNs auth key uploaded into the project's Cloud Messaging settings.
 - [ ] Fill in iOS team ID + Android SHA-256 in `public/.well-known/*`
 - [ ] Set `mobile:version:ios` + `mobile:version:android` in KV with real values (the in-app `UpdateGate` kill switch reads these; unset = fail-open, nobody is ever blocked)
 - [ ] Set EAS project env vars (`EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_ANON_KEY`, `EXPO_PUBLIC_SENTRY_DSN`) — `mobile/eas.json` carries only API URL + ENV per profile

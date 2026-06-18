@@ -2,9 +2,13 @@
  * Native push plumbing — registration + deep-link routing.
  *
  * The server sends through FCM HTTP v1 (lib/notifications/push.ts on the
- * web app; iOS is proxied via FCM→APNs), so the token we register is the
- * NATIVE device token (`getDevicePushTokenAsync`), not an Expo push token.
- * It lands in the `device_tokens` table via POST /api/devices/register.
+ * web app; iOS is proxied via FCM→APNs), so the token we register is an FCM
+ * registration token, NOT an Expo push token. On Android
+ * `getDevicePushTokenAsync()` already returns the FCM token. On iOS that call
+ * returns a raw APNs token, which FCM v1 rejects (INVALID_ARGUMENT) — so iOS
+ * mints its FCM token via @react-native-firebase/messaging instead (requires
+ * GoogleService-Info.plist + the APNs key uploaded to Firebase). Either way it
+ * lands in the `device_tokens` table via POST /api/devices/register.
  *
  * Deep links: the server's notify() puts the WEB path in `data.url`
  * (e.g. "/app/budget?cover=<id>"). `routeForPushData` maps those web paths
@@ -174,7 +178,21 @@ export async function registerForPushNotifications(): Promise<boolean> {
       ]);
     }
 
-    const token = (await Notifications.getDevicePushTokenAsync()).data as string;
+    // Token type differs by platform: Android's device push token IS the FCM
+    // registration token, but iOS's is a raw APNs token that FCM v1 rejects.
+    // So on iOS we mint the FCM token via RN Firebase (dynamically imported so
+    // the native module never loads in Expo Go / the vitest suite). The early
+    // Expo-Go guard above means this only runs in a real dev/prod build.
+    let token: string | null;
+    if (Platform.OS === "ios") {
+      const { default: messaging } = await import("@react-native-firebase/messaging");
+      // Ensure the APNs token is wired to Firebase before requesting the FCM
+      // token (idempotent; required when app-delegate proxying is off).
+      await messaging().registerDeviceForRemoteMessages();
+      token = await messaging().getToken();
+    } else {
+      token = (await Notifications.getDevicePushTokenAsync()).data as string;
+    }
     if (!token) return false;
     await api.devices.register(token, Platform.OS === "ios" ? "ios" : "android");
     return true;

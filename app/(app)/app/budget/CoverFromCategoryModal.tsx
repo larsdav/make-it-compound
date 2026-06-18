@@ -112,7 +112,7 @@ export default function CoverFromCategoryModal({
     >
       <div
         ref={trapRef}
-        className="bg-white dark:bg-ink-800 w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl shadow-xl p-6"
+        className="bg-white dark:bg-ink-800 w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl shadow-xl p-6 max-h-[90vh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between mb-4">

@@ -1,0 +1,33 @@
+# EAS upload excludes. NOTE: when this file exists, EAS ignores .gitignore
+# entirely — so everything .gitignore excluded MUST be re-listed here or it
+# gets uploaded. Keep the heavy/native entries below in sync with .gitignore.
+
+# Dependencies (EAS reinstalls on the build server)
+node_modules/
+
+# Native projects — CNG/prebuild workflow regenerates these on EAS
+# (the 1.9 GB android/ artifacts were the bulk of the 553 MB archive).
+android/
+ios/
+
+# Build outputs / caches
+dist/
+web-build/
+.expo/
+expo-env.d.ts
+
+# Local env + signing material (never upload)
+.env
+.env.*
+!.env.example
+*.orig.*
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+
+# Repo cruft not needed for a build
+docs/
+__tests__/
+*.log

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, type ReactNode } from "react";
-import { Pressable, useWindowDimensions, View, StyleSheet } from "react-native";
-import { Gesture, GestureDetector } from "react-native-gesture-handler";
+import { Keyboard, Modal, Platform, Pressable, useWindowDimensions, View, StyleSheet } from "react-native";
+import { Gesture, GestureDetector, GestureHandlerRootView } from "react-native-gesture-handler";
 import Animated, {
   runOnJS,
   useAnimatedStyle,
@@ -34,10 +34,34 @@ export function BottomSheet({ isOpen, onClose, children, snapPoints = [0.5, 0.9]
 
   const translateY = useSharedValue(closedY);
   const dragStartY = useSharedValue(0);
+  // Height the keyboard currently covers; shrinks the content region so inputs
+  // (and any inner ScrollView/FlashList viewport) stay above the keyboard
+  // instead of being hidden behind it. The sheet is absolutely positioned, so
+  // KeyboardAvoidingView can't help here — we track it ourselves.
+  const keyboardHeight = useSharedValue(0);
 
   useEffect(() => {
     translateY.value = withTiming(isOpen ? halfY : closedY, { duration: 250 });
   }, [isOpen, halfY, closedY, translateY]);
+
+  useEffect(() => {
+    // iOS fires will* before the animation (smoother); Android only has did*.
+    const showEvt = Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
+    const hideEvt = Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
+    const show = Keyboard.addListener(showEvt, (e) => {
+      keyboardHeight.value = withTiming(e.endCoordinates.height, { duration: 200 });
+      // Expand to the fully-open snap so the shrunk content region still has
+      // room — a half-height sheet minus the keyboard leaves almost nothing.
+      translateY.value = withTiming(0, { duration: 200 });
+    });
+    const hide = Keyboard.addListener(hideEvt, () => {
+      keyboardHeight.value = withTiming(0, { duration: 200 });
+    });
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, [keyboardHeight, translateY]);
 
   const close = useCallback(() => onClose(), [onClose]);
 
@@ -66,7 +90,7 @@ export function BottomSheet({ isOpen, onClose, children, snapPoints = [0.5, 0.9]
   // children (FlashList/ScrollView) are bounded to what's on screen and their
   // tail never falls below the fold (the "cutoff" bug).
   const contentStyle = useAnimatedStyle(() => ({
-    height: visibleSheetHeight(translateY.value, fullHeight),
+    height: Math.max(0, visibleSheetHeight(translateY.value, fullHeight) - keyboardHeight.value),
   }));
 
   const backdropStyle = useAnimatedStyle(() => ({
@@ -75,40 +99,58 @@ export function BottomSheet({ isOpen, onClose, children, snapPoints = [0.5, 0.9]
 
   if (!isOpen) return null;
 
+  // Render in a Modal so the sheet always escapes to the window root and covers
+  // the full screen, no matter where the trigger is mounted in the tree —
+  // mounting a BottomSheet inside a ScrollView would otherwise position its
+  // absolute-fill against the scroll content frame, leaving later siblings
+  // painting on top of it (the transaction-detail "jumbled sheet" bug).
+  // Modal content lives in a separate native hierarchy outside the app's root
+  // GestureHandlerRootView, so it gets its own here or the grab-handle pan
+  // gesture is dead on Android.
   return (
-    <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
-      <Animated.View style={[StyleSheet.absoluteFill, backdropStyle, { backgroundColor: colors.backdrop }]}>
-        <Pressable accessibilityLabel="Close" style={StyleSheet.absoluteFill} onPress={close} />
-      </Animated.View>
-      <Animated.View
-        style={[
-          sheetStyle,
-          {
-            position: "absolute",
-            left: 0,
-            right: 0,
-            bottom: 0,
-            height: fullHeight,
-            borderTopLeftRadius: 20,
-            borderTopRightRadius: 20,
-            backgroundColor: colors.surface,
-            overflow: "hidden",
-          },
-        ]}
-      >
-        <Animated.View style={contentStyle}>
-          {/* Only the grab handle is draggable — wrapping the whole sheet in
-              the Pan gesture lets it steal vertical drags from inner
-              ScrollView/FlashList content, which can't then scroll (the
-              documented gesture-vs-scroll issue). Backdrop tap still dismisses. */}
-          <GestureDetector gesture={pan}>
-            <View className="items-center py-3" hitSlop={12}>
-              <View className="h-1.5 w-10 rounded-full bg-border" />
-            </View>
-          </GestureDetector>
-          <View style={{ flex: 1, paddingBottom: insets.bottom }}>{children}</View>
-        </Animated.View>
-      </Animated.View>
-    </View>
+    <Modal
+      visible={isOpen}
+      transparent
+      statusBarTranslucent
+      animationType="none"
+      onRequestClose={close}
+    >
+      <GestureHandlerRootView style={StyleSheet.absoluteFill}>
+        <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
+          <Animated.View style={[StyleSheet.absoluteFill, backdropStyle, { backgroundColor: colors.backdrop }]}>
+            <Pressable accessibilityLabel="Close" style={StyleSheet.absoluteFill} onPress={close} />
+          </Animated.View>
+          <Animated.View
+            style={[
+              sheetStyle,
+              {
+                position: "absolute",
+                left: 0,
+                right: 0,
+                bottom: 0,
+                height: fullHeight,
+                borderTopLeftRadius: 20,
+                borderTopRightRadius: 20,
+                backgroundColor: colors.surface,
+                overflow: "hidden",
+              },
+            ]}
+          >
+            <Animated.View style={contentStyle}>
+              {/* Only the grab handle is draggable — wrapping the whole sheet in
+                  the Pan gesture lets it steal vertical drags from inner
+                  ScrollView/FlashList content, which can't then scroll (the
+                  documented gesture-vs-scroll issue). Backdrop tap still dismisses. */}
+              <GestureDetector gesture={pan}>
+                <View className="items-center py-3" hitSlop={12}>
+                  <View className="h-1.5 w-10 rounded-full bg-border" />
+                </View>
+              </GestureDetector>
+              <View style={{ flex: 1, paddingBottom: insets.bottom }}>{children}</View>
+            </Animated.View>
+          </Animated.View>
+        </View>
+      </GestureHandlerRootView>
+    </Modal>
   );
 }

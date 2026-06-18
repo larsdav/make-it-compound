@@ -184,7 +184,7 @@ export default function MfaPanel({ enrolled, unusedRecoveryCount = 0 }: Props) {
             role="dialog"
             aria-modal="true"
             aria-labelledby="regen-dialog-title"
-            className="bg-white dark:bg-ink-800 rounded-2xl p-6 max-w-sm w-full shadow-xl"
+            className="bg-white dark:bg-ink-800 rounded-2xl p-6 max-w-sm w-full shadow-xl max-h-[90vh] overflow-y-auto"
           >
             <h2 id="regen-dialog-title" className="text-lg font-bold text-brand-black dark:text-ink-50 mb-2">
               Regenerate recovery codes?
@@ -223,7 +223,7 @@ export default function MfaPanel({ enrolled, unusedRecoveryCount = 0 }: Props) {
             aria-modal="true"
             aria-labelledby="mfa-dialog-title"
             aria-describedby="mfa-dialog-desc"
-            className="bg-white dark:bg-ink-800 rounded-2xl p-6 max-w-sm w-full shadow-xl"
+            className="bg-white dark:bg-ink-800 rounded-2xl p-6 max-w-sm w-full shadow-xl max-h-[90vh] overflow-y-auto"
           >
             <h2 id="mfa-dialog-title" className="text-lg font-bold text-brand-black dark:text-ink-50 mb-2">
               Replace authenticator?

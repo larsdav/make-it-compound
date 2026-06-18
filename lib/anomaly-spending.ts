@@ -13,6 +13,7 @@
 
 import { getEnvAsync } from "@/lib/cf-context";
 import { ledgerForUser } from "@/lib/db/ledger";
+import { isTransientD1Error } from "@/lib/db/session-db";
 import { generateAnomalyNarration } from "@/lib/ai/summaries";
 import { notify, notificationExists } from "@/lib/notifications";
 import { getNotificationPrefs } from "@/lib/notification-prefs";
@@ -195,6 +196,16 @@ export async function detectAndNotifySpendingAnomalies(userId: string): Promise<
       }
     }
   } catch (err) {
-    log.error("detection_failed", { err });
+    // A transient D1 backend blip ("D1_ERROR: internal error") is self-healing:
+    // the next sync re-runs detection, and notify()'s per-(member, month,
+    // category, tier) dedup makes the missed alert fire then with no
+    // duplication. Log it at warn (tail only, not Sentry) so it doesn't page as
+    // an Issue; real failures stay at error. Mirrors checkBudgetThresholds —
+    // both run off the same sync and hit the same blip together.
+    if (isTransientD1Error(err)) {
+      log.warn("detection_transient", { userId, err });
+    } else {
+      log.error("detection_failed", { userId, err });
+    }
   }
 }

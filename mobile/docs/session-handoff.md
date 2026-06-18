@@ -261,6 +261,27 @@ changes were needed:
   permission prompt → `Notifications.getDevicePushTokenAsync()` (NATIVE
   FCM/APNs token, not an Expo token) → `POST /api/devices/register`. Wired
   in `(app)/_layout` once per signed-in launch.
+- **Firebase / FCM (2026-06-18):** the server sends every token via FCM HTTP v1,
+  which needs an FCM **registration** token. Platform split:
+  - **Android:** `getDevicePushTokenAsync()` already returns the FCM token, but
+    Firebase must be initialized at boot or it throws "Default FirebaseApp is not
+    initialized" at registration. Wired via `mobile/google-services.json` +
+    `app.json` `android.googleServicesFile` (project `make-it-compound`, package
+    `com.makeitcompound.app`).
+  - **iOS:** `getDevicePushTokenAsync()` returns a raw APNs token, which FCM v1
+    rejects (INVALID_ARGUMENT → server prunes the row). So iOS mints its FCM
+    token via `@react-native-firebase/messaging` (`messaging().getToken()` in
+    `lib/push.ts`, dynamically imported so it stays out of Expo Go / vitest).
+    Wired via `mobile/GoogleService-Info.plist` + `app.json`
+    `ios.googleServicesFile`; RN Firebase requires `expo-build-properties` →
+    `ios.useFrameworks: "static"` (set in `app.json`). The `.p8` APNs auth key
+    must be uploaded into the Firebase project's Cloud Messaging settings or iOS
+    delivery fails.
+  - Both are **native changes** — effective only in a fresh dev/prod build (not
+    OTA) — and **UNVERIFIED on-device**: the RN Firebase + static-frameworks iOS
+    build hasn't been run yet. Server credential `FCM_SERVICE_ACCOUNT_JSON` (same
+    project; its `project_id` is what the sender posts to) is set on all 4
+    targets (main + consumer, prod + dev) as of 2026-06-18.
 - **Deep links:** server `notify()` puts the web `actionUrl` in `data.url`;
   `routeForPushData()` maps web paths + notification types onto mobile
   routes. Tap handler (incl. cold-start via

@@ -63,3 +63,13 @@ playwright-report/
 e2e/.auth/
 packages/shared/node_modules/
 .playwright-mcp/
+
+# Mobile (Expo) generated native + build dirs. Already ignored for git via
+# mobile/.gitignore, but EAS Build archives from the git root honoring THIS
+# file (not nested .gitignores), so without these the 1.9 GB android/ artifacts
+# get uploaded — a 553 MB archive (2026-06-18). Native dirs are CNG/prebuild
+# generated, so excluding them is safe; EAS regenerates them.
+/mobile/android/
+/mobile/ios/
+/mobile/dist/
+/mobile/.expo/

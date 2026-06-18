@@ -107,7 +107,7 @@ export default function CancelCoachPlanFlow({ activeClients, endsAtFormatted }: 
             aria-modal="true"
             aria-labelledby="coach-cancel-title"
             tabIndex={-1}
-            className="w-full max-w-md bg-white dark:bg-ink-800 rounded-2xl border border-stone-200 dark:border-white/8 shadow-xl p-6 space-y-4 outline-none"
+            className="w-full max-w-md bg-white dark:bg-ink-800 rounded-2xl border border-stone-200 dark:border-white/8 shadow-xl p-6 space-y-4 outline-none max-h-[90vh] overflow-y-auto"
           >
             {step === "impact" && (
               <>
