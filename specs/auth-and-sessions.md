@@ -228,6 +228,26 @@ second factor. A short-lived KV profile cache backs the per-request gate.
   The mobile client keeps the proof in memory only (`lib/step-up-state.ts`),
   attaches it on every request while fresh, and clears it on sign-out.
   `verifyAccessTokenString` (lib/auth/jwt-fast.ts) surfaces `amr` for this.
+- **Login-time MFA gate (web).** `completePostAuth` ([lib/auth/post-login.ts](../lib/auth/post-login.ts))
+  + the middleware gate make TOTP **mandatory**: a signed-in user with no
+  verified factor is sent to `/auth/mfa/enroll`; an enrolled-but-`aal1` session
+  is sent to `/auth/mfa`; `aal2` proceeds. Disabled when
+  `ENVIRONMENT === "development"`.
+- **Login-time MFA gate (mobile — parity, 2026-06-18).** The mobile app mirrors
+  the web mandate client-side. `stores/auth.ts` `deriveMfaState(session)`
+  synchronously reads the JWT `aal` claim + `session.user.factors` (sync to
+  avoid an `onAuthStateChange` deadlock) and exposes `mfaRequired` (enrolled,
+  still `aal1` → owes a challenge) and `mfaEnrollRequired` (no factor → must
+  enroll). The auth gates route accordingly: `(auth)/_layout` holds the session
+  at `(auth)/mfa-enroll` or `(auth)/mfa`; `(app)/_layout` redirects there before
+  any product data renders (closes the app-restart + password-login bypasses).
+  Enforcement is **production-only** (`EXPO_PUBLIC_ENV === "production"`),
+  matching web's dev bypass. Enrollment is same-device-first: `(auth)/mfa-enroll`
+  deep-links the `otpauth://` URI into the user's authenticator (no QR to scan
+  with the device in hand), offers a copyable setup key, and requires the user
+  to acknowledge saved recovery codes before entering the app. The challenge
+  screen is `(auth)/mfa`; both the magic-link (`verify.tsx`) and password
+  (`login.tsx`) sign-in paths flow through the gate.
 
 ## Edge cases & rationale
 

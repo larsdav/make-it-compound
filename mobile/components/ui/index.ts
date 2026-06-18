@@ -27,6 +27,7 @@ export { OfflineBanner } from "./OfflineBanner";
 export { ProgressArc, type ProgressArcProps } from "./ProgressArc";
 export { CategoryCard, type CategoryCardProps, type BudgetCategoryView } from "./CategoryCard";
 export { TransactionRow, type TransactionRowProps } from "./TransactionRow";
+export { MerchantAvatar } from "./MerchantAvatar";
 export { AccountCard, type AccountCardProps, type AccountView, type AccountHealth } from "./AccountCard";
 export { CoachCard, CoachAvatar, type CoachCardProps } from "./CoachCard";
 // ── Session 3 additions (coach zone) ──

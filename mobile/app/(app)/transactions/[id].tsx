@@ -27,6 +27,7 @@ import {
   CurrencyDisplay,
   ErrorState,
   Input,
+  MerchantAvatar,
   useToast,
 } from "@/components/ui";
 import { TransactionDetailSkeleton } from "@/components/skeletons";
@@ -173,6 +174,9 @@ export default function TransactionDetailScreen() {
       <Header title={t.pending ? "Pending transaction" : "Transaction"} />
       <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 32 }}>
         <View className="items-center py-4">
+          <View className="mb-3">
+            <MerchantAvatar logoUrl={t.logoUrl} icon={category?.icon} color={category?.color} size={56} />
+          </View>
           <CurrencyDisplay amountCents={-t.amountCents} size="display" colorCoded showSign={t.amountCents < 0} />
           <Text className="mt-2 text-center font-sans text-xl font-semibold text-foreground">
             {t.merchantName ?? t.name}

@@ -4,6 +4,20 @@
 > bottom; the Session-1 material below is preserved as written (still accurate
 > except where the Session-2 section supersedes it).
 
+> **2026-06-18 parity fixes (logos + MFA):**
+> - **Plaid merchant logos** now render on transaction rows + the detail header
+>   via `components/ui/MerchantAvatar` (expo-image, contain-fit, silent fallback
+>   to the tinted category glyph). The wire `transaction.logoUrl` was already
+>   present — the row just never read it.
+> - **MFA is now enforced at login (production-only)**, matching the web mandate.
+>   The old `(auth)/_layout` redirected ANY session to `(app)`, making the
+>   challenge screen unreachable and silently skipping 2FA. `stores/auth.ts`
+>   `deriveMfaState` now drives `mfaRequired` (challenge) + `mfaEnrollRequired`
+>   (no factor). New mandatory-enrollment screen `(auth)/mfa-enroll.tsx`
+>   (deep-link-first, recovery-code acknowledgement). Both gates
+>   (`(auth)/_layout`, `(app)/_layout`) and both sign-in paths (magic link +
+>   password) route through it. Detail: specs/auth-and-sessions.md §MFA.
+
 Session 1 (2026-06-09) delivered the foundation: workspace + shared package,
 design system, auth end-to-end, and placeholder screens at every route.
 Sessions 2 and 3 build product screens on top — **import UI exclusively from

@@ -5,6 +5,7 @@ import type { Transaction } from "@compound/shared";
 import { formatDate } from "@compound/shared";
 import { CurrencyDisplay } from "./CurrencyDisplay";
 import { Badge } from "./Badge";
+import { MerchantAvatar } from "./MerchantAvatar";
 import { colors } from "../../constants/colors";
 
 export interface TransactionRowProps {
@@ -52,8 +53,6 @@ function TransactionRowInner({
 }: TransactionRowProps) {
   const t = transaction;
   const title = t.merchantName ?? t.name;
-  // "18" ≈ 9% alpha — same wash the web category manager uses for glyph tiles.
-  const glyphBg = categoryColor ? `${categoryColor}18` : colors.muted;
 
   const row = (
     <Pressable
@@ -63,12 +62,9 @@ function TransactionRowInner({
       className={`w-full flex-row items-center gap-3 bg-surface px-4 py-2 ${onPress ? "active:bg-muted" : ""}`}
       style={{ minHeight: 60 }}
     >
-      <View
-        className="items-center justify-center rounded-full"
-        style={{ width: 40, height: 40, backgroundColor: glyphBg }}
-      >
-        <Text className="text-lg">{categoryIcon ?? "💳"}</Text>
-      </View>
+      {/* Plaid-enriched merchant logo (web parity); falls back to the
+          category glyph circle when there's no usable logo. */}
+      <MerchantAvatar logoUrl={t.logoUrl} icon={categoryIcon} color={categoryColor} />
       <View className="flex-1">
         <Text className="font-sans text-base font-medium text-foreground" numberOfLines={1}>
           {title}

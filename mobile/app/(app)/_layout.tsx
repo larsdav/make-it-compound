@@ -67,7 +67,7 @@ function BootSkeleton() {
 }
 
 export default function AppLayout() {
-  const { session, isInitialized, isCoach } = useSession();
+  const { session, isInitialized, isCoach, mfaRequired, mfaEnrollRequired } = useSession();
   const { profile, gate, staleLegalDocs, isLoading, isBootError, refetch } = useCurrentUser();
   const [pushRegistered, setPushRegistered] = useState(false);
 
@@ -84,6 +84,14 @@ export default function AppLayout() {
 
   if (!isInitialized) return null; // splash screen holds during init
   if (!session) return <Redirect href="/(auth)" />;
+  // MFA is mandatory: no factor yet → enroll before any product data renders
+  // (mirror of web `completePostAuth`'s no-factor→/auth/mfa/enroll).
+  if (mfaEnrollRequired) return <Redirect href="/(auth)/mfa-enroll" />;
+  // Enrolled-but-unchallenged (aal1) session → complete 2FA before any
+  // product data renders. Closes the app-restart bypass: a restored session
+  // is aal1 until the user passes the TOTP challenge. (Mirror of the web
+  // middleware's MFA gate.)
+  if (mfaRequired) return <Redirect href="/(auth)/mfa" />;
 
   // Wait for the boot snapshot before gating decisions (skeleton, no spinner).
   if (isLoading) return <BootSkeleton />;

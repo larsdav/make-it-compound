@@ -33,9 +33,15 @@ export default function LoginScreen() {
         password,
       });
       if (error) throw error;
-      // Session is set; the root layout's auth listener routes into the app
-      // (same as the verify screen's success path).
-      router.replace("/");
+      // Session is set. Route through the TOTP challenge if the account has
+      // MFA enrolled — password sign-in must NOT bypass 2FA (mirrors the
+      // verify screen's magic-link path).
+      const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+      if (aal?.nextLevel === "aal2" && aal.nextLevel !== aal.currentLevel) {
+        router.replace("/(auth)/mfa");
+      } else {
+        router.replace("/(app)");
+      }
     } catch {
       // Same message for wrong-password and unknown-email (anti-enumeration);
       // not reported to Sentry — failed credentials are routine.

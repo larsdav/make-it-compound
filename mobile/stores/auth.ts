@@ -18,6 +18,16 @@ interface AuthState {
   /** True when the signed-in user may enter the coach zone. Derived from
    *  Supabase JWT app_metadata (same claim the web middleware gates on). */
   isCoach: boolean;
+  /** True when the session has a verified TOTP factor but has NOT completed
+   *  the challenge this session (JWT `aal1` + an enrolled factor). The auth
+   *  gates hold such a session at /(auth)/mfa — the mobile mirror of the web
+   *  middleware's aal1→/auth/mfa redirect. Without it an enrolled user signs
+   *  in with just the magic link / password (the 2FA-bypass bug). */
+  mfaRequired: boolean;
+  /** True when a signed-in user has NO enrolled factor yet (MFA is mandatory —
+   *  mirror of web `completePostAuth`'s no-factor→/auth/mfa/enroll redirect).
+   *  The auth gates hold such a session at /(auth)/mfa-enroll. */
+  mfaEnrollRequired: boolean;
   setSession: (session: Session | null) => void;
   setBoot: (boot: MobileBootResponse | null) => void;
   signOut: () => Promise<void>;
@@ -44,32 +54,83 @@ function deriveIsCoach(session: Session | null): boolean {
   }
 }
 
+/**
+ * MFA is mandatory in production (mirror of the web `completePostAuth` gate);
+ * dev/local builds skip it so test accounts can iterate without TOTP, exactly
+ * like web's `ENVIRONMENT === "development"` bypass.
+ */
+const MFA_ENFORCED = process.env.EXPO_PUBLIC_ENV === "production";
+
+/**
+ * Resolve this session's MFA obligation — synchronous mirror of
+ * `supabase.auth.mfa.getAuthenticatorAssuranceLevel()` (current level from the
+ * JWT `aal` claim; a verified factor means the account's next level is aal2).
+ * Done synchronously from the session object on purpose: calling an async
+ * supabase method inside `onAuthStateChange` can deadlock the auth lock.
+ *
+ *   - `challenge`: enrolled but still aal1 → owes a 6-digit code this session.
+ *   - `enroll`:    no factor yet → must set one up (MFA is mandatory).
+ */
+function deriveMfaState(session: Session | null): { challenge: boolean; enroll: boolean } {
+  if (!session || !MFA_ENFORCED) return { challenge: false, enroll: false };
+  const payload = session.access_token.split(".")[1];
+  if (!payload) return { challenge: false, enroll: false };
+  let aal: string | undefined;
+  try {
+    const decoded = JSON.parse(
+      globalThis.atob(payload.replace(/-/g, "+").replace(/_/g, "/")),
+    ) as { aal?: string };
+    aal = decoded.aal;
+  } catch {
+    return { challenge: false, enroll: false };
+  }
+  if (aal === "aal2") return { challenge: false, enroll: false }; // fully satisfied
+  const hasVerifiedFactor = (session.user.factors ?? []).some((f) => f.status === "verified");
+  return { challenge: hasVerifiedFactor, enroll: !hasVerifiedFactor };
+}
+
 export const useAuthStore = create<AuthState>((set) => ({
   session: null,
   boot: null,
   isLoading: false,
   isInitialized: false,
   isCoach: false,
+  mfaRequired: false,
+  mfaEnrollRequired: false,
 
-  setSession: (session) => set({ session, isCoach: deriveIsCoach(session) }),
+  setSession: (session) => {
+    const mfa = deriveMfaState(session);
+    set({ session, isCoach: deriveIsCoach(session), mfaRequired: mfa.challenge, mfaEnrollRequired: mfa.enroll });
+  },
   setBoot: (boot) => set({ boot }),
 
   initialize: async () => {
     set({ isLoading: true });
     try {
       const { data } = await supabase.auth.getSession();
+      const mfa = deriveMfaState(data.session);
       set({
         session: data.session,
         isCoach: deriveIsCoach(data.session),
+        mfaRequired: mfa.challenge,
+        mfaEnrollRequired: mfa.enroll,
         isLoading: false,
         isInitialized: true,
       });
     } catch (err) {
       Sentry.captureException(err);
-      set({ session: null, isCoach: false, isLoading: false, isInitialized: true });
+      set({
+        session: null,
+        isCoach: false,
+        mfaRequired: false,
+        mfaEnrollRequired: false,
+        isLoading: false,
+        isInitialized: true,
+      });
     }
     supabase.auth.onAuthStateChange((_event, session) => {
-      set({ session, isCoach: deriveIsCoach(session) });
+      const mfa = deriveMfaState(session);
+      set({ session, isCoach: deriveIsCoach(session), mfaRequired: mfa.challenge, mfaEnrollRequired: mfa.enroll });
     });
   },
 
@@ -82,7 +143,7 @@ export const useAuthStore = create<AuthState>((set) => ({
       // never lingers after logout (the per-user buster blocks cross-user
       // restore; this is the privacy wipe on an explicit sign-out).
       clearPersistedCache();
-      set({ session: null, boot: null, isCoach: false });
+      set({ session: null, boot: null, isCoach: false, mfaRequired: false, mfaEnrollRequired: false });
     }
   },
 }));
