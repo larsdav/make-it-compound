@@ -4,7 +4,12 @@
  * 3+ months of history. Without this, the cash-flow forecast would inflate
  * itself with phantom shopping bills.
  */
-import { isKnownVariableSpend, hasUnstableAmounts } from "@/lib/merchants/variable-spend";
+import {
+  isKnownVariableSpend,
+  hasUnstableAmounts,
+  isMultiCategoryRetailer,
+  multiCategoryRetailerDefaults,
+} from "@/lib/merchants/variable-spend";
 
 describe("isKnownVariableSpend", () => {
   it.each([
@@ -29,6 +34,33 @@ describe("isKnownVariableSpend", () => {
 
   it("returns false on empty input", () => {
     expect(isKnownVariableSpend("")).toBe(false);
+  });
+});
+
+describe("isMultiCategoryRetailer", () => {
+  it.each(["AMAZON", "AMZN MKTP US", "WALMART", "TARGET", "EBAY", "ETSY"])(
+    "flags everything-store %s",
+    (key) => {
+      expect(isMultiCategoryRetailer(key)).toBe(true);
+    },
+  );
+
+  it("does NOT flag single-category stores (they keep their blanket rule)", () => {
+    // These are variable in AMOUNT but reliably one category.
+    expect(isMultiCategoryRetailer("WHOLE FOODS")).toBe(false);
+    expect(isMultiCategoryRetailer("KROGER")).toBe(false);
+    expect(isMultiCategoryRetailer("COSTCO")).toBe(false);
+  });
+
+  it("does not flag payment networks or empty input", () => {
+    expect(isMultiCategoryRetailer("VENMO")).toBe(false);
+    expect(isMultiCategoryRetailer("")).toBe(false);
+  });
+
+  it("defaults are a strict subset of the variable-spend list", () => {
+    for (const key of multiCategoryRetailerDefaults()) {
+      expect(isKnownVariableSpend(key)).toBe(true);
+    }
   });
 });
 

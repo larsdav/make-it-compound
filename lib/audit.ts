@@ -130,6 +130,8 @@ export type AuditAction =
   | "budget_setup.envelopes.saved"
   | "envelope.mapping.saved"
   | "envelope.mapping.removed"
+  // Merchant auto-map overrides (migration 0105, 2026-06-18)
+  | "merchant_automap.override.set"
   // 50/30/20 (Sprint 3)
   | "budget_setup.fifty_thirty_twenty_percentages.saved"
   | "budget_setup.fifty_thirty_twenty_categories.saved"
@@ -328,6 +330,7 @@ export type ResourceType =
   | "coach_connection"
   | "zero_based_transaction_mapping"
   | "envelope_transaction_mapping"
+  | "merchant_automap_override"
   | "method_bucket_target_link"
   | "method_category_link"
   | "fifty_thirty_twenty_mapping"

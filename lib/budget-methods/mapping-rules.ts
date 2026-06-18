@@ -37,6 +37,7 @@ import type { D1Queryable } from "@/lib/db/server-session";
 import { ledgerForUser } from "@/lib/db/ledger";
 import { normalizeMerchant, isUsableRuleKey } from "@/lib/merchants/normalize";
 import { isPaymentNetwork } from "@/lib/merchants/variable-spend";
+import { isNormalizedMerchantAbstained } from "@/lib/budget-methods/merchant-automap";
 import { matchMerchantRule, type MerchantRuleKey } from "@/lib/categories/match-rule";
 import { logger } from "@/lib/log";
 
@@ -217,6 +218,12 @@ export async function dbLearnMappingRuleAndBackApply(
   const entityId      = txn.merchant_entity_id;
   const useEntityKey  = entityId != null;
   if (!useEntityKey && !isUsableRuleKey(normalizedKey)) return [];
+
+  // Everything-stores + user "never auto-categorize" merchants (migration
+  // 0105): refuse to learn a blanket rule and skip back-apply — each order is
+  // its own category, so the charge the user just assigned stays assigned and
+  // its siblings stay in the review queue. (2026-06-18.)
+  if (await isNormalizedMerchantAbstained(core, ownerId, normalizedKey)) return [];
 
   // Payment-network wires bind to the exact amount — one merchant string
   // covers rent, daycare, gifts (same stance as category_rules).

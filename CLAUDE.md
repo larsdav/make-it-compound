@@ -588,6 +588,19 @@ spec; these are the short enforce-in-review versions kept in always-on context.
     non-match that falls through to AI — never auto-deleted, never
     auto-healed. Detail: [specs/budget-methods.md](specs/budget-methods.md)
     §Mapping rules.
+  - **"Everything-store" merchants never auto-map (migration 0105,
+    2026-06-18).** Amazon/eBay/Etsy/Walmart/Target (default
+    `isMultiCategoryRetailer` in [lib/merchants/variable-spend.ts](lib/merchants/variable-spend.ts))
+    sell across too many categories for any single target to be right, so
+    they're EXCLUDED from auto-mapping: every `mapUnmapped*` filters them via
+    `partitionAbstained` before rules/links/AI, AND
+    `dbLearnMappingRuleAndBackApply` refuses to learn/back-apply for them — a
+    manual assign stays put but teaches nothing. Users override the list
+    per-merchant via `merchant_automap_overrides` (owner-scoped), resolved in
+    [lib/budget-methods/merchant-automap.ts](lib/budget-methods/merchant-automap.ts)
+    (`(defaults ∪ abstain) − auto`); managed at Settings → Auto-Categorization
+    (web + mobile). Detail: [specs/budget-methods.md](specs/budget-methods.md)
+    §Merchant auto-map overrides.
   - **Category links are the single-dropdown unification** (migration 0098,
     `method_category_links`): an EXPLICIT ledger-category→bucket link
     (created only via the chip/card's post-assign "Always put <category> in

@@ -96,6 +96,55 @@ export function isPaymentNetwork(normalizedMerchant: string): boolean {
 }
 
 /**
+ * "Everything stores" — retailers that sell across so many categories that no
+ * single budget target (envelope / zero-based category / 50-30-20 bucket /
+ * custom bucket) is correct for the merchant as a whole. Each order has to be
+ * judged on its own, so these merchants are EXCLUDED from budget-method
+ * auto-mapping by default: the Workers-AI pass never guesses them AND a manual
+ * assignment never learns a blanket merchant rule — they always stay in the
+ * manual review queue. (2026-06-18 — Amazon kept landing in Groceries.)
+ *
+ * Deliberately a STRICT subset of VARIABLE_SPEND_MERCHANTS: single-category
+ * stores (Kroger, Whole Foods, Costco, …) vary in AMOUNT but are reliably one
+ * category, so they keep their merchant-wide rule. This is only the DEFAULT —
+ * users override it per-merchant via merchant_automap_overrides (migration
+ * 0105); resolve the effective set with lib/budget-methods/merchant-automap.
+ * Compared against the NORMALIZED merchant key (lib/merchants/normalize).
+ */
+const MULTI_CATEGORY_RETAILERS = new Set<string>([
+  "AMAZON",
+  "AMZN MKTP US",
+  "AMZN MKTP",
+  "AMZN",
+  "AMAZON.COM",
+  "WALMART",
+  "WALMART.COM",
+  "WAL-MART",
+  "TARGET",
+  "TARGET.COM",
+  "EBAY",
+  "ETSY",
+]);
+
+/** The default everything-store list (normalized keys), for the override UI to
+ *  render the seeded entries a user can toggle back to auto-mapping. */
+export function multiCategoryRetailerDefaults(): readonly string[] {
+  return [...MULTI_CATEGORY_RETAILERS];
+}
+
+/**
+ * True when the merchant sells across too many categories for any single budget
+ * target to be correct, so it is left for manual per-order assignment by
+ * DEFAULT (no AI guess, no learned merchant rule). Input is the NORMALIZED
+ * merchant key. This is the default only — user overrides are applied on top in
+ * lib/budget-methods/merchant-automap.resolveAbstainSet.
+ */
+export function isMultiCategoryRetailer(normalizedMerchant: string): boolean {
+  if (!normalizedMerchant) return false;
+  return MULTI_CATEGORY_RETAILERS.has(normalizedMerchant);
+}
+
+/**
  * Amount-variance gate as a backstop for merchants not on the explicit list.
  *
  * Replaces the original max/min > 4 spread heuristic, which silently

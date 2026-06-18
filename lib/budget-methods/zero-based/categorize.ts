@@ -21,6 +21,7 @@ import { isAiOptedOut } from "@/lib/ai/opt-out";
 import { applyMappingRules } from "@/lib/budget-methods/mapping-rules";
 import { applyBucketLinksForNewMappings } from "@/lib/budget-methods/target-links";
 import { applyCategoryLinks } from "@/lib/budget-methods/category-links";
+import { partitionAbstained } from "@/lib/budget-methods/merchant-automap";
 import { aiBudgetExhausted, recordAiCalls } from "@/lib/ai/budget";
 import { runMappingBatch } from "@/lib/budget-methods/categorize-shared";
 import { trackEvent } from "@/lib/analytics/events";
@@ -135,6 +136,13 @@ export async function mapUnmappedTransactions(
   if (unmapped.length === 0) return 0;
   const categories = await dbListZeroBasedCategories(env.DB_CORE, userId);
   if (categories.length === 0) return 0;
+
+  // Everything-stores (Amazon, eBay, …) and any merchant the user marked
+  // "never auto-categorize" (migration 0105) are left for manual per-order
+  // assignment — never sent to rules/links/AI. They stay in the review queue.
+  const { autoMappable } = await partitionAbstained(env, userId, unmapped);
+  if (autoMappable.length === 0) return 0;
+  unmapped = autoMappable;
 
   // Deterministic merchant rules first (migration 0097) — replay of the
   // user's own past assignments. No model involved, so this runs even for

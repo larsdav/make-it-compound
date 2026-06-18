@@ -241,6 +241,7 @@ export default function TransactionDetailScreen() {
           currentId={t.methodBucketId ?? null}
           categoryId={t.categoryId}
           categoryName={category?.name ?? null}
+          merchant={t.merchantName ?? t.name}
         />
 
         {/* Note */}

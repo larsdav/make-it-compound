@@ -459,6 +459,7 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
                 categoryId={categoryId || null}
                 categoryName={cat?.name ?? null}
                 linkedTargetId={categoryId ? categoryLinks[categoryId] ?? null : null}
+                merchant={displayName(t)}
               />
             )}
             {ownerLabel && (

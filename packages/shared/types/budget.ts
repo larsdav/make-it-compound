@@ -25,6 +25,9 @@ export type {
   DebtDetailResponse,
   DebtPaymentResponse,
   WealthBuildingResponse,
+  // Merchant auto-categorization overrides — 2026-06-18
+  MerchantAutomapEntryResponse,
+  MerchantAutomapResponse,
   PayFrequency,
   PayScheduleResponse,
   PayScheduleGetResponse,

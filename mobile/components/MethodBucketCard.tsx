@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Alert, Pressable, ScrollView, Text, View } from "react-native";
+import { Alert, Pressable, ScrollView, Text } from "react-native";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
 import { api } from "../lib/api";
@@ -29,6 +29,8 @@ interface Props {
    *  in <bucket>" link offer (migration 0098) after a manual assign. */
   categoryId?: string | null;
   categoryName?: string | null;
+  /** Merchant name — fuels the "Never auto-categorize <merchant>" action. */
+  merchant?: string | null;
 }
 
 /**
@@ -43,7 +45,7 @@ interface Props {
  * mapping layer only. The server writes under the budget owner (Gap 2), so
  * household partners may assign too.
  */
-export function MethodBucketCard({ transactionId, currentName, currentId, categoryId, categoryName }: Props) {
+export function MethodBucketCard({ transactionId, currentName, currentId, categoryId, categoryName, merchant }: Props) {
   const toast = useToast();
   const { method, methodName, isSetupComplete } = useBudgetMethod();
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -169,6 +171,22 @@ export function MethodBucketCard({ transactionId, currentName, currentId, catego
     onSettled: () => setSheetOpen(false),
   });
 
+  // "Never auto-categorize this merchant" — adds it to the abstain list so it
+  // always lands in manual review instead of being guessed (migration 0105).
+  const neverAutoMap = useMutation({
+    mutationFn: () => api.merchantAutomap.set(merchant ?? "", true),
+    onSuccess: (data) => {
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      queryClient.setQueryData(queryKeys.merchantAutomap, data);
+      toast.show({
+        message: `Won't auto-categorize ${merchant} — you'll assign it each time`,
+        variant: "success",
+      });
+    },
+    onError: (err) => toast.show({ message: messageForError(err), variant: "error" }),
+    onSettled: () => setSheetOpen(false),
+  });
+
   if (!enabled) return null;
 
   let options: { id: string; name: string }[] = [];
@@ -269,6 +287,20 @@ export function MethodBucketCard({ transactionId, currentName, currentId, catego
               >
                 <Text className="font-sans text-base font-semibold text-danger">
                   Remove from budget
+                </Text>
+              </Pressable>
+            ) : null}
+            {merchant ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Never auto-categorize ${merchant}`}
+                disabled={busy || neverAutoMap.isPending}
+                onPress={() => neverAutoMap.mutate()}
+                className="py-3 active:opacity-70"
+                style={{ minHeight: MIN_TOUCH_TARGET }}
+              >
+                <Text className="font-sans text-base font-medium text-muted-foreground">
+                  Never auto-categorize {merchant}
                 </Text>
               </Pressable>
             ) : null}

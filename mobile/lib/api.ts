@@ -85,6 +85,7 @@ import type {
   TransactionsResponse,
   TransactionPatch,
   WealthBuildingResponse,
+  MerchantAutomapResponse,
   NotificationPreferences,
   NotificationPreferencesPatch,
 } from "@compound/shared";
@@ -391,6 +392,20 @@ export const api = {
     /** Run all rules over uncategorized transactions. */
     apply: () =>
       request<{ applied: number }>("/api/category-rules/apply", { method: "POST", body: {} }),
+  },
+
+  /** Merchant auto-categorization overrides — "never auto-categorize" list
+   *  (everything-stores like Amazon + user additions). Affects the four
+   *  mapping-based budget methods' auto-mapping only. */
+  merchantAutomap: {
+    list: () => request<MerchantAutomapResponse>("/api/settings/merchant-automap"),
+    /** `abstain=true` = never auto-categorize; `false` re-enables auto-mapping.
+     *  Returns the full refreshed list. */
+    set: (merchant: string, abstain: boolean) =>
+      request<MerchantAutomapResponse>("/api/settings/merchant-automap", {
+        method: "POST",
+        body: { merchant, abstain },
+      }),
   },
 
   budget: {

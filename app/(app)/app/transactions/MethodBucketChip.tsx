@@ -26,6 +26,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import PickerOptions from "@/components/app/PickerOptions";
 import { recordRecentPick, type RecentPickKind } from "@/lib/ui/category-sort";
+import { setMerchantAutomapAction } from "@/app/(app)/_actions/merchant-automap";
 
 export type MappingMethod = "zero_based" | "fifty_thirty_twenty" | "custom" | "envelope";
 
@@ -75,12 +76,16 @@ interface Props {
   /** Existing link target for this category (no offer when it already
    *  points at the assigned bucket). */
   linkedTargetId?: string | null;
+  /** Merchant name — fuels the "Never auto-categorize <merchant>" option. */
+  merchant?:     string | null;
 }
 
 /** Sentinel select value for the "remove from budget" option. */
 const REMOVE_VALUE = "__remove__";
+/** Sentinel select value for the "never auto-categorize this merchant" option. */
+const NEVER_VALUE = "__never_automap__";
 
-export default function MethodBucketChip({ transactionId, method, methodLabel, options, currentId, currentName, readOnly, categoryId, categoryName, linkedTargetId }: Props) {
+export default function MethodBucketChip({ transactionId, method, methodLabel, options, currentId, currentName, readOnly, categoryId, categoryName, linkedTargetId, merchant }: Props) {
   const router = useRouter();
   const [saving, setSaving] = useState(false);
   // Optimistic label so the chip updates before router.refresh() lands.
@@ -140,6 +145,21 @@ export default function MethodBucketChip({ transactionId, method, methodLabel, o
     } catch {
       setCleared(false);
       toast.error("Couldn't reach the server. Please try again.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function neverAutoMap() {
+    if (!merchant) return;
+    setSaving(true);
+    try {
+      const result = await setMerchantAutomapAction({ merchant, abstain: true });
+      if (result.ok) {
+        toast.success(`Won't auto-categorize ${merchant} — you'll assign it each time`);
+      } else {
+        toast.error(result.error);
+      }
     } finally {
       setSaving(false);
     }
@@ -216,7 +236,11 @@ export default function MethodBucketChip({ transactionId, method, methodLabel, o
         title={methodLabel ? `${methodLabel} budget${shownName ? `: assigned to ${shownName}` : ": not assigned yet"}` : undefined}
         value={shownId}
         disabled={saving}
-        onChange={(e) => (e.target.value === REMOVE_VALUE ? remove() : assign(e.target.value))}
+        onChange={(e) => {
+          if (e.target.value === REMOVE_VALUE) { void remove(); return; }
+          if (e.target.value === NEVER_VALUE) { void neverAutoMap(); return; }
+          void assign(e.target.value);
+        }}
         className="absolute inset-0 w-full opacity-0 cursor-pointer"
       >
         <option value="" disabled>{methodLabel ? `Assign (${methodLabel})` : "Assign"}</option>
@@ -233,6 +257,7 @@ export default function MethodBucketChip({ transactionId, method, methodLabel, o
           ))
         )}
         {canRemove && <option value={REMOVE_VALUE}>Remove from budget</option>}
+        {merchant && <option value={NEVER_VALUE}>Never auto-categorize {merchant}</option>}
       </select>
     </span>
   );

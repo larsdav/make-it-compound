@@ -12,6 +12,8 @@ export const queryKeys = {
   /** Active + archived — the settings/categories manager. */
   categoriesAll: ["categories", "all"] as const,
   categoryRules: ["category-rules"] as const,
+  /** GET /api/settings/merchant-automap — "never auto-categorize" merchant list. */
+  merchantAutomap: ["merchant-automap"] as const,
   /** GET /api/interest — the Interest Paid summary. */
   interest: ["interest"] as const,
   budget: {

@@ -5,7 +5,10 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { getHouseholdKey, getHouseholdReadScope } from "@/lib/household";
 import { analyzeRules, type AnalyzableRule } from "@/lib/categories/rule-conflicts";
 import RulesManager from "./RulesManager";
+import MerchantAutomapManager from "./MerchantAutomapManager";
 import { getMethodPageContext, framedMethod } from "@/lib/budget-methods/page-context";
+import { getBudgetOwnerId } from "@/lib/budget-methods/household";
+import { listMerchantAutomapEntries } from "@/lib/budget-methods/merchant-automap";
 
 export const metadata: Metadata = { title: "Auto-Categorization Rules", robots: { index: false, follow: false } };
 
@@ -75,7 +78,16 @@ export default async function RulesPage() {
   const analysis = analyzeRules(analyzable);
 
   const methodCtx = await getMethodPageContext(env, user.id).catch(() => null);
-  const isPyf = methodCtx !== null && framedMethod(methodCtx) === "pay_yourself_first";
+  const method = methodCtx !== null ? framedMethod(methodCtx) : null;
+  const isPyf = method === "pay_yourself_first";
+
+  // The merchant auto-map overrides only affect the four mapping-based methods'
+  // auto-categorization, so only surface the manager for those.
+  const MAPPING_METHODS = ["envelope", "zero_based", "fifty_thirty_twenty", "custom"];
+  const showMerchantAutomap = method !== null && MAPPING_METHODS.includes(method);
+  const merchantAutomapEntries = showMerchantAutomap
+    ? await listMerchantAutomapEntries(env.DB_CORE, await getBudgetOwnerId(env, user.id)).catch(() => [])
+    : [];
 
   return (
     <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-4 py-8 space-y-6">
@@ -98,6 +110,9 @@ export default async function RulesPage() {
         analysis={analysis}
         categories={categories}
       />
+      {showMerchantAutomap && (
+        <MerchantAutomapManager initial={merchantAutomapEntries} />
+      )}
     </div>
   );
 }

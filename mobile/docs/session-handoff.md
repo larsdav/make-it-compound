@@ -1798,3 +1798,21 @@ Already mirrored (no work needed): sponsored seats (coach toggle + client
 "covered by your coach" notice), password sign-in (login screen + Security
 screen set/change), weekly digest (settings toggle; delivery is push/bell),
 contextual coach nudge (server-side notification — bell renders it).
+
+## Merchant auto-map overrides (2026-06-18) — management shipped, inline action deferred
+
+The "never auto-categorize this merchant" feature (migration 0105) shipped on
+BOTH platforms as a management list under Settings → Auto-Categorization (web
+`/app/settings/rules`, mobile `(app)/settings/rules`) — add a merchant, toggle
+defaults (Amazon/eBay/Etsy/Walmart/Target) on/off. API: GET/POST
+`/api/settings/merchant-automap`; web also has `setMerchantAutomapAction`.
+Backend enforcement (partitionAbstained in all four `mapUnmapped*` +
+rule-learning guard) is live.
+
+Inline action SHIPPED (both platforms): "Never auto-categorize <merchant>" is
+an option in the per-transaction method-bucket control — web
+`app/(app)/app/transactions/MethodBucketChip.tsx` (extra `<option>` in the
+assign dropdown, fed `merchant` from `TransactionRow`) and mobile
+`components/MethodBucketCard.tsx` (action in the assign sheet, fed `merchant`
+from `transactions/[id].tsx`). The natural discovery point when a merchant
+lands in the wrong bucket. Nothing outstanding on this feature.

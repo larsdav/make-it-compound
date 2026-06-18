@@ -153,6 +153,23 @@ export const wealthBuildingSchema = z.object({
   monthsBack:     z.number(),
 });
 
+// ── Merchant auto-categorization overrides ──────────────────────────────────
+
+/** One merchant in the auto-map override list
+ *  (GET /api/settings/merchant-automap). `abstain=true` = never auto-mapped
+ *  (always left for manual review); `isDefault` marks the hardcoded
+ *  everything-store seeds (Amazon, eBay, …) the user may toggle back on.
+ *  See lib/budget-methods/merchant-automap. */
+export const merchantAutomapEntrySchema = z.object({
+  merchantNormalized: z.string(),
+  merchantLabel:      z.string(),
+  abstain:            z.boolean(),
+  isDefault:          z.boolean(),
+});
+export const merchantAutomapResponseSchema = z.object({
+  merchants: z.array(merchantAutomapEntrySchema),
+});
+
 // ── Budgets ─────────────────────────────────────────────────────────────────
 
 export const budgetRowSchema = z.object({
@@ -1793,6 +1810,8 @@ export type CategoryRuleIssue      = z.infer<typeof categoryRuleIssueSchema>;
 export type CategoryRuleResponse   = z.infer<typeof categoryRuleSchema>;
 export type CategoryRulesResponse  = z.infer<typeof categoryRulesResponseSchema>;
 export type WealthBuildingResponse = z.infer<typeof wealthBuildingSchema>;
+export type MerchantAutomapEntryResponse = z.infer<typeof merchantAutomapEntrySchema>;
+export type MerchantAutomapResponse      = z.infer<typeof merchantAutomapResponseSchema>;
 export type BudgetRowResponse      = z.infer<typeof budgetRowSchema>;
 export type BudgetsResponse        = z.infer<typeof budgetsResponseSchema>;
 export type CategoryTargetResponse  = z.infer<typeof categoryTargetSchema>;

@@ -1275,6 +1275,39 @@ entity → pattern+amount → pattern-wide with payment-network gating).
   null` (zero-based + envelope; 50/30/20 and custom have no per-txn event)
   — the measure of how much manual review the feature eliminates.
 
+### Merchant auto-map overrides (migration 0105, 2026-06-18)
+
+Some merchants ("everything stores" — Amazon, eBay, Etsy, Walmart, Target)
+sell across so many categories that **no single target is ever correct for the
+merchant as a whole**, so any auto-assignment — the AI guess OR a learned
+blanket merchant rule — is wrong: each order must be judged on its own. These
+merchants are EXCLUDED from auto-mapping and always land in the manual review
+queue. Implementation: `lib/merchants/variable-spend.ts`
+(`isMultiCategoryRetailer` default list) + `lib/budget-methods/merchant-automap.ts`
+(the user-configurable overlay).
+
+- **Default vs. override.** `isMultiCategoryRetailer` is the hardcoded default
+  (a STRICT subset of `VARIABLE_SPEND_MERCHANTS` — single-category stores like
+  Kroger/Whole Foods/Costco keep their merchant-wide rule). Users override it
+  per-merchant via `merchant_automap_overrides` (owner-scoped, Gap 2): a row
+  with `mode='abstain'` adds a merchant; `mode='auto'` removes a default. A
+  preference equal to the default stores NO row (revert-to-default deletes any
+  override). Effective set = `(defaults ∪ abstain) − auto`, resolved against the
+  `normalizeMerchant` key.
+- **Two enforcement points.** (1) Every `mapUnmapped*` partitions its unmapped
+  list through `partitionAbstained` BEFORE rules/links/AI — abstained merchants
+  are never auto-mapped. (2) `dbLearnMappingRuleAndBackApply` refuses to learn a
+  rule or back-apply for an abstained merchant — a manual assign of one Amazon
+  order stays assigned but teaches nothing and doesn't sweep its siblings.
+- **Best-effort reads.** An override-load failure in the mapping hot path falls
+  back to the hardcoded defaults (categorization still proceeds).
+- **Surfaces.** Managed at Settings → Auto-Categorization (web
+  `/app/settings/rules`, mobile `(app)/settings/rules`), shown only for the four
+  mapping-based methods. API: GET/POST `/api/settings/merchant-automap`
+  (mirror) + `setMerchantAutomapAction`/`listMerchantAutomapAction` (web).
+  Response shape: `merchantAutomapResponseSchema`. Audited as
+  `merchant_automap.override.set`.
+
 ## Category links (migration 0098, 2026-06-12)
 
 Ledger-category→bucket links — the **single-dropdown unification**: the user
