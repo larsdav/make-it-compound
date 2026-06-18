@@ -80,7 +80,7 @@ export function DebtFormSheet({ isOpen, onClose, debt }: DebtFormSheetProps) {
 
   return (
     <BottomSheet isOpen={isOpen} onClose={onClose} snapPoints={[0.8, 0.95]}>
-      <ScrollView className="px-4" keyboardShouldPersistTaps="handled">
+      <ScrollView className="flex-1 px-4" keyboardShouldPersistTaps="handled">
         <Text className="mb-3 font-sans text-lg font-semibold text-foreground">
           {debt ? "Edit debt" : "New debt"}
         </Text>

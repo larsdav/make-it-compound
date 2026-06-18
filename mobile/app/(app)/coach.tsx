@@ -295,7 +295,7 @@ export default function CoachScreen() {
         snapPoints={[0.55, 0.9]}
       >
         {profileCoach ? (
-          <ScrollView className="px-4">
+          <ScrollView className="flex-1 px-4">
             <View className="items-center">
               <CoachAvatar
                 avatarUrl={profileCoach.avatarUrl}

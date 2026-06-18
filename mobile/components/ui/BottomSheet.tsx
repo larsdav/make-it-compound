@@ -9,6 +9,7 @@ import Animated, {
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { colors } from "../../constants/colors";
+import { bottomSheetSnaps, nearestSnapTarget, visibleSheetHeight } from "./bottomSheetGeometry";
 
 export interface BottomSheetProps {
   isOpen: boolean;
@@ -27,11 +28,9 @@ export function BottomSheet({ isOpen, onClose, children, snapPoints = [0.5, 0.9]
   const { height: screenHeight } = useWindowDimensions();
   const insets = useSafeAreaInsets();
 
-  const heights = [snapPoints[0] * screenHeight, snapPoints[1] * screenHeight] as const;
-  // translateY measured from the OPEN (tallest) position; sheet is
-  // heights[1] tall and sits offscreen by that amount when closed.
-  const closedY = heights[1];
-  const halfY = heights[1] - heights[0];
+  // translateY is measured from the OPEN (tallest) position; the body is
+  // `fullHeight` tall and sits offscreen by that amount when closed.
+  const { fullHeight, halfY, closedY, snapTargets } = bottomSheetSnaps(screenHeight, snapPoints);
 
   const translateY = useSharedValue(closedY);
   const dragStartY = useSharedValue(0);
@@ -52,18 +51,22 @@ export function BottomSheet({ isOpen, onClose, children, snapPoints = [0.5, 0.9]
     })
     .onEnd((event) => {
       const projected = translateY.value + event.velocityY * 0.1;
-      // Choose the nearest of: fully open (0), half (halfY), closed.
-      const targets = [0, halfY, closedY];
-      let target = targets[0] as number;
-      for (const t of targets) {
-        if (Math.abs(projected - t) < Math.abs(projected - target)) target = t;
-      }
+      // Snap to the nearest of: fully open (0), half (halfY), closed.
+      const target = nearestSnapTarget(projected, snapTargets);
       translateY.value = withTiming(target, { duration: 200 });
       if (target === closedY) runOnJS(close)();
     });
 
   const sheetStyle = useAnimatedStyle(() => ({
     transform: [{ translateY: translateY.value }],
+  }));
+
+  // The body is `fullHeight` tall and slides; the bottom `translateY` worth of
+  // it sits offscreen. Size the content region to the VISIBLE window so flex-1
+  // children (FlashList/ScrollView) are bounded to what's on screen and their
+  // tail never falls below the fold (the "cutoff" bug).
+  const contentStyle = useAnimatedStyle(() => ({
+    height: visibleSheetHeight(translateY.value, fullHeight),
   }));
 
   const backdropStyle = useAnimatedStyle(() => ({
@@ -77,29 +80,35 @@ export function BottomSheet({ isOpen, onClose, children, snapPoints = [0.5, 0.9]
       <Animated.View style={[StyleSheet.absoluteFill, backdropStyle, { backgroundColor: colors.backdrop }]}>
         <Pressable accessibilityLabel="Close" style={StyleSheet.absoluteFill} onPress={close} />
       </Animated.View>
-      <GestureDetector gesture={pan}>
-        <Animated.View
-          style={[
-            sheetStyle,
-            {
-              position: "absolute",
-              left: 0,
-              right: 0,
-              bottom: 0,
-              height: heights[1],
-              borderTopLeftRadius: 20,
-              borderTopRightRadius: 20,
-              backgroundColor: colors.surface,
-              paddingBottom: insets.bottom,
-            },
-          ]}
-        >
-          <View className="items-center py-3">
-            <View className="h-1.5 w-10 rounded-full bg-border" />
-          </View>
-          {children}
+      <Animated.View
+        style={[
+          sheetStyle,
+          {
+            position: "absolute",
+            left: 0,
+            right: 0,
+            bottom: 0,
+            height: fullHeight,
+            borderTopLeftRadius: 20,
+            borderTopRightRadius: 20,
+            backgroundColor: colors.surface,
+            overflow: "hidden",
+          },
+        ]}
+      >
+        <Animated.View style={contentStyle}>
+          {/* Only the grab handle is draggable — wrapping the whole sheet in
+              the Pan gesture lets it steal vertical drags from inner
+              ScrollView/FlashList content, which can't then scroll (the
+              documented gesture-vs-scroll issue). Backdrop tap still dismisses. */}
+          <GestureDetector gesture={pan}>
+            <View className="items-center py-3" hitSlop={12}>
+              <View className="h-1.5 w-10 rounded-full bg-border" />
+            </View>
+          </GestureDetector>
+          <View style={{ flex: 1, paddingBottom: insets.bottom }}>{children}</View>
         </Animated.View>
-      </GestureDetector>
+      </Animated.View>
     </View>
   );
 }

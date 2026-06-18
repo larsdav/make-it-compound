@@ -196,7 +196,7 @@ function CategorySheet({ category, month, onClose, onSaveTarget, onCover, onTogg
           {category.name}
         </Text>
       </View>
-      <ScrollView showsVerticalScrollIndicator={false}>
+      <ScrollView className="flex-1" showsVerticalScrollIndicator={false}>
         <Text className="mb-1 font-sans text-sm font-medium text-foreground">Monthly target</Text>
         <CurrencyInput
           valueCents={draftCents}
@@ -964,7 +964,7 @@ export default function BudgetScreen() {
             const sources = rows.filter((r) => r.categoryId !== coverTargetId);
             const from = sources.find((r) => r.categoryId === coverFromId) ?? null;
             return (
-              <ScrollView className="px-4" keyboardShouldPersistTaps="handled">
+              <ScrollView className="flex-1 px-4" keyboardShouldPersistTaps="handled">
                 <Text className="mb-1 font-sans text-lg font-semibold text-foreground">
                   Move money into {target?.icon ?? ""} {target?.name ?? "this envelope"}
                 </Text>
@@ -1032,7 +1032,7 @@ export default function BudgetScreen() {
 
       {/* Add category sheet */}
       <BottomSheet isOpen={addOpen} onClose={() => setAddOpen(false)} snapPoints={[0.6, 0.9]}>
-        <ScrollView className="px-4" keyboardShouldPersistTaps="handled">
+        <ScrollView className="flex-1 px-4" keyboardShouldPersistTaps="handled">
           <Text className="mb-3 font-sans text-lg font-semibold text-foreground">New category</Text>
           <Input
             label="Name"

@@ -473,7 +473,7 @@ export default function TransactionsScreen() {
 
       {/* Manual transaction create sheet */}
       <BottomSheet isOpen={addOpen} onClose={() => setAddOpen(false)} snapPoints={[0.75, 0.95]}>
-        <ScrollView className="px-4" keyboardShouldPersistTaps="handled">
+        <ScrollView className="flex-1 px-4" keyboardShouldPersistTaps="handled">
           <Text className="mb-3 font-sans text-lg font-semibold text-foreground">
             Add a transaction
           </Text>

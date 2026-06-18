@@ -29,6 +29,7 @@
 
 import type { CompoundEnv } from "@/lib/db/env";
 import { ledgerForUser } from "@/lib/db/ledger";
+import { isTransientD1Error } from "@/lib/db/session-db";
 import { getCategoriesForScope } from "@/lib/categories-cache";
 import {
   getHouseholdReadScope,
@@ -227,7 +228,16 @@ export async function checkBudgetThresholds(userId: string, env: CompoundEnv): P
       }
     }
   } catch (err) {
-    log.error("threshold_check_failed", { userId, err });
+    // A transient D1 backend blip (e.g. "D1_ERROR: internal error") is
+    // self-healing here: the sync isn't broken, and the next sync re-evaluates
+    // this month with notify()'s deterministic dedup making the missed alert
+    // fire then with no duplication. Log it at warn (tail only, not Sentry) so
+    // it doesn't page as an Issue; real failures stay at error.
+    if (isTransientD1Error(err)) {
+      log.warn("threshold_check_transient", { userId, err });
+    } else {
+      log.error("threshold_check_failed", { userId, err });
+    }
   }
 }
 

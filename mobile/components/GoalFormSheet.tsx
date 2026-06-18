@@ -71,7 +71,7 @@ export function GoalFormSheet({ isOpen, onClose, goal }: GoalFormSheetProps) {
 
   return (
     <BottomSheet isOpen={isOpen} onClose={onClose} snapPoints={[0.75, 0.95]}>
-      <ScrollView className="px-4" keyboardShouldPersistTaps="handled">
+      <ScrollView className="flex-1 px-4" keyboardShouldPersistTaps="handled">
         <Text className="mb-3 font-sans text-lg font-semibold text-foreground">
           {goal ? "Edit goal" : "New goal"}
         </Text>

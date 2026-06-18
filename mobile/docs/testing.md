@@ -23,6 +23,13 @@ Coverage (46 tests at Session-3 exit):
   `isQuietHours` doesn't exist client-side — quiet hours are enforced
   SERVER-side in `lib/notifications/push.ts`, so the routing table is the
   testable client logic.)
+- `__tests__/components/bottomSheetGeometry.test.ts` — `BottomSheet` snap math
+  (`components/ui/bottomSheetGeometry.ts`): snap-height derivation, nearest-snap
+  selection, and the visible-content sizing invariant (at rest the content
+  region equals the shorter snap height) that fixes the 2026-06-18 sheet
+  cutoff / unscrollable-picker bug. The reanimated/gesture-handler component
+  itself stays untested (post-launch RNTL item); the geometry is extracted as
+  pure worklet-safe functions so it can run in the node env.
 
 Note: the repo root stays on **jest** (`npx jest` — 2,4xx web tests;
 `npx jest packages/shared` for the shared-utils jest suite). Vitest is

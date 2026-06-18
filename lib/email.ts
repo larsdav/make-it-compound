@@ -134,12 +134,30 @@ export function htmlToText(html: string): string {
  * and we never want to fail a successful email send because of telemetry.
  */
 async function trackEmailSend(): Promise<void> {
-  const { getCloudflareContext } = await import("@opennextjs/cloudflare");
-  const cfCtx = await getCloudflareContext({ async: true });
-  const env   = cfCtx.env as unknown as {
+  // Best-effort counter bookkeeping. The Cloudflare context accessor below
+  // resolves ONLY inside the main (OpenNext) worker's request context. When
+  // this same email helper runs from the CONSUMER worker (fanout/cron email
+  // sends — e.g. the coach activation reminder), there is no OpenNext context
+  // and getCloudflareContext throws. That throw MUST NOT bubble: trackedSend
+  // has ALREADY sent the email, and the error was propagating up to the queue
+  // handler, which retried the message and RE-SENT the email (the per-coach
+  // dedup marker is written only after a successful send). Swallow it — losing
+  // a count is acceptable (the consumer's own queue path bumps the counter via
+  // env directly, and the Resend webhook is the source of truth when set).
+  type CounterEnv = {
     DB_AUDIT: { prepare: (q: string) => { bind: (...a: unknown[]) => { run: () => Promise<unknown> } } };
     RESEND_WEBHOOK_SECRET?: string;
   };
+  let env: CounterEnv;
+  let waitUntil: ((p: Promise<unknown>) => void) | undefined;
+  try {
+    const { getCloudflareContext } = await import("@opennextjs/cloudflare");
+    const cfCtx = await getCloudflareContext({ async: true });
+    env = cfCtx.env as unknown as CounterEnv;
+    waitUntil = cfCtx.ctx?.waitUntil ? cfCtx.ctx.waitUntil.bind(cfCtx.ctx) : undefined;
+  } catch {
+    return;
+  }
 
   // When the Resend webhook is configured, the `/api/webhooks/resend`
   // handler is the source of truth for the counter (bumps once per
@@ -163,8 +181,8 @@ async function trackEmailSend(): Promise<void> {
       log.warn("track_send_write_failed", { err });
     });
 
-  if (cfCtx.ctx?.waitUntil) {
-    cfCtx.ctx.waitUntil(write as Promise<unknown>);
+  if (waitUntil) {
+    waitUntil(write as Promise<unknown>);
   } else {
     await write;
   }

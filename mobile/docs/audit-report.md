@@ -120,6 +120,21 @@ Sentry.
     re-render every visible row.
 17. **`colors` import missing after token sweep in `Card.tsx`** (caught live
     via HMR) — fixed; all other touched files verified to import `colors`.
+18. **`BottomSheet` pan-vs-scroll + content cutoff** — the Pan gesture now
+    wraps only the grab handle (was the whole sheet, so it stole vertical
+    drags and inner `ScrollView`/`FlashList` content couldn't scroll — e.g.
+    the envelope-assignment picker appeared to be "missing options"). The
+    content region is also sized to the VISIBLE window (`heights[1] −
+    translateY`) so a list's tail no longer falls below the fold at the
+    lower snap (the category-picker "cutoff"). Every sheet whose primary
+    content is a scroll view was given `flex: 1` so it fills and scrolls the
+    bounded body (was `maxHeight: 360` / unbounded): the method bucket/category
+    pickers (`MethodBucketCard`, `EnvelopeSection`, `ZeroBasedSection`,
+    `CustomSection`), the budget category/cover/add sheets, and the
+    goal/debt/category/account/transaction/recurring form sheets. Plain-`View`
+    sheets (short forms) were left as-is — overflowing content was already
+    off-screen at the resting snap before this change, so reachability via
+    drag-up is unchanged.
 
 ## Math verification (audited, found correct)
 
@@ -163,11 +178,6 @@ Sentry.
 
 ## Remaining known issues (not fixed, with reasons)
 
-- **`BottomSheet` pan gesture vs inner ScrollView** — the sheet's Pan
-  gesture wraps scrollable content; on some Android devices the drag may
-  compete with inner scrolling. Restricting the gesture to the grab handle
-  is the fix, but it changes feel and needs device verification — left
-  as-is (works in current device testing per Sessions 1–5).
 - **Category color presets** in `settings/categories.tsx` are intentional
   hex data values (see #15).
 - **Sub-monthly "upcoming" badges on bill rows** still use `typicalDay`

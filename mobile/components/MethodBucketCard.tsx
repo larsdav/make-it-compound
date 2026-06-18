@@ -241,7 +241,7 @@ export function MethodBucketCard({ transactionId, currentName, currentId, catego
             No buckets available yet.
           </Text>
         ) : (
-          <ScrollView style={{ maxHeight: 360 }}>
+          <ScrollView style={{ flex: 1 }}>
             {options.map((o) => (
               <Pressable
                 key={o.id}

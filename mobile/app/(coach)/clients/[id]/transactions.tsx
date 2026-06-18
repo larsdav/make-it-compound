@@ -292,7 +292,7 @@ export default function ClientTransactionsScreen() {
       {/* Transaction detail sheet (read-only + local discussion flag) */}
       <BottomSheet isOpen={detailTxn !== null} onClose={() => setDetailTxn(null)} snapPoints={[0.5, 0.8]}>
         {detailTxn ? (
-          <ScrollView className="px-4">
+          <ScrollView className="flex-1 px-4">
             <View className="items-center pb-3">
               <Text className="font-sans text-base font-semibold text-foreground" numberOfLines={2}>
                 {detailTxn.merchantName ?? detailTxn.name}

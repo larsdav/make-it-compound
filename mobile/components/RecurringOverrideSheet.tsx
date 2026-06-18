@@ -101,7 +101,7 @@ export function RecurringOverrideSheet({
 
   return (
     <BottomSheet isOpen={isOpen && merchant !== null} onClose={onClose} snapPoints={[0.6, 0.9]}>
-      <ScrollView className="px-4" keyboardShouldPersistTaps="handled">
+      <ScrollView className="flex-1 px-4" keyboardShouldPersistTaps="handled">
         <Text className="font-sans text-lg font-semibold text-foreground" numberOfLines={1}>
           {merchant ?? ""}
         </Text>

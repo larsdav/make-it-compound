@@ -539,7 +539,7 @@ export default function AccountsScreen() {
         }}
         snapPoints={[0.8, 0.95]}
       >
-        <ScrollView className="px-4" keyboardShouldPersistTaps="handled">
+        <ScrollView className="flex-1 px-4" keyboardShouldPersistTaps="handled">
           <Text className="mb-3 font-sans text-lg font-semibold text-foreground">
             {editTarget ? (editingPlaidRow ? "Rename account" : "Edit account") : "Add manual account"}
           </Text>

@@ -180,7 +180,7 @@ export function CustomSection() {
 
       {/* Bucket picker for a transaction */}
       <BottomSheet isOpen={reassignTxn !== null} onClose={() => setReassignTxnId(null)}>
-        <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24 }}>
+        <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24 }}>
           <Text className="mb-1 px-1 font-sans text-base font-bold text-foreground" numberOfLines={1}>
             {reassignTxn?.merchant}
           </Text>
