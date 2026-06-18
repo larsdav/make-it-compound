@@ -242,6 +242,7 @@ export default function SettingsScreen() {
             2026-06-12) — the screens live on, reached from there. */}
         <Row label="Categories" onPress={() => router.push("/(app)/settings/categories")} />
         <Row label="Auto-Categorization Rules" onPress={() => router.push("/(app)/settings/rules")} />
+        <Row label="Never Auto-Categorize" onPress={() => router.push("/(app)/settings/auto-categorize")} />
         <Row label="Pay Schedule" onPress={() => router.push("/(app)/settings/pay-schedule")} />
         <Row label="Tax Summary" onPress={() => router.push("/(app)/taxes")} />
         <Row label="Interest Paid" onPress={() => router.push("/(app)/interest")} />

@@ -20,6 +20,14 @@
  * the exact amount — one merchant string covers rent, daycare, gifts — while
  * ordinary merchants get one merchant-wide rule.
  *
+ * EVERYTHING-STORES are the exception (2026-06-18): Amazon/eBay/Etsy/Walmart/
+ * Target (isMultiCategoryRetailer) sell across too many categories for any one
+ * to be right, so "apply to all" must NEVER learn a blanket rule for them — one
+ * "Amazon → Groceries" correction would mislabel every future Amazon order.
+ * The single-row change still sticks (the caller wrote it first); this helper
+ * just refuses to generalize it. Returns whether a rule was actually learned so
+ * the caller can message honestly.
+ *
  * Best-effort by contract: callers must NOT fail the user's category change
  * because the rule write hit a hiccup — wrap the call in try/catch (both
  * callers do) or treat a throw as non-fatal.
@@ -29,7 +37,7 @@ import type { D1Queryable } from "@/lib/db/server-session";
 import type { CompoundEnv } from "@/lib/db/env";
 import { getHouseholdKey, getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import { normalizeMerchant, isUsableRuleKey } from "@/lib/merchants/normalize";
-import { isPaymentNetwork } from "@/lib/merchants/variable-spend";
+import { isPaymentNetwork, isMultiCategoryRetailer } from "@/lib/merchants/variable-spend";
 
 export interface RuleLearnSource {
   /** The transaction the user just categorized (excluded from back-apply). */
@@ -55,14 +63,18 @@ export async function dbLearnCategoryRuleAndBackApply(
   userId: string,
   env:    CompoundEnv,
   src:    RuleLearnSource,
-): Promise<void> {
+): Promise<boolean> {
   const { transactionId: id, categoryId, rawMerchant, amountCents, entityId, counterpartyEntityId } = src;
   const normalizedKey = normalizeMerchant(rawMerchant);
   const isWire        = isPaymentNetwork(normalizedKey);
   const ruleAmount    = isWire && amountCents !== 0 ? amountCents : null;
   const useEntityKey  = entityId != null;
 
-  if (!useEntityKey && !isUsableRuleKey(normalizedKey)) return;
+  if (!useEntityKey && !isUsableRuleKey(normalizedKey)) return false;
+
+  // Everything-stores never get a blanket rule (2026-06-18) — the single-row
+  // category the caller already wrote stands, but it must not generalize.
+  if (isMultiCategoryRetailer(normalizedKey)) return false;
 
   const { householdId } = await getHouseholdKey(userId, env);
 
@@ -211,4 +223,5 @@ export async function dbLearnCategoryRuleAndBackApply(
         .run();
     }
   }
+  return true;
 }

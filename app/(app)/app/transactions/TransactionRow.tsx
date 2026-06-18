@@ -16,7 +16,7 @@ import MerchantAvatar from "@/components/app/MerchantAvatar";
 import CategoryOptions from "@/components/app/CategoryOptions";
 import MethodBucketChip from "./MethodBucketChip";
 import { normalizeMerchant } from "@/lib/merchants/normalize";
-import { isPaymentNetwork } from "@/lib/merchants/variable-spend";
+import { isPaymentNetwork, isMultiCategoryRetailer } from "@/lib/merchants/variable-spend";
 import { recordRecentCategory } from "@/lib/ui/category-sort";
 import { logClientError } from "@/lib/log-client";
 
@@ -241,6 +241,10 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
       if (pickedCat) {
         const normalized = normalizeMerchant(t.merchant_name ?? t.name);
         const isWire = isPaymentNetwork(normalized);
+        // Everything-stores (Amazon, eBay, …) never get a blanket rule — a
+        // single category can't be right for them, so we don't offer
+        // "Apply to all" (the learner would refuse it anyway).
+        const isEverythingStore = isMultiCategoryRetailer(normalized);
         const amt = (t.amount_cents / 100).toLocaleString("en-US", {
           style: "currency", currency: "USD",
         });
@@ -259,22 +263,26 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
             : `${pickedCat.name} set for this transaction`,
           {
           duration: 8000,
-          action: {
-            label: actionLabel,
-            onClick: async () => {
-              try {
-                const r = await updateTransactionCategory(t.id, newCatId, true);
-                if ((r as { error?: string } | null)?.error) {
-                  toast.error("Could not apply to all");
-                  return;
-                }
-                toast.success(successMsg);
-                router.refresh();
-              } catch {
-                toast.error("Couldn't reach the server. Please try again.");
-              }
-            },
-          },
+          // Everything-stores: no "Apply to all" — a blanket category is the
+          // wrong tool. The single-row change stands.
+          action: isEverythingStore
+            ? undefined
+            : {
+                label: actionLabel,
+                onClick: async () => {
+                  try {
+                    const r = await updateTransactionCategory(t.id, newCatId, true);
+                    if ((r as { error?: string } | null)?.error) {
+                      toast.error("Could not apply to all");
+                      return;
+                    }
+                    toast.success(successMsg);
+                    router.refresh();
+                  } catch {
+                    toast.error("Couldn't reach the server. Please try again.");
+                  }
+                },
+              },
         },
         );
       }

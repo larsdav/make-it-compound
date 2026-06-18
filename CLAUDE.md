@@ -599,7 +599,13 @@ spec; these are the short enforce-in-review versions kept in always-on context.
     per-merchant via `merchant_automap_overrides` (owner-scoped), resolved in
     [lib/budget-methods/merchant-automap.ts](lib/budget-methods/merchant-automap.ts)
     (`(defaults ∪ abstain) − auto`); managed at Settings → Auto-Categorization
-    (web + mobile). Detail: [specs/budget-methods.md](specs/budget-methods.md)
+    (web + mobile). The LEDGER-category learner
+    [dbLearnCategoryRuleAndBackApply](lib/mutations/category-rule-learn.ts)
+    also refuses a blanket `category_rule` for the hardcoded everything-store
+    list (returns `false`; web hides the "Apply to all" offer, mobile copy says
+    variety stores are skipped) — but that path keys off the DEFAULT list only,
+    not the per-user override table (which governs the budget-bucket layer).
+    Detail: [specs/budget-methods.md](specs/budget-methods.md)
     §Merchant auto-map overrides.
   - **Category links are the single-dropdown unification** (migration 0098,
     `method_category_links`): an EXPLICIT ledger-category→bucket link

@@ -226,7 +226,8 @@ export default function TransactionDetailScreen() {
                 Always use this category for {t.merchantName ?? t.name}
               </Text>
               <Text className="mt-0.5 font-sans text-xs text-muted-foreground">
-                Creates a rule and re-categorizes matching transactions.
+                Creates a rule and re-categorizes matching transactions. Variety
+                stores like Amazon are skipped — assign those each time.
               </Text>
             </Pressable>
           ) : null}

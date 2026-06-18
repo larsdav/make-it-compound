@@ -16,7 +16,8 @@ const inputCls =
  * (Amazon, eBay, …) that sell across too many categories for any single budget
  * target to be right. Abstained merchants always land in the manual review
  * queue. Defaults are seeded and can be toggled back on; users can add their
- * own. (2026-06-18.)
+ * own. (2026-06-18.) Lives on its own settings page (/app/settings/auto-categorize)
+ * so the control is discoverable rather than buried at the bottom of Rules.
  */
 export default function MerchantAutomapManager({
   initial,
@@ -62,15 +63,6 @@ export default function MerchantAutomapManager({
 
   return (
     <div className="rounded-2xl border border-stone-200/70 dark:border-white/8 bg-white dark:bg-ink-800 p-5 space-y-5">
-      <div>
-        <h2 className="text-lg font-bold text-brand-black dark:text-ink-50">Never auto-categorize</h2>
-        <p className="text-sm text-gray-500 dark:text-ink-50/65 mt-1">
-          Some stores (like Amazon) sell across so many categories that no single budget
-          envelope or category is ever right. These merchants are left for you to assign
-          on each transaction instead of being guessed automatically.
-        </p>
-      </div>
-
       {/* Add a merchant */}
       <div className="flex gap-2">
         <input

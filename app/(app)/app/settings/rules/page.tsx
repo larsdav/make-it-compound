@@ -4,11 +4,9 @@ import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
 import { getHouseholdKey, getHouseholdReadScope } from "@/lib/household";
 import { analyzeRules, type AnalyzableRule } from "@/lib/categories/rule-conflicts";
+import Link from "next/link";
 import RulesManager from "./RulesManager";
-import MerchantAutomapManager from "./MerchantAutomapManager";
 import { getMethodPageContext, framedMethod } from "@/lib/budget-methods/page-context";
-import { getBudgetOwnerId } from "@/lib/budget-methods/household";
-import { listMerchantAutomapEntries } from "@/lib/budget-methods/merchant-automap";
 
 export const metadata: Metadata = { title: "Auto-Categorization Rules", robots: { index: false, follow: false } };
 
@@ -81,13 +79,11 @@ export default async function RulesPage() {
   const method = methodCtx !== null ? framedMethod(methodCtx) : null;
   const isPyf = method === "pay_yourself_first";
 
-  // The merchant auto-map overrides only affect the four mapping-based methods'
-  // auto-categorization, so only surface the manager for those.
+  // The merchant "never auto-categorize" list moved to its own settings page
+  // (/app/settings/auto-categorize) — only surface the link for the four
+  // mapping-based methods whose auto-categorization it affects.
   const MAPPING_METHODS = ["envelope", "zero_based", "fifty_thirty_twenty", "custom"];
   const showMerchantAutomap = method !== null && MAPPING_METHODS.includes(method);
-  const merchantAutomapEntries = showMerchantAutomap
-    ? await listMerchantAutomapEntries(env.DB_CORE, await getBudgetOwnerId(env, user.id)).catch(() => [])
-    : [];
 
   return (
     <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-4 py-8 space-y-6">
@@ -111,7 +107,18 @@ export default async function RulesPage() {
         categories={categories}
       />
       {showMerchantAutomap && (
-        <MerchantAutomapManager initial={merchantAutomapEntries} />
+        <Link
+          href="/app/settings/auto-categorize"
+          className="flex items-center justify-between rounded-2xl border border-stone-200/70 dark:border-white/8 bg-white dark:bg-ink-800 px-5 py-4 hover:border-brand-green/40 dark:hover:border-mint/30 transition-colors"
+        >
+          <div>
+            <p className="text-sm font-semibold text-brand-black dark:text-ink-50">Never auto-categorize</p>
+            <p className="text-sm text-gray-500 dark:text-ink-50/65 mt-0.5">
+              Choose merchants (like Amazon) that should always be assigned by hand instead of guessed.
+            </p>
+          </div>
+          <span aria-hidden className="ml-4 text-gray-400 dark:text-ink-50/45">›</span>
+        </Link>
       )}
     </div>
   );

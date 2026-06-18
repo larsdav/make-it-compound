@@ -1294,16 +1294,26 @@ queue. Implementation: `lib/merchants/variable-spend.ts`
   preference equal to the default stores NO row (revert-to-default deletes any
   override). Effective set = `(defaults ∪ abstain) − auto`, resolved against the
   `normalizeMerchant` key.
-- **Two enforcement points.** (1) Every `mapUnmapped*` partitions its unmapped
+- **Three enforcement points.** (1) Every `mapUnmapped*` partitions its unmapped
   list through `partitionAbstained` BEFORE rules/links/AI — abstained merchants
   are never auto-mapped. (2) `dbLearnMappingRuleAndBackApply` refuses to learn a
   rule or back-apply for an abstained merchant — a manual assign of one Amazon
   order stays assigned but teaches nothing and doesn't sweep its siblings.
+  (3) The LEDGER-category learner `dbLearnCategoryRuleAndBackApply`
+  ([lib/mutations/category-rule-learn.ts](../lib/mutations/category-rule-learn.ts))
+  refuses a blanket `category_rule` for the hardcoded `isMultiCategoryRetailer`
+  set and returns `false` so "Apply to all" can message honestly — the web
+  transactions row hides the offer for those merchants, mobile says variety
+  stores are skipped. (Note: enforcement (3) keys off the hardcoded default
+  list only — the per-user override table governs the budget-bucket layer, not
+  ledger category_rules.)
 - **Best-effort reads.** An override-load failure in the mapping hot path falls
   back to the hardcoded defaults (categorization still proceeds).
-- **Surfaces.** Managed at Settings → Auto-Categorization (web
-  `/app/settings/rules`, mobile `(app)/settings/rules`), shown only for the four
-  mapping-based methods. API: GET/POST `/api/settings/merchant-automap`
+- **Surfaces.** Managed on a dedicated "Never auto-categorize" settings page
+  (web `/app/settings/auto-categorize`, mobile `(app)/settings/auto-categorize`),
+  shown only for the four mapping-based methods (2026-06-18 — moved off the
+  bottom of the Rules page, which now links to it). API: GET/POST
+  `/api/settings/merchant-automap`
   (mirror) + `setMerchantAutomapAction`/`listMerchantAutomapAction` (web).
   Response shape: `merchantAutomapResponseSchema`. Audited as
   `merchant_automap.override.set`.

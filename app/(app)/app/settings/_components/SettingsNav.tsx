@@ -21,6 +21,7 @@ const ITEMS: Item[] = [
   { href: "/app/settings/billing",       label: "Billing",       match: "prefix" },
   { href: "/app/settings/categories",    label: "Categories",    match: "prefix" },
   { href: "/app/settings/rules",         label: "Rules",         match: "prefix" },
+  { href: "/app/settings/auto-categorize", label: "Never Auto-Categorize", match: "prefix" },
   { href: "/app/settings/data",          label: "Data & Privacy", match: "prefix" },
 ];
 

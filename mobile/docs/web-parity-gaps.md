@@ -85,6 +85,8 @@ socket, native push, kill switch, biometric lock.
 | Post-restore gap-review hint (dashboard "transactions need review" banner) | The gap range lives in `budget_setup.method_data` (`gap_review_from/to`), read server-side by the web RSC dashboard — no REST surface exposes it yet. Everything else about restore IS mirrored (Gap 3, 2026-06-11); add an optional field to a summary/boot response if product wants the hint on mobile |
 | Coach custom template builder + per-client override editor + methodology settings | Desktop practice-management workflows (same bucket as the coach insights dashboard above); the coach REST routes exist if product demands them on mobile |
 | Method-scoped semantic transaction search ("smart matches" affordance) | `POST /api/app/transactions/search` exists and is mobile-ready; the affordance is deferred until the web UX settles — plain FTS search is already on mobile |
+| Subscriptions: add a missing subscription (web "+ Add" merchant picker → `force_include`) | `/api/recurring/overrides` has no `force_include` op and there's no candidate-merchant list endpoint (the web picker is server-fed from 6mo of txns). Mobile can exclude / set-frequency / snooze / clear, but can't promote a merchant the detector missed. Revisit if mobile users hit it — needs a `force_include` op + a candidates endpoint |
+| Subscriptions: pin expected charge amount + tolerance (web "Edit $" → `amountOutOfBand` / "Off expected" badge) | Power-user precision feature; `/api/recurring/overrides` has no expected-amount op. The "Off expected" badge isn't rendered on mobile rows either. Low demand — revisit with the `force_include` op above if we expand the mobile override sheet |
 
 ## Notes for future changes
 

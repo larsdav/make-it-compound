@@ -73,9 +73,10 @@ export async function updateTransactionCategory(
   // household. The write path (entity-keyed vs legacy pattern-keyed, wire
   // amount binding) lives in the shared helper so the REST mirror
   // (`PATCH /api/transactions/[id]` with createRule) behaves identically.
+  let ruleLearned = false;
   if (applyToAll && category_id && canLearnRule({ rawMerchant, entityId })) {
     try {
-      await dbLearnCategoryRuleAndBackApply(core, ledger, user.id, env, {
+      ruleLearned = await dbLearnCategoryRuleAndBackApply(core, ledger, user.id, env, {
         transactionId:        id,
         categoryId:           category_id,
         rawMerchant,
@@ -111,7 +112,7 @@ export async function updateTransactionCategory(
   revalidatePath("/app/transactions");
   revalidatePath("/app/budget");
   revalidatePath("/app");
-  return { methodAssigned };
+  return { methodAssigned, ruleLearned };
 }
 
 export async function updateTransactionNote(id: string, notes: string) {

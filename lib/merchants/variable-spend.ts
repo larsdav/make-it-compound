@@ -76,10 +76,13 @@ export function isKnownVariableSpend(normalizedMerchant: string): boolean {
  * paths bind to (merchant, amount) for this set only.
  *
  * Distinct from the broader VARIABLE_SPEND_MERCHANTS list, which also
- * includes retailers (Amazon, Walmart, etc). Retailers are excluded
- * from recurring-detection but SHOULD get a single merchant-wide
- * category rule — a "Walmart → Groceries" rule that catches every
- * Walmart charge is what the user expects from "Apply to all".
+ * includes retailers (Amazon, Walmart, etc). Single-category retailers
+ * (Kroger, Whole Foods, …) are excluded from recurring-detection but SHOULD
+ * get a single merchant-wide category rule. The "everything stores"
+ * (isMultiCategoryRetailer — Amazon/eBay/Etsy/Walmart/Target) are the
+ * EXCEPTION (2026-06-18): they never get a blanket rule and never auto-map,
+ * because no one category/bucket is right for them (each order varies). See
+ * isMultiCategoryRetailer below + lib/budget-methods/merchant-automap.
  */
 const PAYMENT_NETWORK_MERCHANTS = new Set<string>([
   "PAYPAL",

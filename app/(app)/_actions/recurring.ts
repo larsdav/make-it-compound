@@ -2,11 +2,9 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { getEnvAsync } from "@/lib/cf-context";
 import { auditAction } from "@/lib/audit";
 import { toUserMessage } from "@/lib/errors";
 import { requireRequestUser } from "@/lib/auth/request-user";
-import { getHouseholdKey } from "@/lib/household";
 import { setRecurringOverride as setOverrideDb, clearRecurringOverride as clearOverrideDb, setRecurringFrequency as setFrequencyDb, setRecurringExpectedAmount as setExpectedAmountDb, setStaleSnoozed as setStaleSnoozedDb } from "@/lib/recurring-overrides";
 import { invalidateRecurringCaches } from "@/lib/recurring";
 import { getDbs, log } from "./shared";
@@ -30,7 +28,7 @@ export async function setRecurringOverride(merchantKey: string, kind: "exclude" 
   const { env } = await getDbs();
   try {
     await setOverrideDb(user.id, merchantKey, kind, env);
-    await invalidateRecurringCache(user.id, env);
+    await invalidateRecurringCaches(user.id, env);
   } catch (err) {
     return { error: toUserMessage(err) };
   }
@@ -76,7 +74,7 @@ export async function setRecurringFrequency(
   const { env } = await getDbs();
   try {
     await setFrequencyDb(user.id, merchantKey, frequency, env);
-    await invalidateRecurringCache(user.id, env);
+    await invalidateRecurringCaches(user.id, env);
   } catch (err) {
     return { error: toUserMessage(err) };
   }
@@ -121,7 +119,7 @@ export async function setRecurringExpectedAmount(
   const { env } = await getDbs();
   try {
     await setExpectedAmountDb(user.id, merchantKey, value, env);
-    await invalidateRecurringCache(user.id, env);
+    await invalidateRecurringCaches(user.id, env);
   } catch (err) {
     return { error: toUserMessage(err) };
   }
@@ -145,7 +143,7 @@ export async function clearRecurringOverride(merchantKey: string) {
   const { env } = await getDbs();
   try {
     await clearOverrideDb(user.id, merchantKey, env);
-    await invalidateRecurringCache(user.id, env);
+    await invalidateRecurringCaches(user.id, env);
   } catch (err) {
     return { error: toUserMessage(err) };
   }
@@ -205,21 +203,4 @@ export async function snoozeStaleSubscription(
   revalidatePath("/app/forecast");
   revalidatePath("/app");
   return {};
-}
-
-async function invalidateRecurringCache(userId: string, env: Awaited<ReturnType<typeof getEnvAsync>>) {
-  const d = new Date();
-  const mk = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
-  const { householdId } = await getHouseholdKey(userId, env);
-  const scopePart = householdId ? `hh:${householdId}` : userId;
-  await Promise.all([
-    env.KV_CACHE.delete(`recurring:${scopePart}:${mk}`),
-    env.KV_CACHE.delete(`bills:${scopePart}:${mk}`),
-    env.KV_CACHE.delete(`income:${scopePart}:${mk}`),
-    // Also clear any pre-scope legacy keys for this user, so the rollout
-    // doesn't leave a stale slot behind.
-    env.KV_CACHE.delete(`recurring:${userId}:${mk}`),
-    env.KV_CACHE.delete(`bills:${userId}:${mk}`),
-    env.KV_CACHE.delete(`income:${userId}:${mk}`),
-  ]);
 }

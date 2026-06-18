@@ -505,7 +505,15 @@ export async function computeRecurring(
     const key = groupKey(t);
     if (!key) continue;
     const raw = t.merchant_name_normalized || t.merchant_name || t.name;
-    const normalized = normalizeMerchant(t.merchant_name || t.name) || raw.toUpperCase();
+    // Key overrides off the SAME string we expose as `display` (bill.merchant),
+    // because that's what the subscriptions UI sends back when writing an
+    // override (exclude/frequency/expected/snooze). Deriving the key from the
+    // raw `merchant_name` instead diverges whenever Enrich's brand name
+    // (merchant_name_normalized, e.g. "Microsoft") differs from Plaid's raw
+    // merchant_name (e.g. "MICROSOFT*XBOX") — the override is then stored under
+    // one key and looked up under another, so it silently never applies
+    // (cause of the "STILL ACTIVE does nothing" bug on enrich-branded subs).
+    const normalized = normalizeMerchant(raw) || raw.toUpperCase();
     const inPrior = priorMonths.some((m) => t.date >= m.start && t.date <= m.end);
     if (!inPrior) continue;
     const monthKey = t.date.slice(0, 7);
@@ -773,7 +781,15 @@ export async function computeAllRecurring(
     const key = billGroupKey(t);
     if (!key) continue;
     const raw = t.merchant_name_normalized || t.merchant_name || t.name;
-    const normalized = normalizeMerchant(t.merchant_name || t.name) || raw.toUpperCase();
+    // Key overrides off the SAME string we expose as `display` (bill.merchant),
+    // because that's what the subscriptions UI sends back when writing an
+    // override (exclude/frequency/expected/snooze). Deriving the key from the
+    // raw `merchant_name` instead diverges whenever Enrich's brand name
+    // (merchant_name_normalized, e.g. "Microsoft") differs from Plaid's raw
+    // merchant_name (e.g. "MICROSOFT*XBOX") — the override is then stored under
+    // one key and looked up under another, so it silently never applies
+    // (cause of the "STILL ACTIVE does nothing" bug on enrich-branded subs).
+    const normalized = normalizeMerchant(raw) || raw.toUpperCase();
     const inPrior = priorMonths.some((m) => t.date >= m.start && t.date <= m.end);
     if (!inPrior) continue;
     const mk = t.date.slice(0, 7);
@@ -992,7 +1008,7 @@ export async function computeAllRecurring(
     })
     .sort((a, b) => a.typicalDay - b.typicalDay || b.typicalCents - a.typicalCents);
 
-  return enrichBillsWithPlaidStreams(heuristicBills, userId, env);
+  return enrichBillsWithPlaidStreams(heuristicBills, userId, env, overrides.staleSnoozedUntilByMerchant);
 }
 
 /**
@@ -1015,9 +1031,20 @@ async function enrichBillsWithPlaidStreams(
   bills:  RecurringBill[],
   userId: string,
   env:    CompoundEnv,
+  // User stale-snooze overrides (merchant key → YYYY-MM-DD). The user's
+  // explicit "STILL ACTIVE" assertion must beat Plaid's TOMBSTONED inference,
+  // which otherwise re-flags a snoozed bill as stale here — acute for annual
+  // subs Plaid wrongly considers ended between yearly charges.
+  staleSnoozedUntilByMerchant: Map<string, string> = new Map(),
 ): Promise<RecurringBill[]> {
   const streams = await loadPlaidStreams(userId, env);
   if (streams.length === 0) return bills;
+
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const isStaleSnoozed = (merchant: string): boolean => {
+    const until = staleSnoozedUntilByMerchant.get(normalizeMerchant(merchant));
+    return !!until && until > todayIso;
+  };
 
   const outflowStreams = streams.filter((s) => s.stream_type === "outflow");
 
@@ -1046,9 +1073,11 @@ async function enrichBillsWithPlaidStreams(
 
     matchedStreamIds.add(stream.plaid_stream_id);
 
-    // TOMBSTONED = Plaid says this subscription ended — force stale
+    // TOMBSTONED = Plaid says this subscription ended — force stale, UNLESS
+    // the user explicitly marked it still active (STILL ACTIVE → snooze). The
+    // user's assertion wins; the badge re-checks when the snooze expires.
     if (stream.status === "TOMBSTONED") {
-      return { ...bill, stale: true, plaidStatus: "UNKNOWN" as const };
+      return { ...bill, stale: isStaleSnoozed(bill.merchant) ? false : true, plaidStatus: "UNKNOWN" as const };
     }
 
     const { frequencyMonths, frequencyDays } = plaidFrequencyToFields(stream.frequency);
@@ -1092,7 +1121,8 @@ async function enrichBillsWithPlaidStreams(
       ? Math.floor((now.getTime() - lastDateMs) / 86_400_000)
       : 0;
     const expectedGapDays = frequencyDays ?? Math.max(frequencyMonths, 1) * 30;
-    const stale = daysSinceLast > expectedGapDays * 1.5;
+    const stale = daysSinceLast > expectedGapDays * 1.5
+      && !isStaleSnoozed(streamDisplayName(stream));
 
     enriched.push({
       merchant:         streamDisplayName(stream),
