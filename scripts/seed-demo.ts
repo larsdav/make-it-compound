@@ -32,6 +32,7 @@
  */
 
 import { execSync } from "child_process";
+import { createHash } from "node:crypto";
 import fs from "fs";
 import path from "path";
 import { config as loadEnv } from "dotenv";
@@ -42,11 +43,30 @@ loadEnv({ path: path.join(process.cwd(), ".env.local") });
 
 const args = process.argv.slice(2);
 const CLEAN = args.includes("--clean");
+// Review mode (2026-06-18): provisions two PASSWORD auth users — a consumer
+// with a full dataset (for the Play "App access" reviewer login + the Maestro
+// screenshot flows, which log in by password since magic link can't be
+// automated) and a coach connected to them. Distinct from the sales demo above.
+const REVIEW = args.includes("--review");
+// Target the PROD environment instead of dev (plain D1 names, no --env dev).
+// Supabase URL + service key must be provided via process.env (the prod
+// service-role key is never committed) — they override the .env.local values
+// since dotenv does not overwrite already-set process.env.
+const PROD = args.includes("--prod");
 
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
 const COACH_EMAIL = process.env.DEMO_COACH_EMAIL ?? "demo.coach@makeitcompound.com";
 const BASE_URL = process.env.DEMO_BASE_URL ?? "https://dev.makeitcompound.com";
+
+// Review-account config (used only with --review).
+const REVIEW_CONSUMER_EMAIL = process.env.REVIEW_CONSUMER_EMAIL ?? "review-consumer@makeitcompound.com";
+const REVIEW_COACH_EMAIL = process.env.REVIEW_COACH_EMAIL ?? "review-coach@makeitcompound.com";
+// Fresh, un-onboarded consumer for the onboarding-screenshot flow (shots 7–8).
+const REVIEW_ONBOARD_EMAIL = process.env.REVIEW_ONBOARD_EMAIL ?? "review-onboard@makeitcompound.com";
+const REVIEW_PASSWORD = process.env.REVIEW_PASSWORD ?? "";
+const REVIEW_CONSUMER_NAME = "Sarah Henderson"; // matches CLIENT_NAME in .maestro/screenshots-coach.yaml
+const REVIEW_CLIENT_KEY = "review"; // child-row id prefix (demo-review-*) — isolated from the sales-demo rows
 
 if (!SUPABASE_URL || !SERVICE_KEY) {
   console.error(
@@ -56,17 +76,27 @@ if (!SUPABASE_URL || !SERVICE_KEY) {
   process.exit(1);
 }
 
-// D1 dev database names (dev appends -dev per CLAUDE.md DB rules).
-const DB_CORE = "compound-core-dev";
-const DB_LEDGER = "compound-ledger-dev";
-const DB_SESSIONS = "compound-sessions-dev";
+// Service-role admin client factory — the indirection gives us a concrete
+// instance type (ReturnType) to annotate helpers with, since
+// `ReturnType<typeof createClient>` resolves to the unparameterized default.
+function createAdmin() {
+  return createClient(SUPABASE_URL!, SERVICE_KEY!, {
+    auth: { autoRefreshToken: false, persistSession: false },
+  });
+}
+type AdminClient = ReturnType<typeof createAdmin>;
+
+// D1 database names. Prod uses the plain name; dev appends -dev (CLAUDE.md DB rules).
+const DB_CORE = PROD ? "compound-core" : "compound-core-dev";
+const DB_LEDGER = PROD ? "compound-ledger" : "compound-ledger-dev";
+const DB_SESSIONS = PROD ? "compound-sessions" : "compound-sessions-dev";
 
 // ── wrangler helpers ───────────────────────────────────────────────────────--
 // NOTE: we shell out via execSync (not execFileSync of `npx`). On Windows the
 // nested npx→node→wrangler spawn under execFileSync intermittently triggers a
 // libuv "UV_HANDLE_CLOSING" assertion crash; the shell form is stable.
 function runD1File(db: string, sqlPath: string) {
-  const cmd = `npx wrangler d1 execute ${db} --remote --env dev --file "${sqlPath}" --yes`;
+  const cmd = `npx wrangler d1 execute ${db} --remote ${PROD ? "" : "--env dev"} --file "${sqlPath}" --yes`;
   try {
     execSync(cmd, { stdio: "pipe", maxBuffer: 64 * 1024 * 1024 });
   } catch (e: unknown) {
@@ -97,6 +127,14 @@ function execSql(db: string, label: string, statements: string[], required: bool
 const q = (s: string | null) => (s === null ? "NULL" : `'${s.replace(/'/g, "''")}'`);
 const n = (v: number | null) => (v === null ? "NULL" : String(Math.round(v)));
 const dollars = (d: number) => Math.round(d * 100);
+// Deterministic, valid v4-format UUID from a stable seed string. Transaction ids
+// MUST be UUIDs: GET /api/transactions/[id] validates `z.string().uuid()`, so
+// non-UUID ids (the old `demo-…-tx-N`) 400 on the detail screen even though the
+// list loads. SHA-256 → fixed UUID keeps the seed idempotent.
+function seedTxUuid(seed: string): string {
+  const h = createHash("sha256").update(seed).digest("hex");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
 
 // ── time helpers (all UTC) ─────────────────────────────────────────────────--
 const NOW = new Date();
@@ -444,7 +482,7 @@ function buildLedger(): string[] {
 
       // two biweekly paychecks (negative = inflow)
       for (const day of [1, 15]) {
-        const id = `demo-${c.key}-tx-${txN++}`;
+        const id = seedTxUuid(`${c.key}-tx-${txN++}`);
         out.push(
           `INSERT OR REPLACE INTO transactions (id, user_id, account_id, category_id, date, amount_cents, merchant_name, merchant_name_normalized, name, pending, is_manual, plaid_transaction_id, category_source)
            VALUES (${q(id)}, ${q(uid)}, ${q(`demo-${c.key}-acct-chk`)}, ${q(`demo-${c.key}-cat-income`)}, ${q(monthDate(off, day))}, ${n(-Math.round(dollars(c.monthlyIncome) / 2))}, 'Employer Payroll', 'Employer Payroll', 'DIRECT DEPOSIT - PAYROLL', 0, 0, ${q(id)}, 'system')`
@@ -459,7 +497,7 @@ function buildLedger(): string[] {
         if (off === 0 && c.bumpDiningShopping && t.slug === "shopping") catTotal *= 2.2;
         const per = catTotal / t.tx;
         for (let k = 0; k < t.tx; k++) {
-          const id = `demo-${c.key}-tx-${txN++}`;
+          const id = seedTxUuid(`${c.key}-tx-${txN++}`);
           const day = 3 + ((ti * 3 + k * 7) % 25);
           const merchant = pick(t.merchants, ti + k);
           // small deterministic jitter ±8%
@@ -474,7 +512,7 @@ function buildLedger(): string[] {
 
       // monthly transfer to savings (positive outflow, transfer category → excluded from spend)
       if (c.monthlyTransfer > 0) {
-        const id = `demo-${c.key}-tx-${txN++}`;
+        const id = seedTxUuid(`${c.key}-tx-${txN++}`);
         out.push(
           `INSERT OR REPLACE INTO transactions (id, user_id, account_id, category_id, date, amount_cents, merchant_name, merchant_name_normalized, name, pending, is_manual, plaid_transaction_id, category_source)
            VALUES (${q(id)}, ${q(uid)}, ${q(`demo-${c.key}-acct-chk`)}, ${q(`demo-${c.key}-cat-transfer`)}, ${q(monthDate(off, 16))}, ${n(dollars(c.monthlyTransfer))}, 'Transfer to Savings', 'Transfer to Savings', 'ONLINE TRANSFER TO SAVINGS', 0, 0, ${q(id)}, 'system')`
@@ -496,6 +534,212 @@ function buildSessions(coachId: string): string[] {
     );
   }
   return out;
+}
+
+// ── review-mode builders (one password consumer + a connected coach) ────────
+// Reuses the "Sarah Henderson" spec (CLIENTS[0]) but writes every row under the
+// real Supabase auth UUIDs so the accounts are actually loggable-in. Child-row
+// ids use the `demo-review-*` prefix so they never collide with the sales-demo
+// rows and `--review --clean` can target them.
+function reviewSpec(): ClientSpec {
+  return { ...CLIENTS[0]!, key: REVIEW_CLIENT_KEY, name: REVIEW_CONSUMER_NAME };
+}
+
+function buildReviewCore(consumerUid: string, coachUid: string): string[] {
+  const c = reviewSpec();
+  const out: string[] = [];
+
+  // Coach profile + approved coach_profile + active subscription.
+  out.push(
+    `INSERT OR REPLACE INTO profiles (id, full_name, role, status, onboarding_completed_at, coach_connection_code, last_active_at)
+     VALUES (${q(coachUid)}, 'Jordan Avery', 'coach', 'active', ${q(daysAgoISO(120))}, 'MIC-REV01', ${q(daysAgoISO(0))})`
+  );
+  out.push(
+    `INSERT OR REPLACE INTO coach_profiles (id, display_name, bio, specialties, email, application_status, approved_at, is_accepting_clients, client_limit)
+     VALUES (${q(coachUid)}, 'Jordan Avery, AFC®', 'Accredited Financial Counselor helping families build savings habits and pay down debt.', '["debt payoff","budgeting","first-time savers"]', ${q(REVIEW_COACH_EMAIL)}, 'approved', ${q(daysAgoISO(120))}, 1, 30)`
+  );
+  out.push(
+    `INSERT OR REPLACE INTO coach_subscriptions (id, coach_id, plan, status, client_limit, current_period_ends_at)
+     VALUES ('review-coachsub', ${q(coachUid)}, 'growth', 'active', 30, ${q(PERIOD_END_30)})`
+  );
+
+  const uid = consumerUid;
+  // Consumer profile — onboarding-complete + active so it clears the app gate
+  // (un-onboarded → onboarding wizard; no active sub → Paywall; neither is a
+  // usable screenshot).
+  out.push(
+    `INSERT OR REPLACE INTO profiles (id, full_name, role, status, onboarding_completed_at, last_active_at, monthly_income_cents, pretax_401k_cents, pretax_match_cents, pretax_hsa_cents, gross_income_cents, pretax_source, created_at)
+     VALUES (${q(uid)}, ${q(c.name)}, 'customer', 'active', ${q(daysAgoISO(200))}, ${q(daysAgoISO(c.lastActiveDays))}, ${n(dollars(c.monthlyIncome))}, ${n(dollars(c.pretax.k401))}, ${n(dollars(c.pretax.match))}, ${n(dollars(c.pretax.hsa))}, ${n(dollars(c.pretax.gross))}, 'manual', ${q(monthsAgoDate(8))})`
+  );
+  out.push(
+    `INSERT OR REPLACE INTO subscriptions (id, user_id, plan, status, current_period_ends_at)
+     VALUES ('review-sub', ${q(uid)}, 'monthly', 'active', ${q(PERIOD_END_30)})`
+  );
+  out.push(
+    `INSERT OR REPLACE INTO budget_setup (id, user_id, budget_method, setup_version, monthly_income_cents, method_data, completed_at, created_at, updated_at)
+     VALUES ('review-setup', ${q(uid)}, ${q(c.method.name)}, 1, ${n(dollars(c.monthlyIncome))}, ${q(JSON.stringify(c.method.data))}, ${q(daysAgoISO(60))}, ${q(monthsAgoDate(2))}, ${q(daysAgoISO(60))})`
+  );
+  out.push(
+    `INSERT OR REPLACE INTO coach_connections (id, customer_id, coach_id, status, invited_at, accepted_at)
+     VALUES ('review-conn', ${q(uid)}, ${q(coachUid)}, 'active', ${q(monthsAgoDate(6))}, ${q(monthsAgoDate(6))})`
+  );
+
+  const itemId = `demo-${c.key}-item`;
+  out.push(
+    `INSERT OR REPLACE INTO plaid_items (id, user_id, item_id, access_token_encrypted, institution_name, status, last_synced_at, requires_reauth_at, last_error)
+     VALUES (${q(itemId)}, ${q(uid)}, ${q(itemId)}, 'demo-encrypted-token', ${q(c.institution)}, 'active', ${q(daysAgoISO(0))}, NULL, NULL)`
+  );
+  for (const a of c.accounts) {
+    const aid = `demo-${c.key}-acct-${a.slug}`;
+    out.push(
+      `INSERT OR REPLACE INTO accounts (id, user_id, name, mask, type, subtype, institution_name, current_balance_cents, available_balance_cents, is_manual, plaid_account_id, plaid_item_id, balance_updated_at)
+       VALUES (${q(aid)}, ${q(uid)}, ${q(a.name)}, '${(1000 + a.slug.length * 7) % 10000}', ${q(a.type)}, ${q(a.subtype)}, ${q(c.institution)}, ${n(dollars(a.balance))}, ${n(dollars(a.balance))}, 0, ${q(aid)}, ${q(itemId)}, ${q(daysAgoISO(c.lastActiveDays))})`
+    );
+  }
+  const cats = clientCategories(c);
+  for (let i = 0; i < cats.length; i++) {
+    const cat = cats[i]!;
+    out.push(
+      `INSERT OR REPLACE INTO categories (id, user_id, name, kind, is_income, icon, color, sort_order)
+       VALUES (${q(cat.id)}, ${q(uid)}, ${q(cat.name)}, ${q(cat.kind)}, ${cat.isIncome}, ${q(cat.icon)}, ${q(cat.color)}, ${i})`
+    );
+  }
+  const normalScale = (c.normalSpend * 100) / TEMPLATE_TOTAL;
+  for (const t of TEMPLATE) {
+    const amt = Math.round(t.base * normalScale);
+    out.push(
+      `INSERT OR REPLACE INTO budgets (id, user_id, category_id, month, amount_cents)
+       VALUES ('demo-${c.key}-budget-${t.slug}', ${q(uid)}, ${q(`demo-${c.key}-cat-${t.slug}`)}, ${q(monthKey(0))}, ${n(amt)})`
+    );
+  }
+  for (const g of c.goals) {
+    const targetDate = g.targetMonthsOut === null
+      ? "NULL"
+      : q(new Date(Date.UTC(Y, M + g.targetMonthsOut, 15)).toISOString().slice(0, 10));
+    out.push(
+      `INSERT OR REPLACE INTO goals (id, user_id, name, type, target_amount_cents, current_amount_cents, target_date, status, emoji, created_at)
+       VALUES ('demo-${c.key}-goal-${g.slug}', ${q(uid)}, ${q(g.name)}, ${q(g.type)}, ${n(dollars(g.target))}, ${n(dollars(g.current))}, ${targetDate}, 'active', ${q(g.emoji)}, ${q(monthsAgoDate(5))})`
+    );
+  }
+  return out;
+}
+
+function buildReviewLedger(consumerUid: string): string[] {
+  const out: string[] = [];
+  const c = reviewSpec();
+  const uid = consumerUid;
+  const normalScale = (c.normalSpend * 100) / TEMPLATE_TOTAL;
+  let txN = 0;
+  for (let off = 0; off < 6; off++) {
+    const variation = off === 0 ? c.currentMult : pick(MONTH_VARIATION, off);
+    const scale = normalScale * variation;
+    for (const day of [1, 15]) {
+      const id = seedTxUuid(`${c.key}-tx-${txN++}`);
+      out.push(
+        `INSERT OR REPLACE INTO transactions (id, user_id, account_id, category_id, date, amount_cents, merchant_name, merchant_name_normalized, name, pending, is_manual, plaid_transaction_id, category_source)
+         VALUES (${q(id)}, ${q(uid)}, ${q(`demo-${c.key}-acct-chk`)}, ${q(`demo-${c.key}-cat-income`)}, ${q(monthDate(off, day))}, ${n(-Math.round(dollars(c.monthlyIncome) / 2))}, 'Employer Payroll', 'Employer Payroll', 'DIRECT DEPOSIT - PAYROLL', 0, 0, ${q(id)}, 'system')`
+      );
+    }
+    for (let ti = 0; ti < TEMPLATE.length; ti++) {
+      const t = TEMPLATE[ti]!;
+      const catTotal = t.base * scale;
+      const per = catTotal / t.tx;
+      for (let k = 0; k < t.tx; k++) {
+        const id = seedTxUuid(`${c.key}-tx-${txN++}`);
+        const day = 3 + ((ti * 3 + k * 7) % 25);
+        const merchant = pick(t.merchants, ti + k);
+        const jitter = 1 + (((ti + k) % 5) - 2) * 0.04;
+        const amt = Math.round(per * jitter);
+        out.push(
+          `INSERT OR REPLACE INTO transactions (id, user_id, account_id, category_id, date, amount_cents, merchant_name, merchant_name_normalized, name, pending, is_manual, plaid_transaction_id, category_source)
+           VALUES (${q(id)}, ${q(uid)}, ${q(`demo-${c.key}-acct-${t.slug === "housing" ? "chk" : "cc"}`)}, ${q(`demo-${c.key}-cat-${t.slug}`)}, ${q(monthDate(off, day))}, ${n(amt)}, ${q(merchant)}, ${q(merchant)}, ${q(merchant.toUpperCase())}, 0, 0, ${q(id)}, 'system')`
+        );
+      }
+    }
+    if (c.monthlyTransfer > 0) {
+      const id = seedTxUuid(`${c.key}-tx-${txN++}`);
+      out.push(
+        `INSERT OR REPLACE INTO transactions (id, user_id, account_id, category_id, date, amount_cents, merchant_name, merchant_name_normalized, name, pending, is_manual, plaid_transaction_id, category_source)
+         VALUES (${q(id)}, ${q(uid)}, ${q(`demo-${c.key}-acct-chk`)}, ${q(`demo-${c.key}-cat-transfer`)}, ${q(monthDate(off, 16))}, ${n(dollars(c.monthlyTransfer))}, 'Transfer to Savings', 'Transfer to Savings', 'ONLINE TRANSFER TO SAVINGS', 0, 0, ${q(id)}, 'system')`
+      );
+    }
+  }
+  return out;
+}
+
+function buildReviewBonus(consumerUid: string): string[] {
+  const out: string[] = [];
+  const c = reviewSpec();
+  const uid = consumerUid;
+  const monday = mostRecentMonday();
+  for (const d of c.debts) {
+    out.push(
+      `INSERT OR REPLACE INTO debts (id, user_id, name, type, balance_cents, original_balance_cents, apr_basis_points, min_payment_cents)
+       VALUES ('demo-${c.key}-debt-${d.slug}', ${q(uid)}, ${q(d.name)}, ${q(d.type)}, ${n(dollars(d.balance))}, ${n(dollars(d.original))}, ${n(d.aprPct * 100)}, ${n(dollars(d.minPayment))})`
+    );
+  }
+  const assets = c.accounts.filter((a) => a.type === "depository" || a.type === "investment").reduce((s, a) => s + a.balance, 0);
+  const debt = c.accounts.filter((a) => a.type === "credit" || a.type === "loan").reduce((s, a) => s + a.balance, 0);
+  for (let off = 5; off >= 0; off--) {
+    const growth = 1 - off * 0.02;
+    const aC = dollars(assets * growth);
+    const dC = dollars(debt * (1 + off * 0.015));
+    out.push(
+      `INSERT OR REPLACE INTO net_worth_snapshots (id, user_id, month, net_worth_cents, assets_cents, debts_cents)
+       VALUES ('demo-${c.key}-nw-${off}', ${q(uid)}, ${q(monthKey(off))}, ${n(aC - dC)}, ${n(aC)}, ${n(dC)})`
+    );
+  }
+  const comp = JSON.stringify({ spendingVsBudget: c.healthScore, savingsRate: c.healthScore, categoryConsistency: c.healthScore, engagement: 90 });
+  out.push(
+    `INSERT OR REPLACE INTO budget_health_scores (id, user_id, score, score_date, components)
+     VALUES ('demo-${c.key}-bhs', ${q(uid)}, ${c.healthScore}, ${q(monday)}, ${q(comp)})`
+  );
+  return out;
+}
+
+// Minimal un-onboarded consumer for the onboarding-screenshot flow: a profile
+// with onboarding_completed_at NULL (so the app routes it to /onboarding/welcome)
+// plus an active subscription. No budget/data — onboarding hasn't run yet.
+function buildReviewOnboardCore(onboardUid: string): string[] {
+  return [
+    `INSERT OR REPLACE INTO profiles (id, full_name, role, status, onboarding_completed_at, last_active_at, created_at)
+     VALUES (${q(onboardUid)}, 'New User', 'customer', 'active', NULL, ${q(daysAgoISO(0))}, ${q(daysAgoISO(0))})`,
+    `INSERT OR REPLACE INTO subscriptions (id, user_id, plan, status, current_period_ends_at)
+     VALUES ('review-onboard-sub', ${q(onboardUid)}, 'monthly', 'active', ${q(PERIOD_END_30)})`,
+  ];
+}
+
+function buildReviewSessions(coachUid: string, consumerUid: string): string[] {
+  return [
+    `INSERT OR REPLACE INTO coach_meeting_cadences (id, coach_id, client_id, cadence, next_session_at)
+     VALUES ('demo-${REVIEW_CLIENT_KEY}-cad', ${q(coachUid)}, ${q(consumerUid)}, 'monthly', ${q(daysAheadISO(12))})`,
+  ];
+}
+
+function buildReviewCleanup(consumerUid: string, coachUid: string, onboardUid: string): { core: string[]; ledger: string[]; sessions: string[] } {
+  const u = q(consumerUid);
+  const core = [
+    `DELETE FROM subscriptions WHERE user_id = ${q(onboardUid)}`,
+    `DELETE FROM profiles WHERE id = ${q(onboardUid)}`,
+    `DELETE FROM budget_setup WHERE user_id = ${u}`,
+    `DELETE FROM budgets WHERE user_id = ${u}`,
+    `DELETE FROM goals WHERE user_id = ${u}`,
+    `DELETE FROM debts WHERE user_id = ${u}`,
+    `DELETE FROM net_worth_snapshots WHERE user_id = ${u}`,
+    `DELETE FROM budget_health_scores WHERE user_id = ${u}`,
+    `DELETE FROM categories WHERE user_id = ${u}`,
+    `DELETE FROM accounts WHERE user_id = ${u}`,
+    `DELETE FROM plaid_items WHERE user_id = ${u}`,
+    `DELETE FROM subscriptions WHERE user_id = ${u}`,
+    `DELETE FROM coach_connections WHERE coach_id = ${q(coachUid)}`,
+    `DELETE FROM profiles WHERE id = ${u}`,
+    `DELETE FROM coach_subscriptions WHERE coach_id = ${q(coachUid)}`,
+    `DELETE FROM coach_profiles WHERE id = ${q(coachUid)}`,
+    `DELETE FROM profiles WHERE id = ${q(coachUid)}`,
+  ];
+  const ledger = [`DELETE FROM transactions WHERE user_id = ${u}`];
+  const sessions = [`DELETE FROM coach_meeting_cadences WHERE coach_id = ${q(coachUid)}`];
+  return { core, ledger, sessions };
 }
 
 // ── clean ──────────────────────────────────────────────────────────────────--
@@ -524,17 +768,88 @@ function buildCleanup(coachId: string): { core: string[]; ledger: string[]; sess
   return { core, ledger, sessions };
 }
 
+// Create an auth user with a password (or, if it already exists, reset the
+// password so the known review creds always work) and return its UUID.
+async function ensureUser(
+  admin: AdminClient,
+  email: string,
+  password: string,
+): Promise<string> {
+  const { data: created, error } = await admin.auth.admin.createUser({
+    email,
+    password,
+    email_confirm: true,
+  });
+  if (!error) return created.user.id;
+  if (!/already|registered/i.test(error.message)) {
+    throw new Error(`Failed to create user ${email}: ${error.message}`);
+  }
+  const { data: list } = await admin.auth.admin.listUsers();
+  const existing = list?.users.find((u) => u.email === email);
+  if (!existing) throw new Error(`User ${email} not found after 'already registered'.`);
+  await admin.auth.admin.updateUserById(existing.id, { password });
+  return existing.id;
+}
+
 // ── main ─────────────────────────────────────────────────────────────────────
 async function main() {
-  console.log(`\n[seed-demo] Target: DEV (${SUPABASE_URL})`);
+  console.log(`\n[seed-demo] Target: ${PROD ? "PROD ⚠️" : "DEV"} (${SUPABASE_URL})`);
   console.log(`[seed-demo] Coach email: ${COACH_EMAIL}\n`);
 
   TMP_DIR = "c:\\tmp\\seed-demo";
   fs.mkdirSync(TMP_DIR, { recursive: true });
 
-  const admin = createClient(SUPABASE_URL!, SERVICE_KEY!, {
-    auth: { autoRefreshToken: false, persistSession: false },
-  });
+  const admin = createAdmin();
+
+  // ── Review mode: password consumer + connected coach (App-review login +
+  //    Maestro screenshot flows). Distinct from the sales demo below.
+  if (REVIEW) {
+    if (!REVIEW_PASSWORD) {
+      console.error(
+        "[seed-demo] REVIEW_PASSWORD is required for --review — it sets the login\n" +
+        "password for both review accounts. e.g. REVIEW_PASSWORD=... npm run seed:review",
+      );
+      process.exit(1);
+    }
+    const consumerUid = await ensureUser(admin, REVIEW_CONSUMER_EMAIL, REVIEW_PASSWORD);
+    const coachUid = await ensureUser(admin, REVIEW_COACH_EMAIL, REVIEW_PASSWORD);
+    const onboardUid = await ensureUser(admin, REVIEW_ONBOARD_EMAIL, REVIEW_PASSWORD);
+    console.log(`[seed-demo] Review consumer: ${consumerUid}`);
+    console.log(`[seed-demo] Review coach:    ${coachUid}`);
+    console.log(`[seed-demo] Review onboard:  ${onboardUid}`);
+
+    if (CLEAN) {
+      console.log("\n[seed-demo] --review --clean: removing review rows...");
+      const { core, ledger, sessions } = buildReviewCleanup(consumerUid, coachUid, onboardUid);
+      execSql(DB_LEDGER, "clean-review-ledger", ledger, false);
+      execSql(DB_SESSIONS, "clean-review-sessions", sessions, false);
+      execSql(DB_CORE, "clean-review-core", core, false);
+      console.log("\n[seed-demo] Review clean complete. (Supabase auth users left intact.)\n");
+      return;
+    }
+
+    console.log("\n[seed-demo] Seeding review accounts...");
+    execSql(DB_CORE, "review-core", buildReviewCore(consumerUid, coachUid), true);
+    execSql(DB_LEDGER, "review-ledger", buildReviewLedger(consumerUid), true);
+    execSql(DB_CORE, "review-bonus", buildReviewBonus(consumerUid), false);
+    execSql(DB_SESSIONS, "review-sessions", buildReviewSessions(coachUid, consumerUid), false);
+    execSql(DB_CORE, "review-onboard", buildReviewOnboardCore(onboardUid), true);
+
+    console.log("\n────────────────────────────────────────────────────────────");
+    console.log(" REVIEW ACCOUNTS READY (email + password login)");
+    console.log("────────────────────────────────────────────────────────────");
+    console.log(` Consumer:  ${REVIEW_CONSUMER_EMAIL}  /  <REVIEW_PASSWORD>`);
+    console.log(`            "${REVIEW_CONSUMER_NAME}" — onboarding-complete, active sub, full data`);
+    console.log(` Coach:     ${REVIEW_COACH_EMAIL}  /  <REVIEW_PASSWORD>`);
+    console.log(`            connected to the consumer (shows 1 client on the roster)`);
+    console.log(` Onboard:   ${REVIEW_ONBOARD_EMAIL}  /  <REVIEW_PASSWORD>`);
+    console.log(`            un-onboarded — lands on /onboarding/welcome (shots 7–8)`);
+    console.log("\n Use these for the Play 'App access' reviewer note and the");
+    console.log(" .maestro screenshot flows (-e REVIEW_EMAIL=... -e REVIEW_PASSWORD=...).");
+    console.log(" Re-run with --review --clean to remove the review data.");
+    console.log("────────────────────────────────────────────────────────────\n");
+    return;
+  }
 
   // Resolve (or create) the coach auth user.
   let coachId: string;

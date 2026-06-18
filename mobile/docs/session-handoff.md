@@ -277,6 +277,48 @@ changes were needed:
     `ios.useFrameworks: "static"` (set in `app.json`). The `.p8` APNs auth key
     must be uploaded into the Firebase project's Cloud Messaging settings or iOS
     delivery fails.
+    - **Static-frameworks build fix (2026-06-18) — Expo SDK 54 / RN 0.81:**
+      under `useFrameworks: "static"` the RNFB pods compile as Clang framework
+      modules but `#include` non-modular React-Core headers (`RCTConvert.h`,
+      `RCTBridgeModule.h`, `RCTEventEmitter.h`). Two failures, in order:
+      1. First EAS build failed with "include of non-modular header inside
+         framework module 'RNFBApp.*'" (`-Werror
+         -Wnon-modular-include-in-framework-module`).
+      2. After adding `CLANG_ALLOW_NON_MODULAR_INCLUDES_IN_FRAMEWORK_MODULES =
+         YES` (via the `plugins/withFirebaseNonModularHeaders.js` post_install
+         hook), the warning was silenced but the build still failed deeper:
+         "declaration of 'RCTPromiseRejectBlock' must be imported from module
+         'RNFBApp.RNFBAppModule' before it is required" + an implicit-`int` /
+         `expected ')'` parse cascade — the React typedefs were never
+         *resolvable* as a module, only the warning was suppressed.
+      **Real fix:** `expo-build-properties` → `ios.forceStaticLinking` listing
+      EVERY RNFB pod in use (`["RNFBApp", "RNFBMessaging"]` in `app.json`). This
+      statically links those pods so the modular-header requirement disappears
+      (maintainer-validated for SDK 54/55: invertase/react-native-firebase#8657,
+      expo/expo#39742; option present in expo-build-properties 1.0.10). **Add
+      every new `@react-native-firebase/*` pod to this list** under RN 0.84+ /
+      Expo's prebuilt-core system or the cascade returns. The
+      `withFirebaseNonModularHeaders.js` CLANG hook is kept as harmless
+      belt-and-suspenders for any other framework-module pods. Native-only —
+      takes effect on a fresh prebuild/EAS build, not OTA.
+    - **Sentry source-map upload needs an auth token (2026-06-18):** after the
+      static-frameworks fix, the next iOS build failed at the very END — past
+      pods, Metro bundle, and Hermes — with `sentry-cli error: Auth token is
+      required for this request`. The `@sentry/react-native/expo` plugin runs a
+      post-bundle source-map upload that needs `SENTRY_AUTH_TOKEN`; the EAS
+      `production` env had a stale/invalid one (stored Secret, so not listed in
+      the build log's loaded-vars line). Fixed by `eas env:update
+      --variable-name SENTRY_AUTH_TOKEN --variable-environment production
+      --value <token>` (Secret visibility can't be downgraded to Sensitive —
+      update value only). Token = a Sentry auth token with `project:releases` +
+      `org:read` for org/project `make-it-compound`. No `SENTRY_ALLOW_FAILURE`
+      escape hatch is set (deliberately — a source-map upload failure should
+      fail the build loudly so crash reports stay symbolicated); if a build ever
+      needs to ship despite an upload hiccup, set `SENTRY_ALLOW_FAILURE=true`
+      (plaintext) in the production env temporarily, then remove it. **The
+      Android production build will hit the same token requirement** (the Sentry
+      plugin runs there too) — the token is already in the shared `production`
+      env, so no extra setup.
   - Both are **native changes** — effective only in a fresh dev/prod build (not
     OTA) — and **UNVERIFIED on-device**: the RN Firebase + static-frameworks iOS
     build hasn't been run yet. Server credential `FCM_SERVICE_ACCOUNT_JSON` (same

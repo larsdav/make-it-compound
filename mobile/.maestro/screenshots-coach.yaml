@@ -1,0 +1,52 @@
+# Maestro flow — coach store screenshots (shots 9–10 of app-store-metadata.md)
+#
+# Prereqs:
+#   • Same dev/preview build installed and running.
+#   • A REVIEW COACH account (role 'coach', approved profile, active coach
+#     subscription) with PASSWORD set and at least one seeded client. The
+#     `npm run seed:demo` / `seed:review` data creates named clients
+#     ("Sarah Henderson" etc.), which is why we can tap a client by name below.
+#   • Invoke with the coach creds:
+#       maestro test -e REVIEW_EMAIL=review-coach@makeitcompound.com \
+#                     -e REVIEW_PASSWORD=... .maestro/screenshots-coach.yaml
+#
+# The client row label must match the seeded client's display name; change
+# CLIENT_NAME if you seed different data.
+
+appId: com.makeitcompound.app
+env:
+  REVIEW_EMAIL: review-coach@makeitcompound.com
+  REVIEW_PASSWORD: CHANGE_ME
+  CLIENT_NAME: "Sarah Henderson"
+---
+- launchApp:
+    clearState: true
+
+# ── From the auth landing → login form → password mode ─────────────────────
+- assertVisible: "I already have an account"
+- tapOn: "I already have an account"
+- assertVisible: "Use a password instead"
+- tapOn: "Use a password instead"
+- tapOn: "Email address"
+- inputText: "${REVIEW_EMAIL}"
+- tapOn: "Password"
+- inputText: "${REVIEW_PASSWORD}"
+- tapOn: "Sign in"
+- assertVisible: "Clients"   # coach tab bar loaded
+- waitForAnimationToEnd
+
+# Open the client roster, then a specific client.
+- tapOn: "Clients"
+- waitForAnimationToEnd
+- tapOn: "${CLIENT_NAME}"
+- waitForAnimationToEnd
+
+# 10. Client dashboard (coach view)
+- takeScreenshot: 10-client-dashboard
+
+# 9. Session notes (coach view) — open the Notes section of the client.
+- tapOn:
+    text: "Notes"
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 09-session-notes

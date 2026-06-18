@@ -1,0 +1,47 @@
+# Maestro flow — onboarding store screenshots (shots 7–8 of app-store-metadata.md)
+#
+# Needs a FRESH, un-onboarded account (onboarding_completed_at IS NULL) — which
+# is mutually exclusive with the onboarding-COMPLETE account the other flows use.
+# `npm run seed:review` provisions one: review-onboard@makeitcompound.com (same
+# REVIEW_PASSWORD). On first sign-in the app routes an un-onboarded consumer
+# straight to /onboarding/welcome (before the subscription gate).
+#
+#   maestro test -e REVIEW_EMAIL=review-onboard@makeitcompound.com \
+#                 -e REVIEW_PASSWORD=... .maestro/screenshots-onboarding.yaml
+#
+# Do NOT complete the wizard — completing flips onboarding_completed_at and the
+# account stops landing here. Re-run `seed:review --clean` + `seed:review` to
+# reset if that happens.
+
+appId: com.makeitcompound.app
+env:
+  REVIEW_EMAIL: review-onboard@makeitcompound.com
+  REVIEW_PASSWORD: CHANGE_ME
+---
+- launchApp:
+    clearState: true
+
+- assertVisible: "I already have an account"
+- tapOn: "I already have an account"
+- assertVisible: "Use a password instead"
+- tapOn: "Use a password instead"
+- tapOn: "Email address"
+- inputText: "${REVIEW_EMAIL}"
+- tapOn: "Password"
+- inputText: "${REVIEW_PASSWORD}"
+- tapOn: "Sign in"
+
+# 7. Onboarding welcome (with Terms checkbox)
+- assertVisible: "Let's set up your financial picture"
+- waitForAnimationToEnd
+- takeScreenshot: 07-onboarding-welcome
+
+# Accept terms to enable the CTA, then advance to the bank-connect step.
+- tapOn: "I agree to the"
+- tapOn: "Let's go"
+- assertVisible: "Connect your bank"
+- waitForAnimationToEnd
+
+# 8. Onboarding bank connection (Plaid Link step) — screenshot BEFORE tapping
+#    connect so we don't launch the Plaid SDK / leave the wizard.
+- takeScreenshot: 08-onboarding-connect-bank

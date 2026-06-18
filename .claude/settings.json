@@ -163,7 +163,17 @@
       "mcp__plugin_playwright_playwright__browser_close",
       "WebFetch(domain:www.paddle.com)",
       "mcp__plugin_sentry_sentry__search_events",
-      "WebFetch(domain:developer.paddle.com)"
+      "WebFetch(domain:developer.paddle.com)",
+      "Read(//c/Users/micro/.maestro/tests/2026-06-18_142111/**)",
+      "Read(//c/Users/micro/.maestro/tests/2026-06-18_142953/**)",
+      "Read(//c/Users/micro/.maestro/tests/2026-06-18_143200/**)",
+      "Read(//c/Users/micro/.maestro/tests/2026-06-18_144033/**)",
+      "Read(//c/Users/micro/.maestro/tests/2026-06-18_144317/**)",
+      "Read(//c/Users/micro/.maestro/tests/2026-06-18_144528/**)",
+      "Read(//c/Users/micro/.maestro/tests/2026-06-18_144818/**)",
+      "Read(//c/Users/micro/.maestro/tests/2026-06-18_145110/**)",
+      "Read(//c/Users/micro/.maestro/tests/2026-06-18_145839/**)",
+      "Read(//c/Users/micro/.maestro/tests/2026-06-18_151707/**)"
     ],
     "additionalDirectories": [
       "c:\\make-it-compound\\app\\(admin)\\admin\\clients\\[id]",

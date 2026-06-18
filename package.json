@@ -38,6 +38,7 @@
     "test:e2e:debug": "playwright test --debug",
     "seed:e2e": "tsx e2e/seed-d1.ts",
     "seed:demo": "tsx scripts/seed-demo.ts",
+    "seed:review": "tsx scripts/seed-demo.ts --review",
     "e2e:visual": "playwright test --project=visual",
     "e2e:update-snapshots": "playwright test --project=visual --update-snapshots",
     "e2e:perf": "playwright test --project=performance --workers=1",

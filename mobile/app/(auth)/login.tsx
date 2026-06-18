@@ -87,6 +87,7 @@ export default function LoginScreen() {
         </Text>
         <Input
           ref={inputRef}
+          testID="login-email"
           label="Email address"
           autoFocus
           inputMode="email"
@@ -102,6 +103,7 @@ export default function LoginScreen() {
         {mode === "password" && (
           <View className="mt-4">
             <Input
+              testID="login-password"
               label="Password"
               secureTextEntry
               autoCapitalize="none"

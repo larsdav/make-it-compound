@@ -14,3 +14,7 @@ expo-env.d.ts
 !.env.example
 ios/
 android/
+
+# EAS-downloaded signing credentials — secrets, never commit
+credentials.json
+credentials/

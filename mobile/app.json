@@ -123,10 +123,13 @@
         "expo-build-properties",
         {
           "ios": {
-            "useFrameworks": "static"
+            "useFrameworks": "static",
+            "forceStaticLinking": ["RNFBApp", "RNFBMessaging"]
           }
         }
-      ]
+      ],
+      "./plugins/withFirebaseNonModularHeaders",
+      "./plugins/withFirebaseNotificationMetadataFix"
     ],
     "experiments": {
       "typedRoutes": true,

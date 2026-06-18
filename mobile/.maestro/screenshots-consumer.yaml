@@ -1,0 +1,96 @@
+# Maestro flow — consumer store screenshots (shots 1–6 + 11 of app-store-metadata.md)
+#
+# Prereqs:
+#   • The app (dev/preview build) installed and running on the emulator/device.
+#   • A REVIEW CONSUMER account that is onboarding-complete + subscription-active
+#     + has seeded budget/transaction/account data, with a PASSWORD set
+#     (see `npm run seed:review`). Without an active subscription the app shows
+#     the Paywall, not the tabs; without completed onboarding it redirects to
+#     the onboarding wizard — neither is a usable screenshot.
+#   • Env: set REVIEW_EMAIL / REVIEW_PASSWORD when invoking maestro, e.g.
+#       maestro test -e REVIEW_EMAIL=review-consumer@makeitcompound.com \
+#                     -e REVIEW_PASSWORD=... .maestro/screenshots-consumer.yaml
+#
+# Output: PNGs land in maestro's output dir (./<screenshot-name>.png by default,
+# or the --output dir). Resize/letterbox to the per-store pixel sizes afterward
+# (see .maestro/README.md): iOS 1290×2796, Play ≥1080 wide 9:16.
+#
+# NOTE on row-level screens (transaction detail): list rows have no stable text
+# to tap, so we tap the first row by index. If that proves flaky, add a
+# `testID="txn-row"` to the transaction row component and switch to id-based tap.
+
+appId: com.makeitcompound.app
+# REVIEW_EMAIL / REVIEW_PASSWORD come from the CLI (-e). They are NOT defaulted
+# here on purpose: in this Maestro version an inline `env:` value overrides the
+# CLI -e, so a placeholder default would win and break login.
+---
+- launchApp:
+    clearState: true
+
+# ── From the auth landing → login form → password mode ─────────────────────
+# (assertVisible waits out the cold-start splash/boot before tapping.)
+- assertVisible: "I already have an account"
+- tapOn: "I already have an account"
+- assertVisible: "Use a password instead"
+- tapOn: "Use a password instead"
+# Target the inputs by testID (the email field auto-focuses, so tapping a label
+# doesn't move focus and text lands in the wrong field).
+- tapOn:
+    id: "login-email"
+- inputText: "${REVIEW_EMAIL}"
+- tapOn:
+    id: "login-password"
+- inputText: "${REVIEW_PASSWORD}"
+# The password field's "go" action submits (onSubmitEditing → signInWithPassword).
+# Avoid `hideKeyboard` — on Android it sends BACK, which pops the login screen.
+- pressKey: Enter
+# Skeletons pulse forever, so waitForAnimationToEnd is unreliable — instead wait
+# for a piece of REAL seeded content on each screen before the screenshot.
+- assertVisible: "Home"
+
+# 1. Dashboard ("of budget" = the top progress-arc label, always in the first
+#    viewport once the dashboard data loads)
+- extendedWaitUntil:
+    visible: "of budget"
+    timeout: 30000
+- takeScreenshot: 01-dashboard
+
+# 2. Budget (plan_ahead → three-bucket band)
+- tapOn: "Budget"
+- extendedWaitUntil:
+    visible: "Your three buckets"
+    timeout: 20000
+- takeScreenshot: 02-budget
+
+# 3. Transaction list (The NYT = the most-recent seeded row, top of the list)
+- tapOn: "Transactions"
+- extendedWaitUntil:
+    visible: "The NYT"
+    timeout: 20000
+- takeScreenshot: 03-transactions
+
+# 4. Transaction detail — open the top transaction. (Seed now mints UUID tx ids
+#    so GET /api/transactions/[id], which validates z.string().uuid(), succeeds.)
+- tapOn: "The NYT"
+- extendedWaitUntil:
+    visible: "Account"
+    timeout: 30000
+- takeScreenshot: 04-transaction-detail
+- back
+
+# 5. Accounts ("Disconnect Chase" = a clean standalone node only shown once the
+#    connected institution + accounts have loaded; the account-row names are
+#    combined with mask/balance into one node and don't match individually).
+- tapOn: "Accounts"
+- extendedWaitUntil:
+    visible: "Disconnect Chase"
+    timeout: 45000
+- takeScreenshot: 05-accounts
+
+# 6. Coach tab ("Message coach" = clean standalone CTA shown once the connected
+#    coach card has loaded; the coach name renders abbreviated as "Jordan A.").
+- tapOn: "Coach"
+- extendedWaitUntil:
+    visible: "Message coach"
+    timeout: 45000
+- takeScreenshot: 06-coach
