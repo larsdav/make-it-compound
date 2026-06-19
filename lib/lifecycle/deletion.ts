@@ -262,9 +262,19 @@ export async function deleteUserD1Rows(userId: string): Promise<void> {
   // src/db/schema/sessions.sql: every table keyed on a user id belongs here,
   // or its rows (incl. coach↔client message content + financial proposals)
   // leak past account deletion.
+  // compound-ledger is a separate DB with NO cross-DB cascade (see
+  // ledger.sql header) — EVERY user-keyed ledger table must be wiped
+  // explicitly here, or its rows (financial aggregates, transfer linkage,
+  // investment holdings) leak past account deletion. Keep this set in sync
+  // with the user_id-keyed tables in src/db/schema/ledger.sql.
+  // (transactions_fts self-cleans via the transactions AFTER DELETE trigger.)
+  const ledger = ledgerForUser(userId, env);
   const ops: Array<{ label: string; run: () => Promise<unknown> }> = [
     { label: "core.profiles",            run: () => env.DB_CORE.prepare("DELETE FROM profiles WHERE id = ?").bind(userId).run() },
-    { label: "ledger.transactions",      run: () => ledgerForUser(userId, env).prepare("DELETE FROM transactions WHERE user_id = ?").bind(userId).run() },
+    { label: "ledger.transactions",      run: () => ledger.prepare("DELETE FROM transactions WHERE user_id = ?").bind(userId).run() },
+    { label: "ledger.transaction_monthly_summary", run: () => ledger.prepare("DELETE FROM transaction_monthly_summary WHERE user_id = ?").bind(userId).run() },
+    { label: "ledger.transfer_pairs",    run: () => ledger.prepare("DELETE FROM transfer_pairs WHERE user_id = ?").bind(userId).run() },
+    { label: "ledger.account_holdings",  run: () => ledger.prepare("DELETE FROM account_holdings WHERE user_id = ?").bind(userId).run() },
     { label: "sessions.session_notes",   run: () => env.DB_SESSIONS.prepare("DELETE FROM session_notes WHERE coach_id = ? OR client_id = ?").bind(userId, userId).run() },
     { label: "sessions.client_invitations", run: () => env.DB_SESSIONS.prepare("DELETE FROM client_invitations WHERE coach_id = ? OR accepted_by_user_id = ?").bind(userId, userId).run() },
     { label: "sessions.coach_action_items",     run: () => env.DB_SESSIONS.prepare("DELETE FROM coach_action_items WHERE coach_id = ? OR client_id = ?").bind(userId, userId).run() },

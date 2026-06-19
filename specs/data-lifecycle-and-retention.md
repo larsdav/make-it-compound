@@ -60,10 +60,14 @@ deletion fully erases a user; bank disconnection erases that bank's data.
   MUST be in that list** (`session_notes`, `client_invitations`,
   `coach_action_items`, `coach_messages`, `coach_goal_proposals`,
   `coach_meeting_cadences`) — each matched on `coach_id OR client_id` so the row
-  goes whether the deleted user was the coach or the client. Adding a new
-  user-keyed table to `src/db/schema/sessions.sql` (or any non-core DB) without
-  adding its DELETE here silently leaks that data past account deletion; the
-  regression test in `__tests__/lib/lifecycle/deletion.test.ts` pins the list.
+  goes whether the deleted user was the coach or the client. **Every user-keyed
+  compound-ledger table MUST likewise be in that list** (`transactions`,
+  `transaction_monthly_summary`, `transfer_pairs`, `account_holdings` — matched
+  on `user_id`; `transactions_fts` self-cleans via the `transactions` AFTER
+  DELETE trigger). Adding a new user-keyed table to `src/db/schema/sessions.sql`
+  or `src/db/schema/ledger.sql` (or any non-core DB) without adding its DELETE
+  here silently leaks that data past account deletion; the regression tests in
+  `__tests__/lib/lifecycle/deletion.test.ts` pin both lists.
 - **Bank disconnection erases that bank's data.** Revoke the Plaid token, delete
   associated transactions + account records, audit-log it.
 - **Transactions hot window is 24 months in D1; older rows live in R2** as NDJSON

@@ -69,6 +69,7 @@ let dueDeletionIds: { id: string }[] = [];
 type Call = { sql: string; bindings: unknown[] };
 let coreCalls: Call[] = [];
 let sessionsCalls: Call[] = [];
+let ledgerCalls: Call[] = [];
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -82,6 +83,7 @@ beforeEach(() => {
   dueDeletionIds = [];
   coreCalls = [];
   sessionsCalls = [];
+  ledgerCalls = [];
   mockRevoke.mockResolvedValue({ attempted: 0, revoked: 0, failed: 0 });
 
   // DB_CORE wiring
@@ -111,12 +113,22 @@ beforeEach(() => {
     });
     stmt.run.mockResolvedValue({ success: true, meta: { changes: 1 } });
   }
-  // DB_LEDGER wiring (for embedding cleanup tx id lookup)
+  // DB_LEDGER wiring — capture the cross-DB ledger wipes (and the legacy
+  // embedding cleanup tx id lookup).
   {
     const stmt = env.DB_LEDGER._stmt;
-    env.DB_LEDGER.prepare.mockReturnValue(stmt);
-    stmt.bind.mockReturnValue(stmt);
+    let lastCall: Call = { sql: "", bindings: [] };
+    env.DB_LEDGER.prepare.mockImplementation((sql: string) => {
+      lastCall = { sql, bindings: [] };
+      return stmt;
+    });
+    stmt.bind.mockImplementation((...args: unknown[]) => {
+      lastCall.bindings = args;
+      ledgerCalls.push(lastCall);
+      return stmt;
+    });
     stmt.all.mockImplementation(async () => ({ results: ledgerTxIds, meta: {}, success: true }));
+    stmt.run.mockResolvedValue({ success: true, meta: { changes: 1 } });
   }
   // DB_SESSIONS wiring — capture the cross-DB coach-table wipes.
   {
@@ -298,6 +310,29 @@ describe("deleteUserD1Rows cross-DB coverage", () => {
   it("deletes the core profile row (cascade source) and the ledger transactions", async () => {
     await deleteUserD1Rows("user-1");
     expect(coreCalls.find((c) => /DELETE FROM profiles WHERE id = \?/.test(c.sql))).toBeDefined();
+  });
+
+  // Regression: compound-ledger is a SEPARATE database with NO cross-DB
+  // cascade — so EVERY user-keyed ledger table must be wiped explicitly or its
+  // rows (financial aggregates, transfer linkage, investment holdings) leak
+  // past account deletion. Keep this list in lockstep with the user_id-keyed
+  // tables in src/db/schema/ledger.sql (transactions_fts self-cleans via the
+  // transactions AFTER DELETE trigger).
+  const EXPECTED_LEDGER_TABLES = [
+    "transactions",
+    "transaction_monthly_summary",
+    "transfer_pairs",
+    "account_holdings",
+  ];
+
+  it("wipes every user-keyed compound-ledger table", async () => {
+    await deleteUserD1Rows("user-1");
+
+    for (const table of EXPECTED_LEDGER_TABLES) {
+      const call = ledgerCalls.find((c) => new RegExp(`DELETE FROM ${table} WHERE user_id = \\?`).test(c.sql));
+      expect(call).toBeDefined();
+      expect(call!.bindings).toEqual(["user-1"]);
+    }
   });
 
   it("throws if any per-DB wipe fails so the workflow retries instead of orphaning rows", async () => {
