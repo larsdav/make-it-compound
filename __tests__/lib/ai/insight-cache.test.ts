@@ -59,12 +59,12 @@ describe("fridayWeek", () => {
 // ── key builders ─────────────────────────────────────────────────────────────
 
 describe("insightCacheKey", () => {
-  it("format is insight:<scope>:<week>", () => {
-    expect(insightCacheKey("user-abc", "2026-05-29")).toBe("insight:user-abc:2026-05-29");
+  it("format is insight:v2:<scope>:<week>", () => {
+    expect(insightCacheKey("user-abc", "2026-05-29")).toBe("insight:v2:user-abc:2026-05-29");
   });
 
   it("household scope uses hh: prefix pattern", () => {
-    expect(insightCacheKey("hh:hhhh-1234", "2026-05-29")).toBe("insight:hh:hhhh-1234:2026-05-29");
+    expect(insightCacheKey("hh:hhhh-1234", "2026-05-29")).toBe("insight:v2:hh:hhhh-1234:2026-05-29");
   });
 });
 

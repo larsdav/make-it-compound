@@ -390,31 +390,12 @@ export async function saveOnboardingAnswers(input: OnboardingAnswers) {
   if (!parsed.ok) return { error: parsed.error };
 
   const { user, db } = await requireUser();
-  const { monthlyTakeHome, biggestStress, emergencyFundStatus } = parsed.data;
+  const { biggestStress, emergencyFundStatus } = parsed.data;
 
   try {
-    await db
-      .prepare(
-        `INSERT INTO onboarding_answers
-           (id, user_id, monthly_take_home, biggest_stress, emergency_fund_status)
-         VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT(user_id) DO UPDATE SET
-           monthly_take_home     = excluded.monthly_take_home,
-           biggest_stress        = excluded.biggest_stress,
-           emergency_fund_status = excluded.emergency_fund_status`,
-      )
-      .bind(crypto.randomUUID(), user.id, monthlyTakeHome, biggestStress, emergencyFundStatus)
-      .run();
-
-    // Mirror the income figure onto profiles so existing income-aware code
-    // (analytics, debt payoff, etc.) keeps working without a join.
-    await db
-      .prepare(
-        `UPDATE profiles SET monthly_income_cents = ?,
-           updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?`,
-      )
-      .bind(monthlyTakeHome, user.id)
-      .run();
+    // Shared with the mobile REST mirror (POST /api/onboarding/answers).
+    const { dbSaveOnboardingAnswers } = await import("@/lib/mutations");
+    await dbSaveOnboardingAnswers(db, user.id, parsed.data);
   } catch (err) {
     return { error: toUserMessage(err) };
   }

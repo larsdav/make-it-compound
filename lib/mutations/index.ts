@@ -1,6 +1,8 @@
 // Barrel export for all shared DB mutation helpers.
 // Import from here to use the shared SQL helpers in Server Actions and API routes.
 
+export { dbSaveOnboardingAnswers } from "./onboarding";
+
 export {
   dbCreateAccount,
   dbRenameAccount,

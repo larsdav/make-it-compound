@@ -37,9 +37,12 @@ export function fridayWeek(d = new Date()): string {
 }
 
 /** KV key for the cached insight payload. Scoped by household when present
- *  so members share one weekly insight (AI cost paid once per household). */
+ *  so members share one weekly insight (AI cost paid once per household).
+ *  `v2` (2026-06-18): bumped to abandon entries cached before the empty-data
+ *  guard landed — those could hold fabricated spending numbers for users with
+ *  no transaction history. Old `insight:<scope>:<week>` keys expire on TTL. */
 export function insightCacheKey(scope: string, week: string): string {
-  return `insight:${scope}:${week}`;
+  return `insight:v2:${scope}:${week}`;
 }
 
 /** KV key for the per-user dismissed flag (dismissal stays per-user even when

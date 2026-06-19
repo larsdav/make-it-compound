@@ -74,8 +74,8 @@ export default function OnboardingWelcomeScreen() {
             size="lg"
             disabled={!acceptedTerms}
             onPress={() => {
-              setStep("connect-bank");
-              router.push("/onboarding/connect-bank");
+              setStep("profile");
+              router.push("/onboarding/profile");
             }}
           >
             Let&apos;s go →

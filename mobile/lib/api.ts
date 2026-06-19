@@ -88,6 +88,7 @@ import type {
   MerchantAutomapResponse,
   NotificationPreferences,
   NotificationPreferencesPatch,
+  OnboardingAnswersBody,
 } from "@compound/shared";
 import { Platform } from "react-native";
 import Constants from "expo-constants";
@@ -771,6 +772,12 @@ export const api = {
      *  Budget-method setup completion is separate (the method flows below). */
     complete: (acceptedTerms: boolean) =>
       request<Json>("/api/onboarding/complete", { method: "POST", body: { acceptedTerms } }),
+    /** Persist the profile-step survey (biggest money stress + emergency-fund
+     *  status) and mirror the income onto profiles.monthly_income_cents.
+     *  Mirrors the web wizard's saveOnboardingAnswers. Name/household/income
+     *  themselves go through PATCH /api/profile. */
+    answers: (body: OnboardingAnswersBody) =>
+      request<Json>("/api/onboarding/answers", { method: "POST", body: body as unknown as Json }),
   },
 
   // ── Budget methods (Gap 3 — REST-first surface from Sprints 1–5) ─────────

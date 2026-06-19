@@ -200,6 +200,17 @@ Rules:
   carries optional `methodName` and both clients render "Framed for your X
   budget" under the text — the standard method-badge rule for AI-generated UI.
   Payloads cached before the field simply omit it for the rest of their week.
+- **Empty-data insights MUST NOT call the model (2026-06-18).** The weekly/onboarding
+  insight prompt instructs the model to cite a *specific number*, so with no
+  spending history it FABRICATES plausible figures — a brand-new user saw "a
+  bunch of numbers that aren't his". Guard at TWO levels: `generateInsight`
+  returns null when `topCategories` is empty (covers the onboarding first-insight
+  + the method-neutral path), and `/api/insights/latest` short-circuits to the
+  deterministic `fallbackInsight` BEFORE `generateSpendingSummary` (covers the
+  method-specific generators, which would hallucinate the same way). The fallback
+  is never cached, so the real insight appears the moment transactions land. The
+  `insightCacheKey` was bumped to `v2` to abandon entries poisoned before the
+  guard (old keys expire on TTL).
 - **Monthly-report "Coach insight" is observational, not advice.** The AI-generated
   fallback (`lib/reports/monthly.ts`) is prompted to state a neutral observation
   about spending — no recommendations or directives. (A coach's own `session_notes`

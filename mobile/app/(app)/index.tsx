@@ -425,7 +425,8 @@ export default function DashboardScreen() {
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ paddingHorizontal: 16, gap: 8 }}
+          contentContainerStyle={{ paddingHorizontal: 16, gap: 8, alignItems: "center" }}
+          style={{ flexGrow: 0, height: MIN_TOUCH_TARGET }}
           className="mt-4"
         >
           {(

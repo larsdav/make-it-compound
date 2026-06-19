@@ -89,6 +89,13 @@ export async function generateInsight(
   // AI opt-out — null makes the caller render the templated fallbackInsight.
   if (await isAiOptedOut(input.userId, env)) return null;
 
+  // No spending data (brand-new user, or nothing in the last 30 days). The
+  // prompt instructs the model to cite a specific number, so with empty input
+  // it FABRICATES spending figures that read like real data (the "numbers
+  // that aren't mine" bug). Return null so the caller renders the honest,
+  // deterministic fallbackInsight instead.
+  if ((input.topCategories?.length ?? 0) === 0) return null;
+
   try {
     // Global AI-budget guard — returns null (caller renders the templated
     // fallbackInsight) without calling the model when the daily cap is hit.

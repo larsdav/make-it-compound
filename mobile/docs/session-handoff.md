@@ -385,6 +385,14 @@ changes were needed:
   `POST /api/onboarding/complete`, which REQUIRES `acceptedTerms:true` the
   first time → the welcome step has a Terms/Privacy checkbox (don't remove
   it; completion 400s without recorded acceptance).
+- **Onboarding profile step (2026-06-18):** flow is now welcome → **profile**
+  → connect-bank → method → complete. `mobile/app/onboarding/profile.tsx`
+  mirrors the web wizard's "Tell Us About Yourself" step — name (required),
+  household size, monthly income (→ PATCH /api/profile), plus the biggest-
+  money-stress + emergency-fund survey (→ POST /api/onboarding/answers, only
+  when both are answered, matching web). Survey options live in
+  `@compound/shared` `onboarding.ts`. This closed a parity gap where mobile
+  never collected name/household/survey and never wrote `onboarding_answers`.
 - **Account deletion:** typed-DELETE confirm screen calls
   `POST /api/account/delete`; the route is step-up gated (`mic-mfa-step`)
   which mobile can't satisfy yet → on 403 the screen routes users to the web

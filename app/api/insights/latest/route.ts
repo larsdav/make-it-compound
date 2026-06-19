@@ -108,6 +108,18 @@ export async function GET() {
       }));
   }
 
+  // No spending data yet (brand-new user, or no transactions in the last 30
+  // days) → never call the model. The summary prompts instruct it to cite
+  // specific numbers, so with empty input every generator (method-specific or
+  // neutral) fabricates spending figures that look like real data — a
+  // brand-new user would see "a bunch of numbers that aren't his". Serve the
+  // honest deterministic fallback instead, and don't cache it so the real AI
+  // insight kicks in as soon as transactions land.
+  if (topCategories.length === 0) {
+    const fallback = fallbackInsight(answers?.biggest_stress ?? null);
+    return NextResponse.json({ ...fallback, generatedAt: new Date().toISOString(), dismissed });
+  }
+
   // Method-aware (Sprint 3): routed to the user's budget method's summary
   // template; users without a method get the method-neutral generator.
   const generated = await generateSpendingSummary(env, user.id, {

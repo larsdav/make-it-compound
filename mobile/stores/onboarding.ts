@@ -5,7 +5,7 @@ import { create } from "zustand";
  *  POST /api/onboarding/complete sets it. Budget-method setup state is
  *  likewise server-owned (budget_setup via GET /api/budget-method). */
 
-export type OnboardingStep = "welcome" | "connect-bank" | "method" | "complete";
+export type OnboardingStep = "welcome" | "profile" | "connect-bank" | "method" | "complete";
 
 interface OnboardingState {
   step: OnboardingStep;
