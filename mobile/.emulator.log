@@ -17,7 +17,7 @@ INFO         |   Checking: hasSufficientDiskSpace
 INFO         |      Ok: Disk space requirements to run avd: `compound_pixel` are met
 INFO         | Critical: Failed to load opengl32sw (The specified module could not be found.) (:0, )
 INFO         | Warning: Software OpenGL failed. Falling back to system OpenGL. (:0, )
-INFO         | Storing crashdata in: C:\Users\micro\AppData\Local\Temp\\AndroidEmulator\emu-crash-36.5.11.db, detection is enabled for process: 8656
+INFO         | Storing crashdata in: C:\Users\micro\AppData\Local\Temp\\AndroidEmulator\emu-crash-36.5.11.db, detection is enabled for process: 6832
 INFO         | Initializing gfxstream backend
 INFO         | android_startOpenglesRenderer: gpu info
 INFO         | GPU #1
@@ -80,8 +80,8 @@ INFO         |   androidboot.vbmeta.size=6720
 INFO         |   androidboot.veritymode=enforcing
 WHPX on Windows 10.0.26200 detected.
 Windows Hypervisor Platform accelerator is operational
-netsimd I 06-19 01:55:24.743 external/netsim+/rust/daemon/src\rust_main.rs:100 - netsim artifacts path: "C:\\Users\\micro\\AppData\\Local\\Temp\\netsimd"
-netsimd I 06-19 01:55:24.743 external/netsim+/rust/daemon/src\rust_main.rs:103 - NetsimdArgs {
+netsimd I 06-19 01:57:30.031 external/netsim+/rust/daemon/src\rust_main.rs:100 - netsim artifacts path: "C:\\Users\\micro\\AppData\\Local\\Temp\\netsimd"
+netsimd I 06-19 01:57:30.031 external/netsim+/rust/daemon/src\rust_main.rs:103 - NetsimdArgs {
     fd_startup_str: None,
     no_cli_ui: true,
     no_web_ui: true,
@@ -119,12 +119,12 @@ INFO         | Monitoring duration of emulator setup.
 WARNING      | The emulator now requires a signed jwt token for gRPC access! Use the -grpc flag if you really want an open unprotected grpc port
 INFO         | Using security allow list from: C:\Users\micro\AppData\Local\Android\Sdk\emulator\lib\emulator_access.json
 WARNING      | *** Basic token auth should only be used by android-studio ***
-INFO         | The active JSON Web Key Sets can be found here: C:\Users\micro\AppData\Local\Temp\avd\running\8656\jwks\38bea4ee-536f-4775-a937-79e3ce2b1463\active.jwk
-INFO         | Scanning C:\Users\micro\AppData\Local\Temp\avd\running\8656\jwks\38bea4ee-536f-4775-a937-79e3ce2b1463 for jwk keys.
+INFO         | The active JSON Web Key Sets can be found here: C:\Users\micro\AppData\Local\Temp\avd\running\6832\jwks\04bd2f3a-7903-488c-96fb-82c697400ec1\active.jwk
+INFO         | Scanning C:\Users\micro\AppData\Local\Temp\avd\running\6832\jwks\04bd2f3a-7903-488c-96fb-82c697400ec1 for jwk keys.
 INFO         | Started GRPC server at 127.0.0.1:8554, security: Local, auth: +token
-INFO         | Advertising in: C:\Users\micro\AppData\Local\Temp\avd\running\pid_8656.ini
-INFO         | Activated packet streamer for bluetooth emulation
+INFO         | Advertising in: C:\Users\micro\AppData\Local\Temp\avd\running\pid_6832.ini
 INFO         | Successfully initialized netsim WiFi
+INFO         | Activated packet streamer for bluetooth emulation
 INFO         | Setting display: 0 configuration to: 1080x2400, dpi: 420x420 
 INFO         | setDisplayActiveConfig: id:0, 1080x2400
 INFO         | emulatorSetupEnvironment: Setting up screen background view and display layout at env:1080x2400, lcd:1080x2400
@@ -150,19 +150,27 @@ INFO         | Warning: QObject::connect:  (receiver name: 'microphonePage') (:0
 INFO         | Warning: QObject::connect: No such signal MicrophonePage::microphoneEnabledChanged() in C:/buildbot/src/googleplex-android/emu-36-5-release/external/qemu/android/android-ui/modules/aemu-ui-qt/src/android/skin/qt/extended-window.cpp:162 (:0, )
 INFO         | Warning: QObject::connect:  (sender name:   'microphonePage') (:0, )
 INFO         | Warning: QObject::connect:  (receiver name: 'ToolControls') (:0, )
-INFO         | Created extended window in 468.933ms
+INFO         | Created extended window in 544.319ms
 INFO         | Critical: UpdateLayeredWindowIndirect failed for ptDst=(144, 131), size=(300x21), dirty=(300x21 0, 0) (A device attached to the system is not functioning.) (:0, )
-INFO         | Boot completed in 17687 ms
+INFO         | Boot completed in 19526 ms
 INFO         | Increasing screen off timeout, logcat buffer size to 2M.
 INFO         | IPv4 server found: 192.168.50.203
-INFO         | Ignore IPv6 address: 38d4:bfd1:6902:0:e0c1:bfd1:6902:0
-INFO         | Ignore IPv6 address: 38d4:bfd1:6902:0:e0c1:bfd1:6902:0
-INFO         | Ignore IPv6 address: 38d4:bfd1:6902:0:e0c1:bfd1:6902:0
+INFO         | Ignore IPv6 address: 782e:f809:1402:0:201c:f809:1402:0
+INFO         | Ignore IPv6 address: 782e:f809:1402:0:201c:f809:1402:0
+INFO         | Ignore IPv6 address: 782e:f809:1402:0:201c:f809:1402:0
 INFO         | IPv4 server found: 192.168.50.203
-INFO         | Ignore IPv6 address: 38d4:bfd1:6902:0:e0c1:bfd1:6902:0
-INFO         | Ignore IPv6 address: 38d4:bfd1:6902:0:e0c1:bfd1:6902:0
-INFO         | Ignore IPv6 address: 38d4:bfd1:6902:0:e0c1:bfd1:6902:0
+INFO         | Ignore IPv6 address: 782e:f809:1402:0:201c:f809:1402:0
+INFO         | Ignore IPv6 address: 782e:f809:1402:0:201c:f809:1402:0
+INFO         | Ignore IPv6 address: 782e:f809:1402:0:201c:f809:1402:0
 INFO         | IPv4 server found: 192.168.50.203
-INFO         | Ignore IPv6 address: 38d4:bfd1:6902:0:e0c1:bfd1:6902:0
-INFO         | Ignore IPv6 address: 38d4:bfd1:6902:0:e0c1:bfd1:6902:0
-INFO         | Ignore IPv6 address: 38d4:bfd1:6902:0:e0c1:bfd1:6902:0
+INFO         | Ignore IPv6 address: 782e:f809:1402:0:201c:f809:1402:0
+INFO         | Ignore IPv6 address: 782e:f809:1402:0:201c:f809:1402:0
+INFO         | Ignore IPv6 address: 782e:f809:1402:0:201c:f809:1402:0
+INFO         | Critical: UpdateLayeredWindowIndirect failed for ptDst=(144, 131), size=(300x21), dirty=(300x21 0, 0) (A device attached to the system is not functioning.) (:0, )
+INFO         | Wait for emulator (pid 6832) 20 seconds to shutdown gracefully before kill;you can set environment variable ANDROID_EMULATOR_WAIT_TIME_BEFORE_KILL(in seconds) to change the default value (20 seconds)
+
+INFO         | Saving with gfxstream=1
+INFO         | Saving snapshot 'default_boot' using 822 ms
+INFO         | Wait for emulator (pid 6832) 20 seconds to shutdown gracefully before kill;you can set environment variable ANDROID_EMULATOR_WAIT_TIME_BEFORE_KILL(in seconds) to change the default value (20 seconds)
+
+WARNING      | Netsim Wifi localhost:59632 is gone due to CANCELLED

@@ -279,6 +279,20 @@ async function runBillReminders(userId: string, runDate: string, env: FanoutEnv)
 // runDailyCron.retryTransferPairing.
 
 async function runTransferPairing(userId: string, env: FanoutEnv): Promise<void> {
+  // The producer scans `transactions` in DB_LEDGER, a separate D1 DB from
+  // `profiles`/`categories` (DB_CORE) — account deletion can't FK-cascade
+  // across databases, so an orphaned user (profile gone, ledger rows linger)
+  // can surface here. ensureSystemCategories would then fail the
+  // categories→profiles FK and the message would retry forever into the DLQ.
+  // Skip orphans instead.
+  const profile = await env.DB_CORE
+    .prepare("SELECT 1 FROM profiles WHERE id = ? LIMIT 1")
+    .bind(userId)
+    .first();
+  if (!profile) {
+    log.info("transfer_pairing_skipped_orphan", { userId });
+    return;
+  }
   const { runPairingForUser } = await import("@/lib/plaid/sync");
   await runPairingForUser(userId, env as unknown as Parameters<typeof runPairingForUser>[1]);
 }

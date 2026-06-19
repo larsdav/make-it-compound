@@ -803,7 +803,13 @@ export async function sendCoachActivationReminderEmail(input: {
     // /coach/onboarding would 404.
     `${SITE_URL}/login?next=${encodeURIComponent("/coach/onboarding")}`,
     "Choose your plan",
-    `coach-activation-reminder/${input.email}`,
+    // Date-scoped, NOT just `/${email}`: the body embeds `daysApproved`, which
+    // increments daily. The KV "once-ever" marker is written only after a
+    // successful send, so a lost/failed send leaves the coach a candidate the
+    // next day — a stable key would then collide at Resend ("idempotency key
+    // used but request body modified"). A per-day key makes same-day retries
+    // truly idempotent (identical body) and the next day a fresh request.
+    `coach-activation-reminder/${input.email}/${new Date().toISOString().slice(0, 10)}`,
   );
 }
 
