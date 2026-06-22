@@ -54,6 +54,36 @@ export interface EnvelopeMappingResult {
   confidence: number;
 }
 
+/**
+ * Why a confident-mapping pass produced what it did — lets the caller tell a
+ * benign all-"none" batch (sparse envelopes that genuinely don't cover the
+ * spend) from real model degradation (valid-id picks rejected only for low
+ * confidence, or garbage ids). Counts only the transactions actually sent to
+ * the model (after the MAX_PER_CALL cap). No merchant data — safe to log.
+ */
+export interface EnvelopeMappingStats {
+  attempted: number;
+  mapped: number;
+  /** Model confidently abstained ("none"/empty id) — benign. */
+  none: number;
+  /** Valid envelope id, but confidence < threshold. */
+  belowThreshold: number;
+  /** Non-empty id that is neither "none" nor a real envelope. */
+  invalidId: number;
+  /** Model never returned this row at all. */
+  missing: number;
+}
+
+type EnvelopeMiss = "none" | "belowThreshold" | "invalidId";
+
+/** Classify a transaction the model did NOT confidently map. Called only in
+ *  the miss branch, so a valid id here means it was rejected for low confidence. */
+function classifyMiss(rawEnvelopeId: string | null, validIds: Set<string>): EnvelopeMiss {
+  if (!rawEnvelopeId || rawEnvelopeId.trim().toLowerCase() === "none") return "none";
+  if (!validIds.has(rawEnvelopeId)) return "invalidId";
+  return "belowThreshold";
+}
+
 function chunk<T>(arr: T[], size: number): T[][] {
   const out: T[][] = [];
   for (let i = 0; i < arr.length; i += size) out.push(arr.slice(i, i + size));
@@ -69,24 +99,32 @@ export async function mapTransactionsToEnvelopes(
   env: CompoundEnv,
   transactions: EnvelopePromptTxn[],
   envelopes: EnvelopePromptBucket[],
-): Promise<{ results: Map<string, EnvelopeMappingResult>; aiRan: boolean }> {
+): Promise<{ results: Map<string, EnvelopeMappingResult>; aiRan: boolean; stats: EnvelopeMappingStats }> {
   // aiRan distinguishes "the model ran and produced a confident-free result"
   // (a real degradation signal) from "the model never ran" — budget exhausted
   // or every batch threw (already logged as batch_failed). The caller gates
   // the Gap-7 ai_confidence_degradation alert on it to avoid false positives.
   const results = new Map<string, EnvelopeMappingResult>();
   for (const t of transactions) results.set(t.id, { envelopeId: null, confidence: 0 });
-  if (transactions.length === 0 || envelopes.length === 0) return { results, aiRan: false };
+  const emptyStats: EnvelopeMappingStats = {
+    attempted: 0, mapped: 0, none: 0, belowThreshold: 0, invalidId: 0, missing: 0,
+  };
+  if (transactions.length === 0 || envelopes.length === 0) {
+    return { results, aiRan: false, stats: emptyStats };
+  }
 
   if (await aiBudgetExhausted(env)) {
     log.warn("budget_exhausted_skip", { skipped: transactions.length });
-    return { results, aiRan: false };
+    return { results, aiRan: false, stats: emptyStats };
   }
 
   let aiRan = false;
 
   const toMap = transactions.slice(0, MAX_PER_CALL);
   const validIds = new Set(envelopes.map((e) => e.id));
+  // Why each attempted row was NOT confidently mapped — keyed by txn id so the
+  // caller can distinguish a benign "none"-heavy batch from real degradation.
+  const misses = new Map<string, EnvelopeMiss>();
   const batches = chunk(toMap, BATCH_SIZE);
   await recordAiCalls(env, batches.length);
 
@@ -109,8 +147,10 @@ export async function mapTransactionsToEnvelopes(
         if (!id || !results.has(id)) continue;
         if (envelopeId && validIds.has(envelopeId) && confidence >= CONFIDENCE_THRESHOLD) {
           results.set(id, { envelopeId, confidence });
+          misses.delete(id);
         } else {
           results.set(id, { envelopeId: null, confidence });
+          misses.set(id, classifyMiss(envelopeId, validIds));
         }
       }
     } catch (err) {
@@ -120,7 +160,17 @@ export async function mapTransactionsToEnvelopes(
     }
   }));
 
-  return { results, aiRan };
+  const stats: EnvelopeMappingStats = {
+    attempted: toMap.length, mapped: 0, none: 0, belowThreshold: 0, invalidId: 0, missing: 0,
+  };
+  for (const t of toMap) {
+    if (results.get(t.id)?.envelopeId) { stats.mapped++; continue; }
+    const miss = misses.get(t.id);
+    if (miss) stats[miss]++;
+    else stats.missing++; // model never returned this row
+  }
+
+  return { results, aiRan, stats };
 }
 
 /**
@@ -173,7 +223,7 @@ export async function mapUnmappedTransactions(
   // AI opt-out (Privacy Policy §9) — transactions stay unmapped for manual review.
   const inserts: Array<{ transactionId: string; envelopeId: string }> = [];
   if (remaining.length > 0 && !(await isAiOptedOut(userId, env))) {
-    const { results: mapped, aiRan } = await mapTransactionsToEnvelopes(
+    const { results: mapped, aiRan, stats } = await mapTransactionsToEnvelopes(
       env,
       remaining.map((t) => ({ id: t.id, merchant: t.merchant, amountCents: t.amountCents })),
       envelopes.map((e) => ({ id: e.id, name: e.name })),
@@ -183,14 +233,29 @@ export async function mapUnmappedTransactions(
       if (r.envelopeId) inserts.push({ transactionId: txnId, envelopeId: r.envelopeId });
     }
     // Systemic-degradation signal (Gap 7): a sizeable pass where the model RAN
-    // but NOTHING met the confidence threshold points at the prompt/model
-    // failing wholesale. Gated on aiRan so budget-exhaustion and total batch
-    // failure (already logged as budget_exhausted_skip / batch_failed) don't
-    // masquerade as degradation. Grouped per method in Sentry. (No merchants — PII.)
-    if (aiRan && remaining.length >= 10 && inserts.length === 0) {
+    // but mapped NOTHING points at the prompt/model failing wholesale. Gated on
+    // aiRan so budget-exhaustion and total batch failure (already logged as
+    // budget_exhausted_skip / batch_failed) don't masquerade as degradation.
+    // Crucially we also require that the model TRIED to map — valid-id picks it
+    // rejected only for low confidence, or garbage ids — rather than confidently
+    // abstaining ("none"). A user with sparse envelopes legitimately produces an
+    // all-"none" batch; that is NOT degradation and must stay quiet (it was the
+    // false-positive firing this alert before 2026-06-22). Grouped per method in
+    // Sentry. (Counts only — no merchant data.)
+    const rejected = stats.belowThreshold + stats.invalidId;
+    if (
+      aiRan && stats.mapped === 0 && stats.attempted >= 10 &&
+      rejected >= Math.ceil(stats.attempted / 2)
+    ) {
       log.error("ai_confidence_degradation", {
-        userId, attempted: remaining.length,
-        err: new Error("envelope mapping pass wrote 0 mappings"),
+        userId,
+        attempted: stats.attempted,
+        rejected,
+        none: stats.none,
+        belowThreshold: stats.belowThreshold,
+        invalidId: stats.invalidId,
+        missing: stats.missing,
+        err: new Error("envelope mapping pass rejected every confident pick"),
         fingerprint: ["ai_confidence_degradation", "envelope"],
       });
     }

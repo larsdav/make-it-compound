@@ -1275,6 +1275,43 @@ entity → pattern+amount → pattern-wide with payment-network gating).
   null` (zero-based + envelope; 50/30/20 and custom have no per-txn event)
   — the measure of how much manual review the feature eliminates.
 
+### Returning to a method — re-onboard stickiness (2026-06-22)
+
+Leaving a method and later returning must keep transactions stuck to the
+structure. Two return paths:
+
+- **Restore** (Sprint 5) un-archives the prior completed setup; structure was
+  never deleted, so ids — and therefore mappings, envelope carries, rules,
+  links — come back intact.
+- **Fresh re-onboard** (the user re-runs the onboarding screen instead of
+  restoring) goes through the method's clean-replace. This path USED to
+  `DELETE` the structure and re-`INSERT` it with fresh UUIDs, which dropped
+  every mapping AND silently **orphaned** `method_mapping_rules` +
+  `method_category_links` — their `target_id` still pointed at the deleted
+  bucket/category, so the lazy mapper's "dead target → AI fallthrough" guard
+  discarded 100% of the user's learned rules and re-guessed every transaction
+  (gas/electric/life-insurance → Entertainment: the 2026-06-22 incident on the
+  founder's own envelope budget).
+
+**Contract:** the id-keyed clean-replaces (`dbReplaceEnvelopes`,
+`dbReplaceZeroBasedCategories`) **RECONCILE by name** — an incoming
+bucket/category whose name matches an existing one (case/whitespace-insensitive,
+soft-deleted rows revived, live preferred over a soft-deleted duplicate) REUSES
+that row's id, so mappings, carries, rules, and links stay bound. Only genuinely
+dropped names are deleted (mappings/ledger cascade), and the now-dangling
+rules/links are pruned in the same atomic batch via
+`pruneOrphanMappingTargetsStmts` so an orphan can never silently accumulate
+again. A brand-new user has no existing rows → reconcile degenerates to a plain
+insert (first-time onboarding unchanged). The pure planner
+`planStructureReconcile` (`lib/budget-methods/structure-reconcile.ts`) is unit-
+tested for the "same name → same id" guarantee.
+
+`fifty_thirty_twenty` and `custom` need no reconcile: 50/30/20 mapping targets
+are the fixed literals `needs|wants|savings` (never regenerated), and custom
+targets are template-derived snapshot bucket ids that stay stable across a
+re-snapshot (template divergence is the separate Gap-11 "surfaced, not
+auto-healed" path).
+
 ### Merchant auto-map overrides (migration 0105, 2026-06-18)
 
 Some merchants ("everything stores" — Amazon, eBay, Etsy, Walmart, Target)
@@ -1615,7 +1652,7 @@ accept a `fingerprint: string[]` field that overrides stack-trace grouping
 | Completed setup with unsupported `budget_method` | Dashboard "needs to be reset" card → settings change flow (the repair path; the picker would bounce a completed setup) | Yes — `['method_not_implemented', method]` |
 | `MethodNotImplementedError` in AI summaries | Session prep: 503 `ai_unavailable` → "Unable to generate prep" + retry; consumer surfaces: neutral fallback | Yes — `['method_not_implemented', method]` |
 | AI summary generation fails | Consumer: quiet `AIUnavailableCard` (auto-retries next load); coach slide-over: retry variant | Yes — `['ai_summary_failure', method]` |
-| AI mapping pass writes 0 of ≥10 candidates **and the model ran** (`aiRan`) | Existing "Needs a category" manual list | Yes — `['ai_confidence_degradation', method]` (systemic prompt-degradation signal). NOT fired on budget-exhaustion skip or total batch failure — those are `budget_exhausted_skip` / `batch_failed` |
+| AI mapping pass writes 0 of ≥10 candidates **and the model ran** (`aiRan`) | Existing "Needs a category" manual list | Yes — `['ai_confidence_degradation', method]` (systemic prompt-degradation signal). NOT fired on budget-exhaustion skip or total batch failure — those are `budget_exhausted_skip` / `batch_failed`. **Envelope (2026-06-22):** additionally requires the rejected picks (`belowThreshold + invalidId` from the mapper's `stats`) ≥ half the attempted rows, so a confident all-`"none"` batch from sparse envelopes stays quiet (was the prior false-positive) |
 | Zero-based setup complete but 0 categories | `SetupIncompleteSection` ("finish your setup") in place of the method section | Yes — integrity (only when completed) |
 | Custom template missing mid-onboarding (coach connected) | `TemplateUnavailable` full screen, "Message your coach" CTA (no silent bounce to the picker; no-coach still redirects) | Yes — coachId + clientId |
 | Custom summary 404 for a completed custom client | Dashboard `TemplateUnavailable`; coach roster shows the "Custom template missing — action needed" badge (derived: method custom + setupComplete + no custom rollup) | Yes — coachId + clientId |

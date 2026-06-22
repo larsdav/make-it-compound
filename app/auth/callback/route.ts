@@ -69,8 +69,15 @@ export async function GET(request: NextRequest) {
     const verifierPrefix = verifierEntry?.value?.slice(0, 8) ?? "";
     const errorId = crypto.randomUUID().slice(0, 8);
     const supabaseErr = error as { status?: number; code?: string; name?: string; message?: string };
-    log.error("exchange_code_failed", {
+    const cause = classifyExchangeFailure(supabaseErr.message ?? "", sbCookies);
+    // Expired / already-used links are routine user behavior (clicked a stale
+    // link) — log at `warn` (tail only) so they don't raise a Sentry Issue.
+    // The PKCE-specific causes (cross_browser / state_lost / invalid) stay at
+    // `error`: they carry the verifier diagnostics added for incident triage.
+    const logAt = cause === "link_expired" || cause === "link_already_used" ? log.warn : log.error;
+    logAt("exchange_code_failed", {
       errorId,
+      cause,
       message: supabaseErr.message,
       code:    supabaseErr.code ?? null,
       status:  supabaseErr.status ?? null,
@@ -89,11 +96,10 @@ export async function GET(request: NextRequest) {
       ua:          request.headers.get("user-agent")?.slice(0, 120) ?? null,
     });
 
-    // Classify the failure so the user-facing page can show something
-    // actionable instead of the generic "expired or already used" message.
-    // The mapping is intentionally narrow — we don't want to leak provider
+    // `cause` (classified above) drives the user-facing page so it can show
+    // something actionable instead of the generic "expired or already used"
+    // message. The mapping is intentionally narrow — we don't leak provider
     // internals, just give the user one concrete next step.
-    const cause = classifyExchangeFailure(supabaseErr.message ?? "", sbCookies);
     const redirectUrl = new URL("/login", origin);
     redirectUrl.searchParams.set("error", cause);
     redirectUrl.searchParams.set("eid", errorId);

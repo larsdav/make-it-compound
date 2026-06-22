@@ -814,13 +814,17 @@ export async function sendCoachActivationReminderEmail(input: {
     // /coach/onboarding would 404.
     `${SITE_URL}/login?next=${encodeURIComponent("/coach/onboarding")}`,
     "Choose your plan",
-    // Date-scoped, NOT just `/${email}`: the body embeds `daysApproved`, which
-    // increments daily. The KV "once-ever" marker is written only after a
-    // successful send, so a lost/failed send leaves the coach a candidate the
-    // next day — a stable key would then collide at Resend ("idempotency key
-    // used but request body modified"). A per-day key makes same-day retries
-    // truly idempotent (identical body) and the next day a fresh request.
-    `coach-activation-reminder/${input.email}/${new Date().toISOString().slice(0, 10)}`,
+    // Keyed on `daysApproved` — the ONE thing that varies the body — NOT the
+    // calendar date. The KV "once-ever" marker is written only after a
+    // successful send, so a lost/failed send leaves the coach a candidate again.
+    // A per-CALENDAR-DAY key collided because `daysApproved` rolls over at the
+    // coach's `approved_at` time-of-day, not UTC midnight: two attempts within
+    // one UTC day (the cron runs ~02:00 UTC, plus queue retries) could straddle
+    // the increment, producing the SAME key with a DIFFERENT body ("idempotency
+    // key used but request body modified"). Keying on `daysApproved` makes every
+    // retry with the same body truly idempotent, and a genuinely new body (the
+    // next day's higher count) a fresh, non-colliding request.
+    `coach-activation-reminder/${input.email}/${input.daysApproved}`,
   );
 }
 

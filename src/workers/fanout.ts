@@ -294,7 +294,19 @@ async function runTransferPairing(userId: string, env: FanoutEnv): Promise<void>
     return;
   }
   const { runPairingForUser } = await import("@/lib/plaid/sync");
-  await runPairingForUser(userId, env as unknown as Parameters<typeof runPairingForUser>[1]);
+  try {
+    await runPairingForUser(userId, env as unknown as Parameters<typeof runPairingForUser>[1]);
+  } catch (err) {
+    // The pre-check above reads DB_CORE, which can serve a STALE replica that
+    // still shows a just-deleted profile; the categories→profiles INSERT then
+    // hits the primary and fails the FK. This is the same orphan case — ack and
+    // move on instead of retrying forever into the DLQ. Re-throw anything else.
+    if (err instanceof Error && /FOREIGN KEY constraint failed/i.test(err.message)) {
+      log.info("transfer_pairing_skipped_orphan_race", { userId });
+      return;
+    }
+    throw err;
+  }
 }
 
 // ── coach_activation_reminder ──────────────────────────────────────────────

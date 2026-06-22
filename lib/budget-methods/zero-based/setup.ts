@@ -16,6 +16,7 @@ import type { CompoundEnv } from "@/lib/db/env";
 import { ledgerForUser } from "@/lib/db/ledger";
 import { getCashflowExcludedCategoryIdsForUsers, transferExclusionClause, budgetSpendExclusionClause } from "@/lib/categories/system";
 import { dbUpsertBudgetSetup } from "@/lib/budget-methods/setup";
+import { planStructureReconcile, pruneOrphanMappingTargetsStmts } from "@/lib/budget-methods/structure-reconcile";
 
 export interface ZeroBasedCategoryRow {
   id: string;
@@ -49,28 +50,69 @@ export async function dbListZeroBasedCategories(
 }
 
 /**
- * Clean replace of the user's zero-based categories in one D1 batch.
- * NOTE: mappings cascade-delete with their category — this is only called
- * from the (pre-completion) onboarding flow and force_reset, where dropping
- * mappings is the intended outcome. Mid-month category edits will need a
- * diff-based update instead (deferred with the reassign feature).
+ * Reconciling replace of the user's zero-based categories in one D1 batch —
+ * onboarding flow + force_reset (pre-completion). An incoming category whose
+ * NAME matches an existing one REUSES that category's id (and un-soft-deletes
+ * it), so its transaction mappings (which cascade-delete with the category),
+ * mapping rules, and category links stay bound — transactions "stick" when a
+ * user leaves the method and returns (a blind delete+re-insert regenerated
+ * category ids and orphaned every learned rule/link: the 2026-06-22 envelope
+ * incident, same shape here). Only categories dropped by name are deleted
+ * (mappings cascade; dangling rules/links pruned). A brand-new user has no
+ * existing rows, so this degenerates to a plain insert.
+ *
+ * Mid-month category edits will need a diff-based update instead (deferred
+ * with the reassign feature).
  */
 export async function dbReplaceZeroBasedCategories(
   db: D1Queryable,
   userId: string,
   categories: Array<{ name: string; categoryGroup: string; monthlyBudgetCents: number; sortOrder: number }>,
 ): Promise<number> {
-  const stmts = [
-    db.prepare(`DELETE FROM zero_based_categories WHERE user_id = ?`).bind(userId),
-    ...categories.map((c) =>
-      db
-        .prepare(
-          `INSERT INTO zero_based_categories (id, user_id, name, category_group, monthly_budget_cents, sort_order)
-           VALUES (?, ?, ?, ?, ?, ?)`,
-        )
-        .bind(crypto.randomUUID(), userId, c.name, c.categoryGroup, c.monthlyBudgetCents, c.sortOrder),
-    ),
-  ];
+  // Existing categories incl. soft-deleted, so a returning user's same-named
+  // categories reuse their ids rather than minting fresh ones.
+  const { results: existing } = await db
+    .prepare(`SELECT id, name, deleted_at FROM zero_based_categories WHERE user_id = ?`)
+    .bind(userId)
+    .all<{ id: string; name: string; deleted_at: string | null }>();
+
+  const plan = planStructureReconcile(
+    (existing ?? []).map((r) => ({ id: r.id, name: r.name, deletedAt: r.deleted_at })),
+    categories.map((c) => c.name),
+    () => crypto.randomUUID(),
+  );
+  const keptIds = plan.assignedIds;
+  const reused = new Set(plan.reusedIds);
+
+  const stmts = categories.map((c, i) => {
+    const id = keptIds[i]!; // one assigned id per incoming category, same order
+    return reused.has(id)
+      ? db
+          .prepare(
+            `UPDATE zero_based_categories
+             SET name = ?, category_group = ?, monthly_budget_cents = ?, sort_order = ?,
+                 deleted_at = NULL
+             WHERE id = ? AND user_id = ?`,
+          )
+          .bind(c.name, c.categoryGroup, c.monthlyBudgetCents, c.sortOrder, id, userId)
+      : db
+          .prepare(
+            `INSERT INTO zero_based_categories (id, user_id, name, category_group, monthly_budget_cents, sort_order)
+             VALUES (?, ?, ?, ?, ?, ?)`,
+          )
+          .bind(id, userId, c.name, c.categoryGroup, c.monthlyBudgetCents, c.sortOrder);
+  });
+
+  // Remove dropped categories (their mappings cascade) and prune the
+  // now-dangling rules/links so an orphan can never silently linger.
+  const ph = keptIds.map(() => "?").join(",");
+  const notInId = keptIds.length ? ` AND id NOT IN (${ph})` : "";
+  stmts.push(
+    db.prepare(`DELETE FROM zero_based_transaction_mappings WHERE user_id = ?${keptIds.length ? ` AND category_id NOT IN (${ph})` : ""}`).bind(userId, ...keptIds),
+    db.prepare(`DELETE FROM zero_based_categories WHERE user_id = ?${notInId}`).bind(userId, ...keptIds),
+    ...pruneOrphanMappingTargetsStmts(db, userId, "zero_based", keptIds),
+  );
+
   await db.batch(stmts);
   return categories.reduce((sum, c) => sum + c.monthlyBudgetCents, 0);
 }

@@ -64,6 +64,19 @@ function classifyConfirmFailure(message: string): string {
   return "link_invalid";
 }
 
+/**
+ * Causes that are routine, user/client-side conditions — NOT server faults.
+ * A user clicking a stale or already-consumed link is expected behavior, so
+ * these log at `warn` (kept in Workers tail for triage) instead of `error`
+ * (which forwards to Sentry as an Issue). Mirrors the "401s are routine
+ * expiry, never reported" convention. Anything else (`link_invalid` /
+ * unrecognized) still raises a Sentry Issue so genuine breakage is visible.
+ */
+const ROUTINE_CONFIRM_CAUSES: ReadonlySet<string> = new Set([
+  "link_expired",
+  "link_already_used",
+]);
+
 export async function GET(request: NextRequest) {
   const { searchParams, origin } = new URL(request.url);
   const tokenHash = searchParams.get("token_hash");
@@ -83,8 +96,12 @@ export async function GET(request: NextRequest) {
   if (error) {
     const errorId = crypto.randomUUID().slice(0, 8);
     const supabaseErr = error as { status?: number; code?: string; name?: string; message?: string };
-    log.error("verify_otp_failed", {
+    const cause = classifyConfirmFailure(supabaseErr.message ?? "");
+    // Routine (expired / already-used) → warn (tail only); unexpected → error (Sentry Issue).
+    const logAt = ROUTINE_CONFIRM_CAUSES.has(cause) ? log.warn : log.error;
+    logAt("verify_otp_failed", {
       errorId,
+      cause,
       message: supabaseErr.message,
       code:    supabaseErr.code ?? null,
       status:  supabaseErr.status ?? null,
@@ -94,7 +111,6 @@ export async function GET(request: NextRequest) {
       ua: request.headers.get("user-agent")?.slice(0, 120) ?? null,
     });
 
-    const cause = classifyConfirmFailure(supabaseErr.message ?? "");
     const redirectUrl = new URL("/login", origin);
     redirectUrl.searchParams.set("error", cause);
     redirectUrl.searchParams.set("eid", errorId);

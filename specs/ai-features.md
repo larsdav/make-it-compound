@@ -158,7 +158,14 @@ Rules:
   on `aiRan` so a budget-exhausted skip (`budget_exhausted_skip` warn) or a
   total batch failure (already logged as `batch_failed`) does not masquerade
   as confidence degradation — degradation means "ran but nothing cleared the
-  threshold." The `fingerprint` log field is honored by
+  threshold." **Envelope refinement (2026-06-22):** the envelope mapper also
+  returns a `stats` breakdown (`mapped`/`none`/`belowThreshold`/`invalidId`/
+  `missing`) and fires the alert ONLY when the rejected picks
+  (`belowThreshold + invalidId`) are at least half the attempted rows — i.e.
+  the model TRIED to map and we discarded its picks. A batch the model
+  confidently abstained on (sparse envelopes → all `"none"`) is benign and
+  stays quiet; the old count-only rule false-fired on it (the 2026-06-22
+  envelope incident). The `fingerprint` log field is honored by
   both the consumer-worker capture path and `/__sentry-forward`
   (specs/budget-methods.md §Error states).
 - **Output shapes are method-agnostic** (`SessionPrepOutput` etc. in

@@ -29,6 +29,7 @@ import { ledgerForUser } from "@/lib/db/ledger";
 import { getCashflowExcludedCategoryIdsForUsers } from "@/lib/categories/system";
 import { dbUpsertBudgetSetup } from "@/lib/budget-methods/setup";
 import { resolveProfileTakeHomeCents } from "@/lib/budget-methods/income";
+import { planStructureReconcile, pruneOrphanMappingTargetsStmts } from "@/lib/budget-methods/structure-reconcile";
 
 /** Lazy-roll back-walk bound: months older than this read as carry_in = 0. */
 export const ROLL_WALKBACK_MONTHS = 12;
@@ -95,9 +96,18 @@ export async function dbListEnvelopes(
 }
 
 /**
- * Clean replace of the user's envelopes in one D1 batch — ONBOARDING ONLY
- * (pre-completion), where dropping mappings + ledger history is the intended
- * outcome. Post-setup edits must use the soft-delete path instead.
+ * Reconciling replace of the user's envelopes in one D1 batch — ONBOARDING
+ * ONLY (pre-completion). An incoming envelope whose NAME matches an existing
+ * one REUSES that envelope's id (and un-soft-deletes it), so its transaction
+ * mappings, carry ledger, mapping rules, and category links all stay bound:
+ * transactions "stick" when a user leaves the method and returns (the
+ * 2026-06-22 incident — a blind delete+re-insert regenerated bucket ids and
+ * orphaned every learned rule/link). Only envelopes the user dropped by name
+ * are deleted (their mappings/ledger cascade; their dangling rules/links are
+ * pruned). A brand-new user has no existing rows, so this degenerates to a
+ * plain insert — first-time onboarding is unchanged.
+ *
+ * Post-setup edits must still use the soft-delete path, never a re-run of this.
  * Returns the new monthly funding total in cents.
  */
 export async function dbReplaceEnvelopes(
@@ -105,19 +115,54 @@ export async function dbReplaceEnvelopes(
   userId: string,
   envelopes: Array<{ name: string; color: string | null; monthlyFundingCents: number; sortOrder: number }>,
 ): Promise<number> {
-  const stmts = [
-    db.prepare(`DELETE FROM envelope_transaction_mappings WHERE user_id = ?`).bind(userId),
-    db.prepare(`DELETE FROM envelope_ledger WHERE user_id = ?`).bind(userId),
-    db.prepare(`DELETE FROM envelope_buckets WHERE user_id = ?`).bind(userId),
-    ...envelopes.map((e) =>
-      db
-        .prepare(
-          `INSERT INTO envelope_buckets (id, user_id, name, color, monthly_funding_cents, sort_order)
-           VALUES (?, ?, ?, ?, ?, ?)`,
-        )
-        .bind(crypto.randomUUID(), userId, e.name, e.color, e.monthlyFundingCents, e.sortOrder),
-    ),
-  ];
+  // Existing buckets incl. soft-deleted, so a returning user's same-named
+  // envelopes reuse their ids rather than minting fresh ones.
+  const { results: existing } = await db
+    .prepare(`SELECT id, name, deleted_at FROM envelope_buckets WHERE user_id = ?`)
+    .bind(userId)
+    .all<{ id: string; name: string; deleted_at: string | null }>();
+
+  const plan = planStructureReconcile(
+    (existing ?? []).map((r) => ({ id: r.id, name: r.name, deletedAt: r.deleted_at })),
+    envelopes.map((e) => e.name),
+    () => crypto.randomUUID(),
+  );
+  const keptIds = plan.assignedIds;
+  const reused = new Set(plan.reusedIds);
+
+  const stmts = envelopes.map((e, i) => {
+    const id = keptIds[i]!; // one assigned id per incoming envelope, same order
+    return reused.has(id)
+      ? db
+          .prepare(
+            `UPDATE envelope_buckets
+             SET name = ?, color = ?, monthly_funding_cents = ?, sort_order = ?,
+                 deleted_at = NULL, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+             WHERE id = ? AND user_id = ?`,
+          )
+          .bind(e.name, e.color, e.monthlyFundingCents, e.sortOrder, id, userId)
+      : db
+          .prepare(
+            `INSERT INTO envelope_buckets (id, user_id, name, color, monthly_funding_cents, sort_order)
+             VALUES (?, ?, ?, ?, ?, ?)`,
+          )
+          .bind(id, userId, e.name, e.color, e.monthlyFundingCents, e.sortOrder);
+  });
+
+  // Remove dropped envelopes and everything keyed to them. Mappings + ledger
+  // cascade on the bucket delete, but we drop them explicitly first (D1 does
+  // not enable FK enforcement by default) and prune the now-dangling
+  // rules/links so an orphan can never silently linger again.
+  const ph = keptIds.map(() => "?").join(",");
+  const notInEnv = keptIds.length ? ` AND envelope_id NOT IN (${ph})` : "";
+  const notInId = keptIds.length ? ` AND id NOT IN (${ph})` : "";
+  stmts.push(
+    db.prepare(`DELETE FROM envelope_transaction_mappings WHERE user_id = ?${notInEnv}`).bind(userId, ...keptIds),
+    db.prepare(`DELETE FROM envelope_ledger WHERE user_id = ?${notInEnv}`).bind(userId, ...keptIds),
+    db.prepare(`DELETE FROM envelope_buckets WHERE user_id = ?${notInId}`).bind(userId, ...keptIds),
+    ...pruneOrphanMappingTargetsStmts(db, userId, "envelope", keptIds),
+  );
+
   await db.batch(stmts);
   return envelopes.reduce((sum, e) => sum + e.monthlyFundingCents, 0);
 }

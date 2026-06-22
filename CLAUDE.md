@@ -698,6 +698,23 @@ spec; these are the short enforce-in-review versions kept in always-on context.
     custom snapshots, envelope_buckets + envelope_ledger, mappings) are never
     touched by a change. Shared
     orchestration: [lib/budget-methods/method-change.ts](lib/budget-methods/method-change.ts).
+  - **Returning to a method must keep transactions stuck to the structure
+    (2026-06-22).** A *fresh re-onboard* (user re-runs the onboarding screen
+    instead of restoring) hits the id-keyed clean-replaces
+    ([dbReplaceEnvelopes](lib/budget-methods/envelope/setup.ts) /
+    [dbReplaceZeroBasedCategories](lib/budget-methods/zero-based/setup.ts)),
+    which now **RECONCILE BY NAME** — a same-named bucket/category reuses its
+    existing id (soft-deleted rows revived) so mappings, envelope carries,
+    `method_mapping_rules`, and `method_category_links` stay bound; dropped
+    names are deleted and their dangling rules/links pruned in the same batch
+    (`pruneOrphanMappingTargetsStmts`). A blind delete+re-insert here was the
+    incident cause: regenerated ids orphaned every learned rule/link (target
+    pointed at the dead bucket → "dead target → AI fallthrough" → AI re-guessed
+    gas/electric → Entertainment). Pure planner + contract:
+    [lib/budget-methods/structure-reconcile.ts](lib/budget-methods/structure-reconcile.ts);
+    detail [specs/budget-methods.md](specs/budget-methods.md) §Returning to a
+    method. `fifty_thirty_twenty` (literal targets) + `custom` (template-stable
+    snapshot ids) are immune by construction — don't add reconcile to them.
   - **Restore is an un-archive operation.** It clears `archived_at` on the
     target row and soft-archives the current incomplete row as 'abandoned'.
     No data migration, no re-onboarding. Only `archived_reason =

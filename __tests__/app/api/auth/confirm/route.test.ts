@@ -16,6 +16,12 @@ jest.mock("@/lib/auth/server", () => ({
 
 jest.mock("@/lib/audit", () => ({ writeAuditLog: jest.fn(), auditAction: jest.fn() }));
 
+const mockLogWarn = jest.fn();
+const mockLogError = jest.fn();
+jest.mock("@/lib/log", () => ({
+  logger: { child: () => ({ warn: mockLogWarn, error: mockLogError, info: jest.fn(), debug: jest.fn() }) },
+}));
+
 jest.mock("next/server", () => {
   const actual = jest.requireActual("next/server");
   return {
@@ -33,6 +39,8 @@ jest.mock("next/server", () => {
 describe("GET /auth/confirm", () => {
   beforeEach(() => {
     jest.resetModules();
+    mockLogWarn.mockClear();
+    mockLogError.mockClear();
     mockVerifyOtp.mockResolvedValue({ data: {}, error: null });
     // Default: no MFA enrolled — redirect to enroll
     mockGetAuthenticatorAssuranceLevel.mockResolvedValue({
@@ -109,6 +117,30 @@ describe("GET /auth/confirm", () => {
     mockVerifyOtp.mockResolvedValueOnce({ data: {}, error: { message: "nope" } });
     const res = await callRoute({ token_hash: "bad", type: "magiclink" });
     expect(res.url).toContain("error=link_invalid");
+  });
+
+  it("logs an expired link at WARN (routine) — never raises a Sentry Issue", async () => {
+    // REGRESSION: clicking a stale/expired link is routine user behavior, not a
+    // server fault. Logging it at error() forwarded it to Sentry as an Issue,
+    // burying real breakage under expected-expiry noise (the otp_expired spike).
+    mockVerifyOtp.mockResolvedValueOnce({ data: {}, error: { message: "Email link is invalid or has expired", code: "otp_expired" } });
+    await callRoute({ token_hash: "stale", type: "signup" });
+    expect(mockLogWarn).toHaveBeenCalledWith("verify_otp_failed", expect.objectContaining({ cause: "link_expired" }));
+    expect(mockLogError).not.toHaveBeenCalled();
+  });
+
+  it("logs an already-used link at WARN (routine)", async () => {
+    mockVerifyOtp.mockResolvedValueOnce({ data: {}, error: { message: "Token has already been used" } });
+    await callRoute({ token_hash: "used", type: "magiclink" });
+    expect(mockLogWarn).toHaveBeenCalledWith("verify_otp_failed", expect.objectContaining({ cause: "link_already_used" }));
+    expect(mockLogError).not.toHaveBeenCalled();
+  });
+
+  it("logs an unexpected failure at ERROR (raises a Sentry Issue)", async () => {
+    mockVerifyOtp.mockResolvedValueOnce({ data: {}, error: { message: "nope" } });
+    await callRoute({ token_hash: "bad", type: "magiclink" });
+    expect(mockLogError).toHaveBeenCalledWith("verify_otp_failed", expect.objectContaining({ cause: "link_invalid" }));
+    expect(mockLogWarn).not.toHaveBeenCalled();
   });
 
   it("does NOT bounce to /login when the AAL check THROWS — falls back to enroll", async () => {
