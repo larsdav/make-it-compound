@@ -15,6 +15,11 @@
  * Idempotency: Plaid `item_id` is UNIQUE in `plaid_items`. If the same
  * item gets exchanged twice (user re-links the same bank), we surface the
  * existing row and skip the seed.
+ *
+ * Re-link of the SAME real-world bank under a NEW item_id (common when a user
+ * retries Link): the matching account rows are repointed onto the new Item by
+ * mask, and any prior Item left with zero accounts is revoked at Plaid so it
+ * doesn't become a billable, webhook-firing zombie (2026-06-22 leak fix).
  */
 
 import { NextResponse, type NextRequest } from "next/server";
@@ -172,19 +177,21 @@ export async function POST(req: NextRequest) {
   const existingForInstitution = institutionId
     ? await env.DB_CORE
         .prepare(
-          `SELECT id, mask, plaid_account_id FROM accounts
+          `SELECT id, mask, plaid_account_id, plaid_item_id FROM accounts
            WHERE user_id = ? AND institution_id = ? AND mask IS NOT NULL`,
         )
         .bind(user.id, institutionId)
-        .all<{ id: string; mask: string; plaid_account_id: string | null }>()
-    : { results: [] as Array<{ id: string; mask: string; plaid_account_id: string | null }> };
+        .all<{ id: string; mask: string; plaid_account_id: string | null; plaid_item_id: string | null }>()
+    : { results: [] as Array<{ id: string; mask: string; plaid_account_id: string | null; plaid_item_id: string | null }> };
 
-  // Map decrypted mask → existing accounts.id. Used to repoint instead of insert.
-  const existingByMask = new Map<string, string>();
+  // Map decrypted mask → { existing accounts.id, the item it currently belongs
+  // to }. Used to repoint instead of insert, and to know which old Item a
+  // repoint vacates so we can revoke it if it's left empty.
+  const existingByMask = new Map<string, { id: string; oldItemId: string | null }>();
   for (const a of existingForInstitution.results ?? []) {
     try {
       const decrypted = decryptAccountMask(a.mask);
-      existingByMask.set(decrypted, a.id);
+      existingByMask.set(decrypted, { id: a.id, oldItemId: a.plaid_item_id });
     } catch { /* skip undecryptable rows */ }
   }
 
@@ -192,6 +199,9 @@ export async function POST(req: NextRequest) {
   const encrypted  = encryptPlaidAccessToken(accessToken);
   let repointed = 0;
   const repointedAccountIds: string[] = [];
+  // Internal ids of the prior Items whose accounts we just repointed onto the
+  // new Item. After the batch we revoke any that are left with zero accounts.
+  const vacatedItemIds = new Set<string>();
 
   const stmts: D1PreparedStatement[] = [
     env.DB_CORE
@@ -205,11 +215,13 @@ export async function POST(req: NextRequest) {
 
   for (const a of accounts) {
     const decryptedMask = a.mask;
-    const existingId = decryptedMask ? existingByMask.get(decryptedMask) : undefined;
-    if (existingId) {
+    const match = decryptedMask ? existingByMask.get(decryptedMask) : undefined;
+    if (match) {
+      const existingId = match.id;
       // Repoint the existing account at the new plaid_item_id + new Plaid account_id.
       repointed++;
       repointedAccountIds.push(existingId);
+      if (match.oldItemId && match.oldItemId !== itemRowId) vacatedItemIds.add(match.oldItemId);
       stmts.push(
         env.DB_CORE
           .prepare(
@@ -288,6 +300,39 @@ export async function POST(req: NextRequest) {
       if (removed > 0) log.info("relink_streams_cleared", { removed, itemRowId });
     } catch (err) {
       log.warn("relink_stream_cleanup_failed", { itemRowId, err });
+    }
+
+    // The prior Item(s) those accounts belonged to may now be zero-account
+    // husks: live Plaid Items we still get billed for (per connected account)
+    // and that keep firing webhooks which can only dead-letter. Revoke any that
+    // the repoint FULLY vacated — never one that still owns accounts (a
+    // partial-overlap re-link). Without this, a user who retries Link several
+    // times accumulates one zombie Item per attempt (the 2026-06-22 leak:
+    // admin counted 7 active Items, the user saw 3 accounts on the only Item
+    // that kept them). Best-effort: a revoke failure leaves the husk for the
+    // admin orphaned-items sweep, it never blocks the successful link.
+    const vacatedCandidates = [...vacatedItemIds];
+    if (vacatedCandidates.length > 0) {
+      try {
+        const placeholders = vacatedCandidates.map(() => "?").join(",");
+        const { results: empties } = await env.DB_CORE
+          .prepare(
+            `SELECT pi.id FROM plaid_items pi
+             WHERE pi.user_id = ? AND pi.status != 'disconnected'
+               AND pi.id IN (${placeholders})
+               AND NOT EXISTS (SELECT 1 FROM accounts a WHERE a.plaid_item_id = pi.id)`,
+          )
+          .bind(user.id, ...vacatedCandidates)
+          .all<{ id: string }>();
+        const toRevoke = (empties ?? []).map((r) => r.id);
+        if (toRevoke.length > 0) {
+          const { revokePlaidItemsByInternalIds } = await import("@/lib/plaid/revoke");
+          const summary = await revokePlaidItemsByInternalIds(user.id, toRevoke, "relink_superseded");
+          log.info("relink_vacated_items_revoked", { itemRowId, count: toRevoke.length, ...summary });
+        }
+      } catch (err) {
+        log.warn("relink_vacated_item_revoke_failed", { itemRowId, err });
+      }
     }
   }
 

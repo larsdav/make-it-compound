@@ -51,6 +51,23 @@ jest.mock("@/lib/plaid/trigger-initial-sync", () => ({
 
 jest.mock("@/lib/audit", () => ({ auditAction: jest.fn().mockResolvedValue(undefined) }));
 jest.mock("@/lib/analytics/track", () => ({ track: jest.fn() }));
+
+// Repoint post-processing (dynamically imported in the same-bank re-link path).
+// Stubbed so they don't consume the shared `.all()` mock during sequencing.
+const deleteRecurringStreamsForAccounts = jest.fn().mockResolvedValue(0);
+jest.mock("@/lib/plaid/recurring", () => ({
+  deleteRecurringStreamsForAccounts: (...a: unknown[]) => deleteRecurringStreamsForAccounts(...a),
+}));
+const invalidateRecurringCaches = jest.fn().mockResolvedValue(undefined);
+jest.mock("@/lib/recurring", () => ({
+  invalidateRecurringCaches: (...a: unknown[]) => invalidateRecurringCaches(...a),
+}));
+const revokePlaidItemsByInternalIds = jest.fn().mockResolvedValue({
+  attempted: 1, revoked: 1, failed: 0, skippedDev: 0,
+});
+jest.mock("@/lib/plaid/revoke", () => ({
+  revokePlaidItemsByInternalIds: (...a: unknown[]) => revokePlaidItemsByInternalIds(...a),
+}));
 const sendBankConnectionSuccessEmail = jest.fn().mockResolvedValue(undefined);
 jest.mock("@/lib/email", () => ({
   sendBankConnectionSuccessEmail: (...a: unknown[]) => sendBankConnectionSuccessEmail(...a),
@@ -260,5 +277,56 @@ describe("mask-based account repointing", () => {
     expect(binds).toContain("old-acc-row");
     // is_manual is cleared in SQL so a previously-detached account resumes syncing.
     expect(updates[0]).toContain("is_manual               = 0");
+  });
+});
+
+// ── zombie-Item revocation on same-bank re-link (2026-06-22 leak fix) ──────────
+//
+// When a user retries Link, each attempt mints a NEW Plaid item_id. The
+// matching account rows get repointed onto the newest Item, leaving the prior
+// Item with zero accounts but status='active' and a live access token — a
+// billable, webhook-firing zombie. The route must revoke any Item the repoint
+// FULLY vacated, and must NOT touch an Item that still owns accounts.
+describe("vacated zombie-Item revocation", () => {
+  function maskRow(plaidItemId: string) {
+    return {
+      success: true, meta: {},
+      results: [{
+        id: "old-acc-row",
+        mask: encryptAccountMask("1234"),
+        plaid_account_id: "old-plaid-acc",
+        plaid_item_id: plaidItemId,
+      }],
+    };
+  }
+
+  it("revokes the prior Item once the repoint leaves it with zero accounts", async () => {
+    env.DB_CORE._stmt.all
+      .mockResolvedValueOnce(maskRow("zombie-item-id"))             // existing-by-mask lookup
+      .mockResolvedValueOnce({ success: true, meta: {},            // empties: zombie now has 0 accounts
+        results: [{ id: "zombie-item-id" }] });
+
+    const res = await post(validBody);
+    expect(res.status).toBe(200);
+    expect(revokePlaidItemsByInternalIds).toHaveBeenCalledWith(
+      USER.id, ["zombie-item-id"], "relink_superseded",
+    );
+  });
+
+  it("does NOT revoke a prior Item that still owns accounts (partial-overlap re-link)", async () => {
+    env.DB_CORE._stmt.all
+      .mockResolvedValueOnce(maskRow("still-live-item"))           // existing-by-mask lookup
+      .mockResolvedValueOnce({ success: true, meta: {}, results: [] }); // empties: none are empty
+
+    const res = await post(validBody);
+    expect(res.status).toBe(200);
+    expect(revokePlaidItemsByInternalIds).not.toHaveBeenCalled();
+  });
+
+  it("revokes nothing on a first-time link (no repoint)", async () => {
+    // Default beforeEach: no mask matches → all accounts inserted fresh.
+    const res = await post(validBody);
+    expect(res.status).toBe(200);
+    expect(revokePlaidItemsByInternalIds).not.toHaveBeenCalled();
   });
 });

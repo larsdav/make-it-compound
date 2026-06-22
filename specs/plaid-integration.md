@@ -122,6 +122,21 @@ broken items are surfaced for manual re-auth rather than auto-revoked.
   path in `/api/plaid/exchange` does the same for the accounts it repoints, so a
   re-add catches stale streams left by ANY removal path (Plaid-side, revoke),
   not only our disconnect route.
+- **Re-link revokes any Item the repoint fully vacated (zombie-Item leak fix,
+  2026-06-22).** Re-linking the same bank mints a NEW `item_id`; the matching
+  account rows move onto the new Item by mask, leaving the prior Item(s) with
+  zero accounts but `status='active'` and a live access token — a Plaid Item we
+  still get billed for (per connected account) that keeps firing webhooks which
+  can only dead-letter. After the repoint batch, `/api/plaid/exchange` collects
+  the prior `plaid_item_id`s, checks which now own **zero** accounts, and revokes
+  exactly those via `revokePlaidItemsByInternalIds(userId, ids, "relink_superseded")`
+  ([lib/plaid/revoke.ts](../lib/plaid/revoke.ts)) — never an Item that still owns
+  accounts (a partial-overlap re-link). Best-effort: a revoke failure leaves the
+  husk for the admin orphaned-items sweep; it never blocks the link. Before this
+  fix a user who retried Link N times accumulated N−1 zombie Items (the admin
+  active-Item count diverged from the accounts the user actually saw). Neither
+  the stale-items nor cost-alerts detector catches these — both gate on
+  inactive/cancelled users, and the owner here is active and subscribed.
 
 ### Revocation (`lib/plaid/revoke.ts` → `revokeAllUserPlaidItems`)
 Called from: the billing webhook's `subscription_deleted` handler (inline fast

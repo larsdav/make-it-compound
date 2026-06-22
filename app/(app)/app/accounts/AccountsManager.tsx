@@ -1097,7 +1097,7 @@ function PlaidInfoCard() {
           </div>
           <div className="flex items-start gap-2">
             <span className="text-blue-500 mt-0.5 shrink-0" aria-hidden="true">✓</span>
-            <span>You can disconnect any account at any time — your coach can remove it, or you can manage connections at{" "}
+            <span>You can disconnect any account at any time — only you can do this, here in your portal or by managing connections at{" "}
               <a href="https://my.plaid.com" target="_blank" rel="noopener noreferrer" className="underline hover:text-blue-600 dark:hover:text-blue-300">my.plaid.com</a>.
             </span>
           </div>

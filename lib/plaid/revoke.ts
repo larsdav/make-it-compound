@@ -98,6 +98,49 @@ export async function revokeOrphanedPlaidItems(
   return revokeItems(env, userId, items ?? [], reason);
 }
 
+/**
+ * Revoke a SPECIFIC set of this user's Plaid Items by their internal `id`
+ * (the `plaid_items.id` PK), never their whole connection set.
+ *
+ * The caller has already decided exactly which items are dead — e.g. the
+ * /api/plaid/exchange repoint path, where re-linking a bank moves the account
+ * rows onto a fresh Item and leaves the prior Item(s) as zero-account husks
+ * that Plaid still bills for and fires webhooks at. Like
+ * revokeOrphanedPlaidItems, this must NEVER fall back to
+ * revokeAllUserPlaidItems: a user owns the vacated husks AND a live bank at the
+ * same instant, and the targeting is the whole point (the 2026-06-17 incident
+ * where a blanket revoke disconnected live banks).
+ *
+ * Disconnected items are skipped. Unknown / other-user ids are silently
+ * ignored (the WHERE user_id scopes it).
+ */
+export async function revokePlaidItemsByInternalIds(
+  userId: string,
+  internalIds: string[],
+  reason: string,
+): Promise<RevokeAllResult> {
+  const env = await getEnvAsync();
+  const ids = [...new Set(internalIds)].filter((id): id is string => !!id);
+  if (ids.length === 0) return { attempted: 0, revoked: 0, failed: 0, skippedDev: 0 };
+
+  // D1 caps bound params at 100; chunk the IN(...) list at ≤90 (+1 for userId).
+  const collected: PlaidItemRow[] = [];
+  for (let i = 0; i < ids.length; i += 90) {
+    const chunk = ids.slice(i, i + 90);
+    const placeholders = chunk.map(() => "?").join(",");
+    const { results } = await env.DB_CORE
+      .prepare(
+        `SELECT id, item_id, access_token_encrypted FROM plaid_items
+         WHERE user_id = ? AND status != 'disconnected' AND id IN (${placeholders})`,
+      )
+      .bind(userId, ...chunk)
+      .all<PlaidItemRow>();
+    if (results) collected.push(...results);
+  }
+
+  return revokeItems(env, userId, collected, reason);
+}
+
 interface PlaidItemRow {
   id: string;
   item_id: string;
