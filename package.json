@@ -78,7 +78,7 @@
     "@cloudflare/workers-types": "^4.20260608.1",
     "@next/bundle-analyzer": "^16.2.7",
     "@playwright/test": "^1.60.0",
-    "@sanity/vision": "^5.25.1",
+    "@sanity/vision": "^6.1.0",
     "@tailwindcss/postcss": "^4",
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.2",
