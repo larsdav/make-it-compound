@@ -131,6 +131,15 @@ isolation is enforced at the routing layer by a Durable Object keyed on user id.
   secrets on BOTH workers.
 - `/api/webhooks/resend` (Svix-signed) becomes source of truth for
   `email_send_counters` when configured; inline `trackEmailSend()` defers to it.
+- **Outbound suppressed off-prod.** Both send paths (`trackedSend` on the main
+  worker, the consumer's `sendQueuedEmail` Resend call) short-circuit when
+  `suppressOutboundMessaging()` ([lib/prod-guard.ts](../lib/prod-guard.ts)) is
+  true — i.e. any deployed worker whose `ENVIRONMENT` is set and ≠ `production`
+  (the dev worker). Only prod reaches real inboxes. Jest/local (ENVIRONMENT
+  unset) and prod are unaffected. Escape hatch: `ALLOW_DEV_OUTBOUND=true` on the
+  dev worker. This does NOT touch Supabase magic-link/OTP auth mail (sent by
+  Supabase, not `trackedSend`), so dev sign-in still works. Native push has the
+  same gate in `dispatchPushIfTokens`.
 
 ### Native push (FCM HTTP v1)
 - Register at `/api/devices/register` (`{ platform, token, appVersion? }`),

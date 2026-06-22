@@ -9,6 +9,7 @@ import { queryClient } from "../../lib/queryClient";
 import { trackEvent } from "../../lib/analytics";
 import { messageForError } from "../../lib/errors/messages";
 import { BottomSheet, Card, SkeletonRow, useToast } from "../ui";
+import { BucketTransactionsSheet } from "../BucketTransactionsSheet";
 import { colors, methodColors } from "../../constants/colors";
 import { MIN_TOUCH_TARGET } from "../../constants/spacing";
 
@@ -31,6 +32,7 @@ function paceColor(spent: number, available: number): string {
 export function EnvelopeSection() {
   const toast = useToast();
   const [mappingTxnId, setMappingTxnId] = useState<string | null>(null);
+  const [drill, setDrill] = useState<{ id: string; name: string; spent: number } | null>(null);
 
   const summary = useQuery({
     queryKey: queryKeys.budgetMethod.envelopeSummary,
@@ -107,7 +109,14 @@ export function EnvelopeSection() {
               ? Math.min(100, Math.round((e.spentCents / e.availableCents) * 100))
               : 100;
             return (
-              <View key={e.id}>
+              <Pressable
+                key={e.id}
+                accessibilityRole="button"
+                accessibilityLabel={`See transactions in ${e.name}`}
+                onPress={() => setDrill({ id: e.id, name: e.name, spent: e.spentCents })}
+                className="active:opacity-70"
+                style={{ minHeight: MIN_TOUCH_TARGET }}
+              >
                 <View className="flex-row items-center justify-between">
                   <View className="flex-1 flex-row items-center gap-1.5">
                     <Text className="font-sans text-sm text-foreground" numberOfLines={1}>
@@ -151,7 +160,7 @@ export function EnvelopeSection() {
                     style={{ width: `${Math.max(2, pct)}%`, backgroundColor: paceColor(e.spentCents, e.availableCents) }}
                   />
                 </View>
-              </View>
+              </Pressable>
             );
           })}
         </View>
@@ -213,6 +222,13 @@ export function EnvelopeSection() {
           ))}
         </ScrollView>
       </BottomSheet>
+
+      <BucketTransactionsSheet
+        bucketId={drill?.id ?? null}
+        fallbackName={drill?.name}
+        fallbackSpentCents={drill?.spent}
+        onClose={() => setDrill(null)}
+      />
     </View>
   );
 }

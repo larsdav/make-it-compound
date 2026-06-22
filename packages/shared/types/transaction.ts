@@ -10,6 +10,8 @@
 export type {
   TransactionResponse as Transaction,
   TransactionsResponse,
+  BucketTransactionRow,
+  BucketTransactionsResponse,
   CategoryResponse as Category,
   CategoriesResponse,
   CategoryRuleIssue,

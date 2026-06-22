@@ -2070,6 +2070,27 @@ Per-surface behavior (web page + REST mirror + mobile screen ship together):
   `components/method-dashboard/`, fed by the optional `monthlyIncomeCents`
   + `planAhead` fields on `BudgetMethodSettingsResponse`). Envelope math is
   UNCHANGED — the threshold-alert mirror contract holds.
+- **Bucket drill-down (2026-06-22).** Tapping a bucket/envelope/category on a
+  mapping-method dashboard opens a slide-over (web
+  `components/budget/BucketTransactionsSheet.tsx`) / bottom sheet (mobile
+  `mobile/components/BucketTransactionsSheet.tsx`) listing the transactions
+  inside it for the live month, via `GET /api/budget/bucket-transactions?bucket_id=`.
+  The sheet itself never mutates; tapping a transaction row closes it and
+  routes to where the row can be acted on — mobile pushes the transaction
+  detail screen (`/(app)/transactions/[id]`), web (no detail route)
+  deep-links the merchant-filtered list (`/app/transactions?q=`, the analytics
+  idiom).
+  Owner-scoped; the sheet's `spentCents` reconciles EXACTLY to the row's
+  on-screen spend bar because each method's lister mirrors its own
+  `compute*SpendForUsers` filter — **envelope** keeps the "explicit mapping
+  wins" rule (all signs, no exclusion clause; refunds shown so the list sums
+  to the bar), while **zero-based / custom / 50-30-20** apply `amount_cents>0`
+  + `budgetSpendExclusionClause` (refunds + transfers + one-offs never appear,
+  matching their bars). Listers: `listEnvelopeMonthTransactions`
+  ([lib/budget-methods/envelope/setup.ts](../lib/budget-methods/envelope/setup.ts))
+  + [lib/budget-methods/bucket-drilldown.ts](../lib/budget-methods/bucket-drilldown.ts).
+  plan_ahead (inferred buckets) and PYF (no buckets) have no drill-down →
+  409 `no_drilldown`. Shape `bucketTransactionsResponseSchema`.
 - **Transactions (`/app/transactions` · GET /api/transactions · mobile
   list).** Mapping-table methods (zero-based / 50/30/20 / custom / envelope)
   show a per-row method-bucket chip resolved via
@@ -2161,6 +2182,16 @@ Beyond pages, the system-generated surfaces are method-aware too:
   ("your savings target stays untouched"). All other methods keep envelope
   alerts — their envelope rows remain live surfaces. Same
   `inapp_budget_alerts_enabled` + threshold-pct prefs gate both shapes.
+- **Spending-anomaly alerts** ([lib/anomaly-spending.ts](../lib/anomaly-spending.ts)).
+  The post-sync per-category anomaly detector (category ≥25% above its
+  3-month average → in-app + email) is SKIPPED entirely for a completed PYF
+  setup — same `getMethodPageContext`/`framedMethod` gate the threshold
+  alerter uses. PYF has no transaction categories, so a "Gym is up 268%"
+  alert would name a category the user can't see anywhere in their UI (and
+  the PYF narration leaked the name despite being told not to). PYF's
+  available-to-spend pace alert above is the method's spending heads-up; all
+  other methods keep per-category anomaly alerts. (Was a method-blind gap
+  until 2026-06-22.)
 - **Health score** ([lib/health-score.ts](../lib/health-score.ts) +
   weekly-score cron). For PYF, `budgetedCents` becomes
   available-to-spend/4 (spend graded against the method's own ceiling) and

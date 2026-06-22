@@ -20,6 +20,7 @@ import { getNotificationPrefs } from "@/lib/notification-prefs";
 import { createAdminClient } from "@/lib/auth/admin";
 import { sendSpendingAnomalyEmail } from "@/lib/email";
 import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
+import { getMethodPageContext, framedMethod } from "@/lib/budget-methods/page-context";
 import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
 import { sha256Hex } from "@/lib/crypto";
 import { logger } from "@/lib/log";
@@ -55,6 +56,18 @@ interface CategoryAggRow {
 export async function detectAndNotifySpendingAnomalies(userId: string): Promise<void> {
   try {
     const env = await getEnvAsync();
+
+    // Method gate: Pay Yourself First deliberately has NO transaction
+    // categories — its budget page hides them entirely (CLAUDE.md / specs:
+    // "PYF has no transaction categories… the simplicity is intentional"). A
+    // per-category spending anomaly would name a category ("Gym") the user
+    // can't see anywhere in their PYF UI, and the PYF narration even leaks it
+    // despite being told not to. PYF users instead get the available-to-spend
+    // pace alert from checkBudgetThresholds, which has the same gate. Mirror
+    // it here so the anomaly path can't contradict the PYF screen. Best-effort:
+    // a method-resolution failure falls through to normal category detection.
+    const methodCtx = await getMethodPageContext(env, userId).catch(() => null);
+    if (methodCtx && framedMethod(methodCtx) === "pay_yourself_first") return;
 
     const now = new Date();
     const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString().slice(0, 10);

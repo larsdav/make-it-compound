@@ -153,6 +153,16 @@
   }
 }
 
+/* Right-edge slide-over entrance (budget bucket drill-down sheet). */
+@keyframes slideIn {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
 /* ── Canonical brand gradients (lib/brand.ts `gradients`) ─────────────────── */
 .bg-gradient-gold {
   background-image: linear-gradient(0deg, #D9952B, #F2BD55);

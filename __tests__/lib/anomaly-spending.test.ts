@@ -66,6 +66,14 @@ jest.mock("@/lib/categories/system", () => ({
   transferExclusionClause: () => ({ sql: "", binds: [] as string[] }),
 }));
 
+// Budget-method gate. Default non-PYF so detection runs; a per-test override
+// sets framedMethodValue = "pay_yourself_first" to exercise the PYF suppression.
+let framedMethodValue: string | null = "three_buckets";
+jest.mock("@/lib/budget-methods/page-context", () => ({
+  getMethodPageContext: () => Promise.resolve(framedMethodValue ? { setup: {} } : null),
+  framedMethod: () => framedMethodValue,
+}));
+
 const mockGetUserById = jest.fn();
 jest.mock("@/lib/auth/admin", () => ({
   createAdminClient: () => ({
@@ -88,6 +96,7 @@ function primeQueries(opts: {
 beforeEach(() => {
   jest.clearAllMocks();
   scopeUserIds = ["user-1"];
+  framedMethodValue = "three_buckets";
   mockNarrate.mockResolvedValue("Gas spending jumped this month — worth a look.");
   mockNotify.mockResolvedValue("notif-id");
   mockNotificationExists.mockResolvedValue(false);
@@ -121,6 +130,22 @@ describe("detectAndNotifySpendingAnomalies", () => {
     expect(mockSpendingEmail).toHaveBeenCalledWith(
       expect.objectContaining({ email: "user-1@test.com", category: "Gas" }),
     );
+  });
+
+  it("suppresses per-category anomalies for Pay Yourself First users", async () => {
+    // PYF has no transaction categories — a per-category 'Gym is up' alert
+    // would name a category the user can't see anywhere in their UI. The
+    // available-to-spend pace alert (checkBudgetThresholds) covers PYF instead.
+    framedMethodValue = "pay_yourself_first";
+    primeQueries({
+      agg: [{ category_id: "cat-gym", current_cents: 4000_00, prev_3mo_cents: 3000_00 }],
+      cats: [{ id: "cat-gym", name: "Gym", is_income: 0, kind: "expense" }],
+    });
+
+    await detectAndNotifySpendingAnomalies("user-1");
+
+    expect(mockNotify).not.toHaveBeenCalled();
+    expect(mockSpendingEmail).not.toHaveBeenCalled();
   });
 
   it("uses a deterministic per-(user, month, category) dedupeId", async () => {

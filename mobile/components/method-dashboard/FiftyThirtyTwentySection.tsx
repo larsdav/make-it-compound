@@ -9,6 +9,7 @@ import { queryClient } from "../../lib/queryClient";
 import { trackEvent } from "../../lib/analytics";
 import { messageForError } from "../../lib/errors/messages";
 import { ActionSheet, Badge, Card, ProgressArc, SkeletonRow, useToast } from "../ui";
+import { BucketTransactionsSheet } from "../BucketTransactionsSheet";
 import { colors, methodColors } from "../../constants/colors";
 import { MIN_TOUCH_TARGET } from "../../constants/spacing";
 
@@ -35,6 +36,7 @@ function bucketColor(bucket: FiftyThirtyTwentyBucketWire): string {
 export function FiftyThirtyTwentySection() {
   const toast = useToast();
   const [reassignTxnId, setReassignTxnId] = useState<string | null>(null);
+  const [drill, setDrill] = useState<{ id: FiftyThirtyTwentyBucketWire; name: string; spent: number } | null>(null);
 
   const summary = useQuery({
     queryKey: queryKeys.budgetMethod.fiftyThirtyTwentySummary,
@@ -96,7 +98,14 @@ export function FiftyThirtyTwentySection() {
                 : 0;
             const over = b.targetCents !== null && b.actualCents > b.targetCents;
             return (
-              <View key={b.bucket} className="items-center" style={{ flex: 1 }}>
+              <Pressable
+                key={b.bucket}
+                accessibilityRole="button"
+                accessibilityLabel={`See transactions in ${BUCKET_LABEL[b.bucket]}`}
+                onPress={() => setDrill({ id: b.bucket, name: BUCKET_LABEL[b.bucket], spent: b.actualCents })}
+                className="items-center active:opacity-70"
+                style={{ flex: 1 }}
+              >
                 <ProgressArc
                   percent={pct}
                   size={88}
@@ -116,7 +125,7 @@ export function FiftyThirtyTwentySection() {
                     ? `of ${formatCurrency(b.targetCents, { compact: true })}`
                     : `${b.actualPct ?? 0}% of income`}
                 </Text>
-              </View>
+              </Pressable>
             );
           })}
         </View>
@@ -171,6 +180,13 @@ export function FiftyThirtyTwentySection() {
             if (reassignTxn) assign.mutate({ transactionId: reassignTxn.id, bucket });
           },
         }))}
+      />
+
+      <BucketTransactionsSheet
+        bucketId={drill?.id ?? null}
+        fallbackName={drill?.name}
+        fallbackSpentCents={drill?.spent}
+        onClose={() => setDrill(null)}
       />
     </View>
   );

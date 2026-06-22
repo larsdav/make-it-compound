@@ -615,6 +615,116 @@ export async function computeEnvelopeSpendForUsers(
   return out;
 }
 
+// ── Bucket drill-down (one envelope, one month) ──────────────────────────────
+
+export interface EnvelopeBucketTxnRow {
+  id: string;
+  date: string;
+  merchantName: string | null;
+  name: string;
+  amountCents: number;
+  categoryId: string | null;
+  accountId: string;
+  notes: string | null;
+  pending: boolean;
+  logoUrl: string | null;
+  createdAt: string;
+  excludedFromRate: boolean;
+  isManual: boolean;
+  source: EnvelopeMappingSource;
+}
+
+export interface EnvelopeMonthTransactions {
+  /** null when the envelope id doesn't belong to the owner. */
+  envelopeName: string | null;
+  /** Sum of `transactions[].amountCents` — equals the dashboard's
+   *  spentByEnvelope for this envelope (reconciliation contract). */
+  spentCents: number;
+  transactions: EnvelopeBucketTxnRow[];
+}
+
+/**
+ * The transactions mapped to ONE envelope this month — the drill-down behind
+ * "tap an envelope to see what's inside it". Owner-scoped (Gap 2) and reads
+ * with the SAME filter as computeEnvelopeSpendForUsers (`date >= monthStart`,
+ * mappings JOIN-ed to ACTIVE envelopes, explicit mapping wins → no exclusion
+ * clause, all signs summed) so `spentCents` reconciles EXACTLY to the
+ * envelope's spend bar. Includes refunds (negative rows) so the list sums to
+ * spentCents. `ownerId` is the budget owner.
+ */
+export async function listEnvelopeMonthTransactions(
+  env: CompoundEnv,
+  ownerId: string,
+  monthStart: string,
+  envelopeId: string,
+): Promise<EnvelopeMonthTransactions> {
+  const [nameRow, mappingRes] = await Promise.all([
+    env.DB_CORE
+      .prepare(`SELECT name FROM envelope_buckets WHERE user_id = ? AND id = ? AND deleted_at IS NULL`)
+      .bind(ownerId, envelopeId)
+      .first<{ name: string }>(),
+    env.DB_CORE
+      .prepare(
+        // ACTIVE envelope only — matches the summary aggregation; a mapping to
+        // a soft-deleted envelope reads as unmapped there, so it must not
+        // appear here either.
+        `SELECT m.transaction_id, m.source
+         FROM envelope_transaction_mappings m
+         JOIN envelope_buckets b ON b.id = m.envelope_id AND b.deleted_at IS NULL
+         WHERE m.user_id = ? AND m.envelope_id = ?`,
+      )
+      .bind(ownerId, envelopeId)
+      .all<{ transaction_id: string; source: EnvelopeMappingSource }>(),
+  ]);
+
+  const sourceByTxn = new Map((mappingRes.results ?? []).map((m) => [m.transaction_id, m.source]));
+  if (sourceByTxn.size === 0) {
+    return { envelopeName: nameRow?.name ?? null, spentCents: 0, transactions: [] };
+  }
+
+  const { results } = await ledgerForUser(ownerId, env)
+    .prepare(
+      `SELECT id, date, merchant_name, name, amount_cents, category_id,
+              account_id, notes, pending, merchant_logo_url, created_at,
+              excluded_from_rate, is_manual
+       FROM transactions
+       WHERE user_id = ? AND date >= ?
+       ORDER BY date DESC, id DESC`,
+    )
+    .bind(ownerId, monthStart)
+    .all<{
+      id: string; date: string; merchant_name: string | null; name: string;
+      amount_cents: number; category_id: string | null; account_id: string;
+      notes: string | null; pending: number; merchant_logo_url: string | null;
+      created_at: string; excluded_from_rate: number; is_manual: number;
+    }>();
+
+  const transactions: EnvelopeBucketTxnRow[] = [];
+  let spentCents = 0;
+  for (const t of results ?? []) {
+    const source = sourceByTxn.get(t.id);
+    if (!source) continue;
+    spentCents += t.amount_cents;
+    transactions.push({
+      id:               t.id,
+      date:             t.date,
+      merchantName:     t.merchant_name,
+      name:             t.name,
+      amountCents:      t.amount_cents,
+      categoryId:       t.category_id,
+      accountId:        t.account_id,
+      notes:            t.notes,
+      pending:          t.pending === 1,
+      logoUrl:          t.merchant_logo_url,
+      createdAt:        t.created_at,
+      excludedFromRate: t.excluded_from_rate === 1,
+      isManual:         t.is_manual === 1,
+      source,
+    });
+  }
+  return { envelopeName: nameRow?.name ?? null, spentCents, transactions };
+}
+
 // ── Month overview (coach surfaces) ──────────────────────────────────────────
 
 export interface EnvelopeMonthOverviewRow {

@@ -9,6 +9,7 @@ import { queryClient } from "../../lib/queryClient";
 import { trackEvent } from "../../lib/analytics";
 import { messageForError } from "../../lib/errors/messages";
 import { BottomSheet, Card, ProgressArc, SkeletonRow, useToast } from "../ui";
+import { BucketTransactionsSheet } from "../BucketTransactionsSheet";
 import { colors, methodColors } from "../../constants/colors";
 import { MIN_TOUCH_TARGET } from "../../constants/spacing";
 
@@ -30,6 +31,7 @@ function paceColor(spent: number, budget: number): string {
 export function ZeroBasedSection() {
   const toast = useToast();
   const [mappingTxnId, setMappingTxnId] = useState<string | null>(null);
+  const [drill, setDrill] = useState<{ id: string; name: string; spent: number } | null>(null);
 
   const summary = useQuery({
     queryKey: queryKeys.budgetMethod.zeroBasedSummary,
@@ -120,7 +122,14 @@ export function ZeroBasedSection() {
               {cats.map((c) => {
                 const pct = c.budgetCents > 0 ? Math.min(100, Math.round((c.spentCents / c.budgetCents) * 100)) : 0;
                 return (
-                  <View key={c.id} className="mb-2">
+                  <Pressable
+                    key={c.id}
+                    accessibilityRole="button"
+                    accessibilityLabel={`See transactions in ${c.name}`}
+                    onPress={() => setDrill({ id: c.id, name: c.name, spent: c.spentCents })}
+                    className="mb-2 active:opacity-70"
+                    style={{ minHeight: MIN_TOUCH_TARGET }}
+                  >
                     <View className="flex-row items-center justify-between">
                       <View className="flex-1 flex-row items-center gap-1.5">
                         <Text className="font-sans text-sm text-foreground" numberOfLines={1}>
@@ -155,7 +164,7 @@ export function ZeroBasedSection() {
                         style={{ width: `${Math.max(2, pct)}%`, backgroundColor: paceColor(c.spentCents, c.budgetCents) }}
                       />
                     </View>
-                  </View>
+                  </Pressable>
                 );
               })}
             </View>
@@ -226,6 +235,13 @@ export function ZeroBasedSection() {
           ))}
         </ScrollView>
       </BottomSheet>
+
+      <BucketTransactionsSheet
+        bucketId={drill?.id ?? null}
+        fallbackName={drill?.name}
+        fallbackSpentCents={drill?.spent}
+        onClose={() => setDrill(null)}
+      />
     </View>
   );
 }

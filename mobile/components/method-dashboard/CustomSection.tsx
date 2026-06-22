@@ -9,6 +9,7 @@ import { queryClient } from "../../lib/queryClient";
 import { trackEvent } from "../../lib/analytics";
 import { messageForError } from "../../lib/errors/messages";
 import { Badge, BottomSheet, Card, SkeletonRow, useToast } from "../ui";
+import { BucketTransactionsSheet } from "../BucketTransactionsSheet";
 import { colors, customRampColors, methodColors } from "../../constants/colors";
 import { MIN_TOUCH_TARGET } from "../../constants/spacing";
 
@@ -24,6 +25,7 @@ import { MIN_TOUCH_TARGET } from "../../constants/spacing";
 export function CustomSection() {
   const toast = useToast();
   const [reassignTxnId, setReassignTxnId] = useState<string | null>(null);
+  const [drill, setDrill] = useState<{ id: string; name: string; spent: number } | null>(null);
 
   const summary = useQuery({
     queryKey: queryKeys.budgetMethod.customSummary,
@@ -97,7 +99,14 @@ export function CustomSection() {
               : 0;
           const accent = customRampColors[b.colorRamp];
           return (
-            <View key={b.bucketId} className="mb-3">
+            <Pressable
+              key={b.bucketId}
+              accessibilityRole="button"
+              accessibilityLabel={`See transactions in ${b.name}`}
+              onPress={() => setDrill({ id: b.bucketId, name: b.name, spent: b.actualCents })}
+              className="mb-3 active:opacity-70"
+              style={{ minHeight: MIN_TOUCH_TARGET }}
+            >
               <View className="flex-row items-center gap-2">
                 <View className="rounded-full" style={{ width: 10, height: 10, backgroundColor: accent }} />
                 <Text className="flex-1 font-sans text-sm font-medium text-foreground" numberOfLines={1}>
@@ -123,7 +132,7 @@ export function CustomSection() {
                   />
                 </View>
               ) : null}
-            </View>
+            </Pressable>
           );
         })}
 
@@ -212,6 +221,13 @@ export function CustomSection() {
           ))}
         </ScrollView>
       </BottomSheet>
+
+      <BucketTransactionsSheet
+        bucketId={drill?.id ?? null}
+        fallbackName={drill?.name}
+        fallbackSpentCents={drill?.spent}
+        onClose={() => setDrill(null)}
+      />
     </View>
   );
 }

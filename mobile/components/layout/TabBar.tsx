@@ -1,5 +1,6 @@
 import { Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { StackActions } from "@react-navigation/native";
 import type { BottomTabBarProps } from "@react-navigation/bottom-tabs";
 import * as Haptics from "expo-haptics";
 import { trackEvent } from "../../lib/analytics";
@@ -72,6 +73,17 @@ export function TabBar({ state, navigation, variant }: BottomTabBarProps & { var
                   from_tab: state.routes[state.index]?.name ?? "unknown",
                   to_tab: route.name,
                 });
+                // If the target tab's nested stack has been left on a detail
+                // screen (e.g. a transaction opened from the dashboard), reset
+                // it to its root BEFORE focusing the tab — so switching to
+                // Transactions always lands on the list, never a stranded
+                // detail. (2026-06-22)
+                const nested = route.state as
+                  | { key?: string; index?: number }
+                  | undefined;
+                if (nested?.key && typeof nested.index === "number" && nested.index > 0) {
+                  navigation.dispatch({ ...StackActions.popToTop(), target: nested.key });
+                }
                 navigation.navigate(route.name);
               }
             }}

@@ -92,6 +92,39 @@ export const transactionsResponseSchema = z.object({
   nextCursor:   z.string().nullable(),
 });
 
+// ── Budget bucket drill-down ────────────────────────────────────────────────
+//
+// "Tap a budget envelope / category / bucket → see the transactions inside it"
+// (GET /api/budget/bucket-transactions). Owner-scoped + reconciliation-exact:
+// `spentCents` equals the bucket's spend bar on the budget dashboard (refunds
+// netted, explicit mappings counted regardless of kind / one-off flag). Only
+// the four mapping-table methods (envelope, zero_based, fifty_thirty_twenty,
+// custom) expose a drill-down; plan_ahead (inferred, no stored mapping) and
+// PYF (no buckets, by design) do not.
+export const bucketTransactionRowSchema = transactionSchema.extend({
+  /** How this transaction came to be mapped here — 'manual' (user), 'ai'
+   *  (confident model pass), or 'rule' (merchant/category rule replay). Drives
+   *  the "AI-categorized" affordance. */
+  mappingSource: z.enum(["manual", "ai", "rule"]).optional(),
+});
+export const bucketTransactionsResponseSchema = z.object({
+  /** Resolved budget method the drill-down ran under. */
+  method:     z.string(),
+  /** The requested bucket id — envelope id, zero-based category id, custom
+   *  bucket id, or the 50/30/20 bucket key ('needs'|'wants'|'savings'). */
+  bucketId:   z.string(),
+  /** Display name of the bucket/category. */
+  bucketName: z.string(),
+  /** YYYY-MM-01 the drill-down covers (the live budget month). */
+  month:      z.string(),
+  /** NET cents spent in this bucket this month — reconciles EXACTLY to the
+   *  bucket's on-screen spend bar. May be negative if refunds exceed spend. */
+  spentCents: z.number(),
+  /** Mapped transactions, newest first. Includes refunds (negative amounts) so
+   *  the list sums to spentCents. */
+  transactions: z.array(bucketTransactionRowSchema),
+});
+
 // ── Categories ────────────────────────────────────────────────────────────────
 
 export const categorySchema = z.object({
@@ -1823,6 +1856,8 @@ export type AccountsResponse       = z.infer<typeof accountsResponseSchema>;
 export type PlaidLinkTokenResponse = z.infer<typeof plaidLinkTokenResponseSchema>;
 export type TransactionResponse    = z.infer<typeof transactionSchema>;
 export type TransactionsResponse   = z.infer<typeof transactionsResponseSchema>;
+export type BucketTransactionRow          = z.infer<typeof bucketTransactionRowSchema>;
+export type BucketTransactionsResponse    = z.infer<typeof bucketTransactionsResponseSchema>;
 export type CategoryResponse       = z.infer<typeof categorySchema>;
 export type CategoriesResponse     = z.infer<typeof categoriesResponseSchema>;
 export type CategoryRuleIssue      = z.infer<typeof categoryRuleIssueSchema>;

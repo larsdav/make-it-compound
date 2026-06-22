@@ -35,6 +35,7 @@
 
 import type { D1Database } from "@cloudflare/workers-types";
 import { logger } from "@/lib/log";
+import { suppressOutboundMessaging } from "@/lib/prod-guard";
 
 const log = logger.child({ module: "push" });
 // NOTE: jose imports are deferred to inside mintAccessToken to avoid
@@ -51,6 +52,9 @@ const log = logger.child({ module: "push" });
 export interface PushEnv {
   DB_CORE:                   D1Database;
   FCM_SERVICE_ACCOUNT_JSON?: string;
+  /** Wrangler `ENVIRONMENT` var — gates dev-worker push suppression. Read off
+   *  the binding (not process.env) so it works in the plain consumer worker. */
+  ENVIRONMENT?:              string;
 }
 
 export interface PushPayload {
@@ -120,6 +124,14 @@ export async function dispatchPushIfTokens(
   payload: PushPayload,
   env:     PushEnv,
 ): Promise<{ sent: number; pruned: number }> {
+  // Native push is suppressed on the deployed dev worker — only production
+  // pushes to real devices (see suppressOutboundMessaging). Mirrors the email
+  // gate in lib/email.ts trackedSend.
+  if (suppressOutboundMessaging(env.ENVIRONMENT)) {
+    log.info("push_suppressed_non_prod", { userId });
+    return { sent: 0, pruned: 0 };
+  }
+
   const serviceAccountRaw = env.FCM_SERVICE_ACCOUNT_JSON;
   if (!serviceAccountRaw || !env.DB_CORE) {
     return { sent: 0, pruned: 0 };

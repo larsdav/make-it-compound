@@ -720,6 +720,12 @@ spec; these are the short enforce-in-review versions kept in always-on context.
     metadata to transactions for PYF users — the simplicity is intentional.
     Vectorize metadata for PYF transactions has `bucketOrCategory: null`
     (explicit case in [lib/budget-methods/mapping.ts](lib/budget-methods/mapping.ts)).
+    Corollary: any per-CATEGORY system surface must method-gate PYF out, or
+    it names a category the user can't see. The post-sync spending-anomaly
+    detector ([lib/anomaly-spending.ts](lib/anomaly-spending.ts)) skips PYF
+    entirely (same `framedMethod` gate as threshold-alerts; PYF's spending
+    heads-up is its available-to-spend pace alert) — was a method-blind gap
+    that emailed PYF users "Gym is up 268%" until 2026-06-22.
   - **Savings transfer detection is best-effort.** Never treat a
     non-detected transfer as confirmed missing. The copy is "not yet
     recorded", not "not done" — the client may save to an unconnected
@@ -898,6 +904,7 @@ HEALTH_CHECK_SECRET=                # Random 32+ char token — uptime monitor a
 JOBS_TRIGGER_SECRET=                # Bearer token for /api/jobs/reconcile + /api/jobs/process. Set as a wrangler secret on BOTH the main worker and the consumer worker (consumer uses it to call the main worker's reconcile route via MAIN_APP service binding). `openssl rand -hex 32`.
 MAINTENANCE_BYPASS_TOKEN=           # Token to bypass maintenance mode via ?mic-bypass=<token>. Sets a 24h HttpOnly cookie. `openssl rand -hex 32`.
 ADMIN_EMAIL=                        # Email of the single platform admin. /admin/* is gated by this AND role='admin'.
+ALLOW_DEV_OUTBOUND=                  # Escape hatch to re-enable outbound email + native push on a DEPLOYED non-prod (dev) worker. Default OFF: suppressOutboundMessaging() (lib/prod-guard.ts) suppresses ALL transactional/marketing email (trackedSend on the main worker + the consumer's sendQueuedEmail Resend call) AND FCM push (dispatchPushIfTokens, both workers) whenever ENVIRONMENT is set and ≠ production — so only prod ever reaches real inboxes/devices. Set "true" on the dev worker to test a send end-to-end. Does NOT affect Supabase magic-link/OTP auth mail (sent by Supabase, not trackedSend) — dev sign-in always works. Jest/local (ENVIRONMENT unset) and prod are unaffected.
 SIGNUPS_ENABLED=                    # Pre-launch gate for self-serve account creation (consumer signup + coach application). "true"/"1"/"yes" = open; any other explicit value = closed. UNSET = open everywhere EXCEPT production (keyed off ENVIRONMENT, like the env schema) so dev/CI/jest/seed are unaffected while the prod worker is closed by default. Enforced server-side in lib/signups.ts (requestSignupMagicLink, signupWithPassword, submitCoachApplyForm + submitCoachApplication backstop); /signup, /coaches/apply, and the homepage hero render a "coming soon" state when closed. Set SIGNUPS_ENABLED=true on the prod worker to launch (no code deploy).
 NEXT_SERVER_ACTIONS_ENCRYPTION_KEY= # Stable Server-Action ID/closure-encryption key. Next.js BASE64-DECODES it (atob) and imports as a raw AES-GCM key, so it MUST be base64 of 32 random bytes — `openssl rand -base64 32` (~44 chars). NOT a 64-char hex string: hex base64-decodes to 48 bytes (384 bits) and importKey throws "DataError: Imported AES key length ... provided 384" at render time on any page with a closure-binding Server Action (2026-06-11 /admin/coaches/[coachId] incident). Same value MUST be set at BUILD time (CI secret + local .env.local) AND on the main worker runtime, or action IDs diverge ("Failed to find Server Action"). Rotate only on a security incident.
 TURNSTILE_SECRET_KEY=               # Cloudflare Turnstile secret. Verification fails CLOSED if missing/misnamed (incl. deployed dev). Required in prod by schemas/env.ts.

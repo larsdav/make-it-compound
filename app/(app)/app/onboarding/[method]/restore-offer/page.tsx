@@ -5,21 +5,12 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { dbGetBudgetSetup } from "@/lib/budget-methods/setup";
 import { findRestorableSetup } from "@/lib/budget-methods/method-change";
 import { summarizeRestorableSetup } from "@/lib/budget-methods/restore-summary";
-import { BUDGET_METHOD_INFO, METHOD_ONBOARDING_PATH, type BudgetMethod } from "@/lib/budget-methods/types";
+import { BUDGET_METHOD_INFO, METHOD_ONBOARDING_PATH, ONBOARDING_SLUG_TO_METHOD } from "@/lib/budget-methods/types";
 import RestoreOfferActions from "./RestoreOfferActions";
 
 export const metadata: Metadata = {
   title: "Restore Your Previous Setup",
   robots: { index: false, follow: false },
-};
-
-/** URL slug → method (the dynamic segment carries the onboarding-path slug). */
-const SLUG_TO_METHOD: Record<string, BudgetMethod> = {
-  "plan-ahead":          "plan_ahead",
-  "zero-based":          "zero_based",
-  "fifty-thirty-twenty": "fifty_thirty_twenty",
-  "custom":              "custom",
-  "pay-yourself-first":  "pay_yourself_first",
 };
 
 /**
@@ -31,7 +22,7 @@ const SLUG_TO_METHOD: Record<string, BudgetMethod> = {
  */
 export default async function RestoreOfferPage(ctx: { params: Promise<{ method: string }> }) {
   const { method: slug } = await ctx.params;
-  const method = SLUG_TO_METHOD[slug];
+  const method = ONBOARDING_SLUG_TO_METHOD[slug];
   if (!method) notFound();
 
   const supabase = await createClient();

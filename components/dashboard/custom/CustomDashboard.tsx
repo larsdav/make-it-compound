@@ -19,6 +19,7 @@ import { fmtCentsRound } from "@/lib/format";
 import PickerOptions from "@/components/app/PickerOptions";
 import { recordRecentPick } from "@/lib/ui/category-sort";
 import TemplateUnavailable from "@/components/errors/TemplateUnavailable";
+import BucketTransactionsSheet from "@/components/budget/BucketTransactionsSheet";
 import type { CustomColorRampWire, CustomSummaryResponse } from "@/schemas/api/responses";
 
 /** Design-system ramp → Tailwind families (matches the coach builder). */
@@ -35,13 +36,18 @@ const RAMP: Record<CustomColorRampWire, { dot: string; bar: string; chip: string
 
 type BucketRow = CustomSummaryResponse["buckets"][number];
 
-function BucketCard({ b, compact }: { b: BucketRow; compact: boolean }) {
+function BucketCard({ b, compact, onDrill }: { b: BucketRow; compact: boolean; onDrill: (b: BucketRow) => void }) {
   const pct = b.targetCents !== null && b.targetCents > 0
     ? Math.min(100, Math.round((b.actualCents / b.targetCents) * 100))
     : null;
   const over = b.targetCents !== null && b.actualCents > b.targetCents;
   return (
-    <div className={`rounded-xl border border-stone-200 dark:border-white/5 ${compact ? "p-3" : "p-4"}`}>
+    <button
+      type="button"
+      onClick={() => onDrill(b)}
+      aria-label={`See transactions in ${b.name}`}
+      className={`w-full text-left rounded-xl border border-stone-200 dark:border-white/5 transition-colors hover:border-stone-300 dark:hover:border-white/15 ${compact ? "p-3" : "p-4"}`}
+    >
       <p className="text-sm font-bold text-brand-black dark:text-ink-50 flex items-center gap-2 min-w-0">
         <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${RAMP[b.colorRamp].dot}`} aria-hidden />
         <span className="truncate">{b.name}</span>
@@ -71,7 +77,7 @@ function BucketCard({ b, compact }: { b: BucketRow; compact: boolean }) {
       <p className="text-[11px] text-gray-400 dark:text-ink-50/45 mt-1.5">
         {b.txnCount} transaction{b.txnCount === 1 ? "" : "s"}
       </p>
-    </div>
+    </button>
   );
 }
 
@@ -85,6 +91,7 @@ export default function CustomDashboard() {
   const [setupMissing, setSetupMissing] = useState(false);
   const [assigning, setAssigning] = useState<string | null>(null);
   const [assignError, setAssignError] = useState<string | null>(null);
+  const [drill, setDrill] = useState<{ id: string; name: string; spent: number } | null>(null);
 
   const load = useCallback((skipMapping: boolean) => {
     fetch(`/api/custom/summary${skipMapping ? "?map=0" : ""}`)
@@ -216,7 +223,12 @@ export default function CustomDashboard() {
       {/* Bucket cards (layout adapts to bucket count) */}
       <div className={`${layoutCls} mb-6`}>
         {visible.map((b) => (
-          <BucketCard key={b.bucketId} b={b} compact={n > 6} />
+          <BucketCard
+            key={b.bucketId}
+            b={b}
+            compact={n > 6}
+            onDrill={(bk) => setDrill({ id: bk.bucketId, name: bk.name, spent: bk.actualCents })}
+          />
         ))}
       </div>
 
@@ -273,6 +285,13 @@ export default function CustomDashboard() {
           </ul>
         )}
       </div>
+
+      <BucketTransactionsSheet
+        bucketId={drill?.id ?? null}
+        fallbackName={drill?.name}
+        fallbackSpentCents={drill?.spent}
+        onClose={() => setDrill(null)}
+      />
     </section>
   );
 }

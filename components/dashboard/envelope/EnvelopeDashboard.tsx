@@ -29,6 +29,7 @@ import { recordRecentPick } from "@/lib/ui/category-sort";
 import { useTargetsSavedListener } from "@/components/budget/targets/targets-refresh";
 import { parseDollarsToCents, centsToDollarInput } from "@/components/budget/targets/currency";
 import BucketLinkPicker from "@/components/budget/targets/BucketLinkPicker";
+import BucketTransactionsSheet from "@/components/budget/BucketTransactionsSheet";
 import type { EnvelopeSummaryResponse } from "@/schemas/api/responses";
 
 function barColor(spent: number, available: number): string {
@@ -53,6 +54,8 @@ export default function EnvelopeDashboard({ canEdit = false }: { canEdit?: boole
   const [failed, setFailed] = useState(false);
   const [assigning, setAssigning] = useState<string | null>(null);
   const [assignError, setAssignError] = useState<string | null>(null);
+  // Drill-down: which envelope's transactions are open in the slide-over.
+  const [drill, setDrill] = useState<{ id: string; name: string; spent: number } | null>(null);
 
   // Inline editing (canEdit only).
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -357,8 +360,13 @@ export default function EnvelopeDashboard({ canEdit = false }: { canEdit?: boole
                 </div>
               ) : (
                 <div className="flex items-center justify-between text-sm mb-1">
-                  <span className="flex items-center gap-2 min-w-0">
-                    <span className="text-brand-black dark:text-ink-50 truncate">{e.name}</span>
+                  <button
+                    type="button"
+                    onClick={() => setDrill({ id: e.id, name: e.name, spent: e.spentCents })}
+                    aria-label={`See transactions in ${e.name}`}
+                    className="flex items-center gap-2 min-w-0 text-left group/drill min-h-[28px]"
+                  >
+                    <span className="text-brand-black dark:text-ink-50 truncate group-hover/drill:underline">{e.name}</span>
                     {e.carryInCents !== 0 && (
                       <span
                         className={`text-[11px] font-semibold px-1.5 py-0.5 rounded-full ${
@@ -379,7 +387,7 @@ export default function EnvelopeDashboard({ canEdit = false }: { canEdit?: boole
                         → {e.linkedTarget.name}
                       </span>
                     )}
-                  </span>
+                  </button>
                   <span className="flex items-center gap-2 shrink-0">
                     <span className="text-xs text-gray-500 dark:text-ink-50/65">
                       <strong className={e.remainingCents < 0 ? "text-rose-600 dark:text-rose-400" : "text-brand-black dark:text-ink-50"}>
@@ -448,6 +456,13 @@ export default function EnvelopeDashboard({ canEdit = false }: { canEdit?: boole
           </ul>
         </div>
       )}
+
+      <BucketTransactionsSheet
+        bucketId={drill?.id ?? null}
+        fallbackName={drill?.name}
+        fallbackSpentCents={drill?.spent}
+        onClose={() => setDrill(null)}
+      />
     </section>
   );
 }

@@ -27,6 +27,7 @@ import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { fmtCentsRound } from "@/lib/format";
 import { useTargetsSavedListener } from "@/components/budget/targets/targets-refresh";
+import BucketTransactionsSheet from "@/components/budget/BucketTransactionsSheet";
 import type { FiftyThirtyTwentyBucketWire, FiftyThirtyTwentySummaryResponse } from "@/schemas/api/responses";
 
 type Bucket = FiftyThirtyTwentyBucketWire;
@@ -72,12 +73,14 @@ function BucketRing({
   targetCents,
   actualCents,
   actualPct,
+  onDrill,
 }: {
   bucket: Bucket;
   targetPct: number;
   targetCents: number | null;
   actualCents: number;
   actualPct: number | null;
+  onDrill: (bucket: Bucket) => void;
 }) {
   const R = 42;
   const C = 2 * Math.PI * R;
@@ -86,7 +89,12 @@ function BucketRing({
     ? Math.min(1, actualCents / targetCents)
     : 0;
   return (
-    <div className="flex flex-col items-center flex-1 min-w-0">
+    <button
+      type="button"
+      onClick={() => onDrill(bucket)}
+      aria-label={`See transactions in ${BUCKET_LABEL[bucket]}`}
+      className="flex flex-col items-center flex-1 min-w-0 rounded-xl p-1 transition-colors hover:bg-stone-50 dark:hover:bg-ink-750"
+    >
       <svg
         viewBox="0 0 100 100"
         className="h-24 w-24 sm:h-28 sm:w-28"
@@ -114,7 +122,7 @@ function BucketRing({
         {BUCKET_LABEL[bucket]}
         {targetCents !== null && <span className="font-normal"> · {fmtCentsRound(targetCents)}</span>}
       </span>
-    </div>
+    </button>
   );
 }
 
@@ -138,6 +146,7 @@ export default function FiftyThirtyTwentyDashboard({
   const [failed, setFailed] = useState(false);
   const [assigning, setAssigning] = useState<string | null>(null);
   const [assignError, setAssignError] = useState<string | null>(null);
+  const [drill, setDrill] = useState<{ id: Bucket; name: string; spent: number } | null>(null);
 
   // Inline split editing (canEdit only).
   const [editingSplit, setEditingSplit] = useState(false);
@@ -372,6 +381,7 @@ export default function FiftyThirtyTwentyDashboard({
               targetCents={b.targetCents}
               actualCents={b.actualCents}
               actualPct={b.actualPct}
+              onDrill={(bk) => setDrill({ id: bk, name: BUCKET_LABEL[bk], spent: b.actualCents })}
             />
           );
         })}
@@ -561,6 +571,13 @@ export default function FiftyThirtyTwentyDashboard({
           )}
         </div>
       )}
+
+      <BucketTransactionsSheet
+        bucketId={drill?.id ?? null}
+        fallbackName={drill?.name}
+        fallbackSpentCents={drill?.spent}
+        onClose={() => setDrill(null)}
+      />
     </section>
   );
 }

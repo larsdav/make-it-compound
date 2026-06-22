@@ -46,6 +46,7 @@ import { beforeSend } from "@/lib/sentry-config";
 import { jwtVerify, createRemoteJWKSet, type JWTVerifyGetKey } from "jose";
 import { logger } from "@/lib/log";
 import { writeMetric } from "@/lib/analytics/metric";
+import { suppressOutboundMessaging } from "@/lib/prod-guard";
 
 const log = logger.child({ module: "queue-consumer" });
 
@@ -780,6 +781,17 @@ async function handleEmailBatch(
 }
 
 async function sendQueuedEmail(msg: EmailQueueMessage, env: ConsumerEnv): Promise<void> {
+  // Outbound email is suppressed on the deployed dev worker — only production
+  // reaches real inboxes (see suppressOutboundMessaging). This queue path hits
+  // the Resend API directly (it doesn't route through lib/email's trackedSend),
+  // so it needs its own gate. Pass env.ENVIRONMENT explicitly — this is a plain
+  // Worker, not OpenNext, so process.env may not be populated.
+  if (suppressOutboundMessaging(env.ENVIRONMENT)) {
+    log.info("email_suppressed_non_prod", { type: msg.type });
+    writeMetric(env, "email.suppressed_non_prod", { label1: msg.type });
+    return;
+  }
+
   // Recipient resolution. Older message shapes carry `email` directly;
   // the cron-generated shapes carry only userId and we look up the email
   // via Supabase admin API so we never serialize PII through the queue.

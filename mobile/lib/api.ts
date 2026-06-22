@@ -84,6 +84,7 @@ import type {
   SpendingInsightsResponse,
   Transaction,
   TransactionsResponse,
+  BucketTransactionsResponse,
   TransactionPatch,
   WealthBuildingResponse,
   MerchantAutomapResponse,
@@ -442,6 +443,16 @@ export const api = {
       request<Json>("/api/budget", { method: "PUT", body: body as unknown as Json }),
     copyLastMonth: (month: string) =>
       request<Json>("/api/budget/copy-last-month", { method: "POST", body: { month } }),
+    /** Drill-down: the transactions inside one budget bucket/category/envelope
+     *  for the live budget month. `spentCents` reconciles EXACTLY to the
+     *  bucket's spend bar. Only the four mapping methods (envelope, zero_based,
+     *  fifty_thirty_twenty, custom) respond; plan_ahead/PYF → 409 no_drilldown.
+     *  bucketId = envelope id / zero-based category id / custom bucket id /
+     *  50-30-20 key ('needs'|'wants'|'savings'). */
+    bucketTransactions: (bucketId: string) =>
+      request<BucketTransactionsResponse>(
+        `/api/budget/bucket-transactions${q({ bucket_id: bucketId })}`,
+      ),
     /** Enable/disable month-to-month rollover for one envelope (budgets row
      *  id from the GET response) — mirror of web's toggleBudgetRollover. */
     setRollover: (budgetId: string, rollover: boolean) =>

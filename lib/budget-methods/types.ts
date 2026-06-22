@@ -81,6 +81,21 @@ export const METHOD_ONBOARDING_PATH: Record<(typeof IMPLEMENTED_METHODS)[number]
   envelope:            "/app/onboarding/envelope",
 };
 
+/**
+ * URL slug (the `[method]` dynamic segment) → budget method, for the
+ * /app/onboarding/[method]/restore-offer interstitial. The change route builds
+ * that URL as `${METHOD_ONBOARDING_PATH[method]}/restore-offer`, so the slug is
+ * the LAST path segment of the onboarding path (plan_ahead → "three-buckets",
+ * envelope → "envelope"). DERIVED here so it can never drift from the URLs that
+ * are actually generated — a hand-kept copy already shipped two 404s
+ * (envelope missing, plan_ahead keyed as "plan-ahead"). Guarded by
+ * __tests__/lib/budget-methods/onboarding-slug.test.ts.
+ */
+export const ONBOARDING_SLUG_TO_METHOD: Record<string, (typeof IMPLEMENTED_METHODS)[number]> =
+  Object.fromEntries(
+    IMPLEMENTED_METHODS.map((m) => [METHOD_ONBOARDING_PATH[m].split("/").pop()!, m]),
+  );
+
 export interface PlanAheadMethodData {
   daytoday_budget_cents: number;
   fixed_total_cents: number;

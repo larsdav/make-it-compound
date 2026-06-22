@@ -53,6 +53,16 @@ These rules are binding for any change to this repository — human or AI.
    relying on a spec to recommend a change, confirm the referenced file/function
    still exists. If it moved, fix the spec.
 
+9. **Every bug fix ships a guard test.** A bug fixed without a regression test is
+   **incomplete**. Add a test (jest, under `__tests__/`) that fails against the old
+   buggy behavior and passes against the fix, so the same regression can't silently
+   reappear on the next refactor. Prefer fixing the root cause so it's testable
+   (e.g. derive a value from its source of truth instead of hand-maintaining a copy),
+   then pin the invariant — round-trip/coverage assertions over the whole enum beat a
+   single example. (Cause of the 2026-06-22 envelope restore-offer 404: a hand-kept
+   slug→method map that drifted from `METHOD_ONBOARDING_PATH`; now derived + guarded
+   in `__tests__/lib/budget-methods/onboarding-slug.test.ts`.)
+
 ---
 
 ## Spec format

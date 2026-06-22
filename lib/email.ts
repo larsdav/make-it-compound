@@ -4,6 +4,7 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { currentPeriodMonth } from "@/lib/admin/metrics";
 import { escapeHtml } from "@/lib/html";
 import { logger } from "@/lib/log";
+import { suppressOutboundMessaging } from "@/lib/prod-guard";
 import { TRIAL_DAYS } from "@/schemas/domain/subscription";
 import { COACH_PLANS } from "@/lib/coach/plans";
 
@@ -72,6 +73,16 @@ interface TrackedSendInput {
  * Throws on Resend errors so the caller's existing try/catch keeps working.
  */
 export async function trackedSend(input: TrackedSendInput): Promise<void> {
+  // Outbound email is suppressed on the deployed dev worker — only production
+  // ever reaches real inboxes (see suppressOutboundMessaging). The caller's
+  // bookkeeping (dedup markers, counters) is intentionally skipped too: nothing
+  // was sent, so nothing should be recorded. Supabase magic-link/OTP auth mail
+  // is unaffected (it doesn't route through here), so dev sign-in still works.
+  if (suppressOutboundMessaging()) {
+    log.info("email_suppressed_non_prod", { to: input.to, subject: input.subject });
+    return;
+  }
+
   const resend     = await createResendClient();
   const fromDomain = input.from ?? process.env.RESEND_FROM_EMAIL ?? "noreply@makeitcompound.com";
   const text       = input.text ?? htmlToText(input.html);

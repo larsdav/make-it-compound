@@ -32,6 +32,7 @@ import { recordRecentPick, sortCategoriesAlpha } from "@/lib/ui/category-sort";
 import { useTargetsSavedListener } from "@/components/budget/targets/targets-refresh";
 import { parseDollarsToCents, centsToDollarInput } from "@/components/budget/targets/currency";
 import BucketLinkPicker from "@/components/budget/targets/BucketLinkPicker";
+import BucketTransactionsSheet from "@/components/budget/BucketTransactionsSheet";
 import type { ZeroBasedSummaryResponse } from "@/schemas/api/responses";
 
 type CategoryRow = ZeroBasedSummaryResponse["categories"][number];
@@ -68,6 +69,7 @@ export default function ZeroBasedDashboard({ canEdit = false }: { canEdit?: bool
   const [failed, setFailed] = useState(false);
   const [assigning, setAssigning] = useState<string | null>(null);
   const [assignError, setAssignError] = useState<string | null>(null);
+  const [drill, setDrill] = useState<{ id: string; name: string; spent: number } | null>(null);
 
   // Inline editing (canEdit only).
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -489,8 +491,13 @@ export default function ZeroBasedDashboard({ canEdit = false }: { canEdit?: bool
                       </div>
                     ) : (
                       <div className="flex items-center justify-between text-sm mb-1">
-                        <span className="flex items-center gap-2 min-w-0">
-                          <span className="text-brand-black dark:text-ink-50 truncate">{c.name}</span>
+                        <button
+                          type="button"
+                          onClick={() => setDrill({ id: c.id, name: c.name, spent: c.spentCents })}
+                          aria-label={`See transactions in ${c.name}`}
+                          className="flex items-center gap-2 min-w-0 text-left group/drill min-h-[28px]"
+                        >
+                          <span className="text-brand-black dark:text-ink-50 truncate group-hover/drill:underline">{c.name}</span>
                           {c.linkedTarget && (
                             <span
                               className="text-[11px] font-semibold px-1.5 py-0.5 rounded-full bg-brand-green/10 text-brand-green dark:bg-pine/15 dark:text-mint truncate max-w-[140px]"
@@ -499,7 +506,7 @@ export default function ZeroBasedDashboard({ canEdit = false }: { canEdit?: bool
                               → {c.linkedTarget.name}
                             </span>
                           )}
-                        </span>
+                        </button>
                         <span className="flex items-center gap-2 shrink-0">
                           <span className="text-xs text-gray-500 dark:text-ink-50/65">
                             <strong className={c.remainingCents < 0 ? "text-rose-600 dark:text-rose-400" : "text-brand-black dark:text-ink-50"}>
@@ -685,6 +692,13 @@ export default function ZeroBasedDashboard({ canEdit = false }: { canEdit?: bool
           </ul>
         </div>
       )}
+
+      <BucketTransactionsSheet
+        bucketId={drill?.id ?? null}
+        fallbackName={drill?.name}
+        fallbackSpentCents={drill?.spent}
+        onClose={() => setDrill(null)}
+      />
     </section>
   );
 }
