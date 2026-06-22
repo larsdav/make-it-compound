@@ -43,6 +43,10 @@ export default function DebtDetailScreen() {
   const [editOpen, setEditOpen] = useState(false);
   const [linkOpen, setLinkOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  // Edit/delete one payment entry (unlinked debts only).
+  const [entryEdit, setEntryEdit] = useState<string | null>(null);
+  const [entryCents, setEntryCents] = useState<number | null>(null);
+  const [entryNote, setEntryNote] = useState("");
 
   const debt = useQuery({
     queryKey: queryKeys.debts.detail(id),
@@ -68,6 +72,12 @@ export default function DebtDetailScreen() {
     onError: (err) => toast.show({ message: messageForError(err), variant: "error" }),
   });
 
+  const refreshDebt = () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: queryKeys.debts.all }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.debts.detail(id) }),
+    ]);
+
   const pay = useMutation({
     mutationFn: (vars: { amount: number; note?: string | null }) => api.debts.pay(id, vars),
     onSuccess: async () => {
@@ -75,10 +85,28 @@ export default function DebtDetailScreen() {
       setSheetOpen(false);
       setAmountCents(null);
       setNote("");
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: queryKeys.debts.all }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.debts.detail(id) }),
-      ]);
+      await refreshDebt();
+    },
+    onError: (err) => toast.show({ message: messageForError(err), variant: "error" }),
+  });
+
+  const editPayment = useMutation({
+    mutationFn: (vars: { entryId: string; amount: number; note: string | null }) =>
+      api.debts.updatePayment(id, vars.entryId, { amount: vars.amount, note: vars.note }),
+    onSuccess: async () => {
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      setEntryEdit(null);
+      await refreshDebt();
+    },
+    onError: (err) => toast.show({ message: messageForError(err), variant: "error" }),
+  });
+
+  const deletePayment = useMutation({
+    mutationFn: (entryId: string) => api.debts.deletePayment(id, entryId),
+    onSuccess: async () => {
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      setEntryEdit(null);
+      await refreshDebt();
     },
     onError: (err) => toast.show({ message: messageForError(err), variant: "error" }),
   });
@@ -172,27 +200,44 @@ export default function DebtDetailScreen() {
               No payments logged yet.
             </Text>
           ) : (
-            d.payments.map((p, i) => (
-              <View
-                key={p.id}
-                className={`flex-row items-center justify-between py-3 ${
-                  i > 0 ? "border-t border-border" : ""
-                }`}
-                style={{ minHeight: MIN_TOUCH_TARGET }}
-              >
-                <View className="flex-1 pr-2">
-                  <Text className="font-sans text-sm text-foreground">{formatDate(p.paid_at)}</Text>
-                  {p.note ? (
-                    <Text className="font-sans text-xs text-muted-foreground" numberOfLines={2}>
-                      {p.note}
+            d.payments.map((p, i) => {
+              const editable = d.accountId === null;
+              const openEntryEdit = () => {
+                setEntryEdit(p.id);
+                setEntryCents(Math.abs(p.amount_cents));
+                setEntryNote(p.note ?? "");
+              };
+              return (
+                <Pressable
+                  key={p.id}
+                  accessibilityRole={editable ? "button" : undefined}
+                  accessibilityLabel={editable ? `Edit payment from ${formatDate(p.paid_at)}` : undefined}
+                  disabled={!editable}
+                  onPress={openEntryEdit}
+                  className={`flex-row items-center justify-between py-3 ${
+                    i > 0 ? "border-t border-border" : ""
+                  } ${editable ? "active:opacity-70" : ""}`}
+                  style={{ minHeight: MIN_TOUCH_TARGET }}
+                >
+                  <View className="flex-1 pr-2">
+                    <Text className="font-sans text-sm text-foreground">{formatDate(p.paid_at)}</Text>
+                    {p.note ? (
+                      <Text className="font-sans text-xs text-muted-foreground" numberOfLines={2}>
+                        {p.note}
+                      </Text>
+                    ) : null}
+                  </View>
+                  <View className="flex-row items-center gap-1">
+                    <Text className="font-sans text-sm font-semibold" style={{ color: colors.success }}>
+                      −{formatCurrency(Math.abs(p.amount_cents))}
                     </Text>
-                  ) : null}
-                </View>
-                <Text className="font-sans text-sm font-semibold" style={{ color: colors.success }}>
-                  −{formatCurrency(Math.abs(p.amount_cents))}
-                </Text>
-              </View>
-            ))
+                    {editable ? (
+                      <Text className="font-sans text-base text-muted-foreground"> ›</Text>
+                    ) : null}
+                  </View>
+                </Pressable>
+              );
+            })
           )}
         </Card>
 
@@ -238,6 +283,47 @@ export default function DebtDetailScreen() {
             disabled={!amountCents || amountCents <= 0}
           >
             Log payment
+          </Button>
+        </View>
+      </BottomSheet>
+
+      {/* Edit / delete one payment entry (unlinked debts). */}
+      <BottomSheet isOpen={entryEdit !== null} onClose={() => setEntryEdit(null)}>
+        <View className="gap-4 px-4 pb-6">
+          <Text className="font-sans text-lg font-semibold text-foreground">Edit payment</Text>
+          <CurrencyInput
+            label="Amount"
+            valueCents={entryCents}
+            onChangeCents={setEntryCents}
+            autoFocus
+          />
+          <Input
+            label="Note (optional)"
+            value={entryNote}
+            onChangeText={setEntryNote}
+            maxLength={200}
+          />
+          <Button
+            loading={editPayment.isPending}
+            disabled={!entryCents || entryCents <= 0}
+            onPress={() => {
+              if (!entryEdit || !entryCents || entryCents <= 0) return;
+              editPayment.mutate({
+                entryId: entryEdit,
+                amount: entryCents,
+                note: entryNote.trim() === "" ? null : entryNote.trim(),
+              });
+            }}
+          >
+            Save changes
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            loading={deletePayment.isPending}
+            onPress={() => entryEdit && deletePayment.mutate(entryEdit)}
+          >
+            Delete this entry
           </Button>
         </View>
       </BottomSheet>

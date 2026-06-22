@@ -4,7 +4,7 @@ import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import { useRouter } from "expo-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
-import type { CoachClient } from "@compound/shared";
+import { formatDate, type CoachClient } from "@compound/shared";
 import { api } from "@/lib/api";
 import { queryKeys } from "@/constants/queryKeys";
 import { queryClient } from "@/lib/queryClient";
@@ -53,18 +53,44 @@ export default function CoachDashboardScreen() {
     staleTime: 5 * 60 * 1000,
   });
 
+  // Pending/recent invitations — loaded when the invite sheet opens, so a
+  // coach can resend one whose email got lost (web parity, invite page).
+  const invites = useQuery({
+    queryKey: queryKeys.coach.invites,
+    queryFn: api.coach.listInvites,
+    enabled: inviteOpen,
+    staleTime: 60 * 1000,
+  });
+  const pendingInvites = useMemo(
+    () => (invites.data?.invitations ?? []).filter((i) => i.status === "pending"),
+    [invites.data],
+  );
+
   const invite = useMutation({
     mutationFn: (email: string) => api.coach.inviteClient(email),
     onSuccess: (_data, email) => {
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      setInviteOpen(false);
       setInviteEmail("");
       toast.show({ message: `Invitation sent to ${email}`, variant: "success" });
       void queryClient.invalidateQueries({ queryKey: queryKeys.coach.clients.all });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.coach.invites });
       // First invite completes a checklist step server-side.
       void queryClient.invalidateQueries({ queryKey: queryKeys.coach.onboarding });
     },
     onError: (err) => toast.show({ message: messageForError(err), variant: "error" }),
+  });
+
+  const [resendingId, setResendingId] = useState<string | null>(null);
+  const resend = useMutation({
+    mutationFn: (invitationId: string) => api.coach.resendInvite(invitationId),
+    onMutate: (invitationId) => setResendingId(invitationId),
+    onSuccess: () => {
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      toast.show({ message: "Invitation re-sent.", variant: "success" });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.coach.invites });
+    },
+    onError: (err) => toast.show({ message: messageForError(err), variant: "error" }),
+    onSettled: () => setResendingId(null),
   });
 
   const all = useMemo(() => clients.data?.clients ?? [], [clients.data]);
@@ -269,7 +295,7 @@ export default function CoachDashboardScreen() {
             autoCorrect={false}
             keyboardType="email-address"
           />
-          <View className="mt-4 pb-6">
+          <View className="mt-4">
             <Button
               onPress={() => invite.mutate(inviteEmail.trim().toLowerCase())}
               loading={invite.isPending}
@@ -278,6 +304,45 @@ export default function CoachDashboardScreen() {
               Send invitation
             </Button>
           </View>
+
+          {/* Pending invitations — resend the email if it got lost. */}
+          {pendingInvites.length > 0 ? (
+            <View className="mt-6 pb-6">
+              <Text className="mb-2 font-sans text-xs font-semibold uppercase text-muted-foreground">
+                Pending invitations
+              </Text>
+              {pendingInvites.map((inv) => (
+                <View
+                  key={inv.id}
+                  className="flex-row items-center justify-between border-b border-border py-2"
+                  style={{ minHeight: MIN_TOUCH_TARGET }}
+                >
+                  <View className="flex-1 pr-3">
+                    <Text className="font-sans text-sm text-foreground" numberOfLines={1}>
+                      {inv.email}
+                    </Text>
+                    <Text className="font-sans text-xs text-muted-foreground">
+                      Expires {formatDate(inv.expiresAt)}
+                    </Text>
+                  </View>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Resend invitation to ${inv.email}`}
+                    disabled={resend.isPending}
+                    onPress={() => resend.mutate(inv.id)}
+                    className="items-center justify-center rounded-full border border-border px-4 active:opacity-70"
+                    style={{ minHeight: MIN_TOUCH_TARGET - 8 }}
+                  >
+                    <Text className="font-sans text-sm font-semibold text-primary">
+                      {resendingId === inv.id && resend.isPending ? "Sending…" : "Resend"}
+                    </Text>
+                  </Pressable>
+                </View>
+              ))}
+            </View>
+          ) : (
+            <View className="pb-6" />
+          )}
         </View>
       </BottomSheet>
     </Screen>

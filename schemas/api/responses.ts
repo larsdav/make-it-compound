@@ -71,6 +71,10 @@ export const transactionSchema = z.object({
    *  every budget-method category/envelope/bucket (migration 0067), but still
    *  shown in spending charts. */
   excludedFromRate: z.boolean(),
+  /** True for user-created manual rows (is_manual=1) — the only transactions
+   *  the user may delete (Plaid-synced rows are immutable). Optional for
+   *  wire-compat with older servers/stored fixtures. */
+  isManual: z.boolean().optional(),
   /** Method-aware bucket chip (2026-06-12): the bucket/category this row is
    *  assigned to under the caller's budget method (zero-based category,
    *  50/30/20 bucket, custom bucket). Null/absent = unmapped, a method
@@ -475,6 +479,21 @@ export const notificationSchema = z.object({
 export const notificationsResponseSchema = z.object({
   notifications: z.array(notificationSchema),
   unreadCount:   z.number(),
+});
+
+// ── Coach client invitations ────────────────────────────────────────────────
+
+/** One coach client invitation (GET /api/coach/invites). The token hash is
+ *  never serialized — resend regenerates a fresh raw token server-side. */
+export const coachInvitationSchema = z.object({
+  id:        z.string(),
+  email:     z.string(),
+  status:    z.string(),
+  expiresAt: z.string(),
+  createdAt: z.string(),
+});
+export const coachInvitationsResponseSchema = z.object({
+  invitations: z.array(coachInvitationSchema),
 });
 
 // ── Coach <-> client messages ───────────────────────────────────────────────
@@ -1878,6 +1897,8 @@ export type MobileDashboardAccount     = z.infer<typeof mobileDashboardAccountSc
 export type MobileDashboardResponse    = z.infer<typeof mobileDashboardResponseSchema>;
 export type CoachMineResponse          = z.infer<typeof coachMineResponseSchema>;
 
+export type CoachInvitationResponse      = z.infer<typeof coachInvitationSchema>;
+export type CoachInvitationsResponse     = z.infer<typeof coachInvitationsResponseSchema>;
 export type CoachMessageResponse         = z.infer<typeof coachMessageSchema>;
 export type CoachMessagesResponse        = z.infer<typeof coachMessagesResponseSchema>;
 export type CoachMessageSendResponse     = z.infer<typeof coachMessageSendResponseSchema>;

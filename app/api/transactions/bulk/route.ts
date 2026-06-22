@@ -31,7 +31,7 @@ import { auditAction } from "@/lib/audit";
 import { unauthorized, badRequest, serverError } from "@/lib/api-error";
 import { logger } from "@/lib/log";
 import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
-import { dbBulkCategorize, dbBulkDelete } from "@/lib/mutations";
+import { dbBulkCategorize, dbBulkDelete, dbBulkSetExcludedFromRate } from "@/lib/mutations";
 
 const log = logger.child({ module: "api.transactions.bulk" });
 
@@ -46,6 +46,11 @@ const bodySchema = z.discriminatedUnion("op", [
   z.object({
     op:  z.literal("delete"),
     ids: z.array(z.string().uuid()).min(1).max(MAX_IDS),
+  }),
+  z.object({
+    op:       z.literal("exclude"),
+    ids:      z.array(z.string().uuid()).min(1).max(MAX_IDS),
+    excluded: z.boolean(),
   }),
 ]);
 
@@ -86,7 +91,7 @@ export async function POST(req: NextRequest) {
           metadata: { surface: "api", bulk: "true" },
         });
       }
-    } else {
+    } else if (data.op === "delete") {
       await dbBulkDelete(ledger, user.id, data.ids);
       void auditAction({
         userId:       user.id,
@@ -95,6 +100,19 @@ export async function POST(req: NextRequest) {
         success:      true,
         metadata:     { count: data.ids.length, bulk: true },
       });
+    } else {
+      // exclude — same shared helper as the bulkSetExcludedFromRate Server
+      // Action (spend rows only). Changes the savings rate + budget judgment,
+      // so bust the transaction-derived caches like every other write path.
+      await dbBulkSetExcludedFromRate(ledger, user.id, data.ids, data.excluded);
+      void auditAction({
+        userId:       user.id,
+        action:       "transaction.bulk_exclude_from_rate",
+        resourceType: "transaction",
+        success:      true,
+        metadata:     { count: data.ids.length, excluded: data.excluded, surface: "api" },
+      });
+      await invalidateRecurringCaches(user.id, env);
     }
   } catch (err) {
     log.error("bulk_op_failed", { userId: user.id, op: data.op, err });

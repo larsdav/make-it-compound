@@ -66,10 +66,17 @@ runs off the request path so user requests never block.
   retention sweeps, `checkD1Sizes`, Plaid orphan detection,
   `notifyCoachesWithoutSubscription`, cost checks. (One pass, no separate retention
   worker.)
-- `cost-alerts.ts` — `checkCostThresholds`, `checkHouseholdPlaidCost`, and
+- `cost-alerts.ts` — `checkCostThresholds`, `checkHouseholdPlaidCost`,
   `checkArchiveStall` (alerts when the nightly ledger archive stalls 2+
   nights against a backlog, or its `metrics:archiveHealth` KV record goes
-  48h+ stale — a stalled archive otherwise looks like organic ledger growth).
+  48h+ stale — a stalled archive otherwise looks like organic ledger growth),
+  and `checkReaperHealth` (alerts when the entitlement reaper's
+  `metrics:reaperHealth` KV record — written by `runEntitlementReaper` on the
+  main worker — goes 48h+ stale, i.e. the daily reap dispatch broke, or the
+  last run reported revoke `failed > 0`; either way dead accounts resume
+  accruing Plaid cost). Reads the reaper's self-reported result rather than
+  re-deriving entitlement in SQL — the reaper centralizes `isEntitledToApp`
+  (coach/household/sponsored-seat, some cross-DB).
 - `weekly-score.ts` — weekly budget-health score (narrative is LAZY, not generated
   here).
 - `nudge.ts` — mid-month nudge. `monthly-report.ts` — monthly report email. Also

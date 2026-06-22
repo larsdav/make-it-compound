@@ -57,6 +57,7 @@ import type {
   SponsorshipMutationResponse,
   AssignmentsResponse,
   CoachDirectoryResponse,
+  CoachInvitationsResponse,
   CoachMessagesResponse,
   CoachMessageSendResponse,
   CoachMineResponse,
@@ -235,6 +236,12 @@ export interface ProfileResponse {
   role:                  string;
   householdSize:         number | null;
   monthlyIncomeCents:    number | null;
+  /** Pre-tax paycheck contributions (monthly) + gross income — feed the REAL
+   *  savings rate and a sharper FI date. Null = not entered. */
+  pretax401kCents:       number | null;
+  pretaxMatchCents:      number | null;
+  pretaxHsaCents:        number | null;
+  grossIncomeCents:      number | null;
   avatarUrl:             string | null;
   preferredTimezone:     string | null;
   onboardingCompletedAt: string | null;
@@ -250,6 +257,12 @@ export interface ProfilePatch {
   /** Declared monthly take-home (after taxes). Every budget method's income
    *  syncs from this when set (household-summed) — see budget-targets/income. */
   monthlyIncomeCents?: number | null;
+  /** Pre-tax paycheck contributions (monthly) + gross income — power the real
+   *  savings rate / FI date. All optional, nullable to clear. */
+  pretax401kCents?:    number | null;
+  pretaxMatchCents?:   number | null;
+  pretaxHsaCents?:     number | null;
+  grossIncomeCents?:   number | null;
 }
 
 export interface TransactionListParams {
@@ -337,6 +350,18 @@ export const api = {
         method: "PATCH",
         body: patch as Json,
       }),
+    /** Delete a manual transaction (is_manual=1 only — Plaid rows 404). */
+    delete: (id: string) =>
+      request<{ ok: true }>(`/api/transactions/${id}`, { method: "DELETE" }),
+    /** Multi-select bulk actions (≤500 ids). `categorize` with categoryId=null
+     *  clears the category; `delete` only removes manual rows; `exclude` flags
+     *  spend rows as one-offs. Owner-scoped server-side. */
+    bulk: (
+      body:
+        | { op: "categorize"; ids: string[]; categoryId: string | null }
+        | { op: "delete"; ids: string[] }
+        | { op: "exclude"; ids: string[]; excluded: boolean },
+    ) => request<{ ok: true }>("/api/transactions/bulk", { method: "POST", body: body as Json }),
     /** Raw CSV for one month (YYYY-MM) — caller shares it via expo-sharing. */
     exportCsv: (month: string) =>
       requestText(`/api/transactions/export${q({ month })}`),
@@ -474,6 +499,12 @@ export const api = {
      *  the running total to [0, target] and auto-completes at 100%. */
     contribute: (id: string, body: { amount: number; note?: string | null }) =>
       request<Json>(`/api/goals/${id}/contribute`, { method: "POST", body: body as Json }),
+    /** Edit one contribution ledger entry (unlinked goals only — linked goals
+     *  derive progress from the account and 400). `amount` is integer cents. */
+    updateContribution: (goalId: string, entryId: string, body: { amount: number; note?: string | null }) =>
+      request<Json>(`/api/goals/${goalId}/contribute/${entryId}`, { method: "PATCH", body: body as Json }),
+    deleteContribution: (goalId: string, entryId: string) =>
+      request<Json>(`/api/goals/${goalId}/contribute/${entryId}`, { method: "DELETE" }),
   },
 
   debts: {
@@ -496,6 +527,12 @@ export const api = {
     /** `amount` is integer cents; positive REDUCES the balance. */
     pay: (id: string, body: { amount: number; note?: string | null }) =>
       request<Json>(`/api/debts/${id}/pay`, { method: "POST", body: body as Json }),
+    /** Edit one payment ledger entry (unlinked debts only). `amount` is
+     *  integer cents (positive = a payment that reduced the balance). */
+    updatePayment: (debtId: string, entryId: string, body: { amount: number; note?: string | null }) =>
+      request<Json>(`/api/debts/${debtId}/pay/${entryId}`, { method: "PATCH", body: body as Json }),
+    deletePayment: (debtId: string, entryId: string) =>
+      request<Json>(`/api/debts/${debtId}/pay/${entryId}`, { method: "DELETE" }),
   },
 
   insights: {
@@ -1433,6 +1470,15 @@ export const api = {
       request<{ ok: boolean }>("/api/coach/invites", {
         method: "POST",
         body: { email, ...(personalMessage ? { personalMessage } : {}) },
+      }),
+    /** The coach's invitations (pending + recent), newest first. */
+    listInvites: () => request<CoachInvitationsResponse>("/api/coach/invites"),
+    /** Refresh a pending invitation's token + re-send the email. Stable error
+     *  code: invite_email_failed. */
+    resendInvite: (invitationId: string) =>
+      request<{ ok: boolean }>(`/api/coach/invites/${invitationId}/resend`, {
+        method: "POST",
+        body: {},
       }),
   },
 };

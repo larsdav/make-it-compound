@@ -22,11 +22,21 @@
  *     `'INVALID_ARGUMENT'` when a token is dead. We delete those rows
  *     inline so the next send to the user doesn't try them again.
  *
- * This file is not yet wired into `lib/notifications.ts`. Wiring is one
- * appended line in `notify()`; until that lands this helper is dormant.
+ * Wired into `notify()` (one appended `waitUntil(dispatchPushIfTokens(...))`).
+ *
+ * Observability: this dispatcher MUST NOT throw (it would take down the
+ * surrounding notification write), but it MUST log WHY a send produced
+ * nothing. Every failure mode — unparseable credential, token-exchange
+ * failure, per-token FCM rejection (SENDER_ID_MISMATCH, APNs not
+ * configured, UNREGISTERED) — is logged via `logger`, because a silent
+ * `{ sent: 0 }` was previously the only signal and made push outages
+ * undiagnosable (the 2026-06-22 "in-app works, nothing on device" report).
  */
 
 import type { D1Database } from "@cloudflare/workers-types";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "push" });
 // NOTE: jose imports are deferred to inside mintAccessToken to avoid
 // pulling the ESM jose bundle into Jest's module graph for every test
 // that imports this file. Same pattern as lib/auth/api-user.ts.
@@ -129,9 +139,13 @@ export async function dispatchPushIfTokens(
     const credentials = parseServiceAccount(serviceAccountRaw);
     projectId   = credentials.project_id;
     accessToken = await mintAccessToken(credentials);
-  } catch {
-    // Bad credential — log via the caller's catch wrapper. Don't take
-    // down the notification write.
+  } catch (err) {
+    // Bad credential or token-exchange failure. This kills push for EVERY
+    // device at once, so surface it loudly — but never throw (that would
+    // fail the notification write). A common cause is the service-account
+    // private_key being newline-mangled when set via `wrangler secret put`
+    // (store it base64-encoded to avoid that).
+    log.error("fcm_credential_failed", { userId, tokenCount: rows.length, err });
     return { sent: 0, pruned: 0 };
   }
 
@@ -160,9 +174,25 @@ export async function dispatchPushIfTokens(
         if (isDeadTokenError(json)) {
           deadIds.push(row.id);
           pruned += 1;
+          return;
         }
-      } catch {
+        // A non-OK response that ISN'T a dead token: the message reached
+        // FCM but was rejected (SENDER_ID_MISMATCH from a token built
+        // against a different Firebase project, "Auth error from APNS"
+        // when the APNs key isn't uploaded to Firebase, THIRD_PARTY_AUTH_ERROR,
+        // quota, etc.). Log the exact FCM error code so the cause is
+        // diagnosable — the token stays put for retry.
+        log.error("fcm_send_rejected", {
+          userId,
+          platform:  row.platform,
+          httpStatus: res.status,
+          fcmStatus: json.error?.status,
+          errorCode: json.error?.details?.[0]?.errorCode,
+          message:   json.error?.message,
+        });
+      } catch (err) {
         // Network blip — leave the row alone, retry on next event.
+        log.warn("fcm_send_network_error", { userId, platform: row.platform, err });
       }
     }),
   );

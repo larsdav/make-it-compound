@@ -8,6 +8,21 @@ only if its rationale stops being true.
 
 ## What mobile has (full inventory)
 
+**2026-06-22 parity sweep additions (edit/delete/add gaps closed):** delete a
+manual transaction (transaction detail → `DELETE /api/transactions/[id]`;
+`isManual` now on the wire row so the affordance only shows for manual rows);
+multi-select bulk actions on the transactions list (long-press or "Select" →
+categorize / mark one-off / delete via `POST /api/transactions/bulk`, now with
+an `exclude` op + the shared `dbBulkSetExcludedFromRate` helper); edit/delete a
+goal contribution or debt payment ledger entry (tap the row on an *unlinked*
+goal/debt → `PATCH`/`DELETE /api/goals/<id>/contribute/<entryId>` and the debt
+`/pay/<entryId>` mirror); profile "Complete your paycheck" pre-tax fields
+(401k/match/HSA + gross income — feed the real savings rate / FI date);
+notification budget-alert threshold % + nudge cadence selectors (were
+boolean-only); coach next-session date on the cadence card (drives the 24h
+auto-brief email); coach resend a pending invitation (`GET /api/coach/invites`
+list + `POST /api/coach/invites/[invitationId]/resend`, both new REST mirrors).
+
 **2026-06-12 parity audit additions:** category savings targets (sinking
 funds — budget category sheet, `GET/PUT/DELETE /api/budget/targets`),
 Interest Paid screen (`(app)/interest.tsx`, `GET /api/interest`, incl. Set
@@ -71,7 +86,7 @@ socket, native push, kill switch, biometric lock.
 | CSV/OFX/QFX import | File dialog + client-side parse is a desktop workflow (Session-1 decision) |
 | Stripe checkout / annual upsell | App Store IAP rules — mobile manages billing via the Stripe Portal in a browser tab only; Reader-exemption is a store-submission item |
 | Budget category drag-to-reorder | No REST surface writes `sort_order`, and the mobile list intentionally sorts over-budget-first (triage); a manual order would fight it |
-| Transaction split *editing* | Dense multi-row editor; mobile renders split data flat. Revisit on product demand |
+| Transaction splits (display *and* editing) | Dense multi-row editor is a wide-screen workflow; the wire `transactionSchema` carries no split field, so mobile shows a split parent as a single row (no split breakdown) and has no split editor. Revisit on product demand — display would need a split field added to the response first |
 | Client-side coach sharing controls (granular) | Mobile has connect/disconnect; the granular sharing matrix is a rare, deliberate decision better made on a big screen |
 | Settings → Data import surface | Pairs with CSV import (above) |
 | Household coverage-ended flow | Edge billing state; web handles the resolution flow, mobile shows the standard paywall |

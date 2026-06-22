@@ -32,6 +32,12 @@ export default function ProfileSettingsScreen() {
   const [timezone, setTimezone] = useState<string | null>(null);
   const [incomeCents, setIncomeCents] = useState<number | null>(null);
   const [incomeTouched, setIncomeTouched] = useState(false);
+  // "Complete your paycheck" — pre-tax contributions + gross income.
+  const [pretax401kCents, setPretax401kCents] = useState<number | null>(null);
+  const [pretaxMatchCents, setPretaxMatchCents] = useState<number | null>(null);
+  const [pretaxHsaCents, setPretaxHsaCents] = useState<number | null>(null);
+  const [grossIncomeCents, setGrossIncomeCents] = useState<number | null>(null);
+  const [paycheckTouched, setPaycheckTouched] = useState(false);
   const [avatarBusy, setAvatarBusy] = useState(false);
 
   const pickAvatar = async () => {
@@ -82,6 +88,10 @@ export default function ProfileSettingsScreen() {
       setName(profile.data.fullName ?? "");
       setTimezone(profile.data.preferredTimezone);
       setIncomeCents(profile.data.monthlyIncomeCents);
+      setPretax401kCents(profile.data.pretax401kCents);
+      setPretaxMatchCents(profile.data.pretaxMatchCents);
+      setPretaxHsaCents(profile.data.pretaxHsaCents);
+      setGrossIncomeCents(profile.data.grossIncomeCents);
     }
   }, [profile.data, name]);
 
@@ -93,6 +103,14 @@ export default function ProfileSettingsScreen() {
         // Only send when edited — null clears it (budgets fall back to the
         // income entered at setup).
         ...(incomeTouched ? { monthlyIncomeCents: incomeCents } : {}),
+        ...(paycheckTouched
+          ? {
+              pretax401kCents,
+              pretaxMatchCents,
+              pretaxHsaCents,
+              grossIncomeCents,
+            }
+          : {}),
       }),
     onSuccess: () => {
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
@@ -207,6 +225,44 @@ export default function ProfileSettingsScreen() {
               setIncomeCents(cents);
             }}
             accessibilityLabel="Monthly take-home income"
+          />
+        </View>
+
+        {/* Complete your paycheck — pre-tax saving (401k / match / HSA) never
+            lands in the bank, so a cash-flow view misses it. These reveal the
+            REAL savings rate + a sharper FI date (web parity). All optional. */}
+        <View className="mt-6 rounded-2xl border border-border p-4">
+          <Text className="font-sans text-xs font-bold uppercase tracking-widest" style={{ color: colors.warning }}>
+            Complete Your Paycheck
+          </Text>
+          <Text className="mb-3 mt-1 font-sans text-xs text-muted-foreground">
+            Grab your latest paystub — these pre-tax amounts never hit your bank account, so we
+            can&apos;t see them automatically. Adding them reveals your true savings rate and a
+            sharper path to financial independence. All optional, monthly.
+          </Text>
+          <Text className="mb-1 font-sans text-sm font-medium text-foreground">401(k) / 403(b)</Text>
+          <CurrencyInput
+            valueCents={pretax401kCents}
+            onChangeCents={(c) => { setPaycheckTouched(true); setPretax401kCents(c); }}
+            accessibilityLabel="Monthly 401k or 403b contribution"
+          />
+          <Text className="mb-1 mt-3 font-sans text-sm font-medium text-foreground">Employer match</Text>
+          <CurrencyInput
+            valueCents={pretaxMatchCents}
+            onChangeCents={(c) => { setPaycheckTouched(true); setPretaxMatchCents(c); }}
+            accessibilityLabel="Monthly employer match"
+          />
+          <Text className="mb-1 mt-3 font-sans text-sm font-medium text-foreground">HSA</Text>
+          <CurrencyInput
+            valueCents={pretaxHsaCents}
+            onChangeCents={(c) => { setPaycheckTouched(true); setPretaxHsaCents(c); }}
+            accessibilityLabel="Monthly payroll HSA contribution"
+          />
+          <Text className="mb-1 mt-3 font-sans text-sm font-medium text-foreground">Gross monthly income</Text>
+          <CurrencyInput
+            valueCents={grossIncomeCents}
+            onChangeCents={(c) => { setPaycheckTouched(true); setGrossIncomeCents(c); }}
+            accessibilityLabel="Gross monthly income before taxes"
           />
         </View>
 

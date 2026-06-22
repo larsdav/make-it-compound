@@ -19,6 +19,9 @@
  *   • Transaction archival stalled (2+ consecutive nights archiving nothing
  *     while a backlog exists, or the health record went stale) — a stalled
  *     archive looks identical to organic ledger growth at the size alarm
+ *   • Entitlement reaper unhealthy — its daily run stopped (stale health
+ *     record) or reported revoke failures, meaning dead accounts may be
+ *     accruing Plaid cost again
  *
  * Adding a new alert: add a row to THRESHOLDS, write a check function that
  * pushes `Alert` objects into the array, and the deliver loop handles
@@ -429,6 +432,81 @@ async function checkUsersWithoutBudgetSetup(env: CostAlertEnv, alerts: Alert[]):
   }
 }
 
+/**
+ * Entitlement-reaper health monitor. The reaper (lib/billing/entitlement-reaper,
+ * run daily on the MAIN worker via /api/jobs/reap-entitlements) is what stops us
+ * paying Plaid per-account for users who can no longer reach the app (cancelled /
+ * past_due / paused past grace, or expired trial). It writes `metrics:reaperHealth`
+ * to the shared KV on every run. This check is the backstop that catches the
+ * reaper itself silently breaking — the failure mode where dead accounts quietly
+ * accrue Plaid cost again.
+ *
+ * Two failure shapes (mirrors checkArchiveStall):
+ *   • stale — the record stopped being written (the daily dispatch is broken:
+ *     missing MAIN_APP/JOBS_TRIGGER_SECRET binding, route 500, cron not firing).
+ *     Missing entirely is NOT alerted — a fresh env has no record yet, same as
+ *     archive health.
+ *   • failing — the last run reported revoke failures (failed > 0): Plaid
+ *     /item/remove erroring, or the prod-no-client misconfig. Those users keep
+ *     billing until the next successful run.
+ *
+ * Note: we deliberately do NOT re-derive "which live Plaid items belong to
+ * lapsed users" in SQL here — that requires the full isEntitledToApp check
+ * (coach/household/sponsored-seat coverage, some of it cross-DB) that the reaper
+ * already centralizes. Reading its self-reported health avoids duplicating —
+ * and drifting from — that entitlement logic.
+ */
+const REAPER_STALE_HOURS = 48;
+
+export interface ReaperHealth {
+  scanned: number;
+  skipped: number;
+  warned:  number;
+  revoked: number;
+  failed:  number;
+  at:      string; // ISO timestamp of the run that wrote the record
+}
+
+/** Pure evaluation, exported for tests. Mirrors evaluateArchiveHealth: a stale
+ *  record (reaper stopped running) outranks failures (an old failure count is
+ *  not current evidence). A missing record is OK — heartbeat owns "not running". */
+export function evaluateReaperHealth(
+  health: ReaperHealth | null,
+  now: Date = new Date(),
+): "ok" | "stale" | "failing" {
+  if (!health) return "ok";
+  const ageHours = (now.getTime() - new Date(health.at).getTime()) / 3_600_000;
+  if (ageHours >= REAPER_STALE_HOURS) return "stale";
+  if (health.failed > 0) return "failing";
+  return "ok";
+}
+
+async function checkReaperHealth(env: CostAlertEnv, alerts: Alert[]): Promise<void> {
+  const health = await env.KV_CACHE.get<ReaperHealth>("metrics:reaperHealth", "json");
+  const verdict = evaluateReaperHealth(health);
+  if (verdict === "ok") return;
+
+  const ageHours = (Date.now() - new Date(health!.at).getTime()) / 3_600_000;
+
+  if (verdict === "stale") {
+    alerts.push({
+      metric:    "reaper_health_stale",
+      threshold: REAPER_STALE_HOURS,
+      observed:  Math.round(ageHours),
+      subject:   `Entitlement reaper hasn't run since ${health!.at}`,
+      body:      `<p>The daily entitlement reaper last wrote its health record at <strong>${health!.at}</strong> (over ${REAPER_STALE_HOURS}h ago). The daily dispatch is likely broken — check the consumer's 09:00 cron, the <code>MAIN_APP</code> binding + <code>JOBS_TRIGGER_SECRET</code> secret, and <code>/api/jobs/reap-entitlements</code> in the main-worker logs. While it's down, Plaid Items for cancelled / lapsed / expired-trial users are NOT being revoked — we keep paying Plaid per-account for them.</p>`,
+    });
+  } else {
+    alerts.push({
+      metric:    "reaper_revoke_failures",
+      threshold: 1,
+      observed:  health!.failed,
+      subject:   `Entitlement reaper failed to revoke ${health!.failed} user(s)`,
+      body:      `<p>The last entitlement-reaper run (<strong>${health!.at}</strong>) revoked ${health!.revoked} but <strong>failed on ${health!.failed}</strong>. Those users' Plaid Items are still active and still billing. Check <code>reap_revoke_failed</code> / <code>prod_revocation_no_client</code> in the main-worker logs (Plaid <code>/item/remove</code> erroring, or the Plaid client missing in prod).</p>`,
+    });
+  }
+}
+
 // ── Delivery ─────────────────────────────────────────────────────────────────
 
 async function hasAlertFired(
@@ -485,6 +563,7 @@ export async function checkCostThresholds(env: CostAlertEnv): Promise<void> {
     checkD1Size(env, alerts),
     checkEnrichFailures(env, alerts),
     checkArchiveStall(env, alerts),
+    checkReaperHealth(env, alerts),
     checkUsersWithoutBudgetSetup(env, alerts),
   ]);
 

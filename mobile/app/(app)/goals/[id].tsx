@@ -38,6 +38,10 @@ export default function GoalDetailScreen() {
   const [editOpen, setEditOpen] = useState(false);
   const [linkOpen, setLinkOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  // Edit/delete one contribution entry (unlinked goals only).
+  const [entryEdit, setEntryEdit] = useState<{ id: string; sign: 1 | -1 } | null>(null);
+  const [entryCents, setEntryCents] = useState<number | null>(null);
+  const [entryNote, setEntryNote] = useState("");
 
   const goal = useQuery({
     queryKey: queryKeys.goals.detail(id),
@@ -57,6 +61,33 @@ export default function GoalDetailScreen() {
         queryClient.invalidateQueries({ queryKey: queryKeys.goals.all }),
         queryClient.invalidateQueries({ queryKey: queryKeys.goals.detail(id) }),
       ]);
+    },
+    onError: (err) => toast.show({ message: messageForError(err), variant: "error" }),
+  });
+
+  const refreshGoal = () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: queryKeys.goals.all }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.goals.detail(id) }),
+    ]);
+
+  const editContribution = useMutation({
+    mutationFn: (vars: { entryId: string; amount: number; note: string | null }) =>
+      api.goals.updateContribution(id, vars.entryId, { amount: vars.amount, note: vars.note }),
+    onSuccess: async () => {
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      setEntryEdit(null);
+      await refreshGoal();
+    },
+    onError: (err) => toast.show({ message: messageForError(err), variant: "error" }),
+  });
+
+  const deleteContribution = useMutation({
+    mutationFn: (entryId: string) => api.goals.deleteContribution(id, entryId),
+    onSuccess: async () => {
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      setEntryEdit(null);
+      await refreshGoal();
     },
     onError: (err) => toast.show({ message: messageForError(err), variant: "error" }),
   });
@@ -171,32 +202,49 @@ export default function GoalDetailScreen() {
               No contributions yet — add your first one above.
             </Text>
           ) : (
-            g.contributions.map((c, i) => (
-              <View
-                key={c.id}
-                className={`flex-row items-center justify-between py-3 ${
-                  i > 0 ? "border-t border-border" : ""
-                }`}
-                style={{ minHeight: MIN_TOUCH_TARGET }}
-              >
-                <View className="flex-1 pr-2">
-                  <Text className="font-sans text-sm text-foreground">
-                    {formatDate(c.contributed_at)}
-                  </Text>
-                  {c.note ? (
-                    <Text className="font-sans text-xs text-muted-foreground" numberOfLines={2}>
-                      {c.note}
-                    </Text>
-                  ) : null}
-                </View>
-                <Text
-                  className="font-sans text-sm font-semibold"
-                  style={{ color: c.amount_cents >= 0 ? colors.success : colors.danger }}
+            g.contributions.map((c, i) => {
+              const editable = g.accountId === null;
+              const openEntryEdit = () => {
+                setEntryEdit({ id: c.id, sign: c.amount_cents < 0 ? -1 : 1 });
+                setEntryCents(Math.abs(c.amount_cents));
+                setEntryNote(c.note ?? "");
+              };
+              return (
+                <Pressable
+                  key={c.id}
+                  accessibilityRole={editable ? "button" : undefined}
+                  accessibilityLabel={editable ? `Edit contribution from ${formatDate(c.contributed_at)}` : undefined}
+                  disabled={!editable}
+                  onPress={openEntryEdit}
+                  className={`flex-row items-center justify-between py-3 ${
+                    i > 0 ? "border-t border-border" : ""
+                  } ${editable ? "active:opacity-70" : ""}`}
+                  style={{ minHeight: MIN_TOUCH_TARGET }}
                 >
-                  {formatCurrency(c.amount_cents, { showSign: true })}
-                </Text>
-              </View>
-            ))
+                  <View className="flex-1 pr-2">
+                    <Text className="font-sans text-sm text-foreground">
+                      {formatDate(c.contributed_at)}
+                    </Text>
+                    {c.note ? (
+                      <Text className="font-sans text-xs text-muted-foreground" numberOfLines={2}>
+                        {c.note}
+                      </Text>
+                    ) : null}
+                  </View>
+                  <View className="flex-row items-center gap-1">
+                    <Text
+                      className="font-sans text-sm font-semibold"
+                      style={{ color: c.amount_cents >= 0 ? colors.success : colors.danger }}
+                    >
+                      {formatCurrency(c.amount_cents, { showSign: true })}
+                    </Text>
+                    {editable ? (
+                      <Text className="font-sans text-base text-muted-foreground"> ›</Text>
+                    ) : null}
+                  </View>
+                </Pressable>
+              );
+            })
           )}
         </Card>
 
@@ -248,6 +296,49 @@ export default function GoalDetailScreen() {
               Withdraw this amount instead
             </Text>
           </Pressable>
+        </View>
+      </BottomSheet>
+
+      {/* Edit / delete one contribution entry (unlinked goals). */}
+      <BottomSheet isOpen={entryEdit !== null} onClose={() => setEntryEdit(null)}>
+        <View className="gap-4 px-4 pb-6">
+          <Text className="font-sans text-lg font-semibold text-foreground">
+            Edit {entryEdit?.sign === -1 ? "withdrawal" : "contribution"}
+          </Text>
+          <CurrencyInput
+            label="Amount"
+            valueCents={entryCents}
+            onChangeCents={setEntryCents}
+            autoFocus
+          />
+          <Input
+            label="Note (optional)"
+            value={entryNote}
+            onChangeText={setEntryNote}
+            maxLength={200}
+          />
+          <Button
+            loading={editContribution.isPending}
+            disabled={!entryCents || entryCents <= 0}
+            onPress={() => {
+              if (!entryEdit || !entryCents || entryCents <= 0) return;
+              editContribution.mutate({
+                entryId: entryEdit.id,
+                amount: entryEdit.sign * entryCents,
+                note: entryNote.trim() === "" ? null : entryNote.trim(),
+              });
+            }}
+          >
+            Save changes
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            loading={deleteContribution.isPending}
+            onPress={() => entryEdit && deleteContribution.mutate(entryEdit.id)}
+          >
+            Delete this entry
+          </Button>
         </View>
       </BottomSheet>
 

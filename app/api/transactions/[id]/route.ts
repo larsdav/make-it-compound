@@ -54,11 +54,12 @@ interface TransactionRow {
   merchant_logo_url: string | null;
   created_at:   string;
   excluded_from_rate: number;
+  is_manual:    number;
 }
 
 const TXN_COLUMNS =
   `id, date, merchant_name, name, amount_cents, category_id,
-   account_id, notes, pending, merchant_logo_url, created_at, excluded_from_rate`;
+   account_id, notes, pending, merchant_logo_url, created_at, excluded_from_rate, is_manual`;
 
 function serialize(r: TransactionRow): TransactionResponse {
   return {
@@ -74,6 +75,7 @@ function serialize(r: TransactionRow): TransactionResponse {
     logoUrl:      r.merchant_logo_url,
     createdAt:    r.created_at,
     excludedFromRate: r.excluded_from_rate === 1,
+    isManual:     r.is_manual === 1,
   };
 }
 

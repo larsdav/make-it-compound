@@ -1,4 +1,4 @@
-import { ScrollView, Switch, Text, View } from "react-native";
+import { Pressable, ScrollView, Switch, Text, View } from "react-native";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import type { NotificationPreferences, NotificationPreferencesPatch } from "@compound/shared";
 import { api } from "./../lib/api";
@@ -15,6 +15,19 @@ import { MIN_TOUCH_TARGET } from "./../constants/spacing";
  *  server's real schema (app/api/notifications/preferences) — these are the
  *  same toggles the web settings page drives. */
 type BoolPref = Exclude<keyof NotificationPreferences, "nudgeFrequency" | "preferredDay" | "budgetAlertThresholdPct">;
+
+// Non-boolean selectors (web parity — NotificationPrefsPanel).
+const NUDGE_OPTIONS: { value: NotificationPreferences["nudgeFrequency"]; label: string }[] = [
+  { value: "weekly", label: "Weekly" },
+  { value: "biweekly", label: "Every 2 weeks" },
+  { value: "off", label: "Off" },
+];
+const THRESHOLD_OPTIONS: { value: number; label: string }[] = [
+  { value: 75, label: "75%" },
+  { value: 80, label: "80%" },
+  { value: 90, label: "90%" },
+  { value: 100, label: "Only over" },
+];
 
 const GROUPS: { title: string; items: { key: BoolPref; label: string; hint?: string }[] }[] = [
   {
@@ -41,6 +54,61 @@ const GROUPS: { title: string; items: { key: BoolPref; label: string; hint?: str
     ],
   },
 ];
+
+/** A labelled row of mutually-exclusive choice chips (RN has no <select>). */
+function ChoiceRow<T extends string | number>({
+  title,
+  hint,
+  options,
+  selected,
+  disabled,
+  onSelect,
+}: {
+  title: string;
+  hint?: string;
+  options: { value: T; label: string }[];
+  selected: T;
+  disabled?: boolean;
+  onSelect: (value: T) => void;
+}) {
+  return (
+    <View
+      className="border-b border-border bg-surface px-4 py-3"
+      style={{ opacity: disabled ? 0.5 : 1 }}
+    >
+      <Text className="font-sans text-base text-foreground">{title}</Text>
+      {hint ? <Text className="mb-2 font-sans text-xs text-muted-foreground">{hint}</Text> : null}
+      <View className="mt-2 flex-row flex-wrap gap-2">
+        {options.map((o) => {
+          const active = o.value === selected;
+          return (
+            <Pressable
+              key={String(o.value)}
+              accessibilityRole="radio"
+              accessibilityState={{ selected: active, disabled }}
+              disabled={disabled}
+              onPress={() => onSelect(o.value)}
+              className="rounded-full border px-3 active:opacity-70"
+              style={{
+                minHeight: 36,
+                justifyContent: "center",
+                borderColor: active ? colors.primary : colors.border,
+                backgroundColor: active ? colors.primary : colors.surface,
+              }}
+            >
+              <Text
+                className="font-sans text-sm font-medium"
+                style={{ color: active ? colors.onPrimary : colors.foreground }}
+              >
+                {o.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
 
 /**
  * Notification-preferences screen body, shared by the consumer
@@ -136,6 +204,35 @@ export function NotificationPreferencesScreen() {
             ))}
           </View>
         ))}
+
+        {/* Non-boolean selectors (web parity — nudge cadence + alert threshold) */}
+        <Text className="mb-1 mt-5 px-4 font-sans text-xs font-semibold uppercase text-muted-foreground">
+          Mid-Month Check-In
+        </Text>
+        <ChoiceRow
+          title="Budget nudge"
+          hint="A warm, coach-toned check-in partway through the month."
+          options={NUDGE_OPTIONS}
+          selected={data.nudgeFrequency}
+          onSelect={(v) => update.mutate({ nudgeFrequency: v })}
+        />
+
+        <Text className="mb-1 mt-5 px-4 font-sans text-xs font-semibold uppercase text-muted-foreground">
+          Budget Alert Threshold
+        </Text>
+        <ChoiceRow
+          title="Warn me when a category reaches"
+          hint={
+            data.inappBudgetAlertsEnabled
+              ? "We'll alert you once per category each month at this point, and again if it goes over."
+              : "Turn on “Budget Alerts” above to use this."
+          }
+          options={THRESHOLD_OPTIONS}
+          selected={data.budgetAlertThresholdPct}
+          disabled={!data.inappBudgetAlertsEnabled}
+          onSelect={(v) => update.mutate({ budgetAlertThresholdPct: v })}
+        />
+
         <Text className="mt-4 px-4 font-sans text-xs text-muted-foreground">
           Pushes pause automatically overnight (10pm–7am in your timezone), except urgent
           security alerts.

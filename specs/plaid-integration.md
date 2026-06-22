@@ -152,6 +152,13 @@ entitlement-lapsed users.
   the same coach/household/sponsored-seat coverage logic the middleware gate
   uses — so a member riding another bundle is skipped. Reactivation clears the
   stamp + `needsPlaidReconnect` already prompts a reconnect.
+- **Self-reported health.** Each run writes its result `{scanned, skipped,
+  warned, revoked, failed, at}` to KV `metrics:reaperHealth` (no TTL — a dead
+  reaper must leave a STALE record, not a vanishing one). The consumer's
+  `cost-alerts.ts` `checkReaperHealth` alerts the admin if that record goes 48h+
+  stale (daily dispatch broke) or the last run had `failed > 0` (revoke
+  erroring) — the backstop's backstop, so dead accounts resuming Plaid cost
+  surfaces instead of going silent.
 
 ## Edge cases & rationale
 

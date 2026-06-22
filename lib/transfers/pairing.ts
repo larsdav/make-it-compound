@@ -607,6 +607,12 @@ export async function listSuggestedPairs(
   outflow: { id: string; date: string; name: string; account_id: string; amount_cents: number } | null;
   inflow:  { id: string; date: string; name: string; account_id: string; amount_cents: number } | null;
 }>> {
+  // Match the transactions list's display preference: Plaid Enrich's cleaned
+  // merchant name > raw Plaid merchant > raw description. Without this the card
+  // shows the raw bank description (e.g. "FID BKG SVC LLC MONEYLINE") while the
+  // list row shows the clean name ("Fidelity") — confusing for the user.
+  const display = (t: { name: string; merchant_name: string | null; merchant_name_normalized: string | null }): string =>
+    t.merchant_name_normalized || t.merchant_name || t.name;
   const ledger = ledgerForUser(userId, env);
   const { results: pairs } = await ledger
     .prepare(
@@ -631,12 +637,20 @@ export async function listSuggestedPairs(
   const ph = ids.map(() => "?").join(",");
   const { results: txns } = await ledger
     .prepare(
-      `SELECT id, date, name, account_id, amount_cents FROM transactions
+      `SELECT id, date, name, merchant_name, merchant_name_normalized, account_id, amount_cents
+       FROM transactions
        WHERE user_id = ? AND id IN (${ph})`,
     )
     .bind(userId, ...ids)
-    .all<{ id: string; date: string; name: string; account_id: string; amount_cents: number }>();
-  const byId = new Map((txns ?? []).map((t) => [t.id, t]));
+    .all<{ id: string; date: string; name: string; merchant_name: string | null; merchant_name_normalized: string | null; account_id: string; amount_cents: number }>();
+  // Resolve each row to the same name the list shows, then drop the raw
+  // merchant columns so the returned shape stays { id, date, name, … }.
+  const byId = new Map(
+    (txns ?? []).map((t) => [
+      t.id,
+      { id: t.id, date: t.date, name: display(t), account_id: t.account_id, amount_cents: t.amount_cents },
+    ]),
+  );
 
   return (pairs ?? []).map((p) => ({
     pair:    p,

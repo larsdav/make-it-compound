@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { useMutation, useQuery } from "@tanstack/react-query";
 
@@ -31,6 +31,15 @@ const CADENCES = [
   { value: "off", label: "Off" },
 ] as const;
 
+/** Sensible default when scheduling a first next-session: tomorrow, 9 AM
+ *  local (the picker edits the day and keeps this time). */
+function defaultNextSession(): Date {
+  const d = new Date();
+  d.setDate(d.getDate() + 1);
+  d.setHours(9, 0, 0, 0);
+  return d;
+}
+
 /**
  * Coach-side workflow card on the client dashboard: action items
  * (assign/done/dismiss), goal proposals (propose/withdraw), and meeting
@@ -50,6 +59,11 @@ export function CoachWorkflows({ clientId }: { clientId: string }) {
   const [propRationale, setPropRationale] = useState("");
   const [propCents, setPropCents] = useState<number | null>(null);
   const [withdrawTarget, setWithdrawTarget] = useState<string | null>(null);
+
+  // Next-session datetime (drives the 24h auto-brief cron, web parity). Seeded
+  // from the saved cadence; DateField edits the day and preserves the time.
+  const [nextAt, setNextAt] = useState<Date | null>(null);
+  const [nextAtSeeded, setNextAtSeeded] = useState(false);
 
   const items = useQuery({
     queryKey: queryKeys.coach.clients.actionItems(clientId),
@@ -133,8 +147,8 @@ export function CoachWorkflows({ clientId }: { clientId: string }) {
   });
 
   const setCadence = useMutation({
-    mutationFn: (value: (typeof CADENCES)[number]["value"]) =>
-      api.coach.setCadence(clientId, { cadence: value }),
+    mutationFn: (body: { cadence: (typeof CADENCES)[number]["value"]; nextSessionAt?: string | null }) =>
+      api.coach.setCadence(clientId, body),
     onSuccess: () => {
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
       void queryClient.invalidateQueries({ queryKey: queryKeys.coach.clients.cadence(clientId) });
@@ -144,6 +158,15 @@ export function CoachWorkflows({ clientId }: { clientId: string }) {
 
   const openItems = (items.data?.items ?? []).filter((i) => i.status !== "dismissed");
   const currentCadence = cadence.data?.cadence?.cadence ?? "off";
+
+  // Seed the next-session picker once the cadence row loads.
+  useEffect(() => {
+    if (cadence.data && !nextAtSeeded) {
+      const iso = cadence.data.cadence?.nextSessionAt;
+      setNextAt(iso ? new Date(iso) : null);
+      setNextAtSeeded(true);
+    }
+  }, [cadence.data, nextAtSeeded]);
 
   return (
     <>
@@ -267,7 +290,13 @@ export function CoachWorkflows({ clientId }: { clientId: string }) {
               key={c.value}
               accessibilityRole="button"
               accessibilityState={{ selected: currentCadence === c.value }}
-              onPress={() => setCadence.mutate(c.value)}
+              onPress={() =>
+                setCadence.mutate({
+                  cadence: c.value,
+                  // Switching to "off" clears the next session; otherwise keep it.
+                  nextSessionAt: c.value === "off" ? null : (nextAt ? nextAt.toISOString() : null),
+                })
+              }
               className="items-center justify-center rounded-full px-4"
               style={{
                 minHeight: MIN_TOUCH_TARGET - 10,
@@ -285,6 +314,29 @@ export function CoachWorkflows({ clientId }: { clientId: string }) {
             </Pressable>
           ))}
         </View>
+
+        {/* Next session — drives the pre-session AI brief email (24h before).
+            Hidden when there's no schedule. */}
+        {currentCadence !== "off" ? (
+          <View className="mt-4">
+            <DateField
+              label="Next session"
+              value={nextAt ?? defaultNextSession()}
+              minimumDate={new Date()}
+              accessibilityLabel="Next session date"
+              onChange={(d) => {
+                setNextAt(d);
+                setNextAtSeeded(true);
+                setCadence.mutate({ cadence: currentCadence, nextSessionAt: d.toISOString() });
+              }}
+            />
+            <Text className="mt-1 font-sans text-xs text-muted-foreground">
+              {nextAt
+                ? `We'll email you the pre-session brief ~24h before, on ${formatDate(nextAt.toISOString())}.`
+                : "Pick a date to schedule the next session and get a pre-session brief."}
+            </Text>
+          </View>
+        ) : null}
       </Card>
 
       {/* Assign action item sheet */}

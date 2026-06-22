@@ -185,3 +185,29 @@ export async function dbSetTransactionExcludedFromRate(
     .run();
   return res.meta?.changes ?? 0;
 }
+
+/**
+ * Bulk set/clear `excluded_from_rate` (the "mark as one-off" flag) across many
+ * transactions. Owner-scoped, and only touches spend rows (`amount_cents > 0`)
+ * — income rows are never a budget one-off. Shared by the
+ * `bulkSetExcludedFromRate` Server Action and the /api/transactions/bulk
+ * `exclude` op. Returns rows changed.
+ */
+export async function dbBulkSetExcludedFromRate(
+  db: D1Queryable,
+  userId: string,
+  ids: string[],
+  excluded: boolean,
+): Promise<number> {
+  if (ids.length === 0) return 0;
+  const placeholders = ids.map(() => "?").join(",");
+  const res = await db
+    .prepare(
+      `UPDATE transactions SET excluded_from_rate = ?,
+         updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+       WHERE id IN (${placeholders}) AND user_id = ? AND amount_cents > 0`,
+    )
+    .bind(excluded ? 1 : 0, ...ids, userId)
+    .run();
+  return res.meta?.changes ?? 0;
+}

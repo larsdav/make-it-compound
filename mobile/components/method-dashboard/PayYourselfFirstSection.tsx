@@ -3,15 +3,19 @@ import { Pressable, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
-import { formatCurrency } from "@compound/shared";
+import { formatCurrency, type PayYourselfFirstTargetTypeWire } from "@compound/shared";
 import { api } from "../../lib/api";
 import { queryKeys } from "../../constants/queryKeys";
 import { queryClient } from "../../lib/queryClient";
 import { trackEvent } from "../../lib/analytics";
 import { messageForError } from "../../lib/errors/messages";
-import { ActionSheet, Badge, Button, Card, SkeletonRow, useToast } from "../ui";
+import { ActionSheet, Badge, Button, Card, CurrencyInput, SkeletonRow, useToast } from "../ui";
 import { colors } from "../../constants/colors";
 import { MIN_TOUCH_TARGET } from "../../constants/spacing";
+
+// Percentage bounds mirror the server's savings-target validation (1–95).
+const MIN_PCT = 1;
+const MAX_PCT = 95;
 
 /** Progress fill vs available (web parity): green < 80%, amber 80–100%,
  *  danger over. */
@@ -31,12 +35,25 @@ function progressColor(spent: number, available: number): string {
  * the 60-day upgrade prompt, and the plain feed with NO category metadata —
  * the simplicity is the method. Tapping a row opens the flag-for-coach
  * action (PYF's one per-transaction action).
+ *
+ * With `canEdit` (the /budget render, owner only — partners and the home
+ * dashboard stay read-only, web parity) the savings block carries an inline
+ * editor for the method's one editable number. Saving goes through the
+ * onboarding savings-target route, which recomputes both derived values
+ * (savings_target_cents, available_to_spend_cents) on every save (Sprint 6
+ * rule); available-to-spend stays income − target, nothing else.
  */
-export function PayYourselfFirstSection() {
+export function PayYourselfFirstSection({ canEdit = false }: { canEdit?: boolean }) {
   const toast = useToast();
   const router = useRouter();
   const [flagTxnId, setFlagTxnId] = useState<string | null>(null);
   const [promptHidden, setPromptHidden] = useState(false);
+
+  // Inline savings-target editing (canEdit only).
+  const [editingTarget, setEditingTarget] = useState(false);
+  const [draftType, setDraftType] = useState<PayYourselfFirstTargetTypeWire>("fixed_amount");
+  const [draftPct, setDraftPct] = useState(15);
+  const [draftFixedCents, setDraftFixedCents] = useState<number | null>(null);
 
   const summary = useQuery({
     queryKey: queryKeys.budgetMethod.payYourselfFirstSummary,
@@ -61,6 +78,32 @@ export function PayYourselfFirstSection() {
   const dismissPrompt = useMutation({
     mutationFn: () => api.budgetMethod.payYourselfFirst.dismissUpgradePrompt(),
   });
+
+  const saveTarget = useMutation({
+    mutationFn: () =>
+      api.budgetMethod.payYourselfFirst.saveSavingsTarget(
+        draftType,
+        draftType === "percentage" ? draftPct : (draftFixedCents ?? 0),
+      ),
+    onSuccess: () => {
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      setEditingTarget(false);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.budgetMethod.payYourselfFirstSummary });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.budgetMethod.settings });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.dashboard });
+      toast.show({ message: "Savings target updated.", variant: "success" });
+    },
+    onError: (err) => toast.show({ message: messageForError(err), variant: "error" }),
+  });
+
+  function startEditTarget() {
+    if (!summary.data) return;
+    const d = summary.data;
+    setDraftType(d.savingsTargetType);
+    setDraftPct(d.savingsTargetType === "percentage" ? d.savingsTargetValue : 15);
+    setDraftFixedCents(d.savingsTargetType === "fixed_amount" ? d.savingsTargetValue : null);
+    setEditingTarget(true);
+  }
 
   if (summary.isError) {
     return (
@@ -89,6 +132,12 @@ export function PayYourselfFirstSection() {
   const available = data.availableToSpendCents;
   const pct = available > 0 ? Math.min(100, Math.round((data.spentCents / available) * 100)) : 0;
   const flagTxn = data.transactions.find((t) => t.id === flagTxnId) ?? null;
+
+  const draftFixedValid =
+    draftFixedCents !== null && draftFixedCents > 0 &&
+    (data.monthlyIncomeCents === null || draftFixedCents < data.monthlyIncomeCents);
+  const draftValid =
+    draftType === "percentage" ? draftPct >= MIN_PCT && draftPct <= MAX_PCT : draftFixedValid;
 
   return (
     <View className="mt-5 px-4">
@@ -130,12 +179,126 @@ export function PayYourselfFirstSection() {
 
         {/* Savings status */}
         <View className="mt-4 rounded-2xl p-3" style={{ backgroundColor: colors.muted }}>
-          <Text className="font-sans text-xs font-bold uppercase tracking-widest text-muted-foreground">
-            Savings this month
-          </Text>
-          <Text className="mt-0.5 font-sans text-sm font-bold text-foreground">
-            {formatCurrency(data.savingsTargetCents, { compact: true })} target
-          </Text>
+          <View className="flex-row items-center justify-between">
+            <Text className="font-sans text-xs font-bold uppercase tracking-widest text-muted-foreground">
+              Savings this month
+            </Text>
+            {canEdit && !editingTarget ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Edit savings target"
+                onPress={startEditTarget}
+                className="items-center justify-center px-2 active:opacity-70"
+                style={{ minHeight: 32 }}
+              >
+                <Text className="font-sans text-xs font-semibold text-primary">Edit</Text>
+              </Pressable>
+            ) : null}
+          </View>
+
+          {canEdit && editingTarget ? (
+            <View className="mt-2">
+              {/* Segmented control: fixed $ vs % of income */}
+              <View
+                className="mb-3 flex-row rounded-2xl border p-1"
+                style={{ borderColor: colors.border }}
+                accessibilityRole="radiogroup"
+              >
+                {([
+                  ["fixed_amount", "Dollar amount"],
+                  ["percentage", "% of income"],
+                ] as const).map(([type, label]) => {
+                  const active = draftType === type;
+                  return (
+                    <Pressable
+                      key={type}
+                      accessibilityRole="radio"
+                      accessibilityState={{ selected: active }}
+                      onPress={() => setDraftType(type)}
+                      className="flex-1 items-center justify-center rounded-xl active:opacity-70"
+                      style={{
+                        minHeight: MIN_TOUCH_TARGET,
+                        backgroundColor: active ? colors.primary : "transparent",
+                      }}
+                    >
+                      <Text
+                        className="font-sans text-sm font-semibold"
+                        style={{ color: active ? colors.onPrimary : colors.foreground }}
+                      >
+                        {label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+
+              {draftType === "fixed_amount" ? (
+                <CurrencyInput
+                  valueCents={draftFixedCents}
+                  onChangeCents={setDraftFixedCents}
+                  accessibilityLabel="Monthly savings target in dollars"
+                />
+              ) : (
+                <View className="flex-row items-center justify-between rounded-2xl border bg-surface p-3" style={{ borderColor: colors.border }}>
+                  <Text className="font-sans text-base font-bold text-foreground">Save {draftPct}% of income</Text>
+                  <View className="flex-row items-center gap-3">
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Decrease savings percentage"
+                      onPress={() => {
+                        void Haptics.selectionAsync();
+                        setDraftPct((p) => Math.max(MIN_PCT, p - 1));
+                      }}
+                      className="items-center justify-center rounded-full border border-border active:opacity-70"
+                      style={{ width: MIN_TOUCH_TARGET, height: MIN_TOUCH_TARGET }}
+                    >
+                      <Text className="font-sans text-xl text-foreground">−</Text>
+                    </Pressable>
+                    <Text className="font-sans text-xl font-bold text-foreground" style={{ minWidth: 52, textAlign: "center" }}>
+                      {draftPct}%
+                    </Text>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Increase savings percentage"
+                      onPress={() => {
+                        void Haptics.selectionAsync();
+                        setDraftPct((p) => Math.min(MAX_PCT, p + 1));
+                      }}
+                      className="items-center justify-center rounded-full border border-border active:opacity-70"
+                      style={{ width: MIN_TOUCH_TARGET, height: MIN_TOUCH_TARGET }}
+                    >
+                      <Text className="font-sans text-xl text-foreground">＋</Text>
+                    </Pressable>
+                  </View>
+                </View>
+              )}
+
+              <View className="mt-3 flex-row gap-2">
+                <View className="flex-1">
+                  <Button
+                    size="sm"
+                    loading={saveTarget.isPending}
+                    disabled={!draftValid}
+                    onPress={() => saveTarget.mutate()}
+                  >
+                    Save target
+                  </Button>
+                </View>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={saveTarget.isPending}
+                  onPress={() => setEditingTarget(false)}
+                >
+                  Cancel
+                </Button>
+              </View>
+            </View>
+          ) : (
+            <Text className="mt-0.5 font-sans text-sm font-bold text-foreground">
+              {formatCurrency(data.savingsTargetCents, { compact: true })} target
+            </Text>
+          )}
           {data.transferStatus === "detected" ? (
             <Text className="mt-0.5 font-sans text-xs" style={{ color: colors.success }}>
               ✓ Transfer recorded

@@ -144,6 +144,22 @@ export async function runEntitlementReaper(env: ReaperEnv): Promise<ReaperResult
     cursor = results[results.length - 1]!.user_id;
   }
 
+  // Persist the run result so the consumer's cost-alert cron can detect a
+  // reaper that stopped running (stale record) or one that's failing to revoke
+  // (failed > 0) — see checkReaperHealth in src/workers/cron/cost-alerts.ts.
+  // Both workers share the KV_CACHE namespace. No TTL: a dead reaper must leave
+  // a STALE record behind (a disappearing record would read as "never ran" and
+  // silently suppress the alert). KV blip is non-fatal — the staleness check
+  // tolerates a missed write.
+  try {
+    await env.KV_CACHE.put(
+      "metrics:reaperHealth",
+      JSON.stringify({ ...result, at: nowIso }),
+    );
+  } catch (err) {
+    log.warn("reaper_health_kv_write_failed", { err });
+  }
+
   log.info("entitlement_reaper_complete", { ...result });
   return result;
 }

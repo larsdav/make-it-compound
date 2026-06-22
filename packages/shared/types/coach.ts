@@ -8,6 +8,8 @@
  */
 
 export type {
+  CoachInvitationResponse as CoachInvitation,
+  CoachInvitationsResponse,
   CoachMessageResponse as CoachMessage,
   CoachMessagesResponse,
   CoachMessageSendResponse,

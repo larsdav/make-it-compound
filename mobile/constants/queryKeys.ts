@@ -68,6 +68,8 @@ export const queryKeys = {
     seats: ["coach", "seats"] as const,
     /** GET /api/coach/onboarding/progress — post-approval checklist. */
     onboarding: ["coach", "onboarding"] as const,
+    /** GET /api/coach/invites — the coach's invitations (pending + recent). */
+    invites: ["coach", "invites"] as const,
     directory: (specialty?: string) => ["coach", "directory", specialty ?? "all"] as const,
     messages: ["coach", "messages"] as const,
     clientMessages: (clientId: string) => ["coach", "clients", clientId, "messages"] as const,

@@ -70,6 +70,17 @@ isolation is enforced at the routing layer by a Durable Object keyed on user id.
   broadcast.
 - **Dead push tokens are pruned.** The dispatcher deletes `device_tokens` rows on
   `UNREGISTERED` / `INVALID_ARGUMENT` so the next notification doesn't retry them.
+- **Push failures are logged, never silent.** `dispatchPushIfTokens` MUST NOT throw
+  (it would fail the surrounding notification write), but it MUST log why a send
+  produced nothing: `fcm_credential_failed` (unparseable service-account JSON or
+  token-exchange failure — kills push for every device at once; common cause is a
+  newline-mangled private key from `wrangler secret put`, so store
+  `FCM_SERVICE_ACCOUNT_JSON` base64-encoded), `fcm_send_rejected` (per-token FCM
+  rejection that isn't a dead token — `SENDER_ID_MISMATCH`, `THIRD_PARTY_AUTH_ERROR` /
+  "Auth error from APNS" when the iOS APNs key isn't uploaded to Firebase, quota),
+  and `fcm_send_network_error`. A silent `{ sent: 0 }` was previously the only
+  signal and made push outages undiagnosable (the 2026-06-22 "in-app works,
+  nothing on device" report).
 - **Push is coalesced by type.** `collapseKey = notification type` so an
   hour-offline phone doesn't buzz five times on reconnect.
 - **Budget-threshold alerts fire from Plaid sync, once per (tier, category,

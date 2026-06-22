@@ -18,6 +18,8 @@ export interface TransactionRowProps {
    *  category at a glance (mirrors the web transactions table). */
   categoryColor?: string | null;
   onPress?: () => void;
+  /** Long-press handler — e.g. to enter multi-select mode on a list. */
+  onLongPress?: () => void;
   showCategory?: boolean;
   /** When set, swiping left reveals a "Categorize" action. */
   onCategorize?: () => void;
@@ -48,6 +50,7 @@ function TransactionRowInner({
   categoryIcon,
   categoryColor,
   onPress,
+  onLongPress,
   showCategory = true,
   onCategorize,
 }: TransactionRowProps) {
@@ -58,6 +61,7 @@ function TransactionRowInner({
     <Pressable
       accessibilityRole={onPress ? "button" : undefined}
       onPress={onPress}
+      onLongPress={onLongPress}
       disabled={!onPress}
       className={`w-full flex-row items-center gap-3 bg-surface px-4 py-2 ${onPress ? "active:bg-muted" : ""}`}
       style={{ minHeight: 60 }}

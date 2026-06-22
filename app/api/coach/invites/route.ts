@@ -17,7 +17,8 @@ import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized, forbidden, badRequest, apiError, serverError, rateLimited } from "@/lib/api-error";
 import { rateLimit } from "@/lib/rate-limit";
-import { createCoachInvitation } from "@/lib/coach/invitations";
+import { createCoachInvitation, listCoachInvitations } from "@/lib/coach/invitations";
+import type { CoachInvitationsResponse } from "@/schemas/api/responses";
 import { sendClientInvitationEmail } from "@/lib/email";
 import { SITE_URL } from "@/lib/constants";
 import { auditAction } from "@/lib/audit";
@@ -30,6 +31,32 @@ const bodySchema = z.object({
   email:           z.string().email().max(254),
   personalMessage: z.string().trim().max(2000).optional(),
 });
+
+// GET — the coach's invitations (pending + recent), newest first. Mobile lists
+// these so a coach can resend a pending one (web parity with the invite page).
+export async function GET() {
+  const user = await getApiUser();
+  if (!user) return unauthorized();
+
+  const env = await getEnvAsync();
+  const profile = await env.DB_CORE
+    .prepare("SELECT application_status FROM coach_profiles WHERE id = ? LIMIT 1")
+    .bind(user.id)
+    .first<{ application_status: string }>();
+  if (!profile || profile.application_status !== "approved") return forbidden();
+
+  const rows = await listCoachInvitations(user.id);
+  const body: CoachInvitationsResponse = {
+    invitations: rows.map((r) => ({
+      id:        r.id,
+      email:     r.invited_email,
+      status:    r.status,
+      expiresAt: r.expires_at,
+      createdAt: r.created_at,
+    })),
+  };
+  return NextResponse.json(body);
+}
 
 export async function POST(req: NextRequest) {
   const user = await getApiUser();

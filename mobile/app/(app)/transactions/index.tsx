@@ -26,6 +26,7 @@ import { messageForError } from "@/lib/errors/messages";
 import { Screen } from "@/components/layout/Screen";
 import { CategoryPickerSheet } from "@/components/CategoryPickerSheet";
 import {
+  ActionSheet,
   BottomSheet,
   Button,
   CurrencyInput,
@@ -52,6 +53,10 @@ const TxnListRow = memo(function TxnListRow({
   categoryColor,
   onOpen,
   onCategorize,
+  onLongPress,
+  selectMode,
+  selected,
+  onToggleSelect,
 }: {
   txn: Transaction;
   categoryName: string | null;
@@ -59,7 +64,45 @@ const TxnListRow = memo(function TxnListRow({
   categoryColor: string | null;
   onOpen: (id: string) => void;
   onCategorize: (txn: Transaction) => void;
+  onLongPress: (id: string) => void;
+  selectMode: boolean;
+  selected: boolean;
+  onToggleSelect: (id: string) => void;
 }) {
+  // Selection mode: a leading checkbox; tapping the row toggles it (no
+  // navigation, no swipe-to-categorize).
+  if (selectMode) {
+    return (
+      <Pressable
+        accessibilityRole="checkbox"
+        accessibilityState={{ checked: selected }}
+        accessibilityLabel={`Select ${txn.merchantName ?? txn.name}`}
+        onPress={() => onToggleSelect(txn.id)}
+        className="flex-row items-center bg-surface active:bg-muted"
+      >
+        <View
+          className="ml-4 items-center justify-center rounded-full"
+          style={{
+            width: 22,
+            height: 22,
+            borderWidth: 2,
+            borderColor: selected ? colors.primary : colors.border,
+            backgroundColor: selected ? colors.primary : "transparent",
+          }}
+        >
+          {selected ? <Text className="font-sans text-xs font-bold text-white">✓</Text> : null}
+        </View>
+        <View className="flex-1" pointerEvents="none">
+          <TransactionRow
+            transaction={txn}
+            categoryName={categoryName}
+            categoryIcon={categoryIcon}
+            categoryColor={categoryColor}
+          />
+        </View>
+      </Pressable>
+    );
+  }
   return (
     <TransactionRow
       transaction={txn}
@@ -67,6 +110,7 @@ const TxnListRow = memo(function TxnListRow({
       categoryIcon={categoryIcon}
       categoryColor={categoryColor}
       onPress={() => onOpen(txn.id)}
+      onLongPress={() => onLongPress(txn.id)}
       onCategorize={() => onCategorize(txn)}
     />
   );
@@ -106,6 +150,12 @@ export default function TransactionsScreen() {
   const [toDate, setToDate] = useState<Date | null>(null);
   const [appliedRange, setAppliedRange] = useState<{ from?: string; to?: string }>({});
   const [categorizeTarget, setCategorizeTarget] = useState<Transaction | null>(null);
+
+  // Multi-select (bulk actions) state.
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [bulkCategorizeOpen, setBulkCategorizeOpen] = useState(false);
+  const [bulkDeleteConfirm, setBulkDeleteConfirm] = useState(false);
 
   // Manual-create sheet state
   const [addOpen, setAddOpen] = useState(false);
@@ -198,6 +248,53 @@ export default function TransactionsScreen() {
     onSettled: () => void queryClient.invalidateQueries({ queryKey: queryKeys.transactions.all }),
   });
 
+  const exitSelectMode = useCallback(() => {
+    setSelectMode(false);
+    setSelectedIds(new Set());
+  }, []);
+
+  const bulk = useMutation({
+    mutationFn: (
+      body:
+        | { op: "categorize"; ids: string[]; categoryId: string | null }
+        | { op: "delete"; ids: string[] }
+        | { op: "exclude"; ids: string[]; excluded: boolean },
+    ) => api.transactions.bulk(body),
+    onSuccess: (_data, vars) => {
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      const n = vars.ids.length;
+      toast.show({
+        message:
+          vars.op === "delete"
+            ? `Deleted ${n} transaction${n === 1 ? "" : "s"}.`
+            : vars.op === "exclude"
+              ? `${n} marked as one-off${n === 1 ? "" : "s"}.`
+              : `${n} transaction${n === 1 ? "" : "s"} updated.`,
+        variant: "success",
+      });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.transactions.all });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.dashboard });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.budget.all });
+      exitSelectMode();
+    },
+    onError: (err) => toast.show({ message: messageForError(err), variant: "error" }),
+  });
+
+  const toggleSelect = useCallback((id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
+
+  const enterSelectWith = useCallback((id: string) => {
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    setSelectMode(true);
+    setSelectedIds(new Set([id]));
+  }, []);
+
   // Accounts for the manual-create sheet's account picker (manual rows still
   // need a home account — same requirement as the web create form).
   const accountsQuery = useQuery({
@@ -284,13 +381,57 @@ export default function TransactionsScreen() {
           categoryColor={item.txn.categoryId ? (catById.get(item.txn.categoryId)?.color ?? null) : null}
           onOpen={openTxn}
           onCategorize={categorizeTxn}
+          onLongPress={enterSelectWith}
+          selectMode={selectMode}
+          selected={selectedIds.has(item.txn.id)}
+          onToggleSelect={toggleSelect}
         />
       ),
-    [catById, openTxn, categorizeTxn],
+    [catById, openTxn, categorizeTxn, enterSelectWith, selectMode, selectedIds, toggleSelect],
   );
 
   return (
     <Screen>
+      {/* Selection action bar (multi-select) replaces search + filters. */}
+      {selectMode ? (
+        <View className="border-b border-border px-4 pb-2 pt-2" style={{ backgroundColor: colors.surface }}>
+          <View className="flex-row items-center justify-between" style={{ minHeight: MIN_TOUCH_TARGET }}>
+            <Text className="font-sans text-base font-semibold text-foreground">
+              {selectedIds.size} selected
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Cancel selection"
+              onPress={exitSelectMode}
+              className="items-center justify-center px-2 active:opacity-70"
+              style={{ minHeight: MIN_TOUCH_TARGET }}
+            >
+              <Text className="font-sans text-sm font-semibold text-primary">Done</Text>
+            </Pressable>
+          </View>
+          <View className="mt-1 flex-row flex-wrap gap-2">
+            <Chip
+              label="Categorize"
+              active={false}
+              onPress={() => selectedIds.size > 0 && setBulkCategorizeOpen(true)}
+            />
+            <Chip
+              label="Mark one-off"
+              active={false}
+              onPress={() =>
+                selectedIds.size > 0 &&
+                bulk.mutate({ op: "exclude", ids: [...selectedIds], excluded: true })
+              }
+            />
+            <Chip
+              label="Delete"
+              active={false}
+              onPress={() => selectedIds.size > 0 && setBulkDeleteConfirm(true)}
+            />
+          </View>
+        </View>
+      ) : (
+      <>
       {/* Search */}
       <View className="px-4 pt-2">
         <View className="flex-row items-center gap-2">
@@ -304,6 +445,17 @@ export default function TransactionsScreen() {
               returnKeyType="search"
             />
           </View>
+          {items.length > 0 ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Select transactions"
+              onPress={() => setSelectMode(true)}
+              className="items-center justify-center active:opacity-70"
+              style={{ minHeight: MIN_TOUCH_TARGET }}
+            >
+              <Text className="font-sans text-sm font-semibold text-primary">Select</Text>
+            </Pressable>
+          ) : null}
           {searchText.length > 0 ? (
             <Pressable
               accessibilityRole="button"
@@ -366,6 +518,8 @@ export default function TransactionsScreen() {
           ))}
         </ScrollView>
       </View>
+      </>
+      )}
 
       {/* List */}
       {txns.isLoading ? (
@@ -469,6 +623,33 @@ export default function TransactionsScreen() {
           }
           setCategorizeTarget(null);
         }}
+      />
+
+      {/* Bulk categorize picker (multi-select) */}
+      <CategoryPickerSheet
+        isOpen={bulkCategorizeOpen}
+        onClose={() => setBulkCategorizeOpen(false)}
+        onSelect={(category: Category) => {
+          setBulkCategorizeOpen(false);
+          bulk.mutate({ op: "categorize", ids: [...selectedIds], categoryId: category.id });
+        }}
+      />
+
+      {/* Bulk delete confirmation */}
+      <ActionSheet
+        isOpen={bulkDeleteConfirm}
+        onClose={() => setBulkDeleteConfirm(false)}
+        title={`Delete ${selectedIds.size} transaction${selectedIds.size === 1 ? "" : "s"}? Only manually-added ones are removed — bank-synced transactions are kept.`}
+        actions={[
+          {
+            label: "Delete",
+            variant: "danger",
+            onPress: () => {
+              setBulkDeleteConfirm(false);
+              bulk.mutate({ op: "delete", ids: [...selectedIds] });
+            },
+          },
+        ]}
       />
 
       {/* Manual transaction create sheet */}

@@ -35,8 +35,9 @@ function Row({ label, value, onPress }: { label: string; value?: string | null; 
 /**
  * Settings → Budget targets (Gap 13): method-aware index. Each row opens the
  * matching editor screen. Custom shows the coach-managed message; PYF
- * redirects to Budget method (the savings target is already editable there);
- * household partners get a read-only notice.
+ * redirects to the Budget tab, where the owner edits the savings target inline
+ * on the Pay Yourself First dashboard (web parity — PYF has no per-category
+ * targets); household partners get a read-only notice.
  */
 export default function BudgetTargetsScreen() {
   const router = useRouter();
@@ -47,10 +48,12 @@ export default function BudgetTargetsScreen() {
   });
   const s = state.data;
 
-  // PYF's one editable number lives on the Budget method screen (Sprint 6).
+  // PYF's one editable number (savings target) is edited inline on the
+  // Pay Yourself First dashboard (Budget tab) — there are no per-category
+  // targets to list here.
   useEffect(() => {
     if (s?.method === "pay_yourself_first") {
-      router.replace("/(app)/settings/budget-method");
+      router.replace("/(app)/budget");
     }
   }, [s?.method, router]);
 

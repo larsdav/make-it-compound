@@ -81,6 +81,7 @@ interface TransactionRow {
   merchant_logo_url: string | null;
   created_at:   string;
   excluded_from_rate: number;
+  is_manual:    number;
 }
 
 export async function GET(req: NextRequest) {
@@ -140,7 +141,7 @@ export async function GET(req: NextRequest) {
     const res = await ledgerForUser(user.id, env)
       .prepare(
         `SELECT id, date, merchant_name, name, amount_cents, category_id,
-                account_id, notes, pending, merchant_logo_url, created_at, excluded_from_rate
+                account_id, notes, pending, merchant_logo_url, created_at, excluded_from_rate, is_manual
          FROM transactions
          WHERE ${wheres.join(" AND ")}
          ORDER BY date DESC, id DESC
@@ -196,6 +197,7 @@ export async function GET(req: NextRequest) {
       logoUrl:      r.merchant_logo_url,
       createdAt:    r.created_at,
       excludedFromRate: r.excluded_from_rate === 1,
+      isManual:     r.is_manual === 1,
       methodBucket: methodBuckets.get(r.id)?.bucketOrCategory ?? null,
       methodBucketId: methodBuckets.get(r.id)?.bucketOrCategoryId ?? null,
     })),

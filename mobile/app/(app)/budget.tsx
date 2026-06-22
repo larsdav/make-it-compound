@@ -707,8 +707,9 @@ export default function BudgetScreen() {
               rest is yours to spend.
             </Text>
           </View>
-          <PayYourselfFirstSection />
-          <View className="px-4 pt-3">{editTargetsRow}</View>
+          {/* Owner edits the savings target inline (web parity); partners
+              following the household budget stay read-only. */}
+          <PayYourselfFirstSection canEdit={!bm.isSharedBudget} />
         </ScrollView>
       </Screen>
     );

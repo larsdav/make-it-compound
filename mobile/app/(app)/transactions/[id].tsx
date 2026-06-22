@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
-import { useLocalSearchParams } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
 import {
@@ -21,6 +21,7 @@ import { Header } from "@/components/layout/Header";
 import { CategoryPickerSheet } from "@/components/CategoryPickerSheet";
 import { MethodBucketCard } from "@/components/MethodBucketCard";
 import {
+  ActionSheet,
   Badge,
   Button,
   Card,
@@ -54,9 +55,11 @@ function formatFullDate(t: Transaction): string {
 
 export default function TransactionDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
+  const router = useRouter();
   const toast = useToast();
   const [pickerOpen, setPickerOpen] = useState(false);
   const [noteDraft, setNoteDraft] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   const detailKey = queryKeys.transactions.detail(id);
   const txnQuery = useQuery({
@@ -135,6 +138,21 @@ export default function TransactionDetailScreen() {
       }
       void queryClient.invalidateQueries({ queryKey: queryKeys.transactions.all });
     },
+  });
+
+  const remove = useMutation({
+    mutationFn: () => api.transactions.delete(id),
+    onSuccess: () => {
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      // Deleting changes spend/income totals — refresh the lists, budget, and
+      // dashboard (the server busts its caches too).
+      void queryClient.invalidateQueries({ queryKey: queryKeys.transactions.all });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.budget.all });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.dashboard });
+      toast.show({ message: "Transaction deleted.", variant: "success" });
+      router.back();
+    },
+    onError: (err) => toast.show({ message: messageForError(err), variant: "error" }),
   });
 
   if (txnQuery.isLoading) {
@@ -288,6 +306,15 @@ export default function TransactionDetailScreen() {
         >
           {t.excludedFromRate ? "Count this in my budget again" : "Mark as a one-off (kept out of budget)"}
         </Button>
+
+        {/* Delete — manual transactions only (Plaid-synced rows are immutable). */}
+        {t.isManual ? (
+          <View className="mt-3">
+            <Button variant="ghost" loading={remove.isPending} onPress={() => setConfirmDelete(true)}>
+              Delete transaction
+            </Button>
+          </View>
+        ) : null}
       </ScrollView>
 
       <CategoryPickerSheet
@@ -298,6 +325,22 @@ export default function TransactionDetailScreen() {
           setPickerOpen(false);
           update.mutate({ categoryId: c.id });
         }}
+      />
+
+      <ActionSheet
+        isOpen={confirmDelete}
+        onClose={() => setConfirmDelete(false)}
+        title={`Delete this transaction? "${t.merchantName ?? t.name}" will be removed permanently.`}
+        actions={[
+          {
+            label: "Delete Transaction",
+            variant: "danger",
+            onPress: () => {
+              setConfirmDelete(false);
+              remove.mutate();
+            },
+          },
+        ]}
       />
     </Screen>
   );

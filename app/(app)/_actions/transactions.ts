@@ -9,7 +9,7 @@ import { requireRequestUser } from "@/lib/auth/request-user";
 import { getHouseholdKey, getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import { invalidateRecurringCaches } from "@/lib/recurring";
 import { resolveManualCategoryId } from "@/lib/transfers/auto-tag";
-import { canLearnRule, dbLearnCategoryRuleAndBackApply } from "@/lib/mutations";
+import { canLearnRule, dbLearnCategoryRuleAndBackApply, dbBulkSetExcludedFromRate } from "@/lib/mutations";
 import { applyCategoryLinkForTransaction } from "@/lib/budget-methods/category-links";
 import { uuid as uuidSchema } from "@/schemas/primitives";
 import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
@@ -495,17 +495,10 @@ export async function bulkSetExcludedFromRate(ids: string[], excluded: boolean) 
   const { env } = await getDbs();
   const ledger = openWriteSession(ledgerForUser(user.id, env));
 
-  const placeholders = ids.map(() => "?").join(",");
-  let res;
+  let changed: number;
   try {
-    res = await ledger
-      .prepare(
-        `UPDATE transactions SET excluded_from_rate = ?,
-           updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-         WHERE id IN (${placeholders}) AND user_id = ? AND amount_cents > 0`,
-      )
-      .bind(excluded ? 1 : 0, ...ids, user.id)
-      .run();
+    // Shared helper — same SQL the /api/transactions/bulk `exclude` op runs.
+    changed = await dbBulkSetExcludedFromRate(ledger, user.id, ids, excluded);
   } catch (err) {
     return { error: toUserMessage(err) };
   }
@@ -522,7 +515,7 @@ export async function bulkSetExcludedFromRate(ids: string[], excluded: boolean) 
   revalidatePath("/app/reports");
   revalidatePath("/app/budget");
   revalidatePath("/app");
-  return { changed: res.meta?.changes ?? 0 };
+  return { changed };
 }
 
 // ── Split Transactions ────────────────────────────────────────────────────────

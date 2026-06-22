@@ -21,6 +21,7 @@ export {
   dbBulkCategorize,
   dbBulkDelete,
   dbSetTransactionExcludedFromRate,
+  dbBulkSetExcludedFromRate,
 } from "./transactions";
 
 export {
