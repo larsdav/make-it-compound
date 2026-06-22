@@ -105,7 +105,22 @@ broken items are surfaced for manual re-auth rather than auto-revoked.
 ### Disconnect (whole Item, user-initiated)
 - `POST /api/plaid/items/[itemId]/disconnect` calls `/item/remove`, flips the
   item to `disconnected`, and **retains all accounts + transactions** by default
-  (only future syncing stops). The response returns the item's `accounts`
+  (only future syncing stops).
+- **`disconnected` is TERMINAL — no path may revive it (2026-06-22 fix).** Plaid
+  keeps delivering already-queued webhooks for minutes after `/item/remove` (or
+  indefinitely if removal failed/returned ITEM_NOT_FOUND), and the accounts page
+  hides accounts only for `disconnected` items. So every status writer guards
+  against resurrection: all sync entry points (`initialSync` / `incrementalSync`
+  / `syncOnePage` in [lib/plaid/sync.ts](../lib/plaid/sync.ts)) early-out to a
+  no-op when `loadItem` returns a `disconnected` row (no re-ingest of removed
+  transactions, no status flip), AND every `status='active'`/`'needs_reauth'`
+  write — the four sync completers (incl. `finalizeSync`, which runs with no
+  item-load), `markNeedsReauth`, and the webhook's `handleItemError` /
+  `flagItemNeedsReauth` — carries `AND status != 'disconnected'`. Reconnecting a
+  bank is always a fresh re-link (new `item_id`), never a revive of the
+  disconnected row. Symptom this prevented: a disconnect that "didn't stick" —
+  the next Plaid sync flipped the item back to `active` and its accounts
+  reappeared. The response returns the item's `accounts`
   (id, name, mask, `transactionCount`) so the client can offer an explicit
   "also delete the transaction history?" prompt. **Delete** = `deleteAccount`
   per account (removes the account row AND its ledger transactions); **Keep** =

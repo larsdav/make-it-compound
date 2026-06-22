@@ -292,7 +292,7 @@ async function handleItemError(plaidItemId: string, errorCode: string, errorMess
            last_error_at = ?,
            last_error = ?,
            updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-         WHERE item_id = ?`,
+         WHERE item_id = ? AND status != 'disconnected'`,
       )
       .bind(now, now, errorMessage, plaidItemId)
       .run();
@@ -305,7 +305,7 @@ async function handleItemError(plaidItemId: string, errorCode: string, errorMess
     .prepare(
       `UPDATE plaid_items SET last_error = ?, last_error_at = ?,
          updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-       WHERE item_id = ?`,
+       WHERE item_id = ? AND status != 'disconnected'`,
     )
     .bind(errorMessage, now, plaidItemId)
     .run();
@@ -324,7 +324,7 @@ async function flagItemNeedsReauth(plaidItemId: string, reason: string): Promise
          last_error_at = ?,
          last_error = ?,
          updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-       WHERE item_id = ?`,
+       WHERE item_id = ? AND status != 'disconnected'`,
     )
     .bind(now, now, reason, plaidItemId)
     .run();

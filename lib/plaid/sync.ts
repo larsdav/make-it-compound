@@ -67,6 +67,7 @@ interface PlaidItemRow {
   item_id: string;
   access_token_encrypted: string;
   cursor: string | null;
+  status: string;
 }
 
 interface PlaidAccountBalance {
@@ -88,7 +89,7 @@ async function loadItem(plaidItemId: string, envArg?: CompoundEnv): Promise<{ it
   const env = await resolveEnv(envArg);
   const data = await env.DB_CORE
     .prepare(
-      `SELECT id, user_id, item_id, access_token_encrypted, cursor
+      `SELECT id, user_id, item_id, access_token_encrypted, cursor, status
        FROM plaid_items WHERE item_id = ? LIMIT 1`,
     )
     .bind(plaidItemId)
@@ -110,7 +111,7 @@ async function markNeedsReauth(plaidItemId: string, errorMessage: string, envArg
          last_error_at      = ?,
          last_error         = ?,
          updated_at         = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-       WHERE item_id = ?`,
+       WHERE item_id = ? AND status != 'disconnected'`,
     )
     .bind(now, now, errorMessage, plaidItemId)
     .run();
@@ -859,6 +860,15 @@ async function deleteTransactions(userId: string, plaidTxIds: string[], envArg?:
 export async function initialSync(plaidItemId: string, envArg?: CompoundEnv): Promise<SyncStats> {
   const loaded = await loadItem(plaidItemId, envArg);
   if (!loaded) throw new Error(`Plaid item not found: ${plaidItemId}`);
+  // A disconnected Item must never sync. Plaid can keep delivering already-queued
+  // webhooks for a few minutes after /item/remove (or if removal failed), and a
+  // sync here would both RE-INGEST transactions the user removed AND flip the row
+  // back to 'active' — the bug where a disconnect "didn't stick" and the bank's
+  // accounts reappeared (2026-06-22). The webhook ack still succeeds; we just no-op.
+  if (loaded.item.status === "disconnected") {
+    log.info("sync_skipped_disconnected", { plaidItemId, stage: "initial" });
+    return { added: 0, modified: 0, removed: 0 };
+  }
   const { item, accessToken } = loaded;
 
   const plaid = createPlaidClient();
@@ -911,7 +921,7 @@ export async function initialSync(plaidItemId: string, envArg?: CompoundEnv): Pr
            last_error     = NULL,
            last_error_at  = NULL,
            updated_at     = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-         WHERE item_id = ?`,
+         WHERE item_id = ? AND status != 'disconnected'`,
       )
       .bind(new Date().toISOString(), plaidItemId)
       .run();
@@ -976,6 +986,12 @@ export async function initialSync(plaidItemId: string, envArg?: CompoundEnv): Pr
 export async function incrementalSync(plaidItemId: string, envArg?: CompoundEnv): Promise<SyncStats> {
   const loaded = await loadItem(plaidItemId, envArg);
   if (!loaded) throw new Error(`Plaid item not found: ${plaidItemId}`);
+  // See initialSync: a disconnected Item must never sync (no re-ingest, no
+  // status resurrection). No-op so the webhook/queue message still acks.
+  if (loaded.item.status === "disconnected") {
+    log.info("sync_skipped_disconnected", { plaidItemId, stage: "incremental" });
+    return { added: 0, modified: 0, removed: 0 };
+  }
   const { item, accessToken } = loaded;
 
   if (item.cursor === null) {
@@ -1019,7 +1035,7 @@ export async function incrementalSync(plaidItemId: string, envArg?: CompoundEnv)
              cursor     = ?,
              status     = 'active',
              updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-           WHERE item_id = ?`,
+           WHERE item_id = ? AND status != 'disconnected'`,
         )
         .bind(cursor, plaidItemId)
         .run();
@@ -1159,6 +1175,12 @@ export async function syncOnePage(
 ): Promise<SyncPageOutcome> {
   const loaded = await loadItem(plaidItemId, envArg);
   if (!loaded) throw new Error(`Plaid item not found: ${plaidItemId}`);
+  // See initialSync: a disconnected Item must never sync. Return a done outcome
+  // so the workflow finishes cleanly without ingesting or re-activating.
+  if (loaded.item.status === "disconnected") {
+    log.info("sync_skipped_disconnected", { plaidItemId, stage: "workflow" });
+    return { added: 0, modified: 0, removed: 0, position: pos, done: true, notReady: false };
+  }
   const { item, accessToken } = loaded;
   const plaid = createPlaidClient();
 
@@ -1197,7 +1219,7 @@ export async function syncOnePage(
     // Persist the cursor per page (resume point); last_synced_at waits for finalize.
     const env = await resolveEnv(envArg);
     await env.DB_CORE
-      .prepare(`UPDATE plaid_items SET cursor = ?, status = 'active', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE item_id = ?`)
+      .prepare(`UPDATE plaid_items SET cursor = ?, status = 'active', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE item_id = ? AND status != 'disconnected'`)
       .bind(nextCursor, plaidItemId)
       .run();
 
@@ -1241,7 +1263,7 @@ export async function finalizeSync(plaidItemId: string, notReady: boolean, envAr
          last_error     = NULL,
          last_error_at  = NULL,
          updated_at     = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-       WHERE item_id = ?`,
+       WHERE item_id = ? AND status != 'disconnected'`,
     )
     .bind(new Date().toISOString(), plaidItemId)
     .run();

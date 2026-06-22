@@ -203,9 +203,14 @@ export default async function AdminOverviewPage() {
           </p>
         </div>
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+          <Stat label="Active Accounts"   value={String(metrics.activePlaidAccounts)} sub="cost is billed per account" />
           <Stat label="Active Items"      value={String(metrics.activeItems)} />
           <Stat label="Needs Reauth"      value={String(metrics.needsReauthItems)} />
           <Stat label="Est. Monthly Cost" value={formatUsd(metrics.plaidMonthlyCost)} />
+          <Stat
+            label="Avg Accounts / User"
+            value={metrics.avgAccountsPerUser > 0 ? metrics.avgAccountsPerUser.toFixed(2) : "—"}
+          />
           <Stat
             label="Avg Items / User"
             value={metrics.avgItemsPerUser > 0 ? metrics.avgItemsPerUser.toFixed(2) : "—"}
