@@ -73,3 +73,11 @@ packages/shared/node_modules/
 /mobile/ios/
 /mobile/dist/
 /mobile/.expo/
+dev.vars
+env.build.dev
+env.build.prod
+env.development
+env.local
+env.production
+env.production.local
+env.sentry-build-plugin
