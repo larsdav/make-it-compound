@@ -56,6 +56,8 @@ Overlays, Loading, Marketing; see each `<Name>.d.ts` for the full contract):
   `light` = white outline on dark.
 - `IconButton` — labelled icon-only control (dismiss/close/menu); `label`
   (required aria), `variant` `ghost|neutral|destructive`, `size` `sm|md`.
+- `TextLink` — branded inline link (evergreen → gold); `href`, `external`,
+  `underline`. Use instead of a raw `<a className="text-brand-green …">`.
 - `ThemeToggle` — segmented light/dark/system switch; optional `className`.
 
 *Forms* (Input/Select/Textarea/MoneyInput support `label` / `hint` / `error`) —
@@ -73,8 +75,13 @@ Overlays, Loading, Marketing; see each `<Name>.d.ts` for the full contract):
 *Display* —
 - `Heading` — page/section title on the brand type scale; `level` 1–4, `as`
   override. Use instead of ad-hoc `text-2xl font-bold`.
+- `Stat` — labeled metric (label + big value + `hint`); `tone`
+  `default|brand|success|warning|danger`, `size`. For dashboard/report numbers
+  (they're data, not headings); value is pre-formatted.
 - `Badge` — `variant` `green|gold|default`.
-- `Card` — surface wrapper; pass padding via `className` (`p-6`).
+- `Card` — surface wrapper; `bordered` (the app's standard hairline border),
+  `shadow` (default on); pass padding via `className` (`p-6`). Use instead of a
+  hand-rolled `bg-white dark:bg-ink-800 rounded-2xl` div.
 - `Avatar` — `name` (required; initials fallback), optional `src`, `size`.
 - `Accordion` — `items: { question, answer }[]` (one open at a time).
 
@@ -83,6 +90,10 @@ Overlays, Loading, Marketing; see each `<Name>.d.ts` for the full contract):
   `title`, `onDismiss`. **The one way to show status messages** — never a
   hand-tinted `bg-rose-50` box; status color resolves through the brand
   `danger`/`warning`/`success` tokens.
+- `EmptyState` — "nothing here yet" placeholder (`icon`, `title`,
+  `description`, `action`). For loaded-but-empty sections (not loading).
+- `ProgressBar` — track + fill (`value`, `max`); brand-green fill, or
+  `fillStyle` for data/category colors. Use for budget/goal/pace progress.
 
 *Overlays* —
 - `Dialog` — centered modal; `open`, `onClose`, `title`, `footer`, `size`.

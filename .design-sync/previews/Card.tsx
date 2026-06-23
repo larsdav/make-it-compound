@@ -11,9 +11,10 @@ export function Basic() {
   );
 }
 
-export function StatCard() {
+export function Bordered() {
+  // `bordered` = the app's standard hairline-border card (the most common style).
   return (
-    <Card className="p-6 max-w-sm">
+    <Card bordered className="p-6 max-w-sm">
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
         <span style={{ color: "#5B7567", fontSize: 13, fontWeight: 600 }}>Safe to spend</span>
         <Badge variant="green">On track</Badge>

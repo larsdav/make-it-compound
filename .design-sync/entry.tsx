@@ -4,14 +4,18 @@
 // next/link + next/image resolve to local shims via .design-sync/tsconfig.build.json.
 export { default as Button } from "@/components/ui/Button";
 export { default as IconButton } from "@/components/ui/IconButton";
+export { default as TextLink } from "@/components/ui/TextLink";
 export { default as Badge } from "@/components/ui/Badge";
 export { default as Card } from "@/components/ui/Card";
 export { default as Avatar } from "@/components/ui/Avatar";
 export { default as Accordion } from "@/components/ui/Accordion";
 export { default as Heading } from "@/components/ui/Heading";
 export { default as SectionHeading } from "@/components/ui/SectionHeading";
+export { default as Stat } from "@/components/ui/Stat";
 export { default as HelpHint } from "@/components/ui/HelpHint";
 export { default as Alert } from "@/components/ui/Alert";
+export { default as EmptyState } from "@/components/ui/EmptyState";
+export { default as ProgressBar } from "@/components/ui/ProgressBar";
 
 // Form controls.
 export { default as Input } from "@/components/ui/Input";

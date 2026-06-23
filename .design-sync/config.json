@@ -44,7 +44,11 @@
     "Dialog": ".design-sync/groups/Overlays/Dialog.tsx",
     "Skeleton": ".design-sync/groups/Loading/Skeleton.tsx",
     "SectionHeading": ".design-sync/groups/Marketing/SectionHeading.tsx",
-    "PageHero": ".design-sync/groups/Marketing/PageHero.tsx"
+    "PageHero": ".design-sync/groups/Marketing/PageHero.tsx",
+    "TextLink": ".design-sync/groups/Actions/TextLink.tsx",
+    "Stat": ".design-sync/groups/Display/Stat.tsx",
+    "EmptyState": ".design-sync/groups/Feedback/EmptyState.tsx",
+    "ProgressBar": ".design-sync/groups/Feedback/ProgressBar.tsx"
   },
   "dtsPropsFor": {
     "Button": "variant?: \"primary\" | \"accent\" | \"secondary\" | \"neutral\" | \"destructive\" | \"ghost\" | \"light\"; size?: \"sm\" | \"md\" | \"lg\"; href?: string; className?: string; children: React.ReactNode; onClick?: () => void; loading?: boolean; fullWidth?: boolean; leadingIcon?: React.ReactNode; disabled?: boolean;",
@@ -55,7 +59,7 @@
     "RadioCards": "name: string; value?: string; onChange?: (value: string) => void; options: { value: string; title: React.ReactNode; description?: React.ReactNode; icon?: React.ReactNode; disabled?: boolean }[]; label?: string; columns?: 1 | 2 | 3;",
     "Dialog": "open: boolean; onClose: () => void; title?: React.ReactNode; children: React.ReactNode; footer?: React.ReactNode; size?: \"sm\" | \"md\" | \"lg\"; hideClose?: boolean;",
     "Badge": "children: React.ReactNode; variant?: \"gold\" | \"green\" | \"default\"; className?: string;",
-    "Card": "children: React.ReactNode; className?: string;",
+    "Card": "children: React.ReactNode; className?: string; bordered?: boolean; shadow?: boolean;",
     "Avatar": "src?: string; name: string; size?: \"sm\" | \"md\" | \"lg\";",
     "Accordion": "items: { question: string; answer: string }[];",
     "SectionHeading": "title: string; subtitle?: string; eyebrow?: string; align?: \"left\" | \"center\"; goldAccent?: boolean;",
@@ -69,6 +73,10 @@
     "RadioGroup": "name: string; value?: string; onChange?: (value: string) => void; options: { value: string; label: React.ReactNode; description?: React.ReactNode; disabled?: boolean }[]; label?: string;",
     "Tooltip": "content: string; children: React.ReactNode; side?: \"top\" | \"bottom\" | \"left\" | \"right\";",
     "ThemeToggle": "className?: string;",
-    "PageHero": "eyebrow?: string; headline: string; subtitle?: string; ctas?: { label: string; href: string; variant?: \"primary\" | \"accent\" | \"secondary\" | \"ghost\" | \"light\" }[]; footnote?: React.ReactNode; imageSlot?: React.ReactNode; align?: \"left\" | \"center\";"
+    "PageHero": "eyebrow?: string; headline: string; subtitle?: string; ctas?: { label: string; href: string; variant?: \"primary\" | \"accent\" | \"secondary\" | \"ghost\" | \"light\" }[]; footnote?: React.ReactNode; imageSlot?: React.ReactNode; align?: \"left\" | \"center\";",
+    "TextLink": "href: string; children: React.ReactNode; external?: boolean; underline?: boolean; className?: string; onClick?: () => void; \"aria-label\"?: string;",
+    "Stat": "label: React.ReactNode; value: React.ReactNode; hint?: React.ReactNode; tone?: \"default\" | \"success\" | \"warning\" | \"danger\" | \"brand\"; size?: \"md\" | \"lg\"; className?: string;",
+    "EmptyState": "icon?: React.ReactNode; title: string; description?: React.ReactNode; action?: React.ReactNode; className?: string;",
+    "ProgressBar": "value: number; max?: number; fillClassName?: string; fillStyle?: React.CSSProperties; height?: \"sm\" | \"md\"; className?: string; \"aria-label\"?: string;"
   }
 }
