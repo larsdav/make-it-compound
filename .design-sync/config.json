@@ -7,7 +7,7 @@
   "tsconfig": ".design-sync/tsconfig.build.json",
   "cssEntry": ".design-sync/.cache/ds-styles.css",
   "buildCmd": "node .design-sync/build-css.mjs",
-  "guidelinesGlob": [],
+  "guidelinesGlob": ["mobile/docs/design-system-reference.md"],
   "readmeHeader": ".design-sync/conventions.md",
   "overrides": {
     "PageHero": { "cardMode": "single", "primaryStory": "Default" }

@@ -1,5 +1,18 @@
 # design-sync notes — Make It Compound UI
 
+## Mobile reference (guidelines)
+
+The mobile app is React Native (Expo/NativeWind) and **cannot** live-render in the
+browser-based design tool. Instead, a **reference spec** lives at
+`mobile/docs/design-system-reference.md` and is synced into the project's
+`guidelines/` via `cfg.guidelinesGlob`. It catalogs the mobile tokens, the ~27
+`mobile/components/ui` components, and mobile conventions so the design agent is
+mobile-aware. NOTE: the glob emits `guidelines/design-system-reference.md`
+(basename) on the next full rebuild; a one-time manual upload placed it as
+`guidelines/mobile-design-system.md` — a future close-out reconciliation will
+normalize the name (delete the manual one, add the glob one). Harmless either way.
+A faithful *rendered* mobile DS would be a separate react-native-web project.
+
 ## What this sync is
 
 An **off-script `package`-shape sync** of an app (not a packaged design system).
