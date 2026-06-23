@@ -1,0 +1,32 @@
+{
+  "projectId": "abed1fbf-b589-4782-853b-dd976210b0d1",
+  "shape": "package",
+  "pkg": "make-it-compound",
+  "globalName": "MakeItCompound",
+  "srcDir": "components/ui",
+  "tsconfig": ".design-sync/tsconfig.build.json",
+  "cssEntry": ".design-sync/.cache/ds-styles.css",
+  "buildCmd": "node .design-sync/build-css.mjs",
+  "guidelinesGlob": [],
+  "readmeHeader": ".design-sync/conventions.md",
+  "componentSrcMap": {
+    "Button": "components/ui/Button.tsx",
+    "Badge": "components/ui/Badge.tsx",
+    "Card": "components/ui/Card.tsx",
+    "Avatar": "components/ui/Avatar.tsx",
+    "Accordion": "components/ui/Accordion.tsx",
+    "SectionHeading": "components/ui/SectionHeading.tsx",
+    "HelpHint": "components/ui/HelpHint.tsx",
+    "Skeleton": "components/ui/skeleton.tsx"
+  },
+  "dtsPropsFor": {
+    "Button": "variant?: \"primary\" | \"secondary\" | \"ghost\" | \"light\"; size?: \"sm\" | \"md\" | \"lg\"; href?: string; className?: string; children: React.ReactNode; onClick?: () => void;",
+    "Badge": "children: React.ReactNode; variant?: \"gold\" | \"green\" | \"default\"; className?: string;",
+    "Card": "children: React.ReactNode; className?: string;",
+    "Avatar": "src?: string; name: string; size?: \"sm\" | \"md\" | \"lg\";",
+    "Accordion": "items: { question: string; answer: string }[];",
+    "SectionHeading": "title: string; subtitle?: string; eyebrow?: string; align?: \"left\" | \"center\"; goldAccent?: boolean;",
+    "HelpHint": "children: React.ReactNode; learnMoreHref?: string; label?: string; side?: \"top\" | \"bottom\";",
+    "Skeleton": "className?: string; rounded?: \"none\" | \"sm\" | \"md\" | \"lg\" | \"full\"; tone?: \"default\" | \"subtle\" | \"none\"; delay?: number;"
+  }
+}
