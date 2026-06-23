@@ -16,6 +16,7 @@ import { logClientError } from "@/lib/log-client";
 import { GENERIC_ERRORS } from "@/lib/errors/messages";
 import { fmtCentsRound } from "@/lib/format";
 import { SUGGESTED_SINKING_FUNDS } from "@/lib/budget-methods/defaults";
+import Button from "@/components/ui/Button";
 import type {
   DaytodayAverageResponse,
   DetectedFixedBillsResponse,
@@ -27,7 +28,6 @@ const STEPS = ["Accounts", "Fixed bills", "Day-to-day", "Sinking funds", "Summar
 const cardCls   = "w-full max-w-2xl bg-white dark:bg-ink-800 rounded-2xl shadow-sm border border-stone-200/70 dark:border-white/8 p-6 sm:p-8";
 const inputCls  = "w-full px-3 py-2.5 border border-stone-200 dark:border-white/5 rounded-xl text-sm text-brand-black dark:text-ink-50 dark:bg-ink-750 focus:outline-none focus:ring-2 focus:ring-brand-green";
 const labelCls  = "block text-xs font-semibold text-gray-500 dark:text-ink-50/65 uppercase tracking-wider mb-1.5";
-const primaryBtnCls   = "px-6 py-2.5 rounded-xl bg-brand-green dark:bg-pine-deep text-white text-sm font-semibold hover:opacity-90 disabled:opacity-50 min-h-[44px]";
 const secondaryBtnCls = "px-4 py-2.5 rounded-xl border border-stone-200 dark:border-white/8 text-sm font-semibold text-gray-600 dark:text-ink-50/80 hover:border-brand-green min-h-[44px]";
 
 const SLIDER_STEP_CENTS = 1000;
@@ -401,9 +401,9 @@ export default function PlanAheadFlow({
               Fixed bills total:{" "}
               <strong className="text-brand-black dark:text-ink-50">{fmtCentsRound(selectedTotalCents)}/mo</strong>
             </p>
-            <button type="button" onClick={saveBills} disabled={saving || billsLoading} className={primaryBtnCls}>
+            <Button type="button" variant="solid" size="sm" onClick={saveBills} disabled={saving || billsLoading} className="px-6 min-h-[44px]">
               {saving ? "Saving…" : "Save & continue"}
-            </button>
+            </Button>
           </div>
         </div>
       )}
@@ -455,9 +455,9 @@ export default function PlanAheadFlow({
               </p>
 
               <div className="flex justify-end">
-                <button type="button" onClick={saveDaytoday} disabled={saving} className={primaryBtnCls}>
+                <Button type="button" variant="solid" size="sm" onClick={saveDaytoday} disabled={saving} className="px-6 min-h-[44px]">
                   {saving ? "Saving…" : "Save & continue"}
-                </button>
+                </Button>
               </div>
             </>
           )}
@@ -557,9 +557,9 @@ export default function PlanAheadFlow({
               Monthly contributions:{" "}
               <strong className="text-brand-black dark:text-ink-50">{fmtCentsRound(fundsTotalCents)}/mo</strong>
             </p>
-            <button type="button" onClick={saveFunds} disabled={saving} className={primaryBtnCls}>
+            <Button type="button" variant="solid" size="sm" onClick={saveFunds} disabled={saving} className="px-6 min-h-[44px]">
               {saving ? "Saving…" : "Save & continue"}
-            </button>
+            </Button>
           </div>
         </div>
       )}
@@ -639,9 +639,9 @@ export default function PlanAheadFlow({
               )}
 
               <div className="flex justify-end">
-                <button type="button" onClick={finish} disabled={saving} className={primaryBtnCls}>
+                <Button type="button" variant="solid" size="sm" onClick={finish} disabled={saving} className="px-6 min-h-[44px]">
                   {saving ? "Finishing…" : "Finish setup"}
-                </button>
+                </Button>
               </div>
             </>
           )}

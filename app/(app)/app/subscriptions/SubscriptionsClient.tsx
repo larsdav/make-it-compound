@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { setRecurringOverride, clearRecurringOverride, setRecurringFrequency, setRecurringExpectedAmount, snoozeStaleSubscription, dismissHint } from "@/app/(app)/actions";
 import { subscriptionAlertHintKey, type SubscriptionAlert } from "@/lib/hints";
+import Select from "@/components/ui/Select";
 
 interface PriceChange {
   prevCents:   number;
@@ -187,22 +188,17 @@ function AmountEditor({
           />
         </div>
       </div>
-      <div>
-        <label className="block text-[10px] font-semibold uppercase tracking-wider text-gray-500 dark:text-ink-50/65 mb-1">
-          Tolerance ±
-        </label>
-        <select
-          value={tolerance}
-          onChange={(e) => setTolerance(Number.parseInt(e.target.value, 10))}
-          disabled={busy}
-          className="px-2 py-1 text-sm border border-stone-200 dark:border-white/5 rounded-md bg-white dark:bg-ink-800 text-brand-black dark:text-ink-50 focus:outline-none focus:ring-2 focus:ring-brand-green disabled:opacity-50"
-          aria-label="Tolerance percent"
-        >
-          {[5, 10, 15, 25, 50].map((p) => (
-            <option key={p} value={p}>{p}%</option>
-          ))}
-        </select>
-      </div>
+      <Select
+        label="Tolerance ±"
+        value={tolerance}
+        onChange={(e) => setTolerance(Number.parseInt(e.target.value, 10))}
+        disabled={busy}
+        aria-label="Tolerance percent"
+      >
+        {[5, 10, 15, 25, 50].map((p) => (
+          <option key={p} value={p}>{p}%</option>
+        ))}
+      </Select>
       <div className="flex items-center gap-2 ml-auto">
         {isOverridden && (
           <button

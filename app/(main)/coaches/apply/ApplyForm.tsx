@@ -1,10 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
 import { Turnstile } from "@marsidev/react-turnstile";
 import { submitCoachApplyForm, type CoachApplyResult } from "./actions";
 import { logClientError } from "@/lib/log-client";
+import Input from "@/components/ui/Input";
+import Button from "@/components/ui/Button";
+import DSCheckbox from "@/components/ui/Checkbox";
 
 type Status = "idle" | "submitting" | "submitted" | "error";
 
@@ -19,16 +21,7 @@ function Field(props: {
   inputMode?:    React.HTMLAttributes<HTMLInputElement>["inputMode"];
 }) {
   const { label, name, ...rest } = props;
-  return (
-    <label className="block">
-      <span className="block text-xs font-semibold text-brand-black uppercase tracking-wider mb-1.5">{label}</span>
-      <input
-        name={name}
-        {...rest}
-        className="w-full px-4 py-3 rounded-xl border border-stone-200 bg-white text-brand-black placeholder:text-gray-400 text-sm focus:outline-none focus:ring-2 focus:ring-brand-green focus:border-transparent"
-      />
-    </label>
-  );
+  return <Input label={label} name={name} {...rest} />;
 }
 
 function RadioCard(props: {
@@ -72,17 +65,7 @@ function Checkbox(props: {
   label:    React.ReactNode;
 }) {
   const { name, required, label } = props;
-  return (
-    <label className="flex items-start gap-3 cursor-pointer">
-      <input
-        type="checkbox"
-        name={name}
-        required={required}
-        className="mt-0.5 w-4 h-4 rounded border-stone-300 text-brand-green focus:ring-brand-green shrink-0"
-      />
-      <span className="text-sm text-gray-700 leading-relaxed">{label}</span>
-    </label>
-  );
+  return <DSCheckbox name={name} required={required} label={label} />;
 }
 
 export default function ApplyForm() {
@@ -120,12 +103,9 @@ export default function ApplyForm() {
         <p className="text-gray-700 leading-relaxed max-w-md mx-auto mb-5">
           We&apos;ll review your application and email you within 2 business days. No action needed on your end.
         </p>
-        <Link
-          href="/"
-          className="inline-block px-6 py-3 rounded-xl bg-brand-green dark:bg-pine-deep text-white font-bold text-sm hover:bg-brand-green/85"
-        >
+        <Button href="/" variant="solid">
           Back to home
-        </Link>
+        </Button>
       </div>
     );
   }
@@ -246,13 +226,15 @@ export default function ApplyForm() {
         />
       )}
 
-      <button
+      <Button
         type="submit"
-        disabled={status === "submitting" || !captchaToken}
-        className="w-full px-6 py-4 rounded-xl bg-brand-green dark:bg-pine-deep text-white font-bold text-sm hover:bg-brand-green/85 disabled:opacity-60"
+        variant="solid"
+        fullWidth
+        loading={status === "submitting"}
+        disabled={!captchaToken}
       >
         {status === "submitting" ? "Submitting application…" : "Submit Application"}
-      </button>
+      </Button>
       <p className="text-xs text-gray-500 text-center">
         We review every application and respond within 2 business days.
       </p>

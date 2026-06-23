@@ -11,6 +11,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
 import { BUDGET_METHOD_INFO, METHOD_PICKER_ORDER, type BudgetMethod } from "@/lib/budget-methods/types";
+import Button from "@/components/ui/Button";
 
 /** Coach-facing positioning notes shown under a method's shared description. */
 const COACH_NOTE: Partial<Record<BudgetMethod, string>> = {
@@ -140,14 +141,15 @@ export default function MethodologySettingsForm({
       </section>
 
       <div className="flex justify-end">
-        <button
+        <Button
           type="button"
+          variant="solid"
           onClick={() => void save()}
-          disabled={saving || !dirty}
-          className="px-6 py-2.5 rounded-xl bg-brand-green dark:bg-pine-deep text-white text-sm font-semibold hover:opacity-90 disabled:opacity-50 min-h-[44px]"
+          loading={saving}
+          disabled={!dirty}
         >
           {saving ? "Saving…" : "Save changes"}
-        </button>
+        </Button>
       </div>
     </div>
   );

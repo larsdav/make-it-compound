@@ -12,6 +12,7 @@ import { useState } from "react";
 import { useParams } from "next/navigation";
 import { toast } from "sonner";
 import { logger } from "@/lib/log";
+import Button from "@/components/ui/Button";
 
 const log = logger.child({ module: "components.coach.client-snapshot-pdf-button" });
 
@@ -100,16 +101,18 @@ export default function ClientSnapshotPdfButton(props: Props) {
   }
 
   return (
-    <button
+    <Button
       type="button"
+      variant="secondary"
+      size="sm"
+      className="self-start sm:self-auto"
       onClick={generate}
-      disabled={generating}
+      loading={generating}
+      leadingIcon={<span aria-hidden="true">📄</span>}
       title="Download a one-page financial snapshot to print or hand to the client"
-      className="inline-flex items-center justify-center gap-1.5 self-start sm:self-auto px-4 py-2 rounded-lg border-2 border-brand-green dark:border-emerald-400 text-brand-green dark:text-emerald-400 text-xs sm:text-sm font-semibold hover:bg-brand-green/5 dark:hover:bg-emerald-400/10 disabled:opacity-50 min-h-[40px]"
     >
-      <span aria-hidden="true">📄</span>
       {generating ? "Generating…" : "Download snapshot PDF"}
-    </button>
+    </Button>
   );
 }
 

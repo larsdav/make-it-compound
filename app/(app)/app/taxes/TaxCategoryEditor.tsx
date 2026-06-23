@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { toast } from "sonner";
+import Select from "@/components/ui/Select";
 
 interface Category {
   id:      string;
@@ -120,17 +121,18 @@ function CategoryRow({
       <div className="flex-1 min-w-0">
         <p className="text-sm text-brand-black dark:text-ink-50 truncate">{cat.name}</p>
       </div>
-      <select
+      <Select
         value={cat.taxLine ?? ""}
         onChange={(e) => onChange(e.target.value || null)}
         disabled={saving}
-        className="text-xs border border-stone-200 dark:border-white/5 rounded-lg px-2 py-1.5 bg-white dark:bg-ink-750 text-brand-black dark:text-ink-50 focus:outline-none focus:ring-2 focus:ring-brand-green disabled:opacity-50 max-w-40"
+        aria-label={`Tax line for ${cat.name}`}
+        className="max-w-40"
       >
         <option value="">Not deductible</option>
         {Object.entries(taxLineLabels).map(([key, label]) => (
           <option key={key} value={key}>{label}</option>
         ))}
-      </select>
+      </Select>
     </div>
   );
 }

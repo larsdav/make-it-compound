@@ -14,6 +14,9 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { saveCadence } from "@/app/(coach)/coach/clients/[id]/cadence.actions";
+import Input from "@/components/ui/Input";
+import Select from "@/components/ui/Select";
+import Button from "@/components/ui/Button";
 
 interface Props {
   customerId:        string;
@@ -75,39 +78,29 @@ export default function CadencePanel({ customerId, initialCadence, initialNextAt
         Set a cadence and the next session — once the session is less than 24 hours away, we&apos;ll email you the pre-session brief (the hourly cron picks it up on the next tick).
       </p>
       <form onSubmit={submit} className="space-y-3">
-        <label className="block">
-          <span className="text-xs font-semibold text-gray-500 dark:text-ink-50/65 uppercase tracking-wider">Cadence</span>
-          <select
-            value={cadence}
-            onChange={(e) => setCadence(e.target.value as typeof cadence)}
-            disabled={readOnly}
-            className="mt-1 block w-full rounded-lg border border-stone-200 dark:border-white/5 px-3 py-2 text-sm bg-white dark:bg-ink-900 text-brand-black dark:text-ink-50"
-          >
-            {OPTIONS.map((o) => (
-              <option key={o.value} value={o.value}>{o.label}</option>
-            ))}
-          </select>
-        </label>
-        <label className="block">
-          <span className="text-xs font-semibold text-gray-500 dark:text-ink-50/65 uppercase tracking-wider">Next Session</span>
-          <input
-            type="datetime-local"
-            value={nextAt}
-            onChange={(e) => setNextAt(e.target.value)}
-            disabled={readOnly || cadence === "off"}
-            min={new Date().toISOString().slice(0, 16)}
-            className="mt-1 block w-full rounded-lg border border-stone-200 dark:border-white/5 px-3 py-2 text-sm bg-white dark:bg-ink-900 text-brand-black dark:text-ink-50"
-          />
-        </label>
+        <Select
+          label="Cadence"
+          value={cadence}
+          onChange={(e) => setCadence(e.target.value as typeof cadence)}
+          disabled={readOnly}
+        >
+          {OPTIONS.map((o) => (
+            <option key={o.value} value={o.value}>{o.label}</option>
+          ))}
+        </Select>
+        <Input
+          label="Next Session"
+          type="datetime-local"
+          value={nextAt}
+          onChange={(e) => setNextAt(e.target.value)}
+          disabled={readOnly || cadence === "off"}
+          min={new Date().toISOString().slice(0, 16)}
+        />
         {!readOnly && (
           <div className="text-right">
-            <button
-              type="submit"
-              disabled={pending}
-              className="min-h-[36px] px-4 py-2 rounded-lg bg-brand-green dark:bg-pine-deep text-white text-sm font-semibold hover:bg-brand-green/85 disabled:opacity-50"
-            >
+            <Button type="submit" variant="solid" size="sm" loading={pending}>
               {pending ? "Saving…" : "Save"}
-            </button>
+            </Button>
           </div>
         )}
       </form>

@@ -11,6 +11,9 @@ import { PlaidLinkButton } from "@/components/plaid/PlaidLinkButton";
 import OnboardingProgress from "@/components/onboarding/OnboardingProgress";
 import { logClientError } from "@/lib/log-client";
 import { GENERIC_ERRORS } from "@/lib/errors/messages";
+import Button from "@/components/ui/Button";
+import Checkbox from "@/components/ui/Checkbox";
+import Select from "@/components/ui/Select";
 
 interface Props {
   email: string;
@@ -156,27 +159,25 @@ export default function OnboardingWizard({ email, profile, hasAccounts, initialS
 
             <div className="bg-stone-50 dark:bg-ink-750 rounded-xl p-4 border border-stone-200 dark:border-white/5 space-y-3">
               <p className="text-xs font-semibold text-gray-500 dark:text-ink-50/65 uppercase tracking-wider">Before We Begin</p>
-              <label className="flex items-start gap-3 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={tosAccepted}
-                  onChange={e => { setTosAccepted(e.target.checked); setTosError(false); }}
-                  className="mt-0.5 w-4 h-4 rounded border-stone-300 text-brand-green focus:ring-brand-green shrink-0"
-                  aria-describedby={tosError ? "ob-tos-error" : undefined}
-                  aria-invalid={tosError}
-                />
-                <span className="text-sm text-gray-600 dark:text-ink-50/80 leading-relaxed">
-                  I agree to the{" "}
-                  <Link href="/terms" target="_blank" rel="noopener noreferrer" className="text-brand-green hover:text-brand-gold transition-colors font-medium">
-                    Terms &amp; Conditions
-                  </Link>{" "}
-                  and{" "}
-                  <Link href="/privacy" target="_blank" rel="noopener noreferrer" className="text-brand-green hover:text-brand-gold transition-colors font-medium">
-                    Privacy Policy
-                  </Link>
-                  , including storage of financial data and use of Plaid for optional bank connections.
-                </span>
-              </label>
+              <Checkbox
+                checked={tosAccepted}
+                onChange={e => { setTosAccepted(e.target.checked); setTosError(false); }}
+                aria-describedby={tosError ? "ob-tos-error" : undefined}
+                aria-invalid={tosError}
+                label={
+                  <span className="text-gray-600 dark:text-ink-50/80 leading-relaxed">
+                    I agree to the{" "}
+                    <Link href="/terms" target="_blank" rel="noopener noreferrer" className="text-brand-green hover:text-brand-gold transition-colors font-medium">
+                      Terms &amp; Conditions
+                    </Link>{" "}
+                    and{" "}
+                    <Link href="/privacy" target="_blank" rel="noopener noreferrer" className="text-brand-green hover:text-brand-gold transition-colors font-medium">
+                      Privacy Policy
+                    </Link>
+                    , including storage of financial data and use of Plaid for optional bank connections.
+                  </span>
+                }
+              />
               {tosError && (
                 <p id="ob-tos-error" className="text-xs text-rose-600 pl-7" role="alert">
                   Please accept the Terms &amp; Conditions to continue.
@@ -188,7 +189,10 @@ export default function OnboardingWizard({ email, profile, hasAccounts, initialS
               <p className="text-xs text-rose-600" role="alert">{serverError}</p>
             )}
 
-            <button
+            <Button
+              type="button"
+              variant="solid"
+              fullWidth
               disabled={saving}
               onClick={async () => {
                 if (!tosAccepted) { setTosError(true); return; }
@@ -211,10 +215,9 @@ export default function OnboardingWizard({ email, profile, hasAccounts, initialS
                 if (res?.error) { setServerError(res.error); return; }
                 goToStep(1);
               }}
-              className="w-full py-3 bg-brand-green dark:bg-pine-deep text-white rounded-xl font-semibold text-sm hover:bg-brand-green/90 transition-colors disabled:opacity-60"
             >
               Let&apos;s go →
-            </button>
+            </Button>
           </div>
         )}
 
@@ -282,22 +285,19 @@ export default function OnboardingWizard({ email, profile, hasAccounts, initialS
               {fieldErrors.monthly_income && <p id="ob-income-err" className={errCls} role="alert">{fieldErrors.monthly_income}</p>}
             </div>
 
-            <div>
-              <label htmlFor="ob-stress" className={labelCls}>What&apos;s your biggest money stress?</label>
-              <select
-                id="ob-stress"
-                value={biggestStress}
-                onChange={e => setBiggestStress(e.target.value as BiggestStress)}
-                className={inputCls}
-              >
-                <option value="">— choose one —</option>
-                <option value="not_enough_month">Running out of money before month-end</option>
-                <option value="credit_card_debt">Credit card or loan debt</option>
-                <option value="no_emergency_fund">No emergency fund</option>
-                <option value="partner_conflict">Money disagreements with my partner</option>
-                <option value="just_curious">Just here to explore</option>
-              </select>
-            </div>
+            <Select
+              id="ob-stress"
+              label="What's your biggest money stress?"
+              value={biggestStress}
+              onChange={e => setBiggestStress(e.target.value as BiggestStress)}
+            >
+              <option value="">— choose one —</option>
+              <option value="not_enough_month">Running out of money before month-end</option>
+              <option value="credit_card_debt">Credit card or loan debt</option>
+              <option value="no_emergency_fund">No emergency fund</option>
+              <option value="partner_conflict">Money disagreements with my partner</option>
+              <option value="just_curious">Just here to explore</option>
+            </Select>
 
             <div>
               <p className={labelCls} id="ob-efund-label">Emergency fund status</p>
@@ -338,14 +338,17 @@ export default function OnboardingWizard({ email, profile, hasAccounts, initialS
               >
                 Back
               </button>
-              <button
+              <Button
+                type="button"
+                variant="solid"
+                size="sm"
                 onClick={saveProfile}
                 disabled={saving}
                 aria-disabled={saving}
-                className="flex-1 py-2.5 bg-brand-green dark:bg-pine-deep text-white rounded-xl text-sm font-semibold hover:bg-brand-green/90 transition-colors disabled:opacity-50"
+                className="flex-1"
               >
                 {saving ? "Saving…" : "Continue →"}
-              </button>
+              </Button>
             </div>
           </div>
         )}
@@ -447,14 +450,17 @@ export default function OnboardingWizard({ email, profile, hasAccounts, initialS
 
             <div className="flex flex-col gap-2">
               {hasAccounts ? (
-                <button
+                <Button
+                  type="button"
+                  variant="solid"
+                  size="sm"
+                  fullWidth
                   onClick={() => void finishOnboarding()}
                   disabled={saving}
                   aria-disabled={saving}
-                  className="w-full py-2.5 bg-brand-green dark:bg-pine-deep text-white rounded-xl text-sm font-semibold text-center hover:bg-brand-green/90 transition-colors disabled:opacity-50"
                 >
                   {saving ? "Saving…" : "Continue to budget setup →"}
-                </button>
+                </Button>
               ) : (
                 <>
                   <PlaidLinkButton

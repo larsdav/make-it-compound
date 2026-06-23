@@ -9,6 +9,7 @@
 import { useMemo, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
+import Button from "@/components/ui/Button";
 
 interface Coach {
   id:          string;
@@ -44,12 +45,14 @@ export default function CoachDirectory({
           The directory will fill up soon. Check back, or reach out and we&apos;ll
           match you with a coach when one is available.
         </p>
-        <Link
+        <Button
           href="/contact"
-          className="inline-block mt-5 px-5 py-2.5 bg-brand-green dark:bg-pine-deep text-white rounded-xl text-sm font-semibold hover:bg-brand-green/90 transition-colors"
+          variant="solid"
+          size="sm"
+          className="mt-5"
         >
           Get in touch
-        </Link>
+        </Button>
       </div>
     );
   }

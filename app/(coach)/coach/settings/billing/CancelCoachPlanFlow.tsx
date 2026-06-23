@@ -21,6 +21,9 @@ import {
   type CancellationReason,
 } from "@/lib/billing/cancellation";
 import { useFocusTrap } from "@/lib/hooks/useFocusTrap";
+import Checkbox from "@/components/ui/Checkbox";
+import Textarea from "@/components/ui/Textarea";
+import Button from "@/components/ui/Button";
 
 type Step = "impact" | "reason" | "confirm" | "done";
 
@@ -120,29 +123,25 @@ export default function CancelCoachPlanFlow({ activeClients, endsAtFormatted }: 
                   their data. They keep their own Compound accounts if they have one — their
                   personal budgeting data is unaffected.
                 </p>
-                <label className="flex items-start gap-3 p-3 rounded-lg border border-stone-200 dark:border-white/5 cursor-pointer">
-                  <input
-                    type="checkbox"
+                <div className="p-3 rounded-lg border border-stone-200 dark:border-white/5">
+                  <Checkbox
                     checked={acknowledged}
                     onChange={(e) => setAcknowledged(e.target.checked)}
-                    className="mt-0.5 h-4 w-4 accent-brand-green"
+                    label="I understand my clients will lose access to coaching when my plan ends."
                   />
-                  <span className="text-sm text-brand-black dark:text-ink-50">
-                    I understand my clients will lose access to coaching when my plan ends.
-                  </span>
-                </label>
+                </div>
                 <div className="flex justify-end gap-2">
                   <button type="button" onClick={close} className="px-4 py-2 min-h-11 rounded-lg text-sm font-medium text-gray-600 dark:text-ink-50/80 hover:bg-stone-100 dark:hover:bg-ink-750">
                     Never Mind
                   </button>
-                  <button
+                  <Button
                     type="button"
+                    variant="solid"
                     disabled={!acknowledged}
                     onClick={() => setStep("reason")}
-                    className="px-4 py-2 min-h-11 rounded-lg bg-brand-green dark:bg-pine-deep text-white text-sm font-semibold hover:bg-brand-green/85 disabled:opacity-50"
                   >
                     Continue
-                  </button>
+                  </Button>
                 </div>
               </>
             )}
@@ -171,30 +170,27 @@ export default function CancelCoachPlanFlow({ activeClients, endsAtFormatted }: 
                   ))}
                 </fieldset>
                 <div>
-                  <label htmlFor="coach-cancel-details" className="block text-xs font-medium text-gray-500 dark:text-ink-50/65 mb-1">
-                    Anything else we should know? (optional)
-                  </label>
-                  <textarea
+                  <Textarea
                     id="coach-cancel-details"
+                    label="Anything else we should know? (optional)"
                     value={details}
                     onChange={(e) => setDetails(e.target.value)}
                     maxLength={1000}
                     rows={3}
-                    className="w-full rounded-lg border border-stone-200 dark:border-white/5 bg-white dark:bg-ink-750 px-3 py-2 text-sm text-brand-black dark:text-ink-50"
                   />
                 </div>
                 <div className="flex justify-end gap-2">
                   <button type="button" onClick={close} className="px-4 py-2 min-h-11 rounded-lg text-sm font-medium text-gray-600 dark:text-ink-50/80 hover:bg-stone-100 dark:hover:bg-ink-750">
                     Never Mind
                   </button>
-                  <button
+                  <Button
                     type="button"
+                    variant="solid"
                     disabled={!reason}
                     onClick={() => setStep("confirm")}
-                    className="px-4 py-2 min-h-11 rounded-lg bg-brand-green dark:bg-pine-deep text-white text-sm font-semibold hover:bg-brand-green/85 disabled:opacity-50"
                   >
                     Continue
-                  </button>
+                  </Button>
                 </div>
               </>
             )}
@@ -242,9 +238,9 @@ export default function CancelCoachPlanFlow({ activeClients, endsAtFormatted }: 
                   will be notified when it ends.
                 </p>
                 <div className="flex justify-end">
-                  <button type="button" onClick={close} className="px-4 py-2 min-h-11 rounded-lg bg-brand-green dark:bg-pine-deep text-white text-sm font-semibold hover:bg-brand-green/85">
+                  <Button type="button" variant="solid" onClick={close}>
                     Done
-                  </button>
+                  </Button>
                 </div>
               </>
             )}

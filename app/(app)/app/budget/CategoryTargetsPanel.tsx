@@ -12,6 +12,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { setCategoryTarget, removeCategoryTarget } from "@/app/(app)/actions";
 import type { TargetProgress } from "@/lib/category-targets";
+import Button from "@/components/ui/Button";
 
 export interface TargetItem {
   categoryId:        string;
@@ -196,9 +197,9 @@ export default function CategoryTargetsPanel({ items, availableCategories }: Pro
               </div>
               <div className="flex gap-2">
                 <button onClick={() => setOpen(false)} className="px-3 py-2 text-sm text-gray-500 dark:text-ink-50/65 hover:text-brand-black dark:hover:text-ink-50 rounded-xl">Cancel</button>
-                <button onClick={save} disabled={saving} className="px-4 py-2 text-sm font-semibold bg-brand-green dark:bg-pine-deep text-white rounded-xl hover:bg-emerald-800 dark:hover:bg-evergreen transition-colors disabled:opacity-50">
+                <Button variant="solid" size="sm" onClick={save} loading={saving}>
                   {saving ? "Saving…" : "Save"}
-                </button>
+                </Button>
               </div>
             </div>
           </div>

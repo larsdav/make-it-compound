@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { sendBulkCoachInvites, type BulkInviteResult } from "./actions";
 import { BULK_INVITE_MAX } from "@/lib/coach/invite-constants";
 import { logClientError } from "@/lib/log-client";
+import Textarea from "@/components/ui/Textarea";
+import Button from "@/components/ui/Button";
 
 /** Pull every email-looking token out of pasted text or a CSV file. */
 function extractEmails(raw: string): string[] {
@@ -95,32 +97,27 @@ export default function BulkInviteForm() {
             </table>
           </div>
         )}
-        <button
+        <Button
           type="button"
+          variant="ghost"
           onClick={() => { setStatus("idle"); setResult(null); setText(""); setMessage(""); }}
-          className="text-sm font-semibold text-brand-green hover:underline"
         >
           Send another batch
-        </button>
+        </Button>
       </div>
     );
   }
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
-      <label htmlFor={textId} className="block">
-        <span className="text-xs font-semibold text-gray-500 dark:text-ink-50/65 uppercase tracking-wider">
-          Paste emails or upload a CSV
-        </span>
-        <textarea
-          id={textId}
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          rows={5}
-          className="mt-1 block w-full rounded-lg border border-stone-200 dark:border-white/5 px-3 py-2.5 text-sm resize-y bg-white dark:bg-ink-900 text-brand-black dark:text-ink-50"
-          placeholder={"client1@example.com, client2@example.com\nclient3@example.com"}
-        />
-      </label>
+      <Textarea
+        id={textId}
+        label="Paste emails or upload a CSV"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        rows={5}
+        placeholder={"client1@example.com, client2@example.com\nclient3@example.com"}
+      />
 
       <div className="flex flex-wrap items-center gap-3">
         <label className="inline-flex items-center gap-2 text-sm font-semibold text-brand-green cursor-pointer hover:underline">
@@ -140,34 +137,32 @@ export default function BulkInviteForm() {
             : <><strong className="text-brand-black dark:text-ink-50">{emails.length}</strong> unique address{emails.length === 1 ? "" : "es"} ready to invite.</>}
       </p>
 
-      <label htmlFor={msgId} className="block">
-        <span className="text-xs font-semibold text-gray-500 dark:text-ink-50/65 uppercase tracking-wider">Personal message (optional)</span>
-        <textarea
-          id={msgId}
-          value={message}
-          onChange={(e) => setMessage(e.target.value)}
-          rows={3}
-          maxLength={2000}
-          className="mt-1 block w-full rounded-lg border border-stone-200 dark:border-white/5 px-3 py-2.5 text-sm resize-y bg-white dark:bg-ink-900 text-brand-black dark:text-ink-50"
-          placeholder="Included in every invitation email in this batch."
-        />
-      </label>
+      <Textarea
+        id={msgId}
+        label="Personal message (optional)"
+        value={message}
+        onChange={(e) => setMessage(e.target.value)}
+        rows={3}
+        maxLength={2000}
+        placeholder="Included in every invitation email in this batch."
+      />
 
       {error && (
         <p className="text-sm text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/40 rounded-xl px-4 py-3" role="alert">{error}</p>
       )}
 
-      <button
+      <Button
         type="submit"
-        disabled={status === "sending" || emails.length === 0 || overCap}
-        className="px-6 py-3 rounded-xl bg-brand-green dark:bg-pine-deep text-white font-bold text-sm hover:bg-brand-green/85 disabled:opacity-60"
+        variant="solid"
+        loading={status === "sending"}
+        disabled={emails.length === 0 || overCap}
       >
         {status === "sending"
           ? "Sending…"
           : emails.length > 0 && !overCap
             ? `Invite ${emails.length} client${emails.length === 1 ? "" : "s"}`
             : "Invite clients"}
-      </button>
+      </Button>
     </form>
   );
 }

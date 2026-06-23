@@ -6,6 +6,9 @@ import { toast } from "sonner";
 import { createPlannedEvent, deletePlannedEvent } from "./actions";
 import PageShell from "@/components/app/PageShell";
 import PageHeader from "@/components/app/PageHeader";
+import Button from "@/components/ui/Button";
+import Input from "@/components/ui/Input";
+import Select from "@/components/ui/Select";
 import { useFocusTrap } from "@/lib/hooks/useFocusTrap";
 
 export interface BillRow   { key: string; merchant: string; icon: string; color: string; cents: number }
@@ -190,13 +193,14 @@ export function ForecastClient({ payload }: { payload: ForecastPayload }) {
 
           {/* Controls */}
           <div className="flex flex-wrap items-center gap-2">
-            <button
+            <Button
               type="button"
+              variant="solid"
+              size="sm"
               onClick={() => setShowPlanModal(true)}
-              className="min-h-[40px] px-3 py-2 text-sm font-semibold rounded-xl bg-brand-green dark:bg-pine-deep text-white hover:bg-brand-green/90 transition-colors"
             >
               + Plan an event
-            </button>
+            </Button>
             <label className="inline-flex items-center gap-2 text-xs sm:text-sm text-gray-600 dark:text-ink-50/80 min-h-[40px] px-3 rounded-xl border border-stone-200 dark:border-white/5 cursor-pointer select-none">
               <input
                 type="checkbox"
@@ -788,18 +792,15 @@ function PlanEventModal({ onClose, existing, onDelete }: {
             </button>
           </div>
 
-          <label className="block">
-            <span className="text-xs font-semibold text-gray-600 dark:text-ink-50/80">What</span>
-            <input
-              type="text"
-              value={label}
-              onChange={(e) => setLabel(e.target.value)}
-              placeholder={kind === "expense" ? "Vet bill, car repair…" : "Tax refund, bonus…"}
-              className="mt-1 w-full min-h-[44px] px-3 py-2 rounded-xl border border-stone-200 dark:border-white/5 bg-white dark:bg-ink-750 text-sm text-brand-black dark:text-ink-50"
-              maxLength={80}
-              required
-            />
-          </label>
+          <Input
+            label="What"
+            type="text"
+            value={label}
+            onChange={(e) => setLabel(e.target.value)}
+            placeholder={kind === "expense" ? "Vet bill, car repair…" : "Tax refund, bonus…"}
+            maxLength={80}
+            required
+          />
 
           <div className="grid grid-cols-2 gap-3">
             <label className="block">
@@ -826,25 +827,24 @@ function PlanEventModal({ onClose, existing, onDelete }: {
             </label>
           </div>
 
-          <label className="block">
-            <span className="text-xs font-semibold text-gray-600 dark:text-ink-50/80">Repeat</span>
-            <select
-              value={recurrence}
-              onChange={(e) => setRecurrence(e.target.value as "none" | "monthly")}
-              className="mt-1 w-full min-h-[44px] px-3 py-2 rounded-xl border border-stone-200 dark:border-white/5 bg-white dark:bg-ink-750 text-sm text-brand-black dark:text-ink-50"
-            >
-              <option value="none">One time</option>
-              <option value="monthly">Every month</option>
-            </select>
-          </label>
+          <Select
+            label="Repeat"
+            value={recurrence}
+            onChange={(e) => setRecurrence(e.target.value as "none" | "monthly")}
+          >
+            <option value="none">One time</option>
+            <option value="monthly">Every month</option>
+          </Select>
 
-          <button
+          <Button
             type="submit"
-            disabled={submitting}
-            className="w-full min-h-[44px] py-3 rounded-xl bg-brand-green dark:bg-pine-deep text-white font-semibold text-sm hover:bg-brand-green/90 disabled:opacity-50 transition-colors"
+            variant="solid"
+            size="sm"
+            fullWidth
+            loading={submitting}
           >
             {submitting ? "Adding…" : "Add to forecast"}
-          </button>
+          </Button>
         </form>
 
         {existing.length > 0 && (
@@ -892,9 +892,9 @@ function EmptyState() {
         Once you have a few weeks of history, this page will show you exactly where your balance is headed.
       </p>
       <div className="flex flex-wrap gap-2 justify-center">
-        <Link href="/app/accounts" className="px-4 py-2 bg-brand-green dark:bg-pine-deep text-white rounded-xl text-sm font-semibold hover:bg-brand-green/90 transition-colors min-h-[44px] inline-flex items-center">
+        <Button href="/app/accounts" variant="solid" size="sm">
           Connect a bank
-        </Link>
+        </Button>
         <Link href="/app/subscriptions" className="px-4 py-2 border border-stone-200 dark:border-white/5 text-gray-600 dark:text-ink-50/80 rounded-xl text-sm font-semibold hover:bg-stone-50 dark:hover:bg-ink-750 transition-colors min-h-[44px] inline-flex items-center">
           Add a subscription manually
         </Link>

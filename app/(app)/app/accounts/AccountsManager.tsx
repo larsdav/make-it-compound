@@ -12,6 +12,9 @@ import { fmtRelativeTime } from "@/lib/format";
 import { logClientError } from "@/lib/log-client";
 import type { ManagedRemovedAccount } from "@/components/plaid/PlaidLinkButton";
 import { useFocusTrap } from "@/lib/hooks/useFocusTrap";
+import Input from "@/components/ui/Input";
+import Select from "@/components/ui/Select";
+import Button from "@/components/ui/Button";
 
 // react-plaid-link is ~490 KB minified. Keep it out of the /app/accounts
 // initial bundle so LCP isn't paying for a chunk that only fires when the
@@ -144,11 +147,9 @@ function AccountForm({
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-4 bg-stone-50 dark:bg-ink-750 rounded-xl border border-stone-200 dark:border-white/5">
       <div className="sm:col-span-2">
-        <label htmlFor={`${formId}-name`} className={labelCls}>
-          Account name <span className="text-rose-500" aria-hidden="true">*</span>
-        </label>
-        <input
+        <Input
           id={`${formId}-name`}
+          label="Account name *"
           name="name"
           type="text"
           defaultValue={initial?.name ?? ""}
@@ -157,29 +158,25 @@ function AccountForm({
           form={formId}
           onChange={() => onChange("name")}
           aria-required="true"
-          aria-describedby={fieldErrors.name ? `${formId}-name-err` : undefined}
-          aria-invalid={!!fieldErrors.name}
-          className={fieldErrors.name ? inputErrCls : inputCls}
+          error={fieldErrors.name ?? undefined}
         />
-        {fieldErrors.name && <p id={`${formId}-name-err`} className={errCls} role="alert">{fieldErrors.name}</p>}
       </div>
       <div>
-        <label htmlFor={`${formId}-institution`} className={labelCls}>Institution</label>
-        <input
+        <Input
           id={`${formId}-institution`}
+          label="Institution"
           name="institution_name"
           type="text"
           defaultValue={initial?.institution_name ?? ""}
           placeholder="Chase"
           maxLength={100}
           form={formId}
-          className={inputCls}
         />
       </div>
       <div>
-        <label htmlFor={`${formId}-mask`} className={labelCls}>Last 4 digits</label>
-        <input
+        <Input
           id={`${formId}-mask`}
+          label="Last 4 digits"
           name="mask"
           type="text"
           inputMode="numeric"
@@ -189,36 +186,31 @@ function AccountForm({
           placeholder="4821"
           form={formId}
           onChange={() => onChange("mask")}
-          aria-describedby={fieldErrors.mask ? `${formId}-mask-err` : `${formId}-mask-hint`}
-          aria-invalid={!!fieldErrors.mask}
-          className={fieldErrors.mask ? inputErrCls : inputCls}
+          hint="Optional, 4 digits only"
+          error={fieldErrors.mask ?? undefined}
         />
-        <p id={`${formId}-mask-hint`} className="text-xs text-gray-400 mt-1">Optional, 4 digits only</p>
-        {fieldErrors.mask && <p id={`${formId}-mask-err`} className={errCls} role="alert">{fieldErrors.mask}</p>}
       </div>
       <div>
-        <label htmlFor={`${formId}-type`} className={labelCls}>Account type</label>
-        <select
+        <Select
           id={`${formId}-type`}
+          label="Account type"
           name="type"
           defaultValue={initial?.type ?? "depository"}
           form={formId}
-          className={inputCls}
         >
           {TYPES.map(t => <option key={t} value={t}>{capitalize(t)}</option>)}
-        </select>
+        </Select>
       </div>
       <div>
-        <label htmlFor={`${formId}-subtype`} className={labelCls}>Subtype</label>
-        <select
+        <Select
           id={`${formId}-subtype`}
+          label="Subtype"
           name="subtype"
           defaultValue={initial?.subtype ?? "checking"}
           form={formId}
-          className={inputCls}
         >
           {SUBTYPES.map(t => <option key={t} value={t}>{capitalize(t)}</option>)}
-        </select>
+        </Select>
       </div>
       <div>
         <label htmlFor={`${formId}-current-balance`} className={labelCls}>
@@ -272,15 +264,15 @@ function AccountForm({
         >
           Cancel
         </button>
-        <button
+        <Button
           type="submit"
           form={formId}
-          disabled={saving}
-          aria-disabled={saving}
-          className="px-5 py-2 text-sm font-semibold bg-brand-green dark:bg-pine-deep text-white rounded-xl hover:bg-emerald-800 dark:hover:bg-evergreen transition-colors disabled:opacity-50"
+          variant="solid"
+          size="sm"
+          loading={saving}
         >
           {saving ? "Saving…" : "Save account"}
-        </button>
+        </Button>
       </div>
     </div>
   );

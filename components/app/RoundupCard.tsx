@@ -4,6 +4,8 @@ import { useState, useSyncExternalStore, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { applyRoundupToGoal } from "@/app/(app)/actions";
+import Select from "@/components/ui/Select";
+import Button from "@/components/ui/Button";
 
 interface GoalOption {
   id:   string;
@@ -132,26 +134,30 @@ export default function RoundupCard({ weeklyRoundupCents, txnCount, windowStartI
         {windowLabel && <> since {windowLabel}</>}.
       </p>
       <div className="flex flex-col sm:flex-row gap-2">
-        <select
-          value={goalId}
-          onChange={(e) => setGoalId(e.target.value)}
-          aria-label="Apply round-up to goal"
-          className="flex-1 min-w-0 px-3 py-2 bg-white dark:bg-ink-800 border border-stone-200 dark:border-white/5 rounded-xl text-sm text-brand-black dark:text-ink-50 focus:outline-none focus:ring-2 focus:ring-brand-green"
-        >
-          {eligible.map((g) => (
-            <option key={g.id} value={g.id}>
-              {g.emoji ?? "🎯"} {g.name}
-            </option>
-          ))}
-        </select>
-        <button
+        <div className="flex-1 min-w-0">
+          <Select
+            value={goalId}
+            onChange={(e) => setGoalId(e.target.value)}
+            aria-label="Apply round-up to goal"
+          >
+            {eligible.map((g) => (
+              <option key={g.id} value={g.id}>
+                {g.emoji ?? "🎯"} {g.name}
+              </option>
+            ))}
+          </Select>
+        </div>
+        <Button
           type="button"
+          variant="solid"
+          size="sm"
+          className="shrink-0"
           onClick={handleApply}
           disabled={pending || !goalId}
-          className="px-4 py-2 bg-brand-green dark:bg-pine-deep text-white rounded-xl text-sm font-semibold hover:bg-emerald-800 dark:hover:bg-evergreen disabled:opacity-50 shrink-0"
+          loading={pending}
         >
           {pending ? "Adding…" : "Apply →"}
-        </button>
+        </Button>
       </div>
     </div>
   );

@@ -7,6 +7,9 @@ import { toast } from "sonner";
 import TransactionRow from "./TransactionRow";
 import CategoryOptions from "@/components/app/CategoryOptions";
 import { recordRecentCategory } from "@/lib/ui/category-sort";
+import Input from "@/components/ui/Input";
+import Select from "@/components/ui/Select";
+import Button from "@/components/ui/Button";
 import {
   createTransaction,
   bulkUpdateTransactionCategory,
@@ -282,16 +285,19 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
     <div>
       {/* Action toolbar */}
       <div className="flex flex-wrap items-center gap-2 mb-4" title="Keyboard shortcuts: n = new transaction, / = search, s = select mode">
-        <button
+        <Button
           type="button"
+          variant="solid"
           onClick={() => setShowAddForm(v => !v)}
-          className="flex items-center gap-1.5 px-3.5 py-2 bg-brand-green dark:bg-pine-deep text-white rounded-xl text-sm font-semibold hover:bg-brand-green/90 transition-colors"
+          className="px-3.5 py-2 rounded-xl gap-1.5"
+          leadingIcon={
+            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
+            </svg>
+          }
         >
-          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
-          </svg>
           Add Transaction
-        </button>
+        </Button>
         <button
           type="button"
           onClick={() => { setSelectMode(v => !v); setSelectedIds(new Set()); }}
@@ -342,18 +348,15 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
                 className="w-full px-3 py-2 border border-stone-200 dark:border-white/5 rounded-xl text-sm text-brand-black dark:text-ink-50 dark:bg-ink-750 focus:outline-none focus:ring-2 focus:ring-brand-green"
               />
             </div>
-            <div>
-              <label htmlFor="add-txn-name" className="block text-xs font-semibold text-gray-500 dark:text-ink-50/65 uppercase tracking-wider mb-1.5">Merchant / Name</label>
-              <input
-                id="add-txn-name"
-                type="text"
-                value={addForm.name}
-                onChange={e => { setAddForm(f => ({ ...f, name: e.target.value })); setAddError(null); }}
-                placeholder="e.g. Whole Foods"
-                maxLength={200}
-                className="w-full px-3 py-2 border border-stone-200 dark:border-white/5 rounded-xl text-sm text-brand-black dark:text-ink-50 dark:bg-ink-750 placeholder:text-gray-400 dark:placeholder:text-ink-50/50 focus:outline-none focus:ring-2 focus:ring-brand-green"
-              />
-            </div>
+            <Input
+              id="add-txn-name"
+              label="Merchant / Name"
+              type="text"
+              value={addForm.name}
+              onChange={e => { setAddForm(f => ({ ...f, name: e.target.value })); setAddError(null); }}
+              placeholder="e.g. Whole Foods"
+              maxLength={200}
+            />
             <div>
               <label htmlFor="add-txn-amount" className="block text-xs font-semibold text-gray-500 dark:text-ink-50/65 uppercase tracking-wider mb-1.5">Amount</label>
               <div className="flex gap-2 items-center">
@@ -387,44 +390,37 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
                 </div>
               </div>
             </div>
-            <div>
-              <label htmlFor="add-txn-category" className="block text-xs font-semibold text-gray-500 dark:text-ink-50/65 uppercase tracking-wider mb-1.5">Category</label>
-              <select
-                id="add-txn-category"
-                value={addForm.category_id}
-                onChange={e => { setAddForm(f => ({ ...f, category_id: e.target.value })); if (e.target.value) recordRecentCategory(e.target.value); }}
-                className="w-full px-3 py-2 border border-stone-200 dark:border-white/5 rounded-xl text-sm bg-white dark:bg-ink-750 text-brand-black dark:text-ink-50 focus:outline-none focus:ring-2 focus:ring-brand-green"
-              >
-                <option value="">Uncategorized</option>
-                <CategoryOptions categories={allCategories} />
-              </select>
-            </div>
+            <Select
+              id="add-txn-category"
+              label="Category"
+              value={addForm.category_id}
+              onChange={e => { setAddForm(f => ({ ...f, category_id: e.target.value })); if (e.target.value) recordRecentCategory(e.target.value); }}
+            >
+              <option value="">Uncategorized</option>
+              <CategoryOptions categories={allCategories} />
+            </Select>
             {accounts.length > 0 && (
-              <div>
-                <label htmlFor="add-txn-account" className="block text-xs font-semibold text-gray-500 dark:text-ink-50/65 uppercase tracking-wider mb-1.5">Account</label>
-                <select
-                  id="add-txn-account"
-                  value={addForm.account_id}
-                  onChange={e => setAddForm(f => ({ ...f, account_id: e.target.value }))}
-                  className="w-full px-3 py-2 border border-stone-200 dark:border-white/5 rounded-xl text-sm bg-white dark:bg-ink-750 text-brand-black dark:text-ink-50 focus:outline-none focus:ring-2 focus:ring-brand-green"
-                >
-                  <option value="">No account</option>
-                  {accounts.map(a => (
-                    <option key={a.id} value={a.id}>{a.name}{a.mask ? ` ····${a.mask}` : ""}</option>
-                  ))}
-                </select>
-              </div>
+              <Select
+                id="add-txn-account"
+                label="Account"
+                value={addForm.account_id}
+                onChange={e => setAddForm(f => ({ ...f, account_id: e.target.value }))}
+              >
+                <option value="">No account</option>
+                {accounts.map(a => (
+                  <option key={a.id} value={a.id}>{a.name}{a.mask ? ` ····${a.mask}` : ""}</option>
+                ))}
+              </Select>
             )}
             <div className={accounts.length > 0 ? "" : "sm:col-span-2"}>
-              <label htmlFor="add-txn-notes" className="block text-xs font-semibold text-gray-500 dark:text-ink-50/65 uppercase tracking-wider mb-1.5">Notes</label>
-              <input
+              <Input
                 id="add-txn-notes"
+                label="Notes"
                 type="text"
                 value={addForm.notes}
                 onChange={e => setAddForm(f => ({ ...f, notes: e.target.value }))}
                 placeholder="Optional note"
                 maxLength={500}
-                className="w-full px-3 py-2 border border-stone-200 dark:border-white/5 rounded-xl text-sm text-brand-black dark:text-ink-50 dark:bg-ink-750 placeholder:text-gray-400 dark:placeholder:text-ink-50/50 focus:outline-none focus:ring-2 focus:ring-brand-green"
               />
             </div>
           </div>
@@ -439,14 +435,15 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
             >
               Cancel
             </button>
-            <button
+            <Button
               type="button"
+              variant="solid"
+              size="sm"
               onClick={handleAddTransaction}
-              disabled={addSaving}
-              className="px-5 py-2 bg-brand-green dark:bg-pine-deep text-white rounded-xl text-sm font-semibold hover:bg-brand-green/90 transition-colors disabled:opacity-50"
+              loading={addSaving}
             >
               {addSaving ? "Saving…" : "Add Transaction"}
-            </button>
+            </Button>
           </div>
         </div>
       )}

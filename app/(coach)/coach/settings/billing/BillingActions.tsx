@@ -3,6 +3,7 @@
 import { useState } from "react";
 import type { CoachSubscriptionPlan } from "@/lib/types/db";
 import { COACH_PLANS, COACH_SEAT_OVERAGE_USD } from "@/lib/coach/plans";
+import Button from "@/components/ui/Button";
 
 // Derived from the canonical COACH_PLANS — this component previously carried
 // its own hardcoded $49/$99/$199 copy, which silently survived the
@@ -115,10 +116,12 @@ export default function BillingActions({ hasActiveSub, currentPlan }: Props) {
               <p className="text-sm text-gray-500 dark:text-ink-50/50 mb-4">
                 {p.includedSeats} sponsored seats included · +${p.overageUsd}/seat beyond
               </p>
-              <button
+              <Button
+                variant="solid"
+                fullWidth
                 onClick={() => (hasActiveSub && !isCurrent ? changePlan(p.id) : openCheckout(p.id))}
+                loading={busy === p.id}
                 disabled={busy !== null || isCurrent}
-                className="w-full px-4 py-2 rounded-lg bg-brand-green dark:bg-pine-deep text-white text-sm font-semibold hover:bg-brand-green/85 disabled:opacity-60"
               >
                 {isCurrent
                   ? "Current plan"
@@ -127,7 +130,7 @@ export default function BillingActions({ hasActiveSub, currentPlan }: Props) {
                     : hasActiveSub
                       ? `Switch to ${p.name}`
                       : "Choose"}
-              </button>
+              </Button>
             </div>
           );
         })}

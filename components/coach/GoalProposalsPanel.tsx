@@ -14,6 +14,9 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import type { GoalProposal } from "@/lib/coach/goal-proposals";
 import { proposeGoal, withdrawGoalProposal } from "@/app/(coach)/coach/clients/[id]/goal-proposals.actions";
+import Input from "@/components/ui/Input";
+import Textarea from "@/components/ui/Textarea";
+import Button from "@/components/ui/Button";
 
 interface Props {
   customerId:       string;
@@ -121,15 +124,15 @@ export default function GoalProposalsPanel({ customerId, initialProposals, readO
 
       {show && !readOnly && (
         <form onSubmit={onSubmit} className="space-y-2 mb-4">
-          <input
+          <Input
             type="text"
+            aria-label="What should they save for?"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             placeholder="What should they save for?"
             required
             maxLength={100}
             autoFocus
-            className="w-full rounded-lg border border-stone-200 dark:border-white/5 px-3 py-2 text-sm bg-white dark:bg-ink-900 text-brand-black dark:text-ink-50 focus:outline-none focus:ring-2 focus:ring-brand-green"
           />
           <div className="flex gap-2">
             <input
@@ -150,22 +153,24 @@ export default function GoalProposalsPanel({ customerId, initialProposals, readO
               className="flex-1 rounded-lg border border-stone-200 dark:border-white/5 px-2 py-2 text-sm bg-white dark:bg-ink-900 text-brand-black dark:text-ink-50"
             />
           </div>
-          <textarea
+          <Textarea
+            aria-label="Why this matters (optional)"
             rows={2}
             value={rationale}
             onChange={(e) => setRationale(e.target.value)}
             placeholder="Why this matters (optional)"
             maxLength={1000}
-            className="w-full rounded-lg border border-stone-200 dark:border-white/5 px-3 py-2 text-sm bg-white dark:bg-ink-900 text-brand-black dark:text-ink-50 focus:outline-none focus:ring-2 focus:ring-brand-green"
           />
           <div className="text-right">
-            <button
+            <Button
               type="submit"
-              disabled={pending || !title.trim() || !amount}
-              className="min-h-[36px] px-3 py-1.5 rounded-lg bg-brand-green dark:bg-pine-deep text-white text-xs font-semibold hover:bg-brand-green/85 disabled:opacity-50"
+              variant="solid"
+              size="sm"
+              loading={pending}
+              disabled={!title.trim() || !amount}
             >
               {pending ? "Sending…" : "Send proposal"}
-            </button>
+            </Button>
           </div>
         </form>
       )}

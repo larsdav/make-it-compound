@@ -15,6 +15,9 @@ import type { SplitInput } from "@/app/(app)/actions";
 import MerchantAvatar from "@/components/app/MerchantAvatar";
 import CategoryOptions from "@/components/app/CategoryOptions";
 import MethodBucketChip from "./MethodBucketChip";
+import Input from "@/components/ui/Input";
+import Select from "@/components/ui/Select";
+import Button from "@/components/ui/Button";
 import { normalizeMerchant } from "@/lib/merchants/normalize";
 import { isPaymentNetwork, isMultiCategoryRetailer } from "@/lib/merchants/variable-spend";
 import { recordRecentCategory } from "@/lib/ui/category-sort";
@@ -581,47 +584,37 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {/* Category — hidden while split; the breakdown above replaces it. */}
             {!isSplit && (
-            <div>
-              <label htmlFor={`txn-${t.id}-category`} className="block text-xs font-semibold text-gray-500 dark:text-ink-50/65 uppercase tracking-wider mb-1.5">
-                Category
-              </label>
-              <select
-                id={`txn-${t.id}-category`}
-                value={categoryId}
-                onChange={e => handleCategoryChange(e.target.value)}
-                disabled={saving || readOnly}
-                className="w-full px-3 py-2 border border-stone-200 dark:border-white/5 rounded-xl text-sm bg-white dark:bg-ink-750 text-brand-black dark:text-ink-50 focus:outline-none focus:ring-2 focus:ring-brand-green disabled:opacity-50"
-              >
-                <option value="">Uncategorized</option>
-                {/* Archived categories are excluded from the offered list but
-                    historical rows still point at them — pin the current one
-                    so the select doesn't silently display "Uncategorized". */}
-                {categoryId !== "" && !allCategories.some(c => c.id === categoryId) && cat && (
-                  <option value={categoryId}>{cat.icon ? `${cat.icon} ` : ""}{cat.name} (archived)</option>
-                )}
-                <CategoryOptions categories={allCategories} />
-              </select>
-            </div>
+            <Select
+              id={`txn-${t.id}-category`}
+              label="Category"
+              value={categoryId}
+              onChange={e => handleCategoryChange(e.target.value)}
+              disabled={saving || readOnly}
+            >
+              <option value="">Uncategorized</option>
+              {/* Archived categories are excluded from the offered list but
+                  historical rows still point at them — pin the current one
+                  so the select doesn't silently display "Uncategorized". */}
+              {categoryId !== "" && !allCategories.some(c => c.id === categoryId) && cat && (
+                <option value={categoryId}>{cat.icon ? `${cat.icon} ` : ""}{cat.name} (archived)</option>
+              )}
+              <CategoryOptions categories={allCategories} />
+            </Select>
             )}
 
             {/* Notes */}
-            <div>
-              <label htmlFor={`txn-${t.id}-notes`} className="block text-xs font-semibold text-gray-500 dark:text-ink-50/65 uppercase tracking-wider mb-1.5">
-                Notes
-              </label>
-              <input
-                id={`txn-${t.id}-notes`}
-                ref={notesRef}
-                type="text"
-                value={notes}
-                onChange={e => setNotes(e.target.value)}
-                onBlur={handleNotesSave}
-                onKeyDown={e => { if (e.key === "Enter") { e.currentTarget.blur(); } }}
-                disabled={saving || readOnly}
-                placeholder={readOnly ? "Read-only — owned by another household member" : "Add a note…"}
-                className="w-full px-3 py-2 border border-stone-200 dark:border-white/5 rounded-xl text-sm text-brand-black dark:text-ink-50 dark:bg-ink-750 placeholder:text-gray-400 dark:placeholder:text-ink-50/50 focus:outline-none focus:ring-2 focus:ring-brand-green disabled:opacity-50"
-              />
-            </div>
+            <Input
+              id={`txn-${t.id}-notes`}
+              ref={notesRef}
+              label="Notes"
+              type="text"
+              value={notes}
+              onChange={e => setNotes(e.target.value)}
+              onBlur={handleNotesSave}
+              onKeyDown={e => { if (e.key === "Enter") { e.currentTarget.blur(); } }}
+              disabled={saving || readOnly}
+              placeholder={readOnly ? "Read-only — owned by another household member" : "Add a note…"}
+            />
           </div>
           {saving && <p className="text-xs text-gray-500 dark:text-ink-50/65">Saving…</p>}
 
@@ -773,14 +766,16 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
                   >
                     Cancel
                   </button>
-                  <button
+                  <Button
                     type="button"
+                    variant="solid"
                     onClick={handleSaveSplit}
-                    disabled={splitSaving || splitDiff !== 0}
-                    className="px-4 py-1.5 bg-brand-green dark:bg-pine-deep text-white rounded-xl text-xs font-semibold hover:bg-emerald-800 dark:hover:bg-evergreen disabled:opacity-50 transition-colors"
+                    loading={splitSaving}
+                    disabled={splitDiff !== 0}
+                    className="px-4 py-1.5 rounded-xl text-xs"
                   >
                     {splitSaving ? "Saving…" : "Save split"}
-                  </button>
+                  </Button>
                 </div>
               </div>
             </div>

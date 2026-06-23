@@ -1,11 +1,11 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useId, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { upsertHolding, deleteHolding } from "@/app/(app)/actions";
 import { projectHolding, HORIZONS } from "@/lib/projection";
 import { fmtCents as fmtCentsExact, fmtCentsRound, fmtRelativeTime } from "@/lib/format";
+import Button from "@/components/ui/Button";
 
 export type HoldingMetrics = {
   name: string | null;
@@ -159,12 +159,9 @@ function EmptyAccountsCard() {
       <p className="mt-1 text-xs text-gray-500 dark:text-ink-50/65">
         Add a 401(k), IRA, brokerage, or HSA on the accounts page to start tracking holdings.
       </p>
-      <Link
-        href="/app/accounts"
-        className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-brand-green dark:bg-pine-deep text-white rounded-xl hover:bg-brand-green/90"
-      >
+      <Button href="/app/accounts" variant="solid" size="sm" className="mt-4">
         Go to Accounts
-      </Link>
+      </Button>
     </div>
   );
 }
@@ -398,13 +395,9 @@ function EditHoldingForm({ holding, onDone }: { holding: HoldingRow; onDone: () 
         >
           Cancel
         </button>
-        <button
-          type="submit"
-          disabled={saving}
-          className="px-4 py-1.5 text-xs font-semibold bg-brand-green dark:bg-pine-deep text-white rounded-xl hover:bg-brand-green/90 disabled:opacity-50"
-        >
+        <Button type="submit" variant="solid" size="sm" loading={saving}>
           {saving ? "Saving…" : "Save"}
-        </button>
+        </Button>
       </div>
     </form>
   );
@@ -553,13 +546,9 @@ function AddHoldingForm({
         >
           Cancel
         </button>
-        <button
-          type="submit"
-          disabled={saving}
-          className="px-4 py-1.5 text-xs font-semibold bg-brand-green dark:bg-pine-deep text-white rounded-xl hover:bg-brand-green/90 disabled:opacity-50"
-        >
+        <Button type="submit" variant="solid" size="sm" loading={saving}>
           {saving ? "Saving…" : "Add holding"}
-        </button>
+        </Button>
       </div>
     </form>
   );

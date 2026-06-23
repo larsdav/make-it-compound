@@ -19,6 +19,7 @@ import { logClientError } from "@/lib/log-client";
 import { GENERIC_ERRORS } from "@/lib/errors/messages";
 import { fmtCentsRound } from "@/lib/format";
 import { redistributePercentages } from "@/lib/budget-methods/fifty-thirty-twenty/percentages";
+import Button from "@/components/ui/Button";
 import type { FiftyThirtyTwentyBucketWire, FiftyThirtyTwentySetupStateResponse } from "@/schemas/api/responses";
 
 const STEPS = ["Accounts", "Income", "Split", "Categories", "Summary"] as const;
@@ -28,7 +29,6 @@ type Bucket = FiftyThirtyTwentyBucketWire;
 const cardCls   = "w-full max-w-2xl bg-white dark:bg-ink-800 rounded-2xl shadow-sm border border-stone-200/70 dark:border-white/8 p-6 sm:p-8";
 const inputCls  = "w-full px-3 py-2.5 border border-stone-200 dark:border-white/5 rounded-xl text-sm text-brand-black dark:text-ink-50 dark:bg-ink-750 focus:outline-none focus:ring-2 focus:ring-brand-green";
 const labelCls  = "block text-xs font-semibold text-gray-500 dark:text-ink-50/65 uppercase tracking-wider mb-1.5";
-const primaryBtnCls   = "px-6 py-2.5 rounded-xl bg-brand-green dark:bg-pine-deep text-white text-sm font-semibold hover:opacity-90 disabled:opacity-50 min-h-[44px]";
 const secondaryBtnCls = "px-4 py-2.5 rounded-xl border border-stone-200 dark:border-white/8 text-sm font-semibold text-gray-600 dark:text-ink-50/80 hover:border-brand-green min-h-[44px]";
 
 const BUCKET_LABEL: Record<Bucket, string> = {
@@ -334,9 +334,9 @@ export default function FiftyThirtyTwentyFlow({
             </p>
           )}
           <div className="flex justify-end">
-            <button type="button" onClick={() => void saveIncome()} disabled={saving} className={primaryBtnCls}>
+            <Button type="button" variant="solid" size="sm" onClick={() => void saveIncome()} disabled={saving} className="px-6 min-h-[44px]">
               {saving ? "Saving…" : "Save & continue"}
-            </button>
+            </Button>
           </div>
         </div>
       )}
@@ -413,15 +413,17 @@ export default function FiftyThirtyTwentyFlow({
             <p className={`text-sm font-semibold ${sum === 100 ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"}`}>
               Total: {sum}%
             </p>
-            <button
+            <Button
               type="button"
+              variant="solid"
+              size="sm"
               onClick={() => void savePercentages()}
               disabled={saving || sum !== 100}
-              className={primaryBtnCls}
+              className="px-6 min-h-[44px]"
               title={sum === 100 ? undefined : "Percentages must add up to 100"}
             >
               {saving ? "Saving…" : "Save & continue"}
-            </button>
+            </Button>
           </div>
         </div>
       )}
@@ -506,14 +508,16 @@ export default function FiftyThirtyTwentyFlow({
           </div>
 
           <div className="flex justify-end">
-            <button
+            <Button
               type="button"
+              variant="solid"
+              size="sm"
               onClick={() => void saveCategories()}
               disabled={saving || drafts.length === 0}
-              className={primaryBtnCls}
+              className="px-6 min-h-[44px]"
             >
               {saving ? "Saving…" : "Save & continue"}
-            </button>
+            </Button>
           </div>
         </div>
       )}
@@ -548,9 +552,9 @@ export default function FiftyThirtyTwentyFlow({
             <button type="button" onClick={() => setStep(2)} className={secondaryBtnCls}>
               ← Adjust split
             </button>
-            <button type="button" onClick={() => void finish()} disabled={saving} className={primaryBtnCls}>
+            <Button type="button" variant="solid" size="sm" onClick={() => void finish()} disabled={saving} className="px-6 min-h-[44px]">
               {saving ? "Finishing…" : "Go to my dashboard"}
-            </button>
+            </Button>
           </div>
         </div>
       )}

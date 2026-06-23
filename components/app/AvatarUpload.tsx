@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import UserAvatar from "./UserAvatar";
+import Button from "@/components/ui/Button";
 
 interface Props {
   currentAvatarKey: string | null;
@@ -61,14 +62,16 @@ export default function AvatarUpload({ currentAvatarKey, email, fullName }: Prop
     <div className="flex items-center gap-4">
       <UserAvatar avatarKey={localKey} email={email} name={fullName} size={64} />
       <div className="flex flex-col sm:flex-row gap-2">
-        <button
+        <Button
           type="button"
+          variant="solid"
+          size="sm"
           onClick={pickFile}
           disabled={busy}
-          className="text-xs font-semibold text-white bg-brand-green dark:bg-pine-deep hover:bg-emerald-800 dark:hover:bg-evergreen rounded-xl px-4 py-2 transition-colors disabled:opacity-50"
+          loading={busy}
         >
           {busy ? "Uploading…" : localKey ? "Change Picture" : "Upload Picture"}
-        </button>
+        </Button>
         {localKey && (
           <button
             type="button"

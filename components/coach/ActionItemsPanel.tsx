@@ -18,6 +18,9 @@ import {
   setActionItemStatusByCoach,
   dismissActionItem,
 } from "@/app/(coach)/coach/clients/[id]/action-items.actions";
+import Input from "@/components/ui/Input";
+import Textarea from "@/components/ui/Textarea";
+import Button from "@/components/ui/Button";
 
 interface Props {
   customerId:   string;
@@ -142,30 +145,24 @@ export default function ActionItemsPanel({ customerId, initialItems }: Props) {
 
       {showForm && (
         <form onSubmit={handleSubmit} className="space-y-2 mb-4">
-          <label className="block">
-            <span className="sr-only">Title</span>
-            <input
-              type="text"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="What should they do?"
-              required
-              maxLength={140}
-              autoFocus
-              className="w-full rounded-lg border border-stone-200 dark:border-white/5 px-3 py-2 text-sm bg-white dark:bg-ink-900 text-brand-black dark:text-ink-50 focus:outline-none focus:ring-2 focus:ring-brand-green"
-            />
-          </label>
-          <label className="block">
-            <span className="sr-only">Detail (optional)</span>
-            <textarea
-              rows={2}
-              value={detail}
-              onChange={(e) => setDetail(e.target.value)}
-              placeholder="Add context (optional)"
-              maxLength={2000}
-              className="w-full rounded-lg border border-stone-200 dark:border-white/5 px-3 py-2 text-sm bg-white dark:bg-ink-900 text-brand-black dark:text-ink-50 focus:outline-none focus:ring-2 focus:ring-brand-green"
-            />
-          </label>
+          <Input
+            type="text"
+            aria-label="Title"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="What should they do?"
+            required
+            maxLength={140}
+            autoFocus
+          />
+          <Textarea
+            aria-label="Detail (optional)"
+            rows={2}
+            value={detail}
+            onChange={(e) => setDetail(e.target.value)}
+            placeholder="Add context (optional)"
+            maxLength={2000}
+          />
           <label className="flex items-center gap-2 text-xs text-gray-500 dark:text-ink-50/65">
             Due
             <input
@@ -177,13 +174,15 @@ export default function ActionItemsPanel({ customerId, initialItems }: Props) {
             />
           </label>
           <div className="text-right">
-            <button
+            <Button
               type="submit"
-              disabled={pending || !title.trim()}
-              className="min-h-[36px] px-3 py-1.5 rounded-lg bg-brand-green dark:bg-pine-deep text-white text-xs font-semibold hover:bg-brand-green/85 disabled:opacity-50"
+              variant="solid"
+              size="sm"
+              loading={pending}
+              disabled={!title.trim()}
             >
               {pending ? "Saving…" : "Assign"}
-            </button>
+            </Button>
           </div>
         </form>
       )}

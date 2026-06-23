@@ -4,6 +4,9 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { sendCoachInvite } from "./actions";
 import { logClientError } from "@/lib/log-client";
+import Input from "@/components/ui/Input";
+import Textarea from "@/components/ui/Textarea";
+import Button from "@/components/ui/Button";
 
 export default function InviteForm() {
   const [status, setStatus] = useState<"idle" | "sending" | "sent" | "error">("idle");
@@ -40,29 +43,23 @@ export default function InviteForm() {
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4 max-w-lg">
-      <label className="block">
-        <span className="text-xs font-semibold text-gray-500 dark:text-ink-50/65 uppercase tracking-wider">Client Email</span>
-        <input
-          name="email"
-          type="email"
-          required
-          maxLength={254}
-          autoComplete="email"
-          inputMode="email"
-          className="mt-1 block w-full rounded-lg border border-stone-200 dark:border-white/5 px-3 py-2.5 text-sm"
-          placeholder="them@example.com"
-        />
-      </label>
-      <label className="block">
-        <span className="text-xs font-semibold text-gray-500 dark:text-ink-50/65 uppercase tracking-wider">Personal message (optional)</span>
-        <textarea
-          name="personalMessage"
-          rows={4}
-          maxLength={2000}
-          className="mt-1 block w-full rounded-lg border border-stone-200 dark:border-white/5 px-3 py-2.5 text-sm resize-y"
-          placeholder="Quick note to your client — included in the invitation email."
-        />
-      </label>
+      <Input
+        label="Client Email"
+        name="email"
+        type="email"
+        required
+        maxLength={254}
+        autoComplete="email"
+        inputMode="email"
+        placeholder="them@example.com"
+      />
+      <Textarea
+        label="Personal message (optional)"
+        name="personalMessage"
+        rows={4}
+        maxLength={2000}
+        placeholder="Quick note to your client — included in the invitation email."
+      />
 
       {error && (
         <p className="text-sm text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/40 rounded-xl px-4 py-3" role="alert">
@@ -75,13 +72,9 @@ export default function InviteForm() {
         </p>
       )}
 
-      <button
-        type="submit"
-        disabled={status === "sending"}
-        className="px-6 py-3 rounded-xl bg-brand-green dark:bg-pine-deep text-white font-bold text-sm hover:bg-brand-green/85 disabled:opacity-60"
-      >
+      <Button type="submit" variant="solid" loading={status === "sending"}>
         {status === "sending" ? "Sending…" : "Send invitation"}
-      </button>
+      </Button>
     </form>
   );
 }

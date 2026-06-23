@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import SetupExpired from "@/components/errors/SetupExpired";
+import Button from "@/components/ui/Button";
 import type { BudgetMethodRestoreResponse } from "@/schemas/api/responses";
 
 /**
@@ -96,23 +97,27 @@ export default function RestoreOfferActions({
 
       <div className="flex flex-wrap items-center gap-3">
         {staleBucketNames === null ? (
-          <button
+          <Button
             type="button"
+            variant="solid"
+            size="sm"
             onClick={() => void handleRestore(false)}
-            disabled={restoring}
-            className="px-5 py-2.5 rounded-xl text-sm font-semibold bg-brand-green dark:bg-pine-deep text-white hover:opacity-90 transition-opacity disabled:opacity-50 min-h-[44px]"
+            loading={restoring}
+            className="min-h-[44px]"
           >
             {restoring ? "Restoring…" : "Restore my previous setup"}
-          </button>
+          </Button>
         ) : (
-          <button
+          <Button
             type="button"
+            variant="solid"
+            size="sm"
             onClick={() => void handleRestore(true)}
-            disabled={restoring}
-            className="px-5 py-2.5 rounded-xl text-sm font-semibold bg-brand-green dark:bg-pine-deep text-white hover:opacity-90 transition-opacity disabled:opacity-50 min-h-[44px]"
+            loading={restoring}
+            className="min-h-[44px]"
           >
             {restoring ? "Restoring…" : "Restore anyway"}
-          </button>
+          </Button>
         )}
         <button
           type="button"

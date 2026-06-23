@@ -15,6 +15,7 @@ import { resolveGoalCurrentCents } from "@/lib/goals";
 import { resolveDebtBalanceCents, calcDebtPayoff } from "@/lib/debts";
 import LedgerHistory from "@/components/app/LedgerHistory";
 import AutoLinkPanel from "@/components/app/AutoLinkPanel";
+import Button from "@/components/ui/Button";
 import type { TransactionLink } from "@/lib/transaction-links";
 
 function celebrate(name: string) {
@@ -248,15 +249,16 @@ function GoalFormCard({
       </div>
       <div className="flex justify-end gap-2 pt-1">
         <button type="button" onClick={onCancel} className="px-4 py-2 text-sm text-gray-500 dark:text-ink-50/65 hover:text-brand-black dark:hover:text-ink-50 rounded-xl hover:bg-stone-100 dark:hover:bg-ink-700 transition-colors">Cancel</button>
-        <button
+        <Button
+          variant="solid"
+          size="sm"
           type="submit"
           form={formId}
           disabled={saving}
           aria-disabled={saving}
-          className="px-5 py-2 text-sm font-semibold bg-brand-green dark:bg-pine-deep text-white rounded-xl hover:bg-emerald-800 dark:hover:bg-evergreen transition-colors disabled:opacity-50"
         >
           {saving ? "Saving…" : "Save goal"}
-        </button>
+        </Button>
       </div>
     </div>
   );
@@ -430,15 +432,16 @@ function DebtFormCard({
       </div>
       <div className="flex justify-end gap-2 pt-1">
         <button type="button" onClick={onCancel} className="px-4 py-2 text-sm text-gray-500 dark:text-ink-50/65 hover:text-brand-black dark:hover:text-ink-50 rounded-xl hover:bg-stone-100 dark:hover:bg-ink-700 transition-colors">Cancel</button>
-        <button
+        <Button
+          variant="solid"
+          size="sm"
           type="submit"
           form={formId}
           disabled={saving}
           aria-disabled={saving}
-          className="px-5 py-2 text-sm font-semibold bg-brand-green dark:bg-pine-deep text-white rounded-xl hover:bg-emerald-800 dark:hover:bg-evergreen transition-colors disabled:opacity-50"
         >
           {saving ? "Saving…" : "Save debt"}
-        </button>
+        </Button>
       </div>
     </div>
   );
@@ -783,12 +786,14 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
             <p className="text-xs text-gray-500 dark:text-ink-50/65 mb-5 max-w-xs mx-auto">
               Set a savings target — emergency fund, vacation, home down payment — and track your progress month by month.
             </p>
-            <button
+            <Button
+              variant="solid"
+              size="sm"
               onClick={() => setShowAddGoal(true)}
-              className="inline-flex items-center gap-1.5 px-4 py-2 bg-brand-green dark:bg-pine-deep text-white rounded-xl text-sm font-semibold hover:bg-brand-green/90 transition-colors"
+              leadingIcon={<span className="text-lg leading-none" aria-hidden="true">+</span>}
             >
-              <span className="text-lg leading-none" aria-hidden="true">+</span> Add your first goal
-            </button>
+              Add your first goal
+            </Button>
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -973,12 +978,14 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
             <p className="text-xs text-gray-500 dark:text-ink-50/65 mb-5 max-w-xs mx-auto">
               Add your credit cards, loans, and other debts to see your payoff timeline and choose the best strategy.
             </p>
-            <button
+            <Button
+              variant="solid"
+              size="sm"
               onClick={() => setShowAddDebt(true)}
-              className="inline-flex items-center gap-1.5 px-4 py-2 bg-brand-green dark:bg-pine-deep text-white rounded-xl text-sm font-semibold hover:bg-brand-green/90 transition-colors"
+              leadingIcon={<span className="text-lg leading-none" aria-hidden="true">+</span>}
             >
-              <span className="text-lg leading-none" aria-hidden="true">+</span> Add a debt
-            </button>
+              Add a debt
+            </Button>
           </div>
         ) : (
           <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm dark:shadow-none divide-y divide-stone-100 dark:divide-white/8 overflow-hidden">

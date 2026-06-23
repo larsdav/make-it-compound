@@ -4,6 +4,7 @@ import { useSyncExternalStore, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { bulkUpdateTransactionCategory } from "@/app/(app)/actions";
+import Button from "@/components/ui/Button";
 
 /**
  * Smart bulk-suggestion banner shown above the transaction list.
@@ -105,15 +106,15 @@ export default function SuggestionBanner({ merchantLabel, categoryName, category
         look like <strong className="font-semibold">{categoryName}</strong>. Apply to all?
       </p>
       <div className="flex gap-2 shrink-0">
-        <button
+        <Button
           type="button"
+          variant="solid"
           onClick={applyAll}
-          disabled={pending}
-          aria-busy={pending}
-          className="px-3 py-1.5 rounded-lg bg-brand-green dark:bg-pine-deep text-white text-xs font-semibold hover:bg-emerald-800 dark:hover:bg-evergreen transition-colors disabled:opacity-50 min-h-[36px]"
+          loading={pending}
+          className="px-3 py-1.5 rounded-lg text-xs min-h-[36px]"
         >
           {pending ? "Applying…" : "Apply to all"}
-        </button>
+        </Button>
         <button
           type="button"
           onClick={dismiss}

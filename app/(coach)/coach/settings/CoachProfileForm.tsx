@@ -3,6 +3,9 @@
 import { useActionState } from "react";
 import { useFormStatus } from "react-dom";
 import { updateCoachProfile, type ProfileFormState } from "./actions";
+import Input from "@/components/ui/Input";
+import Textarea from "@/components/ui/Textarea";
+import Button from "@/components/ui/Button";
 
 type Props = {
   defaults: {
@@ -72,13 +75,9 @@ export default function CoachProfileForm({ defaults }: Props) {
 function SubmitButton() {
   const { pending } = useFormStatus();
   return (
-    <button
-      type="submit"
-      disabled={pending}
-      className="px-4 py-2 rounded-lg bg-brand-green dark:bg-pine-deep text-white font-semibold text-sm hover:bg-brand-green/85 disabled:opacity-60"
-    >
+    <Button type="submit" variant="solid" loading={pending}>
       {pending ? "Saving…" : "Save profile"}
-    </button>
+    </Button>
   );
 }
 
@@ -90,20 +89,14 @@ function Field(props: {
   error?: string;
 }) {
   return (
-    <label className="block">
-      <span className="text-xs font-semibold text-gray-500 dark:text-ink-50/65 uppercase tracking-wider">{props.label}</span>
-      <input
-        name={props.name}
-        type="text"
-        defaultValue={props.defaultValue}
-        required={props.required}
-        aria-invalid={props.error ? true : undefined}
-        className={`mt-1 block w-full rounded-lg border px-3 py-2.5 text-sm ${
-          props.error ? "border-rose-400" : "border-stone-200 dark:border-white/5"
-        }`}
-      />
-      {props.error && <span className="mt-1 block text-xs text-rose-600 dark:text-rose-400">{props.error}</span>}
-    </label>
+    <Input
+      label={props.label}
+      name={props.name}
+      type="text"
+      defaultValue={props.defaultValue}
+      required={props.required}
+      error={props.error}
+    />
   );
 }
 
@@ -117,20 +110,14 @@ function TextArea(props: {
   error?: string;
 }) {
   return (
-    <label className="block">
-      <span className="text-xs font-semibold text-gray-500 dark:text-ink-50/65 uppercase tracking-wider">{props.label}</span>
-      <textarea
-        name={props.name}
-        rows={props.rows}
-        maxLength={props.maxLength}
-        defaultValue={props.defaultValue}
-        placeholder={props.placeholder}
-        aria-invalid={props.error ? true : undefined}
-        className={`mt-1 block w-full rounded-lg border px-3 py-2.5 text-sm ${
-          props.error ? "border-rose-400" : "border-stone-200 dark:border-white/5"
-        }`}
-      />
-      {props.error && <span className="mt-1 block text-xs text-rose-600 dark:text-rose-400">{props.error}</span>}
-    </label>
+    <Textarea
+      label={props.label}
+      name={props.name}
+      rows={props.rows}
+      maxLength={props.maxLength}
+      defaultValue={props.defaultValue}
+      placeholder={props.placeholder}
+      error={props.error}
+    />
   );
 }

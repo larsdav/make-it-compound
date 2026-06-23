@@ -7,6 +7,8 @@ import { importTransactions, type CsvRow } from "@/app/(app)/actions";
 import { looksLikeOfx, parseOfx } from "@/lib/import/ofx";
 import CategoryOptions from "@/components/app/CategoryOptions";
 import { recordRecentCategory } from "@/lib/ui/category-sort";
+import Select from "@/components/ui/Select";
+import Button from "@/components/ui/Button";
 
 type Category = { id: string; name: string; icon: string | null };
 type AccountOption = { id: string; name: string; mask?: string | null };
@@ -204,17 +206,20 @@ export default function CsvImport({ categories, accounts, compact }: { categorie
         <div className="flex-1 overflow-y-auto p-6 space-y-5">
           {step === "upload" ? (
             <>
-              <div>
-                <label htmlFor="csv-account" className="block text-xs font-semibold text-gray-500 dark:text-ink-50/65 mb-2">Account <span className="text-rose-500">*</span></label>
-                <select id="csv-account" value={selectedAccountId} onChange={e => setSelectedAccountId(e.target.value)}
-                  className="w-full px-3 py-2 border border-stone-200 dark:border-white/5 rounded-xl text-sm bg-white dark:bg-ink-750 text-brand-black dark:text-ink-50 focus:outline-none focus:ring-2 focus:ring-brand-green mb-4">
+              <div className="mb-4">
+                <Select
+                  id="csv-account"
+                  label="Account *"
+                  value={selectedAccountId}
+                  onChange={e => setSelectedAccountId(e.target.value)}
+                >
                   <option value="">Select account…</option>
                   {accounts.map(a => (
                     <option key={a.id} value={a.id}>
                       {a.name}{a.mask ? ` ····${a.mask}` : ""}
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
               <div>
                 <label htmlFor="csv-file" className="block text-xs font-semibold text-gray-500 dark:text-ink-50/65 mb-2">CSV, QFX, or OFX file</label>
@@ -284,15 +289,13 @@ export default function CsvImport({ categories, accounts, compact }: { categorie
             {step === "review" ? "← Back" : "Cancel"}
           </button>
           {step === "upload" ? (
-            <button onClick={handleReview} disabled={!headers.length && !ofxRows.length}
-              className="px-5 py-2 bg-brand-green dark:bg-pine-deep text-white rounded-xl text-sm font-semibold hover:bg-emerald-800 dark:hover:bg-evergreen transition-colors disabled:opacity-50">
+            <Button variant="solid" size="sm" onClick={handleReview} disabled={!headers.length && !ofxRows.length}>
               Review {ofxRows.length > 0 ? `${ofxRows.length} rows` : rawRows.length > 0 ? `${rawRows.length} rows` : ""}
-            </button>
+            </Button>
           ) : (
-            <button onClick={handleImport} disabled={importing || rows.length === 0}
-              className="px-5 py-2 bg-brand-green dark:bg-pine-deep text-white rounded-xl text-sm font-semibold hover:bg-emerald-800 dark:hover:bg-evergreen transition-colors disabled:opacity-50">
+            <Button variant="solid" size="sm" onClick={handleImport} loading={importing} disabled={rows.length === 0}>
               {importing ? "Importing…" : `Import ${rows.length} transactions`}
-            </button>
+            </Button>
           )}
         </div>
       </div>

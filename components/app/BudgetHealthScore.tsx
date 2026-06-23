@@ -13,6 +13,7 @@ import { brand, lightTokens } from "@/lib/brand";
 import { useEffect, useState } from "react";
 import { fetchJson } from "@/lib/fetch-json";
 import { useFocusTrap } from "@/lib/hooks/useFocusTrap";
+import Button from "@/components/ui/Button";
 
 interface Components {
   spendingVsBudget:    number;
@@ -294,15 +295,16 @@ function EmptyStateWithCompute({ onComputed }: { onComputed: () => void }) {
       <p className="text-sm text-gray-500 dark:text-ink-50/65 mb-4 max-w-xs">
         Your weekly score lands every Monday morning. Want it now? Calculate the current week on demand.
       </p>
-      <button
+      <Button
         type="button"
+        variant="solid"
+        size="sm"
         onClick={compute}
         disabled={busy}
-        aria-busy={busy}
-        className="px-4 py-2 rounded-xl bg-brand-green dark:bg-pine-deep text-white text-sm font-semibold hover:bg-emerald-800 dark:hover:bg-evergreen transition-colors disabled:opacity-50 min-h-[44px]"
+        loading={busy}
       >
         {busy ? "Calculating…" : "Calculate now"}
-      </button>
+      </Button>
       {error && (
         <p className="text-xs text-rose-600 dark:text-rose-400 mt-3" role="alert">{error}</p>
       )}

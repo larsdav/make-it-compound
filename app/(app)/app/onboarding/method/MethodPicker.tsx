@@ -14,6 +14,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { GENERIC_ERRORS } from "@/lib/errors/messages";
 import { METHOD_ONBOARDING_PATH, IMPLEMENTED_METHODS, type BudgetMethod } from "@/lib/budget-methods/types";
+import Button from "@/components/ui/Button";
 
 type UnavailableReason = "requires_coach" | "no_coach_template";
 
@@ -110,14 +111,17 @@ export default function MethodPicker({
               <p className="text-xs text-gray-400 dark:text-ink-50/45 mb-5">{m.goodFor}</p>
               <div className="mt-auto">
                 {m.available ? (
-                  <button
+                  <Button
                     type="button"
+                    variant="solid"
+                    size="sm"
                     onClick={() => void pick(m.method)}
+                    loading={picking === m.method}
                     disabled={picking !== null}
-                    className="px-5 py-2.5 rounded-xl bg-brand-green dark:bg-pine-deep text-white text-sm font-semibold hover:opacity-90 disabled:opacity-50 min-h-[44px]"
+                    className="min-h-[44px]"
                   >
                     {picking === m.method ? "Setting up…" : "Pick this"}
-                  </button>
+                  </Button>
                 ) : m.unavailableReason ? (
                   <div
                     className="flex items-start gap-2 px-3 py-2 rounded-xl bg-stone-100 dark:bg-ink-750 min-h-[44px]"

@@ -13,6 +13,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import type { GoalProposal } from "@/lib/coach/goal-proposals";
 import { acceptGoalProposal, declineGoalProposal } from "@/app/(app)/app/coach-goal-proposals.actions";
+import Button from "@/components/ui/Button";
 
 interface Props {
   initialProposals: GoalProposal[];
@@ -84,15 +85,16 @@ export default function CoachGoalProposalCard({ initialProposals, coachName }: P
               </p>
             )}
             <div className="flex gap-2 mt-3">
-              <button
+              <Button
                 type="button"
+                variant="solid"
+                size="sm"
                 onClick={() => accept(p)}
                 disabled={pending}
-                className="min-h-[40px] px-4 py-2 rounded-lg bg-brand-green dark:bg-pine-deep text-white text-sm font-semibold hover:bg-brand-green/85 disabled:opacity-50"
                 title="Add this as a savings goal"
               >
                 Accept
-              </button>
+              </Button>
               <button
                 type="button"
                 onClick={() => decline(p)}

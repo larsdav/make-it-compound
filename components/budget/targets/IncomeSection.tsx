@@ -8,6 +8,7 @@ import { fmtCentsRound } from "@/lib/format";
 import type { BudgetMethodWire } from "@/schemas/api/responses";
 import { parseDollarsToCents, centsToDollarInput } from "./currency";
 import { notifyTargetsSaved } from "./targets-refresh";
+import Button from "@/components/ui/Button";
 
 /**
  * The shared "Income" card at the top of /app/settings/budget (Gap 13) —
@@ -123,14 +124,15 @@ export default function IncomeSection({
               className="w-36 pl-7 pr-3 py-2 rounded-xl border border-stone-200 dark:border-white/8 bg-white dark:bg-ink-700 text-sm text-brand-black dark:text-ink-50 focus:outline-none focus:ring-2 focus:ring-brand-green dark:focus:ring-pine"
             />
           </div>
-          <button
+          <Button
             type="button"
+            variant="solid"
+            size="sm"
             onClick={() => void handleSave()}
-            disabled={saving}
-            className="px-4 py-2 rounded-xl text-sm font-semibold bg-brand-green dark:bg-pine-deep text-white hover:opacity-90 transition-opacity disabled:opacity-50 min-h-[40px]"
+            loading={saving}
           >
             {saving ? "Saving…" : "Save"}
-          </button>
+          </Button>
           <button
             type="button"
             onClick={() => setEditing(false)}

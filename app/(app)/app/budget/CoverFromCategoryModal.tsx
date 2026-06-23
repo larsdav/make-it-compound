@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { coverFromCategory } from "@/app/(app)/actions";
 import { logClientError } from "@/lib/log-client";
 import { useFocusTrap } from "@/lib/hooks/useFocusTrap";
+import Button from "@/components/ui/Button";
 
 interface BudgetRow {
   id:           string;
@@ -205,13 +206,16 @@ export default function CoverFromCategoryModal({
               >
                 Cancel
               </button>
-              <button
+              <Button
                 type="submit"
-                disabled={saving || overshoot || amountCents <= 0}
-                className="flex-1 px-4 py-2.5 bg-brand-green dark:bg-pine-deep text-white rounded-xl text-sm font-semibold hover:bg-emerald-800 dark:hover:bg-evergreen disabled:opacity-50"
+                variant="solid"
+                size="sm"
+                className="flex-1"
+                disabled={overshoot || amountCents <= 0}
+                loading={saving}
               >
                 {saving ? "Moving…" : `Move ${fmt(amountCents || 0)}`}
-              </button>
+              </Button>
             </div>
           </form>
         )}

@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Button from "@/components/ui/Button";
 
 export default function BlogError({
   reset,
@@ -23,18 +23,12 @@ export default function BlogError({
           We couldn&apos;t load the blog right now. Try refreshing or come back in a moment.
         </p>
         <div className="flex flex-col sm:flex-row gap-3 justify-center">
-          <button
-            onClick={reset}
-            className="bg-brand-gold text-brand-black font-semibold text-sm px-5 py-2.5 rounded-xl hover:bg-gold-light transition-colors"
-          >
+          <Button onClick={reset} variant="primary" size="sm">
             Try Again
-          </button>
-          <Link
-            href="/"
-            className="border-2 border-brand-green text-brand-green font-semibold text-sm px-5 py-2.5 rounded-xl hover:bg-brand-green hover:text-white transition-colors"
-          >
+          </Button>
+          <Button href="/" variant="secondary" size="sm">
             Go home
-          </Link>
+          </Button>
         </div>
       </div>
     </div>

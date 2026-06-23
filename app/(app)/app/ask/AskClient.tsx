@@ -10,6 +10,7 @@
 
 import { useRef, useState } from "react";
 import { SkeletonText } from "@/components/ui/skeleton";
+import Button from "@/components/ui/Button";
 
 interface Exchange {
   id: number;
@@ -136,13 +137,14 @@ export default function AskClient() {
           placeholder="Ask about your money..."
           className="flex-1 rounded-xl border border-stone-200/70 dark:border-white/8 bg-white dark:bg-ink-700 px-3.5 py-2.5 text-sm text-brand-black dark:text-ink-50 placeholder:text-gray-400 dark:placeholder:text-ink-50/40 focus:outline-none focus:ring-2 focus:ring-brand-green dark:focus:ring-mint"
         />
-        <button
+        <Button
           type="submit"
+          variant="solid"
+          size="sm"
           disabled={!draft.trim() || pending}
-          className="rounded-xl bg-brand-green dark:bg-pine-deep px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50 hover:opacity-90 transition-opacity"
         >
           {pending ? "Asking…" : "Ask"}
-        </button>
+        </Button>
       </form>
 
       <p className="text-xs text-gray-400 dark:text-ink-50/40">

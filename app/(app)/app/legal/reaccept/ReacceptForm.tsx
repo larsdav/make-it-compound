@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { reacceptLegal } from "./actions";
 import { logClientError } from "@/lib/log-client";
+import Button from "@/components/ui/Button";
+import Checkbox from "@/components/ui/Checkbox";
 
 /**
  * Client half of the re-acceptance interstitial: an affirmative checkbox + the
@@ -50,25 +52,21 @@ export default function ReacceptForm({ docLabels }: { docLabels: string[] }) {
           {error}
         </p>
       )}
-      <label className="flex items-start gap-3 cursor-pointer">
-        <input
-          type="checkbox"
-          checked={accepted}
-          onChange={(e) => { setAccepted(e.target.checked); setError(null); }}
-          className="mt-0.5 w-4 h-4 rounded border-stone-300 text-brand-green focus:ring-brand-green shrink-0"
-        />
-        <span className="text-sm text-gray-700 leading-relaxed">
-          I have read and agree to {agreeText}.
-        </span>
-      </label>
+      <Checkbox
+        checked={accepted}
+        onChange={(e) => { setAccepted(e.target.checked); setError(null); }}
+        label={`I have read and agree to ${agreeText}.`}
+      />
 
-      <button
+      <Button
         type="submit"
-        disabled={submitting || !accepted}
-        className="w-full bg-brand-gold text-brand-black font-bold py-3.5 px-6 rounded-xl hover:bg-amber-400 transition-colors text-sm disabled:opacity-50 disabled:cursor-not-allowed"
+        variant="primary"
+        fullWidth
+        loading={submitting}
+        disabled={!accepted}
       >
         {submitting ? "Saving…" : "Accept and continue"}
-      </button>
+      </Button>
     </form>
   );
 }

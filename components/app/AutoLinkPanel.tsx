@@ -3,6 +3,9 @@
 import { startTransition, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import Input from "@/components/ui/Input";
+import Select from "@/components/ui/Select";
+import Button from "@/components/ui/Button";
 
 export interface TransactionLinkView {
   id:                string;
@@ -141,13 +144,12 @@ export default function AutoLinkPanel({
             <label className="block text-xs text-gray-500 dark:text-ink-50/65">
               When this recurring payment posts, auto-apply it to {targetName}:
             </label>
-            <input
+            <Input
               list={datalistId}
               value={merchant}
               onChange={(e) => setMerchant(e.target.value)}
               placeholder="Merchant (e.g. Rocket Mortgage)"
               aria-label="Merchant to link"
-              className="w-full min-h-[40px] rounded-md border border-gray-300 dark:border-white/5 bg-white dark:bg-ink-800 px-2 py-1.5 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-green"
             />
             <datalist id={datalistId}>
               {merchants.map((m) => (
@@ -156,16 +158,16 @@ export default function AutoLinkPanel({
             </datalist>
 
             <div className="flex flex-col gap-2 sm:flex-row">
-              <select
+              <Select
                 value={mode}
                 onChange={(e) => setMode(e.target.value as TransactionLinkView["applyMode"])}
                 aria-label="How much to apply"
-                className="w-full min-h-[40px] rounded-md border border-gray-300 dark:border-white/5 bg-white dark:bg-ink-800 px-2 py-1.5 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-green sm:flex-1"
+                className="sm:flex-1"
               >
                 {targetKind === "debt" && <option value="principal">Principal only (split interest via APR)</option>}
                 <option value="full">Full payment amount</option>
                 <option value="fixed">Fixed amount (strip escrow)</option>
-              </select>
+              </Select>
               {mode === "fixed" && (
                 <input
                   inputMode="decimal"
@@ -178,14 +180,16 @@ export default function AutoLinkPanel({
               )}
             </div>
 
-            <button
+            <Button
               type="button"
+              variant="solid"
               onClick={createLink}
               disabled={busy}
-              className="w-full rounded-md bg-brand-green px-3 py-2 text-sm font-medium text-white hover:bg-brand-green/90 disabled:opacity-50 min-h-[44px]"
+              loading={busy}
+              fullWidth
             >
               {busy ? "Saving…" : "Link payment"}
-            </button>
+            </Button>
             <p className="text-[11px] leading-snug text-gray-400 dark:text-ink-50/50">
               Applies automatically on each posted charge. Won&apos;t double-count a resync.
             </p>

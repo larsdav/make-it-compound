@@ -15,6 +15,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { claimSlug, releaseSlug } from "@/app/(coach)/coach/settings/slug.actions";
 import { validateSlug, SLUG_MIN_LENGTH, SLUG_MAX_LENGTH } from "@/lib/coach/slug";
+import Button from "@/components/ui/Button";
 
 interface Props {
   initialSlug: string | null;
@@ -89,14 +90,15 @@ export default function PublicSlugCard({ initialSlug, siteUrl }: Props) {
             <code className="flex-1 min-w-0 px-3 py-2.5 bg-stone-100 dark:bg-ink-750 rounded font-mono text-sm text-brand-green dark:text-emerald-400 break-all">
               {siteUrl.replace(/^https?:\/\//, "")}/c/{activeSlug}
             </code>
-            <button
+            <Button
               type="button"
+              variant="solid"
+              size="sm"
               onClick={copyLink}
-              className="px-4 py-2.5 rounded-lg bg-brand-green dark:bg-pine-deep text-white text-sm font-semibold hover:bg-brand-green/85 min-h-[44px]"
               title="Copy to clipboard"
             >
               Copy
-            </button>
+            </Button>
           </div>
         </div>
       ) : null}
@@ -136,13 +138,15 @@ export default function PublicSlugCard({ initialSlug, siteUrl }: Props) {
               Remove
             </button>
           )}
-          <button
+          <Button
             type="submit"
-            disabled={pending || !slug || !validation.ok || slug === activeSlug}
-            className="px-4 py-2 rounded-lg bg-brand-green dark:bg-pine-deep text-white text-sm font-semibold hover:bg-brand-green/85 disabled:opacity-50 min-h-[36px]"
+            variant="solid"
+            size="sm"
+            loading={pending}
+            disabled={!slug || !validation.ok || slug === activeSlug}
           >
             {pending ? "Saving…" : activeSlug ? "Update" : "Claim"}
-          </button>
+          </Button>
         </div>
       </form>
     </section>

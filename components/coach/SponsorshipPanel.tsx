@@ -17,6 +17,7 @@ import {
   revokeSponsorshipAction,
 } from "@/app/(coach)/coach/clients/[id]/sponsorship.actions";
 import type { CoachSeatUsageResponse } from "@/schemas/api/responses";
+import Button from "@/components/ui/Button";
 
 interface Props {
   customerId:       string;
@@ -113,14 +114,16 @@ export default function SponsorshipPanel({ customerId, initialSponsored, initial
             renews at the new total each month. Stop sponsoring anytime to remove it.
           </p>
           <div className="flex gap-2">
-            <button
+            <Button
               type="button"
+              variant="solid"
+              size="sm"
+              className="flex-1"
               onClick={toggle}
-              disabled={pending}
-              className="flex-1 min-h-[44px] rounded-xl text-sm font-semibold bg-brand-green dark:bg-pine-deep text-white hover:bg-emerald-800 dark:hover:bg-evergreen disabled:opacity-50"
+              loading={pending}
             >
               {pending ? "Adding…" : `Add seat · $${usage.overageUnitUsd}/mo`}
-            </button>
+            </Button>
             <button
               type="button"
               onClick={() => setConfirming(false)}

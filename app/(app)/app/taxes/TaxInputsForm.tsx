@@ -4,6 +4,8 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { FILING_STATUS_LABELS, type FilingStatus } from "@/lib/tax/inputs";
+import Button from "@/components/ui/Button";
+import Select from "@/components/ui/Select";
 
 interface Props {
   taxYear:                       number;
@@ -90,16 +92,16 @@ export default function TaxInputsForm(initial: Props) {
         <div className="border-t border-stone-100 dark:border-white/8 px-4 sm:px-5 py-5 space-y-5">
           {/* Filing status */}
           <Field label="Filing Status" hint="Drives standard-deduction comparison + SALT cap.">
-            <select
+            <Select
               value={filingStatus}
               onChange={(e) => setFilingStatus(e.target.value as FilingStatus | "")}
-              className="w-full text-sm border border-stone-200 dark:border-white/5 rounded-lg px-3 py-2 bg-white dark:bg-ink-750 text-brand-black dark:text-ink-50 focus:outline-none focus:ring-2 focus:ring-brand-green"
+              aria-label="Filing status"
             >
               <option value="">— Select —</option>
               {Object.entries(FILING_STATUS_LABELS).map(([k, v]) => (
                 <option key={k} value={k}>{v}</option>
               ))}
-            </select>
+            </Select>
           </Field>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-5">
@@ -136,13 +138,15 @@ export default function TaxInputsForm(initial: Props) {
           </div>
 
           <div className="flex justify-end pt-2">
-            <button
+            <Button
+              type="button"
+              variant="solid"
+              size="sm"
               onClick={save}
-              disabled={pending}
-              className="bg-brand-green dark:bg-pine-deep text-white text-sm font-bold px-5 py-2 rounded-xl hover:bg-brand-green/90 disabled:opacity-50"
+              loading={pending}
             >
               {pending ? "Saving…" : "Save"}
-            </button>
+            </Button>
           </div>
         </div>
       )}

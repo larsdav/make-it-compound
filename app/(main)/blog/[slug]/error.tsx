@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Button from "@/components/ui/Button";
 
 export default function BlogPostError({
   reset,
@@ -23,18 +23,12 @@ export default function BlogPostError({
           Something went wrong fetching this article. Try refreshing — or browse all posts.
         </p>
         <div className="flex flex-col sm:flex-row gap-3 justify-center">
-          <button
-            onClick={reset}
-            className="bg-brand-gold text-brand-black font-semibold text-sm px-5 py-2.5 rounded-xl hover:bg-gold-light transition-colors"
-          >
+          <Button onClick={reset} variant="primary" size="sm">
             Try Again
-          </button>
-          <Link
-            href="/blog"
-            className="border-2 border-brand-green text-brand-green font-semibold text-sm px-5 py-2.5 rounded-xl hover:bg-brand-green hover:text-white transition-colors"
-          >
+          </Button>
+          <Button href="/blog" variant="secondary" size="sm">
             All posts
-          </Link>
+          </Button>
         </div>
       </div>
     </div>

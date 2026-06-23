@@ -19,6 +19,7 @@ import { useRouter } from "next/navigation";
 import { logClientError } from "@/lib/log-client";
 import { GENERIC_ERRORS } from "@/lib/errors/messages";
 import { fmtCentsRound } from "@/lib/format";
+import Button from "@/components/ui/Button";
 import type { CustomColorRampWire, CustomSetupStateResponse, CustomTemplateBucketWire } from "@/schemas/api/responses";
 
 const STEPS = ["Accounts", "Income", "Your plan", "Buckets", "Summary"] as const;
@@ -26,7 +27,6 @@ const STEPS = ["Accounts", "Income", "Your plan", "Buckets", "Summary"] as const
 const cardCls   = "w-full max-w-2xl bg-white dark:bg-ink-800 rounded-2xl shadow-sm border border-stone-200/70 dark:border-white/8 p-6 sm:p-8";
 const inputCls  = "w-full px-3 py-2.5 border border-stone-200 dark:border-white/5 rounded-xl text-sm text-brand-black dark:text-ink-50 dark:bg-ink-750 focus:outline-none focus:ring-2 focus:ring-brand-green";
 const labelCls  = "block text-xs font-semibold text-gray-500 dark:text-ink-50/65 uppercase tracking-wider mb-1.5";
-const primaryBtnCls   = "px-6 py-2.5 rounded-xl bg-brand-green dark:bg-pine-deep text-white text-sm font-semibold hover:opacity-90 disabled:opacity-50 min-h-[44px]";
 const secondaryBtnCls = "px-4 py-2.5 rounded-xl border border-stone-200 dark:border-white/8 text-sm font-semibold text-gray-600 dark:text-ink-50/80 hover:border-brand-green min-h-[44px]";
 
 /** Design-system ramp → Tailwind families (matches the coach builder). */
@@ -255,9 +255,9 @@ export default function CustomFlow({
             </p>
           )}
           <div className="flex justify-end">
-            <button type="button" onClick={() => void saveIncome()} disabled={saving} className={primaryBtnCls}>
+            <Button type="button" variant="solid" size="sm" onClick={() => void saveIncome()} disabled={saving} className="px-6 min-h-[44px]">
               {saving ? "Saving…" : "Save & continue"}
-            </button>
+            </Button>
           </div>
         </div>
       )}
@@ -296,9 +296,9 @@ export default function CustomFlow({
                 ))}
               </ul>
               <div className="flex justify-end">
-                <button type="button" onClick={() => setStep(3)} className={primaryBtnCls}>
+                <Button type="button" variant="solid" size="sm" onClick={() => setStep(3)} className="px-6 min-h-[44px]">
                   Set my targets
-                </button>
+                </Button>
               </div>
             </>
           )}
@@ -384,15 +384,17 @@ export default function CustomFlow({
 
           <div className="flex items-center justify-between">
             <button type="button" onClick={() => setStep(2)} className={secondaryBtnCls}>← Back</button>
-            <button
+            <Button
               type="button"
+              variant="solid"
+              size="sm"
               onClick={() => setStep(4)}
               disabled={!allocationsValid}
-              className={primaryBtnCls}
+              className="px-6 min-h-[44px]"
               title={allocationsValid ? undefined : allTargeted ? "Targets must add up to exactly your income" : "Targets can't exceed your income"}
             >
               Continue
-            </button>
+            </Button>
           </div>
         </div>
       )}
@@ -437,9 +439,9 @@ export default function CustomFlow({
 
           <div className="flex items-center justify-between">
             <button type="button" onClick={() => setStep(3)} className={secondaryBtnCls}>← Adjust targets</button>
-            <button type="button" onClick={() => void finish()} disabled={saving} className={primaryBtnCls}>
+            <Button type="button" variant="solid" size="sm" onClick={() => void finish()} disabled={saving} className="px-6 min-h-[44px]">
               {saving ? "Finishing…" : "Go to my dashboard"}
-            </button>
+            </Button>
           </div>
         </div>
       )}

@@ -14,6 +14,9 @@ import {
   createAssignmentAction,
   dismissAssignmentAction,
 } from "@/app/(coach)/coach/clients/[id]/assignments.actions";
+import Input from "@/components/ui/Input";
+import Textarea from "@/components/ui/Textarea";
+import Button from "@/components/ui/Button";
 
 interface Props {
   customerId:         string;
@@ -81,37 +84,36 @@ export default function AssignmentsPanel({ customerId, initialAssignments, readO
 
       {composing && (
         <div className="space-y-2 mb-4">
-          <input
+          <Input
             type="text"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             maxLength={140}
             placeholder="Title (e.g. Track every coffee this week)"
-            className="w-full px-3 py-2 rounded-xl border border-stone-200 dark:border-white/10 dark:bg-ink-700 text-sm text-brand-black dark:text-ink-50 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-brand-green"
           />
-          <textarea
+          <Textarea
             value={body}
             onChange={(e) => setBody(e.target.value)}
             rows={4}
             maxLength={20000}
             placeholder="Instructions — what to do, why it matters, what to bring to the next session."
-            className="w-full px-3 py-2 rounded-xl border border-stone-200 dark:border-white/10 dark:bg-ink-700 text-sm text-brand-black dark:text-ink-50 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-brand-green"
           />
-          <input
+          <Input
             type="date"
             value={dueDate}
             onChange={(e) => setDueDate(e.target.value)}
-            className="px-3 py-2 rounded-xl border border-stone-200 dark:border-white/10 dark:bg-ink-700 text-sm text-brand-black dark:text-ink-50"
           />
           <div className="flex gap-2">
-            <button
+            <Button
               type="button"
+              variant="solid"
+              size="sm"
               onClick={create}
-              disabled={pending || !title.trim()}
-              className="px-4 py-2 min-h-[40px] rounded-xl bg-brand-green dark:bg-pine-deep text-white text-sm font-semibold hover:bg-emerald-800 transition-colors disabled:opacity-50"
+              loading={pending}
+              disabled={!title.trim()}
             >
               {pending ? "Assigning…" : "Assign"}
-            </button>
+            </Button>
             <button
               type="button"
               onClick={() => setComposing(false)}

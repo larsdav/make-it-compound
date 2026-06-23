@@ -24,6 +24,7 @@ import {
   sendClientMessage,
   markClientThreadRead,
 } from "@/app/(app)/app/coach-messages.actions";
+import Button from "@/components/ui/Button";
 
 interface Props {
   viewer:           "coach" | "client";
@@ -177,14 +178,15 @@ export default function MessageThread({ viewer, customerId, counterpartyName, in
           maxLength={4000}
           className="flex-1 resize-y min-h-[44px] max-h-32 rounded-xl border border-stone-200 dark:border-white/5 px-3 py-2 text-sm bg-white dark:bg-ink-900 text-brand-black dark:text-ink-50 focus:outline-none focus:ring-2 focus:ring-brand-green"
         />
-        <button
+        <Button
           type="submit"
+          variant="solid"
+          size="sm"
           disabled={pending || !draft.trim()}
-          className="min-h-[44px] px-4 py-2 rounded-xl bg-brand-green dark:bg-pine-deep text-white text-sm font-semibold hover:bg-brand-green/85 disabled:opacity-50"
           title="Send (Enter)"
         >
           Send
-        </button>
+        </Button>
       </form>
     </section>
   );

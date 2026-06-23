@@ -12,6 +12,8 @@
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import type { Assignment } from "@/lib/coach/assignments";
+import Textarea from "@/components/ui/Textarea";
+import Button from "@/components/ui/Button";
 import {
   clientSetAssignmentStatus,
   clientSetAssignmentNote,
@@ -123,26 +125,26 @@ export default function HomeworkCard({ initialAssignments, coachName }: Props) {
                     </div>
                   )}
                   <div>
-                    <label htmlFor={`hw-note-${item.id}`} className="block text-xs font-semibold text-gray-500 dark:text-ink-50/65 mb-1">
-                      Your note back{coachName ? ` to ${coachName}` : ""}
-                    </label>
-                    <textarea
+                    <Textarea
                       id={`hw-note-${item.id}`}
+                      label={`Your note back${coachName ? ` to ${coachName}` : ""}`}
                       value={noteDraft}
                       onChange={(e) => setNoteDraft(e.target.value)}
                       rows={3}
                       maxLength={2000}
                       placeholder="How did it go?"
-                      className="w-full px-3 py-2 rounded-xl border border-stone-200 dark:border-white/10 dark:bg-ink-700 text-sm text-brand-black dark:text-ink-50 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-brand-green"
                     />
-                    <button
+                    <Button
                       type="button"
+                      variant="solid"
+                      size="sm"
+                      className="mt-1"
                       onClick={() => saveNote(item)}
                       disabled={pending || noteDraft === (item.clientNote ?? "")}
-                      className="mt-1 px-3 py-2 min-h-[36px] rounded-lg bg-brand-green dark:bg-pine-deep text-white text-xs font-semibold hover:bg-emerald-800 transition-colors disabled:opacity-50"
+                      loading={pending}
                     >
                       {pending ? "Saving…" : "Save note"}
-                    </button>
+                    </Button>
                   </div>
                 </div>
               )}

@@ -20,6 +20,8 @@ import {
 } from "./actions";
 import type { CohortKey } from "@/lib/coach/cohorts";
 import { BULK_SEND_MAX_RECIPIENTS, BULK_TEMPLATE_MAX_LENGTH } from "@/lib/coach/bulk-email";
+import Input from "@/components/ui/Input";
+import Button from "@/components/ui/Button";
 
 interface CohortOption {
   key:         CohortKey;
@@ -118,17 +120,16 @@ export default function OutreachClient({ cohorts }: Props) {
       {/* Template */}
       <section className="bg-white dark:bg-ink-800 rounded-2xl p-5 shadow-sm">
         <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-3">2. Draft Your Message</h2>
-        <label htmlFor={subjectId} className="block mb-3">
-          <span className="text-xs font-semibold text-gray-500 dark:text-ink-50/65 uppercase tracking-wider">Subject</span>
-          <input
+        <div className="mb-3">
+          <Input
             id={subjectId}
+            label="Subject"
             type="text"
             value={subject}
             onChange={(e) => setSubject(e.target.value)}
             maxLength={140}
-            className="mt-1 block w-full rounded-lg border border-stone-200 dark:border-white/5 px-3 py-2 text-sm bg-white dark:bg-ink-900 text-brand-black dark:text-ink-50 focus:outline-none focus:ring-2 focus:ring-brand-green"
           />
-        </label>
+        </div>
         <label htmlFor={templateId} className="block">
           <span className="text-xs font-semibold text-gray-500 dark:text-ink-50/65 uppercase tracking-wider">
             Template
@@ -232,16 +233,17 @@ export default function OutreachClient({ cohorts }: Props) {
       {/* Send */}
       {preview && preview.members.length > 0 && (
         <section className="bg-white dark:bg-ink-800 rounded-2xl p-5 shadow-sm">
-          <button
+          <Button
             type="button"
+            variant="solid"
+            fullWidth
             onClick={runSend}
-            disabled={pending}
-            className="w-full min-h-[48px] px-5 py-3 rounded-xl bg-brand-green dark:bg-pine-deep text-white text-sm sm:text-base font-semibold hover:bg-brand-green/85 disabled:opacity-50"
+            loading={pending}
           >
             {pending
               ? "Sending…"
               : `Send to ${Math.min(preview.members.length, BULK_SEND_MAX_RECIPIENTS)} client${Math.min(preview.members.length, BULK_SEND_MAX_RECIPIENTS) === 1 ? "" : "s"} →`}
-          </button>
+          </Button>
           <p className="text-xs text-gray-500 dark:text-ink-50/65 mt-2 text-center">
             One bulk send per day. Per-client nudges are unmetered and live on the dashboard.
           </p>

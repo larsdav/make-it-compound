@@ -4,6 +4,7 @@ import { useState } from "react";
 import { validateAmount } from "@/lib/form-validation";
 import CategoryOptions from "@/components/app/CategoryOptions";
 import { recordRecentCategory } from "@/lib/ui/category-sort";
+import Button from "@/components/ui/Button";
 
 type Cat = { id: string; name: string; icon: string | null; color: string | null; is_income: boolean };
 
@@ -93,8 +94,7 @@ export default function AddBudgetRow({
               aria-describedby={error ? errId : undefined}
               className="w-full pl-7 pr-3 py-2 border border-stone-200 dark:border-white/5 rounded-xl text-sm text-brand-black dark:text-ink-50 dark:bg-ink-750 focus:outline-none focus:ring-2 focus:ring-brand-green" />
           </div>
-          <button onClick={handle} disabled={busy || disabled}
-            className="px-4 py-2 text-sm font-semibold bg-brand-green dark:bg-pine-deep text-white rounded-xl hover:bg-emerald-800 dark:hover:bg-evergreen transition-colors disabled:opacity-40">Add</button>
+          <Button variant="solid" size="sm" onClick={handle} disabled={busy || disabled}>Add</Button>
         </div>
       </div>
       {error && <p id={errId} className="text-xs text-rose-600 mt-1.5" role="alert">{error}</p>}

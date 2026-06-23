@@ -5,6 +5,7 @@ import { r2Url } from "@/lib/r2-public-url";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import Button from "@/components/ui/Button";
 
 interface Props {
   currentKey:  string | null;
@@ -79,15 +80,15 @@ export default function CoachAvatarUpload({ currentKey, displayName }: Props) {
         </div>
       )}
       <div className="flex flex-col sm:flex-row gap-2">
-        <button
+        <Button
           type="button"
+          variant="solid"
+          size="sm"
           onClick={() => inputRef.current?.click()}
-          disabled={busy}
-          aria-busy={busy}
-          className="text-xs font-semibold text-white bg-brand-green dark:bg-pine-deep hover:bg-emerald-800 dark:hover:bg-evergreen rounded-xl px-4 py-2.5 min-h-[44px] transition-colors disabled:opacity-50"
+          loading={busy}
         >
           {busy ? "Uploading…" : localKey ? "Change photo" : "Upload photo"}
-        </button>
+        </Button>
         {localKey && (
           <button
             type="button"

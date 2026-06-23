@@ -11,6 +11,7 @@ import { fmtCents as fmt } from "@/lib/format";
 import AddBudgetRow from "./AddBudgetRow";
 import InlineAmount from "./InlineAmount";
 import BudgetRowMenu from "./BudgetRowMenu";
+import Button from "@/components/ui/Button";
 
 type BudgetRow = {
   id: string;
@@ -159,16 +160,18 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
             one fun category — and set a monthly limit. Compound tracks spending against each
             limit automatically.
           </p>
-          <button
+          <Button
+            variant="solid"
+            size="sm"
             onClick={() => {
               const el = document.getElementById("add-cat-row-select");
               el?.scrollIntoView({ behavior: "smooth", block: "center" });
               (el as HTMLSelectElement | null)?.focus();
             }}
-            className="inline-flex items-center gap-1.5 px-5 py-2.5 bg-brand-green dark:bg-pine-deep text-white rounded-xl text-sm font-semibold hover:bg-emerald-800 dark:hover:bg-evergreen transition-colors"
+            leadingIcon={<span className="text-lg leading-none" aria-hidden="true">+</span>}
           >
-            <span className="text-lg leading-none" aria-hidden="true">+</span> Build your first budget
-          </button>
+            Build your first budget
+          </Button>
           <p className="text-xs text-gray-500 dark:text-ink-50/65 mt-3">
             …or use <span className="font-medium">Copy last month</span> below if you already had one.
           </p>
