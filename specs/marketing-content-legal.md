@@ -109,6 +109,16 @@ a separate path for signed-in users (`/api/notifications/preferences` →
   server-side (the captcha is already forwarded to Supabase, so we don't redeem
   the single-use token a second time via `/api/subscribe`). Unchecked default is
   the GDPR/CASL-safe posture; never pre-check it.
+- **Welcome automation (2026-06-23):** a brand-new newsletter contact (the
+  `upsertContact` create path — not a re-subscribe or settings re-add) fires the
+  Resend event `newsletter.subscribed` (`resend.events.send`). An **enabled
+  Resend automation** ("Newsletter Welcome") triggers on that event and sends a
+  published "Newsletter Welcome" template — branded, with a Resend-managed
+  unsubscribe link (`{{{RESEND_UNSUBSCRIBE_URL}}}`, so it works for non-app-user
+  subscribers too). Event name is fixed (one Resend account spans dev+prod).
+  `setMarketingSubscription` (the toggle/unsubscribe path) deliberately does NOT
+  fire the event. The event + template + automation are account resources, not
+  in code; the only code dependency is the fixed event name.
 - **Analytics:** success fires `newsletter_subscribed` (anonymous — metadata
   carries `audience` + `source` only, never the email).
 - **Web-only by design:** the marketing site is web-only (see Mobile parity
