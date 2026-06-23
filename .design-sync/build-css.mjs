@@ -52,6 +52,12 @@ const safelist = [
 
 const sources = [
   '@source "../../components/ui";',
+  // Synced components that live outside components/ui (Tooltip, ThemeToggle +
+  // its ThemeProvider, PageHero).
+  '@source "../../components/portal/Tooltip.tsx";',
+  '@source "../../components/portal/ThemeToggle.tsx";',
+  '@source "../../components/portal/ThemeProvider.tsx";',
+  '@source "../../components/layout/PageHero.tsx";',
   '@source "../shims";',
   '@source "../previews";',
   safelist,
