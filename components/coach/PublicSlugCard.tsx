@@ -129,14 +129,15 @@ export default function PublicSlugCard({ initialSlug, siteUrl }: Props) {
         </p>
         <div className="flex flex-wrap gap-2 justify-end">
           {activeSlug && (
-            <button
+            <Button
               type="button"
+              variant="neutral"
+              size="sm"
               onClick={onRelease}
               disabled={pending}
-              className="px-4 py-2 rounded-lg border border-stone-200 dark:border-white/5 text-sm font-semibold text-gray-500 dark:text-ink-50/65 hover:text-rose-600 hover:border-rose-200 dark:hover:border-rose-700 min-h-[36px]"
             >
               Remove
-            </button>
+            </Button>
           )}
           <Button
             type="submit"

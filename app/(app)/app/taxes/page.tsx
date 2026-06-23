@@ -11,6 +11,7 @@ import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import { ensureSystemCategories } from "@/lib/categories/system";
 import PageShell from "@/components/app/PageShell";
 import PageHeader from "@/components/app/PageHeader";
+import Alert from "@/components/ui/Alert";
 import {
   getTaxInputs, defaultTaxYear, availableTaxYears,
   standardDeductionCents, saltCapCents,
@@ -297,11 +298,9 @@ export default async function TaxesPage({
           </div>
         </div>
       ) : (
-        <div className="bg-brand-cream/40 dark:bg-ink-800/40 border border-stone-200 dark:border-white/8 rounded-2xl p-5">
-          <p className="text-sm text-brand-black dark:text-ink-50">
-            <span className="font-semibold">Enter your filing status</span> above to see standard vs itemized comparison.
-          </p>
-        </div>
+        <Alert variant="info" title="Enter your filing status">
+          Enter your filing status above to see standard vs itemized comparison.
+        </Alert>
       )}
 
       {/* Schedule A breakdown */}

@@ -15,6 +15,7 @@ import { useFocusTrap } from "@/lib/hooks/useFocusTrap";
 import Input from "@/components/ui/Input";
 import Select from "@/components/ui/Select";
 import Button from "@/components/ui/Button";
+import Alert from "@/components/ui/Alert";
 
 // react-plaid-link is ~490 KB minified. Keep it out of the /app/accounts
 // initial bundle so LCP isn't paying for a chunk that only fires when the
@@ -546,19 +547,17 @@ export default function AccountsManager({
   return (
     <div className="space-y-4">
       {serverError && (
-        <p className="text-sm text-rose-600 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/40 rounded-xl px-4 py-3" role="alert">
-          {serverError}
-        </p>
+        <Alert variant="danger">{serverError}</Alert>
       )}
 
       {/* Re-auth banner — promoted to the top so a broken connection is the
           first thing the user sees and can fix in one click. */}
       {needsReauthItems.length > 0 && !formOpen && (
-        <div className="bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800/40 rounded-2xl px-5 py-4">
-          <p className="text-sm font-semibold text-amber-800 dark:text-amber-300 mb-1">
-            {needsReauthItems.length === 1 ? "A bank needs to be reconnected" : `${needsReauthItems.length} banks need to be reconnected`}
-          </p>
-          <p className="text-xs text-amber-700 dark:text-amber-400 mb-3">
+        <Alert
+          variant="warning"
+          title={needsReauthItems.length === 1 ? "A bank needs to be reconnected" : `${needsReauthItems.length} banks need to be reconnected`}
+        >
+          <p className="mb-3">
             Your bank asked us to verify your login again. Until you reconnect, new transactions and balances won&apos;t sync.
           </p>
           <div className="flex flex-wrap gap-2">
@@ -572,7 +571,7 @@ export default function AccountsManager({
               />
             ))}
           </div>
-        </div>
+        </Alert>
       )}
 
       {/* Empty state */}
@@ -1036,22 +1035,24 @@ export default function AccountsManager({
               ))}
             </ul>
             <div className="flex justify-end gap-2">
-              <button
+              <Button
                 type="button"
+                variant="neutral"
+                size="sm"
                 onClick={() => { setRemovedAccounts(null); toast.success("Kept transaction history."); router.refresh(); }}
                 disabled={purgingRemoved}
-                className="px-4 py-2 text-sm font-semibold text-brand-black dark:text-ink-50 border border-stone-200 dark:border-white/5 rounded-xl hover:bg-stone-50 dark:hover:bg-ink-750 transition-colors disabled:opacity-50"
               >
                 Keep transactions
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
+                variant="destructive"
+                size="sm"
                 onClick={handlePurgeRemoved}
                 disabled={purgingRemoved}
-                className="px-4 py-2 text-sm font-semibold text-white bg-rose-600 rounded-xl hover:bg-rose-700 transition-colors disabled:opacity-50"
               >
                 {purgingRemoved ? "Deleting…" : "Delete transactions"}
-              </button>
+              </Button>
             </div>
           </div>
         </div>

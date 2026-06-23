@@ -6,6 +6,7 @@ import { dbGetBudgetSetup } from "@/lib/budget-methods/setup";
 import { findRestorableSetup } from "@/lib/budget-methods/method-change";
 import { summarizeRestorableSetup } from "@/lib/budget-methods/restore-summary";
 import { BUDGET_METHOD_INFO, METHOD_ONBOARDING_PATH, ONBOARDING_SLUG_TO_METHOD } from "@/lib/budget-methods/types";
+import Alert from "@/components/ui/Alert";
 import RestoreOfferActions from "./RestoreOfferActions";
 
 export const metadata: Metadata = {
@@ -69,13 +70,11 @@ export default async function RestoreOfferPage(ctx: { params: Promise<{ method: 
         </div>
 
         {templateWarning && (
-          <div className="rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/40 px-4 py-3 mb-4">
-            <p className="text-sm text-amber-800 dark:text-amber-200 leading-relaxed">
-              Your previous setup used a custom template from your coach that may have
-              changed. Your buckets and data are intact, but the template may look
-              different.
-            </p>
-          </div>
+          <Alert variant="warning" className="mb-4">
+            Your previous setup used a custom template from your coach that may have
+            changed. Your buckets and data are intact, but the template may look
+            different.
+          </Alert>
         )}
 
         <RestoreOfferActions

@@ -12,6 +12,7 @@ import OnboardingProgress from "@/components/onboarding/OnboardingProgress";
 import { logClientError } from "@/lib/log-client";
 import { GENERIC_ERRORS } from "@/lib/errors/messages";
 import Button from "@/components/ui/Button";
+import Alert from "@/components/ui/Alert";
 import Checkbox from "@/components/ui/Checkbox";
 import Select from "@/components/ui/Select";
 
@@ -325,19 +326,18 @@ export default function OnboardingWizard({ email, profile, hasAccounts, initialS
               </div>
             </div>
 
-            {serverError && (
-              <p className="text-xs text-rose-500 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/40 rounded-xl px-3 py-2" role="alert">
-                {serverError}
-              </p>
-            )}
+            {serverError && <Alert variant="danger">{serverError}</Alert>}
 
             <div className="flex gap-3 pt-2">
-              <button
+              <Button
+                type="button"
+                variant="neutral"
+                size="sm"
                 onClick={() => goToStep(0)}
-                className="flex-1 py-2.5 border border-stone-200 dark:border-white/5 rounded-xl text-sm font-medium text-gray-500 dark:text-ink-50/65 hover:border-stone-300 dark:hover:border-white/15 transition-colors"
+                className="flex-1"
               >
                 Back
-              </button>
+              </Button>
               <Button
                 type="button"
                 variant="primary"
@@ -362,10 +362,7 @@ export default function OnboardingWizard({ email, profile, hasAccounts, initialS
             </div>
 
             {hasAccounts ? (
-              <div className="flex items-center gap-3 p-4 bg-emerald-50 dark:bg-emerald-950/30 rounded-xl border border-emerald-200 dark:border-emerald-900/40">
-                <span className="text-xl" aria-hidden="true">✓</span>
-                <p className="text-sm font-medium text-emerald-700 dark:text-emerald-400">Accounts already added!</p>
-              </div>
+              <Alert variant="success">Accounts already added!</Alert>
             ) : (
               <div className="space-y-3">
                 <div className="p-4 bg-stone-50 dark:bg-ink-750 rounded-xl border border-stone-200 dark:border-white/5 text-sm text-gray-500 dark:text-ink-50/65">
@@ -442,11 +439,7 @@ export default function OnboardingWizard({ email, profile, hasAccounts, initialS
               Next up: choose how you want to budget.
             </p>
 
-            {serverError && (
-              <p className="text-xs text-rose-500 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/40 rounded-xl px-3 py-2" role="alert">
-                {serverError}
-              </p>
-            )}
+            {serverError && <Alert variant="danger">{serverError}</Alert>}
 
             <div className="flex flex-col gap-2">
               {hasAccounts ? (
@@ -468,17 +461,20 @@ export default function OnboardingWizard({ email, profile, hasAccounts, initialS
                     className="w-full py-2.5 bg-brand-green dark:bg-pine-deep text-white rounded-xl text-sm font-semibold text-center hover:bg-brand-green/90 transition-colors disabled:opacity-50"
                     onLinked={() => void finishOnboarding()}
                   />
-                  <button
+                  <Button
+                    type="button"
+                    variant="neutral"
+                    size="sm"
+                    fullWidth
                     onClick={() => {
                       void skipOnboardingPlaid();
                       void finishOnboarding();
                     }}
                     disabled={saving}
                     aria-disabled={saving}
-                    className="w-full py-2.5 border border-stone-200 dark:border-white/5 rounded-xl text-sm font-medium text-gray-500 dark:text-ink-50/65 hover:border-stone-300 dark:hover:border-white/15 transition-colors disabled:opacity-50"
                   >
                     {saving ? "Saving…" : "Skip for now"}
-                  </button>
+                  </Button>
                 </>
               )}
             </div>

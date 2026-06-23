@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Alert from "@/components/ui/Alert";
 
 export default function BillingPortalButton({ disabled }: { disabled?: boolean }) {
   const [busy, setBusy] = useState(false);
@@ -38,7 +39,9 @@ export default function BillingPortalButton({ disabled }: { disabled?: boolean }
         {busy ? "Opening…" : "Manage billing"}
       </button>
       {error && (
-        <p className="mt-2 text-xs text-rose-600" role="alert">{error}</p>
+        <div className="mt-2">
+          <Alert variant="danger">{error}</Alert>
+        </div>
       )}
     </div>
   );

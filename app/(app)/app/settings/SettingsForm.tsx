@@ -7,6 +7,7 @@ import { updateProfile } from "@/app/(app)/actions";
 import { validateRequired, validateHouseholdSize, validateAmount, hasErrors } from "@/lib/form-validation";
 import Input from "@/components/ui/Input";
 import Button from "@/components/ui/Button";
+import Alert from "@/components/ui/Alert";
 
 interface Props {
   fullName: string | null;
@@ -238,9 +239,7 @@ export default function SettingsForm({
       </fieldset>
 
       {serverError && (
-        <p className="text-sm text-rose-600 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/40 rounded-xl px-4 py-3" role="alert">
-          {serverError}
-        </p>
+        <Alert variant="danger">{serverError}</Alert>
       )}
 
       <div className="flex items-center gap-3 pt-2">

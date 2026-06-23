@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { CoachSubscriptionPlan } from "@/lib/types/db";
 import { COACH_PLANS, COACH_SEAT_OVERAGE_USD } from "@/lib/coach/plans";
 import Button from "@/components/ui/Button";
+import Alert from "@/components/ui/Alert";
 
 // Derived from the canonical COACH_PLANS — this component previously carried
 // its own hardcoded $49/$99/$199 copy, which silently survived the
@@ -138,27 +139,20 @@ export default function BillingActions({ hasActiveSub, currentPlan }: Props) {
 
       {hasActiveSub && (
         <div className="text-right">
-          <button
+          <Button
+            variant="neutral"
+            size="sm"
             onClick={openPortal}
             disabled={busy === "portal"}
-            className="px-5 py-2.5 rounded-lg bg-stone-100 dark:bg-ink-750 text-brand-black dark:text-ink-50 font-semibold text-sm hover:bg-stone-200 dark:hover:bg-ink-700 disabled:opacity-60"
           >
             {busy === "portal" ? "Opening portal…" : "Manage billing →"}
-          </button>
+          </Button>
         </div>
       )}
 
-      {notice && (
-        <p className="text-sm text-emerald-800 dark:text-emerald-200 bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900/50 rounded-xl px-4 py-3" role="status">
-          {notice}
-        </p>
-      )}
+      {notice && <Alert variant="success">{notice}</Alert>}
 
-      {error && (
-        <p className="text-sm text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/40 rounded-xl px-4 py-3" role="alert">
-          {error}
-        </p>
-      )}
+      {error && <Alert variant="danger">{error}</Alert>}
     </section>
   );
 }

@@ -7,6 +7,7 @@ import { logClientError } from "@/lib/log-client";
 import Input from "@/components/ui/Input";
 import Button from "@/components/ui/Button";
 import DSCheckbox from "@/components/ui/Checkbox";
+import Alert from "@/components/ui/Alert";
 
 type Status = "idle" | "submitting" | "submitted" | "error";
 
@@ -206,11 +207,7 @@ export default function ApplyForm() {
         />
       </fieldset>
 
-      {error && (
-        <p className="text-sm text-danger bg-danger-soft border border-danger/30 rounded-xl px-4 py-3" role="alert">
-          {error}
-        </p>
-      )}
+      {error && <Alert variant="danger">{error}</Alert>}
 
       {siteKey && (
         <Turnstile

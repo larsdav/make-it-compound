@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import { logClientError } from "@/lib/log-client";
+import Button from "@/components/ui/Button";
+import Alert from "@/components/ui/Alert";
 
 export default function DeleteAccountPanel() {
   const [open, setOpen] = useState(false);
@@ -105,28 +107,31 @@ export default function DeleteAccountPanel() {
           </div>
 
           {error && (
-            <p className="text-xs text-rose-600 dark:text-rose-400" role="alert">{error}</p>
+            <Alert variant="danger">{error}</Alert>
           )}
 
           <div className="flex gap-3">
-            <button
+            <Button
               type="button"
+              variant="neutral"
+              size="sm"
               onClick={() => { setOpen(false); setConfirm(""); setError(null); }}
               disabled={loading}
-              className="px-4 py-2 text-sm font-semibold text-gray-600 dark:text-ink-50/80 border border-stone-200 dark:border-white/5 rounded-xl hover:bg-stone-50 dark:hover:bg-ink-750 transition-colors disabled:opacity-50"
             >
               Cancel
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
+              variant="destructive"
+              size="sm"
               onClick={handleDelete}
+              loading={loading}
               disabled={!ready || loading}
               aria-disabled={!ready || loading}
               aria-describedby={!ready ? "delete-confirm-hint" : undefined}
-              className="px-4 py-2 text-sm font-semibold text-white bg-rose-600 rounded-xl hover:bg-rose-700 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
             >
               {loading ? "Scheduling…" : "Schedule deletion"}
-            </button>
+            </Button>
           </div>
         </div>
       )}

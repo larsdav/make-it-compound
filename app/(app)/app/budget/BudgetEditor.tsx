@@ -12,6 +12,7 @@ import AddBudgetRow from "./AddBudgetRow";
 import InlineAmount from "./InlineAmount";
 import BudgetRowMenu from "./BudgetRowMenu";
 import Button from "@/components/ui/Button";
+import Alert from "@/components/ui/Alert";
 
 type BudgetRow = {
   id: string;
@@ -147,7 +148,7 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
 
   return (
     <div className="space-y-3">
-      {error && <p role="alert" className="text-sm text-rose-600 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/40 rounded-xl px-4 py-3">{error}</p>}
+      {error && <Alert variant="danger">{error}</Alert>}
 
       {/* First-time empty state. Explains the mental model + points at the add
           form below. Hidden once any category is added. */}
@@ -290,7 +291,9 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
       {/* 4. Copy-last-month — only when there's nothing to start from. */}
       {noBudgetsYet && (
         <div className="flex flex-wrap justify-end gap-2">
-          <button
+          <Button
+            variant="neutral"
+            size="sm"
             onClick={async () => {
               setSaving(true); setError("");
               let result: Awaited<ReturnType<typeof copyLastMonthBudget>>;
@@ -307,13 +310,14 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
               else { toast.success("Last month's budget copied"); router.refresh(); }
             }}
             disabled={saving}
-            className="flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-gray-500 dark:text-ink-50/65 border border-stone-200 dark:border-white/5 rounded-xl hover:bg-stone-50 dark:hover:bg-ink-750 transition-colors disabled:opacity-50"
+            leadingIcon={
+              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+              </svg>
+            }
           >
-            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
-            </svg>
             Copy last month
-          </button>
+          </Button>
         </div>
       )}
 

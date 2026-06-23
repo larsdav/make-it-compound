@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from "react";
 import { redeemRecoveryCodeAction } from "./actions";
 import { logClientError } from "@/lib/log-client";
 import Button from "@/components/ui/Button";
+import Alert from "@/components/ui/Alert";
 
 export default function RecoveryForm({ next }: { next: string }) {
   const [code, setCode] = useState("");
@@ -71,9 +72,7 @@ export default function RecoveryForm({ next }: { next: string }) {
       </div>
 
       {error && (
-        <p className="text-sm text-rose-600 bg-rose-50 border border-rose-200 rounded-xl px-4 py-3" role="alert">
-          {error}
-        </p>
+        <Alert variant="danger">{error}</Alert>
       )}
 
       <Button

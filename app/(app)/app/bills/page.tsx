@@ -11,6 +11,7 @@ import { fmtCents } from "@/lib/format";
 import BillFeedbackButton from "./BillFeedbackButton";
 import PageShell from "@/components/app/PageShell";
 import PageHeader from "@/components/app/PageHeader";
+import Alert from "@/components/ui/Alert";
 import { computePlanAheadBillsCoverage } from "@/lib/budget-methods/plan-ahead/bills-coverage";
 
 export const metadata: Metadata = {
@@ -396,15 +397,9 @@ export default async function BillsPage() {
         <>
           {/* Next-7-days callout */}
           {next7DueCents > 0 && (
-            <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/40 rounded-2xl px-5 py-4 flex items-center justify-between gap-4">
-              <div>
-                <p className="text-xs font-bold text-amber-700 dark:text-amber-400 uppercase tracking-widest">Coming Up</p>
-                <p className="text-sm text-amber-900 dark:text-amber-200 mt-0.5">
-                  <span className="font-bold tabular-nums">{fmtCents(next7DueCents)}</span> in bills expected in the next 7 days.
-                </p>
-              </div>
-              <span className="text-2xl" aria-hidden="true">⏰</span>
-            </div>
+            <Alert variant="warning" title="Coming Up">
+              <span className="font-bold tabular-nums">{fmtCents(next7DueCents)}</span> in bills expected in the next 7 days.
+            </Alert>
           )}
 
           {/* Cash projection band — the running-balance intelligence the

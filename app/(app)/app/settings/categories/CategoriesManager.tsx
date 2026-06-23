@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { createCategory, updateCategory, archiveCategory } from "@/app/(app)/actions";
 import Input from "@/components/ui/Input";
 import Button from "@/components/ui/Button";
+import Alert from "@/components/ui/Alert";
 
 interface Category {
   id: string;
@@ -196,7 +197,11 @@ function CategoryForm({ form, setForm, error, saving, editId, onSave, onCancel }
         </div>
       </div>
 
-      {error && <p id={errId} className="text-xs text-rose-500" role="alert">{error}</p>}
+      {error && (
+        <div id={errId}>
+          <Alert variant="danger">{error}</Alert>
+        </div>
+      )}
 
       <div className="flex gap-2 justify-end">
         <button

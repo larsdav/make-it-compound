@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import SetupExpired from "@/components/errors/SetupExpired";
 import Button from "@/components/ui/Button";
+import Alert from "@/components/ui/Alert";
 import type { BudgetMethodRestoreResponse } from "@/schemas/api/responses";
 
 /**
@@ -77,22 +78,17 @@ export default function RestoreOfferActions({
   return (
     <div className="space-y-4">
       {staleBucketNames !== null && (
-        <div className="rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/40 px-4 py-3" role="alert">
-          <p className="text-sm font-semibold text-amber-800 dark:text-amber-200 mb-1">
-            Your coach has updated their template
-          </p>
-          <p className="text-sm text-amber-800 dark:text-amber-200 leading-relaxed">
-            {staleBucketNames.length > 0 ? (
-              <>
-                These buckets from your previous setup are no longer part of your coach&apos;s
-                current template: <strong>{staleBucketNames.join(", ")}</strong>.{" "}
-              </>
-            ) : null}
-            Your setup will still work exactly as you left it — it just won&apos;t match what
-            your coach uses now. You can restore it anyway, or start fresh with the latest
-            template.
-          </p>
-        </div>
+        <Alert variant="warning" role="alert" title="Your coach has updated their template">
+          {staleBucketNames.length > 0 ? (
+            <>
+              These buckets from your previous setup are no longer part of your coach&apos;s
+              current template: <strong>{staleBucketNames.join(", ")}</strong>.{" "}
+            </>
+          ) : null}
+          Your setup will still work exactly as you left it — it just won&apos;t match what
+          your coach uses now. You can restore it anyway, or start fresh with the latest
+          template.
+        </Alert>
       )}
 
       <div className="flex flex-wrap items-center gap-3">

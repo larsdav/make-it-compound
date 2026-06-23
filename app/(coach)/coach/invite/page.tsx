@@ -11,6 +11,7 @@ import ResendButton from "./ResendButton";
 import CoachCodeCard from "./CoachCodeCard";
 import PageShell from "@/components/app/PageShell";
 import PageHeader from "@/components/app/PageHeader";
+import Alert from "@/components/ui/Alert";
 
 export const metadata: Metadata = {
   title: "Invite a Client",
@@ -88,20 +89,17 @@ export default async function CoachInvitePage() {
       <CoachCodeCard code={profile?.coach_connection_code ?? null} />
 
       {profileIncomplete && (
-        <div className="mb-6 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/40 rounded-2xl p-4 text-sm text-amber-900 dark:text-amber-200 flex items-start gap-3">
-          <span aria-hidden="true" className="mt-0.5">👋</span>
-          <p>
-            Clients see your profile when they get your invite.{" "}
-            {!profile?.avatar_r2_key && !profile?.short_bio?.trim()
-              ? "Add a photo and short bio"
-              : !profile?.avatar_r2_key
-                ? "Add a photo"
-                : "Add a short bio"}{" "}
-            so the invitation lands with a face and a few words.{" "}
-            <Link href="/coach/settings" className="underline font-semibold">Finish your profile →</Link>
-            <span className="block text-xs text-amber-700 mt-1">You can still invite clients now — this is just a suggestion.</span>
-          </p>
-        </div>
+        <Alert variant="warning" icon={<span aria-hidden="true">👋</span>} className="mb-6">
+          Clients see your profile when they get your invite.{" "}
+          {!profile?.avatar_r2_key && !profile?.short_bio?.trim()
+            ? "Add a photo and short bio"
+            : !profile?.avatar_r2_key
+              ? "Add a photo"
+              : "Add a short bio"}{" "}
+          so the invitation lands with a face and a few words.{" "}
+          <Link href="/coach/settings" className="underline font-semibold">Finish your profile →</Link>
+          <span className="block text-xs text-warning mt-1">You can still invite clients now — this is just a suggestion.</span>
+        </Alert>
       )}
 
       <section className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-6 mb-6">

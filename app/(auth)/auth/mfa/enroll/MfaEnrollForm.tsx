@@ -6,6 +6,7 @@ import { createClient } from "@/lib/auth/client";
 import RecoveryCodesDisplay from "@/components/auth/RecoveryCodesDisplay";
 import { Skeleton } from "@/components/ui/skeleton";
 import Button from "@/components/ui/Button";
+import Alert from "@/components/ui/Alert";
 import { issueRecoveryCodesAction } from "./actions";
 import { logClientError } from "@/lib/log-client";
 
@@ -189,9 +190,7 @@ export default function MfaEnrollForm({ next }: { next: string }) {
   if (error && !factorId) {
     return (
       <div className="space-y-4">
-        <p role="alert" className="text-sm text-rose-600 bg-rose-50 border border-rose-200 rounded-xl px-4 py-3">
-          {error}
-        </p>
+        <Alert variant="danger">{error}</Alert>
         <Button
           type="button"
           variant="primary"
@@ -269,9 +268,7 @@ export default function MfaEnrollForm({ next }: { next: string }) {
       </div>
 
       {error && (
-        <p className="text-sm text-rose-600 bg-rose-50 border border-rose-200 rounded-xl px-4 py-3">
-          {error}
-        </p>
+        <Alert variant="danger">{error}</Alert>
       )}
 
       <Button

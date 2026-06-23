@@ -7,6 +7,7 @@ import { regenerateRecoveryCodesAction } from "./recovery-codes-actions";
 import { removeAuthenticatorAction } from "./mfa-actions";
 import { useFocusTrap } from "@/lib/hooks/useFocusTrap";
 import Button from "@/components/ui/Button";
+import Alert from "@/components/ui/Alert";
 
 interface Props {
   enrolled:           boolean;
@@ -133,9 +134,7 @@ export default function MfaPanel({ enrolled, unusedRecoveryCount = 0 }: Props) {
       </div>
 
       {error && (
-        <p role="alert" className="mt-3 text-sm text-rose-600 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/40 rounded-xl px-4 py-3">
-          {error}
-        </p>
+        <Alert variant="danger" className="mt-3">{error}</Alert>
       )}
 
       {/* Recovery codes row — only shown when MFA is enrolled */}
@@ -195,13 +194,15 @@ export default function MfaPanel({ enrolled, unusedRecoveryCount = 0 }: Props) {
               get 8 new codes — save them somewhere safe.
             </p>
             <div className="flex gap-3">
-              <button
+              <Button
                 type="button"
+                variant="neutral"
+                size="sm"
+                fullWidth
                 onClick={() => setConfirmRegen(false)}
-                className="flex-1 px-4 py-2.5 rounded-xl border border-stone-200 dark:border-white/5 text-sm font-semibold text-gray-600 dark:text-ink-50/80 hover:bg-stone-50 dark:hover:bg-ink-750 transition-colors"
               >
                 Cancel
-              </button>
+              </Button>
               <Button
                 type="button"
                 variant="primary"
@@ -235,13 +236,15 @@ export default function MfaPanel({ enrolled, unusedRecoveryCount = 0 }: Props) {
               Two-factor authentication is required on your account. We&apos;ll remove your current authenticator and take you straight to setting up a new one — have your new device ready. You&apos;ll get a fresh set of recovery codes too.
             </p>
             <div className="flex gap-3">
-              <button
+              <Button
                 type="button"
+                variant="neutral"
+                size="sm"
+                fullWidth
                 onClick={() => { setConfirmReplace(false); triggerRef.current?.focus(); }}
-                className="flex-1 px-4 py-2.5 rounded-xl border border-stone-200 dark:border-white/5 text-sm font-semibold text-gray-600 dark:text-ink-50/80 hover:bg-stone-50 dark:hover:bg-ink-750 transition-colors"
               >
                 Cancel
-              </button>
+              </Button>
               <Button
                 type="button"
                 variant="primary"

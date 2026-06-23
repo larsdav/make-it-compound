@@ -15,6 +15,7 @@ import CoachSetupChecklist from "@/components/coach/CoachSetupChecklist";
 import CoachOnboardingChecklist from "@/components/coach/CoachOnboardingChecklist";
 import PageShell from "@/components/app/PageShell";
 import PageHeader from "@/components/app/PageHeader";
+import Alert from "@/components/ui/Alert";
 
 export const metadata: Metadata = {
   title: "Coach · Dashboard",
@@ -279,10 +280,10 @@ export default async function CoachDashboardPage() {
       </div>
 
       {limit.pct >= 0.8 && limit.limit > 0 && (
-        <div className="mb-6 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/40 rounded-2xl p-4 text-sm text-amber-900 dark:text-amber-200">
+        <Alert variant="warning" className="mb-6">
           You&apos;ve used {limit.active} of {limit.limit} client slots ({Math.round(limit.pct * 100)}%).{" "}
           <Link href="/coach/settings?tab=billing" className="underline font-semibold">Upgrade plan</Link>
-        </div>
+        </Alert>
       )}
 
       {enrichedRows.length === 0 ? (

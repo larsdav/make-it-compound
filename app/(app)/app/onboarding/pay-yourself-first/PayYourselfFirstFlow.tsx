@@ -18,6 +18,7 @@ import { logClientError } from "@/lib/log-client";
 import { GENERIC_ERRORS } from "@/lib/errors/messages";
 import { fmtCentsRound } from "@/lib/format";
 import Button from "@/components/ui/Button";
+import Alert from "@/components/ui/Alert";
 import type { PayYourselfFirstSetupStateResponse, PayYourselfFirstTargetTypeWire } from "@/schemas/api/responses";
 
 const STEPS = ["Accounts", "Income", "Savings", "Summary"] as const;
@@ -396,10 +397,10 @@ export default function PayYourselfFirstFlow({
 
           {/* Gentle nudge (not a blocker) when the target is under 10% */}
           {targetPctOfIncome !== null && targetPctOfIncome < 10 && (
-            <p className="text-xs text-amber-800 dark:text-brand-gold-light rounded-xl bg-amber-50 dark:bg-ink-750 border border-amber-200 dark:border-white/8 p-3 mb-4">
+            <Alert variant="warning" className="mb-4">
               Most financial coaches suggest saving at least 10% of income. You can adjust this
               anytime from your settings.
-            </p>
+            </Alert>
           )}
 
           {coachConnected && (

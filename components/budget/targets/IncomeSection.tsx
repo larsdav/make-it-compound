@@ -9,6 +9,7 @@ import type { BudgetMethodWire } from "@/schemas/api/responses";
 import { parseDollarsToCents, centsToDollarInput } from "./currency";
 import { notifyTargetsSaved } from "./targets-refresh";
 import Button from "@/components/ui/Button";
+import Alert from "@/components/ui/Alert";
 
 /**
  * The shared "Income" card at the top of /app/settings/budget (Gap 13) —
@@ -144,10 +145,10 @@ export default function IncomeSection({
         </div>
       )}
       {showZbHint && (
-        <p className="mt-3 text-sm text-amber-800 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/40 rounded-xl px-4 py-3 leading-relaxed">
+        <Alert variant="warning" className="mt-3">
           Your income changed. Your category budgets are unchanged — review them to make sure
           every dollar is still assigned.
-        </p>
+        </Alert>
       )}
     </div>
   );

@@ -77,13 +77,14 @@ export default function PasswordPanel({ hasPassword }: { hasPassword: boolean })
       </p>
 
       {!open ? (
-        <button
+        <Button
           type="button"
+          variant="neutral"
+          size="sm"
           onClick={() => setOpen(true)}
-          className="px-4 py-2.5 min-h-[44px] rounded-xl border border-stone-300 dark:border-white/10 text-sm font-semibold text-gray-700 dark:text-ink-50/80 hover:bg-stone-50 dark:hover:bg-ink-750 transition-colors"
         >
           {hasPassword ? "Change password" : "Set a password"}
-        </button>
+        </Button>
       ) : (
         <div className="space-y-3 max-w-sm">
           {hasPassword && (

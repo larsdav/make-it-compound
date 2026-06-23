@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import type { BudgetMethodWire, BudgetMethodChangeResponse } from "@/schemas/api/responses";
 import Button from "@/components/ui/Button";
+import Alert from "@/components/ui/Alert";
 
 interface MethodOption {
   method:      BudgetMethodWire;
@@ -124,13 +125,11 @@ export default function BudgetMethodChanger({
       </div>
 
       {selectedOption && (
-        <div className="rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/40 px-4 py-3">
-          <p className="text-sm text-amber-800 dark:text-amber-200 leading-relaxed">
-            Switching methods will archive your current{" "}{currentMethodName}{" "}setup. Your
-            transaction history stays intact. If you switch back later, we&apos;ll offer to
-            restore your previous setup.
-          </p>
-        </div>
+        <Alert variant="warning">
+          Switching methods will archive your current{" "}{currentMethodName}{" "}setup. Your
+          transaction history stays intact. If you switch back later, we&apos;ll offer to
+          restore your previous setup.
+        </Alert>
       )}
 
       <div className="flex flex-wrap items-center gap-3">

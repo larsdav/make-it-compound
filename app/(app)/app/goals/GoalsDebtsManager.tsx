@@ -16,6 +16,7 @@ import { resolveDebtBalanceCents, calcDebtPayoff } from "@/lib/debts";
 import LedgerHistory from "@/components/app/LedgerHistory";
 import AutoLinkPanel from "@/components/app/AutoLinkPanel";
 import Button from "@/components/ui/Button";
+import Alert from "@/components/ui/Alert";
 import type { TransactionLink } from "@/lib/transaction-links";
 
 function celebrate(name: string) {
@@ -747,9 +748,7 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
   return (
     <div className="space-y-8">
       {serverError && (
-        <p className="text-sm text-rose-600 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/40 rounded-xl px-4 py-3" role="alert">
-          {serverError}
-        </p>
+        <Alert variant="danger">{serverError}</Alert>
       )}
 
       {/* ── Goals ── */}

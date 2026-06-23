@@ -115,14 +115,15 @@ export default function SuggestionBanner({ merchantLabel, categoryName, category
         >
           {pending ? "Applying…" : "Apply to all"}
         </Button>
-        <button
+        <Button
           type="button"
+          variant="neutral"
           onClick={dismiss}
           aria-label="Dismiss suggestion"
-          className="px-3 py-1.5 rounded-lg bg-white dark:bg-ink-800 border border-stone-200 dark:border-white/5 text-xs font-medium text-gray-500 hover:bg-stone-50 dark:hover:bg-ink-750 transition-colors min-h-[36px]"
+          className="px-3 py-1.5 rounded-lg text-xs min-h-[36px]"
         >
           Dismiss
-        </button>
+        </Button>
       </div>
     </div>
   );

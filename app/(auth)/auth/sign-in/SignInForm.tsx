@@ -6,6 +6,7 @@ import { requestMagicLink } from "./actions";
 import { logClientError } from "@/lib/log-client";
 import Input from "@/components/ui/Input";
 import Button from "@/components/ui/Button";
+import Alert from "@/components/ui/Alert";
 
 /**
  * Sign-in — magic-link flow. Earlier this form ran a 6-digit OTP code
@@ -135,9 +136,7 @@ export default function SignInForm({
         />
 
         {errorMsg && (
-          <p className="text-sm text-rose-600 bg-rose-50 border border-rose-200 rounded-xl px-4 py-3" role="alert">
-            {errorMsg}
-          </p>
+          <Alert variant="danger">{errorMsg}</Alert>
         )}
 
         {siteKey && (
@@ -188,9 +187,7 @@ export default function SignInForm({
       />
 
       {status === "error" && errorMsg && (
-        <p className="text-sm text-rose-600 bg-rose-50 border border-rose-200 rounded-xl px-4 py-3" role="alert">
-          {errorMsg}
-        </p>
+        <Alert variant="danger">{errorMsg}</Alert>
       )}
 
       {siteKey && (

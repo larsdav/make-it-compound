@@ -6,6 +6,7 @@ import { requestInviteMagicLink } from "./actions";
 import { logClientError } from "@/lib/log-client";
 import Checkbox from "@/components/ui/Checkbox";
 import Button from "@/components/ui/Button";
+import Alert from "@/components/ui/Alert";
 
 /**
  * Coach client / household invite acceptance — magic-link flow.
@@ -95,9 +96,7 @@ export default function AcceptInviteForm({
 
       <form onSubmit={handleSubmit} className="space-y-4">
         {status === "error" && errorMsg && (
-          <p className="text-sm text-rose-600 bg-rose-50 border border-rose-200 rounded-xl px-4 py-3">
-            {errorMsg}
-          </p>
+          <Alert variant="danger">{errorMsg}</Alert>
         )}
         {siteKey && (
           <Turnstile

@@ -7,6 +7,7 @@ import { createPlannedEvent, deletePlannedEvent } from "./actions";
 import PageShell from "@/components/app/PageShell";
 import PageHeader from "@/components/app/PageHeader";
 import Button from "@/components/ui/Button";
+import Alert from "@/components/ui/Alert";
 import Input from "@/components/ui/Input";
 import Select from "@/components/ui/Select";
 import { useFocusTrap } from "@/lib/hooks/useFocusTrap";
@@ -163,14 +164,10 @@ export function ForecastClient({ payload }: { payload: ForecastPayload }) {
         description="12-week projection based on your recurring bills, typical spending, and current liquid balance."
       />
 
-      <div className="flex items-start gap-2 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 px-4 py-3 text-xs text-amber-800 dark:text-amber-200">
-        <span className="shrink-0 mt-0.5" aria-hidden="true">⚠️</span>
-        <p>
-          <strong>Planning tool only — not a financial guarantee.</strong>{" "}
-          Projections depend on your spending patterns holding steady and your account data being fully synced.
-          Actual results will vary. Do not make major financial decisions based solely on this forecast.
-        </p>
-      </div>
+      <Alert variant="warning" title="Planning tool only — not a financial guarantee.">
+        Projections depend on your spending patterns holding steady and your account data being fully synced.
+        Actual results will vary. Do not make major financial decisions based solely on this forecast.
+      </Alert>
 
       {/* Summary strip — 2-col on mobile, 4-col on sm+ */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">

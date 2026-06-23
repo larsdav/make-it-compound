@@ -7,6 +7,7 @@ import { logClientError } from "@/lib/log-client";
 import Input from "@/components/ui/Input";
 import Textarea from "@/components/ui/Textarea";
 import Button from "@/components/ui/Button";
+import Alert from "@/components/ui/Alert";
 
 export default function InviteForm() {
   const [status, setStatus] = useState<"idle" | "sending" | "sent" | "error">("idle");
@@ -61,15 +62,9 @@ export default function InviteForm() {
         placeholder="Quick note to your client — included in the invitation email."
       />
 
-      {error && (
-        <p className="text-sm text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/40 rounded-xl px-4 py-3" role="alert">
-          {error}
-        </p>
-      )}
+      {error && <Alert variant="danger">{error}</Alert>}
       {status === "sent" && (
-        <p className="text-sm text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900/50 rounded-xl px-4 py-3">
-          Invitation sent. It expires in 7 days.
-        </p>
+        <Alert variant="success">Invitation sent. It expires in 7 days.</Alert>
       )}
 
       <Button type="submit" variant="primary" loading={status === "sending"}>

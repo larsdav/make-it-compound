@@ -11,6 +11,7 @@ import { ResumeSubscriptionButton } from "./CancelSubscriptionFlow";
 import { AnnualUpsellBanner } from "@/components/app/AnnualUpsellBanner";
 import { getUserHousehold, getHouseholdMembers } from "@/lib/household";
 import { getSponsorshipForClient } from "@/lib/coach/sponsorship";
+import Alert from "@/components/ui/Alert";
 
 export const metadata: Metadata = {
   title: "Billing",
@@ -290,46 +291,48 @@ export default async function BillingPage({
       )}
 
       {checkout === "success" && (
-        <div className="bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900/50 rounded-xl px-4 py-3 text-sm text-emerald-800 dark:text-emerald-200">
+        <Alert variant="success">
           Checkout complete — thanks! Your subscription is being activated.
-        </div>
+        </Alert>
       )}
       {checkout === "cancelled" && (
-        <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/40 rounded-xl px-4 py-3 text-sm text-amber-800 dark:text-amber-200">
+        <Alert variant="warning">
           Checkout was cancelled. You can start again any time.
-        </div>
+        </Alert>
       )}
 
       {sub?.status === "past_due" && (
-        <div className="bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/40 rounded-xl px-4 py-3 text-sm text-rose-800 dark:text-rose-200">
+        <Alert variant="danger">
           Your most recent payment didn&apos;t go through. Update your payment method below to keep your account active.
-        </div>
+        </Alert>
       )}
 
       {isTrialExpired && (
-        <div className="bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/40 rounded-xl px-4 py-3 text-sm text-rose-800 dark:text-rose-200">
+        <Alert variant="danger">
           Your free trial ended{trialEndsAtFormatted ? ` on ${trialEndsAtFormatted}` : ""}, so
           your access is paused. Subscribe below to pick up right where you left off — your data
           and setup are still here.
-        </div>
+        </Alert>
       )}
 
       {sub?.status === "paused" && (
-        <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/40 rounded-xl px-4 py-3 text-sm text-amber-800 dark:text-amber-200 space-y-3">
-          <p>
-            Your subscription is <strong>paused</strong> — you&apos;re not being billed, and
-            your data is kept safe. Resume any time to get back in.
-          </p>
-          <ResumeSubscriptionButton />
-        </div>
+        <Alert variant="warning">
+          <div className="space-y-3">
+            <p>
+              Your subscription is <strong>paused</strong> — you&apos;re not being billed, and
+              your data is kept safe. Resume any time to get back in.
+            </p>
+            <ResumeSubscriptionButton />
+          </div>
+        </Alert>
       )}
 
       {isPendingCancellation && (
-        <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/40 rounded-xl px-4 py-3 text-sm text-amber-800 dark:text-amber-200">
+        <Alert variant="warning">
           Your subscription is set to cancel{endsAtFormatted ? ` on ${endsAtFormatted}` : " at the end of the billing period"} and
           won&apos;t renew. You keep full access until then. Changed your mind? Use{" "}
           <span className="font-semibold">Manage Billing</span> below to resume.
-        </div>
+        </Alert>
       )}
 
       {/* Current plan */}

@@ -164,13 +164,15 @@ export function HouseholdMembersPanel({ currentUserId, isOwner, members }: Props
                   Leave this household? You&apos;ll keep your own data, but lose the shared budget view
                   and coverage under the owner&apos;s plan.
                 </p>
-                <button
+                <Button
+                  variant="destructive"
+                  size="sm"
                   onClick={leaveHousehold}
+                  loading={leaving}
                   disabled={leaving}
-                  className="px-3 py-2 rounded-xl text-xs font-semibold bg-rose-600 text-white hover:bg-rose-700 transition-colors disabled:opacity-50 min-h-[36px]"
                 >
                   {leaving ? "Leaving…" : "Yes, leave household"}
-                </button>
+                </Button>
                 <button
                   onClick={() => setConfirmLeave(false)}
                   disabled={leaving}

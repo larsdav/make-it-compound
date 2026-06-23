@@ -18,6 +18,7 @@ import {
 } from "@/app/(coach)/coach/clients/[id]/sponsorship.actions";
 import type { CoachSeatUsageResponse } from "@/schemas/api/responses";
 import Button from "@/components/ui/Button";
+import Alert from "@/components/ui/Alert";
 
 interface Props {
   customerId:       string;
@@ -98,17 +99,16 @@ export default function SponsorshipPanel({ customerId, initialSponsored, initial
       </p>
 
       {overWouldBill && !confirming && (
-        <p className="text-xs text-amber-700 dark:text-gold-light bg-amber-50 dark:bg-ink-750 border border-amber-200 dark:border-white/5 rounded-lg px-3 py-2 mb-3">
+        <Alert variant="warning" className="mb-3">
           {usage.overageBlockedByTrial
             ? "Your included seats are full. You can sponsor additional seats once your trial converts to a paid plan."
             : `Your included seats are full — sponsoring this client adds a seat at $${usage.overageUnitUsd}/mo to your subscription.`}
-        </p>
+        </Alert>
       )}
 
       {!readOnly && confirming && (
-        <div className="mb-3 rounded-lg border border-amber-200 dark:border-white/10 bg-amber-50 dark:bg-ink-750 px-3 py-3">
-          <p className="text-xs font-semibold text-amber-800 dark:text-gold-light mb-1">Add a paid seat?</p>
-          <p className="text-xs text-amber-700 dark:text-ink-50/80 leading-relaxed mb-3">
+        <Alert variant="warning" className="mb-3" title="Add a paid seat?">
+          <p className="leading-relaxed mb-3">
             This adds a ${usage.overageUnitUsd}/mo seat to your existing subscription — no separate
             checkout. The prorated amount for the rest of this billing period is charged now, then it
             renews at the new total each month. Stop sponsoring anytime to remove it.
@@ -124,16 +124,17 @@ export default function SponsorshipPanel({ customerId, initialSponsored, initial
             >
               {pending ? "Adding…" : `Add seat · $${usage.overageUnitUsd}/mo`}
             </Button>
-            <button
+            <Button
               type="button"
+              variant="neutral"
+              size="sm"
               onClick={() => setConfirming(false)}
               disabled={pending}
-              className="px-4 min-h-[44px] rounded-xl text-sm font-semibold border border-stone-300 dark:border-white/10 text-gray-700 dark:text-ink-50/80 hover:bg-stone-50 dark:hover:bg-ink-700 disabled:opacity-50"
             >
               Cancel
-            </button>
+            </Button>
           </div>
-        </div>
+        </Alert>
       )}
 
       {!readOnly && !confirming && (

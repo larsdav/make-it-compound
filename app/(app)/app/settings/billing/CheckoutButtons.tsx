@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import Alert from "@/components/ui/Alert";
+import Button from "@/components/ui/Button";
 
 export default function CheckoutButtons() {
   const [busy, setBusy] = useState<"monthly" | "annual" | null>(null);
@@ -34,14 +36,15 @@ export default function CheckoutButtons() {
   return (
     <div>
       <div className="flex flex-col sm:flex-row gap-3">
-        <button
+        <Button
           type="button"
+          variant="neutral"
           onClick={() => checkout("monthly")}
           disabled={busy !== null}
-          className="flex-1 px-4 py-3 bg-stone-100 text-brand-black rounded-xl text-sm font-semibold hover:bg-stone-200 transition-colors disabled:opacity-50"
+          className="flex-1"
         >
           {busy === "monthly" ? "Opening checkout…" : "Subscribe monthly · $12/mo"}
-        </button>
+        </Button>
         <button
           type="button"
           onClick={() => checkout("annual")}
@@ -52,7 +55,9 @@ export default function CheckoutButtons() {
         </button>
       </div>
       {error && (
-        <p className="mt-2 text-xs text-rose-600" role="alert">{error}</p>
+        <div className="mt-2">
+          <Alert variant="danger">{error}</Alert>
+        </div>
       )}
     </div>
   );

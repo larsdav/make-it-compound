@@ -6,6 +6,7 @@ import { createClient } from "@/lib/auth/client";
 import { markMfaVerifiedAction } from "./actions";
 import { logClientError } from "@/lib/log-client";
 import Button from "@/components/ui/Button";
+import Alert from "@/components/ui/Alert";
 
 export default function MfaVerifyForm({ next }: { next: string }) {
   const router = useRouter();
@@ -103,9 +104,7 @@ export default function MfaVerifyForm({ next }: { next: string }) {
       </div>
 
       {error && (
-        <p className="text-sm text-rose-600 bg-rose-50 border border-rose-200 rounded-xl px-4 py-3">
-          {error}
-        </p>
+        <Alert variant="danger">{error}</Alert>
       )}
 
       <Button

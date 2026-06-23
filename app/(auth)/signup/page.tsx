@@ -4,6 +4,7 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { sha256Hex } from "@/lib/crypto";
 import { signupsEnabled } from "@/lib/signups";
 import SignupForm from "./SignupForm";
+import Alert from "@/components/ui/Alert";
 import { PRICE_MONTHLY_USD, PRICE_ANNUAL_USD, TRIAL_DAYS } from "@/app/(main)/_home/pricing-constants";
 
 export const metadata: Metadata = {
@@ -124,9 +125,9 @@ export default async function SignupPage({
         </p>
 
         {invitePreview?.invalid && (
-          <p className="text-sm text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-4 py-3 mb-4">
+          <Alert variant="danger" className="mb-4">
             {invitePreview.invalid} You can still sign up — you&apos;ll just need to ask your coach for a new invitation.
-          </p>
+          </Alert>
         )}
 
         {invitePreview && !invitePreview.invalid && invitePreview.personalMessage && (

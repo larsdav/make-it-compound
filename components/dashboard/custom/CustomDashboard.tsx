@@ -20,6 +20,7 @@ import PickerOptions from "@/components/app/PickerOptions";
 import { recordRecentPick } from "@/lib/ui/category-sort";
 import TemplateUnavailable from "@/components/errors/TemplateUnavailable";
 import BucketTransactionsSheet from "@/components/budget/BucketTransactionsSheet";
+import Alert from "@/components/ui/Alert";
 import type { CustomColorRampWire, CustomSummaryResponse } from "@/schemas/api/responses";
 
 /** Design-system ramp → Tailwind families (matches the coach builder). */
@@ -211,13 +212,11 @@ export default function CustomDashboard() {
       {/* Coach-template divergence (Gap 11) — informational only: the
           snapshot keeps working; never block the dashboard on staleness. */}
       {(data.staleBucketCount ?? 0) > 0 && (
-        <div className="rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/40 px-4 py-3 mb-4">
-          <p className="text-sm text-amber-800 dark:text-amber-200 leading-relaxed">
-            Your coach has updated their budget template since your setup. Your buckets
-            still work as-is — ask your coach about moving to the latest version when
-            you next talk.
-          </p>
-        </div>
+        <Alert variant="warning" className="mb-4">
+          Your coach has updated their budget template since your setup. Your buckets
+          still work as-is — ask your coach about moving to the latest version when
+          you next talk.
+        </Alert>
       )}
 
       {/* Bucket cards (layout adapts to bucket count) */}

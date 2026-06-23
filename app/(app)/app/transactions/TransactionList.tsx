@@ -10,6 +10,7 @@ import { recordRecentCategory } from "@/lib/ui/category-sort";
 import Input from "@/components/ui/Input";
 import Select from "@/components/ui/Select";
 import Button from "@/components/ui/Button";
+import Alert from "@/components/ui/Alert";
 import {
   createTransaction,
   bulkUpdateTransactionCategory,
@@ -325,14 +326,11 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
 
       {/* Add Transaction form */}
       {showAddForm && accounts.length === 0 && (
-        <div className="bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-2xl p-5 mb-4 text-sm text-amber-900 dark:text-amber-200">
-          <p className="font-semibold mb-1">Add an Account First</p>
-          <p className="leading-relaxed">
-            Transactions have to live inside an account. Open{" "}
-            <Link href="/app/accounts" className="underline font-medium hover:text-amber-700">Accounts</Link>{" "}
-            to add a checking, savings, or credit card account — then come back and the form will let you save.
-          </p>
-        </div>
+        <Alert variant="warning" title="Add an Account First" className="mb-4">
+          Transactions have to live inside an account. Open{" "}
+          <Link href="/app/accounts" className="underline font-medium hover:text-amber-700">Accounts</Link>{" "}
+          to add a checking, savings, or credit card account — then come back and the form will let you save.
+        </Alert>
       )}
       {showAddForm && accounts.length > 0 && (
         <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm dark:shadow-none p-5 mb-4 border border-brand-green/20">
@@ -479,14 +477,15 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
           >
             {bulkExcluding ? "Marking…" : "Mark one-off"}
           </button>
-          <button
+          <Button
             type="button"
+            variant="destructive"
+            size="sm"
             onClick={handleBulkDelete}
             disabled={bulkDeleting}
-            className="flex items-center gap-1.5 px-3.5 py-1.5 bg-rose-500 text-white rounded-xl text-sm font-semibold hover:bg-rose-600 transition-colors disabled:opacity-50"
           >
             {bulkDeleting ? "Deleting…" : "Delete"}
-          </button>
+          </Button>
           <button
             type="button"
             onClick={() => setSelectedIds(new Set())}

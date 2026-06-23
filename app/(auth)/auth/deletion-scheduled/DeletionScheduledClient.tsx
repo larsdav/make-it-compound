@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Button from "@/components/ui/Button";
+import Alert from "@/components/ui/Alert";
 
 interface Props {
   email:           string;
@@ -72,9 +73,7 @@ export default function DeletionScheduledClient({ email, daysLeft, formattedDate
         </p>
 
         {error && (
-          <p className="mb-4 text-xs text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/40 rounded-xl px-3 py-2" role="alert">
-            {error}
-          </p>
+          <Alert variant="danger" className="mb-4 text-left">{error}</Alert>
         )}
 
         <div className="space-y-2">
@@ -88,14 +87,15 @@ export default function DeletionScheduledClient({ email, daysLeft, formattedDate
           >
             {busy === "cancel" ? "Canceling…" : "Cancel deletion and keep my account"}
           </Button>
-          <button
+          <Button
             type="button"
+            variant="neutral"
+            fullWidth
             onClick={signOut}
             disabled={busy !== null}
-            className="w-full py-2.5 border border-stone-200 dark:border-white/5 rounded-xl text-sm font-medium text-gray-500 dark:text-ink-50/65 hover:border-stone-300 dark:hover:border-white/15 transition-colors disabled:opacity-50"
           >
             {busy === "signout" ? "Signing out…" : "Sign Out and Continue with Deletion"}
-          </button>
+          </Button>
         </div>
 
         <p className="text-xs text-gray-400 mt-6 leading-relaxed">

@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { requestExport } from "./data-export-actions";
 import Select from "@/components/ui/Select";
 import Button from "@/components/ui/Button";
+import Alert from "@/components/ui/Alert";
 
 interface RecentExport {
   id:           string;
@@ -93,16 +94,12 @@ export default function DataExportPanel({ email, recentExports }: Props) {
       </div>
 
       {message && (
-        <p
-          role={message.kind === "error" ? "alert" : "status"}
-          className={
-            message.kind === "error"
-              ? "text-xs text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/40 rounded-xl px-3 py-2 mb-4"
-              : "text-xs text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900/40 rounded-xl px-3 py-2 mb-4"
-          }
+        <Alert
+          variant={message.kind === "error" ? "danger" : "success"}
+          className="mb-4"
         >
           {message.text}
-        </p>
+        </Alert>
       )}
 
       {recentExports.length > 0 && (

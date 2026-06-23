@@ -4,6 +4,7 @@ import { useState } from "react";
 import { reacceptLegal } from "./actions";
 import { logClientError } from "@/lib/log-client";
 import Button from "@/components/ui/Button";
+import Alert from "@/components/ui/Alert";
 import Checkbox from "@/components/ui/Checkbox";
 
 /**
@@ -47,11 +48,7 @@ export default function ReacceptForm({ docLabels }: { docLabels: string[] }) {
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
-      {error && (
-        <p className="text-sm text-rose-600 bg-rose-50 border border-rose-200 rounded-xl px-4 py-3" role="alert">
-          {error}
-        </p>
-      )}
+      {error && <Alert variant="danger">{error}</Alert>}
       <Checkbox
         checked={accepted}
         onChange={(e) => { setAccepted(e.target.checked); setError(null); }}

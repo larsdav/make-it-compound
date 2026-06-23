@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Turnstile } from "@marsidev/react-turnstile";
 import Input from "@/components/ui/Input";
 import Button from "@/components/ui/Button";
+import Alert from "@/components/ui/Alert";
 
 export default function CoachConnectForm() {
   const router = useRouter();
@@ -60,9 +61,7 @@ export default function CoachConnectForm() {
       />
 
       {error && (
-        <p className="text-xs text-rose-600 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/40 rounded-xl px-3 py-2" role="alert">
-          {error}
-        </p>
+        <Alert variant="danger">{error}</Alert>
       )}
 
       {siteKey && (

@@ -4,10 +4,10 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/auth/server";
 import { getCoachInsights } from "@/lib/coach/insights";
 import HelpHint from "@/components/ui/HelpHint";
+import Alert from "@/components/ui/Alert";
 import PageShell from "@/components/app/PageShell";
 import PageHeader from "@/components/app/PageHeader";
 import { fmtCentsRound } from "@/lib/format";
-import type { ReactNode } from "react";
 
 export const metadata: Metadata = {
   title: "Coach · Insights",
@@ -130,23 +130,21 @@ export default async function CoachInsightsPage() {
 
           {/* Re-auth alerts (high-priority, full width) */}
           {insights.clientsNeedingReauth > 0 && (
-            <div
-              className="bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900 rounded-2xl p-5 mb-6"
-              role="alert"
+            <Alert
+              variant="danger"
+              className="mb-6"
+              title={`${insights.clientsNeedingReauth} client${insights.clientsNeedingReauth === 1 ? "" : "s"} need to reconnect their bank.`}
             >
-              <p className="text-sm font-semibold text-rose-900 dark:text-rose-200">
-                {insights.clientsNeedingReauth} client{insights.clientsNeedingReauth === 1 ? "" : "s"} need to reconnect their bank.
-              </p>
-              <p className="text-xs text-rose-700 dark:text-rose-300 mt-1">
+              <p>
                 Until they re-auth, their transaction data is stale. Use the per-client view to nudge.
               </p>
               <Link
                 href="/coach?filter=needs_attention"
-                className="inline-block mt-3 text-xs font-semibold text-rose-900 dark:text-rose-200 underline"
+                className="inline-block mt-3 font-semibold underline"
               >
                 View Affected Clients →
               </Link>
-            </div>
+            </Alert>
           )}
 
           {/* Top merchants across all clients */}

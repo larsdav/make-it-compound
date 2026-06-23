@@ -16,6 +16,7 @@
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { fmtCentsRound } from "@/lib/format";
+import Alert from "@/components/ui/Alert";
 import type {
   CoachCustomTemplateResponse,
   CustomColorRampWire,
@@ -288,9 +289,9 @@ export default function CustomTemplateBuilder({ initialTemplate }: { initialTemp
           </button>
         </div>
         {!isActive && initialTemplate && (
-          <p className="text-xs text-amber-700 dark:text-brand-gold-light rounded-xl bg-amber-50 dark:bg-ink-750 border border-amber-200 dark:border-white/8 p-3">
+          <Alert variant="warning">
             While inactive, new clients can&apos;t be onboarded onto your custom method. Existing clients are unaffected.
-          </p>
+          </Alert>
         )}
 
         {/* Validation + warnings */}
@@ -312,16 +313,13 @@ export default function CustomTemplateBuilder({ initialTemplate }: { initialTemp
 
         {/* Removing buckets clients use — explicit confirm (Gap 11) */}
         {removalWarnings !== null && (
-          <div className="rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/40 p-4 space-y-3" role="alert">
-            <p className="text-sm font-semibold text-amber-800 dark:text-amber-200">
-              Clients are still using buckets you&apos;re removing
-            </p>
+          <Alert variant="warning" role="alert" title="Clients are still using buckets you're removing">
             <ul className="space-y-1">
               {removalWarnings.map((w) => (
-                <li key={w} className="text-xs text-amber-800 dark:text-amber-200 leading-relaxed">• {w}</li>
+                <li key={w} className="leading-relaxed">• {w}</li>
               ))}
             </ul>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 mt-3">
               <button
                 type="button"
                 onClick={() => void save(true)}
@@ -339,7 +337,7 @@ export default function CustomTemplateBuilder({ initialTemplate }: { initialTemp
                 Cancel
               </button>
             </div>
-          </div>
+          </Alert>
         )}
 
         <div className="flex items-center gap-2 pt-1">

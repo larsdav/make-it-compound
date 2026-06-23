@@ -4,6 +4,8 @@ import { useState, useTransition, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { revokeSessionAction, revokeAllOtherSessionsAction } from "./sessions-actions";
 import { useFocusTrap } from "@/lib/hooks/useFocusTrap";
+import Button from "@/components/ui/Button";
+import Alert from "@/components/ui/Alert";
 
 /**
  * Returns false during SSR + the first client render, true thereafter.
@@ -148,9 +150,7 @@ export default function SessionsPanel({ sessions }: { sessions: SessionRow[] }) 
       )}
 
       {error && (
-        <p role="alert" className="mt-3 text-sm text-rose-600 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/40 rounded-xl px-4 py-3">
-          {error}
-        </p>
+        <Alert variant="danger" className="mt-3">{error}</Alert>
       )}
 
       {confirmAll && (
@@ -170,21 +170,26 @@ export default function SessionsPanel({ sessions }: { sessions: SessionRow[] }) 
               to sign back in. Your current session stays active.
             </p>
             <div className="flex gap-3">
-              <button
+              <Button
                 type="button"
+                variant="neutral"
+                size="sm"
+                fullWidth
                 onClick={() => setConfirmAll(false)}
-                className="flex-1 px-4 py-2.5 rounded-xl border border-stone-200 dark:border-white/5 text-sm font-semibold text-gray-600 dark:text-ink-50/80 hover:bg-stone-50 dark:hover:bg-ink-750 transition-colors"
               >
                 Cancel
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
+                variant="destructive"
+                size="sm"
+                fullWidth
                 onClick={handleRevokeAllOthers}
+                loading={isPending}
                 disabled={isPending}
-                className="flex-1 px-4 py-2.5 rounded-xl bg-rose-600 text-white text-sm font-semibold hover:bg-rose-700 transition-colors disabled:opacity-50"
               >
                 {isPending ? "Signing out…" : "Sign Out Everywhere"}
-              </button>
+              </Button>
             </div>
           </div>
         </div>

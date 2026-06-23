@@ -23,6 +23,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { fmtCentsRound } from "@/lib/format";
 import AIUnavailableCard from "@/components/errors/AIUnavailableCard";
+import Alert from "@/components/ui/Alert";
 import type {
   ClientBudgetMethodUpdateResponse,
   ClientBudgetSetupResponse,
@@ -821,10 +822,10 @@ function PayYourselfFirstDetailSection({
 
       {/* Coaching cue: consistent saver, ready for more structure */}
       {pyf.upgradeCue && (
-        <p className="text-xs text-brand-green dark:text-emerald-400 rounded-xl bg-brand-green/5 dark:bg-emerald-400/5 border border-brand-green/20 dark:border-emerald-400/20 p-3 mb-3">
+        <Alert variant="success" className="mb-3">
           {clientName ?? "This client"} has saved consistently for 2 months on Pay Yourself
           First. This may be a good time to introduce a more structured method.
-        </p>
+        </Alert>
       )}
 
       {/* Flagged transactions — the coach's agenda items */}
@@ -1039,11 +1040,11 @@ function CustomTemplateOverrideEditor({
 
   return (
     <div className="space-y-3">
-      <p className="text-xs text-amber-700 dark:text-brand-gold-light rounded-xl bg-amber-50 dark:bg-ink-750 border border-amber-200 dark:border-white/8 p-3">
+      <Alert variant="warning">
         Changes here apply to this client only — your template for everyone else stays the same.
         Their last 30 days of transactions will be re-sorted into the new buckets, and they&apos;ll be
         emailed about the update.
-      </p>
+      </Alert>
 
       {buckets.map((b) => (
         <div key={b.key} className="rounded-xl border border-stone-200 dark:border-white/5 p-3 space-y-2">
@@ -1288,12 +1289,12 @@ function BudgetMethodEditor({
           )}
 
           {methodChanged && setupComplete && (
-            <div className="rounded-xl bg-amber-50 dark:bg-ink-750 border border-amber-200 dark:border-white/8 p-3 mb-3">
-              <p className="text-xs text-amber-900 dark:text-brand-gold-light mb-2">
+            <Alert variant="warning" className="mb-3">
+              <p className="mb-2">
                 This client already completed setup under {METHOD_LABEL[detail.method] ?? detail.method}. Changing the
                 method will require them to redo their setup.
               </p>
-              <label className="flex items-center gap-2 text-xs font-semibold text-amber-900 dark:text-brand-gold-light">
+              <label className="flex items-center gap-2 font-semibold">
                 <input
                   type="checkbox"
                   checked={forceReset}
@@ -1302,7 +1303,7 @@ function BudgetMethodEditor({
                 />
                 Reset their setup now and email them to redo it
               </label>
-            </div>
+            </Alert>
           )}
 
           <div className="flex items-center gap-2">

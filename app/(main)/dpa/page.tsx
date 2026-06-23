@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import Alert from "@/components/ui/Alert";
 
 export const metadata: Metadata = {
   title: "Data Processing Agreement",
@@ -29,15 +30,15 @@ export default function DpaPage() {
       <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-12 lg:py-16">
         <div className="bg-white rounded-2xl shadow-sm p-8 lg:p-12">
           <div className="prose prose-slate max-w-none prose-headings:font-bold prose-headings:text-brand-black prose-a:text-brand-green prose-a:no-underline hover:prose-a:underline prose-strong:text-brand-black">
-            <p className="text-sm bg-warning-soft border border-gold/30 rounded-xl px-4 py-3 not-prose text-gold-deep">
-              <strong>Note:</strong> This DPA forms part of the{" "}
+            <Alert variant="warning" title="Note" className="not-prose">
+              This DPA forms part of the{" "}
               <Link href="/terms" className="underline">Terms &amp; Conditions</Link>{" "}
               and applies whenever you, as a coach, connect a client to your Compound dashboard. A counter-signed
               copy is available on request at{" "}
               <a href={`mailto:${CONTACT_EMAIL}`} className="underline">{CONTACT_EMAIL}</a>.
               {" "}This document is provided for transparency and should be reviewed by your own legal counsel before
               you rely on it for a specific compliance obligation.
-            </p>
+            </Alert>
 
             <h2>1. Roles of the Parties</h2>
             <p>

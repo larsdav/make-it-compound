@@ -14,6 +14,7 @@ import type { AnalyzedRule, RuleAnalysis, RuleIssue } from "@/lib/categories/rul
 import Input from "@/components/ui/Input";
 import Select from "@/components/ui/Select";
 import Button from "@/components/ui/Button";
+import Alert from "@/components/ui/Alert";
 
 type Category = { id: string; name: string; icon: string | null; color: string | null; is_income: boolean };
 
@@ -118,11 +119,7 @@ export default function RulesManager({
     <div className="space-y-6">
       {/* Issue summary */}
       {(analysis.errorCount > 0 || analysis.warningCount > 0) && (
-        <div
-          role="status"
-          className="rounded-2xl border border-amber-300/70 bg-amber-50 dark:border-amber-700/50 dark:bg-amber-900/20 p-4 text-sm text-amber-900 dark:text-amber-200"
-        >
-          <p className="font-semibold mb-1">Some rules need attention</p>
+        <Alert variant="warning" title="Some rules need attention">
           <ul className="list-disc list-inside space-y-0.5">
             {analysis.errorCount > 0 && (
               <li>
@@ -137,7 +134,7 @@ export default function RulesManager({
               </li>
             )}
           </ul>
-        </div>
+        </Alert>
       )}
 
       {/* Add rule form */}
@@ -210,7 +207,11 @@ export default function RulesManager({
             ? "Payment apps (Venmo, Zelle, Cash App, PayPal, Apple Cash) carry many kinds of charges, so a rule must target one exact amount."
             : "Leave Amount blank to match any charge from this merchant. Set it to target one exact charge (useful for recurring payments)."}
         </p>
-        {addError && <p id="rule-add-err" className="text-xs text-rose-600 mt-2" role="alert">{addError}</p>}
+        {addError && (
+          <div id="rule-add-err" className="mt-2">
+            <Alert variant="danger">{addError}</Alert>
+          </div>
+        )}
       </div>
 
       {/* Rules list */}

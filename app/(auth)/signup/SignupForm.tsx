@@ -6,6 +6,7 @@ import { requestSignupMagicLink, signupWithPassword } from "@/app/(auth)/auth/si
 import PasswordRequirements from "@/components/auth/PasswordRequirements";
 import Input from "@/components/ui/Input";
 import Button from "@/components/ui/Button";
+import Alert from "@/components/ui/Alert";
 import { passwordMeetsPolicy } from "@/lib/auth/password-policy";
 import { logClientError } from "@/lib/log-client";
 import { TRIAL_DAYS } from "@/schemas/domain/subscription";
@@ -148,9 +149,7 @@ export default function SignupForm() {
       )}
 
       {status === "error" && errorMsg && (
-        <p className="text-sm text-rose-600 bg-rose-50 border border-rose-200 rounded-xl px-4 py-3" role="alert">
-          {errorMsg}
-        </p>
+        <Alert variant="danger">{errorMsg}</Alert>
       )}
 
       {siteKey && (
