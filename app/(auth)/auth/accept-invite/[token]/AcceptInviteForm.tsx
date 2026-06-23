@@ -4,6 +4,8 @@ import { useState } from "react";
 import { Turnstile } from "@marsidev/react-turnstile";
 import { requestInviteMagicLink } from "./actions";
 import { logClientError } from "@/lib/log-client";
+import Checkbox from "@/components/ui/Checkbox";
+import Button from "@/components/ui/Button";
 
 /**
  * Coach client / household invite acceptance — magic-link flow.
@@ -113,27 +115,25 @@ export default function AcceptInviteForm({
           />
         )}
         <div className="space-y-1">
-          <label className="flex items-start gap-3 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={tosAccepted}
-              onChange={e => { setTosAccepted(e.target.checked); setTosError(false); }}
-              className="mt-0.5 w-4 h-4 rounded border-stone-300 text-brand-green focus:ring-brand-green shrink-0"
-              aria-describedby={tosError ? "tos-error" : undefined}
-              aria-invalid={tosError}
-            />
-            <span className="text-xs text-gray-600 leading-relaxed">
-              I agree to the{" "}
-              <a href="/terms" target="_blank" rel="noopener noreferrer" className="text-brand-green hover:text-brand-gold transition-colors font-medium">
-                Terms &amp; Conditions
-              </a>{" "}
-              and{" "}
-              <a href="/privacy" target="_blank" rel="noopener noreferrer" className="text-brand-green hover:text-brand-gold transition-colors font-medium">
-                Privacy Policy
-              </a>
-              , including the use of Plaid to connect bank accounts and storage of my financial data.
-            </span>
-          </label>
+          <Checkbox
+            checked={tosAccepted}
+            onChange={e => { setTosAccepted(e.target.checked); setTosError(false); }}
+            aria-describedby={tosError ? "tos-error" : undefined}
+            aria-invalid={tosError}
+            label={
+              <>
+                I agree to the{" "}
+                <a href="/terms" target="_blank" rel="noopener noreferrer" className="text-brand-green hover:text-brand-gold transition-colors font-medium">
+                  Terms &amp; Conditions
+                </a>{" "}
+                and{" "}
+                <a href="/privacy" target="_blank" rel="noopener noreferrer" className="text-brand-green hover:text-brand-gold transition-colors font-medium">
+                  Privacy Policy
+                </a>
+                , including the use of Plaid to connect bank accounts and storage of my financial data.
+              </>
+            }
+          />
           {tosError && (
             <p id="tos-error" className="text-xs text-rose-600 pl-7" role="alert">
               You must accept the Terms &amp; Conditions to continue.
@@ -141,23 +141,15 @@ export default function AcceptInviteForm({
           )}
         </div>
 
-        <button
+        <Button
           type="submit"
-          disabled={status === "loading" || !captchaToken}
-          className="w-full bg-brand-gold text-brand-black font-bold py-3.5 px-6 rounded-xl hover:bg-amber-400 transition-colors text-sm disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+          variant="primary"
+          fullWidth
+          loading={status === "loading"}
+          disabled={!captchaToken}
         >
-          {status === "loading" ? (
-            <>
-              <svg className="animate-spin w-4 h-4" fill="none" viewBox="0 0 24 24">
-                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
-              </svg>
-              Sending link…
-            </>
-          ) : (
-            "Send my sign-in link →"
-          )}
-        </button>
+          {status === "loading" ? "Sending link…" : "Send my sign-in link →"}
+        </Button>
       </form>
     </>
   );

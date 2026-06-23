@@ -3,12 +3,16 @@
 import Link from "next/link";
 import type { ComponentPropsWithoutRef, ReactNode } from "react";
 
-type Variant = "primary" | "secondary" | "ghost" | "light";
+type Variant = "primary" | "solid" | "secondary" | "ghost" | "light";
 type Size = "sm" | "md" | "lg";
 
 const variantClasses: Record<Variant, string> = {
   primary:
     "bg-brand-gold text-brand-black font-semibold hover:bg-amber-400 transition-colors",
+  // Solid evergreen — the primary ACTION button inside the app/auth/portal
+  // (gold `primary` is the marketing CTA). pineDeep keeps white labels AA in dark.
+  solid:
+    "bg-brand-green dark:bg-pine-deep text-white font-semibold hover:bg-emerald-800 dark:hover:bg-evergreen transition-colors",
   secondary:
     "border-2 border-brand-green text-brand-green font-semibold hover:bg-brand-green hover:text-white transition-colors",
   ghost:

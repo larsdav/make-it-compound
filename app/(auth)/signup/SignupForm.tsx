@@ -4,6 +4,8 @@ import { useState } from "react";
 import { Turnstile } from "@marsidev/react-turnstile";
 import { requestSignupMagicLink, signupWithPassword } from "@/app/(auth)/auth/sign-in/actions";
 import PasswordRequirements from "@/components/auth/PasswordRequirements";
+import Input from "@/components/ui/Input";
+import Button from "@/components/ui/Button";
 import { passwordMeetsPolicy } from "@/lib/auth/password-policy";
 import { logClientError } from "@/lib/log-client";
 import { TRIAL_DAYS } from "@/schemas/domain/subscription";
@@ -100,29 +102,22 @@ export default function SignupForm() {
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
-      <div>
-        <label htmlFor="email" className="block text-xs font-semibold text-brand-black uppercase tracking-wider mb-1.5">
-          Email address
-        </label>
-        <input
-          id="email"
-          name="email"
-          type="email"
-          autoComplete="email"
-          required
-          disabled={status === "loading"}
-          placeholder="you@example.com"
-          className="w-full px-4 py-3 rounded-xl border border-stone-200 text-brand-black placeholder:text-gray-400 text-sm focus:outline-none focus:ring-2 focus:ring-brand-green focus:border-transparent disabled:opacity-60"
-        />
-      </div>
+      <Input
+        label="Email address"
+        id="email"
+        name="email"
+        type="email"
+        autoComplete="email"
+        required
+        disabled={status === "loading"}
+        placeholder="you@example.com"
+      />
 
       {mode === "password" && (
         <>
           <div>
-            <label htmlFor="password" className="block text-xs font-semibold text-brand-black uppercase tracking-wider mb-1.5">
-              Password
-            </label>
-            <input
+            <Input
+              label="Password"
               id="password"
               name="password"
               type="password"
@@ -131,31 +126,23 @@ export default function SignupForm() {
               disabled={status === "loading"}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="w-full px-4 py-3 rounded-xl border border-stone-200 text-brand-black placeholder:text-gray-400 text-sm focus:outline-none focus:ring-2 focus:ring-brand-green focus:border-transparent disabled:opacity-60"
             />
             <div className="mt-2">
               <PasswordRequirements password={password} />
             </div>
           </div>
-          <div>
-            <label htmlFor="confirm-password" className="block text-xs font-semibold text-brand-black uppercase tracking-wider mb-1.5">
-              Repeat password
-            </label>
-            <input
-              id="confirm-password"
-              name="confirm-password"
-              type="password"
-              autoComplete="new-password"
-              required
-              disabled={status === "loading"}
-              value={confirm}
-              onChange={(e) => setConfirm(e.target.value)}
-              className="w-full px-4 py-3 rounded-xl border border-stone-200 text-brand-black placeholder:text-gray-400 text-sm focus:outline-none focus:ring-2 focus:ring-brand-green focus:border-transparent disabled:opacity-60"
-            />
-            {confirm.length > 0 && confirm !== password && (
-              <p className="mt-1.5 text-xs text-rose-600">Passwords don&apos;t match yet.</p>
-            )}
-          </div>
+          <Input
+            label="Repeat password"
+            id="confirm-password"
+            name="confirm-password"
+            type="password"
+            autoComplete="new-password"
+            required
+            disabled={status === "loading"}
+            value={confirm}
+            onChange={(e) => setConfirm(e.target.value)}
+            error={confirm.length > 0 && confirm !== password ? "Passwords don't match yet." : undefined}
+          />
         </>
       )}
 
@@ -181,15 +168,17 @@ export default function SignupForm() {
         />
       )}
 
-      <button
+      <Button
         type="submit"
-        disabled={status === "loading" || !captchaToken || !passwordReady}
-        className="w-full bg-brand-green dark:bg-pine-deep text-white font-bold py-3.5 px-6 rounded-xl hover:bg-emerald-800 dark:hover:bg-evergreen transition-colors text-sm disabled:opacity-50 disabled:cursor-not-allowed"
+        variant="solid"
+        fullWidth
+        loading={status === "loading"}
+        disabled={!captchaToken || !passwordReady}
       >
         {status === "loading"
           ? mode === "password" ? "Creating account…" : "Sending link…"
           : "Start Free Trial →"}
-      </button>
+      </Button>
 
       <button
         type="button"
