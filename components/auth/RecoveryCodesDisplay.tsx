@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import Checkbox from "@/components/ui/Checkbox";
+import Button from "@/components/ui/Button";
 
 /**
  * One-shot recovery code display.
@@ -119,27 +121,15 @@ export default function RecoveryCodesDisplay({
         </button>
       </div>
 
-      <label className="flex items-start gap-3 cursor-pointer">
-        <input
-          type="checkbox"
-          checked={confirmed}
-          onChange={(e) => setConfirmed(e.target.checked)}
-          className="mt-1 w-4 h-4 accent-brand-green"
-        />
-        <span className="text-sm text-gray-700 leading-relaxed">
-          I&apos;ve saved my recovery codes somewhere safe. I understand they
-          won&apos;t be shown again.
-        </span>
-      </label>
+      <Checkbox
+        checked={confirmed}
+        onChange={(e) => setConfirmed(e.target.checked)}
+        label="I've saved my recovery codes somewhere safe. I understand they won't be shown again."
+      />
 
-      <button
-        type="button"
-        disabled={!confirmed}
-        onClick={onAcknowledge}
-        className="w-full bg-brand-green dark:bg-pine-deep text-white font-bold py-3.5 px-6 rounded-xl hover:bg-emerald-800 dark:hover:bg-evergreen transition-colors text-sm disabled:opacity-50 disabled:cursor-not-allowed"
-      >
+      <Button type="button" variant="solid" fullWidth disabled={!confirmed} onClick={onAcknowledge}>
         {acknowledgeLabel}
-      </button>
+      </Button>
     </div>
   );
 }

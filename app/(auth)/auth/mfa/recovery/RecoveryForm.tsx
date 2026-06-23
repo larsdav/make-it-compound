@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef } from "react";
 import { redeemRecoveryCodeAction } from "./actions";
 import { logClientError } from "@/lib/log-client";
+import Button from "@/components/ui/Button";
 
 export default function RecoveryForm({ next }: { next: string }) {
   const [code, setCode] = useState("");
@@ -75,13 +76,15 @@ export default function RecoveryForm({ next }: { next: string }) {
         </p>
       )}
 
-      <button
+      <Button
         type="submit"
-        disabled={loading || code.trim().length < 5}
-        className="w-full bg-brand-green dark:bg-pine-deep text-white font-bold py-3.5 px-6 rounded-xl hover:bg-emerald-800 dark:hover:bg-evergreen transition-colors text-sm disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+        variant="solid"
+        fullWidth
+        loading={loading}
+        disabled={code.trim().length < 5}
       >
         {loading ? "Verifying…" : "Use recovery code →"}
-      </button>
+      </Button>
 
       <p className="text-xs text-gray-500 text-center leading-relaxed pt-2">
         Using a recovery code removes your old authenticator app. You&apos;ll be

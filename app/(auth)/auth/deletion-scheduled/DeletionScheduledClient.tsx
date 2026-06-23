@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import Button from "@/components/ui/Button";
 
 interface Props {
   email:           string;
@@ -77,15 +78,16 @@ export default function DeletionScheduledClient({ email, daysLeft, formattedDate
         )}
 
         <div className="space-y-2">
-          <button
+          <Button
             type="button"
+            variant="solid"
+            fullWidth
             onClick={cancel}
+            loading={busy === "cancel"}
             disabled={busy !== null}
-            aria-disabled={busy !== null}
-            className="w-full py-3 bg-brand-green dark:bg-pine-deep text-white rounded-xl font-semibold text-sm hover:bg-brand-green/90 transition-colors disabled:opacity-50"
           >
             {busy === "cancel" ? "Canceling…" : "Cancel deletion and keep my account"}
-          </button>
+          </Button>
           <button
             type="button"
             onClick={signOut}
