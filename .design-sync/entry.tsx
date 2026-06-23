@@ -1,8 +1,7 @@
 // Synthetic design-system entry for the claude.ai/design converter.
-// This Next.js app ships no component-library dist, so we barrel the
-// components/ui/* primitives into named exports the converter bundles into
-// window.MakeItCompound. next/link + next/image resolve to local shims via
-// .design-sync/tsconfig.build.json paths (see .design-sync/shims/).
+// This Next.js app ships no component-library dist, so we barrel the reusable
+// primitives into named exports the converter bundles into window.MakeItCompound.
+// next/link + next/image resolve to local shims via .design-sync/tsconfig.build.json.
 export { default as Button } from "@/components/ui/Button";
 export { default as Badge } from "@/components/ui/Badge";
 export { default as Card } from "@/components/ui/Card";
@@ -10,6 +9,16 @@ export { default as Avatar } from "@/components/ui/Avatar";
 export { default as Accordion } from "@/components/ui/Accordion";
 export { default as SectionHeading } from "@/components/ui/SectionHeading";
 export { default as HelpHint } from "@/components/ui/HelpHint";
+
+// Form controls.
+export { default as Input } from "@/components/ui/Input";
+export { default as Select } from "@/components/ui/Select";
+export { default as Checkbox } from "@/components/ui/Checkbox";
+
+// Overlays + controls + marketing (live outside components/ui).
+export { default as Tooltip, InfoIcon } from "@/components/portal/Tooltip";
+export { default as ThemeToggle } from "@/components/portal/ThemeToggle";
+export { default as PageHero } from "@/components/layout/PageHero";
 
 // Skeleton primitive set — the whole family is exported so the design agent can
 // compose loading states; only `Skeleton` gets a dedicated card.

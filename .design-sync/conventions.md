@@ -40,18 +40,42 @@ class like `bg-teal-500` won't resolve).
   `pine`/`mint`/`gold` are accents on them (mint = interactive/success,
   gold = warning/premium).
 
-**Component props** (see each `<Name>.d.ts` for the full contract):
+**Component props** (14 components in 6 sections — Actions, Forms, Display,
+Overlays, Loading, Marketing; see each `<Name>.d.ts` for the full contract):
+
+*Actions* —
 - `Button` — `variant` `primary|secondary|ghost|light`, `size` `sm|md|lg`,
   optional `href` (renders an anchor).
+- `ThemeToggle` — segmented light/dark/system switch; optional `className`.
+
+*Forms* (all support `label` / `hint` / `error` and forward native props) —
+- `Input` — text field; `label`, `hint`, `error`, plus native input props
+  (`type`, `inputMode`, `placeholder`, `value`, `onChange`, `disabled`…).
+- `Select` — native select; same `label`/`hint`/`error`, pass `<option>`s as
+  `children`.
+- `Checkbox` — `label` (required), optional `description`; native checkbox
+  props (`checked`, `onChange`…). Whole row is the click target.
+
+*Display* —
 - `Badge` — `variant` `green|gold|default`.
+- `Card` — surface wrapper; pass padding via `className` (`p-6`).
 - `Avatar` — `name` (required; initials fallback), optional `src`, `size`
   `sm|md|lg`.
-- `Card` — surface wrapper; pass padding via `className` (`p-6`).
-- `SectionHeading` — `title`, `eyebrow`, `subtitle`, `align` `left|center`,
-  `goldAccent`.
-- `Accordion` — `items: { question, answer }[]`.
+- `Accordion` — `items: { question, answer }[]` (one open at a time).
+
+*Overlays* —
 - `HelpHint` — inline click-to-open popover; `children` is the explanation,
   optional `learnMoreHref`.
+- `Tooltip` — hover/focus tooltip; `content` string, `side`
+  `top|bottom|left|right`, wraps its `children` as the anchor.
+
+*Marketing* —
+- `SectionHeading` — `title`, `eyebrow`, `subtitle`, `align` `left|center`,
+  `goldAccent`.
+- `PageHero` — full-bleed hero on a deep-evergreen band; `headline`, `eyebrow`,
+  `subtitle`, `ctas: { label, href, variant }[]`, optional `imageSlot`.
+
+*Loading* —
 - `Skeleton` family — `Skeleton`, `SkeletonText`, `SkeletonHeading`,
   `SkeletonAmount`, `SkeletonAvatar`, `SkeletonCard`, `SkeletonProgressBar`,
   `SkeletonBadge`. Build loading states as a wireframe of the real screen

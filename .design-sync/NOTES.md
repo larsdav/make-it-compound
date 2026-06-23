@@ -5,9 +5,32 @@
 An **off-script `package`-shape sync** of an app (not a packaged design system).
 This repo is a Next.js app with no component-library `dist/`, so the converter
 is driven against a **synthesized entry barrel** + a **pre-compiled Tailwind
-sheet**. Scope = the 8 `components/ui/*` primitives + brand tokens (chosen by
-the user 2026-06-23). Project: `Make It Compound — UI`
+sheet**. Project: `Make It Compound — UI`
 (`abed1fbf-b589-4782-853b-dd976210b0d1`).
+
+**Scope (14 components, 6 groups — expanded 2026-06-23):**
+- Actions: Button, ThemeToggle
+- Forms: Input, Select, Checkbox  ← **net-new real components** created in
+  `components/ui/` during this sync (the app previously used raw `<input>`s).
+- Display: Badge, Card, Avatar, Accordion
+- Overlays: HelpHint, Tooltip
+- Loading: Skeleton (family)
+- Marketing: SectionHeading, PageHero
+
+Components live across `components/ui/`, `components/portal/` (Tooltip,
+ThemeToggle), and `components/layout/` (PageHero).
+
+**Grouping is driven by re-export stubs**, not app-source edits: each component
+has a stub at `.design-sync/groups/<Group>/<Name>.tsx`; `cfg.srcDir` points at
+`.design-sync/groups` so the converter derives the section name from the folder.
+The stubs are docs/grouping only — the bundle is built from `entry.tsx` against
+the real components. To add/regroup a component: create its stub in the right
+group folder, add it to `componentSrcMap`, `entry.tsx`, and `dtsPropsFor`.
+
+`ThemeToggle` renders without a `ThemeProvider` (its context has a default →
+shows "system" active). `Tooltip`/`HelpHint` open states are interaction-only
+(static capture shows the closed trigger). `PageHero` is full-bleed →
+`cfg.overrides.PageHero.cardMode = "single"`.
 
 ## Build pipeline (the off-script bits)
 

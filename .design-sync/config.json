@@ -3,21 +3,30 @@
   "shape": "package",
   "pkg": "make-it-compound",
   "globalName": "MakeItCompound",
-  "srcDir": "components/ui",
+  "srcDir": ".design-sync/groups",
   "tsconfig": ".design-sync/tsconfig.build.json",
   "cssEntry": ".design-sync/.cache/ds-styles.css",
   "buildCmd": "node .design-sync/build-css.mjs",
   "guidelinesGlob": [],
   "readmeHeader": ".design-sync/conventions.md",
+  "overrides": {
+    "PageHero": { "cardMode": "single", "primaryStory": "Default" }
+  },
   "componentSrcMap": {
-    "Button": "components/ui/Button.tsx",
-    "Badge": "components/ui/Badge.tsx",
-    "Card": "components/ui/Card.tsx",
-    "Avatar": "components/ui/Avatar.tsx",
-    "Accordion": "components/ui/Accordion.tsx",
-    "SectionHeading": "components/ui/SectionHeading.tsx",
-    "HelpHint": "components/ui/HelpHint.tsx",
-    "Skeleton": "components/ui/skeleton.tsx"
+    "Button": ".design-sync/groups/Actions/Button.tsx",
+    "ThemeToggle": ".design-sync/groups/Actions/ThemeToggle.tsx",
+    "Input": ".design-sync/groups/Forms/Input.tsx",
+    "Select": ".design-sync/groups/Forms/Select.tsx",
+    "Checkbox": ".design-sync/groups/Forms/Checkbox.tsx",
+    "Accordion": ".design-sync/groups/Display/Accordion.tsx",
+    "Badge": ".design-sync/groups/Display/Badge.tsx",
+    "Card": ".design-sync/groups/Display/Card.tsx",
+    "Avatar": ".design-sync/groups/Display/Avatar.tsx",
+    "HelpHint": ".design-sync/groups/Overlays/HelpHint.tsx",
+    "Tooltip": ".design-sync/groups/Overlays/Tooltip.tsx",
+    "Skeleton": ".design-sync/groups/Loading/Skeleton.tsx",
+    "SectionHeading": ".design-sync/groups/Marketing/SectionHeading.tsx",
+    "PageHero": ".design-sync/groups/Marketing/PageHero.tsx"
   },
   "dtsPropsFor": {
     "Button": "variant?: \"primary\" | \"secondary\" | \"ghost\" | \"light\"; size?: \"sm\" | \"md\" | \"lg\"; href?: string; className?: string; children: React.ReactNode; onClick?: () => void;",
@@ -27,6 +36,12 @@
     "Accordion": "items: { question: string; answer: string }[];",
     "SectionHeading": "title: string; subtitle?: string; eyebrow?: string; align?: \"left\" | \"center\"; goldAccent?: boolean;",
     "HelpHint": "children: React.ReactNode; learnMoreHref?: string; label?: string; side?: \"top\" | \"bottom\";",
-    "Skeleton": "className?: string; rounded?: \"none\" | \"sm\" | \"md\" | \"lg\" | \"full\"; tone?: \"default\" | \"subtle\" | \"none\"; delay?: number;"
+    "Skeleton": "className?: string; rounded?: \"none\" | \"sm\" | \"md\" | \"lg\" | \"full\"; tone?: \"default\" | \"subtle\" | \"none\"; delay?: number;",
+    "Input": "label?: string; hint?: React.ReactNode; error?: React.ReactNode; id?: string; type?: string; name?: string; value?: string; defaultValue?: string; placeholder?: string; disabled?: boolean; required?: boolean; inputMode?: \"text\" | \"decimal\" | \"numeric\" | \"email\" | \"tel\" | \"url\"; onChange?: (e: React.ChangeEvent<HTMLInputElement>) => void; className?: string;",
+    "Select": "label?: string; hint?: React.ReactNode; error?: React.ReactNode; id?: string; name?: string; value?: string; defaultValue?: string; disabled?: boolean; required?: boolean; onChange?: (e: React.ChangeEvent<HTMLSelectElement>) => void; children: React.ReactNode; className?: string;",
+    "Checkbox": "label: React.ReactNode; description?: React.ReactNode; id?: string; name?: string; checked?: boolean; defaultChecked?: boolean; disabled?: boolean; required?: boolean; onChange?: (e: React.ChangeEvent<HTMLInputElement>) => void; className?: string;",
+    "Tooltip": "content: string; children: React.ReactNode; side?: \"top\" | \"bottom\" | \"left\" | \"right\";",
+    "ThemeToggle": "className?: string;",
+    "PageHero": "eyebrow?: string; headline: string; subtitle?: string; ctas?: { label: string; href: string; variant?: \"primary\" | \"secondary\" | \"ghost\" | \"light\" }[]; footnote?: React.ReactNode; imageSlot?: React.ReactNode; align?: \"left\" | \"center\";"
   }
 }
