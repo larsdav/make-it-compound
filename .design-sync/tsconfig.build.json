@@ -1,0 +1,12 @@
+{
+  "_comment": "Path map consumed only by the design-sync converter's esbuild paths plugin (lib/bundle.mjs tsconfigPathsPlugin). baseUrl '..' = repo root. Aliases next/link + next/image to local render shims so the bundle works outside Next.js.",
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "baseUrl": "..",
+    "paths": {
+      "@/*": ["./*"],
+      "next/link": [".design-sync/shims/next-link.tsx"],
+      "next/image": [".design-sync/shims/next-image.tsx"]
+    }
+  }
+}

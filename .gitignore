@@ -81,3 +81,12 @@ env.local
 env.production
 env.production.local
 env.sentry-build-plugin
+
+# design-sync (claude.ai/design) — staged scripts, build output, caches.
+# Durable inputs under .design-sync/ (config.json, NOTES.md, conventions.md,
+# previews/, shims/, entry.tsx, *.build.json, build-css.mjs) ARE committed.
+.ds-sync/
+ds-bundle/
+.design-sync/.cache/
+.design-sync/learnings/
+.design-sync/node_modules
