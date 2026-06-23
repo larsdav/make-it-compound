@@ -2,6 +2,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { NAV_LINKS, FOOTER_RESOURCE_LINKS, SOCIAL_LINKS } from "@/lib/constants";
 import { copy } from "@/lib/copy";
+import NewsletterSignup from "@/components/marketing/NewsletterSignup";
 
 const YouTubeIcon = () => (
   <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 24 24">
@@ -38,6 +39,24 @@ export default function Footer() {
   return (
     <footer className="bg-dark-800 border-t border-mint/15">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14">
+        {/* Newsletter capture */}
+        <div className="mb-12 pb-12 border-b border-mint/15 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
+          <div className="max-w-md">
+            <h3 className="text-xs font-bold text-paper uppercase tracking-widest mb-2">
+              Stay in the loop
+            </h3>
+            <p className="text-sm text-paper/60 leading-relaxed">
+              Practical money + coaching tips, plus the occasional product
+              update. No spam — unsubscribe anytime.
+            </p>
+          </div>
+          <NewsletterSignup
+            variant="footer"
+            source="footer"
+            className="w-full lg:max-w-sm"
+          />
+        </div>
+
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-10">
           {/* Brand */}
           <div>

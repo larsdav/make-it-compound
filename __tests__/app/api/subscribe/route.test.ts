@@ -1,5 +1,4 @@
 import { NextRequest } from "next/server";
-import fetchMock from "jest-fetch-mock";
 
 // Module factory must be defined before import
 jest.mock("next/server", () => ({
@@ -13,30 +12,30 @@ jest.mock("next/server", () => ({
   },
 }));
 
-// Skipped 2026-06-05: the /api/subscribe route handler is currently DISABLED
-// (commented out in app/api/subscribe/route.ts — it had no caller). Re-enable
-// this suite (describe.skip → describe) when the handler is uncommented.
-describe.skip("POST /api/subscribe", () => {
-  const originalEnv = process.env;
+// No KV / ANALYTICS bindings in jest → the route falls back to the in-memory
+// rate limiter and a no-op analytics write. Turnstile verification also skips
+// in tests (no TURNSTILE_SECRET_KEY + not production → verifyTurnstileToken
+// resolves { ok: true, skipped: true }), so no captchaToken is required here.
+jest.mock("@/lib/cf-context", () => ({
+  getEnvAsync: async () => ({}),
+}));
 
+// The route delegates the actual Resend write to lib/marketing/audience —
+// mock it so we test the route's request validation + result→status mapping
+// without hitting Resend. (2026-06-23: migrated off ConvertKit onto Resend.)
+const subscribeToNewsletter = jest.fn();
+jest.mock("@/lib/marketing/audience", () => ({
+  subscribeToNewsletter: (...args: unknown[]) => subscribeToNewsletter(...args),
+}));
+
+describe("POST /api/subscribe", () => {
   beforeEach(() => {
     jest.resetModules();
-    process.env = {
-      ...originalEnv,
-      CONVERTKIT_API_KEY:                  "test-api-key",
-      CONVERTKIT_TAG_ID_AUDIENCE_COACH:    "111111",
-      CONVERTKIT_TAG_ID_AUDIENCE_CONSUMER: "222222",
-    };
-    fetchMock.resetMocks();
-  });
-
-  afterAll(() => {
-    process.env = originalEnv;
+    subscribeToNewsletter.mockReset();
+    subscribeToNewsletter.mockResolvedValue("ok");
   });
 
   async function callRoute(body: unknown) {
-    // Route handler is disabled (see route.ts); cast keeps this skipped suite
-    // type-clean until the export is restored.
     const { POST } = (await import("@/app/api/subscribe/route")) as unknown as {
       POST: (req: NextRequest) => Promise<{ status: number; json: () => Promise<unknown> }>;
     };
@@ -51,6 +50,7 @@ describe.skip("POST /api/subscribe", () => {
   it("returns 400 for missing email", async () => {
     const res = await callRoute({ audience: "consumer" });
     expect(res.status).toBe(400);
+    expect(subscribeToNewsletter).not.toHaveBeenCalled();
   });
 
   it("returns 400 for invalid email format", async () => {
@@ -69,8 +69,6 @@ describe.skip("POST /api/subscribe", () => {
   });
 
   it("returns 400 for malformed JSON", async () => {
-    // Route handler is disabled (see route.ts); cast keeps this skipped suite
-    // type-clean until the export is restored.
     const { POST } = (await import("@/app/api/subscribe/route")) as unknown as {
       POST: (req: NextRequest) => Promise<{ status: number; json: () => Promise<unknown> }>;
     };
@@ -83,50 +81,41 @@ describe.skip("POST /api/subscribe", () => {
     expect(res.status).toBe(400);
   });
 
-  it("returns 503 when ConvertKit API key is missing", async () => {
-    delete process.env.CONVERTKIT_API_KEY;
+  it("returns 503 when the marketing audience is unconfigured", async () => {
+    subscribeToNewsletter.mockResolvedValue("unconfigured");
     const res = await callRoute({ email: "test@example.com", audience: "consumer" });
     expect(res.status).toBe(503);
   });
 
-  it("returns 503 when audience tag ID is missing", async () => {
-    delete process.env.CONVERTKIT_TAG_ID_AUDIENCE_CONSUMER;
-    const res = await callRoute({ email: "test@example.com", audience: "consumer" });
-    expect(res.status).toBe(503);
-  });
-
-  it("calls the consumer tag endpoint for audience=consumer", async () => {
-    fetchMock.mockResponseOnce(JSON.stringify({ subscription: {} }), { status: 200 });
-    await callRoute({ email: "test@example.com", audience: "consumer" });
-    expect(fetchMock.mock.calls[0]![0]).toContain("/tags/222222/subscribe");
-  });
-
-  it("calls the coach tag endpoint for audience=coach", async () => {
-    fetchMock.mockResponseOnce(JSON.stringify({ subscription: {} }), { status: 200 });
-    await callRoute({ email: "coach@example.com", audience: "coach" });
-    expect(fetchMock.mock.calls[0]![0]).toContain("/tags/111111/subscribe");
-  });
-
-  it.each([
-    { audience: "consumer" as const, email: "test@example.com",  extra: { firstName: "Jane" } },
-    { audience: "coach"    as const, email: "coach@example.com", extra: { signupSource: "blog" } },
-  ])("returns 200 on successful $audience subscription", async ({ email, audience, extra }) => {
-    fetchMock.mockResponseOnce(JSON.stringify({ subscription: {} }), { status: 200 });
-    const res = await callRoute({ email, audience, ...extra });
-    expect(res.status).toBe(200);
-    const data = await res.json() as { success: boolean };
-    expect(data.success).toBe(true);
-  });
-
-  it("returns 502 when ConvertKit API fails", async () => {
-    fetchMock.mockResponseOnce("error", { status: 400 });
+  it("returns 502 when the Resend write errors", async () => {
+    subscribeToNewsletter.mockResolvedValue("error");
     const res = await callRoute({ email: "test@example.com", audience: "consumer" });
     expect(res.status).toBe(502);
   });
 
-  it("accepts valid email with firstName and signupSource", async () => {
-    fetchMock.mockResponseOnce(JSON.stringify({}), { status: 200 });
-    const res = await callRoute({ email: "user@domain.co.uk", firstName: "David", audience: "consumer", signupSource: "facebook_group" });
-    expect(res.status).toBe(200);
+  it.each(["ok", "suppressed"] as const)(
+    "returns 200 when the subscribe result is %s",
+    async (result) => {
+      subscribeToNewsletter.mockResolvedValue(result);
+      const res = await callRoute({ email: "test@example.com", audience: "consumer" });
+      expect(res.status).toBe(200);
+      const data = (await res.json()) as { success: boolean };
+      expect(data.success).toBe(true);
+    },
+  );
+
+  it("forwards email, audience, firstName and source to the subscribe helper", async () => {
+    await callRoute({
+      email: "coach@example.com",
+      audience: "coach",
+      firstName: "Jane",
+      signupSource: "blog",
+    });
+    expect(subscribeToNewsletter).toHaveBeenCalledWith({
+      email: "coach@example.com",
+      audience: "coach",
+      firstName: "Jane",
+      source: "blog",
+    });
   });
 });

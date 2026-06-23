@@ -160,7 +160,7 @@ Generate each with `openssl rand -hex 32`. All optional in dev; required in prod
 | `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | Cloudflare Turnstile widget for signup/apply captchas. |
 | `NEXT_PUBLIC_SANITY_PROJECT_ID`, `NEXT_PUBLIC_SANITY_DATASET`, `SANITY_API_TOKEN` | CMS for `/blog`. |
 | `NEXT_PUBLIC_CF_ANALYTICS_TOKEN`, `NEXT_PUBLIC_GA_ID` | Cloudflare Web Analytics / GA4. |
-| `CONVERTKIT_API_KEY`, `NEXT_PUBLIC_CONVERTKIT_FORM_ID` | Newsletter signup. |
+| `RESEND_MARKETING_API_KEY`, `RESEND_TOPIC_NEWSLETTER_ID`, `RESEND_TOPIC_PRODUCT_UPDATES_ID` | Newsletter / marketing email via Resend (full-access key + Topic ids). |
 | `SENTRY_DSN`, `SENTRY_AUTH_TOKEN` | Set once you wire Sentry (the shim in `lib/observability.ts` is ready). |
 
 The full template lives in [`.dev.vars`](.dev.vars).

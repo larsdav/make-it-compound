@@ -155,16 +155,16 @@ const RATE_LIMIT_RULES = [
     // Note: /signup is intentionally NOT in this rule — it's a GET that
     // just renders the page, and the downstream magic-link endpoint
     // (/api/auth/*) is already covered. Turnstile guards the form itself.
-    description: "Sensitive endpoints — auth + coach connect + coach apply",
+    description: "Sensitive endpoints — auth + coach connect + coach apply + newsletter subscribe",
     expression: [
       `starts_with(http.request.uri.path, "/auth/")`,
       `starts_with(http.request.uri.path, "/api/auth/")`,
       `http.request.uri.path eq "/api/coach/connect"`,
       `http.request.uri.path eq "/coaches/apply"`,
-      // `/api/subscribe` was here, but that endpoint is currently DISABLED
-      // (commented out in app/api/subscribe/route.ts — it had no caller).
-      // Re-add this line if/when the newsletter capture form is wired up:
-      //   `http.request.uri.path eq "/api/subscribe"`,
+      // Public newsletter capture (re-enabled 2026-06-23) — Turnstile + KV
+      // per-IP/per-email limits also guard it in the route, this is the
+      // belt-and-suspenders edge rule.
+      `http.request.uri.path eq "/api/subscribe"`,
     ].join(" or "),
     ratelimit: {
       characteristics:      ["ip.src"],
@@ -174,13 +174,32 @@ const RATE_LIMIT_RULES = [
     },
     action: "block",
   },
-  // ── Pro-plan additions (drop into place when you upgrade) ─────────────────
+  {
+    // Protects the paid Plaid balance-refresh call ($0.12/call) at the edge,
+    // mirroring the in-app IP gate in app/api/plaid/refresh-balance/route.ts
+    // (5 req / 60s / IP). VERIFY these numbers match the rule you set in the
+    // dashboard — running this script delete/recreates the ruleset and will
+    // OVERWRITE the live values with whatever is here.
+    description: "Plaid refresh-balance — paid call protection",
+    expression: `http.request.uri.path eq "/api/plaid/refresh-balance"`,
+    ratelimit: {
+      characteristics:      ["ip.src"],
+      period:               60,
+      requests_per_period:  5,
+      mitigation_timeout:   60,
+    },
+    action: "block",
+  },
+  // ── Wants a 3rd rule slot — current plan allows only 2 rate-limit rules ────
+  // General /api/* anti-scraping backstop. NOT deployable until the plan allows
+  // a 3rd rule (Business+) — CF rejects the extra rule otherwise. Until then,
+  // the per-endpoint in-app limiters (incl. KV-backed /api/ask + /api/insights)
+  // cover API scraping/cost abuse. To enable: bump the plan, then uncomment.
   // {
-  //   description: "General API rate limit — prevents scraping and runaway clients",
-  //   expression:  `starts_with(http.request.uri.path, "/api/")`,
-  //   ratelimit:   { characteristics: ["ip.src"], period: 60, requests_per_period: 180, mitigation_timeout: 60 },
-  //   action:      "block",
-  //   // Plaid + Paddle webhooks hit this — add a skip rule above with their IPs if you see false positives.
+  //   description: "General API rate limit — anti-scraping backstop",
+  //   expression: `(starts_with(http.request.uri.path, "/api/") and not starts_with(http.request.uri.path, "/api/webhooks/") and http.request.uri.path ne "/api/plaid/webhook" and http.request.uri.path ne "/api/health")`,
+  //   ratelimit: { characteristics: ["ip.src"], period: 60, requests_per_period: 600, mitigation_timeout: 60 },
+  //   action: "block",
   // },
 ];
 

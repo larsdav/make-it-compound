@@ -5,13 +5,14 @@
  *
  * `notification_preferences` is the canonical source for EVERY notification
  * channel — email cadence, in-app bell categories, alert emails, and the
- * ConvertKit-mirror marketing flags. The unsubscribe links in transactional
+ * Resend-mirror marketing flags. The unsubscribe links in transactional
  * emails write to the same row via /api/notifications/unsubscribe and
  * /unsubscribe.
  *
- * Newsletter + product_updates also live in ConvertKit; toggling them here
- * fires a best-effort CK sync (see lib/convertkit.ts) in addition to
- * persisting locally, so an in-app unsubscribe actually stops the mail.
+ * Newsletter + product_updates also live in Resend's marketing layer;
+ * toggling them here fires a best-effort Resend topic sync (see
+ * lib/marketing/audience.ts) in addition to persisting locally, so an in-app
+ * unsubscribe actually stops the mail.
  */
 
 import { NextResponse, type NextRequest } from "next/server";
@@ -20,7 +21,7 @@ import { getApiUser } from "@/lib/auth/api-user";
 import { auditAction } from "@/lib/audit";
 import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized, badRequest } from "@/lib/api-error";
-import { syncConvertKitChannel } from "@/lib/convertkit";
+import { setMarketingSubscription } from "@/lib/marketing/audience";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "api.notification-preferences" });
@@ -189,19 +190,20 @@ export async function PATCH(req: NextRequest) {
     });
   }
 
-  // Best-effort ConvertKit mirror for the marketing channels. Persisted
-  // locally above regardless; CK sync failures only log (never fail the save).
+  // Best-effort Resend marketing-topic mirror for the marketing channels.
+  // Persisted locally above regardless; sync failures only log (never fail the
+  // save) and the helper swallows its own errors.
   const d = body.data;
   if (d.newsletterEnabled !== undefined || d.productUpdatesEnabled !== undefined) {
     if (user.email) {
       if (d.newsletterEnabled !== undefined) {
-        void syncConvertKitChannel(user.email, "newsletter", d.newsletterEnabled).catch((err) =>
-          log.warn("ck_newsletter_sync_failed", { err }),
+        void setMarketingSubscription(user.email, "newsletter", d.newsletterEnabled).catch((err) =>
+          log.warn("resend_newsletter_sync_failed", { err }),
         );
       }
       if (d.productUpdatesEnabled !== undefined) {
-        void syncConvertKitChannel(user.email, "product_updates", d.productUpdatesEnabled).catch((err) =>
-          log.warn("ck_product_updates_sync_failed", { err }),
+        void setMarketingSubscription(user.email, "product_updates", d.productUpdatesEnabled).catch((err) =>
+          log.warn("resend_product_updates_sync_failed", { err }),
         );
       }
     }

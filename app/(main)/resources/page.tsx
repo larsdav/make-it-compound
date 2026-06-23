@@ -4,6 +4,7 @@ import PageHero from "@/components/layout/PageHero";
 import SectionHeading from "@/components/ui/SectionHeading";
 import Badge from "@/components/ui/Badge";
 import ResourceTabs from "./ResourceTabs";
+import NewsletterSignup from "@/components/marketing/NewsletterSignup";
 
 export const metadata: Metadata = {
   alternates: { canonical: "/resources" },
@@ -255,6 +256,20 @@ export default function Resources() {
 
       {/* ── Watch & Learn (shared) ── */}
       <YouTubeBand />
+
+      {/* ── Newsletter capture ── */}
+      <section className="py-16 lg:py-20 bg-brand-cream">
+        <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="bg-white rounded-3xl shadow-sm p-8 lg:p-10 text-center">
+            <NewsletterSignup
+              variant="inline"
+              source="resources"
+              heading="Get new resources in your inbox"
+              subheading="We add new calculators, templates, and guides regularly. Subscribe and we'll send the best ones — plus practical money tips. No spam, unsubscribe anytime."
+            />
+          </div>
+        </div>
+      </section>
 
       {/* ── Dual-CTA bottom band (replaces the stale David-coaching band) ── */}
       <DualCtaBand />

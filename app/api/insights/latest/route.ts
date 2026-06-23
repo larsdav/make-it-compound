@@ -17,7 +17,7 @@ import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { ledgerForUser } from "@/lib/db/ledger";
 import { unauthorized, rateLimited } from "@/lib/api-error";
-import { rateLimit } from "@/lib/rate-limit";
+import { rateLimit, rateLimitKv } from "@/lib/rate-limit";
 import { fallbackInsight } from "@/lib/ai/insights";
 import { generateSpendingSummary } from "@/lib/ai/summaries";
 import type { BiggestStress } from "@/schemas/domain/lifecycle";
@@ -37,13 +37,18 @@ export async function GET() {
   const user = await getApiUser();
   if (!user) return unauthorized();
 
+  const env = await getEnvAsync();
   // Per-user limit — the KV cache shields most requests from the AI call,
   // but a cache miss followed by spam could still rack up inference cost.
-  // 10/min is well above legitimate dashboard load.
-  const rl = rateLimit(`insights-latest:${user.id}`, 10, 60_000);
+  // 10/min is well above legitimate dashboard load. KV-backed (cross-isolate)
+  // so the cap can't be multiplied by spreading requests across edge
+  // locations; falls back to the per-isolate limiter where KV is unbound.
+  const kvBinding = (env as unknown as { KV_CACHE?: import("@cloudflare/workers-types").KVNamespace }).KV_CACHE;
+  const rl = kvBinding
+    ? await rateLimitKv(kvBinding, `insights-latest:${user.id}`, 10, 60_000)
+    : rateLimit(`insights-latest:${user.id}`, 10, 60_000);
   if (!rl.allowed) return rateLimited(Math.ceil((rl.resetAt - Date.now()) / 1000));
 
-  const env = await getEnvAsync();
   const week = fridayWeek();
   // Cache slot is keyed by household when the user is in one, so all
   // members share the same weekly insight and the AI cost is paid once

@@ -1011,7 +1011,33 @@ ${footerHtml}
       return {
         subject: msg.subject,
         html: wrap(
-          `<p>Hey ${escapeHtml(msg.firstName)},</p><p style="background:#085041;color:#fff;padding:16px;border-radius:12px"><strong>🎉 ${escapeHtml(msg.winTitle)}</strong><br/>${escapeHtml(msg.winNarrative)}</p><p><a href="${siteUrl}/app" style="display:inline-block;padding:12px 20px;background:#085041;color:#fff;text-decoration:none;border-radius:12px;font-weight:600">See your dashboard</a></p>`,
+          `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+  <tr><td style="padding-bottom:6px">
+    <p style="margin:0;font-size:11px;font-weight:700;letter-spacing:0.14em;text-transform:uppercase;color:#9C6210">Win of the Week</p>
+  </td></tr>
+  <tr><td style="padding-bottom:18px">
+    <p style="margin:0;font-size:16px;color:#11281F">Hey ${escapeHtml(msg.firstName)},</p>
+  </td></tr>
+  <tr><td style="padding-bottom:24px">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#0E5A41" style="background-color:#0E5A41;background-image:linear-gradient(135deg,#0F624A 0%,#0A3B2B 100%);border-radius:16px">
+      <tr><td style="padding:30px 24px;text-align:center">
+        <div style="font-size:40px;line-height:1;margin-bottom:10px">🎉</div>
+        <p style="margin:0 0 10px;font-size:21px;font-weight:700;color:#ffffff;line-height:1.3">${escapeHtml(msg.winTitle)}</p>
+        <p style="margin:0;font-size:15px;color:#D7E9E0;line-height:1.65">${escapeHtml(msg.winNarrative)}</p>
+      </td></tr>
+    </table>
+  </td></tr>
+  <tr><td align="center" style="padding-bottom:22px">
+    <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
+      <td bgcolor="#D9952B" style="border-radius:12px">
+        <a href="${siteUrl}/app" style="display:inline-block;padding:13px 30px;font-size:15px;font-weight:700;color:#11281F;text-decoration:none;border-radius:12px">See your dashboard &rarr;</a>
+      </td>
+    </tr></table>
+  </td></tr>
+  <tr><td>
+    <p style="margin:0;font-size:14px;color:#5B7567;line-height:1.65">Small wins compound. Keep it going — we'll be watching for your next one.</p>
+  </td></tr>
+</table>`,
           unsubFooter(msg.unsubToken, "wins", siteUrl),
         ),
       };

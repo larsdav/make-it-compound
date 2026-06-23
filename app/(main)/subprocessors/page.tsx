@@ -54,8 +54,8 @@ const subprocessors: Subprocessor[] = [
   {
     name: "Resend (Plus Five Five, Inc.)",
     href: "https://resend.com/legal/privacy-policy",
-    purpose: "Transactional email delivery (sign-in, billing, bank, and security notifications).",
-    data: "Recipient email address, email content, delivery/engagement events.",
+    purpose: "Transactional email delivery (sign-in, billing, bank, and security notifications) plus opt-in newsletter / product-update email and subscriber-list management.",
+    data: "Recipient email address, email content, subscription preferences, delivery/engagement events.",
     location: "United States",
   },
   {
@@ -64,13 +64,6 @@ const subprocessors: Subprocessor[] = [
     purpose: "Content management for marketing/blog content.",
     data: "Published marketing content only — no customer financial data.",
     location: "United States / EU",
-  },
-  {
-    name: "Kit (formerly ConvertKit)",
-    href: "https://kit.com/privacy",
-    purpose: "Newsletter and product-update email (opt-in marketing only).",
-    data: "Email address and subscription preferences for users who opt in.",
-    location: "United States",
   },
 ];
 

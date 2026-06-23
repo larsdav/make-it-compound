@@ -28,6 +28,7 @@ export default function SignupForm() {
   const [errorMsg, setErrorMsg] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
+  const [newsletter, setNewsletter] = useState(false);
   const siteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
   const [captchaToken, setCaptchaToken] = useState<string | null>(() =>
     !siteKey ? "dev" : null,
@@ -61,8 +62,8 @@ export default function SignupForm() {
     try {
       const result =
         mode === "password"
-          ? await signupWithPassword({ email, password, redirectTo, ...captcha })
-          : await requestSignupMagicLink({ email, redirectTo, ...captcha });
+          ? await signupWithPassword({ email, password, redirectTo, newsletter, ...captcha })
+          : await requestSignupMagicLink({ email, redirectTo, newsletter, ...captcha });
 
       if (result?.error) {
         setErrorMsg(result.error);
@@ -167,6 +168,19 @@ export default function SignupForm() {
           options={{ theme: "light" }}
         />
       )}
+
+      <label className="flex items-start gap-2.5 cursor-pointer select-none">
+        <input
+          type="checkbox"
+          checked={newsletter}
+          onChange={(e) => setNewsletter(e.target.checked)}
+          disabled={status === "loading"}
+          className="mt-0.5 h-4 w-4 shrink-0 rounded border-stone-300 text-brand-green focus:ring-brand-green"
+        />
+        <span className="text-xs text-gray-500 leading-relaxed">
+          Send me occasional money tips and product news. Unsubscribe anytime.
+        </span>
+      </label>
 
       <Button
         type="submit"

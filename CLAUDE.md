@@ -938,11 +938,16 @@ RESEND_WEBHOOK_SECRET=              # Svix signing secret (whsec_...) for /api/w
 NEXT_PUBLIC_CALENDLY_URL=
 NEXT_PUBLIC_YOUTUBE_CHANNEL_ID=
 
-# ConvertKit (newsletter — lib/convertkit.ts, /api/subscribe; all optional, sync is best-effort)
-CONVERTKIT_API_KEY=
-CONVERTKIT_TAG_ID_AUDIENCE_COACH=    # Numeric tag ID — coaches segment
-CONVERTKIT_TAG_ID_AUDIENCE_CONSUMER= # Numeric tag ID — consumers segment
-CONVERTKIT_TAG_ID_PRODUCT_UPDATES=   # Optional tag for product-update broadcasts; unset = toggle persists locally with no CK side-effect
+# Newsletter / marketing email — Resend (lib/marketing/audience.ts, /api/subscribe).
+# Consolidated onto Resend 2026-06-23 (ConvertKit removed). Contacts + Topics
+# in the same Resend account as transactional. All optional — sync is
+# best-effort (no-op when unset). Set on the MAIN worker only.
+RESEND_MARKETING_API_KEY=            # FULL-ACCESS Resend key (secret). The transactional RESEND_API_KEY is send-only (restricted) and 401s on contacts/topics endpoints, so audience ops use this dedicated key. Unset = newsletter capture no-ops.
+RESEND_TOPIC_NEWSLETTER_ID=          # Resend Topic id ("Newsletter"). wrangler var. The public form opts subscribers into this; in-app toggle + unsubscribe flip it.
+RESEND_TOPIC_PRODUCT_UPDATES_ID=     # Resend Topic id ("Product Updates"). wrangler var. Driven by the in-app product-updates toggle.
+# Audience (consumer/coach) + signup_source are Resend CONTACT PROPERTIES (not
+# env) — audience segments for broadcasts are built on the `audience` property
+# in the Resend dashboard.
 
 # Billing provider — Paddle is the SOLE provider (Stripe removed 2026-06-16)
 BILLING_PROVIDER=                    # Optional. Unset = paddle. The only accepted value is "paddle"; getBillingProvider() THROWS on "stripe" (fails loud rather than mis-billing). The Paddle provider (lib/billing/providers/paddle.ts) is built but UNVERIFIED against a live account — sandbox-test before the prod cutover (Default Payment Link config + seat charge-before-grant; see docs/billing-provider-paddle-findings.md).

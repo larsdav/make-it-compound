@@ -753,7 +753,7 @@ CREATE INDEX IF NOT EXISTS idx_health_scores_user_date
 
 -- ── notification_preferences ──────────────────────────────────────────────
 -- Single source of truth for every notification channel — email cadence,
--- unsubscribe state, in-app bell categories, and ConvertKit-mirror flags.
+-- unsubscribe state, in-app bell categories, and Resend marketing-topic flags.
 -- (Channel columns folded in by migration 0054; previously split across
 -- profiles.notification_prefs JSON, which is now deprecated.)
 CREATE TABLE IF NOT EXISTS notification_preferences (
@@ -773,8 +773,8 @@ CREATE TABLE IF NOT EXISTS notification_preferences (
   email_bill_reminders_enabled INTEGER NOT NULL DEFAULT 1,  -- bill-due reminders
   -- Added by migration 0056 (opt-out model: 1 = subscribed).
   inapp_monthly_report_enabled INTEGER NOT NULL DEFAULT 1,  -- bell: monthly report ready
-  newsletter_enabled INTEGER NOT NULL DEFAULT 1,            -- mirrors ConvertKit newsletter tag
-  product_updates_enabled INTEGER NOT NULL DEFAULT 1,       -- mirrors ConvertKit product-update tag
+  newsletter_enabled INTEGER NOT NULL DEFAULT 1,            -- mirrors Resend "Newsletter" topic
+  product_updates_enabled INTEGER NOT NULL DEFAULT 1,       -- mirrors Resend "Product Updates" topic
   -- Added by migration 0076 (opt-out model: 1 = subscribed).
   inapp_budget_alerts_enabled INTEGER NOT NULL DEFAULT 1,   -- bell/push: category crossed its budget threshold
   budget_alert_threshold_pct INTEGER NOT NULL DEFAULT 90    -- warning tier %, 50–100 (100 = over-budget only)

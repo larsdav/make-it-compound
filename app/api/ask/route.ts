@@ -20,7 +20,7 @@ import { z } from "zod";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { apiError, unauthorized, rateLimited } from "@/lib/api-error";
-import { rateLimit } from "@/lib/rate-limit";
+import { rateLimit, rateLimitKv } from "@/lib/rate-limit";
 import { answerQuestion } from "@/lib/ai/ask";
 import { getMethodPageContext, framedMethod } from "@/lib/budget-methods/page-context";
 import { BUDGET_METHOD_INFO } from "@/lib/budget-methods/types";
@@ -40,10 +40,16 @@ export async function POST(req: NextRequest) {
     });
   }
 
-  const rl = rateLimit(`ask:${user.id}`, 20, 60_000);
+  const env = await getEnvAsync();
+  // KV (cross-isolate) limiter so a bot can't get N× the cap by spreading
+  // requests across edge locations — /api/ask drives a paid Workers-AI call.
+  // Falls back to the per-isolate limiter where KV is unbound (dev/jest).
+  const kvBinding = (env as unknown as { KV_CACHE?: import("@cloudflare/workers-types").KVNamespace }).KV_CACHE;
+  const rl = kvBinding
+    ? await rateLimitKv(kvBinding, `ask:${user.id}`, 20, 60_000)
+    : rateLimit(`ask:${user.id}`, 20, 60_000);
   if (!rl.allowed) return rateLimited(Math.max(1, Math.ceil((rl.resetAt - Date.now()) / 1000)));
 
-  const env = await getEnvAsync();
   const [answer, methodCtx] = await Promise.all([
     answerQuestion(parsed.data.question, user.id, env),
     // Method badge (CLAUDE.md rule: AI-generated UI names the method the

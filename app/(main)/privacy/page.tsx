@@ -193,7 +193,7 @@ export default function Privacy() {
             <h2>3. How We Use Your Information</h2>
             <p>We use the information we collect to:</p>
             <ul>
-              <li>Send our email newsletter with financial tips and updates (ConvertKit)</li>
+              <li>Send our email newsletter with financial tips and updates (Resend)</li>
               <li>Respond to your questions and inquiries</li>
               <li>Operate, maintain, and improve our services</li>
               <li>
@@ -423,9 +423,9 @@ export default function Privacy() {
             {/* 6. Email Marketing */}
             <h2>6. Email Marketing</h2>
             <p>
-              Our email newsletter is powered by{" "}
-              <strong>ConvertKit</strong> (Kit). When you subscribe, your name and
-              email address are stored in ConvertKit&apos;s system and governed by
+              Our email newsletter and product-update emails are powered by{" "}
+              <strong>Resend</strong>. When you subscribe, your name and
+              email address are stored in Resend&apos;s system and governed by
               their privacy policy.
             </p>
             <p>
@@ -476,10 +476,12 @@ export default function Privacy() {
                 </a>
               </li>
               <li>
-                <strong>Resend</strong> — Transactional email delivery (sign-in
-                links, billing receipts, coach invitations, data export
-                notifications). Resend receives your email address and the
-                message contents.{" "}
+                <strong>Resend</strong> — Transactional and marketing email
+                delivery + newsletter list management (sign-in links, billing
+                receipts, coach invitations, data export notifications, and the
+                opt-in newsletter / product-update emails). Resend receives your
+                email address, subscription preferences, and the message
+                contents.{" "}
                 <a href="https://resend.com/legal/privacy-policy" target="_blank" rel="noopener noreferrer">
                   Resend Privacy Policy
                 </a>
@@ -489,12 +491,6 @@ export default function Privacy() {
                 measurement (marketing site only — never inside the portal).{" "}
                 <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">
                   Google Privacy Policy
-                </a>
-              </li>
-              <li>
-                <strong>ConvertKit (Kit)</strong> — Email marketing and list management.{" "}
-                <a href="https://kit.com/privacy" target="_blank" rel="noopener noreferrer">
-                  ConvertKit Privacy Policy
                 </a>
               </li>
               <li>

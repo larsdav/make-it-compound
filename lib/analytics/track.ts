@@ -80,6 +80,9 @@ export type CompoundEvent =
   | "report_viewed"
   | "nudge_email_opened"
   | "nudge_unsubscribed"
+  // Marketing newsletter capture (public /api/subscribe — anonymous, no PII;
+  // metadata carries audience + signup source only, never the email)
+  | "newsletter_subscribed"
   // Mobile app lifecycle (Gap 12) — client-emitted via POST
   // /api/analytics/event (stamps surface:"mobile"). Metadata carries
   // cold_start / minutes_since_background / notification_type / from_tab /

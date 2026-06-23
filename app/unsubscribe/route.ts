@@ -66,16 +66,16 @@ async function handleUnsubscribe(token: string | null, channel: Channel): Promis
       .bind(profile.id)
       .run();
 
-    // Best-effort ConvertKit mirror so the mail actually stops. Resolve the
-    // user's email via Supabase admin; CK failures are swallowed inside the
+    // Best-effort Resend mirror so the mail actually stops. Resolve the user's
+    // email via Supabase admin; Resend failures are swallowed inside the
     // helper. Never block the confirmation render on this.
     try {
       const { createAdminClient } = await import("@/lib/auth/admin");
       const { data } = await createAdminClient().auth.admin.getUserById(profile.id);
       const email = data.user?.email;
       if (email) {
-        const { syncConvertKitChannel } = await import("@/lib/convertkit");
-        await syncConvertKitChannel(email, channel, false);
+        const { setMarketingSubscription } = await import("@/lib/marketing/audience");
+        await setMarketingSubscription(email, channel, false);
       }
     } catch { /* best-effort — local opt-out already persisted */ }
   }

@@ -1,5 +1,15 @@
 # Make It Compound — Re-engagement Sequence
 
+> **2026-06-23 platform note.** Marketing/lifecycle email is now on **Resend**,
+> not ConvertKit (consolidated 2026-06-23 — ConvertKit was removed). The
+> production winback emails are already cron-driven through Resend (consumer
+> worker; see CLAUDE.md "Re-engagement emails are cron-driven" + Gap-5 rules).
+> The "ConvertKit" platform/setup notes below are historical — if you build this
+> sequence as a hands-off automation, use **Resend Broadcasts/Automations**
+> targeting the `Newsletter` topic + `audience` segment (see
+> specs/marketing-content-legal.md §Newsletter signup). The trigger/copy
+> structure is still reusable.
+
 > **2026-05-25 pivot note.** This sequence was written for a consumer-coaching practice that no longer exists. The brand is now a coach-first SaaS — Compound, the budgeting app for financial coaches and the clients they serve. Until the body copy is rewritten, the structure (30-day trigger → check-in → story → "where are you?" segmenting) is reusable but the CTAs and voice should change:
 >
 > - **Trigger:** keep the 30-day check-in, but the trigger event is "downloaded the kit and did NOT start a Compound trial" rather than "no discovery call booked."

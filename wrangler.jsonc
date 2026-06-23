@@ -245,7 +245,8 @@
 		"DB_SESSIONS_ID": "0d0d491a-32d6-4357-841d-ef1d39067c6b",	
 		"NEXT_PUBLIC_SITE_URL": "https://makeitcompound.com",
 		"NEXT_PUBLIC_CALENDLY_URL": "https://calendly.com/makeitcompound",
-		"NEXT_PUBLIC_CONVERTKIT_FORM_ID": "9439571",
+		"RESEND_TOPIC_NEWSLETTER_ID": "886f4ce2-6d85-443b-8388-9dcde8831bc2",
+		"RESEND_TOPIC_PRODUCT_UPDATES_ID": "1a601098-1467-4593-829c-1e17c3edda59",
 		"ENVIRONMENT": "production",
 		// Plaid 2026 unit costs (per Plaid dashboard). Drive the admin cost
 		// dashboard + monthly-cost alerts. Per CONNECTED ACCOUNT, not per Item —
@@ -452,7 +453,8 @@
 				// out of dev pages so auth callbacks can't redirect there.
 				"NEXT_PUBLIC_SITE_URL": "https://dev.makeitcompound.com",
 				"NEXT_PUBLIC_CALENDLY_URL": "https://calendly.com/makeitcompound",
-				"NEXT_PUBLIC_CONVERTKIT_FORM_ID": "9439571",
+				"RESEND_TOPIC_NEWSLETTER_ID": "886f4ce2-6d85-443b-8388-9dcde8831bc2",
+				"RESEND_TOPIC_PRODUCT_UPDATES_ID": "1a601098-1467-4593-829c-1e17c3edda59",
 				"PLAID_COST_PER_ACCOUNT": "0.30",
 				"PLAID_COST_REFRESH_PER_CALL": "0.12",
 				"PLAID_COST_PER_ITEM": "0.30",

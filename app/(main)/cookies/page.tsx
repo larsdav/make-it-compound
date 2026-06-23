@@ -43,18 +43,6 @@ const cookieRows = [
     duration: "Session",
   },
   {
-    name: "ck_subscriber_id",
-    provider: "ConvertKit (Kit)",
-    purpose: "Identifies a known newsletter subscriber when an embedded form loads",
-    duration: "5 years",
-  },
-  {
-    name: "ck_form_*",
-    provider: "ConvertKit (Kit)",
-    purpose: "Tracks which embedded form a visitor has interacted with",
-    duration: "1 year",
-  },
-  {
     name: "__Host-launch_darkly",
     provider: "Calendly",
     purpose: "Feature-flag routing for the booking widget",
@@ -146,7 +134,7 @@ export default function Cookies() {
             <h3>Third-Party Cookies</h3>
             <p>
               When you interact with embedded tools on our Site — such as the Calendly
-              booking widget or ConvertKit email forms — those
+              booking widget — those
               services may set their own cookies on your device. These cookies are
               governed by the respective provider&apos;s privacy and cookie policies,
               not ours. See Section 3 for a full list of known cookies.
@@ -266,8 +254,8 @@ export default function Cookies() {
               cookies (for example, ePrivacy Directive countries), the
               analytics and embedded-vendor cookies described in the table
               above are <strong>not</strong> set until you choose to interact
-              with the corresponding tool (e.g., load the Calendly widget,
-              submit a ConvertKit form). You may control or block any cookie
+              with the corresponding tool (e.g., load the Calendly widget).
+              You may control or block any cookie
               using the browser instructions in Section 4. If you have a
               specific request to confirm or remove cookies set by your visit,
               email{" "}

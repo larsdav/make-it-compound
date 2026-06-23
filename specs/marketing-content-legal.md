@@ -54,11 +54,71 @@ are the secondary self-serve path.
 ## Marketing routes
 
 `/`, `/about`, `/pricing`, `/for-coaches`, `/coaches/apply`, `/coaches/demo`,
-`/contact`, `/blog` + `/blog/[slug]`, `/resources` (+ `debt-payoff-calculator`,
-`loan-calculators`, `rent-vs-buy`), `/help` + `/help/[slug]`, `/signup`, `/login`.
+`/contact`, `/newsletter`, `/blog` + `/blog/[slug]`, `/resources`
+(+ `debt-payoff-calculator`, `loan-calculators`, `rent-vs-buy`), `/help` +
+`/help/[slug]`, `/signup`, `/login`.
 
 Legal/trust pages: `/terms`, `/privacy`, `/cookies`, `/disclaimer`, `/dpa`,
 `/subprocessors`, `/security`.
+
+## Newsletter signup (public capture)
+
+The marketing site captures newsletter subscribers into **Resend's marketing
+layer** (Contacts + Topics — same Resend account as transactional email;
+consolidated off ConvertKit 2026-06-23). This is the **unauthenticated** capture
+path; the in-app newsletter/product-updates toggle in Settings → Notifications is
+a separate path for signed-in users (`/api/notifications/preferences` →
+`lib/marketing/audience.ts`).
+
+- **Model (lib/marketing/audience.ts):** two Resend **Topics** —
+  `Newsletter` (`RESEND_TOPIC_NEWSLETTER_ID`) + `Product Updates`
+  (`RESEND_TOPIC_PRODUCT_UPDATES_ID`), both `defaultSubscription=opt_out` so
+  nothing is implied — a contact is explicitly opted into exactly the channel
+  they chose. Contact **properties** `audience` (consumer|coach) +
+  `signup_source` carry attribution; audience **Segments** for broadcasts are
+  built on the `audience` property in the Resend dashboard. Contact/topic ops
+  need a FULL-ACCESS key (`RESEND_MARKETING_API_KEY`) — the transactional
+  `RESEND_API_KEY` is send-only (restricted) and 401s on these endpoints.
+- **One endpoint:** `POST /api/subscribe` (re-enabled 2026-06-23 after being
+  disabled 2026-06-05 for lack of a caller). Validates `subscribeRequestSchema`
+  (`email`, optional `firstName`, `audience: coach|consumer`, optional
+  `signupSource`, optional `captchaToken`), then upserts the contact via
+  `subscribeToNewsletter()` — stamps `audience`/`signup_source` + opts into the
+  Newsletter topic. Returns `{ success: true }`; `unconfigured`→503,
+  `error`→502 via `apiError()` (`{ error, code }`). Best-effort: no-ops
+  (suppressed) on the dev worker so dev never writes the prod contact list.
+- **Defended in depth** (public, email-triggering route):
+  1. **Turnstile** — server-verified via `verifyTurnstileToken` (our own route,
+     not a Supabase auth call, so we redeem the token). Fails closed in prod;
+     skips in dev / when no site key (`captchaToken === "dev"`).
+  2. **Per-IP** rate limit 10 / 15 min (KV-backed across isolates).
+  3. **Per-email** rate limit 3 / 60 min (returns a silent `{ success: true }`
+     so it doesn't leak that the limit triggered).
+  4. **Edge rate-limit rule** for `/api/subscribe` in
+     `scripts/deploy-cf-security.mjs`.
+- **One UI component:** `components/marketing/NewsletterSignup.tsx` (client) —
+  three variants (`footer` dark / `inline` card / `hero` band), shared capture +
+  Turnstile + success/error logic. Surfaces: marketing footer, `/resources`,
+  blog post pages, and the dedicated `/newsletter` landing page. (The home page
+  has no signup band by design — the footer covers it, 2026-06-23.)
+- **Signup opt-in (2026-06-23):** the `/signup` form has an
+  **unchecked-by-default** marketing checkbox ("Send me occasional money tips
+  and product news"). When ticked, the signup Server Actions
+  (`requestSignupMagicLink` / `signupWithPassword`) call `subscribeToNewsletter`
+  (audience `consumer`, source `signup`) after the Supabase auth call succeeds —
+  server-side (the captcha is already forwarded to Supabase, so we don't redeem
+  the single-use token a second time via `/api/subscribe`). Unchecked default is
+  the GDPR/CASL-safe posture; never pre-check it.
+- **Analytics:** success fires `newsletter_subscribed` (anonymous — metadata
+  carries `audience` + `source` only, never the email).
+- **Web-only by design:** the marketing site is web-only (see Mobile parity
+  rule); there is no mobile equivalent of the public capture form. The signed-in
+  newsletter toggle already exists on mobile via the notification-preferences
+  REST mirror.
+- **Legal:** the Privacy + Subprocessors pages describe Resend handling both
+  transactional and marketing email + the email-footer unsubscribe link (the
+  old ConvertKit cookie rows were removed from the Cookies page — the form is
+  first-party, no third-party cookies).
 
 ## Content (Sanity)
 

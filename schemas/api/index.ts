@@ -19,6 +19,13 @@ export const subscribeRequestSchema = z.object({
   firstName:    z.string().trim().max(60).optional(),
   audience:     z.enum(["coach", "consumer"]),
   signupSource: z.string().trim().max(100).optional(),
+  // Cloudflare Turnstile token from the client widget. This is OUR own
+  // verified route (not a Supabase auth call), so the server redeems the
+  // token via lib/turnstile.ts. Optional at the schema level so the dev
+  // sentinel ("dev") and the no-site-key path still parse; the route fails
+  // closed in production when the secret is configured. Length-capped to a
+  // sane ceiling — real tokens are ~500-1500 chars.
+  captchaToken: z.string().min(1).max(4000).optional(),
 });
 
 export type SubscribeRequest = z.infer<typeof subscribeRequestSchema>;

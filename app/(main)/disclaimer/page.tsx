@@ -107,7 +107,7 @@ export default function Disclaimer() {
             <h2>3. Third-Party Links &amp; Services</h2>
             <p>
               This website may contain links to third-party websites and services,
-              including but not limited to Calendly, ConvertKit, and
+              including but not limited to Calendly and
               YouTube. These links are provided for your convenience and do not
               constitute an endorsement of the content, products, or practices of
               those sites.

@@ -9,6 +9,7 @@ import Button from "@/components/ui/Button";
 import ShareButtons from "@/components/blog/ShareButtons";
 import JsonLd from "@/components/seo/JsonLd";
 import TableOfContents, { type TocEntry } from "@/components/blog/TableOfContents";
+import NewsletterSignup from "@/components/marketing/NewsletterSignup";
 import { SITE_URL } from "@/lib/constants";
 import { TRIAL_DAYS } from "@/schemas/domain/subscription";
 
@@ -384,6 +385,16 @@ export default async function BlogPost({
                   </ul>
                 </div>
               )}
+
+              {/* Newsletter capture — engaged-reader moment */}
+              <div className="mt-12 bg-white rounded-2xl shadow-sm p-6 lg:p-8">
+                <NewsletterSignup
+                  variant="inline"
+                  source="blog"
+                  heading="Liked this? Get the next one in your inbox."
+                  subheading="Practical money + coaching tips, no spam. Unsubscribe anytime."
+                />
+              </div>
 
               {/* Share + back */}
               <div className="mt-12 pt-8 border-t border-stone-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">

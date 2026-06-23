@@ -90,15 +90,19 @@ const optionalSchema = z.object({
   NEXT_PUBLIC_CALENDLY_URL:         httpsOrLocalhost.optional(),
   NEXT_PUBLIC_YOUTUBE_CHANNEL_ID:   z.string().optional(),
 
-  // ConvertKit (newsletter). Tag IDs are numeric strings from the CK dashboard.
-  // Coaches segment → audience:coach tag; consumers → audience:consumer tag.
-  CONVERTKIT_API_KEY:                   z.string().optional(),
-  CONVERTKIT_TAG_ID_AUDIENCE_COACH:     z.string().regex(/^\d+$/, "Must be a numeric tag ID.").optional(),
-  CONVERTKIT_TAG_ID_AUDIENCE_CONSUMER:  z.string().regex(/^\d+$/, "Must be a numeric tag ID.").optional(),
-  // Optional dedicated tag for product-update broadcasts. When unset, the
-  // product_updates settings toggle still persists locally but has no CK
-  // side-effect (best-effort sync — see lib/convertkit.ts).
-  CONVERTKIT_TAG_ID_PRODUCT_UPDATES:    z.string().regex(/^\d+$/, "Must be a numeric tag ID.").optional(),
+  // Resend marketing topics (newsletter + product updates). Topic ids
+  // ("topic_…") from the Resend dashboard; the marketing-audience sync
+  // (lib/marketing/audience.ts) opts contacts in/out of these. When a topic id
+  // is unset the relevant channel toggle still persists locally but has no
+  // Resend side-effect (best-effort sync). Audience (consumer/coach) +
+  // signup_source are Resend contact properties, not env-configured.
+  // Full-access Resend key for marketing-audience ops (contacts/topics). The
+  // transactional RESEND_API_KEY is send-only (restricted) and 401s on these
+  // endpoints, so the marketing sync uses this dedicated key. Optional —
+  // unset = best-effort no-op.
+  RESEND_MARKETING_API_KEY:          z.string().optional(),
+  RESEND_TOPIC_NEWSLETTER_ID:        z.string().optional(),
+  RESEND_TOPIC_PRODUCT_UPDATES_ID:   z.string().optional(),
 
   // Background jobs (cron trigger shared secret)
   JOBS_TRIGGER_SECRET: z.string().min(32, "JOBS_TRIGGER_SECRET must be at least 32 chars.").optional(),

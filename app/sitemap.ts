@@ -11,6 +11,7 @@ const staticRoutes: MetadataRoute.Sitemap = [
   { url: `${SITE_URL}/resources/rent-vs-buy`, priority: 0.7, changeFrequency: "monthly" },
   { url: `${SITE_URL}/resources/loan-calculators`, priority: 0.7, changeFrequency: "monthly" },
   { url: `${SITE_URL}/contact`, priority: 0.6, changeFrequency: "monthly" },
+  { url: `${SITE_URL}/newsletter`, priority: 0.5, changeFrequency: "monthly" },
   { url: `${SITE_URL}/pricing`, priority: 0.95, changeFrequency: "monthly" },
   { url: `${SITE_URL}/for-coaches`, priority: 0.9, changeFrequency: "monthly" },
   { url: `${SITE_URL}/coaches/apply`, priority: 0.6, changeFrequency: "monthly" },
