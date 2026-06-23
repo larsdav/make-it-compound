@@ -44,10 +44,14 @@ class like `bg-teal-500` won't resolve).
 Overlays, Loading, Marketing; see each `<Name>.d.ts` for the full contract):
 
 *Actions* —
-- `Button` — `variant` `primary|secondary|ghost|light`, `size` `sm|md|lg`,
+- `Button` — `variant` `primary|solid|secondary|ghost|light`, `size` `sm|md|lg`,
   optional `href` (renders an anchor), `loading` (spinner + disabled),
   `fullWidth`, `leadingIcon`. **Prefer `Button` over a styled `<button>`** —
   including submit buttons (use `loading` for the in-flight state).
+  **`primary` = GOLD** (marketing CTA); **`solid` = EVERGREEN** — the primary
+  ACTION button inside the app/portal/forms (Save, Continue, Connect…).
+  `secondary` = green outline, `ghost` = green text, `light` = white outline on
+  dark.
 - `ThemeToggle` — segmented light/dark/system switch; optional `className`.
 
 *Forms* (Input/Select/Textarea support `label` / `hint` / `error` and forward

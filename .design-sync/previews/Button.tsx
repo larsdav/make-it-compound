@@ -11,6 +11,15 @@ export function Primary() {
   );
 }
 
+export function Solid() {
+  return (
+    <div style={row}>
+      <Button variant="solid">Save changes</Button>
+      <Button variant="solid" loading>Saving…</Button>
+    </div>
+  );
+}
+
 export function Secondary() {
   return (
     <div style={row}>
