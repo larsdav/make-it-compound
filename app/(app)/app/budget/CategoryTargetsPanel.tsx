@@ -13,6 +13,7 @@ import { toast } from "sonner";
 import { setCategoryTarget, removeCategoryTarget } from "@/app/(app)/actions";
 import type { TargetProgress } from "@/lib/category-targets";
 import Button from "@/components/ui/Button";
+import MoneyInput from "@/components/ui/MoneyInput";
 
 export interface TargetItem {
   categoryId:        string;
@@ -45,24 +46,24 @@ export default function CategoryTargetsPanel({ items, availableCategories }: Pro
   // editCat = category being edited (form fixed to it); "" = add mode.
   const [editCat, setEditCat] = useState<string>("");
   const [catId, setCatId] = useState("");
-  const [amount, setAmount] = useState("");
+  const [amountCents, setAmountCents] = useState<number | null>(null);
   const [date, setDate] = useState("");
   const [saving, setSaving] = useState(false);
 
   function startAdd() {
-    setEditCat(""); setCatId(""); setAmount(""); setDate(""); setOpen(true);
+    setEditCat(""); setCatId(""); setAmountCents(null); setDate(""); setOpen(true);
   }
   function startEdit(it: TargetItem) {
     setEditCat(it.categoryId);
     setCatId(it.categoryId);
-    setAmount((it.targetCents / 100).toFixed(0));
+    setAmountCents(it.targetCents);
     setDate(it.targetDate ?? "");
     setOpen(true);
   }
 
   async function save() {
     const category_id = editCat || catId;
-    const cents = Math.round(parseFloat(amount || "0") * 100);
+    const cents = amountCents ?? 0;
     if (!category_id) { toast.error("Pick a category"); return; }
     if (!cents || cents <= 0) { toast.error("Enter a target amount"); return; }
     setSaving(true);
@@ -182,12 +183,14 @@ export default function CategoryTargetsPanel({ items, availableCategories }: Pro
                   </select>
                 )}
               </div>
-              <div className="relative">
-                <label htmlFor="target-amt" className="block text-[11px] font-medium text-gray-500 dark:text-ink-50/65 mb-1">Goal</label>
-                <span className="absolute left-2.5 top-[30px] text-gray-400 text-sm" aria-hidden="true">$</span>
-                <input id="target-amt" type="text" inputMode="decimal" placeholder="1200" value={amount}
-                  onChange={(e) => setAmount(e.target.value)}
-                  className="w-full sm:w-28 pl-6 pr-2 py-2 border border-stone-200 dark:border-white/5 rounded-xl text-sm text-brand-black dark:text-ink-50 dark:bg-ink-750 focus:outline-none focus:ring-2 focus:ring-brand-green" />
+              <div className="w-full sm:w-32">
+                <MoneyInput
+                  id="target-amt"
+                  label="Goal"
+                  placeholder="1200"
+                  valueCents={amountCents}
+                  onChangeCents={setAmountCents}
+                />
               </div>
               <div>
                 <label htmlFor="target-date" className="block text-[11px] font-medium text-gray-500 dark:text-ink-50/65 mb-1">By (optional)</label>
