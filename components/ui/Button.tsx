@@ -3,7 +3,7 @@
 import Link from "next/link";
 import type { ComponentPropsWithoutRef, ReactNode } from "react";
 
-type Variant = "primary" | "accent" | "secondary" | "ghost" | "light";
+type Variant = "primary" | "accent" | "secondary" | "neutral" | "destructive" | "ghost" | "light";
 type Size = "sm" | "md" | "lg";
 
 const variantClasses: Record<Variant, string> = {
@@ -18,6 +18,14 @@ const variantClasses: Record<Variant, string> = {
     "bg-brand-gold text-brand-black font-semibold hover:brightness-95 transition",
   secondary:
     "border-2 border-brand-green text-brand-green font-semibold hover:bg-brand-green hover:text-white transition-colors",
+  // NEUTRAL = low-emphasis utility action (copy, download, cancel, sign out).
+  // Subtle border + neutral text on a hover wash — no brand fill.
+  neutral:
+    "border border-stone-200 dark:border-white/10 text-brand-black dark:text-ink-50 font-semibold hover:bg-stone-50 dark:hover:bg-ink-750 transition-colors",
+  // DESTRUCTIVE = irreversible/danger action (delete, cancel subscription).
+  // Solid danger fill (independent red scale — never a brand green for errors).
+  destructive:
+    "bg-danger text-white font-semibold hover:brightness-90 transition",
   ghost:
     "text-brand-green font-semibold hover:text-brand-gold transition-colors",
   light:

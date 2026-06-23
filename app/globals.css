@@ -79,6 +79,9 @@
   --color-warning-soft: #FDF4E3;  /* gold tint 10 */
   --color-danger: #C0392B;
   --color-danger-soft: #FDECEA;
+  /* Softer red for danger TEXT/icons on the dark ink scale — flat danger
+     (#C0392B) fails contrast on ink. Mirrors brand.ts dangerOnInk. */
+  --color-danger-on-ink: #F28B82;
 
   /* ── Neutral ramp remap ────────────────────────────────────────────────────
      All five Tailwind neutral families resolve to the same warm, green-tinted
