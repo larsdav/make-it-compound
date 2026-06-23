@@ -57,6 +57,10 @@ async function getMarketingClient(): Promise<Resend | null> {
 
 export type MarketingChannel = "newsletter" | "product_updates";
 
+/** Resend event that triggers the "Newsletter Welcome" automation. Fixed name
+ *  registered in the Resend account (same in dev + prod — one account). */
+const NEWSLETTER_SUBSCRIBED_EVENT = "newsletter.subscribed";
+
 /** Outcome of a best-effort sync — lets the public route distinguish a real
  *  failure (502) from an unconfigured/dev no-op (treated as success). */
 export type SyncResult = "ok" | "suppressed" | "unconfigured" | "error";
@@ -72,8 +76,9 @@ type TopicPref = { id: string; subscription: "opt_in" | "opt_out" };
 /**
  * Create-or-update a Resend contact. Tries create first (the common
  * marketing-signup case); on the already-exists error falls back to updating
- * the contact fields + topic subscriptions separately. Returns true when every
- * attempted Resend call succeeded.
+ * the contact fields + topic subscriptions separately. `ok` is true when every
+ * attempted Resend call succeeded; `created` is true only when THIS call made a
+ * brand-new contact (used to gate the one-time welcome automation trigger).
  */
 async function upsertContact(
   resend: Resend,
@@ -83,7 +88,7 @@ async function upsertContact(
     properties?: Record<string, string | number | null>;
     topics?: TopicPref[];
   },
-): Promise<boolean> {
+): Promise<{ ok: boolean; created: boolean }> {
   const { email, firstName, properties, topics } = params;
 
   const created = await resend.contacts.create({
@@ -92,7 +97,7 @@ async function upsertContact(
     ...(properties ? { properties } : {}),
     ...(topics ? { topics } : {}),
   });
-  if (!created.error) return true;
+  if (!created.error) return { ok: true, created: true };
 
   // Already exists (or create rejected) — update fields + topics in place.
   let ok = true;
@@ -114,7 +119,7 @@ async function upsertContact(
       log.warn("resend_contact_topics_update_failed", { err: t.error.message });
     }
   }
-  return ok;
+  return { ok, created: false };
 }
 
 /**
@@ -135,12 +140,20 @@ export async function subscribeToNewsletter(input: {
   try {
     const resend = await getMarketingClient();
     if (!resend) return "unconfigured";
-    const ok = await upsertContact(resend, {
+    const { ok, created } = await upsertContact(resend, {
       email: input.email,
       firstName: input.firstName ?? undefined,
       properties: { audience: input.audience, signup_source: input.source ?? "unknown" },
       topics: [{ id: newsletterTopic, subscription: "opt_in" }],
     });
+    // Fire the welcome automation ONLY for a brand-new subscriber, so a
+    // re-subscribe (or a settings-toggle re-add) never re-welcomes. The
+    // "Newsletter Welcome" Resend automation triggers on this event and sends
+    // the welcome email (with Resend-managed unsubscribe). Best-effort.
+    if (created) {
+      try { await resend.events.send({ event: NEWSLETTER_SUBSCRIBED_EVENT, email: input.email }); }
+      catch (err) { log.warn("resend_welcome_event_failed", { err: err instanceof Error ? err.message : String(err) }); }
+    }
     return ok ? "ok" : "error";
   } catch (err) {
     log.warn("resend_newsletter_subscribe_threw", {
@@ -168,7 +181,9 @@ export async function setMarketingSubscription(
   try {
     const resend = await getMarketingClient();
     if (!resend) return "unconfigured";
-    const ok = await upsertContact(resend, {
+    // No welcome event here — the in-app toggle / unsubscribe path must not
+    // trigger the newsletter welcome automation.
+    const { ok } = await upsertContact(resend, {
       email,
       firstName: firstName ?? undefined,
       topics: [{ id: topicId, subscription: subscribed ? "opt_in" : "opt_out" }],

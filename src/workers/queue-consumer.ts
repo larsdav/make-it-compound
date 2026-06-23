@@ -961,10 +961,13 @@ async function bumpEmailCounter(env: ConsumerEnv): Promise<void> {
 
 async function renderEmail(msg: EmailQueueMessage, env: ConsumerEnv, unsubToken: string | null = null): Promise<{ subject: string; html: string }> {
   const siteUrl = "https://makeitcompound.com";
+  // Brand tagline closes every email (pattern shared with lib/email.ts +
+  // lib/email/templates/*). Keep it on new templates too.
   const wrap = (innerHtml: string, footerHtml = "") => `<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0;padding:0;background:#FAF8F4;font-family:system-ui,sans-serif">
 <div style="max-width:560px;margin:24px auto;padding:24px;background:#fff;border-radius:16px;color:#1A1A18">
 ${innerHtml}
 ${footerHtml}
+<p style="margin:24px 0 0;font-size:12px;font-style:italic;color:#5B7567;text-align:center">Every dollar, building on the last.</p>
 </div></body></html>`;
 
   switch (msg.type) {

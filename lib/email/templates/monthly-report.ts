@@ -178,6 +178,9 @@ export function renderMonthlyReportHtml(input: RenderInput): string {
           <a href="${unsubUrl}" style="color:#5B7567; text-decoration:underline;">Unsubscribe from monthly reports</a> &middot;
           <a href="${siteUrl}/app/settings" style="color:#5B7567; text-decoration:underline;">Settings</a>
         </td></tr>
+        <tr><td align="center" style="padding:0 12px 20px; color:#5B7567; font-size:12px; font-style:italic;">
+          Every dollar, building on the last.
+        </td></tr>
       </table>
 
     </td></tr>
