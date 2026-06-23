@@ -82,6 +82,24 @@ describe("request", () => {
     expect(captureException).not.toHaveBeenCalled();
   });
 
+  it("does NOT report a method-summary 404 to Sentry (benign stale-method race)", async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse(404, { error: "No envelope setup", code: "not_found" }),
+    );
+    const err = await api.budgetMethod.envelope.summary().catch((e: unknown) => e);
+    // The ApiError still surfaces so the section's error path runs...
+    expect(err).toBeInstanceOf(ApiError);
+    expect((err as ApiError).status).toBe(404);
+    // ...but it must not be reported as an error (expectStatuses: [404]).
+    expect(captureException).not.toHaveBeenCalled();
+  });
+
+  it("STILL reports a method-summary non-404 error to Sentry", async () => {
+    fetchMock.mockResolvedValue(jsonResponse(500, { error: "boom", code: "server_error" }));
+    await expect(api.budgetMethod.envelope.summary()).rejects.toBeInstanceOf(ApiError);
+    expect(captureException).toHaveBeenCalledTimes(1);
+  });
+
   it("builds the version-gate query from platform + app version", async () => {
     fetchMock.mockResolvedValue(
       jsonResponse(200, {

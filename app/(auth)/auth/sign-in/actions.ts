@@ -9,7 +9,7 @@ import { detectFailedLoginBurst } from "@/lib/anomaly";
 import { AUTH_RATE_LIMIT_WINDOW_MS } from "@/lib/constants";
 import { requestMagicLinkSchema } from "@/schemas/api";
 import { accountPasswordSchema } from "@/lib/auth/password-schema";
-import { verifyTurnstileToken } from "@/lib/turnstile";
+import { isSupabaseCaptchaError, CAPTCHA_RETRY_MESSAGE } from "@/lib/turnstile";
 import { track } from "@/lib/analytics/track";
 import { signupsEnabled, SIGNUPS_CLOSED_MESSAGE } from "@/lib/signups";
 import { logger } from "@/lib/log";
@@ -52,17 +52,14 @@ export async function requestSignupMagicLink(input: { email: string; redirectTo:
     return { error: "Too many requests. Please wait a few minutes and try again." };
   }
 
-  // Captcha is enforced HERE (app layer), not by Supabase. The Supabase
-  // project's native CAPTCHA protection is intentionally OFF so the native
-  // app — which can't render a browser widget — can sign in; the web keeps
-  // its Turnstile gate via this server-side siteverify. Fails closed in prod
-  // if the secret is missing.
-  const captcha = await verifyTurnstileToken(captchaToken, env.TURNSTILE_SECRET_KEY, ip);
-  if (!captcha.ok) {
-    log.warn("signup_captcha_failed", { codes: captcha.codes });
-    return { error: captcha.error };
-  }
-
+  // Captcha is verified by SUPABASE's native CAPTCHA protection (Cloudflare
+  // Turnstile), not app-side: we forward the raw token via options.captchaToken
+  // and Supabase redeems it at siteverify. A Turnstile token is single-use, so
+  // we must NOT also redeem it ourselves (verifyTurnstileToken) — that would
+  // consume it before Supabase and every auth call would fail. The KV rate
+  // limits above remain the app-layer defense. (Custom non-Supabase routes —
+  // /coaches/apply, /api/coach/connect — keep verifyTurnstileToken, since
+  // Supabase's CAPTCHA only covers Supabase auth endpoints.)
   const supabase = await createClient();
   log.info("signup_otp_calling", {
     emailPrefix:   email.slice(0, 3),
@@ -74,6 +71,7 @@ export async function requestSignupMagicLink(input: { email: string; redirectTo:
     options: {
       emailRedirectTo: redirectTo,
       shouldCreateUser: true,
+      captchaToken,
     },
   });
 
@@ -106,6 +104,7 @@ export async function requestSignupMagicLink(input: { email: string; redirectTo:
         retryAfterSec: retryAfterSec ?? undefined,
       };
     }
+    if (isSupabaseCaptchaError(error)) return { error: CAPTCHA_RETRY_MESSAGE, code: "captcha_failed" };
     return { error: "Something went wrong. Please try again." };
   }
   log.info("signup_otp_accepted");
@@ -170,12 +169,8 @@ export async function signupWithPassword(input: {
     return { error: "Too many requests. Please wait a few minutes and try again." };
   }
 
-  const captcha = await verifyTurnstileToken(captchaToken, env.TURNSTILE_SECRET_KEY, ip);
-  if (!captcha.ok) {
-    log.warn("signup_password_captcha_failed", { codes: captcha.codes });
-    return { error: captcha.error };
-  }
-
+  // Captcha verified by Supabase native CAPTCHA via options.captchaToken — see
+  // requestSignupMagicLink for why we no longer redeem the token app-side.
   const supabase = await createClient();
   log.info("signup_password_calling", { emailPrefix: email.slice(0, 3) });
   const { error } = await supabase.auth.signUp({
@@ -184,6 +179,7 @@ export async function signupWithPassword(input: {
     options: {
       emailRedirectTo: redirectTo,
       data: { has_password: true },
+      captchaToken,
     },
   });
 
@@ -211,6 +207,7 @@ export async function signupWithPassword(input: {
         retryAfterSec: retryAfterSec ?? undefined,
       };
     }
+    if (isSupabaseCaptchaError(error)) return { error: CAPTCHA_RETRY_MESSAGE, code: "captcha_failed" };
     // Mask "already registered" along with everything else — anti-enumeration.
     if (/already (registered|exists)/i.test(error.message ?? "")) return {};
     return { error: "Something went wrong. Please try again." };
@@ -247,13 +244,8 @@ export async function requestMagicLink(input: { email: string; redirectTo: strin
     return { error: "Too many requests. Please wait a few minutes and try again." };
   }
 
-  // App-layer captcha (see requestSignupMagicLink): Supabase's native CAPTCHA
-  // is off for the native app's sake, so web is gated here via siteverify.
-  const captcha = await verifyTurnstileToken(captchaToken, env.TURNSTILE_SECRET_KEY, ip);
-  if (!captcha.ok) {
-    log.warn("signin_captcha_failed", { codes: captcha.codes });
-    return { error: captcha.error };
-  }
+  // Captcha verified by Supabase native CAPTCHA via options.captchaToken (see
+  // requestSignupMagicLink) — not redeemed app-side, the token is single-use.
 
   // Sign-in flow does NOT pre-check whether the user exists. The earlier
   // implementation called `admin.auth.admin.listUsers({ perPage: 1000 })`
@@ -291,6 +283,7 @@ export async function requestMagicLink(input: { email: string; redirectTo: strin
       // invite waiting — keeps the existing invite-redemption flow
       // unchanged. Otherwise hold to the existing-user constraint.
       shouldCreateUser: Boolean(invite),
+      captchaToken,
     },
   });
 
@@ -326,6 +319,9 @@ export async function requestMagicLink(input: { email: string; redirectTo: strin
       isRateLimit,
     });
 
+    // Surface captcha failures BEFORE the missing-user mask so a spent/expired
+    // token reads as "redo the challenge", not a silent fake-success.
+    if (isSupabaseCaptchaError(error)) return { error: CAPTCHA_RETRY_MESSAGE, code: "captcha_failed" };
     if (looksLikeMissingUser) {
       // Identical to the success branch — anti-enumeration preserved.
       return {};

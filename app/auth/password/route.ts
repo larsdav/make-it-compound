@@ -29,7 +29,7 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { rateLimitKv } from "@/lib/rate-limit";
 import { detectFailedLoginBurst } from "@/lib/anomaly";
 import { AUTH_RATE_LIMIT_WINDOW_MS } from "@/lib/constants";
-import { verifyTurnstileToken } from "@/lib/turnstile";
+import { isSupabaseCaptchaError } from "@/lib/turnstile";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "auth.password" });
@@ -75,18 +75,19 @@ export async function POST(request: NextRequest) {
     return loginRedirect(origin, "password_rate_limited", next);
   }
 
-  // App-layer captcha — same posture as the magic-link actions (Supabase's
-  // native CAPTCHA is off for the native app's sake). The Turnstile widget
-  // injects the `cf-turnstile-response` hidden field into the form.
+  // Captcha verified by Supabase native CAPTCHA via options.captchaToken — the
+  // Turnstile widget injects the `cf-turnstile-response` hidden field into the
+  // form, and we forward it to Supabase rather than redeeming it app-side (the
+  // token is single-use; double-redeeming would fail every sign-in). The KV
+  // rate limits above remain the app-layer brute-force defense.
   const captchaToken = form.get("cf-turnstile-response")?.toString();
-  const captcha = await verifyTurnstileToken(captchaToken, env.TURNSTILE_SECRET_KEY, ip);
-  if (!captcha.ok) {
-    log.warn("password_captcha_failed", { codes: captcha.codes });
-    return loginRedirect(origin, "captcha_failed", next);
-  }
 
   const supabase = await createClient();
-  const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+  const { data, error } = await supabase.auth.signInWithPassword({
+    email,
+    password,
+    options: { captchaToken },
+  });
 
   if (error || !data.session) {
     void detectFailedLoginBurst({ ip, userAgent });
@@ -95,6 +96,9 @@ export async function POST(request: NextRequest) {
       code:   (error as { code?: string } | null)?.code ?? null,
       status: (error as { status?: number } | null)?.status ?? null,
     });
+    // A rejected captcha is not a credential failure — route to the
+    // captcha_failed copy so the user re-runs the challenge.
+    if (isSupabaseCaptchaError(error)) return loginRedirect(origin, "captcha_failed", next);
     return loginRedirect(origin, "invalid_credentials", next);
   }
 

@@ -54,11 +54,37 @@ second factor. A short-lived KV profile cache backs the per-request gate.
   the client cookie, and broadcasts on `BroadcastChannel('mic-auth')` so other
   open tabs unmount sensitive UI immediately.
 - **Refresh-token rotation is on.** Old tokens are invalidated after use.
-- **Turnstile fails closed.** Human-verification (Cloudflare Turnstile) is
-  enforced app-side via `verifyTurnstileToken`. A missing/misnamed
-  `TURNSTILE_SECRET_KEY` makes verification fail **closed** ("Verification is
-  temporarily unavailable"), including on deployed dev. `schemas/env.ts` requires
-  it in prod. Supabase's own CAPTCHA is OFF — verification is app-enforced.
+- **Turnstile verification splits by surface (changed 2026-06-23).**
+  Cloudflare Turnstile is the human-verification challenge everywhere, but
+  WHO redeems the single-use token depends on the endpoint:
+  - **Supabase auth flows** (sign-in magic link, signup link, signup
+    password, password sign-in, accept-invite) forward the raw token via
+    `options.captchaToken` and let **Supabase's native CAPTCHA** redeem it.
+    These paths MUST NOT also call `verifyTurnstileToken` — a Turnstile token
+    is single-use, so redeeming it app-side first would make every Supabase
+    call fail. This closes the bypass where a bot could call the public
+    Supabase auth endpoints directly (anon key is in the client bundle),
+    skipping the Worker's app-side gate entirely.
+  - **Our own non-Supabase routes** (`/coaches/apply`, `/api/coach/connect`)
+    still verify **app-side** via `verifyTurnstileToken` — Supabase's CAPTCHA
+    never sees those requests. A missing/misnamed `TURNSTILE_SECRET_KEY` makes
+    that helper fail **closed** ("Verification is temporarily unavailable"),
+    including on deployed dev. `schemas/env.ts` requires it in prod.
+  - **Supabase native CAPTCHA must be ENABLED in the dashboard** (Auth →
+    Bot/Abuse Protection → Turnstile + secret key) per project for the auth
+    flows to be protected. **Rollout order is load-bearing:** deploy this code
+    BEFORE flipping the dashboard toggle. New-code + CAPTCHA-off = KV-rate-limit
+    only (degraded, still works); old-code + CAPTCHA-on = double-redeem (auth
+    broken). Never flip the toggle ahead of the deploy. KV rate limits remain
+    on every flow as defense-in-depth regardless.
+  - **Mobile sends the token too (2026-06-23).** `mobile/components/auth/
+    Turnstile.tsx` renders the Turnstile widget in a WebView and forwards the
+    token to `signInWithOtp`/`signInWithPassword` (login) + the resend
+    `signInWithOtp` (verify) via `options.captchaToken`; `verifyOtp` is not
+    gated. Because `react-native-webview` is a native module, this needs a fresh
+    native build to reach users — **do not flip the prod Supabase CAPTCHA toggle
+    until that build ships**, or prod mobile auth breaks. Site key =
+    `EXPO_PUBLIC_TURNSTILE_SITE_KEY` (unset on dev/local → skipped).
 - **All `/app/*` is protected.** Unauthenticated requests redirect to login.
   `/coach/*` and `/admin/*` return **404** (not 403) to unauthorized callers so
   routes can't be enumerated.
@@ -110,8 +136,9 @@ second factor. A short-lived KV profile cache backs the per-request gate.
 
 ### Sign-in (magic link)
 1. User submits email at `/login` (Turnstile token attached).
-2. App verifies Turnstile (`verifyTurnstileToken`) — fails closed if the secret
-   is missing.
+2. The action forwards the token to `signInWithOtp({ options: { captchaToken } })`;
+   **Supabase's native CAPTCHA** redeems it (the token is single-use — not
+   verified app-side; see Invariants). KV rate limits run first.
 3. Supabase sends the magic link. Rate limit: 5 per email per 15 min; auth
    endpoints 10 per IP per 15 min (Cloudflare-level).
 4. Link click → `/auth/callback` → session established.
@@ -158,8 +185,9 @@ second factor. A short-lived KV profile cache backs the per-request gate.
      as `/login`. `signupWithPassword` (sign-in actions) calls
      `supabase.auth.signUp` — Supabase still sends a CONFIRMATION email
      through `/auth/confirm`, so both signup modes end on "check your
-     inbox". Same `signup:*` rate-limit buckets + app-layer Turnstile as the
-     magic-link signup; an already-registered email returns the same
+     inbox". Same `signup:*` rate-limit buckets; the Turnstile token is
+     forwarded to Supabase's native CAPTCHA (see Invariants), and an
+     already-registered email returns the same
      success-shaped response (anti-enumeration). Signup is a web-only
      surface (mobile has no account-creation screen).
    - **Changing an existing password requires the CURRENT password.**
@@ -173,9 +201,12 @@ second factor. A short-lived KV profile cache backs the per-request gate.
      (no flag) skips the check, then stamps the flag.
 2. `/login` → "Use a password instead" → a NATIVE form POST to
    `/auth/password` (no Server Action — keeps password sign-in working even
-   with broken hydration). Same app-layer Turnstile gate + KV rate limits
-   (10/IP, 5/email per 15 min, `pwd:*` keys) as the magic-link actions;
-   failures hit `detectFailedLoginBurst`.
+   with broken hydration). The Turnstile token rides in the `cf-turnstile-response`
+   hidden field and is forwarded to `signInWithPassword({ options: { captchaToken } })`
+   for Supabase to redeem (see Invariants); KV rate limits (10/IP, 5/email per
+   15 min, `pwd:*` keys) match the magic-link actions; failures hit
+   `detectFailedLoginBurst`. A Supabase captcha rejection redirects with
+   `captcha_failed` (not `invalid_credentials`).
 3. On success the route runs the SAME `completePostAuth` bootstrap as
    `/auth/callback` + `/auth/confirm` (profile bootstrap, session mirror,
    invite redemption, MFA gate) — password sign-ins must never bypass it.
@@ -257,7 +288,10 @@ second factor. A short-lived KV profile cache backs the per-request gate.
   `onboarding_completed_at`, `deletion_scheduled_at`) cannot tolerate the 5-min TTL;
   cosmetic columns should still bust. This is an active contract in CLAUDE.md.
 - **Accept-invite Turnstile gap** was closed 2026-06-04 — the accept-invite path
-  now also enforces app-side verification. Mobile has no Turnstile (bearer path).
+  enforces the same Turnstile + KV controls as sign-in. As of 2026-06-23 its
+  token is forwarded to Supabase's native CAPTCHA (see Invariants), not redeemed
+  app-side. Mobile now sends a Turnstile token too via a WebView widget
+  (`mobile/components/auth/Turnstile.tsx`) — needs a native build to ship.
 - **MFA enroll must clean up unverified leftovers via `listFactors().all`.**
   auth-js's `listFactors().totp` is filtered to `status === "verified"` only;
   unverified factors from an abandoned enrollment live solely in `.all`. The

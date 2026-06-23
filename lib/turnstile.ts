@@ -1,20 +1,16 @@
 /**
  * Cloudflare Turnstile server-side verification.
  *
- * IMPORTANT: the Supabase project's NATIVE captcha is intentionally OFF
- * (so the native app, which can't render a widget, can still sign in).
- * That means passing `captchaToken` to `signInWithOtp` does NOTHING —
- * Supabase ignores it. EVERY auth surface that sends a magic link must
- * therefore verify the token in our own server code via this helper.
- * (A stale version of this comment claimed the opposite and left the
- * accept-invite path unprotected — don't reintroduce that assumption.)
- *
- * Use this helper for every form whose POST/Server-Action handler is our
- * own code, including:
- *   - /auth/sign-in + /signup (server actions)
- *   - /auth/accept-invite (server action)
- *   - /coaches/apply (server action)
- *   - /api/coach/connect (route handler)
+ * IMPORTANT: this helper is ONLY for our OWN routes that are NOT Supabase
+ * auth calls. The Supabase project's native CAPTCHA (Cloudflare Turnstile)
+ * is ENABLED, so every `supabase.auth.*` flow (sign-in, signup, password,
+ * accept-invite) forwards the raw token via `options.captchaToken` and lets
+ * Supabase redeem it — a Turnstile token is single-use, so those paths MUST
+ * NOT also call this helper (double-redeeming the same token fails). Use this
+ * helper only where WE are the verifier because Supabase's CAPTCHA never sees
+ * the request:
+ *   - /coaches/apply (server action — DB write + email, not a Supabase auth call)
+ *   - /api/coach/connect (route handler — auth-gated code lookup)
  *
  * Behavior when TURNSTILE_SECRET_KEY is unset (dev / preview without
  * a configured site key): verification is skipped and the call
@@ -30,6 +26,27 @@ const SITEVERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverif
 export type TurnstileResult =
   | { ok: true; skipped?: boolean }
   | { ok: false; error: string; codes?: string[] };
+
+/**
+ * User-facing message when Supabase rejects the forwarded captcha token
+ * (spent / expired / invalid). The most common cause is a retry that reused a
+ * token the first submit already consumed — the widget must re-issue one.
+ */
+export const CAPTCHA_RETRY_MESSAGE =
+  "Couldn't verify you're human. Refresh the page and complete the challenge again.";
+
+/**
+ * Detect a Supabase auth error caused by native CAPTCHA verification failing,
+ * so callers can surface CAPTCHA_RETRY_MESSAGE instead of a generic error.
+ * Supabase returns code "captcha_failed" (status 400); we also match a captcha
+ * mention in the message as a defensive fallback across SDK versions.
+ */
+export function isSupabaseCaptchaError(
+  error: { code?: string | null; message?: string | null } | null | undefined,
+): boolean {
+  if (!error) return false;
+  return error.code === "captcha_failed" || /captcha/i.test(error.message ?? "");
+}
 
 export async function verifyTurnstileToken(
   token: string | null | undefined,

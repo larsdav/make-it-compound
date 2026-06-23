@@ -1,9 +1,9 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
 import { formatCurrency } from "@compound/shared";
-import { api } from "../../lib/api";
+import { api, ApiError } from "../../lib/api";
 import { queryKeys } from "../../constants/queryKeys";
 import { queryClient } from "../../lib/queryClient";
 import { trackEvent } from "../../lib/analytics";
@@ -55,6 +55,16 @@ export function EnvelopeSection() {
   });
 
   const data = summary.data;
+
+  // A 404 means the cached budget method is stale (a web/coach method change,
+  // or a partner whose owner switched away from envelope) — re-resolve the
+  // method so this section unmounts instead of showing a retry that re-404s.
+  const summaryError = summary.error;
+  useEffect(() => {
+    if (summaryError instanceof ApiError && summaryError.status === 404) {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.budgetMethod.settings });
+    }
+  }, [summaryError]);
 
   if (summary.isError) {
     return (

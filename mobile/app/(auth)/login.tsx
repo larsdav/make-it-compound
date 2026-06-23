@@ -6,6 +6,7 @@ import { emailSchema } from "@compound/shared";
 import { supabase } from "../../lib/supabase";
 import { Button, Input, useToast } from "../../components/ui";
 import { Screen, Header } from "../../components/layout";
+import { Turnstile, turnstileEnabled, TURNSTILE_DEV_TOKEN } from "../../components/auth/Turnstile";
 
 /** Where Supabase sends the magic link back to (deep link → verify screen). */
 const REDIRECT_TO = "compound://auth/verify";
@@ -20,17 +21,28 @@ export default function LoginScreen() {
   // link stays the default; a password is set in Settings → Security.
   const [mode, setMode] = useState<"link" | "password">("link");
   const [password, setPassword] = useState("");
+  // Turnstile token forwarded to Supabase native CAPTCHA. Seed the "dev"
+  // sentinel when no site key is configured (local dev) so sign-in isn't
+  // blocked — mirrors the web forms. The button stays disabled until a token
+  // is present when a challenge IS required.
+  const [captchaToken, setCaptchaToken] = useState<string | null>(
+    turnstileEnabled ? null : TURNSTILE_DEV_TOKEN,
+  );
 
   const emailValid = emailSchema.safeParse(email).success;
+  // Only forward a REAL token to Supabase — never the "dev" sentinel.
+  const captchaForSupabase =
+    captchaToken && captchaToken !== TURNSTILE_DEV_TOKEN ? captchaToken : undefined;
 
   const signInWithPassword = async () => {
-    if (!emailValid || password.length === 0 || sending) return;
+    if (!emailValid || password.length === 0 || !captchaToken || sending) return;
     Keyboard.dismiss();
     setSending(true);
     try {
       const { error } = await supabase.auth.signInWithPassword({
         email: emailSchema.parse(email),
         password,
+        options: { captchaToken: captchaForSupabase },
       });
       if (error) throw error;
       // Session is set. Route through the TOTP challenge if the account has
@@ -55,16 +67,17 @@ export default function LoginScreen() {
   };
 
   const sendLink = async () => {
-    if (!emailValid || sending) return;
+    if (!emailValid || !captchaToken || sending) return;
     Keyboard.dismiss();
     setSending(true);
     try {
-      // Mobile requests the magic link via supabase-js directly — there is
-      // no /api magic-link route; web sign-in is a Server Action. Web wraps
-      // this in a Turnstile check; mobile relies on app attestation instead.
+      // Mobile requests the magic link via supabase-js directly — there is no
+      // /api magic-link route; web sign-in is a Server Action. The Turnstile
+      // token is forwarded to Supabase's native CAPTCHA (see components/auth/
+      // Turnstile.tsx) — the same protection the web form gets.
       const { error } = await supabase.auth.signInWithOtp({
         email: emailSchema.parse(email),
-        options: { emailRedirectTo: REDIRECT_TO },
+        options: { emailRedirectTo: REDIRECT_TO, captchaToken: captchaForSupabase },
       });
       if (error) throw error;
       router.replace({ pathname: "/(auth)/verify", params: { email } });
@@ -122,11 +135,29 @@ export default function LoginScreen() {
             />
           </View>
         )}
+        {turnstileEnabled && (
+          <View className="mt-6">
+            <Turnstile
+              onToken={setCaptchaToken}
+              onExpire={() => setCaptchaToken(null)}
+              onError={() => {
+                setCaptchaToken(null);
+                toast.show({
+                  message: "Couldn't load the verification challenge. Check your connection and try again.",
+                  variant: "error",
+                });
+              }}
+            />
+          </View>
+        )}
         <View className="mt-6">
           <Button
             variant="primary"
             size="lg"
-            disabled={mode === "link" ? !emailValid : !emailValid || password.length === 0}
+            disabled={
+              !captchaToken ||
+              (mode === "link" ? !emailValid : !emailValid || password.length === 0)
+            }
             loading={sending}
             onPress={() => (mode === "link" ? void sendLink() : void signInWithPassword())}
           >

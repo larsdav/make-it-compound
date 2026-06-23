@@ -163,6 +163,14 @@ type Json = Record<string, unknown>;
 interface RequestOptions {
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   body?: Json;
+  /** Status codes that are an EXPECTED outcome for this call and must not be
+   *  reported to Sentry (the ApiError is still thrown so the caller's error
+   *  path runs). Used by the method-summary GETs, where a 404 is the benign
+   *  stale-method race: the cached budget method still says e.g. "envelope"
+   *  while the server has already archived that setup (a web/coach method
+   *  change, or a household partner whose owner switched). The section UI
+   *  degrades gracefully and the next budget-method refetch unmounts it. */
+  expectStatuses?: number[];
 }
 
 async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
@@ -196,8 +204,10 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
       body.issues,
       body,
     );
-    // 401s are routine (expired session) and handled by the auth gate.
-    if (response.status !== 401) {
+    // 401s are routine (expired session) and handled by the auth gate; a
+    // caller can also mark other statuses as expected (e.g. the 404 a method
+    // summary returns when the cached method is stale — see expectStatuses).
+    if (response.status !== 401 && !options.expectStatuses?.includes(response.status)) {
       Sentry.captureException(error, { extra: { path, status: response.status } });
     }
     throw error;
@@ -1024,7 +1034,9 @@ export const api = {
       /** Dashboard payload; the GET runs the lazy AI mapping pass —
        *  `skipMapping` (?map=0) for the cheap re-read after a manual assign. */
       summary: (skipMapping = false) =>
-        request<ZeroBasedSummaryResponse>(`/api/zero-based/summary${skipMapping ? "?map=0" : ""}`),
+        request<ZeroBasedSummaryResponse>(`/api/zero-based/summary${skipMapping ? "?map=0" : ""}`, {
+          expectStatuses: [404],
+        }),
       mapTransaction: (transactionId: string, categoryId: string) =>
         request<Json>("/api/zero-based/mappings", {
           method: "POST",
@@ -1054,7 +1066,9 @@ export const api = {
        *  the lazy AI mapping pass — `skipMapping` (?map=0) for the cheap
        *  re-read after a manual assign. carryInCents MAY BE NEGATIVE. */
       summary: (skipMapping = false) =>
-        request<EnvelopeSummaryResponse>(`/api/envelope/summary${skipMapping ? "?map=0" : ""}`),
+        request<EnvelopeSummaryResponse>(`/api/envelope/summary${skipMapping ? "?map=0" : ""}`, {
+          expectStatuses: [404],
+        }),
       mapTransaction: (transactionId: string, envelopeId: string) =>
         request<Json>("/api/envelope/mappings", {
           method: "POST",
@@ -1097,6 +1111,7 @@ export const api = {
       summary: (skipMapping = false) =>
         request<FiftyThirtyTwentySummaryResponse>(
           `/api/fifty-thirty-twenty/summary${skipMapping ? "?map=0" : ""}`,
+          { expectStatuses: [404] },
         ),
       mapTransaction: (transactionId: string, bucket: FiftyThirtyTwentyBucketWire) =>
         request<Json>("/api/fifty-thirty-twenty/mappings", {
@@ -1119,7 +1134,9 @@ export const api = {
       complete: (targets: { bucketId: string; targetValueCents: number }[]) =>
         request<Json>("/api/onboarding/custom/complete", { method: "POST", body: { targets } }),
       summary: (skipMapping = false) =>
-        request<CustomSummaryResponse>(`/api/custom/summary${skipMapping ? "?map=0" : ""}`),
+        request<CustomSummaryResponse>(`/api/custom/summary${skipMapping ? "?map=0" : ""}`, {
+          expectStatuses: [404],
+        }),
       mapTransaction: (transactionId: string, bucketId: string) =>
         request<Json>("/api/custom/mappings", {
           method: "POST",
@@ -1165,7 +1182,9 @@ export const api = {
       complete: () =>
         request<Json>("/api/onboarding/pay-yourself-first/complete", { method: "POST", body: {} }),
       summary: () =>
-        request<PayYourselfFirstSummaryResponse>("/api/pay-yourself-first/summary"),
+        request<PayYourselfFirstSummaryResponse>("/api/pay-yourself-first/summary", {
+          expectStatuses: [404],
+        }),
       /** Flag/unflag a transaction for coach review — PYF's one
        *  per-transaction action (no categorization, by design). */
       flagTransaction: (transactionId: string, flagged: boolean) =>

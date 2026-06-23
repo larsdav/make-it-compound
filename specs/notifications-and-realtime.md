@@ -43,6 +43,13 @@ isolation is enforced at the routing layer by a Durable Object keyed on user id.
   worker (the worker itself returns **404** for a bad secret, never 403). Calling
   the public URL directly was the cause of the "push returned 403" Sentry errors.
   `/__sentry-forward` (`lib/log.ts`) is binding-only for the same reason.
+  **When `notify()` itself runs ON the consumer worker** (cron winback/monthly-report,
+  Plaid-sync budget/anomaly alerts), there is no `CONSUMER` self-binding and no
+  `CONSUMER_WORKER_URL`, so `pushToConsumer` instead calls the `NOTIFICATION_HUB`
+  Durable Object **directly in-process** (its presence in `env` is bound only on
+  the consumer). Before 2026-06-23 this path had no route and silently dropped the
+  live fan-out with a `consumer_config_missing` warn — the in-app row persisted but
+  no open WebSocket was notified.
 - **Out-of-band sends MUST use `waitUntil`, never a bare `void`.** On Workers a
   bare `void promise` (or a fire-and-forget `void (async () => …)()` IIFE) is
   killed at response teardown, silently dropping the work. Both the WebSocket

@@ -94,9 +94,20 @@ Auth: every route resolves the caller via `lib/auth/api-user.ts` —
 `Authorization: Bearer <supabase access token>` (verified by JWKS, ES256).
 Errors: `{ error, code?, issues? }` from `lib/api-error.ts`; `code` slugs are
 stable. **There is no `/api/auth/magic-link` route** — mobile requests magic
-links client-side via `supabase.auth.signInWithOtp` (web sign-in is a Server
-Action with Turnstile; Supabase-level captcha is OFF, which is why the direct
-SDK call works).
+links client-side via `supabase.auth.signInWithOtp`.
+
+**Mobile CAPTCHA (2026-06-23):** Supabase native CAPTCHA (Cloudflare Turnstile)
+now gates the auth SDK calls, so mobile must send a token too. `components/auth/
+Turnstile.tsx` renders the Turnstile widget in a WebView and bridges the token
+to `signInWithOtp`/`signInWithPassword` (login) + the resend `signInWithOtp`
+(verify) via `options.captchaToken`. `verifyOtp` (code + deep-link) is NOT
+captcha-gated. Site key = `EXPO_PUBLIC_TURNSTILE_SITE_KEY` (set in eas.json
+`production` env; UNSET on dev/local → widget skipped, "dev" sentinel, matching
+the web behavior). The WebView origin (`baseUrl` = `EXPO_PUBLIC_API_URL`) must
+be an allowlisted hostname on the Turnstile widget. **Requires a fresh native
+build** (`react-native-webview` is a native module) — OTA can't ship it. Do NOT
+flip the prod Supabase CAPTCHA toggle until that native build is in users'
+hands, or prod mobile auth breaks. See the captcha-architecture memory.
 
 Wrapped in `lib/api.ts` (all verified to exist):
 

@@ -90,6 +90,54 @@ describe("dispatchPushIfTokens", () => {
     expect(result).toEqual({ sent: 0, pruned: 0 });
   });
 
+  it("accepts a base64-encoded service account (recommended form)", async () => {
+    const env = makeEnv({
+      tokens: [{ id: "d1", platform: "ios", token: "abc" }],
+      sa:     Buffer.from(VALID_SA, "utf8").toString("base64"),
+    });
+    fetchMock
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ access_token: "ya29.fake" }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ name: "n1" }) });
+
+    const result = await dispatchPushIfTokens("u1", { title: "T", body: "B" }, env);
+    expect(result).toEqual({ sent: 1, pruned: 0 });
+  });
+
+  it("accepts url-safe base64 with missing padding (2026-06-23 push outage)", async () => {
+    // The strict atob() that previously threw InvalidCharacterError on this
+    // input took down FCM push for every device in production.
+    const urlSafeUnpadded = Buffer.from(VALID_SA, "utf8")
+      .toString("base64")
+      .replace(/\+/g, "-")
+      .replace(/\//g, "_")
+      .replace(/=+$/, "");
+    const env = makeEnv({
+      tokens: [{ id: "d1", platform: "ios", token: "abc" }],
+      sa:     urlSafeUnpadded,
+    });
+    fetchMock
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ access_token: "ya29.fake" }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ name: "n1" }) });
+
+    const result = await dispatchPushIfTokens("u1", { title: "T", body: "B" }, env);
+    expect(result).toEqual({ sent: 1, pruned: 0 });
+  });
+
+  it("accepts a base64 secret wrapped across multiple lines", async () => {
+    const wrapped = (Buffer.from(VALID_SA, "utf8").toString("base64").match(/.{1,64}/g) ?? [])
+      .join("\n");
+    const env = makeEnv({
+      tokens: [{ id: "d1", platform: "ios", token: "abc" }],
+      sa:     wrapped,
+    });
+    fetchMock
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ access_token: "ya29.fake" }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ name: "n1" }) });
+
+    const result = await dispatchPushIfTokens("u1", { title: "T", body: "B" }, env);
+    expect(result).toEqual({ sent: 1, pruned: 0 });
+  });
+
   it("mints an access token, fans out one POST per device, returns sent count", async () => {
     const env = makeEnv({
       tokens: [

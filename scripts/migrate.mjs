@@ -93,12 +93,20 @@ function wranglerArgs(args) {
   });
 }
 
+// When targeting dev we MUST pass `--env dev` so wrangler loads the env.dev
+// config whose d1 bindings reference the `-dev` databases. Without it wrangler
+// loads the top-level (prod) config; it still executes the dev DB by name, but
+// the unmatched binding makes wrangler 4.101.0 EXIT 255 despite success — which
+// the status checks below read as a connectivity failure and abort the run.
+// Prod is the top-level config (no env.production block), so it needs no flag.
+const ENV_FLAG = DEV ? ["--env", "dev"] : [];
+
 /** Write SQL to a temp file, run wrangler d1 execute --file, delete temp file. */
 function execSql(db, sql, { silent = false } = {}) {
   const tmp = join(tmpdir(), `migrate_${randomBytes(6).toString("hex")}.sql`);
   try {
     writeFileSync(tmp, sql, "utf8");
-    const res = wranglerArgs(["d1", "execute", db, "--remote", `--file=${tmp}`]);
+    const res = wranglerArgs(["d1", "execute", db, ...ENV_FLAG, "--remote", `--file=${tmp}`]);
     const stdout = res.stdout?.toString().trim() ?? "";
     const stderr = res.stderr?.toString().trim() ?? "";
     if (!silent && res.status !== 0) {
@@ -114,7 +122,7 @@ function execSql(db, sql, { silent = false } = {}) {
 /** Run a SELECT query via --command and return parsed JSON rows. */
 function queryDb(db, sql) {
   const res = wranglerArgs([
-    "d1", "execute", db, "--remote", "--json", "--command", sql,
+    "d1", "execute", db, ...ENV_FLAG, "--remote", "--json", "--command", sql,
   ]);
   if (res.status !== 0) return null;
   try {

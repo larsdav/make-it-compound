@@ -26,7 +26,8 @@
       "environment": "production",
       "env": {
         "EXPO_PUBLIC_ENV": "production",
-        "EXPO_PUBLIC_API_URL": "https://makeitcompound.com"
+        "EXPO_PUBLIC_API_URL": "https://makeitcompound.com",
+        "EXPO_PUBLIC_TURNSTILE_SITE_KEY": "0x4AAAAAADP_eYkQBV_NnLWY"
       }
     },
     "production-apk": {

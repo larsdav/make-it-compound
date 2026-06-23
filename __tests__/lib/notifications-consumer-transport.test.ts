@@ -70,6 +70,42 @@ it("pushes over the CONSUMER binding and never hits the public edge", async () =
   expect(globalFetch).not.toHaveBeenCalled();
 });
 
+it("calls the NotificationHub DO directly when running on the consumer worker", async () => {
+  // On the consumer worker NOTIFICATION_HUB is bound but there is no self
+  // CONSUMER service binding and no CONSUMER_WORKER_URL — the old code logged
+  // consumer_config_missing and dropped the live fan-out. With the DO bound,
+  // pushToConsumer must call it in-process instead.
+  const hubFetch = jest.fn().mockResolvedValue(new Response(null, { status: 200 }));
+  const stub = { fetch: hubFetch };
+  env.NOTIFICATION_HUB = {
+    idFromName: jest.fn().mockReturnValue("do-id-u1"),
+    get:        jest.fn().mockReturnValue(stub),
+  };
+  // Deliberately strip the HTTP transports to prove they are not used.
+  const savedConsumer = env.CONSUMER;
+  const savedUrl = env.CONSUMER_WORKER_URL;
+  delete env.CONSUMER;
+  delete env.CONSUMER_WORKER_URL;
+  try {
+    await notify({ userId: "u1", type: "system", title: "T" });
+    await Promise.all(pending);
+
+    expect(hubFetch).toHaveBeenCalledTimes(1);
+    const [url, init] = hubFetch.mock.calls[0];
+    expect(String(url)).toBe("https://do/push");
+    expect((init as RequestInit).method).toBe("POST");
+    const sent = JSON.parse((init as { body: string }).body);
+    expect(sent.notification.user_id).toBe("u1");
+    // Neither HTTP transport may be touched.
+    expect(consumerFetch).not.toHaveBeenCalled();
+    expect(globalFetch).not.toHaveBeenCalled();
+  } finally {
+    delete env.NOTIFICATION_HUB;
+    env.CONSUMER = savedConsumer;
+    env.CONSUMER_WORKER_URL = savedUrl;
+  }
+});
+
 it("does not throw out of notify() when the binding returns a non-404 error", async () => {
   consumerFetch.mockResolvedValue(new Response(null, { status: 403 }));
   const spy = jest.spyOn(console, "error").mockImplementation(() => {});

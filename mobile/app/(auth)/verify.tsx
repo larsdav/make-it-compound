@@ -14,6 +14,7 @@ import Animated, {
 import { supabase } from "../../lib/supabase";
 import { Button, useToast } from "../../components/ui";
 import { Screen, Header } from "../../components/layout";
+import { Turnstile, turnstileEnabled, TURNSTILE_DEV_TOKEN } from "../../components/auth/Turnstile";
 import { colors } from "../../constants/colors";
 import { useTheme } from "../../contexts/ThemeContext";
 
@@ -36,6 +37,13 @@ export default function VerifyScreen() {
   const [cooldown, setCooldown] = useState(RESEND_COOLDOWN_S);
   const [verifying, setVerifying] = useState(false);
   const handled = useRef(false);
+  // Resending the magic link calls signInWithOtp, which Supabase's native
+  // CAPTCHA gates — so the resend needs its own fresh token (the original
+  // send's token is already spent). verifyOtp (the code/deep-link paths) is
+  // NOT captcha-gated, so it needs no token.
+  const [captchaToken, setCaptchaToken] = useState<string | null>(
+    turnstileEnabled ? null : TURNSTILE_DEV_TOKEN,
+  );
 
   const inputs = useRef<(TextInput | null)[]>([]);
   const [digits, setDigits] = useState<string[]>(Array(CODE_LENGTH).fill(""));
@@ -170,12 +178,16 @@ export default function VerifyScreen() {
   };
 
   const resend = async () => {
-    if (cooldown > 0 || !email) return;
+    if (cooldown > 0 || !email || !captchaToken) return;
     setCooldown(RESEND_COOLDOWN_S);
+    const captchaForSupabase =
+      captchaToken && captchaToken !== TURNSTILE_DEV_TOKEN ? captchaToken : undefined;
     const { error } = await supabase.auth.signInWithOtp({
       email,
-      options: { emailRedirectTo: "compound://auth/verify" },
+      options: { emailRedirectTo: "compound://auth/verify", captchaToken: captchaForSupabase },
     });
+    // The token is single-use; clear it so the next resend re-solves.
+    if (turnstileEnabled) setCaptchaToken(null);
     if (error) {
       Sentry.captureException(error);
       toast.show({ message: "Couldn't resend the link. Try again in a minute.", variant: "error" });
@@ -239,11 +251,20 @@ export default function VerifyScreen() {
         {verifying ? (
           <Text className="mt-6 font-sans text-sm text-muted-foreground">Signing you in…</Text>
         ) : null}
+        {turnstileEnabled && (
+          <View className="mt-8 w-full">
+            <Turnstile
+              onToken={setCaptchaToken}
+              onExpire={() => setCaptchaToken(null)}
+              onError={() => setCaptchaToken(null)}
+            />
+          </View>
+        )}
         <View className="mt-10 w-full gap-3">
           <Button
             variant="secondary"
             size="md"
-            disabled={cooldown > 0}
+            disabled={cooldown > 0 || !captchaToken}
             onPress={() => void resend()}
           >
             {cooldown > 0 ? `Resend email (${cooldown}s)` : "Resend email"}

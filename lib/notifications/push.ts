@@ -256,14 +256,51 @@ interface ServiceAccount {
   token_uri:    string;
 }
 
+/**
+ * Normalize a base64 string into the strict alphabet `atob` accepts.
+ *
+ * `atob` is unforgiving: it rejects the URL-safe alphabet (`-`,`_`) and any
+ * input whose length isn't a multiple of 4 (missing `=` padding). A
+ * service-account secret base64-encoded by CI, `base64 -w0`, or a quick
+ * `btoa`/language helper can easily land in one of those forms — and when it
+ * did in production it threw `InvalidCharacterError` and killed FCM push for
+ * EVERY device at once (2026-06-23). Normalizing here recovers a merely
+ * non-standard encoding instead of failing closed; a genuinely garbage value
+ * still throws below and is handled by the caller.
+ */
+function normalizeBase64(input: string): string {
+  // Drop all whitespace (a wrapped/multi-line secret), then map url-safe → std.
+  let s = input.replace(/\s+/g, "").replace(/-/g, "+").replace(/_/g, "/");
+  const remainder = s.length % 4;
+  if (remainder === 2) s += "==";
+  else if (remainder === 3) s += "=";
+  // remainder === 1 is structurally invalid base64 — leave it for atob to reject.
+  return s;
+}
+
 function parseServiceAccount(raw: string): ServiceAccount {
+  const trimmed = raw.trim();
   let json: unknown;
   try {
-    json = JSON.parse(raw);
+    json = JSON.parse(trimmed);
   } catch {
-    // Allow base64-encoded JSON for transports that mangle newlines.
-    const decoded = atob(raw);
-    json = JSON.parse(decoded);
+    // Not raw JSON — treat it as base64-encoded JSON (the recommended form, to
+    // avoid `wrangler secret put` mangling the private_key's newlines). Decode
+    // tolerantly (url-safe + missing padding) and surface a CLEAR error rather
+    // than leaking atob's cryptic InvalidCharacterError up the stack.
+    let decoded: string;
+    try {
+      decoded = atob(normalizeBase64(trimmed));
+    } catch {
+      throw new Error(
+        "FCM service account is neither valid JSON nor base64-encoded JSON",
+      );
+    }
+    try {
+      json = JSON.parse(decoded);
+    } catch {
+      throw new Error("FCM service account base64 did not decode to valid JSON");
+    }
   }
   const obj = json as Partial<ServiceAccount>;
   if (!obj.client_email || !obj.private_key || !obj.project_id) {

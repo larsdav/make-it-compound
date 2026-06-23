@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { Turnstile } from "@marsidev/react-turnstile";
+import { useRef, useState } from "react";
+import { Turnstile, type TurnstileInstance } from "@marsidev/react-turnstile";
 import { requestMagicLink } from "./actions";
 import { logClientError } from "@/lib/log-client";
 
@@ -38,6 +38,7 @@ export default function SignInForm({
   const [captchaToken, setCaptchaToken] = useState<string | null>(() =>
     !siteKey ? "dev" : null,
   );
+  const turnstileRef = useRef<TurnstileInstance>(null);
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -67,6 +68,13 @@ export default function SignInForm({
       if (result?.error) {
         setErrorMsg(result.error);
         setStatus("error");
+        // Supabase rejected the captcha token (spent/expired). Reset the widget
+        // so it issues a fresh token before the user retries — otherwise the
+        // stale token would fail again. onSuccess re-enables the button.
+        if (result.code === "captcha_failed") {
+          setCaptchaToken(null);
+          turnstileRef.current?.reset();
+        }
         return;
       }
       setStatus("sent");
@@ -144,8 +152,12 @@ export default function SignInForm({
           <Turnstile
             siteKey={siteKey}
             // The widget injects the cf-turnstile-response hidden input the
-            // route handler verifies; no token state needed for native POST.
+            // route handler verifies; we also track the token in state so the
+            // submit button stays disabled until the human check passes.
+            onSuccess={(token) => setCaptchaToken(token)}
+            onExpire={() => setCaptchaToken(null)}
             onError={() => {
+              setCaptchaToken(null);
               setErrorMsg("Couldn't load the verification challenge. Refresh the page and try again.");
             }}
             options={{ theme: "light" }}
@@ -154,7 +166,8 @@ export default function SignInForm({
 
         <button
           type="submit"
-          className="w-full bg-brand-green dark:bg-pine-deep text-white font-bold py-3.5 px-6 rounded-xl hover:bg-emerald-800 dark:hover:bg-evergreen transition-colors text-sm"
+          disabled={!captchaToken}
+          className="w-full bg-brand-green dark:bg-pine-deep text-white font-bold py-3.5 px-6 rounded-xl hover:bg-emerald-800 dark:hover:bg-evergreen transition-colors text-sm disabled:opacity-50 disabled:cursor-not-allowed"
         >
           Sign in →
         </button>
@@ -202,6 +215,7 @@ export default function SignInForm({
 
       {siteKey && (
         <Turnstile
+          ref={turnstileRef}
           siteKey={siteKey}
           onSuccess={(token) => setCaptchaToken(token)}
           onExpire={() => setCaptchaToken(null)}

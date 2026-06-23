@@ -184,6 +184,17 @@ interface ConsumerBinding {
 }
 
 /**
+ * Minimal structural shape of the NotificationHub Durable Object namespace.
+ * Bound only on the CONSUMER worker (`wrangler.consumer.jsonc`), never on the
+ * main worker — so its presence in `env` is exactly the signal that `notify()`
+ * is already executing inside the consumer and can reach the DO in-process.
+ */
+interface NotificationHubNamespace {
+  idFromName: (name: string) => unknown;
+  get: (id: unknown) => ConsumerBinding;
+}
+
+/**
  * POST to the consumer worker so the NotificationHub DO can fan out to
  * any live WebSockets the user has open. Auth is the same shared secret
  * used by the cron jobs (`JOBS_TRIGGER_SECRET`).
@@ -199,6 +210,29 @@ interface ConsumerBinding {
  */
 async function pushToConsumer(payload: { userId: string; notification: Notification }, env?: CompoundEnv): Promise<void> {
   env ??= await getEnvAsync();
+
+  // Direct DO call — taken only when notify() is ALREADY running on the consumer
+  // worker (the only place NOTIFICATION_HUB is bound). There the HTTP hop to
+  // `/__notify-internal` has no route: the consumer has no service binding to
+  // itself and no CONSUMER_WORKER_URL, so the old code fell through to
+  // `consumer_config_missing` and silently dropped the live WebSocket fan-out
+  // for every notification created on the consumer (cron winback/monthly-report
+  // + Plaid-sync budget/anomaly alerts). Calling the DO in-process — exactly
+  // what handleInternalPush does after the HTTP auth check — closes that gap.
+  const hub = (env as unknown as { NOTIFICATION_HUB?: NotificationHubNamespace }).NOTIFICATION_HUB;
+  if (hub) {
+    const stub = hub.get(hub.idFromName(payload.userId));
+    const res = await stub.fetch("https://do/push", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ notification: payload.notification }),
+    });
+    if (!res.ok && res.status !== 404) {
+      throw new Error(`push returned ${res.status}`);
+    }
+    return;
+  }
+
   const secret = env.JOBS_TRIGGER_SECRET;
   if (!secret) {
     // process.env was unreliable on Workers — we now read from the CF binding env.

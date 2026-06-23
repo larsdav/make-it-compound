@@ -7,7 +7,7 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { rateLimitKv } from "@/lib/rate-limit";
 import { detectFailedLoginBurst } from "@/lib/anomaly";
 import { AUTH_RATE_LIMIT_WINDOW_MS } from "@/lib/constants";
-import { verifyTurnstileToken } from "@/lib/turnstile";
+import { isSupabaseCaptchaError, CAPTCHA_RETRY_MESSAGE } from "@/lib/turnstile";
 import { sha256Hex } from "@/lib/crypto";
 import { logger } from "@/lib/log";
 
@@ -18,15 +18,12 @@ const log = logger.child({ module: "auth.accept-invite.actions" });
  *
  * Why this exists: the accept-invite form used to call
  * `supabase.auth.signInWithOtp({ captchaToken })` directly from the
- * browser, on the assumption that Supabase verifies the Turnstile token
- * natively. That assumption is false — the Supabase project's native
- * CAPTCHA is intentionally OFF (so the native app, which can't render a
- * widget, can sign in), and web auth instead verifies Turnstile in our
- * own server code (see auth/sign-in/actions.ts). Without this route the
- * accept-invite magic-link endpoint had NO captcha and NO app-side rate
- * limit — an open email-send / enumeration surface. This closes it with
- * the same controls as the sign-in / signup paths, plus a server-side
- * re-validation of the invite itself.
+ * browser with NO app-side rate limit — an open email-send / enumeration
+ * surface. This server action closes it with the same controls as the
+ * sign-in / signup paths (KV rate limits + a server-side re-validation of
+ * the invite itself), and forwards the Turnstile token to Supabase's
+ * native CAPTCHA via options.captchaToken (see auth/sign-in/actions.ts for
+ * why the token is verified by Supabase, not redeemed app-side).
  */
 const inputSchema = z.object({
   token: z.string().min(1).max(256),
@@ -79,13 +76,10 @@ export async function requestInviteMagicLink(input: {
     return { error: "Too many requests. Please wait a few minutes and try again." };
   }
 
-  // App-layer captcha — Supabase native CAPTCHA is off (see sign-in actions).
-  // Fails closed in production if the secret is missing.
-  const captcha = await verifyTurnstileToken(captchaToken, env.TURNSTILE_SECRET_KEY, ip);
-  if (!captcha.ok) {
-    log.warn("invite_captcha_failed", { codes: captcha.codes });
-    return { error: captcha.error };
-  }
+  // Captcha verified by Supabase native CAPTCHA via options.captchaToken (see
+  // sign-in actions) — the single-use token is forwarded to Supabase, never
+  // redeemed app-side. The invite re-validation + KV rate limits below are the
+  // app-layer controls.
 
   // Re-validate the invite SERVER-side. The page already checked it, but the
   // form POST is a separate request — re-fetch so a since-expired / redeemed
@@ -117,6 +111,7 @@ export async function requestInviteMagicLink(input: {
       // The valid, unredeemed invite IS the authorization to create the
       // account — the invited address may not have signed up before.
       shouldCreateUser: true,
+      captchaToken,
     },
   });
 
@@ -132,6 +127,7 @@ export async function requestInviteMagicLink(input: {
     if (isRateLimit) {
       return { error: error.message ?? "Too many requests. Please try again in a moment." };
     }
+    if (isSupabaseCaptchaError(error)) return { error: CAPTCHA_RETRY_MESSAGE };
     return { error: "Couldn't send the sign-in link. Please try again or contact support." };
   }
 
