@@ -197,7 +197,7 @@ export default function CategoryTargetsPanel({ items, availableCategories }: Pro
               </div>
               <div className="flex gap-2">
                 <button onClick={() => setOpen(false)} className="px-3 py-2 text-sm text-gray-500 dark:text-ink-50/65 hover:text-brand-black dark:hover:text-ink-50 rounded-xl">Cancel</button>
-                <Button variant="solid" size="sm" onClick={save} loading={saving}>
+                <Button variant="primary" size="sm" onClick={save} loading={saving}>
                   {saving ? "Saving…" : "Save"}
                 </Button>
               </div>

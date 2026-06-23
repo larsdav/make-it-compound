@@ -161,7 +161,7 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
             limit automatically.
           </p>
           <Button
-            variant="solid"
+            variant="primary"
             size="sm"
             onClick={() => {
               const el = document.getElementById("add-cat-row-select");

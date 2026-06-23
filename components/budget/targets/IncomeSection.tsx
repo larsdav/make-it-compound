@@ -126,7 +126,7 @@ export default function IncomeSection({
           </div>
           <Button
             type="button"
-            variant="solid"
+            variant="primary"
             size="sm"
             onClick={() => void handleSave()}
             loading={saving}

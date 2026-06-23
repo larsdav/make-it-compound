@@ -82,7 +82,7 @@ export default function CoachAvatarUpload({ currentKey, displayName }: Props) {
       <div className="flex flex-col sm:flex-row gap-2">
         <Button
           type="button"
-          variant="solid"
+          variant="primary"
           size="sm"
           onClick={() => inputRef.current?.click()}
           loading={busy}

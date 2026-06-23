@@ -246,7 +246,7 @@ export default function SettingsForm({
       <div className="flex items-center gap-3 pt-2">
         <Button
           type="submit"
-          variant="solid"
+          variant="primary"
           size="sm"
           loading={saving}
         >

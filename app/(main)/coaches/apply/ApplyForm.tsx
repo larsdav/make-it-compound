@@ -103,7 +103,7 @@ export default function ApplyForm() {
         <p className="text-gray-700 leading-relaxed max-w-md mx-auto mb-5">
           We&apos;ll review your application and email you within 2 business days. No action needed on your end.
         </p>
-        <Button href="/" variant="solid">
+        <Button href="/" variant="primary">
           Back to home
         </Button>
       </div>
@@ -228,7 +228,7 @@ export default function ApplyForm() {
 
       <Button
         type="submit"
-        variant="solid"
+        variant="primary"
         fullWidth
         loading={status === "submitting"}
         disabled={!captchaToken}

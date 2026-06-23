@@ -198,7 +198,7 @@ export default function RulesManager({
           </div>
           <Button
             type="submit"
-            variant="solid"
+            variant="primary"
             size="sm"
             loading={saving}
           >

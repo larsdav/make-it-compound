@@ -82,7 +82,7 @@ export default function DataExportPanel({ email, recentExports }: Props) {
         </div>
         <Button
           type="button"
-          variant="solid"
+          variant="primary"
           size="sm"
           onClick={submit}
           loading={busy}

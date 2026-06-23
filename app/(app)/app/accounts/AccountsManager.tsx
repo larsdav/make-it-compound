@@ -267,7 +267,7 @@ function AccountForm({
         <Button
           type="submit"
           form={formId}
-          variant="solid"
+          variant="primary"
           size="sm"
           loading={saving}
         >

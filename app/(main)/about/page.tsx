@@ -50,7 +50,7 @@ export default function About() {
         headline="We Built the Tool We Wished Existed."
         subtitle="Compound is the budgeting app built for financial coaches. The version of this product we'd want if we were on either side of the table."
         ctas={[
-          { label: "Apply as a Coach", href: "/coaches/apply", variant: "primary" },
+          { label: "Apply as a Coach", href: "/coaches/apply", variant: "accent" },
           { label: "See Pricing", href: "/pricing", variant: "light" },
         ]}
       />
@@ -149,7 +149,7 @@ export default function About() {
             goldAccent
           />
           <div className="flex flex-col sm:flex-row gap-4 justify-center mt-10">
-            <Button href="/coaches/apply" variant="primary" size="lg">
+            <Button href="/coaches/apply" variant="accent" size="lg">
               Apply as a Coach
             </Button>
             <Button href="/signup" variant="secondary" size="lg">

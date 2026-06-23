@@ -94,7 +94,7 @@ export default function AddBudgetRow({
               aria-describedby={error ? errId : undefined}
               className="w-full pl-7 pr-3 py-2 border border-stone-200 dark:border-white/5 rounded-xl text-sm text-brand-black dark:text-ink-50 dark:bg-ink-750 focus:outline-none focus:ring-2 focus:ring-brand-green" />
           </div>
-          <Button variant="solid" size="sm" onClick={handle} disabled={busy || disabled}>Add</Button>
+          <Button variant="primary" size="sm" onClick={handle} disabled={busy || disabled}>Add</Button>
         </div>
       </div>
       {error && <p id={errId} className="text-xs text-rose-600 mt-1.5" role="alert">{error}</p>}

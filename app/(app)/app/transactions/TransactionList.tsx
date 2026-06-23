@@ -287,7 +287,7 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
       <div className="flex flex-wrap items-center gap-2 mb-4" title="Keyboard shortcuts: n = new transaction, / = search, s = select mode">
         <Button
           type="button"
-          variant="solid"
+          variant="primary"
           onClick={() => setShowAddForm(v => !v)}
           className="px-3.5 py-2 rounded-xl gap-1.5"
           leadingIcon={
@@ -437,7 +437,7 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
             </button>
             <Button
               type="button"
-              variant="solid"
+              variant="primary"
               size="sm"
               onClick={handleAddTransaction}
               loading={addSaving}

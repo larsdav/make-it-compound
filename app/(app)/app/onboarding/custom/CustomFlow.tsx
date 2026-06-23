@@ -255,7 +255,7 @@ export default function CustomFlow({
             </p>
           )}
           <div className="flex justify-end">
-            <Button type="button" variant="solid" size="sm" onClick={() => void saveIncome()} disabled={saving} className="px-6 min-h-[44px]">
+            <Button type="button" variant="primary" size="sm" onClick={() => void saveIncome()} disabled={saving} className="px-6 min-h-[44px]">
               {saving ? "Saving…" : "Save & continue"}
             </Button>
           </div>
@@ -296,7 +296,7 @@ export default function CustomFlow({
                 ))}
               </ul>
               <div className="flex justify-end">
-                <Button type="button" variant="solid" size="sm" onClick={() => setStep(3)} className="px-6 min-h-[44px]">
+                <Button type="button" variant="primary" size="sm" onClick={() => setStep(3)} className="px-6 min-h-[44px]">
                   Set my targets
                 </Button>
               </div>
@@ -386,7 +386,7 @@ export default function CustomFlow({
             <button type="button" onClick={() => setStep(2)} className={secondaryBtnCls}>← Back</button>
             <Button
               type="button"
-              variant="solid"
+              variant="primary"
               size="sm"
               onClick={() => setStep(4)}
               disabled={!allocationsValid}
@@ -439,7 +439,7 @@ export default function CustomFlow({
 
           <div className="flex items-center justify-between">
             <button type="button" onClick={() => setStep(3)} className={secondaryBtnCls}>← Adjust targets</button>
-            <Button type="button" variant="solid" size="sm" onClick={() => void finish()} disabled={saving} className="px-6 min-h-[44px]">
+            <Button type="button" variant="primary" size="sm" onClick={() => void finish()} disabled={saving} className="px-6 min-h-[44px]">
               {saving ? "Finishing…" : "Go to my dashboard"}
             </Button>
           </div>

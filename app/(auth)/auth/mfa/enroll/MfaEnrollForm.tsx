@@ -194,7 +194,7 @@ export default function MfaEnrollForm({ next }: { next: string }) {
         </p>
         <Button
           type="button"
-          variant="solid"
+          variant="primary"
           fullWidth
           onClick={() => { setError(""); setEnrolling(true); void startEnroll(); }}
         >
@@ -276,7 +276,7 @@ export default function MfaEnrollForm({ next }: { next: string }) {
 
       <Button
         type="submit"
-        variant="solid"
+        variant="primary"
         fullWidth
         loading={loading}
         disabled={code.length < 6}

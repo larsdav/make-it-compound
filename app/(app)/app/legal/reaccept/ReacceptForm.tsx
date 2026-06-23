@@ -60,7 +60,7 @@ export default function ReacceptForm({ docLabels }: { docLabels: string[] }) {
 
       <Button
         type="submit"
-        variant="primary"
+        variant="accent"
         fullWidth
         loading={submitting}
         disabled={!accepted}

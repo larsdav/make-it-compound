@@ -74,7 +74,7 @@ export default function BudgetMethodChanger({
     return (
       <Button
         type="button"
-        variant="solid"
+        variant="primary"
         size="sm"
         onClick={() => setOpen(true)}
       >
@@ -136,7 +136,7 @@ export default function BudgetMethodChanger({
       <div className="flex flex-wrap items-center gap-3">
         <Button
           type="button"
-          variant="solid"
+          variant="primary"
           size="sm"
           onClick={handleConfirm}
           loading={submitting}

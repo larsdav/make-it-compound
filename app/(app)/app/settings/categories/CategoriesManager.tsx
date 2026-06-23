@@ -208,7 +208,7 @@ function CategoryForm({ form, setForm, error, saving, editId, onSave, onCancel }
         </button>
         <Button
           type="button"
-          variant="solid"
+          variant="primary"
           size="sm"
           onClick={onSave}
           loading={saving}

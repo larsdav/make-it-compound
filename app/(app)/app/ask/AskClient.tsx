@@ -139,7 +139,7 @@ export default function AskClient() {
         />
         <Button
           type="submit"
-          variant="solid"
+          variant="primary"
           size="sm"
           disabled={!draft.trim() || pending}
         >

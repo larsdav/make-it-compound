@@ -184,7 +184,7 @@ export default function SignupForm() {
 
       <Button
         type="submit"
-        variant="solid"
+        variant="primary"
         fullWidth
         loading={status === "loading"}
         disabled={!captchaToken || !passwordReady}

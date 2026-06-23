@@ -141,7 +141,7 @@ export function HouseholdMembersPanel({ currentUserId, isOwner, members }: Props
               />
             </div>
             <Button
-              variant="solid"
+              variant="primary"
               size="sm"
               onClick={sendInvite}
               loading={sending}

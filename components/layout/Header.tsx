@@ -62,7 +62,7 @@ export default function Header() {
             {/* CTA + hamburger */}
             <div className="flex items-center gap-3">
               <div className="hidden lg:block">
-                <Button href="/coaches/apply" variant="primary" size="sm">
+                <Button href="/coaches/apply" variant="accent" size="sm">
                   Apply as a Coach
                 </Button>
               </div>
@@ -112,7 +112,7 @@ export default function Header() {
             <div className="pt-3 space-y-2">
               <Button
                 href="/coaches/apply"
-                variant="primary"
+                variant="accent"
                 size="md"
                 className="w-full"
                 onClick={() => setMobileOpen(false)}

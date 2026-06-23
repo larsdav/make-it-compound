@@ -127,7 +127,7 @@ export default function RecoveryCodesDisplay({
         label="I've saved my recovery codes somewhere safe. I understand they won't be shown again."
       />
 
-      <Button type="button" variant="solid" fullWidth disabled={!confirmed} onClick={onAcknowledge}>
+      <Button type="button" variant="primary" fullWidth disabled={!confirmed} onClick={onAcknowledge}>
         {acknowledgeLabel}
       </Button>
     </div>

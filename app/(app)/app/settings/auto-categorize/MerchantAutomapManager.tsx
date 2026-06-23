@@ -76,7 +76,7 @@ export default function MerchantAutomapManager({
         </div>
         <Button
           type="button"
-          variant="solid"
+          variant="primary"
           size="sm"
           onClick={add}
           loading={pendingKey === "__add__"}

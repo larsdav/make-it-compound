@@ -122,7 +122,7 @@ export default function PasswordPanel({ hasPassword }: { hasPassword: boolean })
           <div className="flex gap-2">
             <Button
               type="button"
-              variant="solid"
+              variant="primary"
               size="sm"
               onClick={submit}
               loading={pending}

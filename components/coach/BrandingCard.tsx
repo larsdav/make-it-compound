@@ -93,7 +93,7 @@ export default function BrandingCard({ isPro, initialTagline, initialLogoKey }: 
 
         {isPro && (
           <div className="text-right">
-            <Button type="submit" variant="solid" size="sm" loading={pending}>
+            <Button type="submit" variant="primary" size="sm" loading={pending}>
               {pending ? "Saving…" : "Save branding"}
             </Button>
           </div>

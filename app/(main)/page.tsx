@@ -148,7 +148,7 @@ function HeroSection() {
               exactly where your client stands.
             </p>
             <div className="flex flex-col sm:flex-row gap-3">
-              <Button href="/coaches/apply" variant="primary" size="lg">
+              <Button href="/coaches/apply" variant="accent" size="lg">
                 Apply as a Coach
               </Button>
               <Button href="/coaches/demo" variant="secondary" size="lg" className="!border-white/40 !text-white hover:!bg-white/10">
@@ -643,7 +643,7 @@ function FinalCtaSection() {
           Apply for Compound for Coaches and get live access to every client&apos;s budget — so every session starts with facts, not guesses.
         </p>
         <div className="flex flex-col sm:flex-row gap-3 justify-center">
-          <Button href="/coaches/apply" variant="primary" size="lg">
+          <Button href="/coaches/apply" variant="accent" size="lg">
             Apply as a Coach
           </Button>
           <Button href="/signup" variant="ghost" size="lg" className="!text-white !border-white/30 hover:!bg-white/10">

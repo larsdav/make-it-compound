@@ -136,7 +136,7 @@ export default function HomeworkCard({ initialAssignments, coachName }: Props) {
                     />
                     <Button
                       type="button"
-                      variant="solid"
+                      variant="primary"
                       size="sm"
                       className="mt-1"
                       onClick={() => saveNote(item)}

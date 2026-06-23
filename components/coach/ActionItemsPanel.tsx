@@ -176,7 +176,7 @@ export default function ActionItemsPanel({ customerId, initialItems }: Props) {
           <div className="text-right">
             <Button
               type="submit"
-              variant="solid"
+              variant="primary"
               size="sm"
               loading={pending}
               disabled={!title.trim()}

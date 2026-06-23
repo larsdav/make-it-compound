@@ -98,7 +98,7 @@ export default function CadencePanel({ customerId, initialCadence, initialNextAt
         />
         {!readOnly && (
           <div className="text-right">
-            <Button type="submit" variant="solid" size="sm" loading={pending}>
+            <Button type="submit" variant="primary" size="sm" loading={pending}>
               {pending ? "Saving…" : "Save"}
             </Button>
           </div>

@@ -23,7 +23,7 @@ const contactOptions = [
     ),
     label: "Apply as a Coach",
     description: "Run a money-coaching practice? Apply to bring your clients onto Compound.",
-    action: <Button href="/coaches/apply" variant="primary" size="sm">Apply as a Coach</Button>,
+    action: <Button href="/coaches/apply" variant="accent" size="sm">Apply as a Coach</Button>,
   },
   {
     icon: (

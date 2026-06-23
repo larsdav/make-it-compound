@@ -96,7 +96,7 @@ export default function BrandLogoUpload({ isPro, currentKey }: Props) {
         <div className="flex flex-col sm:flex-row gap-2">
           <Button
             type="button"
-            variant="solid"
+            variant="primary"
             size="sm"
             onClick={() => inputRef.current?.click()}
             loading={busy}

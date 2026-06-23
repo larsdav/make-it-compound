@@ -23,7 +23,7 @@ export default function BlogPostError({
           Something went wrong fetching this article. Try refreshing — or browse all posts.
         </p>
         <div className="flex flex-col sm:flex-row gap-3 justify-center">
-          <Button onClick={reset} variant="primary" size="sm">
+          <Button onClick={reset} variant="accent" size="sm">
             Try Again
           </Button>
           <Button href="/blog" variant="secondary" size="sm">

@@ -110,7 +110,7 @@ export default function MfaVerifyForm({ next }: { next: string }) {
 
       <Button
         type="submit"
-        variant="solid"
+        variant="primary"
         fullWidth
         loading={loading}
         disabled={code.length < 6}

@@ -78,7 +78,7 @@ export default function RecoveryForm({ next }: { next: string }) {
 
       <Button
         type="submit"
-        variant="solid"
+        variant="primary"
         fullWidth
         loading={loading}
         disabled={code.trim().length < 5}

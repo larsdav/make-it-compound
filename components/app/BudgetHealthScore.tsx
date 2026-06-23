@@ -297,7 +297,7 @@ function EmptyStateWithCompute({ onComputed }: { onComputed: () => void }) {
       </p>
       <Button
         type="button"
-        variant="solid"
+        variant="primary"
         size="sm"
         onClick={compute}
         disabled={busy}

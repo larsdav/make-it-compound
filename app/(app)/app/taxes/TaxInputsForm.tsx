@@ -140,7 +140,7 @@ export default function TaxInputsForm(initial: Props) {
           <div className="flex justify-end pt-2">
             <Button
               type="button"
-              variant="solid"
+              variant="primary"
               size="sm"
               onClick={save}
               loading={pending}

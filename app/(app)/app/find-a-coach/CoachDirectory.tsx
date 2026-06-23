@@ -47,7 +47,7 @@ export default function CoachDirectory({
         </p>
         <Button
           href="/contact"
-          variant="solid"
+          variant="primary"
           size="sm"
           className="mt-5"
         >

@@ -23,7 +23,7 @@ export default function BlogError({
           We couldn&apos;t load the blog right now. Try refreshing or come back in a moment.
         </p>
         <div className="flex flex-col sm:flex-row gap-3 justify-center">
-          <Button onClick={reset} variant="primary" size="sm">
+          <Button onClick={reset} variant="accent" size="sm">
             Try Again
           </Button>
           <Button href="/" variant="secondary" size="sm">

@@ -149,7 +149,7 @@ export default function RoundupCard({ weeklyRoundupCents, txnCount, windowStartI
         </div>
         <Button
           type="button"
-          variant="solid"
+          variant="primary"
           size="sm"
           className="shrink-0"
           onClick={handleApply}

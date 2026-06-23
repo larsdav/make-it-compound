@@ -768,7 +768,7 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
                   </button>
                   <Button
                     type="button"
-                    variant="solid"
+                    variant="primary"
                     onClick={handleSaveSplit}
                     loading={splitSaving}
                     disabled={splitDiff !== 0}

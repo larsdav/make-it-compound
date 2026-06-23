@@ -3,19 +3,19 @@
 import Link from "next/link";
 import type { ComponentPropsWithoutRef, ReactNode } from "react";
 
-type Variant = "primary" | "solid" | "secondary" | "ghost" | "light";
+type Variant = "primary" | "accent" | "secondary" | "ghost" | "light";
 type Size = "sm" | "md" | "lg";
 
 const variantClasses: Record<Variant, string> = {
-  // Gold = the brand "payoff" accent (logo/BRAND.md). Hover darkens the brand
-  // hue (brightness) rather than introducing an off-palette amber.
+  // PRIMARY = Evergreen, the brand's primary color (logo/BRAND.md). The default
+  // app/auth/portal action button. pineDeep keeps white labels AA in dark.
+  // Hover darkens the brand hue (brightness) — no off-palette green.
   primary:
-    "bg-brand-gold text-brand-black font-semibold hover:brightness-95 transition",
-  // Solid evergreen — the brand PRIMARY color (BRAND.md); the app/auth/portal
-  // action button (gold `primary` is the marketing payoff CTA). pineDeep keeps
-  // white labels AA in dark. Hover darkens the brand hue (no off-palette green).
-  solid:
     "bg-brand-green dark:bg-pine-deep text-white font-semibold hover:brightness-90 transition",
+  // ACCENT = Gold, the brand "payoff" accent (BRAND.md) — the marketing CTA.
+  // Hover darkens the brand hue rather than introducing an off-palette amber.
+  accent:
+    "bg-brand-gold text-brand-black font-semibold hover:brightness-95 transition",
   secondary:
     "border-2 border-brand-green text-brand-green font-semibold hover:bg-brand-green hover:text-white transition-colors",
   ghost:

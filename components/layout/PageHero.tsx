@@ -1,6 +1,6 @@
 import Button from "@/components/ui/Button";
 
-type Variant = "primary" | "secondary" | "ghost" | "light";
+type Variant = "primary" | "accent" | "secondary" | "ghost" | "light";
 
 type CTA = {
   label: string;
@@ -51,7 +51,7 @@ export default function PageHero({
               )}
               {ctas && ctas.length > 0 && (
                 <div className="flex flex-col sm:flex-row gap-4">
-                  {ctas.map(({ label, href, variant = "primary" }) => (
+                  {ctas.map(({ label, href, variant = "accent" }) => (
                     <Button key={label} href={href} variant={variant} size="lg">
                       {label}
                     </Button>
@@ -86,7 +86,7 @@ export default function PageHero({
               <div
                 className={`flex flex-col sm:flex-row gap-4 ${centered ? "justify-center" : ""}`}
               >
-                {ctas.map(({ label, href, variant = "primary" }) => (
+                {ctas.map(({ label, href, variant = "accent" }) => (
                   <Button key={label} href={href} variant={variant} size="lg">
                     {label}
                   </Button>

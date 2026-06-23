@@ -180,7 +180,7 @@ export default function MessageThread({ viewer, customerId, counterpartyName, in
         />
         <Button
           type="submit"
-          variant="solid"
+          variant="primary"
           size="sm"
           disabled={pending || !draft.trim()}
           title="Send (Enter)"

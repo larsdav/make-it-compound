@@ -153,7 +153,7 @@ export default function BulkInviteForm() {
 
       <Button
         type="submit"
-        variant="solid"
+        variant="primary"
         loading={status === "sending"}
         disabled={emails.length === 0 || overCap}
       >

@@ -106,7 +106,7 @@ export default function AssignmentsPanel({ customerId, initialAssignments, readO
           <div className="flex gap-2">
             <Button
               type="button"
-              variant="solid"
+              variant="primary"
               size="sm"
               onClick={create}
               loading={pending}

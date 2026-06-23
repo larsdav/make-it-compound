@@ -334,7 +334,7 @@ export default function FiftyThirtyTwentyFlow({
             </p>
           )}
           <div className="flex justify-end">
-            <Button type="button" variant="solid" size="sm" onClick={() => void saveIncome()} disabled={saving} className="px-6 min-h-[44px]">
+            <Button type="button" variant="primary" size="sm" onClick={() => void saveIncome()} disabled={saving} className="px-6 min-h-[44px]">
               {saving ? "Saving…" : "Save & continue"}
             </Button>
           </div>
@@ -415,7 +415,7 @@ export default function FiftyThirtyTwentyFlow({
             </p>
             <Button
               type="button"
-              variant="solid"
+              variant="primary"
               size="sm"
               onClick={() => void savePercentages()}
               disabled={saving || sum !== 100}
@@ -510,7 +510,7 @@ export default function FiftyThirtyTwentyFlow({
           <div className="flex justify-end">
             <Button
               type="button"
-              variant="solid"
+              variant="primary"
               size="sm"
               onClick={() => void saveCategories()}
               disabled={saving || drafts.length === 0}
@@ -552,7 +552,7 @@ export default function FiftyThirtyTwentyFlow({
             <button type="button" onClick={() => setStep(2)} className={secondaryBtnCls}>
               ← Adjust split
             </button>
-            <Button type="button" variant="solid" size="sm" onClick={() => void finish()} disabled={saving} className="px-6 min-h-[44px]">
+            <Button type="button" variant="primary" size="sm" onClick={() => void finish()} disabled={saving} className="px-6 min-h-[44px]">
               {saving ? "Finishing…" : "Go to my dashboard"}
             </Button>
           </div>

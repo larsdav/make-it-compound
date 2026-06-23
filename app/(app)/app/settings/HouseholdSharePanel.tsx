@@ -158,7 +158,7 @@ export function HouseholdSharePanel({ initialLinks, maxLinks }: Props) {
               />
             </div>
             <Button
-              variant="solid"
+              variant="primary"
               size="sm"
               onClick={create}
               loading={creating}

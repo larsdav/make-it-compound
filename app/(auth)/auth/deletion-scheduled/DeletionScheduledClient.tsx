@@ -80,7 +80,7 @@ export default function DeletionScheduledClient({ email, daysLeft, formattedDate
         <div className="space-y-2">
           <Button
             type="button"
-            variant="solid"
+            variant="primary"
             fullWidth
             onClick={cancel}
             loading={busy === "cancel"}

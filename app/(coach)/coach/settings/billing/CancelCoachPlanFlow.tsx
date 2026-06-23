@@ -136,7 +136,7 @@ export default function CancelCoachPlanFlow({ activeClients, endsAtFormatted }: 
                   </button>
                   <Button
                     type="button"
-                    variant="solid"
+                    variant="primary"
                     disabled={!acknowledged}
                     onClick={() => setStep("reason")}
                   >
@@ -185,7 +185,7 @@ export default function CancelCoachPlanFlow({ activeClients, endsAtFormatted }: 
                   </button>
                   <Button
                     type="button"
-                    variant="solid"
+                    variant="primary"
                     disabled={!reason}
                     onClick={() => setStep("confirm")}
                   >
@@ -238,7 +238,7 @@ export default function CancelCoachPlanFlow({ activeClients, endsAtFormatted }: 
                   will be notified when it ends.
                 </p>
                 <div className="flex justify-end">
-                  <Button type="button" variant="solid" onClick={close}>
+                  <Button type="button" variant="primary" onClick={close}>
                     Done
                   </Button>
                 </div>

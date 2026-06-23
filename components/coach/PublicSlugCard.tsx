@@ -92,7 +92,7 @@ export default function PublicSlugCard({ initialSlug, siteUrl }: Props) {
             </code>
             <Button
               type="button"
-              variant="solid"
+              variant="primary"
               size="sm"
               onClick={copyLink}
               title="Copy to clipboard"
@@ -140,7 +140,7 @@ export default function PublicSlugCard({ initialSlug, siteUrl }: Props) {
           )}
           <Button
             type="submit"
-            variant="solid"
+            variant="primary"
             size="sm"
             loading={pending}
             disabled={!slug || !validation.ok || slug === activeSlug}

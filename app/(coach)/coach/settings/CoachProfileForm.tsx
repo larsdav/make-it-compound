@@ -75,7 +75,7 @@ export default function CoachProfileForm({ defaults }: Props) {
 function SubmitButton() {
   const { pending } = useFormStatus();
   return (
-    <Button type="submit" variant="solid" loading={pending}>
+    <Button type="submit" variant="primary" loading={pending}>
       {pending ? "Saving…" : "Save profile"}
     </Button>
   );

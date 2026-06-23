@@ -191,7 +191,7 @@ export default function OnboardingWizard({ email, profile, hasAccounts, initialS
 
             <Button
               type="button"
-              variant="solid"
+              variant="primary"
               fullWidth
               disabled={saving}
               onClick={async () => {
@@ -340,7 +340,7 @@ export default function OnboardingWizard({ email, profile, hasAccounts, initialS
               </button>
               <Button
                 type="button"
-                variant="solid"
+                variant="primary"
                 size="sm"
                 onClick={saveProfile}
                 disabled={saving}
@@ -452,7 +452,7 @@ export default function OnboardingWizard({ email, profile, hasAccounts, initialS
               {hasAccounts ? (
                 <Button
                   type="button"
-                  variant="solid"
+                  variant="primary"
                   size="sm"
                   fullWidth
                   onClick={() => void finishOnboarding()}

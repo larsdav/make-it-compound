@@ -99,7 +99,7 @@ export default function RestoreOfferActions({
         {staleBucketNames === null ? (
           <Button
             type="button"
-            variant="solid"
+            variant="primary"
             size="sm"
             onClick={() => void handleRestore(false)}
             loading={restoring}
@@ -110,7 +110,7 @@ export default function RestoreOfferActions({
         ) : (
           <Button
             type="button"
-            variant="solid"
+            variant="primary"
             size="sm"
             onClick={() => void handleRestore(true)}
             loading={restoring}

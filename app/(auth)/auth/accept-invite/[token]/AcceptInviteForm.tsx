@@ -143,7 +143,7 @@ export default function AcceptInviteForm({
 
         <Button
           type="submit"
-          variant="primary"
+          variant="accent"
           fullWidth
           loading={status === "loading"}
           disabled={!captchaToken}

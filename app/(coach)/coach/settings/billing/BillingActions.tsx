@@ -117,7 +117,7 @@ export default function BillingActions({ hasActiveSub, currentPlan }: Props) {
                 {p.includedSeats} sponsored seats included · +${p.overageUsd}/seat beyond
               </p>
               <Button
-                variant="solid"
+                variant="primary"
                 fullWidth
                 onClick={() => (hasActiveSub && !isCurrent ? changePlan(p.id) : openCheckout(p.id))}
                 loading={busy === p.id}

@@ -195,7 +195,7 @@ export function ForecastClient({ payload }: { payload: ForecastPayload }) {
           <div className="flex flex-wrap items-center gap-2">
             <Button
               type="button"
-              variant="solid"
+              variant="primary"
               size="sm"
               onClick={() => setShowPlanModal(true)}
             >
@@ -838,7 +838,7 @@ function PlanEventModal({ onClose, existing, onDelete }: {
 
           <Button
             type="submit"
-            variant="solid"
+            variant="primary"
             size="sm"
             fullWidth
             loading={submitting}
@@ -892,7 +892,7 @@ function EmptyState() {
         Once you have a few weeks of history, this page will show you exactly where your balance is headed.
       </p>
       <div className="flex flex-wrap gap-2 justify-center">
-        <Button href="/app/accounts" variant="solid" size="sm">
+        <Button href="/app/accounts" variant="primary" size="sm">
           Connect a bank
         </Button>
         <Link href="/app/subscriptions" className="px-4 py-2 border border-stone-200 dark:border-white/5 text-gray-600 dark:text-ink-50/80 rounded-xl text-sm font-semibold hover:bg-stone-50 dark:hover:bg-ink-750 transition-colors min-h-[44px] inline-flex items-center">

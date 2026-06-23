@@ -89,7 +89,7 @@ export default function CoachConnectForm() {
 
       <Button
         type="submit"
-        variant="solid"
+        variant="primary"
         size="sm"
         loading={busy}
         disabled={!code.trim() || !captchaToken}

@@ -204,7 +204,7 @@ export default function MfaPanel({ enrolled, unusedRecoveryCount = 0 }: Props) {
               </button>
               <Button
                 type="button"
-                variant="solid"
+                variant="primary"
                 size="sm"
                 fullWidth
                 onClick={handleRegenerate}
@@ -244,7 +244,7 @@ export default function MfaPanel({ enrolled, unusedRecoveryCount = 0 }: Props) {
               </button>
               <Button
                 type="button"
-                variant="solid"
+                variant="primary"
                 size="sm"
                 fullWidth
                 onClick={handleReplace}

@@ -164,7 +164,7 @@ export default function GoalProposalsPanel({ customerId, initialProposals, readO
           <div className="text-right">
             <Button
               type="submit"
-              variant="solid"
+              variant="primary"
               size="sm"
               loading={pending}
               disabled={!title.trim() || !amount}

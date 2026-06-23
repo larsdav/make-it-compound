@@ -108,7 +108,7 @@ export default function SuggestionBanner({ merchantLabel, categoryName, category
       <div className="flex gap-2 shrink-0">
         <Button
           type="button"
-          variant="solid"
+          variant="primary"
           onClick={applyAll}
           loading={pending}
           className="px-3 py-1.5 rounded-lg text-xs min-h-[36px]"

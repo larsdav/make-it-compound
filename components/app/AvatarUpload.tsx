@@ -64,7 +64,7 @@ export default function AvatarUpload({ currentAvatarKey, email, fullName }: Prop
       <div className="flex flex-col sm:flex-row gap-2">
         <Button
           type="button"
-          variant="solid"
+          variant="primary"
           size="sm"
           onClick={pickFile}
           disabled={busy}

@@ -401,7 +401,7 @@ export default function PlanAheadFlow({
               Fixed bills total:{" "}
               <strong className="text-brand-black dark:text-ink-50">{fmtCentsRound(selectedTotalCents)}/mo</strong>
             </p>
-            <Button type="button" variant="solid" size="sm" onClick={saveBills} disabled={saving || billsLoading} className="px-6 min-h-[44px]">
+            <Button type="button" variant="primary" size="sm" onClick={saveBills} disabled={saving || billsLoading} className="px-6 min-h-[44px]">
               {saving ? "Saving…" : "Save & continue"}
             </Button>
           </div>
@@ -455,7 +455,7 @@ export default function PlanAheadFlow({
               </p>
 
               <div className="flex justify-end">
-                <Button type="button" variant="solid" size="sm" onClick={saveDaytoday} disabled={saving} className="px-6 min-h-[44px]">
+                <Button type="button" variant="primary" size="sm" onClick={saveDaytoday} disabled={saving} className="px-6 min-h-[44px]">
                   {saving ? "Saving…" : "Save & continue"}
                 </Button>
               </div>
@@ -557,7 +557,7 @@ export default function PlanAheadFlow({
               Monthly contributions:{" "}
               <strong className="text-brand-black dark:text-ink-50">{fmtCentsRound(fundsTotalCents)}/mo</strong>
             </p>
-            <Button type="button" variant="solid" size="sm" onClick={saveFunds} disabled={saving} className="px-6 min-h-[44px]">
+            <Button type="button" variant="primary" size="sm" onClick={saveFunds} disabled={saving} className="px-6 min-h-[44px]">
               {saving ? "Saving…" : "Save & continue"}
             </Button>
           </div>
@@ -639,7 +639,7 @@ export default function PlanAheadFlow({
               )}
 
               <div className="flex justify-end">
-                <Button type="button" variant="solid" size="sm" onClick={finish} disabled={saving} className="px-6 min-h-[44px]">
+                <Button type="button" variant="primary" size="sm" onClick={finish} disabled={saving} className="px-6 min-h-[44px]">
                   {saving ? "Finishing…" : "Finish setup"}
                 </Button>
               </div>

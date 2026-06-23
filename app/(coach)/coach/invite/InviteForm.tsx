@@ -72,7 +72,7 @@ export default function InviteForm() {
         </p>
       )}
 
-      <Button type="submit" variant="solid" loading={status === "sending"}>
+      <Button type="submit" variant="primary" loading={status === "sending"}>
         {status === "sending" ? "Sending…" : "Send invitation"}
       </Button>
     </form>

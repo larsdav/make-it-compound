@@ -250,7 +250,7 @@ function GoalFormCard({
       <div className="flex justify-end gap-2 pt-1">
         <button type="button" onClick={onCancel} className="px-4 py-2 text-sm text-gray-500 dark:text-ink-50/65 hover:text-brand-black dark:hover:text-ink-50 rounded-xl hover:bg-stone-100 dark:hover:bg-ink-700 transition-colors">Cancel</button>
         <Button
-          variant="solid"
+          variant="primary"
           size="sm"
           type="submit"
           form={formId}
@@ -433,7 +433,7 @@ function DebtFormCard({
       <div className="flex justify-end gap-2 pt-1">
         <button type="button" onClick={onCancel} className="px-4 py-2 text-sm text-gray-500 dark:text-ink-50/65 hover:text-brand-black dark:hover:text-ink-50 rounded-xl hover:bg-stone-100 dark:hover:bg-ink-700 transition-colors">Cancel</button>
         <Button
-          variant="solid"
+          variant="primary"
           size="sm"
           type="submit"
           form={formId}
@@ -787,7 +787,7 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
               Set a savings target — emergency fund, vacation, home down payment — and track your progress month by month.
             </p>
             <Button
-              variant="solid"
+              variant="primary"
               size="sm"
               onClick={() => setShowAddGoal(true)}
               leadingIcon={<span className="text-lg leading-none" aria-hidden="true">+</span>}
@@ -979,7 +979,7 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
               Add your credit cards, loans, and other debts to see your payoff timeline and choose the best strategy.
             </p>
             <Button
-              variant="solid"
+              variant="primary"
               size="sm"
               onClick={() => setShowAddDebt(true)}
               leadingIcon={<span className="text-lg leading-none" aria-hidden="true">+</span>}

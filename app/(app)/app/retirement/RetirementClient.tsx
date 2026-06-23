@@ -159,7 +159,7 @@ function EmptyAccountsCard() {
       <p className="mt-1 text-xs text-gray-500 dark:text-ink-50/65">
         Add a 401(k), IRA, brokerage, or HSA on the accounts page to start tracking holdings.
       </p>
-      <Button href="/app/accounts" variant="solid" size="sm" className="mt-4">
+      <Button href="/app/accounts" variant="primary" size="sm" className="mt-4">
         Go to Accounts
       </Button>
     </div>
@@ -395,7 +395,7 @@ function EditHoldingForm({ holding, onDone }: { holding: HoldingRow; onDone: () 
         >
           Cancel
         </button>
-        <Button type="submit" variant="solid" size="sm" loading={saving}>
+        <Button type="submit" variant="primary" size="sm" loading={saving}>
           {saving ? "Saving…" : "Save"}
         </Button>
       </div>
@@ -546,7 +546,7 @@ function AddHoldingForm({
         >
           Cancel
         </button>
-        <Button type="submit" variant="solid" size="sm" loading={saving}>
+        <Button type="submit" variant="primary" size="sm" loading={saving}>
           {saving ? "Saving…" : "Add holding"}
         </Button>
       </div>

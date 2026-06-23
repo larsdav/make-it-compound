@@ -113,7 +113,7 @@ export default function MethodPicker({
                 {m.available ? (
                   <Button
                     type="button"
-                    variant="solid"
+                    variant="primary"
                     size="sm"
                     onClick={() => void pick(m.method)}
                     loading={picking === m.method}

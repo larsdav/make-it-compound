@@ -87,7 +87,7 @@ export default function CoachGoalProposalCard({ initialProposals, coachName }: P
             <div className="flex gap-2 mt-3">
               <Button
                 type="button"
-                variant="solid"
+                variant="primary"
                 size="sm"
                 onClick={() => accept(p)}
                 disabled={pending}

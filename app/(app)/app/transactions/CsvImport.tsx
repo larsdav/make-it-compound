@@ -289,11 +289,11 @@ export default function CsvImport({ categories, accounts, compact }: { categorie
             {step === "review" ? "← Back" : "Cancel"}
           </button>
           {step === "upload" ? (
-            <Button variant="solid" size="sm" onClick={handleReview} disabled={!headers.length && !ofxRows.length}>
+            <Button variant="primary" size="sm" onClick={handleReview} disabled={!headers.length && !ofxRows.length}>
               Review {ofxRows.length > 0 ? `${ofxRows.length} rows` : rawRows.length > 0 ? `${rawRows.length} rows` : ""}
             </Button>
           ) : (
-            <Button variant="solid" size="sm" onClick={handleImport} loading={importing} disabled={rows.length === 0}>
+            <Button variant="primary" size="sm" onClick={handleImport} loading={importing} disabled={rows.length === 0}>
               {importing ? "Importing…" : `Import ${rows.length} transactions`}
             </Button>
           )}

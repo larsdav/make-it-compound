@@ -182,7 +182,7 @@ export default function AutoLinkPanel({
 
             <Button
               type="button"
-              variant="solid"
+              variant="primary"
               onClick={createLink}
               disabled={busy}
               loading={busy}

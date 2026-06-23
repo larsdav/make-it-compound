@@ -116,7 +116,7 @@ export default function SponsorshipPanel({ customerId, initialSponsored, initial
           <div className="flex gap-2">
             <Button
               type="button"
-              variant="solid"
+              variant="primary"
               size="sm"
               className="flex-1"
               onClick={toggle}

@@ -143,7 +143,7 @@ export default function MethodologySettingsForm({
       <div className="flex justify-end">
         <Button
           type="button"
-          variant="solid"
+          variant="primary"
           onClick={() => void save()}
           loading={saving}
           disabled={!dirty}

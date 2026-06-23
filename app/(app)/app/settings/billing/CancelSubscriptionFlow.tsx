@@ -179,7 +179,7 @@ export default function CancelSubscriptionFlow({
                   </button>
                   <Button
                     type="button"
-                    variant="solid"
+                    variant="primary"
                     size="sm"
                     disabled={!reason}
                     onClick={() => setStep("pause")}
@@ -221,7 +221,7 @@ export default function CancelSubscriptionFlow({
                   </button>
                   <Button
                     type="button"
-                    variant="solid"
+                    variant="primary"
                     size="sm"
                     onClick={submitPause}
                     loading={busy}
@@ -278,7 +278,7 @@ export default function CancelSubscriptionFlow({
                   stays safe — resubscribe anytime to pick up where you left off.
                 </p>
                 <div className="flex justify-end">
-                  <Button type="button" variant="solid" size="sm" onClick={close}>
+                  <Button type="button" variant="primary" size="sm" onClick={close}>
                     Done
                   </Button>
                 </div>
@@ -298,7 +298,7 @@ export default function CancelSubscriptionFlow({
                   . Your data is kept, and you can resume early any time from this page.
                 </p>
                 <div className="flex justify-end">
-                  <Button type="button" variant="solid" size="sm" onClick={close}>
+                  <Button type="button" variant="primary" size="sm" onClick={close}>
                     Done
                   </Button>
                 </div>
@@ -335,7 +335,7 @@ export function ResumeSubscriptionButton() {
     <div>
       <Button
         type="button"
-        variant="solid"
+        variant="primary"
         size="sm"
         onClick={resume}
         loading={busy}

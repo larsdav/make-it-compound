@@ -235,7 +235,7 @@ export default function OutreachClient({ cohorts }: Props) {
         <section className="bg-white dark:bg-ink-800 rounded-2xl p-5 shadow-sm">
           <Button
             type="button"
-            variant="solid"
+            variant="primary"
             fullWidth
             onClick={runSend}
             loading={pending}

@@ -156,7 +156,7 @@ export default function SignInForm({
           />
         )}
 
-        <Button type="submit" variant="solid" fullWidth disabled={!captchaToken}>
+        <Button type="submit" variant="primary" fullWidth disabled={!captchaToken}>
           Sign in →
         </Button>
 
@@ -214,7 +214,7 @@ export default function SignInForm({
 
       <Button
         type="submit"
-        variant="solid"
+        variant="primary"
         fullWidth
         loading={status === "loading"}
         disabled={!captchaToken}

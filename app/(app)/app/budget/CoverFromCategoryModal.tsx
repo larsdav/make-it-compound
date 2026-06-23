@@ -208,7 +208,7 @@ export default function CoverFromCategoryModal({
               </button>
               <Button
                 type="submit"
-                variant="solid"
+                variant="primary"
                 size="sm"
                 className="flex-1"
                 disabled={overshoot || amountCents <= 0}
