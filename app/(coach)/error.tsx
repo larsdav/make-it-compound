@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import { logClientError } from "@/lib/log-client";
+import Button from "@/components/ui/Button";
 
 export default function CoachError({
   error,
@@ -22,12 +23,9 @@ export default function CoachError({
         <p className="text-sm text-gray-500 dark:text-ink-50/65 mb-6">
           An unexpected error occurred. Please try again.
         </p>
-        <button
-          onClick={reset}
-          className="px-5 py-2.5 bg-brand-green dark:bg-pine-deep text-white rounded-xl text-sm font-semibold hover:bg-brand-green/90 transition-colors"
-        >
+        <Button variant="primary" onClick={reset}>
           Try Again
-        </button>
+        </Button>
       </div>
     </div>
   );

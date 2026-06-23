@@ -2,6 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 import Link from "next/link";
+import Button from "@/components/ui/Button";
 
 const CONSENT_KEY = "mic-cookie-consent";
 
@@ -47,12 +48,9 @@ export default function CookieBanner() {
           >
             Manage Preferences
           </Link>
-          <button
-            onClick={accept}
-            className="text-sm font-bold bg-brand-gold text-brand-black px-5 py-2 rounded-xl hover:bg-gold-light transition-colors"
-          >
+          <Button onClick={accept} variant="accent" size="sm">
             Accept
-          </button>
+          </Button>
         </div>
       </div>
     </div>

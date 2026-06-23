@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import Button from "@/components/ui/Button";
 
 /**
  * One-click trigger for POST /api/plaid/recurring/sync. Syncs the signed-in
@@ -43,13 +44,15 @@ export default function SyncButton() {
 
   return (
     <div className="flex items-center gap-3">
-      <button
+      <Button
         onClick={trigger}
         disabled={busy || pending}
-        className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-brand-green dark:bg-pine-deep text-white hover:opacity-90 disabled:opacity-40"
+        variant="primary"
+        size="sm"
+        loading={busy || pending}
       >
         {busy || pending ? "Syncing…" : "Sync my streams"}
-      </button>
+      </Button>
       {msg && <span className="text-xs text-gray-500 dark:text-ink-50/65">{msg}</span>}
     </div>
   );

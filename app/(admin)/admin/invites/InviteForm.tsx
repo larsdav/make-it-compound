@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { validateEmail, validateHouseholdSize } from "@/lib/form-validation";
 import { logClientError } from "@/lib/log-client";
 import { fetchJson } from "@/lib/fetch-json";
+import Button from "@/components/ui/Button";
 
 type Status = "idle" | "loading" | "success" | "error";
 
@@ -158,14 +159,14 @@ export default function InviteForm() {
 
       {/* Submit */}
       <div className="flex justify-end">
-        <button
+        <Button
           type="submit"
-          disabled={status === "loading"}
+          variant="primary"
+          loading={status === "loading"}
           aria-disabled={status === "loading"}
-          className="bg-brand-green dark:bg-pine-deep text-white font-bold px-7 py-2.5 rounded-xl hover:bg-emerald-800 dark:hover:bg-evergreen transition-colors text-sm disabled:opacity-50"
         >
           {status === "loading" ? "Creating…" : "Create invite"}
-        </button>
+        </Button>
       </div>
 
       {/* Feedback */}

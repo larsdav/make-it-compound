@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Alert from "@/components/ui/Alert";
+import Button from "@/components/ui/Button";
 
 export default function BillingPortalButton({ disabled }: { disabled?: boolean }) {
   const [busy, setBusy] = useState(false);
@@ -30,14 +31,16 @@ export default function BillingPortalButton({ disabled }: { disabled?: boolean }
 
   return (
     <div>
-      <button
+      <Button
         type="button"
         onClick={open}
         disabled={busy || disabled}
-        className="px-4 py-2 bg-brand-green dark:bg-pine-deep text-white rounded-xl text-sm font-semibold hover:bg-brand-green/90 transition-colors disabled:opacity-50"
+        variant="primary"
+        size="sm"
+        loading={busy}
       >
         {busy ? "Opening…" : "Manage billing"}
-      </button>
+      </Button>
       {error && (
         <div className="mt-2">
           <Alert variant="danger">{error}</Alert>

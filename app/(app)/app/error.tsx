@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import { logClientError } from "@/lib/log-client";
+import Button from "@/components/ui/Button";
 
 export default function DashboardError({
   error,
@@ -22,12 +23,9 @@ export default function DashboardError({
         <p className="text-xs text-gray-500 dark:text-ink-50/65 mb-5 max-w-xs mx-auto">
           We couldn&apos;t load your dashboard. Try refreshing the page.
         </p>
-        <button
-          onClick={reset}
-          className="inline-flex items-center gap-1.5 px-4 py-2 bg-brand-green dark:bg-pine-deep text-white rounded-xl text-sm font-semibold hover:bg-brand-green/90 transition-colors"
-        >
+        <Button variant="primary" size="sm" onClick={reset}>
           Try Again
-        </button>
+        </Button>
       </div>
     </div>
   );

@@ -4,6 +4,7 @@ import { useState, useTransition, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { amortize } from "@/lib/interest/payoff";
+import Button from "@/components/ui/Button";
 
 function fmt(cents: number): string {
   return new Intl.NumberFormat("en-US", {
@@ -95,10 +96,9 @@ export function Inline1098Form(p: Inline1098FormProps) {
             </label>
           )}
           <div className="flex gap-2 pt-1">
-            <button
-              onClick={save} disabled={pending}
-              className="text-xs font-bold bg-brand-green dark:bg-pine-deep text-white px-3 py-1.5 rounded-lg hover:bg-brand-green/90 disabled:opacity-60"
-            >{pending ? "Saving…" : "Save"}</button>
+            <Button
+              onClick={save} disabled={pending} variant="primary" size="sm" loading={pending}
+            >{pending ? "Saving…" : "Save"}</Button>
             <button
               onClick={() => setOpen(false)}
               className="text-xs font-semibold text-gray-500 px-3 py-1.5 rounded-lg hover:bg-stone-100 dark:hover:bg-ink-750"

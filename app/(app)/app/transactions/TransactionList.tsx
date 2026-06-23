@@ -459,14 +459,16 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
               <option value="">Uncategorized</option>
               <CategoryOptions categories={allCategories} optionClassName="text-brand-black bg-white" />
             </select>
-            <button
+            <Button
               type="button"
               onClick={handleBulkCategorize}
               disabled={bulkSaving}
-              className="px-4 py-1.5 bg-brand-gold text-brand-black rounded-xl text-sm font-semibold hover:bg-amber-400 transition-colors disabled:opacity-50"
+              variant="accent"
+              size="sm"
+              loading={bulkSaving}
             >
               {bulkSaving ? "Applying…" : "Apply category"}
-            </button>
+            </Button>
           </div>
           <button
             type="button"

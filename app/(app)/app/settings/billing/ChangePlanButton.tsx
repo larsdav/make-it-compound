@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Button from "@/components/ui/Button";
 
 /**
  * In-place plan switch (monthly↔annual) for a subscribed consumer — Paddle's
@@ -49,14 +50,16 @@ export default function ChangePlanButton({ currentPlan }: { currentPlan: "monthl
           ? "Prefer to pay once a year? Switch to annual and save $24 — the change is prorated automatically."
           : "Prefer to pay monthly? Switch to monthly billing — the change applies at your next renewal."}
       </p>
-      <button
+      <Button
         type="button"
         onClick={switchPlan}
         disabled={busy}
-        className="px-4 py-2.5 rounded-lg bg-brand-green dark:bg-pine-deep text-white font-semibold text-sm hover:bg-brand-green/90 disabled:opacity-60"
+        variant="primary"
+        size="sm"
+        loading={busy}
       >
         {busy ? "Switching…" : label}
-      </button>
+      </Button>
       {notice && (
         <p className="mt-2 text-sm text-emerald-800 dark:text-emerald-400" role="status">{notice}</p>
       )}

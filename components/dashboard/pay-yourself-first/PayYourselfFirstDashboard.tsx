@@ -26,8 +26,8 @@
  */
 
 import { useCallback, useEffect, useState } from "react";
-import Link from "next/link";
 import { toast } from "sonner";
+import Button from "@/components/ui/Button";
 import { fmtCentsRound } from "@/lib/format";
 import { useTargetsSavedListener } from "@/components/budget/targets/targets-refresh";
 import { parseDollarsToCents, centsToDollarInput } from "@/components/budget/targets/currency";
@@ -288,14 +288,16 @@ export default function PayYourselfFirstDashboard({ canEdit = false }: { canEdit
                 <span className="absolute right-3 top-1/2 -translate-y-1/2 text-sm text-gray-400">%</span>
               </div>
             )}
-            <button
+            <Button
               type="button"
               onClick={() => void saveTarget()}
               disabled={savingTarget}
-              className="px-4 py-2 rounded-xl text-sm font-semibold bg-brand-green dark:bg-pine-deep text-white hover:opacity-90 transition-opacity disabled:opacity-50 min-h-[40px]"
+              variant="primary"
+              size="sm"
+              loading={savingTarget}
             >
               {savingTarget ? "Saving…" : "Save"}
-            </button>
+            </Button>
             <button
               type="button"
               onClick={() => setEditingTarget(false)}
@@ -344,19 +346,13 @@ export default function PayYourselfFirstDashboard({ canEdit = false }: { canEdit
           </p>
           <div className="flex items-center gap-3">
             {data.upgradePrompt.hasCoach ? (
-              <Link
-                href="/app/coach"
-                className="px-4 py-2 rounded-xl bg-brand-green dark:bg-pine-deep text-white text-xs font-semibold hover:opacity-90 min-h-[36px] inline-flex items-center"
-              >
+              <Button href="/app/coach" variant="primary" size="sm">
                 Ask my coach
-              </Link>
+              </Button>
             ) : (
-              <Link
-                href="/app/settings/budget-method"
-                className="px-4 py-2 rounded-xl bg-brand-green dark:bg-pine-deep text-white text-xs font-semibold hover:opacity-90 min-h-[36px] inline-flex items-center"
-              >
+              <Button href="/app/settings/budget-method" variant="primary" size="sm">
                 Explore other methods
-              </Link>
+              </Button>
             )}
             <button
               type="button"

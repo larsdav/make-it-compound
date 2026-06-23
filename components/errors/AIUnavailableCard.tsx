@@ -12,6 +12,8 @@
  *
  * Never shows error codes, provider names, or stack details.
  */
+import Button from "@/components/ui/Button";
+
 export default function AIUnavailableCard({
   variant = "quiet",
   onRetry,
@@ -36,14 +38,16 @@ export default function AIUnavailableCard({
         Something went wrong generating the session summary. Try again in a moment.
       </p>
       {onRetry && (
-        <button
+        <Button
           type="button"
           onClick={onRetry}
           disabled={retrying}
-          className="px-4 py-2 rounded-xl bg-brand-green dark:bg-pine-deep text-white text-sm font-semibold hover:opacity-90 disabled:opacity-50 min-h-[40px]"
+          variant="primary"
+          size="sm"
+          loading={retrying}
         >
           {retrying ? "Trying again…" : "Try again"}
-        </button>
+        </Button>
       )}
     </div>
   );

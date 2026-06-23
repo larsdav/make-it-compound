@@ -8,6 +8,7 @@ import { listConnectedCustomers } from "@/lib/coach/access";
 import { adminApproveCoach, adminRejectCoach } from "../applications/actions";
 import { COACH_PLAN_DISPLAY } from "@/lib/coach/billing";
 import type { CoachSubscriptionPlan, SubscriptionStatus } from "@/lib/types/db";
+import Button from "@/components/ui/Button";
 
 export const metadata: Metadata = {
   title: "Admin · Coach Detail",
@@ -221,9 +222,9 @@ export default async function AdminCoachDetailPage({
                 revalidatePath("/admin/coaches/applications");
                 revalidatePath("/admin");
               }}>
-                <button type="submit" className="px-5 py-2 rounded-xl bg-brand-green dark:bg-pine-deep text-white text-sm font-bold hover:bg-brand-green/85">
+                <Button type="submit" variant="primary" size="sm">
                   Approve
-                </button>
+                </Button>
               </form>
               <details className="group">
                 <summary className="cursor-pointer px-5 py-2 rounded-xl border border-rose-200 dark:border-rose-900/40 text-rose-700 dark:text-rose-400 text-sm font-bold text-center hover:bg-rose-50 dark:hover:bg-rose-950/30 list-none select-none">
@@ -245,9 +246,9 @@ export default async function AdminCoachDetailPage({
                     placeholder="Reason for rejection (required, sent to applicant)"
                     className="w-full px-3 py-2 rounded-xl border border-stone-200 bg-white text-sm text-brand-black focus:outline-none focus:ring-2 focus:ring-rose-300 resize-none"
                   />
-                  <button type="submit" className="px-5 py-2 rounded-xl bg-rose-600 text-white text-sm font-bold hover:bg-rose-700">
+                  <Button type="submit" variant="destructive" size="sm">
                     Confirm Rejection
-                  </button>
+                  </Button>
                 </form>
               </details>
             </div>

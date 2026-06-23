@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { listPendingApplications } from "@/lib/coach/access";
 import { BUDGET_METHOD_INFO, BUDGET_METHODS, type BudgetMethod } from "@/lib/budget-methods/types";
 import { adminApproveCoach, adminRejectCoach } from "./actions";
+import Button from "@/components/ui/Button";
 
 export const metadata: Metadata = {
   title: "Admin · Coach Applications",
@@ -112,12 +113,9 @@ export default async function CoachApplicationsPage() {
                     {/* Approve */}
                     <form action={approveAction}>
                       <input type="hidden" name="coachId" value={app.id} />
-                      <button
-                        type="submit"
-                        className="w-full px-4 py-2 rounded-xl bg-brand-green dark:bg-pine-deep text-white text-sm font-bold hover:bg-brand-green/85"
-                      >
+                      <Button type="submit" variant="primary" size="sm" fullWidth>
                         Approve
-                      </button>
+                      </Button>
                     </form>
 
                     {/* Reject with reason */}
@@ -134,12 +132,9 @@ export default async function CoachApplicationsPage() {
                           placeholder="Reason for rejection (required, sent to applicant)"
                           className="w-full px-3 py-2 rounded-xl border border-stone-200 bg-white text-sm text-brand-black focus:outline-none focus:ring-2 focus:ring-rose-300 resize-none"
                         />
-                        <button
-                          type="submit"
-                          className="w-full px-4 py-2 rounded-xl bg-rose-600 text-white text-sm font-bold hover:bg-rose-700"
-                        >
+                        <Button type="submit" variant="destructive" size="sm" fullWidth>
                           Confirm Rejection
-                        </button>
+                        </Button>
                       </form>
                     </details>
 

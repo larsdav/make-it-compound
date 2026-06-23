@@ -11,6 +11,7 @@
  */
 
 import { useEffect, useState } from "react";
+import Button from "@/components/ui/Button";
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -70,13 +71,9 @@ export default function InstallPrompt() {
         >
           Not Now
         </button>
-        <button
-          type="button"
-          onClick={install}
-          className="min-h-[44px] rounded-xl bg-brand-green px-4 py-2 text-sm font-semibold text-white hover:bg-brand-green/90"
-        >
+        <Button type="button" onClick={install} variant="primary" size="sm">
           Install
-        </button>
+        </Button>
       </div>
     </div>
   );
