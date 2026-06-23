@@ -7,11 +7,19 @@
   "tsconfig": ".design-sync/tsconfig.build.json",
   "cssEntry": ".design-sync/.cache/ds-styles.css",
   "buildCmd": "node .design-sync/build-css.mjs",
-  "guidelinesGlob": ["mobile/docs/design-system-reference.md"],
+  "guidelinesGlob": [
+    "mobile/docs/design-system-reference.md"
+  ],
   "readmeHeader": ".design-sync/conventions.md",
   "overrides": {
-    "PageHero": { "cardMode": "single", "primaryStory": "Default" },
-    "Dialog": { "cardMode": "single", "primaryStory": "Default" }
+    "PageHero": {
+      "cardMode": "single",
+      "primaryStory": "Default"
+    },
+    "Dialog": {
+      "cardMode": "single",
+      "primaryStory": "Default"
+    }
   },
   "componentSrcMap": {
     "Button": ".design-sync/groups/Actions/Button.tsx",
@@ -42,7 +50,7 @@
     "Button": "variant?: \"primary\" | \"accent\" | \"secondary\" | \"neutral\" | \"destructive\" | \"ghost\" | \"light\"; size?: \"sm\" | \"md\" | \"lg\"; href?: string; className?: string; children: React.ReactNode; onClick?: () => void; loading?: boolean; fullWidth?: boolean; leadingIcon?: React.ReactNode; disabled?: boolean;",
     "IconButton": "label: string; children: React.ReactNode; variant?: \"ghost\" | \"neutral\" | \"destructive\"; size?: \"sm\" | \"md\"; onClick?: () => void; disabled?: boolean; className?: string;",
     "Alert": "variant?: \"info\" | \"success\" | \"warning\" | \"danger\"; title?: React.ReactNode; children?: React.ReactNode; onDismiss?: () => void; icon?: React.ReactNode | null; role?: \"status\" | \"alert\"; className?: string;",
-    "MoneyInput": "valueCents: number | null; onChangeCents: (cents: number | null) => void; label?: string; hint?: React.ReactNode; error?: React.ReactNode; id?: string; name?: string; placeholder?: string; disabled?: boolean; required?: boolean; className?: string;",
+    "MoneyInput": "valueCents: number | null; onChangeCents: (cents: number | null) => void; label?: string; hint?: React.ReactNode; error?: React.ReactNode; id?: string; name?: string; placeholder?: string; disabled?: boolean; required?: boolean; className?: string; \"aria-label\"?: string;",
     "Heading": "level?: 1 | 2 | 3 | 4; as?: React.ElementType; children: React.ReactNode; className?: string;",
     "RadioCards": "name: string; value?: string; onChange?: (value: string) => void; options: { value: string; title: React.ReactNode; description?: React.ReactNode; icon?: React.ReactNode; disabled?: boolean }[]; label?: string; columns?: 1 | 2 | 3;",
     "Dialog": "open: boolean; onClose: () => void; title?: React.ReactNode; children: React.ReactNode; footer?: React.ReactNode; size?: \"sm\" | \"md\" | \"lg\"; hideClose?: boolean;",
