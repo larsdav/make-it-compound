@@ -9,7 +9,7 @@ export function Default() {
       headline="Every dollar, building on the last"
       subtitle="Connect your accounts, see where your money goes, and put the rest to work — automatically."
       ctas={[
-        { label: "Start free trial", href: "/signup", variant: "primary" },
+        { label: "Start free trial", href: "/signup", variant: "accent" },
         { label: "See how it works", href: "/how-it-works", variant: "light" },
       ]}
     />

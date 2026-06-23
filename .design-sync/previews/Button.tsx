@@ -3,19 +3,21 @@ import { Button } from "make-it-compound";
 const row: React.CSSProperties = { display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" };
 
 export function Primary() {
+  // primary = EVERGREEN, the brand primary / app action button.
   return (
     <div style={row}>
-      <Button variant="primary" size="md">Connect your bank</Button>
-      <Button variant="primary" size="md" disabled>Connecting…</Button>
+      <Button variant="primary" size="md">Save changes</Button>
+      <Button variant="primary" size="md" disabled>Saving…</Button>
     </div>
   );
 }
 
-export function Solid() {
+export function Accent() {
+  // accent = GOLD, the brand "payoff" marketing CTA.
   return (
     <div style={row}>
-      <Button variant="solid">Save changes</Button>
-      <Button variant="solid" loading>Saving…</Button>
+      <Button variant="accent">Start free trial</Button>
+      <Button variant="accent" loading>Starting…</Button>
     </div>
   );
 }

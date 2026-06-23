@@ -32,7 +32,7 @@
     "PageHero": ".design-sync/groups/Marketing/PageHero.tsx"
   },
   "dtsPropsFor": {
-    "Button": "variant?: \"primary\" | \"solid\" | \"secondary\" | \"ghost\" | \"light\"; size?: \"sm\" | \"md\" | \"lg\"; href?: string; className?: string; children: React.ReactNode; onClick?: () => void; loading?: boolean; fullWidth?: boolean; leadingIcon?: React.ReactNode; disabled?: boolean;",
+    "Button": "variant?: \"primary\" | \"accent\" | \"secondary\" | \"ghost\" | \"light\"; size?: \"sm\" | \"md\" | \"lg\"; href?: string; className?: string; children: React.ReactNode; onClick?: () => void; loading?: boolean; fullWidth?: boolean; leadingIcon?: React.ReactNode; disabled?: boolean;",
     "Badge": "children: React.ReactNode; variant?: \"gold\" | \"green\" | \"default\"; className?: string;",
     "Card": "children: React.ReactNode; className?: string;",
     "Avatar": "src?: string; name: string; size?: \"sm\" | \"md\" | \"lg\";",
@@ -48,6 +48,6 @@
     "RadioGroup": "name: string; value?: string; onChange?: (value: string) => void; options: { value: string; label: React.ReactNode; description?: React.ReactNode; disabled?: boolean }[]; label?: string;",
     "Tooltip": "content: string; children: React.ReactNode; side?: \"top\" | \"bottom\" | \"left\" | \"right\";",
     "ThemeToggle": "className?: string;",
-    "PageHero": "eyebrow?: string; headline: string; subtitle?: string; ctas?: { label: string; href: string; variant?: \"primary\" | \"secondary\" | \"ghost\" | \"light\" }[]; footnote?: React.ReactNode; imageSlot?: React.ReactNode; align?: \"left\" | \"center\";"
+    "PageHero": "eyebrow?: string; headline: string; subtitle?: string; ctas?: { label: string; href: string; variant?: \"primary\" | \"accent\" | \"secondary\" | \"ghost\" | \"light\" }[]; footnote?: React.ReactNode; imageSlot?: React.ReactNode; align?: \"left\" | \"center\";"
   }
 }
