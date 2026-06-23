@@ -85,6 +85,10 @@ interface ConsumerEnv {
   PLAID_WEBHOOK_SECRET: string;
   DATA_ENCRYPTION_KEY: string;
   RESEND_API_KEY: string;
+  /** Optional from-address for marketing/lifecycle mail, sent from the
+   *  dedicated marketing subdomain once verified (e.g. "Compound
+   *  <hello@news.makeitcompound.com>"). Falls back to the root domain. */
+  RESEND_MARKETING_FROM?: string;
   CLOUDFLARE_API_TOKEN?: string;
   ADMIN_ALERT_EMAIL?: string;
   SUPABASE_JWT_SECRET: string;
@@ -780,6 +784,28 @@ async function handleEmailBatch(
   }
 }
 
+/** Minimal HTML → text fallback for the queued emails. HTML-only mail is
+ *  down-ranked by spam filters; every send gets a text alternative. Mirrors
+ *  the approach in lib/email.ts htmlToText (kept local — the consumer is a
+ *  separate bundle). */
+function htmlToText(html: string): string {
+  return html
+    .replace(/<style[\s\S]*?<\/style>/gi, "")
+    .replace(/<head[\s\S]*?<\/head>/gi, "")
+    .replace(/<a\b[^>]*href="([^"]*)"[^>]*>(.*?)<\/a>/gi, "$2 ($1)")
+    .replace(/<\/(p|div|tr|h[1-6]|li)>/gi, "\n")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&amp;/g, "&").replace(/&nbsp;/g, " ")
+    .replace(/&rarr;/g, "→").replace(/&middot;/g, "·")
+    .replace(/&apos;/g, "'").replace(/&quot;/g, '"')
+    .replace(/&lt;/g, "<").replace(/&gt;/g, ">")
+    .replace(/[ \t]+/g, " ")
+    .replace(/\n{3,}/g, "\n\n")
+    .split("\n").map((l) => l.trim()).join("\n")
+    .trim();
+}
+
 async function sendQueuedEmail(msg: EmailQueueMessage, env: ConsumerEnv): Promise<void> {
   // Outbound email is suppressed on the deployed dev worker — only production
   // reaches real inboxes (see suppressOutboundMessaging). This queue path hits
@@ -862,10 +888,13 @@ async function sendQueuedEmail(msg: EmailQueueMessage, env: ConsumerEnv): Promis
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        from: "Compound <hello@makeitcompound.com>",
+        from: MARKETING_TYPES.has(msg.type)
+          ? (env.RESEND_MARKETING_FROM || "Compound <hello@makeitcompound.com>")
+          : "Compound <hello@makeitcompound.com>",
         to: [recipient],
         subject,
         html,
+        text: htmlToText(html),
         ...(unsubUrl && {
           headers: {
             "List-Unsubscribe": `<${unsubUrl}>`,
@@ -961,14 +990,26 @@ async function bumpEmailCounter(env: ConsumerEnv): Promise<void> {
 
 async function renderEmail(msg: EmailQueueMessage, env: ConsumerEnv, unsubToken: string | null = null): Promise<{ subject: string; html: string }> {
   const siteUrl = "https://makeitcompound.com";
-  // Brand tagline closes every email (pattern shared with lib/email.ts +
-  // lib/email/templates/*). Keep it on new templates too.
-  const wrap = (innerHtml: string, footerHtml = "") => `<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0;padding:0;background:#FAF8F4;font-family:system-ui,sans-serif">
+  // Branded shell shared by every consumer email: a "Compound" wordmark header
+  // (text wordmark renders reliably everywhere — SVG logos don't), the white
+  // card, and the brand tagline footer (pattern shared with lib/email.ts +
+  // lib/email/templates/*). Keep this on new templates.
+  const wrap = (innerHtml: string, footerHtml = "") => `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="margin:0;padding:0;background:#FAF8F4;font-family:system-ui,sans-serif">
 <div style="max-width:560px;margin:24px auto;padding:24px;background:#fff;border-radius:16px;color:#1A1A18">
+<div style="text-align:center;padding-bottom:18px;margin-bottom:20px;border-bottom:1px solid #EAEFEC">
+<a href="${siteUrl}" style="text-decoration:none;font-size:19px;font-weight:800;letter-spacing:-0.01em;color:#0E5A41">Compound</a>
+</div>
 ${innerHtml}
 ${footerHtml}
 <p style="margin:24px 0 0;font-size:12px;font-style:italic;color:#5B7567;text-align:center">Every dollar, building on the last.</p>
 </div></body></html>`;
+
+  // Branded CTA button (email-safe table cell) + evergreen hero card for
+  // high-impact moments. Use these in new / upgraded templates.
+  const btn = (href: string, label: string) =>
+    `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:6px 0"><tr><td bgcolor="#0E5A41" style="border-radius:12px"><a href="${href}" style="display:inline-block;padding:13px 26px;font-size:15px;font-weight:700;color:#ffffff;text-decoration:none;border-radius:12px">${label}</a></td></tr></table>`;
+  const heroCard = (title: string, body: string, emoji = "") =>
+    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#0E5A41" style="background-color:#0E5A41;background-image:linear-gradient(135deg,#0F624A 0%,#0A3B2B 100%);border-radius:16px;margin:6px 0"><tr><td style="padding:26px 24px;text-align:center">${emoji ? `<div style="font-size:34px;line-height:1;margin-bottom:10px">${emoji}</div>` : ""}<p style="margin:0 0 8px;font-size:18px;font-weight:700;color:#ffffff;line-height:1.35">${title}</p><p style="margin:0;font-size:15px;color:#D7E9E0;line-height:1.6">${body}</p></td></tr></table>`;
 
   switch (msg.type) {
     case "bank_disconnect_warning":
@@ -1078,12 +1119,22 @@ ${footerHtml}
               `If life got expensive or complicated, that's exactly when a budget is most useful.`,
             ];
       const ctaLabel = msg.stage === "day_30" ? "Come back" : "Reactivate";
+      // Lead with a hero card carrying the core "your setup is saved" hook —
+      // the rest of the copy supports it. The day-7 AI observation, when present,
+      // becomes the hero so it lands first.
+      const heroBody = msg.stage === "day_7" && msg.observation
+        ? escapeHtml(msg.observation)
+        : "Your budget, categories, goals, and transaction history are all saved — resubscribe within 12 months and pick up right where you left off.";
       return {
         subject: msg.stage === "day_7" && msg.observation
           ? `${msg.subject}: ${msg.observation.slice(0, 60)}${msg.observation.length > 60 ? "…" : ""}`
           : msg.subject,
         html: wrap(
-          `<p>Hi ${escapeHtml(msg.firstName)},</p>${paragraphs.map((p) => `<p>${p}</p>`).join("")}<p><a href="${siteUrl}/app/reactivate" style="display:inline-block;padding:12px 20px;background:#0E5A41;color:#fff;text-decoration:none;border-radius:12px;font-weight:600">${ctaLabel} →</a></p><p style="color:#6b7280;font-size:13px">— The Compound team</p>`,
+          `<p style="margin:0 0 18px;font-size:16px;color:#11281F">Hi ${escapeHtml(msg.firstName)},</p>`
+          + heroCard("Your progress is waiting", heroBody)
+          + `<div style="margin:18px 0">${paragraphs.map((p) => `<p style="margin:0 0 12px;font-size:15px;color:#11281F;line-height:1.65">${p}</p>`).join("")}</div>`
+          + `<div style="text-align:center">${btn(`${siteUrl}/app/reactivate`, `${ctaLabel} →`)}</div>`
+          + `<p style="color:#5B7567;font-size:13px;margin:16px 0 0">— The Compound team</p>`,
           unsubToken ? unsubFooterDb(unsubToken, "product_updates", siteUrl) : "",
         ),
       };

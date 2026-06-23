@@ -21,12 +21,77 @@
 
 import { NextResponse, type NextRequest } from "next/server";
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { Resend } from "resend";
 import { createAdminClient } from "@/lib/auth/admin";
 import { getEnvAsync } from "@/lib/cf-context";
 import { notify } from "@/lib/notifications";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "api.webhooks.resend" });
+
+/**
+ * Keep the in-app newsletter / product-update toggles
+ * (notification_preferences) in lock-step with Resend when a subscriber
+ * changes their state via Resend's hosted unsubscribe page (the
+ * {{{RESEND_UNSUBSCRIBE_URL}}} link in marketing mail). Without this, an app
+ * user who unsubscribes from the hosted page would still see the in-app toggle
+ * as "on". Best-effort — newsletter-only subscribers (no app account) are
+ * skipped, and any failure just leaves the local toggle until the next change.
+ */
+async function reconcileMarketingPrefs(
+  env: Record<string, unknown>,
+  email: string,
+): Promise<void> {
+  const apiKey = (env.RESEND_MARKETING_API_KEY as string | undefined) ?? process.env.RESEND_MARKETING_API_KEY;
+  const newsletterTopic = (env.RESEND_TOPIC_NEWSLETTER_ID as string | undefined) ?? process.env.RESEND_TOPIC_NEWSLETTER_ID;
+  const productTopic = (env.RESEND_TOPIC_PRODUCT_UPDATES_ID as string | undefined) ?? process.env.RESEND_TOPIC_PRODUCT_UPDATES_ID;
+  const db = env.DB_CORE as import("@cloudflare/workers-types").D1Database | undefined;
+  if (!apiKey || !db) return;
+
+  const resend = new Resend(apiKey);
+
+  // Authoritative current state from Resend (don't trust the webhook payload's
+  // exact shape): the global unsubscribe flag + per-topic subscriptions.
+  const [contact, topics] = await Promise.all([
+    resend.contacts.get({ email }).catch(() => null),
+    resend.contacts.topics.list({ email }).catch(() => null),
+  ]);
+  const globallyUnsubbed = contact?.data?.unsubscribed === true;
+  const topicList = (topics?.data?.data ?? []) as Array<{ id: string; subscription: "opt_in" | "opt_out" }>;
+  const topicState = (id?: string): boolean | null => {
+    if (!id) return null;
+    const t = topicList.find((x) => x.id === id);
+    return t ? t.subscription === "opt_in" : null;
+  };
+
+  // Resolve the app user by email. Reuse the listUsers scan the admin-alert
+  // path already uses (fine at current scale; revisit with an indexed lookup
+  // if the user base outgrows one page).
+  const admin = createAdminClient();
+  const { data: { users } } = await admin.auth.admin.listUsers({ perPage: 1000 });
+  const user = users.find((u) => u.email?.toLowerCase() === email.toLowerCase());
+  if (!user) return; // newsletter-only subscriber — no local prefs to sync
+
+  const newsletterOn = globallyUnsubbed ? false : topicState(newsletterTopic);
+  const productOn = globallyUnsubbed ? false : topicState(productTopic);
+
+  const sets: string[] = [];
+  const vals: number[] = [];
+  if (newsletterOn !== null) { sets.push("newsletter_enabled = ?"); vals.push(newsletterOn ? 1 : 0); }
+  if (productOn !== null) { sets.push("product_updates_enabled = ?"); vals.push(productOn ? 1 : 0); }
+  if (sets.length === 0) return;
+
+  await db.prepare(
+    `INSERT INTO notification_preferences (id, user_id) VALUES (?, ?)
+     ON CONFLICT(user_id) DO NOTHING`,
+  ).bind(crypto.randomUUID(), user.id).run();
+  await db.prepare(
+    `UPDATE notification_preferences SET ${sets.join(", ")},
+       updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+     WHERE user_id = ?`,
+  ).bind(...vals, user.id).run();
+  log.info("marketing_prefs_reconciled", { newsletterOn, productOn, globallyUnsubbed });
+}
 
 const REPLAY_WINDOW_SECONDS = 5 * 60;
 
@@ -201,6 +266,17 @@ export async function POST(req: NextRequest): Promise<Response> {
           metadata:  { resend_event: event.type, recipient },
         }).catch((err) => log.error("admin_alert_notify_failed", { err }));
       }
+    }
+  }
+
+  // Contact change (e.g. hosted topic-unsubscribe) → reconcile the in-app
+  // newsletter / product-update toggles. Await so it isn't killed at response
+  // teardown on Workers. Best-effort inside the helper.
+  if (event.type === "contact.updated" || event.type === "contact.created") {
+    const contactEmail = (event.data?.email as string | undefined) ?? (typeof recipient === "string" ? recipient : undefined);
+    if (contactEmail) {
+      await reconcileMarketingPrefs(env as unknown as Record<string, unknown>, contactEmail)
+        .catch((err) => log.error("reconcile_marketing_prefs_failed", { err }));
     }
   }
 

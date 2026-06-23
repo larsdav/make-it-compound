@@ -103,6 +103,11 @@ const optionalSchema = z.object({
   RESEND_MARKETING_API_KEY:          z.string().optional(),
   RESEND_TOPIC_NEWSLETTER_ID:        z.string().optional(),
   RESEND_TOPIC_PRODUCT_UPDATES_ID:   z.string().optional(),
+  // Optional from-address for marketing/lifecycle mail once the dedicated
+  // marketing subdomain (news.makeitcompound.com) is verified in Resend.
+  // Unset = falls back to the root-domain sender. Isolates marketing sending
+  // reputation from transactional (sign-in/billing/security) mail.
+  RESEND_MARKETING_FROM:             z.string().optional(),
 
   // Background jobs (cron trigger shared secret)
   JOBS_TRIGGER_SECRET: z.string().min(32, "JOBS_TRIGGER_SECRET must be at least 32 chars.").optional(),
