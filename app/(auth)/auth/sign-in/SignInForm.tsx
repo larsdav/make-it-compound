@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { Turnstile, type TurnstileInstance } from "@marsidev/react-turnstile";
 import { requestMagicLink } from "./actions";
 import { logClientError } from "@/lib/log-client";
+import Input from "@/components/ui/Input";
 
 /**
  * Sign-in — magic-link flow. Earlier this form ran a 6-digit OTP code
@@ -114,33 +115,23 @@ export default function SignInForm({
     return (
       <form method="POST" action="/auth/password" className="space-y-4">
         <input type="hidden" name="next" value={nextPath ?? "/app"} />
-        <div>
-          <label htmlFor="email" className="block text-xs font-semibold text-brand-black uppercase tracking-wider mb-1.5">
-            Email address
-          </label>
-          <input
-            id="email"
-            name="email"
-            type="email"
-            autoComplete="email"
-            required
-            className="w-full px-4 py-3 rounded-xl border border-stone-200 text-brand-black placeholder:text-gray-400 text-sm focus:outline-none focus:ring-2 focus:ring-brand-green focus:border-transparent"
-          />
-        </div>
-        <div>
-          <label htmlFor="password" className="block text-xs font-semibold text-brand-black uppercase tracking-wider mb-1.5">
-            Password
-          </label>
-          <input
-            id="password"
-            name="password"
-            type="password"
-            autoComplete="current-password"
-            required
-            minLength={1}
-            className="w-full px-4 py-3 rounded-xl border border-stone-200 text-brand-black placeholder:text-gray-400 text-sm focus:outline-none focus:ring-2 focus:ring-brand-green focus:border-transparent"
-          />
-        </div>
+        <Input
+          label="Email address"
+          id="email"
+          name="email"
+          type="email"
+          autoComplete="email"
+          required
+        />
+        <Input
+          label="Password"
+          id="password"
+          name="password"
+          type="password"
+          autoComplete="current-password"
+          required
+          minLength={1}
+        />
 
         {errorMsg && (
           <p className="text-sm text-rose-600 bg-rose-50 border border-rose-200 rounded-xl px-4 py-3" role="alert">
@@ -189,23 +180,15 @@ export default function SignInForm({
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
-      <div>
-        <label
-          htmlFor="email"
-          className="block text-xs font-semibold text-brand-black uppercase tracking-wider mb-1.5"
-        >
-          Email address
-        </label>
-        <input
-          id="email"
-          name="email"
-          type="email"
-          autoComplete="email"
-          required
-          disabled={status === "loading"}
-          className="w-full px-4 py-3 rounded-xl border border-stone-200 text-brand-black placeholder:text-gray-400 text-sm focus:outline-none focus:ring-2 focus:ring-brand-green focus:border-transparent disabled:opacity-60"
-        />
-      </div>
+      <Input
+        label="Email address"
+        id="email"
+        name="email"
+        type="email"
+        autoComplete="email"
+        required
+        disabled={status === "loading"}
+      />
 
       {status === "error" && errorMsg && (
         <p className="text-sm text-rose-600 bg-rose-50 border border-rose-200 rounded-xl px-4 py-3" role="alert">
