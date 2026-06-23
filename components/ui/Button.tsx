@@ -7,12 +7,15 @@ type Variant = "primary" | "solid" | "secondary" | "ghost" | "light";
 type Size = "sm" | "md" | "lg";
 
 const variantClasses: Record<Variant, string> = {
+  // Gold = the brand "payoff" accent (logo/BRAND.md). Hover darkens the brand
+  // hue (brightness) rather than introducing an off-palette amber.
   primary:
-    "bg-brand-gold text-brand-black font-semibold hover:bg-amber-400 transition-colors",
-  // Solid evergreen — the primary ACTION button inside the app/auth/portal
-  // (gold `primary` is the marketing CTA). pineDeep keeps white labels AA in dark.
+    "bg-brand-gold text-brand-black font-semibold hover:brightness-95 transition",
+  // Solid evergreen — the brand PRIMARY color (BRAND.md); the app/auth/portal
+  // action button (gold `primary` is the marketing payoff CTA). pineDeep keeps
+  // white labels AA in dark. Hover darkens the brand hue (no off-palette green).
   solid:
-    "bg-brand-green dark:bg-pine-deep text-white font-semibold hover:bg-emerald-800 dark:hover:bg-evergreen transition-colors",
+    "bg-brand-green dark:bg-pine-deep text-white font-semibold hover:brightness-90 transition",
   secondary:
     "border-2 border-brand-green text-brand-green font-semibold hover:bg-brand-green hover:text-white transition-colors",
   ghost:
