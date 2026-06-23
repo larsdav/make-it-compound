@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import type { ComponentPropsWithoutRef } from "react";
+import type { ComponentPropsWithoutRef, ReactNode } from "react";
 
 type Variant = "primary" | "secondary" | "ghost" | "light";
 type Size = "sm" | "md" | "lg";
@@ -28,9 +28,24 @@ type ButtonProps = {
   size?: Size;
   href?: string;
   className?: string;
-  children: React.ReactNode;
+  children: ReactNode;
   onClick?: () => void;
+  /** Show a spinner before the label and disable the button. */
+  loading?: boolean;
+  /** Stretch to the full width of the container. */
+  fullWidth?: boolean;
+  /** Icon rendered before the label. */
+  leadingIcon?: ReactNode;
 } & Omit<ComponentPropsWithoutRef<"button">, "children" | "onClick">;
+
+function Spinner() {
+  return (
+    <svg className="animate-spin w-4 h-4" fill="none" viewBox="0 0 24 24" aria-hidden="true">
+      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
+    </svg>
+  );
+}
 
 export default function Button({
   variant = "primary",
@@ -39,21 +54,42 @@ export default function Button({
   className = "",
   children,
   onClick,
+  loading = false,
+  fullWidth = false,
+  leadingIcon,
+  disabled,
   ...props
 }: ButtonProps) {
-  const classes = `inline-flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-gold focus-visible:ring-offset-2 focus-visible:ring-offset-white ${variantClasses[variant]} ${sizeClasses[size]} ${className}`;
+  const classes = `inline-flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-gold focus-visible:ring-offset-2 focus-visible:ring-offset-white ${
+    fullWidth ? "w-full" : ""
+  } ${variantClasses[variant]} ${sizeClasses[size]} ${className}`;
 
-  if (href) {
+  const inner = (
+    <>
+      {loading ? <Spinner /> : leadingIcon}
+      {children}
+    </>
+  );
+
+  // A link can't be disabled/loading the way a button can — render the anchor
+  // only when it's interactive.
+  if (href && !loading && !disabled) {
     return (
       <Link href={href} className={classes} onClick={onClick}>
-        {children}
+        {inner}
       </Link>
     );
   }
 
   return (
-    <button className={classes} onClick={onClick} {...props}>
-      {children}
+    <button
+      className={classes}
+      onClick={onClick}
+      disabled={disabled || loading}
+      aria-busy={loading || undefined}
+      {...props}
+    >
+      {inner}
     </button>
   );
 }
