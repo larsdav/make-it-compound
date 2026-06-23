@@ -31,6 +31,15 @@ export function Secondary() {
   );
 }
 
+export function NeutralAndDestructive() {
+  return (
+    <div style={row}>
+      <Button variant="neutral">Cancel</Button>
+      <Button variant="destructive">Delete account</Button>
+    </div>
+  );
+}
+
 export function Sizes() {
   return (
     <div style={row}>

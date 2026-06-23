@@ -974,12 +974,12 @@ ${footerHtml}
     case "bank_disconnect_warning":
       return {
         subject: `We'll disconnect your bank in ${msg.daysUntilDisconnect} days`,
-        html: wrap(`<p>Your bank hasn't synced in a while. We'll disconnect it in <strong>${msg.daysUntilDisconnect} days</strong> unless you reconnect.</p><p><a href="${siteUrl}/app/accounts" style="display:inline-block;padding:12px 20px;background:#085041;color:#fff;text-decoration:none;border-radius:12px;font-weight:600">Reconnect now</a></p>`),
+        html: wrap(`<p>Your bank hasn't synced in a while. We'll disconnect it in <strong>${msg.daysUntilDisconnect} days</strong> unless you reconnect.</p><p><a href="${siteUrl}/app/accounts" style="display:inline-block;padding:12px 20px;background:#0E5A41;color:#fff;text-decoration:none;border-radius:12px;font-weight:600">Reconnect now</a></p>`),
       };
     case "bank_disconnected_inactive":
       return {
         subject: "Your bank connection has been removed",
-        html: wrap(`<p>We've disconnected your inactive bank. Your historical transactions stay; you can reconnect anytime.</p><p><a href="${siteUrl}/app/accounts" style="display:inline-block;padding:12px 20px;background:#085041;color:#fff;text-decoration:none;border-radius:12px;font-weight:600">Reconnect a bank</a></p>`),
+        html: wrap(`<p>We've disconnected your inactive bank. Your historical transactions stay; you can reconnect anytime.</p><p><a href="${siteUrl}/app/accounts" style="display:inline-block;padding:12px 20px;background:#0E5A41;color:#fff;text-decoration:none;border-radius:12px;font-weight:600">Reconnect a bank</a></p>`),
       };
     case "reengage": {
       // AI-personalised copy from real spending signals, framed in the
@@ -997,7 +997,7 @@ ${footerHtml}
         html: wrap(
           `<p style="color:#475569;font-size:14px;margin:0 0 8px">${escapeHtml(copy.previewText)}</p>
            <h2 style="margin:0 0 16px;font-size:20px">${escapeHtml(copy.bodyHeadline)}</h2>
-           <p><a href="${siteUrl}/app" style="display:inline-block;padding:12px 20px;background:#085041;color:#fff;text-decoration:none;border-radius:12px;font-weight:600">Open your dashboard</a></p>`,
+           <p><a href="${siteUrl}/app" style="display:inline-block;padding:12px 20px;background:#0E5A41;color:#fff;text-decoration:none;border-radius:12px;font-weight:600">Open your dashboard</a></p>`,
           unsubToken ? unsubFooterDb(unsubToken, "product_updates", siteUrl) : "",
         ),
       };
@@ -1006,7 +1006,7 @@ ${footerHtml}
       return {
         subject: msg.subject,
         html: wrap(
-          `<p>${escapeHtml(msg.body)}</p><p><a href="${siteUrl}/app" style="display:inline-block;padding:12px 20px;background:#085041;color:#fff;text-decoration:none;border-radius:12px;font-weight:600">Open dashboard</a></p>`,
+          `<p>${escapeHtml(msg.body)}</p><p><a href="${siteUrl}/app" style="display:inline-block;padding:12px 20px;background:#0E5A41;color:#fff;text-decoration:none;border-radius:12px;font-weight:600">Open dashboard</a></p>`,
           unsubFooter(msg.unsubToken, "nudge", siteUrl),
         ),
       };
@@ -1051,7 +1051,7 @@ ${footerHtml}
       return {
         subject: msg.subject,
         html: wrap(
-          `<p>Hey ${escapeHtml(msg.firstName)} — your monthly report is ready in the dashboard.</p><p><a href="${siteUrl}/app/reports" style="display:inline-block;padding:12px 20px;background:#085041;color:#fff;text-decoration:none;border-radius:12px;font-weight:600">Open your report</a></p><p style="font-size:13px"><a href="${siteUrl}/api/reports/monthly/${encodeURIComponent(msg.month)}/pdf" style="color:#085041;font-weight:600">⬇ Download PDF</a></p>`,
+          `<p>Hey ${escapeHtml(msg.firstName)} — your monthly report is ready in the dashboard.</p><p><a href="${siteUrl}/app/reports" style="display:inline-block;padding:12px 20px;background:#0E5A41;color:#fff;text-decoration:none;border-radius:12px;font-weight:600">Open your report</a></p><p style="font-size:13px"><a href="${siteUrl}/api/reports/monthly/${encodeURIComponent(msg.month)}/pdf" style="color:#0E5A41;font-weight:600">⬇ Download PDF</a></p>`,
           unsubFooter(msg.unsubToken, "monthly_report", siteUrl),
         ),
       };
@@ -1083,7 +1083,7 @@ ${footerHtml}
           ? `${msg.subject}: ${msg.observation.slice(0, 60)}${msg.observation.length > 60 ? "…" : ""}`
           : msg.subject,
         html: wrap(
-          `<p>Hi ${escapeHtml(msg.firstName)},</p>${paragraphs.map((p) => `<p>${p}</p>`).join("")}<p><a href="${siteUrl}/app/reactivate" style="display:inline-block;padding:12px 20px;background:#085041;color:#fff;text-decoration:none;border-radius:12px;font-weight:600">${ctaLabel} →</a></p><p style="color:#6b7280;font-size:13px">— The Compound team</p>`,
+          `<p>Hi ${escapeHtml(msg.firstName)},</p>${paragraphs.map((p) => `<p>${p}</p>`).join("")}<p><a href="${siteUrl}/app/reactivate" style="display:inline-block;padding:12px 20px;background:#0E5A41;color:#fff;text-decoration:none;border-radius:12px;font-weight:600">${ctaLabel} →</a></p><p style="color:#6b7280;font-size:13px">— The Compound team</p>`,
           unsubToken ? unsubFooterDb(unsubToken, "product_updates", siteUrl) : "",
         ),
       };
@@ -1095,7 +1095,7 @@ ${footerHtml}
       return {
         subject: `Your Compound annual plan renews on ${renewDate}`,
         html: wrap(
-          `<p>Hey ${escapeHtml(msg.firstName)},</p><p>A heads-up as promised: your <strong>Compound annual subscription</strong> automatically renews on <strong>${renewDate}</strong> for <strong>$${msg.amountUsd}</strong> (plus any applicable tax), charged to your payment method on file.</p><p>Nothing to do if you want to keep going. If not, you can cancel in one click — you'll keep access through ${renewDate} and won't be charged again.</p><p><a href="${siteUrl}/app/settings/billing" style="display:inline-block;padding:12px 20px;background:#085041;color:#fff;text-decoration:none;border-radius:12px;font-weight:600">Manage or cancel my subscription</a></p>`,
+          `<p>Hey ${escapeHtml(msg.firstName)},</p><p>A heads-up as promised: your <strong>Compound annual subscription</strong> automatically renews on <strong>${renewDate}</strong> for <strong>$${msg.amountUsd}</strong> (plus any applicable tax), charged to your payment method on file.</p><p>Nothing to do if you want to keep going. If not, you can cancel in one click — you'll keep access through ${renewDate} and won't be charged again.</p><p><a href="${siteUrl}/app/settings/billing" style="display:inline-block;padding:12px 20px;background:#0E5A41;color:#fff;text-decoration:none;border-radius:12px;font-weight:600">Manage or cancel my subscription</a></p>`,
         ),
       };
     }
@@ -1103,35 +1103,35 @@ ${footerHtml}
       return {
         subject: "A client's subscription has ended",
         html: wrap(
-          `<p>${escapeHtml(msg.clientName)}'s subscription has ended. Their data is preserved — nothing was deleted.</p><p>Their card in your dashboard now shows a "Subscription ended" badge. If they resubscribe, your coaching connection will be restored automatically.</p><p><a href="${siteUrl}/coach" style="display:inline-block;padding:12px 20px;background:#085041;color:#fff;text-decoration:none;border-radius:12px;font-weight:600">Open your dashboard</a></p>`,
+          `<p>${escapeHtml(msg.clientName)}'s subscription has ended. Their data is preserved — nothing was deleted.</p><p>Their card in your dashboard now shows a "Subscription ended" badge. If they resubscribe, your coaching connection will be restored automatically.</p><p><a href="${siteUrl}/coach" style="display:inline-block;padding:12px 20px;background:#0E5A41;color:#fff;text-decoration:none;border-radius:12px;font-weight:600">Open your dashboard</a></p>`,
         ),
       };
     case "client_reactivated":
       return {
         subject: "A client is back on Compound",
         html: wrap(
-          `<p>Good news — ${escapeHtml(msg.clientName)} has resubscribed to Compound. Your coaching connection is active again and their saved budget setup has been restored.</p><p><a href="${siteUrl}/coach" style="display:inline-block;padding:12px 20px;background:#085041;color:#fff;text-decoration:none;border-radius:12px;font-weight:600">Open your dashboard</a></p>`,
+          `<p>Good news — ${escapeHtml(msg.clientName)} has resubscribed to Compound. Your coaching connection is active again and their saved budget setup has been restored.</p><p><a href="${siteUrl}/coach" style="display:inline-block;padding:12px 20px;background:#0E5A41;color:#fff;text-decoration:none;border-radius:12px;font-weight:600">Open your dashboard</a></p>`,
         ),
       };
     case "household_owner_cancelled":
       return {
         subject: "Your shared budget access is paused",
         html: wrap(
-          `<p>${escapeHtml(msg.ownerName)}'s subscription has ended. Your access to the shared budget has been paused.</p><p>If they resubscribe, your access will be restored automatically. You can also start a subscription of your own any time.</p><p><a href="${siteUrl}/pricing" style="display:inline-block;padding:12px 20px;background:#085041;color:#fff;text-decoration:none;border-radius:12px;font-weight:600">See plans</a></p>`,
+          `<p>${escapeHtml(msg.ownerName)}'s subscription has ended. Your access to the shared budget has been paused.</p><p>If they resubscribe, your access will be restored automatically. You can also start a subscription of your own any time.</p><p><a href="${siteUrl}/pricing" style="display:inline-block;padding:12px 20px;background:#0E5A41;color:#fff;text-decoration:none;border-radius:12px;font-weight:600">See plans</a></p>`,
         ),
       };
     case "household_access_restored":
       return {
         subject: "Your shared budget access is back",
         html: wrap(
-          `<p>${escapeHtml(msg.ownerName)} has resubscribed to Compound — your access to the shared budget has been restored. Welcome back!</p><p><a href="${siteUrl}/app" style="display:inline-block;padding:12px 20px;background:#085041;color:#fff;text-decoration:none;border-radius:12px;font-weight:600">Open your dashboard</a></p>`,
+          `<p>${escapeHtml(msg.ownerName)} has resubscribed to Compound — your access to the shared budget has been restored. Welcome back!</p><p><a href="${siteUrl}/app" style="display:inline-block;padding:12px 20px;background:#0E5A41;color:#fff;text-decoration:none;border-radius:12px;font-weight:600">Open your dashboard</a></p>`,
         ),
       };
     case "coach_cancelled_client_notice":
       return {
         subject: "An update about your coaching connection",
         html: wrap(
-          `<p>${escapeHtml(msg.coachName)} has ended their Compound coaching subscription, so your coaching connection has been closed and they no longer have access to your financial data.</p><p><strong>Your personal budgeting data is unaffected</strong> — your Compound account, budget, and history are exactly as they were.</p><p><a href="${siteUrl}/app" style="display:inline-block;padding:12px 20px;background:#085041;color:#fff;text-decoration:none;border-radius:12px;font-weight:600">Open your dashboard</a></p>`,
+          `<p>${escapeHtml(msg.coachName)} has ended their Compound coaching subscription, so your coaching connection has been closed and they no longer have access to your financial data.</p><p><strong>Your personal budgeting data is unaffected</strong> — your Compound account, budget, and history are exactly as they were.</p><p><a href="${siteUrl}/app" style="display:inline-block;padding:12px 20px;background:#0E5A41;color:#fff;text-decoration:none;border-radius:12px;font-weight:600">Open your dashboard</a></p>`,
         ),
       };
     case "trial_email": {
@@ -1144,7 +1144,7 @@ ${footerHtml}
         : `Your 7-day trial is up. Your data is safe — reactivate in 30 seconds.`;
       return {
         subject: msg.subject,
-        html: wrap(`<p>Hey ${escapeHtml(msg.firstName)},</p><p>${body}</p><p><a href="${ctaUrl}" style="display:inline-block;padding:12px 20px;background:#085041;color:#fff;text-decoration:none;border-radius:12px;font-weight:600">${ctaLabel}</a></p>`),
+        html: wrap(`<p>Hey ${escapeHtml(msg.firstName)},</p><p>${body}</p><p><a href="${ctaUrl}" style="display:inline-block;padding:12px 20px;background:#0E5A41;color:#fff;text-decoration:none;border-radius:12px;font-weight:600">${ctaLabel}</a></p>`),
       };
     }
   }

@@ -51,36 +51,45 @@ Overlays, Loading, Marketing; see each `<Name>.d.ts` for the full contract):
   Per BRAND.md (Evergreen = Primary, Gold = Accent/payoff):
   **`primary` = EVERGREEN** — the default app/portal/form action button (Save,
   Continue, Connect…); **`accent` = GOLD** — the marketing "payoff" CTA.
-  `secondary` = green outline, `ghost` = green text, `light` = white outline on
-  dark.
+  `secondary` = green outline, `neutral` = low-emphasis utility (Cancel/Copy),
+  `destructive` = red danger fill (Delete), `ghost` = green text,
+  `light` = white outline on dark.
+- `IconButton` — labelled icon-only control (dismiss/close/menu); `label`
+  (required aria), `variant` `ghost|neutral|destructive`, `size` `sm|md`.
 - `ThemeToggle` — segmented light/dark/system switch; optional `className`.
 
-*Forms* (Input/Select/Textarea support `label` / `hint` / `error` and forward
-native props) —
-- `Input` — text field; `label`, `hint`, `error`, plus native input props
-  (`type`, `inputMode`, `placeholder`, `value`, `onChange`, `disabled`…).
-- `Select` — native select; same `label`/`hint`/`error`, pass `<option>`s as
-  `children`.
-- `Textarea` — multi-line field; same scaffolding, `rows` (default 4).
-- `Checkbox` — `label` (required), optional `description`; native checkbox
-  props (`checked`, `onChange`…). Whole row is the click target.
-- `Switch` — controlled on/off toggle; `checked` + `onCheckedChange`, optional
-  `label`/`description`. Use for binary settings.
-- `RadioGroup` — single choice; `name`, `value`, `onChange`, and
-  `options: { value, label, description? }[]`, optional group `label`.
+*Forms* (Input/Select/Textarea/MoneyInput support `label` / `hint` / `error`) —
+- `Input` — text field; `label`, `hint`, `error`, plus native input props.
+- `MoneyInput` — **money** (integer **cents**); `valueCents` + `onChangeCents`,
+  `$` adornment. Always use this for currency, never a raw numeric field.
+- `Select` — native select; pass `<option>`s as `children`.
+- `Textarea` — multi-line field; `rows` (default 4).
+- `Checkbox` — `label` (required), optional `description`.
+- `Switch` — controlled on/off toggle (`checked` + `onCheckedChange`).
+- `RadioGroup` — single choice, compact list (`options: {value,label,description?}[]`).
+- `RadioCards` — single choice as selectable **cards** (method/plan pickers);
+  `options: {value,title,description?,icon?}[]`, `columns` 1–3.
 
 *Display* —
+- `Heading` — page/section title on the brand type scale; `level` 1–4, `as`
+  override. Use instead of ad-hoc `text-2xl font-bold`.
 - `Badge` — `variant` `green|gold|default`.
 - `Card` — surface wrapper; pass padding via `className` (`p-6`).
-- `Avatar` — `name` (required; initials fallback), optional `src`, `size`
-  `sm|md|lg`.
+- `Avatar` — `name` (required; initials fallback), optional `src`, `size`.
 - `Accordion` — `items: { question, answer }[]` (one open at a time).
 
+*Feedback* —
+- `Alert` — inline callout; `variant` `info|success|warning|danger`, optional
+  `title`, `onDismiss`. **The one way to show status messages** — never a
+  hand-tinted `bg-rose-50` box; status color resolves through the brand
+  `danger`/`warning`/`success` tokens.
+
 *Overlays* —
-- `HelpHint` — inline click-to-open popover; `children` is the explanation,
-  optional `learnMoreHref`.
-- `Tooltip` — hover/focus tooltip; `content` string, `side`
-  `top|bottom|left|right`, wraps its `children` as the anchor.
+- `Dialog` — centered modal; `open`, `onClose`, `title`, `footer`, `size`.
+  Portals + backdrop + Escape/outside close + scroll lock. Use instead of a
+  hand-built `fixed inset-0` overlay.
+- `HelpHint` — inline click-to-open popover; `children` is the explanation.
+- `Tooltip` — hover/focus tooltip; `content` string, `side`, wraps `children`.
 
 *Marketing* —
 - `SectionHeading` — `title`, `eyebrow`, `subtitle`, `align` `left|center`,
