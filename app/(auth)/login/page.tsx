@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import SignInForm from "@/app/(auth)/auth/sign-in/SignInForm";
 import { AUTH_LINK_ERRORS, AUTH_ERRORS } from "@/lib/errors/messages";
+import Heading from "@/components/ui/Heading";
 
 export const metadata: Metadata = {
   title: "Log In",
@@ -30,7 +31,7 @@ export default async function LoginPage({
   return (
     <div className="w-full max-w-md">
       <div className="bg-white rounded-3xl shadow-sm p-8 lg:p-10">
-        <h1 className="text-2xl font-bold text-brand-black mb-2">Welcome Back</h1>
+        <Heading level={2} className="mb-2">Welcome Back</Heading>
         <p className="text-sm text-gray-600 leading-relaxed mb-8">
           Enter your email and we&apos;ll send you a sign-in link.
         </p>

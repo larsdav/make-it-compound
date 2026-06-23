@@ -12,6 +12,7 @@ import OnboardingProgress from "@/components/onboarding/OnboardingProgress";
 import { logClientError } from "@/lib/log-client";
 import { GENERIC_ERRORS } from "@/lib/errors/messages";
 import Button from "@/components/ui/Button";
+import Heading from "@/components/ui/Heading";
 import Alert from "@/components/ui/Alert";
 import Checkbox from "@/components/ui/Checkbox";
 import Select from "@/components/ui/Select";
@@ -151,7 +152,7 @@ export default function OnboardingWizard({ email, profile, hasAccounts, initialS
           <div className="space-y-5">
             <div className="text-center">
               <div className="text-5xl mb-2" aria-hidden="true">👋</div>
-              <h1 className="text-2xl font-bold text-brand-black dark:text-ink-50">Welcome to Make It Compound!</h1>
+              <Heading level={2}>Welcome to Make It Compound!</Heading>
               <p className="text-gray-500 dark:text-ink-50/65 leading-relaxed mt-2">
                 Let&apos;s get your financial dashboard set up. It only takes a few minutes.
               </p>
@@ -226,7 +227,7 @@ export default function OnboardingWizard({ email, profile, hasAccounts, initialS
         {step === 1 && (
           <div className="space-y-5">
             <div>
-              <h2 className="text-xl font-bold text-brand-black dark:text-ink-50 mb-1">Tell Us About Yourself</h2>
+              <Heading level={3} as="h2" className="mb-1">Tell Us About Yourself</Heading>
               <p className="text-sm text-gray-500 dark:text-ink-50/65">This helps personalize your financial picture.</p>
             </div>
 
@@ -357,7 +358,7 @@ export default function OnboardingWizard({ email, profile, hasAccounts, initialS
         {step === 2 && (
           <div className="space-y-5">
             <div>
-              <h2 className="text-xl font-bold text-brand-black dark:text-ink-50 mb-1">Add Your Accounts</h2>
+              <Heading level={3} as="h2" className="mb-1">Add Your Accounts</Heading>
               <p className="text-sm text-gray-500 dark:text-ink-50/65">Track your checking, savings, and credit cards in one place.</p>
             </div>
 

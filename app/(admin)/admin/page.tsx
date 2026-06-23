@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { createAdminClient } from "@/lib/auth/admin";
 import { getEnvAsync } from "@/lib/cf-context";
+import Heading from "@/components/ui/Heading";
 import {
   fetchCostMetrics,
   fetchEnrichMetrics,
@@ -96,7 +97,7 @@ export default async function AdminOverviewPage() {
     <div className="max-w-6xl mx-auto px-6 lg:px-10 py-10 lg:py-14">
       <header className="mb-10">
         <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-2">Admin</p>
-        <h1 className="text-3xl lg:text-4xl font-bold text-brand-black dark:text-ink-50">Platform Overview</h1>
+        <Heading level={1}>Platform Overview</Heading>
       </header>
 
       {/* ── KPIs with 30-day growth deltas ─────────────────────────────────── */}

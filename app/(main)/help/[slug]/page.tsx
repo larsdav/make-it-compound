@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ARTICLES, articleBySlug, articlesByCategory } from "../_articles";
+import Heading from "@/components/ui/Heading";
 
 interface PageProps {
   params: Promise<{ slug: string }>;
@@ -46,7 +47,7 @@ export default async function HelpArticlePage({ params }: PageProps) {
           <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-2">
             {article.category}
           </p>
-          <h1 className="text-3xl font-bold text-brand-black">{article.title}</h1>
+          <Heading level={1}>{article.title}</Heading>
         </div>
       </div>
 

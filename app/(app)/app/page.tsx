@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
+import Heading from "@/components/ui/Heading";
 import { getRequestUser } from "@/lib/auth/request-user";
 import { getRequestProfile } from "@/lib/auth/request-profile";
 import { getEnvAsync } from "@/lib/cf-context";
@@ -445,7 +446,7 @@ export default async function AppDashboard({
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M3 21h18M5 21V10m4 11V10m6 11V10m4 11V10M3 10l9-7 9 7" />
           </svg>
         </div>
-        <h1 className="text-2xl font-bold text-brand-black dark:text-ink-50 mb-2">Welcome to Compound</h1>
+        <Heading level={2} className="mb-2">Welcome to Compound</Heading>
         <p className="text-gray-500 dark:text-ink-50/65 text-sm mb-8 max-w-md mx-auto leading-relaxed">
           Connect a bank account to start. Compound pulls your last 90 days of transactions
           automatically and builds your dashboard around what it finds — net worth, spending,

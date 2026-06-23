@@ -7,6 +7,7 @@ import { findRestorableSetup } from "@/lib/budget-methods/method-change";
 import { summarizeRestorableSetup } from "@/lib/budget-methods/restore-summary";
 import { BUDGET_METHOD_INFO, METHOD_ONBOARDING_PATH, ONBOARDING_SLUG_TO_METHOD } from "@/lib/budget-methods/types";
 import Alert from "@/components/ui/Alert";
+import Heading from "@/components/ui/Heading";
 import RestoreOfferActions from "./RestoreOfferActions";
 
 export const metadata: Metadata = {
@@ -53,9 +54,9 @@ export default async function RestoreOfferPage(ctx: { params: Promise<{ method: 
   return (
     <div className="min-h-screen bg-brand-cream dark:bg-ink-900 flex items-start justify-center px-4 py-12">
       <div className="w-full max-w-xl bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-8">
-        <h1 className="text-2xl font-bold text-brand-black dark:text-ink-50 mb-2">
+        <Heading level={2} className="mb-2">
           Welcome back to {methodName}
-        </h1>
+        </Heading>
         <p className="text-sm text-gray-500 dark:text-ink-50/65 leading-relaxed mb-6">
           You&apos;ve used this before. Your previous setup was archived when you switched
           methods — we can bring it back exactly as you left it, or you can start fresh.

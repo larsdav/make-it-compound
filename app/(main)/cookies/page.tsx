@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import Heading from "@/components/ui/Heading";
 
 export const metadata: Metadata = {
   alternates: { canonical: "/cookies" },
@@ -88,7 +89,7 @@ export default function Cookies() {
           >
             ← Make It Compound
           </Link>
-          <h1 className="text-3xl font-bold text-brand-black">Cookie Policy</h1>
+          <Heading level={1}>Cookie Policy</Heading>
           <p className="text-gray-500 text-sm mt-2">Last updated: {LAST_UPDATED}</p>
         </div>
       </div>

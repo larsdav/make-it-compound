@@ -6,6 +6,7 @@ import Card from "@/components/ui/Card";
 import SectionHeading from "@/components/ui/SectionHeading";
 import Accordion from "@/components/ui/Accordion";
 import JsonLd from "@/components/seo/JsonLd";
+import Heading from "@/components/ui/Heading";
 import {
   PRICE_MONTHLY_USD,
   PRICE_ANNUAL_USD,
@@ -224,9 +225,9 @@ function ProblemSection() {
     <section className="py-20 lg:py-28 bg-brand-cream">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="max-w-3xl mb-14">
-          <h2 className="text-3xl lg:text-4xl font-bold text-brand-black leading-tight">
+          <Heading level={1} as="h2">
             You Can&apos;t Coach What You Can&apos;t See.
-          </h2>
+          </Heading>
         </div>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           {cards.map(({ title, body }) => (
@@ -283,7 +284,7 @@ function HowItWorksSection() {
                   {number}
                 </span>
               </div>
-              <h3 className="text-xl font-bold text-brand-black mb-2">{title}</h3>
+              <Heading level={3} className="mb-2">{title}</Heading>
               <p className="text-gray-600 leading-relaxed">{body}</p>
             </div>
           ))}
@@ -409,9 +410,9 @@ function FeatureSplitSection() {
           </div>
           <Card className="p-8 lg:p-10 flex flex-col">
             <p className="text-xs font-bold text-brand-green uppercase tracking-widest mb-2">For their clients</p>
-            <h3 className="text-2xl font-bold text-brand-black mb-6">
+            <Heading level={2} as="h3" className="mb-6">
               A Real Budgeting App — Not a Watered-Down Portal
-            </h3>
+            </Heading>
             <ul className="space-y-3 mt-2 flex-1">
               {clientFeatures.map((f) => {
                 const isPrimary = CLIENT_FEATURES_PRIMARY.has(f);
@@ -499,7 +500,7 @@ function PricingSection() {
                   Most Popular
                 </span>
               )}
-              <h3 className="text-xl font-bold text-brand-black mb-1">{tier.name}</h3>
+              <Heading level={3} className="mb-1">{tier.name}</Heading>
               <p className="text-sm text-gray-500 mb-1">{tier.cap}</p>
               <p className="text-sm font-semibold text-brand-green mb-1">{tier.includedSponsoredSeats} sponsored client seats included</p>
               <p className="text-xs text-gray-400 mb-6">+${COACH_SEAT_OVERAGE_USD}/mo per extra seat</p>
@@ -541,9 +542,9 @@ function IndividualsSection() {
             <p className="text-xs font-bold text-gray-400 uppercase tracking-widest mb-1">
               Just for Me?
             </p>
-            <h2 className="text-2xl font-bold text-brand-black mb-2">
+            <Heading level={2} className="mb-2">
               Use Compound Without a Coach.
-            </h2>
+            </Heading>
             <p className="text-sm text-gray-500 leading-relaxed max-w-xl">
               Compound is a serious budgeting app on its own. Start a {TRIAL_DAYS}-day free
               trial — no credit card, no coach required.

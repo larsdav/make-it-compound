@@ -10,6 +10,7 @@ import YearPicker from "./YearPicker";
 import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import { ensureSystemCategories } from "@/lib/categories/system";
 import PageShell from "@/components/app/PageShell";
+import Heading from "@/components/ui/Heading";
 import PageHeader from "@/components/app/PageHeader";
 import Alert from "@/components/ui/Alert";
 import {
@@ -275,11 +276,11 @@ export default async function TaxesPage({
             <p className={`text-xs font-bold uppercase tracking-wider ${itemizedWins ? "text-emerald-700 dark:text-emerald-300" : "text-amber-700 dark:text-amber-300"}`}>
               Deduction comparison
             </p>
-            <h2 className="text-lg sm:text-xl font-bold text-brand-black dark:text-ink-50 mt-0.5">
+            <Heading level={3} as="h2" className="mt-0.5">
               {itemizedWins
                 ? "Itemizing saves more, based on amounts entered"
                 : "Standard deduction is higher, based on amounts entered"}
-            </h2>
+            </Heading>
             <p className="text-xs text-gray-600 dark:text-ink-50/65 mt-1">
               {FILING_STATUS_LABELS[fs]} · {taxYear} · Verify with a tax professional before filing
             </p>

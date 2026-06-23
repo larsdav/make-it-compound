@@ -18,6 +18,7 @@ import { useRouter } from "next/navigation";
 import { logClientError } from "@/lib/log-client";
 import { GENERIC_ERRORS } from "@/lib/errors/messages";
 import { fmtCentsRound } from "@/lib/format";
+import Heading from "@/components/ui/Heading";
 import { ZERO_BASED_DEFAULT_GROUPS } from "@/lib/budget-methods/defaults";
 import type { ZeroBasedSetupStateResponse } from "@/schemas/api/responses";
 import Button from "@/components/ui/Button";
@@ -268,7 +269,7 @@ export default function ZeroBasedFlow({
       {/* ── Screen 1: income ── */}
       {step === 1 && (
         <div>
-          <h1 className="text-2xl font-bold text-brand-black dark:text-ink-50 mb-2">What do you take home each month?</h1>
+          <Heading level={2} className="mb-2">What do you take home each month?</Heading>
           <p className="text-sm text-gray-500 dark:text-ink-50/65 mb-6">
             We&apos;ll use this to make sure every dollar has a job.
           </p>
@@ -299,7 +300,7 @@ export default function ZeroBasedFlow({
       {/* ── Screen 3: categories ── */}
       {step === 2 && (
         <div>
-          <h1 className="text-2xl font-bold text-brand-black dark:text-ink-50 mb-2">Give every dollar a job</h1>
+          <Heading level={2} className="mb-2">Give every dollar a job</Heading>
           <p className="text-sm text-gray-500 dark:text-ink-50/65 mb-6">
             Assign a monthly amount to each category until nothing is left over. Uncheck what you don&apos;t need, add what&apos;s missing.
           </p>
@@ -451,9 +452,9 @@ export default function ZeroBasedFlow({
       {step === 3 && (
         <div>
           {firstSetup && <div className="text-4xl mb-2" aria-hidden="true">🎉</div>}
-          <h1 className="text-2xl font-bold text-brand-black dark:text-ink-50 mb-2">
+          <Heading level={2} className="mb-2">
             {firstSetup ? "You're all set — every dollar has a job" : "Every dollar has a job"}
-          </h1>
+          </Heading>
           <p className="text-sm text-gray-500 dark:text-ink-50/65 mb-6">
             {fmtCentsRound(assignedCents)} assigned across {drafts.filter((d) => d.enabled).length} categories — exactly your monthly income.
             {firstSetup && " Your dashboard is ready, and a quick checklist there will help you finish up."}

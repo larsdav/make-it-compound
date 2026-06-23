@@ -4,6 +4,7 @@ import Image from "next/image";
 import PageHero from "@/components/layout/PageHero";
 import Avatar from "@/components/ui/Avatar";
 import { client, urlFor } from "@/lib/sanity";
+import Heading from "@/components/ui/Heading";
 
 export const metadata: Metadata = {
   alternates: { canonical: "/blog" },
@@ -98,7 +99,7 @@ export default async function Blog() {
 
           {posts.length === 0 ? (
             <div className="text-center py-24 max-w-md mx-auto">
-              <p className="text-2xl font-bold text-brand-black mb-3">New posts coming soon.</p>
+              <Heading level={2} as="p" className="mb-3">New posts coming soon.</Heading>
               <p className="text-gray-500 leading-relaxed">
                 Check back soon — we&apos;re working on fresh content for coaches and families.
               </p>
@@ -137,9 +138,9 @@ export default async function Blog() {
                         <CategoryTag title={featured.categories[0].title} />
                       )}
                     </div>
-                    <h2 className="text-2xl lg:text-3xl font-bold text-brand-black leading-snug mb-3 group-hover:text-brand-green transition-colors">
+                    <Heading level={2} className="mb-3 group-hover:text-brand-green transition-colors">
                       {featured.title}
-                    </h2>
+                    </Heading>
                     {featured.excerpt && (
                       <p className="text-gray-600 leading-relaxed mb-6 line-clamp-3">
                         {featured.excerpt}

@@ -5,6 +5,7 @@ import { createClient } from "@/lib/auth/server";
 import { getRequestUser } from "@/lib/auth/request-user";
 import { safeNextPath } from "@/lib/auth/safe-next";
 import MfaVerifyForm from "./MfaVerifyForm";
+import Heading from "@/components/ui/Heading";
 
 export const metadata: Metadata = {
   title: "Two-Factor Authentication",
@@ -59,9 +60,9 @@ export default async function MfaPage({
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
           </svg>
         </div>
-        <h1 className="text-2xl font-bold text-brand-black text-center mb-2">
+        <Heading level={2} className="text-center mb-2">
           {isStepUp ? "Confirm it's you" : "Two-factor authentication"}
-        </h1>
+        </Heading>
         <p className="text-sm text-gray-600 text-center leading-relaxed mb-8">
           {isStepUp
             ? "This action requires you to confirm with your authenticator app. Enter the current 6-digit code to continue."

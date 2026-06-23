@@ -5,6 +5,7 @@ import { listPendingApplications } from "@/lib/coach/access";
 import { BUDGET_METHOD_INFO, BUDGET_METHODS, type BudgetMethod } from "@/lib/budget-methods/types";
 import { adminApproveCoach, adminRejectCoach } from "./actions";
 import Button from "@/components/ui/Button";
+import Heading from "@/components/ui/Heading";
 
 export const metadata: Metadata = {
   title: "Admin · Coach Applications",
@@ -56,7 +57,7 @@ export default async function CoachApplicationsPage() {
       <header className="mb-10">
         <Link href="/admin/coaches" className="text-sm text-brand-green hover:underline">← All coaches</Link>
         <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mt-4 mb-2">Admin</p>
-        <h1 className="text-3xl lg:text-4xl font-bold text-brand-black dark:text-ink-50">Coach Applications</h1>
+        <Heading level={1}>Coach Applications</Heading>
         <p className="text-sm text-gray-500 mt-2">
           {pending.length} pending · {rejected.length} rejected
         </p>

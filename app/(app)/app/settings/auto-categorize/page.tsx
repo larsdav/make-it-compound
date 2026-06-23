@@ -5,6 +5,7 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { getMethodPageContext, framedMethod } from "@/lib/budget-methods/page-context";
 import { getBudgetOwnerId } from "@/lib/budget-methods/household";
 import { listMerchantAutomapEntries } from "@/lib/budget-methods/merchant-automap";
+import Heading from "@/components/ui/Heading";
 import MerchantAutomapManager from "./MerchantAutomapManager";
 
 export const metadata: Metadata = { title: "Auto-Categorization", robots: { index: false, follow: false } };
@@ -30,7 +31,7 @@ export default async function AutoCategorizePage() {
     <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-4 py-8 space-y-6">
       <div>
         <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Settings</p>
-        <h1 className="text-2xl font-bold text-brand-black dark:text-ink-50">Never auto-categorize</h1>
+        <Heading level={2}>Never auto-categorize</Heading>
         <p className="text-sm text-gray-500 dark:text-ink-50/65 mt-1">
           Some stores (like Amazon) sell across so many categories that no single budget
           envelope or category is ever right. These merchants are left for you to assign on

@@ -18,6 +18,7 @@ import { logClientError } from "@/lib/log-client";
 import { GENERIC_ERRORS } from "@/lib/errors/messages";
 import { fmtCentsRound } from "@/lib/format";
 import Button from "@/components/ui/Button";
+import Heading from "@/components/ui/Heading";
 import Alert from "@/components/ui/Alert";
 import type { PayYourselfFirstSetupStateResponse, PayYourselfFirstTargetTypeWire } from "@/schemas/api/responses";
 
@@ -200,7 +201,7 @@ export default function PayYourselfFirstFlow({
       {/* ── Screen 1: income ── */}
       {step === 1 && (
         <div>
-          <h1 className="text-2xl font-bold text-brand-black dark:text-ink-50 mb-2">How much do you bring home each month?</h1>
+          <Heading level={2} className="mb-2">How much do you bring home each month?</Heading>
           <p className="text-sm text-gray-500 dark:text-ink-50/65 mb-6">
             After taxes. If your income varies, use your typical lower month.
           </p>
@@ -231,7 +232,7 @@ export default function PayYourselfFirstFlow({
       {/* ── Screen 3: savings target (the core screen) ── */}
       {step === 2 && (
         <div>
-          <h1 className="text-2xl font-bold text-brand-black dark:text-ink-50 mb-2">Set your savings target</h1>
+          <Heading level={2} className="mb-2">Set your savings target</Heading>
           <p className="text-sm text-gray-500 dark:text-ink-50/65 mb-6">
             Move your savings first — then spend the rest however you like.
           </p>
@@ -359,9 +360,9 @@ export default function PayYourselfFirstFlow({
       {step === 3 && (
         <div>
           {firstSetup && <div className="text-4xl mb-2" aria-hidden="true">🎉</div>}
-          <h1 className="text-2xl font-bold text-brand-black dark:text-ink-50 mb-2">
+          <Heading level={2} className="mb-2">
             {firstSetup ? "You're all set — your plan is ready" : "Your plan is set"}
-          </h1>
+          </Heading>
           {firstSetup && (
             <p className="text-sm text-gray-500 dark:text-ink-50/65 leading-relaxed mb-2">
               That&apos;s everything. Your dashboard is ready, and a quick checklist there will

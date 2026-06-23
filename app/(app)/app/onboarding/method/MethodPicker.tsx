@@ -15,6 +15,7 @@ import { useRouter } from "next/navigation";
 import { GENERIC_ERRORS } from "@/lib/errors/messages";
 import { METHOD_ONBOARDING_PATH, IMPLEMENTED_METHODS, type BudgetMethod } from "@/lib/budget-methods/types";
 import Button from "@/components/ui/Button";
+import Heading from "@/components/ui/Heading";
 
 type UnavailableReason = "requires_coach" | "no_coach_template";
 
@@ -81,7 +82,7 @@ export default function MethodPicker({
   return (
     <div className="w-full max-w-3xl">
       <div className="text-center mb-8">
-        <h1 className="text-2xl font-bold text-brand-black dark:text-ink-50 mb-2">{heading}</h1>
+        <Heading level={2} className="mb-2">{heading}</Heading>
         <p className="text-sm text-gray-500 dark:text-ink-50/65">{subheading}</p>
       </div>
 

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import Heading from "@/components/ui/Heading";
 
 export const metadata: Metadata = {
   title: "Security & Trust",
@@ -86,7 +87,7 @@ export default function SecurityPage() {
 
         {/* Infrastructure */}
         <section className="mt-12 bg-white rounded-2xl p-8 shadow-sm">
-          <h2 className="text-xl font-bold text-brand-black mb-2">Built on Certified Infrastructure</h2>
+          <Heading level={3} as="h2" className="mb-2">Built on Certified Infrastructure</Heading>
           <p className="text-sm text-gray-600 leading-relaxed mb-6">
             We don&apos;t run our own data centres. Compound is built on a small set of providers whose security
             programs are independently audited. Their current certifications are summarised below; the full,
@@ -121,7 +122,7 @@ export default function SecurityPage() {
 
         {/* Retention & deletion */}
         <section className="mt-8 bg-white rounded-2xl p-8 shadow-sm">
-          <h2 className="text-xl font-bold text-brand-black mb-3">Data Retention &amp; Deletion</h2>
+          <Heading level={3} as="h2" className="mb-3">Data Retention &amp; Deletion</Heading>
           <ul className="space-y-2.5 text-sm text-gray-600 leading-relaxed list-disc pl-5">
             <li>Clients own their data. They can export it any time and delete their account self-serve, which permanently erases their records after a short grace period.</li>
             <li>When a bank is disconnected or a subscription is cancelled, the associated Plaid access tokens are revoked.</li>
@@ -132,7 +133,7 @@ export default function SecurityPage() {
 
         {/* For business customers */}
         <section className="mt-8 bg-brand-green-light rounded-2xl p-8">
-          <h2 className="text-xl font-bold text-brand-black mb-3">For Coaches &amp; Business Customers</h2>
+          <Heading level={3} as="h2" className="mb-3">For Coaches &amp; Business Customers</Heading>
           <p className="text-sm text-gray-700 leading-relaxed mb-4">
             When you connect clients to your dashboard, you act as the controller of their personal data and
             Make It Compound acts as your processor. We offer a Data Processing Agreement that sets out each
@@ -150,7 +151,7 @@ export default function SecurityPage() {
 
         {/* Responsible Disclosure */}
         <section className="mt-8 bg-white rounded-2xl p-8 shadow-sm">
-          <h2 className="text-xl font-bold text-brand-black mb-3">Responsible Disclosure</h2>
+          <Heading level={3} as="h2" className="mb-3">Responsible Disclosure</Heading>
           <p className="text-sm text-gray-600 leading-relaxed">
             Found a vulnerability? We want to hear about it. Email{" "}
             <a href={`mailto:${SECURITY_EMAIL}`} className="text-brand-green hover:underline">{SECURITY_EMAIL}</a>{" "}

@@ -6,6 +6,7 @@ import { upsertHolding, deleteHolding } from "@/app/(app)/actions";
 import { projectHolding, HORIZONS } from "@/lib/projection";
 import { fmtCents as fmtCentsExact, fmtCentsRound, fmtRelativeTime } from "@/lib/format";
 import Button from "@/components/ui/Button";
+import Heading from "@/components/ui/Heading";
 
 export type HoldingMetrics = {
   name: string | null;
@@ -85,7 +86,7 @@ export function RetirementClient({ accounts }: { accounts: AccountWithHoldings[]
     <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-4 py-8 space-y-6">
       <div>
         <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Planning</p>
-        <h1 className="text-2xl font-bold text-brand-black dark:text-ink-50">Retirement Projection</h1>
+        <Heading level={2}>Retirement Projection</Heading>
         <p className="mt-2 text-sm text-gray-600 dark:text-ink-50/80">
           We model what your investments could be worth using each fund&apos;s 10-year CAGR.
           The shaded range reflects historical volatility — actual returns will land somewhere inside that band roughly two-thirds of the time.

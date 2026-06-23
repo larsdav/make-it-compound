@@ -5,6 +5,7 @@ import { createClient } from "@/lib/auth/server";
 import { createAdminClient } from "@/lib/auth/admin";
 import { getEnvAsync } from "@/lib/cf-context";
 import { listConnectedCustomers } from "@/lib/coach/access";
+import Heading from "@/components/ui/Heading";
 
 export const metadata: Metadata = {
   title: "Admin · My clients",
@@ -45,7 +46,7 @@ export default async function AdminClientsPage() {
     <div className="max-w-6xl mx-auto px-6 lg:px-10 py-10 lg:py-14">
       <header className="mb-10">
         <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-2">Admin</p>
-        <h1 className="text-3xl lg:text-4xl font-bold text-brand-black dark:text-ink-50">My Clients</h1>
+        <Heading level={1}>My Clients</Heading>
         <p className="text-sm text-gray-500 mt-2">
           Customers who connected to you using your coach code. These are your personal coaching clients.
         </p>

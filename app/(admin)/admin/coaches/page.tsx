@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { createAdminClient } from "@/lib/auth/admin";
 import { listAllCoaches, pendingApplicationCount } from "@/lib/coach/access";
+import Heading from "@/components/ui/Heading";
 
 export const metadata: Metadata = {
   title: "Admin · Coaches",
@@ -34,7 +35,7 @@ export default async function AdminCoachesPage() {
     <div className="max-w-6xl mx-auto px-6 lg:px-10 py-10 lg:py-14">
       <header className="mb-10">
         <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-2">Admin</p>
-        <h1 className="text-3xl lg:text-4xl font-bold text-brand-black dark:text-ink-50">Coaches</h1>
+        <Heading level={1}>Coaches</Heading>
         <p className="text-sm text-gray-500 mt-2">{coaches.length} coach{coaches.length === 1 ? "" : "es"} on the platform</p>
         {pendingCount > 0 && (
           <Link

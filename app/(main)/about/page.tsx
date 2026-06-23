@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import PageHero from "@/components/layout/PageHero";
 import SectionHeading from "@/components/ui/SectionHeading";
+import Heading from "@/components/ui/Heading";
 import Button from "@/components/ui/Button";
 import JsonLd from "@/components/seo/JsonLd";
 
@@ -62,9 +63,9 @@ export default function About() {
             <p className="text-brand-green font-semibold text-sm uppercase tracking-wider">
               Why Compound Exists
             </p>
-            <h2 className="text-3xl lg:text-4xl font-bold text-brand-black leading-tight">
+            <Heading level={1} as="h2">
               Money Coaching Runs on Data the Coach Can&apos;t See.
-            </h2>
+            </Heading>
             <p>
               Most financial coaches today work with one of two flawed setups: a
               client-maintained spreadsheet that&apos;s out of date by week two,

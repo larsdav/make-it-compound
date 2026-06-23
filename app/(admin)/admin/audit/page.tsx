@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { getEnvAsync } from "@/lib/cf-context";
 import { getRequestProfile } from "@/lib/auth/request-profile";
+import Heading from "@/components/ui/Heading";
 
 export const metadata: Metadata = {
   title: "Admin · Audit Log",
@@ -46,9 +47,9 @@ export default async function AuditLogPage() {
         <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-2">
           Admin
         </p>
-        <h1 className="text-3xl lg:text-4xl font-bold text-brand-black dark:text-ink-50 leading-tight">
+        <Heading level={1}>
           Audit Log
-        </h1>
+        </Heading>
         <p className="text-sm text-gray-600 dark:text-ink-50/65 mt-2">
           Append-only record of admin actions. Most recent 200.
         </p>

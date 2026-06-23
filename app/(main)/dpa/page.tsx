@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import Alert from "@/components/ui/Alert";
+import Heading from "@/components/ui/Heading";
 
 export const metadata: Metadata = {
   title: "Data Processing Agreement",
@@ -22,7 +23,7 @@ export default function DpaPage() {
           <Link href="/security" className="text-brand-green text-sm font-medium hover:text-brand-gold transition-colors mb-4 inline-block">
             ← Security &amp; Trust
           </Link>
-          <h1 className="text-3xl font-bold text-brand-black">Data Processing Agreement</h1>
+          <Heading level={1}>Data Processing Agreement</Heading>
           <p className="text-gray-500 text-sm mt-2">Last updated: {LAST_UPDATED}</p>
         </div>
       </div>

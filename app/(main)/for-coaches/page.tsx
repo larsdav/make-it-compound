@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { COACH_TIERS } from "@/app/(main)/_home/pricing-constants";
 import { COACH_SEAT_OVERAGE_USD } from "@/lib/coach/plans";
+import Heading from "@/components/ui/Heading";
 
 export const metadata: Metadata = {
   title: "Compound for Coaches — your clients' real numbers, right in your corner",
@@ -56,7 +57,7 @@ export default function ForCoachesPage() {
       {/* ── Problem ──────────────────────────────────────────────────────── */}
       <section className="bg-white">
         <div className="max-w-5xl mx-auto px-6 lg:px-10 py-20">
-          <h2 className="text-3xl lg:text-4xl font-bold text-center mb-10">Sound Familiar?</h2>
+          <Heading level={1} as="h2" className="text-center mb-10">Sound Familiar?</Heading>
           <ul className="grid grid-cols-1 md:grid-cols-2 gap-6">
             {[
               "Clients tell you they're budgeting but can't show you the numbers.",
@@ -75,7 +76,7 @@ export default function ForCoachesPage() {
       {/* ── How it works ─────────────────────────────────────────────────── */}
       <section className="bg-brand-cream">
         <div className="max-w-5xl mx-auto px-6 lg:px-10 py-20">
-          <h2 className="text-3xl lg:text-4xl font-bold text-center mb-12">How Compound Works for Coaches</h2>
+          <Heading level={1} as="h2" className="text-center mb-12">How Compound Works for Coaches</Heading>
           <ol className="grid grid-cols-1 md:grid-cols-4 gap-6">
             {[
               { n: 1, title: "Apply in Two Minutes",        body: "Tell us about your practice and agree to the Coach Agreement. Every application is reviewed before we grant access to client financial data — you’ll hear back within 2 business days." },
@@ -98,7 +99,7 @@ export default function ForCoachesPage() {
       {/* ── Features ─────────────────────────────────────────────────────── */}
       <section className="bg-white">
         <div className="max-w-5xl mx-auto px-6 lg:px-10 py-20">
-          <h2 className="text-3xl lg:text-4xl font-bold text-center mb-12">What You Get</h2>
+          <Heading level={1} as="h2" className="text-center mb-12">What You Get</Heading>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             {[
               { title: "Live Client Dashboard",          body: "Every client at a glance — connection status, budget health, savings rate, and last activity. Filter to who needs attention." },
@@ -143,7 +144,7 @@ export default function ForCoachesPage() {
       {/* ── Pricing ──────────────────────────────────────────────────────── */}
       <section id="pricing" className="bg-white">
         <div className="max-w-5xl mx-auto px-6 lg:px-10 py-20">
-          <h2 className="text-3xl lg:text-4xl font-bold text-center mb-2">Coach Plans</h2>
+          <Heading level={1} as="h2" className="text-center mb-2">Coach Plans</Heading>
           <p className="text-sm text-gray-500 text-center mb-12">34-day free trial once approved · cancel any time · all plans include unlimited sessions and notes</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
             {COACH_TIERS.map((tier) => (
@@ -154,7 +155,7 @@ export default function ForCoachesPage() {
                 {tier.featured && (
                   <p className="text-xs font-bold text-brand-green uppercase tracking-widest mb-2">Most popular</p>
                 )}
-                <h3 className="text-xl font-bold mb-2">{tier.name}</h3>
+                <Heading level={3} className="mb-2">{tier.name}</Heading>
                 <p className="text-3xl font-bold text-brand-black mb-1">${tier.priceUsd}<span className="text-base font-normal text-gray-500">/mo</span></p>
                 <p className="text-sm text-gray-600 mb-1">{tier.cap}</p>
                 <p className="text-sm font-semibold text-brand-green mb-1">{tier.includedSponsoredSeats} sponsored client seats included</p>
@@ -172,7 +173,7 @@ export default function ForCoachesPage() {
       {/* ── FAQ ──────────────────────────────────────────────────────────── */}
       <section className="bg-brand-cream">
         <div className="max-w-3xl mx-auto px-6 lg:px-10 py-20">
-          <h2 className="text-3xl lg:text-4xl font-bold text-center mb-10">Common Questions</h2>
+          <Heading level={1} as="h2" className="text-center mb-10">Common Questions</Heading>
           <div className="space-y-5">
             {[
               { q: "What do my clients see vs. what I see?",
@@ -203,7 +204,7 @@ export default function ForCoachesPage() {
       {/* ── Final CTA ────────────────────────────────────────────────────── */}
       <section className="bg-white">
         <div className="max-w-3xl mx-auto px-6 lg:px-10 py-20 text-center">
-          <h2 className="text-3xl lg:text-4xl font-bold mb-6">Ready to Upgrade Your Coaching Practice?</h2>
+          <Heading level={1} as="h2" className="mb-6">Ready to Upgrade Your Coaching Practice?</Heading>
           <Link
             href="/coaches/apply"
             className="inline-block px-10 py-5 rounded-xl bg-brand-green dark:bg-pine-deep text-white font-bold text-base hover:bg-brand-green/85"

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import Heading from "@/components/ui/Heading";
 
 export const metadata: Metadata = {
   title: "Live demo — a coach's client view | Compound for Coaches",
@@ -123,7 +124,7 @@ export default function CoachDemoPage() {
             <header className="mt-6 mb-10 flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
               <div className="min-w-0">
                 <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-2">Read-only client view</p>
-                <h1 className="text-3xl font-bold text-brand-black">{CLIENT.name}</h1>
+                <Heading level={1}>{CLIENT.name}</Heading>
                 <p className="text-sm text-gray-500 mt-1">Client since {CLIENT.since}</p>
               </div>
               <button

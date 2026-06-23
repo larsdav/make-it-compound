@@ -4,6 +4,7 @@ import Accordion from "@/components/ui/Accordion";
 import Button from "@/components/ui/Button";
 import { SOCIAL_LINKS } from "@/lib/constants";
 import { TRIAL_DAYS } from "@/schemas/domain/subscription";
+import Heading from "@/components/ui/Heading";
 
 export const metadata: Metadata = {
   alternates: { canonical: "/contact" },
@@ -203,9 +204,9 @@ export default function Contact() {
             <p className="text-brand-gold font-bold text-xs uppercase tracking-widest mb-3">
               FAQ
             </p>
-            <h2 className="text-3xl lg:text-4xl font-bold text-brand-black leading-tight mb-4">
+            <Heading level={1} as="h2" className="mb-4">
               Questions We Get All the Time
-            </h2>
+            </Heading>
             <p className="text-gray-600 leading-relaxed">
               Don&apos;t see yours? Email us and we&apos;ll add it.
             </p>

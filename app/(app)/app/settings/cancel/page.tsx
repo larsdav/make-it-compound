@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
+import Heading from "@/components/ui/Heading";
 import CancelSubscriptionFlow from "../billing/CancelSubscriptionFlow";
 import { getMethodPageContext, framedMethod } from "@/lib/budget-methods/page-context";
 import { BUDGET_METHOD_INFO } from "@/lib/budget-methods/types";
@@ -76,7 +77,7 @@ export default async function CancelSettingsPage() {
     <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-4 py-8 space-y-6">
       <div>
         <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Settings</p>
-        <h1 className="text-2xl font-bold text-brand-black dark:text-ink-50">Cancel Subscription</h1>
+        <Heading level={2}>Cancel Subscription</Heading>
       </div>
 
       <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-6 space-y-3">

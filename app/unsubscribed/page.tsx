@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import Heading from "@/components/ui/Heading";
 
 export const metadata: Metadata = {
   title:  "Unsubscribed",
@@ -25,7 +26,7 @@ export default async function UnsubscribedPage({
     <main className="min-h-screen bg-brand-cream flex items-center justify-center p-6">
       <div className="bg-white rounded-2xl shadow-sm p-8 max-w-md w-full text-center">
         <div className="text-4xl mb-3" aria-hidden="true">✉️</div>
-        <h1 className="text-xl font-bold text-brand-black mb-2">You&apos;re unsubscribed</h1>
+        <Heading level={3} as="h1" className="mb-2">You&apos;re unsubscribed</Heading>
         <p className="text-sm text-gray-600 mb-6">
           You won&apos;t receive {label} from Compound anymore. You can re-enable
           them anytime in your account settings.

@@ -6,6 +6,7 @@ import { signupsEnabled } from "@/lib/signups";
 import SignupForm from "./SignupForm";
 import Alert from "@/components/ui/Alert";
 import { PRICE_MONTHLY_USD, PRICE_ANNUAL_USD, TRIAL_DAYS } from "@/app/(main)/_home/pricing-constants";
+import Heading from "@/components/ui/Heading";
 
 export const metadata: Metadata = {
   title: "Sign Up",
@@ -75,9 +76,9 @@ export default async function SignupPage({
           <p className="text-gold-deep font-semibold text-xs uppercase tracking-widest mb-3">
             Launching soon
           </p>
-          <h1 className="text-2xl font-bold text-brand-black mb-3">
+          <Heading level={2} className="mb-3">
             Sign-ups aren&apos;t open yet
-          </h1>
+          </Heading>
           <p className="text-sm text-gray-600 leading-relaxed mb-6">
             Make It Compound is putting the finishing touches on launch. New
             accounts will open shortly — thanks for your patience.
@@ -114,9 +115,9 @@ export default async function SignupPage({
   return (
     <div className="w-full max-w-md">
       <div className="bg-white rounded-3xl shadow-sm p-8 lg:p-10">
-        <h1 className="text-2xl font-bold text-brand-black mb-2">
+        <Heading level={2} className="mb-2">
           {invitePreview && !invitePreview.invalid ? "Accept your invitation" : "Start your free trial"}
-        </h1>
+        </Heading>
         <p className="text-sm text-gray-600 leading-relaxed mb-6">
           {invitePreview && !invitePreview.invalid
             ? <>{invitePreview.coachName} invited you to Compound. Set up your free account to connect.</>

@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
 import { getAppBundlingState } from "@/lib/coach/bundling";
+import Heading from "@/components/ui/Heading";
 import BillingPortalButton from "./BillingPortalButton";
 import CheckoutButtons from "./CheckoutButtons";
 import ChangePlanButton from "./ChangePlanButton";
@@ -88,7 +89,7 @@ export default async function BillingPage({
       <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-4 py-8 space-y-6">
         <div>
           <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Settings</p>
-          <h1 className="text-2xl font-bold text-brand-black dark:text-ink-50">Billing &amp; Subscription</h1>
+          <Heading level={2}>Billing &amp; Subscription</Heading>
         </div>
 
         <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-6">
@@ -135,7 +136,7 @@ export default async function BillingPage({
       <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-4 py-8 space-y-6">
         <div>
           <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Settings</p>
-          <h1 className="text-2xl font-bold text-brand-black dark:text-ink-50">Billing &amp; Subscription</h1>
+          <Heading level={2}>Billing &amp; Subscription</Heading>
         </div>
 
         <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-6">
@@ -184,7 +185,7 @@ export default async function BillingPage({
       <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-4 py-8 space-y-6">
         <div>
           <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Settings</p>
-          <h1 className="text-2xl font-bold text-brand-black dark:text-ink-50">Billing &amp; Subscription</h1>
+          <Heading level={2}>Billing &amp; Subscription</Heading>
         </div>
 
         <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-6">

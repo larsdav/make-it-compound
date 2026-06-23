@@ -20,6 +20,7 @@ import { logClientError } from "@/lib/log-client";
 import { GENERIC_ERRORS } from "@/lib/errors/messages";
 import { fmtCentsRound } from "@/lib/format";
 import Button from "@/components/ui/Button";
+import Heading from "@/components/ui/Heading";
 import type { CustomColorRampWire, CustomSetupStateResponse, CustomTemplateBucketWire } from "@/schemas/api/responses";
 
 const STEPS = ["Accounts", "Income", "Your plan", "Buckets", "Summary"] as const;
@@ -234,7 +235,7 @@ export default function CustomFlow({
       {/* ── Screen 1: income ── */}
       {step === 1 && (
         <div>
-          <h1 className="text-2xl font-bold text-brand-black dark:text-ink-50 mb-2">What do you take home each month?</h1>
+          <Heading level={2} className="mb-2">What do you take home each month?</Heading>
           <p className="text-sm text-gray-500 dark:text-ink-50/65 mb-6">
             Your coach&apos;s plan splits this across their buckets.
           </p>
@@ -273,9 +274,9 @@ export default function CustomFlow({
             </div>
           ) : (
             <>
-              <h1 className="text-2xl font-bold text-brand-black dark:text-ink-50 mb-2">
+              <Heading level={2} className="mb-2">
                 Your coach uses {state.templateName}
-              </h1>
+              </Heading>
               {state.templateDescription && (
                 <p className="text-sm text-gray-500 dark:text-ink-50/65 mb-5 whitespace-pre-line">
                   {state.templateDescription}
@@ -308,7 +309,7 @@ export default function CustomFlow({
       {/* ── Screen 4: bucket allocations ── */}
       {step === 3 && state !== null && (
         <div>
-          <h1 className="text-2xl font-bold text-brand-black dark:text-ink-50 mb-2">Set your bucket targets</h1>
+          <Heading level={2} className="mb-2">Set your bucket targets</Heading>
           <p className="text-sm text-gray-500 dark:text-ink-50/65 mb-6">
             Your coach&apos;s suggested targets are filled in — adjust them to fit your month.
           </p>
@@ -403,9 +404,9 @@ export default function CustomFlow({
       {step === 4 && state !== null && (
         <div>
           {firstSetup && <div className="text-4xl mb-2" aria-hidden="true">🎉</div>}
-          <h1 className="text-2xl font-bold text-brand-black dark:text-ink-50 mb-2">
+          <Heading level={2} className="mb-2">
             {firstSetup ? "You're all set — your plan is ready" : "Your plan is ready"}
-          </h1>
+          </Heading>
           <p className="text-sm text-gray-500 dark:text-ink-50/65 mb-6">
             {state.templateName}, set up with your coach
             {state.coachName ? ` ${state.coachName}` : ""}.

@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
 import { getUserHousehold, getHouseholdMembers } from "@/lib/household";
+import Heading from "@/components/ui/Heading";
 
 export const metadata: Metadata = {
   title: "Household Subscription Ended",
@@ -43,9 +44,9 @@ export default async function HouseholdCoverageEndedPage() {
   return (
     <div className="mx-auto max-w-xl px-4 py-16">
       <div className="rounded-2xl border border-amber-200 bg-amber-50 dark:border-amber-900/40 dark:bg-amber-950/20 p-8 text-center">
-        <h1 className="text-2xl font-bold text-gray-900 dark:text-ink-50">
+        <Heading level={2}>
           Your household&rsquo;s Compound plan has ended
-        </h1>
+        </Heading>
         <p className="mt-4 text-gray-700 dark:text-ink-50/80">
           {ownerName
             ? `The subscription managed by ${ownerName} is no longer active, so shared access to Compound has paused.`

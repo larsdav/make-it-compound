@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import JsonLd from "@/components/seo/JsonLd";
+import Heading from "@/components/ui/Heading";
 import { TRIAL_DAYS } from "@/schemas/domain/subscription";
 import {
   PRICE_MONTHLY_USD as MONTHLY_USD,
@@ -148,9 +149,9 @@ export default function PricingPage() {
           <div className="flex flex-col lg:flex-row gap-10 items-start">
             <div className="flex-1">
               <p className="text-xs font-bold text-brand-green uppercase tracking-widest mb-3">For Individuals</p>
-              <h2 className="text-2xl lg:text-3xl font-bold text-brand-black mb-4">
+              <Heading level={2} className="mb-4">
                 Just Want the App for Yourself?
-              </h2>
+              </Heading>
               <p className="text-gray-600 leading-relaxed mb-6">
                 Compound is a serious budgeting app on its own. Start a {TRIAL_DAYS}-day
                 free trial — no credit card, no coach required. Connect a coach
@@ -209,7 +210,7 @@ export default function PricingPage() {
       {/* ── FAQ ──────────────────────────────────────────── */}
       <section className="px-6 pb-24">
         <div className="max-w-2xl mx-auto">
-          <h2 className="text-2xl font-bold text-brand-black text-center mb-8">Frequently Asked Questions</h2>
+          <Heading level={2} className="text-center mb-8">Frequently Asked Questions</Heading>
           <div className="space-y-3">
             {FAQ.map((item) => (
               <details key={item.q} className="bg-white rounded-xl p-5 shadow-sm group">

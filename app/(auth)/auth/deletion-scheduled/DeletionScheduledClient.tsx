@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Button from "@/components/ui/Button";
 import Alert from "@/components/ui/Alert";
+import Heading from "@/components/ui/Heading";
 
 interface Props {
   email:           string;
@@ -56,9 +57,9 @@ export default function DeletionScheduledClient({ email, daysLeft, formattedDate
         <div className="w-16 h-16 rounded-full bg-rose-50 dark:bg-rose-950/40 flex items-center justify-center mx-auto mb-6 text-3xl" aria-hidden="true">
           ⏳
         </div>
-        <h1 className="text-2xl font-bold text-brand-black dark:text-ink-50 mb-3">
+        <Heading level={2} className="mb-3">
           Account Scheduled for Deletion
-        </h1>
+        </Heading>
         <p className="text-sm text-gray-500 dark:text-ink-50/65 mb-2 leading-relaxed">
           Hi {email},
         </p>

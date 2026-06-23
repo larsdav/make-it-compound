@@ -8,6 +8,7 @@ import { listConnectedCustomers } from "@/lib/coach/access";
 import { adminApproveCoach, adminRejectCoach } from "../applications/actions";
 import { COACH_PLAN_DISPLAY } from "@/lib/coach/billing";
 import type { CoachSubscriptionPlan, SubscriptionStatus } from "@/lib/types/db";
+import Heading from "@/components/ui/Heading";
 import Button from "@/components/ui/Button";
 
 export const metadata: Metadata = {
@@ -161,9 +162,9 @@ export default async function AdminCoachDetailPage({
 
       <header className="mt-6 mb-10">
         <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-2">Admin · Coach</p>
-        <h1 className="text-3xl font-bold text-brand-black dark:text-ink-50">
+        <Heading level={1}>
           {coachProfile?.display_name ?? profile.full_name ?? "(no name set)"}
-        </h1>
+        </Heading>
         <p className="text-sm text-gray-500 mt-1">
           {email} · {profile.role}
           {profile.coach_connection_code && (

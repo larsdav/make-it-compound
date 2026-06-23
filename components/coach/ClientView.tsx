@@ -7,6 +7,7 @@ import { isAssetAccount, isLiabilityAccount } from "@/schemas/domain/account";
 import ClientSnapshotPdfButton from "./ClientSnapshotPdfButton";
 import ClientTransactions from "./ClientTransactions";
 import Alert from "@/components/ui/Alert";
+import Heading from "@/components/ui/Heading";
 
 /**
  * Read-only client view shared by:
@@ -351,9 +352,9 @@ export default async function ClientView({ customerId, backHref, backLabel, isAd
       <header className="mt-6 mb-10 flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
         <div className="min-w-0">
           <p className="text-xs font-bold text-amber-700 dark:text-brand-gold-light uppercase tracking-widest mb-2">Read-only client view</p>
-          <h1 className="text-3xl font-bold text-brand-black dark:text-ink-50">
+          <Heading level={1}>
             {profile?.full_name ?? "(no name set)"}
-          </h1>
+          </Heading>
           <p className="text-sm text-gray-500 dark:text-ink-50/65 mt-1">
             Client since {profile?.created_at ? new Date(profile.created_at).toLocaleDateString("en-US", { timeZone: "UTC" }) : "—"}
           </p>

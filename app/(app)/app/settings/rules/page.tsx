@@ -5,6 +5,7 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { getHouseholdKey, getHouseholdReadScope } from "@/lib/household";
 import { analyzeRules, type AnalyzableRule } from "@/lib/categories/rule-conflicts";
 import Link from "next/link";
+import Heading from "@/components/ui/Heading";
 import RulesManager from "./RulesManager";
 import { getMethodPageContext, framedMethod } from "@/lib/budget-methods/page-context";
 
@@ -89,7 +90,7 @@ export default async function RulesPage() {
     <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-4 py-8 space-y-6">
       <div>
         <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Settings</p>
-        <h1 className="text-2xl font-bold text-brand-black dark:text-ink-50">Auto-Categorization Rules</h1>
+        <Heading level={2}>Auto-Categorization Rules</Heading>
         <p className="text-sm text-gray-500 dark:text-ink-50/65 mt-1">
           Rules auto-assign categories to transactions based on merchant name. Applied during sync, CSV import, and via the &quot;Apply rules&quot; button.
         </p>

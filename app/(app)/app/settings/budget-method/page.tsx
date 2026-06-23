@@ -7,6 +7,7 @@ import { resolveClientBudgetMethodDetailed } from "@/lib/budget-methods/resolve"
 import { getBudgetView } from "@/lib/budget-methods/household";
 import { customAvailabilityForClient } from "@/lib/budget-methods/availability";
 import { BUDGET_METHODS, BUDGET_METHOD_INFO } from "@/lib/budget-methods/types";
+import Heading from "@/components/ui/Heading";
 import CoachManagedMethod from "@/components/errors/CoachManagedMethod";
 import MethodNotSetError from "@/components/errors/MethodNotSetError";
 import BudgetMethodChanger from "./BudgetMethodChanger";
@@ -71,7 +72,7 @@ export default async function BudgetMethodSettingsPage() {
     <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-4 py-8 space-y-6">
       <div>
         <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Settings</p>
-        <h1 className="text-2xl font-bold text-brand-black dark:text-ink-50">Budget Method</h1>
+        <Heading level={2}>Budget Method</Heading>
       </div>
 
       {!hasSetup ? (

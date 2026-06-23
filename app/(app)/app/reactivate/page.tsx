@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
 import { BUDGET_METHODS, BUDGET_METHOD_INFO, type BudgetMethod } from "@/lib/budget-methods/types";
+import Heading from "@/components/ui/Heading";
 import CheckoutButtons from "../settings/billing/CheckoutButtons";
 
 export const metadata: Metadata = {
@@ -64,9 +65,9 @@ export default async function ReactivatePage() {
   return (
     <div className="mx-auto max-w-xl px-4 py-16 space-y-6">
       <div className="text-center">
-        <h1 className="text-2xl font-bold text-brand-black dark:text-ink-50">
+        <Heading level={2}>
           Your subscription has ended
-        </h1>
+        </Heading>
         <p className="mt-3 text-sm text-gray-600 dark:text-ink-50/80 leading-relaxed">
           {methodName
             ? `Your ${methodName} setup is saved — resubscribe to pick up where you left off.`

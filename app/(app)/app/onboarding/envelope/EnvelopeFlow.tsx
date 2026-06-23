@@ -21,6 +21,7 @@ import { ENVELOPE_DEFAULT_ENVELOPES } from "@/lib/budget-methods/defaults";
 import { CUSTOM_COLOR_RAMPS } from "@/lib/budget-methods/types";
 import type { EnvelopeSetupStateResponse } from "@/schemas/api/responses";
 import Button from "@/components/ui/Button";
+import Heading from "@/components/ui/Heading";
 
 const STEPS = ["Accounts", "Income", "Envelopes", "Summary"] as const;
 
@@ -232,7 +233,7 @@ export default function EnvelopeFlow({
       {/* ── Screen 1: income ── */}
       {step === 1 && (
         <div>
-          <h1 className="text-2xl font-bold text-brand-black dark:text-ink-50 mb-2">What do you take home each month?</h1>
+          <Heading level={2} className="mb-2">What do you take home each month?</Heading>
           <p className="text-sm text-gray-500 dark:text-ink-50/65 mb-6">
             This is the pool your envelopes get funded from.
           </p>
@@ -263,7 +264,7 @@ export default function EnvelopeFlow({
       {/* ── Screen 3: envelopes ── */}
       {step === 2 && (
         <div>
-          <h1 className="text-2xl font-bold text-brand-black dark:text-ink-50 mb-2">Fund your envelopes</h1>
+          <Heading level={2} className="mb-2">Fund your envelopes</Heading>
           <p className="text-sm text-gray-500 dark:text-ink-50/65 mb-6">
             Give each envelope a monthly amount. Whatever you don&apos;t spend stays in the
             envelope for next month — and if you overspend, the envelope starts next month
@@ -368,9 +369,9 @@ export default function EnvelopeFlow({
       {step === 3 && (
         <div>
           {firstSetup && <div className="text-4xl mb-2" aria-hidden="true">🎉</div>}
-          <h1 className="text-2xl font-bold text-brand-black dark:text-ink-50 mb-2">
+          <Heading level={2} className="mb-2">
             {firstSetup ? "You're all set — your envelopes are funded" : "Your envelopes are funded"}
-          </h1>
+          </Heading>
           <p className="text-sm text-gray-500 dark:text-ink-50/65 mb-6">
             {fmtCentsRound(fundedCents)} across {enabled.length} envelopes each month.
             Leftovers roll forward; overspending does too — that running balance is the

@@ -7,6 +7,7 @@ import { logClientError } from "@/lib/log-client";
 import Checkbox from "@/components/ui/Checkbox";
 import Button from "@/components/ui/Button";
 import Alert from "@/components/ui/Alert";
+import Heading from "@/components/ui/Heading";
 
 /**
  * Coach client / household invite acceptance — magic-link flow.
@@ -76,7 +77,7 @@ export default function AcceptInviteForm({
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
           </svg>
         </div>
-        <h1 className="text-xl font-bold text-brand-black mb-2">Check Your Inbox</h1>
+        <Heading level={3} as="h1" className="mb-2">Check Your Inbox</Heading>
         <p className="text-sm text-gray-600 leading-relaxed">
           We sent a sign-in link to <strong>{invite.email}</strong>. Click it to
           finish setting up your account.
@@ -87,7 +88,7 @@ export default function AcceptInviteForm({
 
   return (
     <>
-      <h1 className="text-2xl font-bold text-brand-black mb-2">You&apos;re invited</h1>
+      <Heading level={2} as="h1" className="mb-2">You&apos;re invited</Heading>
       <p className="text-sm text-gray-600 leading-relaxed mb-8">
         Welcome! Click below and we&apos;ll send a sign-in link to{" "}
         <strong className="text-brand-black">{invite.email}</strong> so you can

@@ -3,6 +3,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { client } from "@/lib/sanity";
 import { SOCIAL_LINKS } from "@/lib/constants";
+import Heading from "@/components/ui/Heading";
 
 export const metadata: Metadata = {
   title: "Thank You | Make It Compound",
@@ -170,9 +171,9 @@ export default async function ThankYou() {
             <p className="text-brand-gold font-bold text-xs uppercase tracking-widest mb-2">
               While You Wait
             </p>
-            <h2 className="text-2xl lg:text-3xl font-bold text-brand-black">
+            <Heading level={2}>
               Start Learning Right Now
-            </h2>
+            </Heading>
           </div>
 
           {posts.length > 0 ? (

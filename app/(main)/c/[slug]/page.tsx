@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import { getPublicCoachBySlug } from "@/lib/coach/slug";
 import { r2Url } from "@/lib/r2-public-url";
 import { TRIAL_DAYS } from "@/schemas/domain/subscription";
+import Heading from "@/components/ui/Heading";
 
 interface Params {
   slug: string;
@@ -90,9 +91,9 @@ export default async function PublicCoachLandingPage({
           <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-2">
             Compound Coach
           </p>
-          <h1 className="text-3xl lg:text-4xl font-bold text-brand-black mb-3 break-words">
+          <Heading level={1} className="mb-3 break-words">
             {coach.displayName}
-          </h1>
+          </Heading>
           {coach.shortBio && (
             <p className="text-base text-gray-600 leading-relaxed">
               {coach.shortBio}
@@ -134,9 +135,9 @@ export default async function PublicCoachLandingPage({
       >
         {coach.acceptingClients ? (
           <>
-            <h2 className="text-xl font-bold text-brand-black mb-2">
+            <Heading level={3} as="h2" className="mb-2">
               Ready to work with {coach.displayName.split(" ")[0]}?
-            </h2>
+            </Heading>
             <p className="text-sm text-gray-600 mb-3 leading-relaxed">
               Sign up for Compound and your coach will be connected automatically — no codes to copy,
               no extra steps. Free {TRIAL_DAYS}-day trial, $12/month after.
@@ -166,9 +167,9 @@ export default async function PublicCoachLandingPage({
           </>
         ) : (
           <>
-            <h2 className="text-xl font-bold text-brand-black mb-2">
+            <Heading level={3} as="h2" className="mb-2">
               {coach.displayName.split(" ")[0]} isn&apos;t accepting new clients right now
-            </h2>
+            </Heading>
             <p className="text-sm text-gray-600 mb-5 leading-relaxed">
               This coach has paused new connections. You can still start with Compound on your
               own — a free {TRIAL_DAYS}-day trial, $12/month after — and connect a coach whenever you&apos;re

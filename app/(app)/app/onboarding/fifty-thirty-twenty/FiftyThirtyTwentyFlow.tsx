@@ -20,6 +20,7 @@ import { GENERIC_ERRORS } from "@/lib/errors/messages";
 import { fmtCentsRound } from "@/lib/format";
 import { redistributePercentages } from "@/lib/budget-methods/fifty-thirty-twenty/percentages";
 import Button from "@/components/ui/Button";
+import Heading from "@/components/ui/Heading";
 import type { FiftyThirtyTwentyBucketWire, FiftyThirtyTwentySetupStateResponse } from "@/schemas/api/responses";
 
 const STEPS = ["Accounts", "Income", "Split", "Categories", "Summary"] as const;
@@ -313,7 +314,7 @@ export default function FiftyThirtyTwentyFlow({
       {/* ── Screen 1: income ── */}
       {step === 1 && (
         <div>
-          <h1 className="text-2xl font-bold text-brand-black dark:text-ink-50 mb-2">What do you take home each month?</h1>
+          <Heading level={2} className="mb-2">What do you take home each month?</Heading>
           <p className="text-sm text-gray-500 dark:text-ink-50/65 mb-6">
             We&apos;ll split this across your three buckets.
           </p>
@@ -344,7 +345,7 @@ export default function FiftyThirtyTwentyFlow({
       {/* ── Screen 3: percentages ── */}
       {step === 2 && (
         <div>
-          <h1 className="text-2xl font-bold text-brand-black dark:text-ink-50 mb-2">Pick your split</h1>
+          <Heading level={2} className="mb-2">Pick your split</Heading>
           <p className="text-sm text-gray-500 dark:text-ink-50/65 mb-6">
             The classic rule is 50/30/20, but make it yours — move one slider and the other two rebalance to keep the total at 100%.
           </p>
@@ -431,7 +432,7 @@ export default function FiftyThirtyTwentyFlow({
       {/* ── Screen 4: category examples ── */}
       {step === 3 && (
         <div>
-          <h1 className="text-2xl font-bold text-brand-black dark:text-ink-50 mb-2">Confirm your examples</h1>
+          <Heading level={2} className="mb-2">Confirm your examples</Heading>
           <p className="text-sm text-gray-500 dark:text-ink-50/65 mb-6">
             These examples teach the app how to sort your spending. Remove what doesn&apos;t apply, add what&apos;s missing, or move items between buckets.
           </p>
@@ -526,9 +527,9 @@ export default function FiftyThirtyTwentyFlow({
       {step === 4 && (
         <div>
           {firstSetup && <div className="text-4xl mb-2" aria-hidden="true">🎉</div>}
-          <h1 className="text-2xl font-bold text-brand-black dark:text-ink-50 mb-2">
+          <Heading level={2} className="mb-2">
             {firstSetup ? "You're all set — your split is ready" : "Your split is ready"}
-          </h1>
+          </Heading>
           <p className="text-sm text-gray-500 dark:text-ink-50/65 mb-6">
             {incomeCents !== null
               ? `${fmtCentsRound(incomeCents)} a month, split ${pcts.needs}/${pcts.wants}/${pcts.savings} across needs, wants, and savings.`

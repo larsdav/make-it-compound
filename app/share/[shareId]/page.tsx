@@ -3,6 +3,7 @@ import Link from "next/link";
 import { getEnvAsync } from "@/lib/cf-context";
 import { loadActiveLink, buildSharedSummary } from "@/lib/household-share";
 import { generateTeenSummary } from "@/lib/ai/teen-summary";
+import Heading from "@/components/ui/Heading";
 
 export const metadata: Metadata = {
   title:   "Household Budget View",
@@ -75,7 +76,7 @@ export default async function SharePage({
         <div className="max-w-sm mx-auto">
           <header className="mb-8 text-center">
             <p className="text-xs font-semibold text-brand-green uppercase tracking-widest mb-2">Family budget</p>
-            <h1 className="text-2xl font-bold text-brand-black">{currentMonth}</h1>
+            <Heading level={2} as="h1">{currentMonth}</Heading>
           </header>
 
           <div className="bg-white rounded-3xl shadow-sm p-8 mb-6 text-center">
@@ -130,9 +131,9 @@ export default async function SharePage({
       <div className="max-w-2xl mx-auto">
         <header className="mb-8">
           <p className="text-xs font-semibold text-brand-green uppercase tracking-widest mb-1">Shared by {ownerFirstName}</p>
-          <h1 className="text-2xl lg:text-3xl font-bold text-brand-black">
+          <Heading level={2} as="h1">
             {ownerFirstName}&apos;s family budget — {currentMonth}
-          </h1>
+          </Heading>
         </header>
 
         <section className="bg-white rounded-2xl shadow-sm p-6 mb-6">

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ARTICLES, CATEGORY_ORDER, articlesByCategory } from "./_articles";
+import Heading from "@/components/ui/Heading";
 
 export const metadata: Metadata = {
   alternates: { canonical: "/help" },
@@ -22,7 +23,7 @@ export default function HelpIndex() {
           >
             ← Make It Compound
           </Link>
-          <h1 className="text-3xl font-bold text-brand-black">Help Center</h1>
+          <Heading level={1}>Help Center</Heading>
           <p className="text-gray-500 text-sm mt-2">
             {ARTICLES.length} articles covering the most common questions. Can&apos;t find an answer?{" "}
             <Link href="/contact" className="text-brand-green hover:text-brand-gold transition-colors font-medium">

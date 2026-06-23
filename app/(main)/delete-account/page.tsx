@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import Heading from "@/components/ui/Heading";
 
 export const metadata: Metadata = {
   alternates: { canonical: "/delete-account" },
@@ -24,9 +25,9 @@ export default function DeleteAccount() {
           >
             ← Make It Compound
           </Link>
-          <h1 className="text-3xl font-bold text-brand-black">
+          <Heading level={1}>
             Delete Your Account
-          </h1>
+          </Heading>
           <p className="text-gray-500 text-sm mt-2">Last updated: {LAST_UPDATED}</p>
         </div>
       </div>

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import Heading from "@/components/ui/Heading";
 
 export const metadata: Metadata = {
   title: "Account Deleted",
@@ -13,9 +14,9 @@ export default function AccountDeletedPage() {
         <div className="w-16 h-16 rounded-full bg-stone-100 dark:bg-ink-750 flex items-center justify-center mx-auto mb-6 text-3xl">
           ✓
         </div>
-        <h1 className="text-2xl font-bold text-brand-black dark:text-ink-50 mb-3">
+        <Heading level={2} as="h1" className="mb-3">
           Your account has been deleted
-        </h1>
+        </Heading>
         <p className="text-sm text-gray-500 dark:text-ink-50/65 mb-8 leading-relaxed">
           All your financial data, transactions, and account information have been permanently removed.
           Any linked bank connections have been disconnected.

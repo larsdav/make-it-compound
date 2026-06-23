@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/auth/server";
 import { getSponsorshipForClient } from "@/lib/coach/sponsorship";
+import Heading from "@/components/ui/Heading";
 
 export const metadata: Metadata = {
   title: "Coach-Sponsored Access Ended",
@@ -38,9 +39,9 @@ export default async function SponsorshipEndedPage() {
   return (
     <div className="mx-auto max-w-xl px-4 py-16">
       <div className="rounded-2xl border border-amber-200 bg-amber-50 dark:border-amber-900/40 dark:bg-amber-950/20 p-8 text-center">
-        <h1 className="text-2xl font-bold text-gray-900 dark:text-ink-50">
+        <Heading level={2}>
           Your coach-sponsored access has ended
-        </h1>
+        </Heading>
         <p className="mt-4 text-gray-700 dark:text-ink-50/80">
           {coachName
             ? `${coachName} was covering your Compound subscription, and that sponsorship is no longer active.`

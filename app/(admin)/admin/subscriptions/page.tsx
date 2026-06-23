@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { createAdminClient } from "@/lib/auth/admin";
 import { getEnvAsync } from "@/lib/cf-context";
+import Heading from "@/components/ui/Heading";
 
 export const metadata: Metadata = {
   title: "Admin · Subscriptions",
@@ -53,7 +54,7 @@ export default async function AdminSubscriptionsPage() {
     <div className="max-w-6xl mx-auto px-6 lg:px-10 py-10 lg:py-14">
       <header className="mb-10">
         <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-2">Admin</p>
-        <h1 className="text-3xl font-bold text-brand-black dark:text-ink-50">Subscriptions</h1>
+        <Heading level={1}>Subscriptions</Heading>
       </header>
 
       <div className="grid grid-cols-2 md:grid-cols-5 gap-3 mb-8">

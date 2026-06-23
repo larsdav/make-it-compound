@@ -6,6 +6,7 @@ import JsonLd from "@/components/seo/JsonLd";
 import RelatedTools from "../RelatedTools";
 import { resourceBreadcrumb } from "../breadcrumb";
 import { TRIAL_DAYS } from "@/schemas/domain/subscription";
+import Heading from "@/components/ui/Heading";
 
 export const metadata: Metadata = {
   title: "Rent vs. Buy Calculator — The Honest Version",
@@ -50,9 +51,9 @@ export default function RentVsBuyPage() {
       {/* ── Why most calculators lie ── */}
       <section className="bg-white py-16 lg:py-20">
         <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8">
-          <h2 className="text-2xl lg:text-3xl font-bold text-brand-black mb-6">
+          <Heading level={2} className="mb-6">
             Why the Answer Matters More Than the Headline
-          </h2>
+          </Heading>
           <p className="text-gray-600 leading-relaxed mb-4">
             &ldquo;Buying always wins over renting&rdquo; is a half-truth that has cost middle-income
             families a lot of money. The honest math depends on five inputs most calculators

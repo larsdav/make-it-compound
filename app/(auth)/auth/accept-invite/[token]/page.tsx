@@ -3,6 +3,7 @@ import Link from "next/link";
 import { getEnvAsync } from "@/lib/cf-context";
 import { sha256Hex } from "@/lib/crypto";
 import AcceptInviteForm from "./AcceptInviteForm";
+import Heading from "@/components/ui/Heading";
 
 export const metadata: Metadata = {
   title: "Accept Invite",
@@ -62,7 +63,7 @@ function InvalidState({ reason }: { reason: "not_found" | "expired" | "redeemed"
 
   return (
     <div className="text-center">
-      <h1 className="text-2xl font-bold text-brand-black mb-3">{title}</h1>
+      <Heading level={2} className="mb-3">{title}</Heading>
       <p className="text-sm text-gray-600 leading-relaxed mb-8">{body}</p>
       <div className="flex flex-col gap-3">
         <Link

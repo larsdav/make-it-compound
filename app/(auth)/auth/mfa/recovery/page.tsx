@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/auth/server";
 import { safeNextPath } from "@/lib/auth/safe-next";
 import RecoveryForm from "./RecoveryForm";
+import Heading from "@/components/ui/Heading";
 
 export const metadata: Metadata = {
   title: "Use a Recovery Code",
@@ -43,9 +44,9 @@ export default async function RecoveryPage({
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z" />
           </svg>
         </div>
-        <h1 className="text-2xl font-bold text-brand-black text-center mb-2">
+        <Heading level={2} className="text-center mb-2">
           Use a Recovery Code
-        </h1>
+        </Heading>
         <p className="text-sm text-gray-600 text-center leading-relaxed mb-8">
           Can&apos;t access your authenticator app? Enter one of the recovery
           codes you saved when you turned on two-factor authentication.

@@ -17,6 +17,7 @@ import { GENERIC_ERRORS } from "@/lib/errors/messages";
 import { fmtCentsRound } from "@/lib/format";
 import { SUGGESTED_SINKING_FUNDS } from "@/lib/budget-methods/defaults";
 import Button from "@/components/ui/Button";
+import Heading from "@/components/ui/Heading";
 import type {
   DaytodayAverageResponse,
   DetectedFixedBillsResponse,
@@ -309,7 +310,7 @@ export default function PlanAheadFlow({
       {/* ── Screen 1: confirm fixed bills ── */}
       {step === 1 && (
         <div>
-          <h1 className="text-2xl font-bold text-brand-black dark:text-ink-50 mb-2">Confirm your fixed bills</h1>
+          <Heading level={2} className="mb-2">Confirm your fixed bills</Heading>
           <p className="text-sm text-gray-500 dark:text-ink-50/65 mb-6">
             These look like recurring charges. Keep the ones that are real monthly bills — uncheck anything that isn&apos;t.
           </p>
@@ -411,7 +412,7 @@ export default function PlanAheadFlow({
       {/* ── Screen 3: day-to-day budget ── */}
       {step === 2 && (
         <div>
-          <h1 className="text-2xl font-bold text-brand-black dark:text-ink-50 mb-2">Set your day-to-day budget</h1>
+          <Heading level={2} className="mb-2">Set your day-to-day budget</Heading>
           <p className="text-sm text-gray-500 dark:text-ink-50/65 mb-6">
             Groceries, gas, eating out — everything that isn&apos;t a fixed bill.
           </p>
@@ -568,9 +569,9 @@ export default function PlanAheadFlow({
       {step === 4 && (
         <div>
           {firstSetup && <div className="text-4xl mb-2" aria-hidden="true">🎉</div>}
-          <h1 className="text-2xl font-bold text-brand-black dark:text-ink-50 mb-2">
+          <Heading level={2} className="mb-2">
             {firstSetup ? "You're all set — your plan at a glance" : "Your plan at a glance"}
-          </h1>
+          </Heading>
           {firstSetup && (
             <p className="text-sm text-gray-500 dark:text-ink-50/65 leading-relaxed mb-2">
               That&apos;s everything. Your dashboard is ready, and a quick checklist there will

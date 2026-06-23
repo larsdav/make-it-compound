@@ -17,6 +17,7 @@ import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { fmtCentsRound } from "@/lib/format";
 import Alert from "@/components/ui/Alert";
+import Heading from "@/components/ui/Heading";
 import type {
   CoachCustomTemplateResponse,
   CustomColorRampWire,
@@ -524,7 +525,7 @@ function ClientPreviewModal({
             Close
           </button>
         </div>
-        <h2 className="text-xl font-bold text-brand-black dark:text-ink-50 mb-1">Your coach uses {templateName}</h2>
+        <Heading level={3} as="h2" className="mb-1">Your coach uses {templateName}</Heading>
         {description && (
           <p className="text-sm text-gray-500 dark:text-ink-50/65 mb-4 whitespace-pre-line">{description}</p>
         )}
