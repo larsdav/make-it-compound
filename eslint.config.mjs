@@ -41,11 +41,28 @@ const eslintConfig = defineConfig([
       // bypass BUCKET_MAP. Matches property access only, so the binding's TYPE
       // declarations (DB_LEDGER: D1Database) and DB_LEDGER_ID are unaffected;
       // lib/db/ledger.ts and tests are exempt (overrides below).
-      "no-restricted-syntax": ["error", {
-        selector: "MemberExpression[property.name='DB_LEDGER']",
-        message:
-          "Reach the transactions ledger via ledgerForUser(userId, env) or allLedgerShards(env) from lib/db/ledger.ts — not env.DB_LEDGER directly. It's the single swap point for future ledger sharding/migration (docs/scale-roadmap.md).",
-      }],
+      "no-restricted-syntax": ["error",
+        {
+          selector: "MemberExpression[property.name='DB_LEDGER']",
+          message:
+            "Reach the transactions ledger via ledgerForUser(userId, env) or allLedgerShards(env) from lib/db/ledger.ts — not env.DB_LEDGER directly. It's the single swap point for future ledger sharding/migration (docs/scale-roadmap.md).",
+        },
+        // Design-system rule (CLAUDE.md → Brand; logo/BRAND.md "don't recolor
+        // outside the palette"): never hardcode a hex color in a className —
+        // use a brand token utility (bg-brand-green, text-danger, …). Tokens
+        // come from @theme / lib/brand.ts so a brand change is one edit. Inline
+        // `style={{}}` hex is still allowed for data-viz (chart series colors).
+        {
+          selector: "JSXAttribute[name.name='className'] Literal[value=/#[0-9a-fA-F]{6}/]",
+          message:
+            "No hardcoded hex in className — use a brand token utility (lib/brand.ts / app/globals.css @theme; see logo/BRAND.md).",
+        },
+        {
+          selector: "JSXAttribute[name.name='className'] TemplateElement[value.cooked=/#[0-9a-fA-F]{6}/]",
+          message:
+            "No hardcoded hex in className — use a brand token utility (lib/brand.ts / app/globals.css @theme; see logo/BRAND.md).",
+        },
+      ],
     },
   },
   {
