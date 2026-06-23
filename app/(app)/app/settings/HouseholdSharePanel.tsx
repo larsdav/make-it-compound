@@ -12,6 +12,8 @@
 
 import { useState } from "react";
 import { toast } from "sonner";
+import Input from "@/components/ui/Input";
+import Button from "@/components/ui/Button";
 
 interface ShareLink {
   id:             string;
@@ -144,23 +146,25 @@ export function HouseholdSharePanel({ initialLinks, maxLinks }: Props) {
           <label htmlFor="share-label" className="block text-xs font-semibold text-gray-500 dark:text-ink-50/65 uppercase tracking-wider mb-2">
             Create New Link
           </label>
-          <div className="flex gap-2">
-            <input
-              id="share-label"
-              type="text"
-              value={label}
-              onChange={(e) => setLabel(e.target.value)}
-              maxLength={50}
-              placeholder="Label (e.g. 'For Sarah')"
-              className="flex-1 px-3 py-2 border border-stone-200 dark:border-white/5 rounded-xl text-sm bg-white dark:bg-ink-750 text-brand-black dark:text-ink-50 focus:outline-none focus:ring-2 focus:ring-brand-green"
-            />
-            <button
+          <div className="flex gap-2 items-start">
+            <div className="flex-1">
+              <Input
+                id="share-label"
+                type="text"
+                value={label}
+                onChange={(e) => setLabel(e.target.value)}
+                maxLength={50}
+                placeholder="Label (e.g. 'For Sarah')"
+              />
+            </div>
+            <Button
+              variant="solid"
+              size="sm"
               onClick={create}
-              disabled={creating}
-              className="px-4 py-2 bg-brand-green dark:bg-pine-deep text-white rounded-xl text-sm font-semibold hover:bg-brand-green/90 transition-colors disabled:opacity-50"
+              loading={creating}
             >
               {creating ? "Creating…" : "Create Link"}
-            </button>
+            </Button>
           </div>
         </div>
       ) : (

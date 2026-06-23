@@ -14,6 +14,8 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import type { HouseholdMember } from "@/lib/household";
 import UserAvatar from "@/components/app/UserAvatar";
+import Input from "@/components/ui/Input";
+import Button from "@/components/ui/Button";
 
 interface Props {
   currentUserId: string;
@@ -126,24 +128,27 @@ export function HouseholdMembersPanel({ currentUserId, isOwner, members }: Props
           <label htmlFor="household-invite-email" className="block text-xs font-semibold text-gray-500 dark:text-ink-50/65 uppercase tracking-wider mb-2">
             Invite Partner by Email
           </label>
-          <div className="flex gap-2">
-            <input
-              id="household-invite-email"
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              onKeyDown={(e) => { if (e.key === "Enter") sendInvite(); }}
-              placeholder="partner@example.com"
-              maxLength={254}
-              className="flex-1 px-3 py-2 border border-stone-200 dark:border-white/5 rounded-xl text-sm bg-white dark:bg-ink-750 text-brand-black dark:text-ink-50 focus:outline-none focus:ring-2 focus:ring-brand-green placeholder:text-gray-400"
-            />
-            <button
+          <div className="flex gap-2 items-start">
+            <div className="flex-1">
+              <Input
+                id="household-invite-email"
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter") sendInvite(); }}
+                placeholder="partner@example.com"
+                maxLength={254}
+              />
+            </div>
+            <Button
+              variant="solid"
+              size="sm"
               onClick={sendInvite}
-              disabled={sending || !email.trim()}
-              className="px-4 py-2 bg-brand-green dark:bg-pine-deep text-white rounded-xl text-sm font-semibold hover:bg-brand-green/90 transition-colors disabled:opacity-50"
+              loading={sending}
+              disabled={!email.trim()}
             >
               {sending ? "Sending…" : "Invite"}
-            </button>
+            </Button>
           </div>
           <p className="text-xs text-gray-400 mt-2">
             They&apos;ll get an email with a link to create their account and join your household.

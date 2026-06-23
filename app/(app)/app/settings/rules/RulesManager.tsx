@@ -11,6 +11,9 @@ import { fmtCents } from "@/lib/format";
 import { normalizeMerchant } from "@/lib/merchants/normalize";
 import { isPaymentNetwork } from "@/lib/merchants/variable-spend";
 import type { AnalyzedRule, RuleAnalysis, RuleIssue } from "@/lib/categories/rule-conflicts";
+import Input from "@/components/ui/Input";
+import Select from "@/components/ui/Select";
+import Button from "@/components/ui/Button";
 
 type Category = { id: string; name: string; icon: string | null; color: string | null; is_income: boolean };
 
@@ -145,7 +148,7 @@ export default function RulesManager({
             <label htmlFor="rule-pattern" className="block text-xs font-medium text-gray-500 dark:text-ink-50/65 mb-1">
               If merchant name… <span className="text-rose-500" aria-hidden="true">*</span>
             </label>
-            <input
+            <Input
               id="rule-pattern"
               value={pattern}
               onChange={e => { setPattern(e.target.value); setAddError(null); }}
@@ -153,16 +156,15 @@ export default function RulesManager({
               aria-required="true"
               aria-describedby={addError ? "rule-add-err" : undefined}
               aria-invalid={!!addError && !pattern.trim()}
-              className={`${inputCls} w-full`}
             />
           </div>
           <div>
             <label htmlFor="rule-match-type" className="block text-xs font-medium text-gray-500 dark:text-ink-50/65 mb-1">Match Type</label>
-            <select id="rule-match-type" value={matchType} onChange={e => setMatchType(e.target.value)} className={inputCls}>
+            <Select id="rule-match-type" value={matchType} onChange={e => setMatchType(e.target.value)}>
               <option value="contains">contains</option>
               <option value="startsWith">starts with</option>
               <option value="exact">exactly matches</option>
-            </select>
+            </Select>
           </div>
           <div className="w-32">
             <label htmlFor="rule-amount" className="block text-xs font-medium text-gray-500 dark:text-ink-50/65 mb-1">
@@ -182,27 +184,26 @@ export default function RulesManager({
             <label htmlFor="rule-category" className="block text-xs font-medium text-gray-500 dark:text-ink-50/65 mb-1">
               Assign category <span className="text-rose-500" aria-hidden="true">*</span>
             </label>
-            <select
+            <Select
               id="rule-category"
               value={categoryId}
               onChange={e => { setCategoryId(e.target.value); setAddError(null); if (e.target.value) recordRecentCategory(e.target.value); }}
               aria-required="true"
               aria-describedby={addError ? "rule-add-err" : undefined}
               aria-invalid={!!addError && !categoryId}
-              className={`${inputCls} w-full`}
             >
               <option value="">Select…</option>
               <CategoryOptions categories={categories.filter(c => !c.is_income)} />
-            </select>
+            </Select>
           </div>
-          <button
+          <Button
             type="submit"
-            disabled={saving}
-            aria-disabled={saving}
-            className="px-5 py-2 bg-brand-green dark:bg-pine-deep text-white rounded-xl text-sm font-semibold hover:bg-emerald-800 dark:hover:bg-evergreen transition-colors disabled:opacity-50"
+            variant="solid"
+            size="sm"
+            loading={saving}
           >
             {saving ? "Adding…" : "Add Rule"}
-          </button>
+          </Button>
         </form>
         <p id="rule-amount-hint" className="text-xs text-gray-400 mt-2">
           {wireNeedsAmount

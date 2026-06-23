@@ -4,6 +4,8 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { createCategory, updateCategory, archiveCategory } from "@/app/(app)/actions";
+import Input from "@/components/ui/Input";
+import Button from "@/components/ui/Button";
 
 interface Category {
   id: string;
@@ -78,7 +80,7 @@ function CategoryForm({ form, setForm, error, saving, editId, onSave, onCancel }
           <label htmlFor={nameId} className="block text-xs font-semibold text-gray-500 dark:text-ink-50/65 uppercase tracking-wider mb-1.5">
             Name <span className="text-rose-500" aria-hidden="true">*</span>
           </label>
-          <input
+          <Input
             id={nameId}
             type="text"
             value={form.name}
@@ -88,7 +90,6 @@ function CategoryForm({ form, setForm, error, saving, editId, onSave, onCancel }
             aria-required="true"
             aria-describedby={errId}
             aria-invalid={!!error}
-            className="w-full px-3 py-2 border border-stone-200 dark:border-white/5 rounded-xl text-sm bg-white dark:bg-ink-800 text-brand-black dark:text-ink-50 focus:outline-none focus:ring-2 focus:ring-brand-green"
           />
         </div>
         <div>
@@ -205,15 +206,15 @@ function CategoryForm({ form, setForm, error, saving, editId, onSave, onCancel }
         >
           Cancel
         </button>
-        <button
+        <Button
           type="button"
+          variant="solid"
+          size="sm"
           onClick={onSave}
-          disabled={saving}
-          aria-disabled={saving}
-          className="px-4 py-2 bg-brand-green dark:bg-pine-deep text-white rounded-xl text-sm font-semibold hover:bg-brand-green/90 transition-colors disabled:opacity-50"
+          loading={saving}
         >
           {saving ? "Saving…" : editId ? "Save Changes" : "Add category"}
-        </button>
+        </Button>
       </div>
     </div>
   );

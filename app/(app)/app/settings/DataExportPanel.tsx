@@ -2,6 +2,8 @@
 
 import { useState, useTransition } from "react";
 import { requestExport } from "./data-export-actions";
+import Select from "@/components/ui/Select";
+import Button from "@/components/ui/Button";
 
 interface RecentExport {
   id:           string;
@@ -67,29 +69,27 @@ export default function DataExportPanel({ email, recentExports }: Props) {
 
       <div className="flex flex-col sm:flex-row gap-3 items-start sm:items-end mb-4">
         <div className="flex-1 w-full sm:w-auto">
-          <label htmlFor="export-format" className="block text-xs font-semibold text-gray-500 dark:text-ink-50/65 uppercase tracking-wider mb-1.5">
-            Format
-          </label>
-          <select
+          <Select
             id="export-format"
+            label="Format"
             value={format}
             onChange={(e) => setFormat(e.target.value as "json" | "csv")}
             disabled={busy}
-            className="w-full px-3 py-2.5 border border-stone-200 dark:border-white/5 rounded-xl text-sm text-brand-black dark:text-ink-50 dark:bg-ink-750 focus:outline-none focus:ring-2 focus:ring-brand-green"
           >
             <option value="json">JSON (one file, machine-readable)</option>
             <option value="csv">CSV (one file, spreadsheet-friendly)</option>
-          </select>
+          </Select>
         </div>
-        <button
+        <Button
           type="button"
+          variant="solid"
+          size="sm"
           onClick={submit}
-          disabled={busy}
-          aria-disabled={busy}
-          className="px-4 py-2.5 bg-brand-green dark:bg-pine-deep text-white rounded-xl text-sm font-semibold hover:bg-brand-green/90 transition-colors disabled:opacity-50 whitespace-nowrap"
+          loading={busy}
+          className="whitespace-nowrap"
         >
           {busy ? "Queuing…" : "Request Export"}
-        </button>
+        </Button>
       </div>
 
       {message && (

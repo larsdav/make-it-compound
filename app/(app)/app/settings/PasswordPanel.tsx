@@ -18,9 +18,8 @@ import { toast } from "sonner";
 import PasswordRequirements from "@/components/auth/PasswordRequirements";
 import { passwordMeetsPolicy } from "@/lib/auth/password-policy";
 import { setPasswordAction } from "./password-actions";
-
-const inputClass =
-  "w-full px-4 py-3 rounded-xl border border-stone-200 dark:border-white/10 dark:bg-ink-700 text-brand-black dark:text-ink-50 placeholder:text-gray-400 text-sm focus:outline-none focus:ring-2 focus:ring-brand-green focus:border-transparent disabled:opacity-60";
+import Input from "@/components/ui/Input";
+import Button from "@/components/ui/Button";
 
 export default function PasswordPanel({ hasPassword }: { hasPassword: boolean }) {
   const router = useRouter();
@@ -88,47 +87,49 @@ export default function PasswordPanel({ hasPassword }: { hasPassword: boolean })
       ) : (
         <div className="space-y-3 max-w-sm">
           {hasPassword && (
-            <input
+            <Input
               type="password"
+              aria-label="Current password"
               autoComplete="current-password"
               placeholder="Current password"
               value={currentPassword}
               onChange={(e) => setCurrentPassword(e.target.value)}
               disabled={pending}
-              className={inputClass}
             />
           )}
-          <input
+          <Input
             type="password"
+            aria-label="New password"
             autoComplete="new-password"
             placeholder="New password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             disabled={pending}
-            className={inputClass}
           />
           <PasswordRequirements password={password} />
-          <input
+          <Input
             type="password"
+            aria-label="Repeat password"
             autoComplete="new-password"
             placeholder="Repeat it"
             value={confirm}
             onChange={(e) => setConfirm(e.target.value)}
             disabled={pending}
-            className={inputClass}
           />
           {confirm.length > 0 && confirm !== password && (
             <p className="text-xs text-rose-600 dark:text-rose-400">Passwords don&apos;t match yet.</p>
           )}
           <div className="flex gap-2">
-            <button
+            <Button
               type="button"
+              variant="solid"
+              size="sm"
               onClick={submit}
-              disabled={pending || !canSubmit}
-              className="px-4 py-2.5 min-h-[44px] rounded-xl bg-brand-green dark:bg-pine-deep text-white text-sm font-semibold hover:bg-emerald-800 dark:hover:bg-evergreen transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              loading={pending}
+              disabled={!canSubmit}
             >
               {pending ? "Saving…" : "Save password"}
-            </button>
+            </Button>
             <button
               type="button"
               onClick={() => { setOpen(false); reset(); }}

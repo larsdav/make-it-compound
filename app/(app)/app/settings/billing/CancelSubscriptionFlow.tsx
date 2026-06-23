@@ -20,6 +20,9 @@ import {
   type CancellationReason,
 } from "@/lib/billing/cancellation";
 import { useFocusTrap } from "@/lib/hooks/useFocusTrap";
+import Textarea from "@/components/ui/Textarea";
+import Select from "@/components/ui/Select";
+import Button from "@/components/ui/Button";
 
 type Step = "reason" | "pause" | "confirm" | "done" | "paused";
 
@@ -162,31 +165,27 @@ export default function CancelSubscriptionFlow({
                     </label>
                   ))}
                 </fieldset>
-                <div>
-                  <label htmlFor="cancel-details" className="block text-xs font-medium text-gray-500 dark:text-ink-50/65 mb-1">
-                    Anything else we should know? (optional)
-                  </label>
-                  <textarea
-                    id="cancel-details"
-                    value={details}
-                    onChange={(e) => setDetails(e.target.value)}
-                    maxLength={1000}
-                    rows={3}
-                    className="w-full rounded-lg border border-stone-200 dark:border-white/5 bg-white dark:bg-ink-750 px-3 py-2 text-sm text-brand-black dark:text-ink-50"
-                  />
-                </div>
+                <Textarea
+                  id="cancel-details"
+                  label="Anything else we should know? (optional)"
+                  value={details}
+                  onChange={(e) => setDetails(e.target.value)}
+                  maxLength={1000}
+                  rows={3}
+                />
                 <div className="flex justify-end gap-2">
                   <button type="button" onClick={close} className="px-4 py-2 min-h-11 rounded-lg text-sm font-medium text-gray-600 dark:text-ink-50/80 hover:bg-stone-100 dark:hover:bg-ink-750">
                     Never Mind
                   </button>
-                  <button
+                  <Button
                     type="button"
+                    variant="solid"
+                    size="sm"
                     disabled={!reason}
                     onClick={() => setStep("pause")}
-                    className="px-4 py-2 min-h-11 rounded-lg bg-brand-green dark:bg-pine-deep text-white text-sm font-semibold hover:bg-brand-green/85 disabled:opacity-50"
                   >
                     Continue
-                  </button>
+                  </Button>
                 </div>
               </>
             )}
@@ -200,21 +199,16 @@ export default function CancelSubscriptionFlow({
                   Pause for up to 3 months and keep your data. You won&apos;t be billed while
                   paused, and everything picks up exactly where you left off.
                 </p>
-                <div>
-                  <label htmlFor="pause-months" className="block text-xs font-medium text-gray-500 dark:text-ink-50/65 mb-1">
-                    Pause for
-                  </label>
-                  <select
-                    id="pause-months"
-                    value={pauseMonths}
-                    onChange={(e) => setPauseMonths(Number(e.target.value) as 1 | 2 | 3)}
-                    className="rounded-lg border border-stone-200 dark:border-white/5 bg-white dark:bg-ink-750 px-3 py-2 min-h-11 text-sm text-brand-black dark:text-ink-50"
-                  >
-                    <option value={1}>1 month</option>
-                    <option value={2}>2 months</option>
-                    <option value={3}>3 months</option>
-                  </select>
-                </div>
+                <Select
+                  id="pause-months"
+                  label="Pause for"
+                  value={pauseMonths}
+                  onChange={(e) => setPauseMonths(Number(e.target.value) as 1 | 2 | 3)}
+                >
+                  <option value={1}>1 month</option>
+                  <option value={2}>2 months</option>
+                  <option value={3}>3 months</option>
+                </Select>
                 {error && <p className="text-sm text-rose-700 dark:text-rose-400" role="alert">{error}</p>}
                 <div className="flex flex-col sm:flex-row justify-end gap-2">
                   <button
@@ -225,14 +219,15 @@ export default function CancelSubscriptionFlow({
                   >
                     No thanks, continue cancelling
                   </button>
-                  <button
+                  <Button
                     type="button"
+                    variant="solid"
+                    size="sm"
                     onClick={submitPause}
-                    disabled={busy}
-                    className="px-4 py-2 min-h-11 rounded-lg bg-brand-green dark:bg-pine-deep text-white text-sm font-semibold hover:bg-brand-green/85 disabled:opacity-50"
+                    loading={busy}
                   >
                     {busy ? "Pausing…" : "Pause my subscription"}
-                  </button>
+                  </Button>
                 </div>
               </>
             )}
@@ -283,9 +278,9 @@ export default function CancelSubscriptionFlow({
                   stays safe — resubscribe anytime to pick up where you left off.
                 </p>
                 <div className="flex justify-end">
-                  <button type="button" onClick={close} className="px-4 py-2 min-h-11 rounded-lg bg-brand-green dark:bg-pine-deep text-white text-sm font-semibold hover:bg-brand-green/85">
+                  <Button type="button" variant="solid" size="sm" onClick={close}>
                     Done
-                  </button>
+                  </Button>
                 </div>
               </>
             )}
@@ -303,9 +298,9 @@ export default function CancelSubscriptionFlow({
                   . Your data is kept, and you can resume early any time from this page.
                 </p>
                 <div className="flex justify-end">
-                  <button type="button" onClick={close} className="px-4 py-2 min-h-11 rounded-lg bg-brand-green dark:bg-pine-deep text-white text-sm font-semibold hover:bg-brand-green/85">
+                  <Button type="button" variant="solid" size="sm" onClick={close}>
                     Done
-                  </button>
+                  </Button>
                 </div>
               </>
             )}
@@ -338,14 +333,15 @@ export function ResumeSubscriptionButton() {
 
   return (
     <div>
-      <button
+      <Button
         type="button"
+        variant="solid"
+        size="sm"
         onClick={resume}
-        disabled={busy}
-        className="px-4 py-2 min-h-11 rounded-lg bg-brand-green dark:bg-pine-deep text-white text-sm font-semibold hover:bg-brand-green/85 disabled:opacity-60"
+        loading={busy}
       >
         {busy ? "Resuming…" : "Resume subscription"}
-      </button>
+      </Button>
       {error && <p className="mt-2 text-sm text-rose-700 dark:text-rose-400" role="alert">{error}</p>}
     </div>
   );

@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Turnstile } from "@marsidev/react-turnstile";
+import Input from "@/components/ui/Input";
+import Button from "@/components/ui/Button";
 
 export default function CoachConnectForm() {
   const router = useRouter();
@@ -43,23 +45,19 @@ export default function CoachConnectForm() {
 
   return (
     <form onSubmit={submit} className="space-y-3">
-      <div>
-        <label htmlFor="coach-code" className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1.5">
-          Coach Connection Code
-        </label>
-        <input
-          id="coach-code"
-          type="text"
-          value={code}
-          onChange={(e) => setCode(e.target.value)}
-          placeholder="MIC-XXXXXX"
-          maxLength={10}
-          autoComplete="off"
-          autoCapitalize="characters"
-          className="w-full px-3 py-2.5 border border-stone-200 dark:border-white/5 rounded-xl text-sm font-mono text-brand-black dark:text-ink-50 dark:bg-ink-750 focus:outline-none focus:ring-2 focus:ring-brand-green"
-        />
-        <p className="text-xs text-gray-400 mt-1">Your coach will share this code with you. It looks like MIC-XXXXXX.</p>
-      </div>
+      <Input
+        id="coach-code"
+        type="text"
+        label="Coach Connection Code"
+        value={code}
+        onChange={(e) => setCode(e.target.value)}
+        placeholder="MIC-XXXXXX"
+        maxLength={10}
+        autoComplete="off"
+        autoCapitalize="characters"
+        className="font-mono"
+        hint="Your coach will share this code with you. It looks like MIC-XXXXXX."
+      />
 
       {error && (
         <p className="text-xs text-rose-600 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/40 rounded-xl px-3 py-2" role="alert">
@@ -89,13 +87,15 @@ export default function CoachConnectForm() {
         Coaches on this platform are not verified fiduciaries. Financial coaching is not regulated investment advice.
       </p>
 
-      <button
+      <Button
         type="submit"
-        disabled={busy || !code.trim() || !captchaToken}
-        className="px-4 py-2 bg-brand-green dark:bg-pine-deep text-white rounded-xl text-sm font-semibold hover:bg-brand-green/90 transition-colors disabled:opacity-50"
+        variant="solid"
+        size="sm"
+        loading={busy}
+        disabled={!code.trim() || !captchaToken}
       >
         {busy ? "Connecting…" : "Connect With My Coach"}
-      </button>
+      </Button>
     </form>
   );
 }

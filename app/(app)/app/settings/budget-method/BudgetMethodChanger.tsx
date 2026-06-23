@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import type { BudgetMethodWire, BudgetMethodChangeResponse } from "@/schemas/api/responses";
+import Button from "@/components/ui/Button";
 
 interface MethodOption {
   method:      BudgetMethodWire;
@@ -71,13 +72,14 @@ export default function BudgetMethodChanger({
 
   if (!open) {
     return (
-      <button
+      <Button
         type="button"
+        variant="solid"
+        size="sm"
         onClick={() => setOpen(true)}
-        className="px-4 py-2 rounded-xl text-sm font-semibold bg-brand-green dark:bg-pine-deep text-white hover:opacity-90 transition-opacity min-h-[40px]"
       >
         Change method
-      </button>
+      </Button>
     );
   }
 
@@ -132,18 +134,20 @@ export default function BudgetMethodChanger({
       )}
 
       <div className="flex flex-wrap items-center gap-3">
-        <button
+        <Button
           type="button"
+          variant="solid"
+          size="sm"
           onClick={handleConfirm}
-          disabled={!selectedOption || submitting}
-          className="px-4 py-2 rounded-xl text-sm font-semibold bg-brand-green dark:bg-pine-deep text-white hover:opacity-90 transition-opacity disabled:opacity-50 min-h-[40px]"
+          loading={submitting}
+          disabled={!selectedOption}
         >
           {submitting
             ? "Switching…"
             : selectedOption
               ? `Switch to ${selectedOption.name}`
               : "Switch method"}
-        </button>
+        </Button>
         <button
           type="button"
           onClick={() => { setOpen(false); setSelected(null); }}

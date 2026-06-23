@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { updateProfile } from "@/app/(app)/actions";
 import { validateRequired, validateHouseholdSize, validateAmount, hasErrors } from "@/lib/form-validation";
+import Input from "@/components/ui/Input";
+import Button from "@/components/ui/Button";
 
 interface Props {
   fullName: string | null;
@@ -124,43 +126,33 @@ export default function SettingsForm({
 
   return (
     <form onSubmit={handleSubmit} className="space-y-5" noValidate aria-label="Profile settings">
-      <div>
-        <label htmlFor="sf-full-name" className={labelCls}>Full Name</label>
-        <input
-          id="sf-full-name"
-          name="full_name"
-          type="text"
-          value={fullNameVal}
-          onChange={e => { setFullNameVal(e.target.value); clearErr("full_name"); }}
-          placeholder="Jane Smith"
-          maxLength={100}
-          autoComplete="name"
-          aria-required="true"
-          aria-describedby={fieldErrors.full_name ? "sf-full-name-err" : undefined}
-          aria-invalid={!!fieldErrors.full_name}
-          className={fieldErrors.full_name ? inputErrCls : inputCls}
-        />
-        {fieldErrors.full_name && <p id="sf-full-name-err" className={errCls} role="alert">{fieldErrors.full_name}</p>}
-      </div>
+      <Input
+        id="sf-full-name"
+        name="full_name"
+        type="text"
+        label="Full Name"
+        value={fullNameVal}
+        onChange={e => { setFullNameVal(e.target.value); clearErr("full_name"); }}
+        placeholder="Jane Smith"
+        maxLength={100}
+        autoComplete="name"
+        aria-required="true"
+        error={fieldErrors.full_name ?? undefined}
+      />
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <div>
-          <label htmlFor="sf-household" className={labelCls}>Household Size</label>
-          <input
-            id="sf-household"
-            name="household_size"
-            type="number"
-            value={householdVal}
-            onChange={e => { setHouseholdVal(e.target.value); clearErr("household_size"); }}
-            min="1"
-            max="20"
-            step="1"
-            placeholder="2"
-            aria-describedby={fieldErrors.household_size ? "sf-household-err" : undefined}
-            aria-invalid={!!fieldErrors.household_size}
-            className={fieldErrors.household_size ? inputErrCls : inputCls}
-          />
-          {fieldErrors.household_size && <p id="sf-household-err" className={errCls} role="alert">{fieldErrors.household_size}</p>}
-        </div>
+        <Input
+          id="sf-household"
+          name="household_size"
+          type="number"
+          label="Household Size"
+          value={householdVal}
+          onChange={e => { setHouseholdVal(e.target.value); clearErr("household_size"); }}
+          min="1"
+          max="20"
+          step="1"
+          placeholder="2"
+          error={fieldErrors.household_size ?? undefined}
+        />
         <div>
           <label htmlFor="sf-income" className={labelCls}>Monthly Take-Home Income</label>
           <MoneyInput
@@ -252,14 +244,14 @@ export default function SettingsForm({
       )}
 
       <div className="flex items-center gap-3 pt-2">
-        <button
+        <Button
           type="submit"
-          disabled={saving}
-          aria-disabled={saving}
-          className="bg-brand-green dark:bg-pine-deep text-white font-semibold text-sm px-6 py-2.5 rounded-xl hover:bg-emerald-800 dark:hover:bg-evergreen transition-colors disabled:opacity-50"
+          variant="solid"
+          size="sm"
+          loading={saving}
         >
           {saving ? "Saving…" : "Save Changes"}
-        </button>
+        </Button>
         {saved && (
           <span className="text-sm text-brand-green font-medium" role="status" aria-live="polite">
             Saved!

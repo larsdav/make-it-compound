@@ -2,6 +2,8 @@
 
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
+import Select from "@/components/ui/Select";
+import Checkbox from "@/components/ui/Checkbox";
 
 /**
  * Notification preferences — the single control surface for every channel.
@@ -154,17 +156,18 @@ export default function NotificationPrefsPanel({ initial }: Props) {
               A warm, coach-toned check-in partway through the month.
             </span>
           </span>
-          <select
-            value={prefs.nudgeFrequency}
-            onChange={(e) => setNudgeFrequency(e.target.value as NotificationPrefs["nudgeFrequency"])}
-            disabled={isPending}
-            aria-label="Budget nudge frequency"
-            className="rounded-lg border border-stone-200 dark:border-white/5 bg-white dark:bg-ink-750 text-sm px-2 py-1.5 text-brand-black dark:text-ink-50 disabled:opacity-50 focus:ring-2 focus:ring-brand-green focus:outline-none"
-          >
-            {NUDGE_OPTIONS.map((o) => (
-              <option key={o.value} value={o.value}>{o.label}</option>
-            ))}
-          </select>
+          <div className="shrink-0 w-44">
+            <Select
+              value={prefs.nudgeFrequency}
+              onChange={(e) => setNudgeFrequency(e.target.value as NotificationPrefs["nudgeFrequency"])}
+              disabled={isPending}
+              aria-label="Budget nudge frequency"
+            >
+              {NUDGE_OPTIONS.map((o) => (
+                <option key={o.value} value={o.value}>{o.label}</option>
+              ))}
+            </Select>
+          </div>
         </div>
       </div>
 
@@ -178,24 +181,15 @@ export default function NotificationPrefsPanel({ initial }: Props) {
           )}
           <div className="space-y-3 mt-2">
             {section.toggles.map((t) => (
-              <label
+              <Checkbox
                 key={t.key}
-                htmlFor={`notif-${t.key}`}
-                className="flex items-start gap-3 cursor-pointer"
-              >
-                <input
-                  id={`notif-${t.key}`}
-                  type="checkbox"
-                  checked={prefs[t.key]}
-                  onChange={() => toggle(t.key)}
-                  disabled={isPending}
-                  className="mt-0.5 h-4 w-4 accent-brand-green cursor-pointer disabled:opacity-50"
-                />
-                <span className="block flex-1">
-                  <span className="block text-sm font-semibold text-brand-black dark:text-ink-50">{t.label}</span>
-                  <span className="block text-xs text-gray-500 dark:text-ink-50/65 mt-0.5">{t.description}</span>
-                </span>
-              </label>
+                id={`notif-${t.key}`}
+                checked={prefs[t.key]}
+                onChange={() => toggle(t.key)}
+                disabled={isPending}
+                label={t.label}
+                description={t.description}
+              />
             ))}
           </div>
         </div>
@@ -218,17 +212,18 @@ export default function NotificationPrefsPanel({ initial }: Props) {
                 : "Turn on “Budget alerts” above to use this."}
             </span>
           </span>
-          <select
-            value={prefs.budgetAlertThresholdPct}
-            onChange={(e) => setBudgetThreshold(Number(e.target.value))}
-            disabled={isPending || !prefs.inappBudgetAlertsEnabled}
-            aria-label="Budget alert threshold"
-            className="rounded-lg border border-stone-200 dark:border-white/5 bg-white dark:bg-ink-750 text-sm px-2 py-1.5 text-brand-black dark:text-ink-50 disabled:opacity-50 focus:ring-2 focus:ring-brand-green focus:outline-none"
-          >
-            {THRESHOLD_OPTIONS.map((o) => (
-              <option key={o.value} value={o.value}>{o.label}</option>
-            ))}
-          </select>
+          <div className="shrink-0 w-44">
+            <Select
+              value={prefs.budgetAlertThresholdPct}
+              onChange={(e) => setBudgetThreshold(Number(e.target.value))}
+              disabled={isPending || !prefs.inappBudgetAlertsEnabled}
+              aria-label="Budget alert threshold"
+            >
+              {THRESHOLD_OPTIONS.map((o) => (
+                <option key={o.value} value={o.value}>{o.label}</option>
+              ))}
+            </Select>
+          </div>
         </div>
       </div>
 

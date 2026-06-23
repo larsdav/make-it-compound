@@ -7,9 +7,8 @@ import {
   type MerchantAutomapActionResult,
 } from "@/app/(app)/_actions/merchant-automap";
 import type { MerchantAutomapListEntry } from "@/lib/budget-methods/merchant-automap";
-
-const inputCls =
-  "px-3 py-2 border border-stone-200 dark:border-white/5 rounded-xl text-sm bg-white dark:bg-ink-750 text-brand-black dark:text-ink-50 focus:outline-none focus:ring-2 focus:ring-brand-green";
+import Input from "@/components/ui/Input";
+import Button from "@/components/ui/Button";
 
 /**
  * Manage which merchants are never auto-categorized — "everything stores"
@@ -64,24 +63,27 @@ export default function MerchantAutomapManager({
   return (
     <div className="rounded-2xl border border-stone-200/70 dark:border-white/8 bg-white dark:bg-ink-800 p-5 space-y-5">
       {/* Add a merchant */}
-      <div className="flex gap-2">
-        <input
-          type="text"
-          value={newMerchant}
-          onChange={(e) => setNewMerchant(e.target.value)}
-          onKeyDown={(e) => { if (e.key === "Enter") add(); }}
-          placeholder="Add a merchant (e.g. Amazon)"
-          className={`${inputCls} flex-1`}
-          aria-label="Merchant to never auto-categorize"
-        />
-        <button
+      <div className="flex gap-2 items-start">
+        <div className="flex-1">
+          <Input
+            type="text"
+            value={newMerchant}
+            onChange={(e) => setNewMerchant(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter") add(); }}
+            placeholder="Add a merchant (e.g. Amazon)"
+            aria-label="Merchant to never auto-categorize"
+          />
+        </div>
+        <Button
           type="button"
+          variant="solid"
+          size="sm"
           onClick={add}
-          disabled={!newMerchant.trim() || pendingKey === "__add__"}
-          className="px-4 py-2 rounded-xl text-sm font-semibold bg-brand-green dark:bg-pine-deep text-white disabled:opacity-50"
+          loading={pendingKey === "__add__"}
+          disabled={!newMerchant.trim()}
         >
           Add
-        </button>
+        </Button>
       </div>
 
       {/* Abstained list */}

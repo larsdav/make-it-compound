@@ -6,6 +6,7 @@ import RecoveryCodesDisplay from "@/components/auth/RecoveryCodesDisplay";
 import { regenerateRecoveryCodesAction } from "./recovery-codes-actions";
 import { removeAuthenticatorAction } from "./mfa-actions";
 import { useFocusTrap } from "@/lib/hooks/useFocusTrap";
+import Button from "@/components/ui/Button";
 
 interface Props {
   enrolled:           boolean;
@@ -201,14 +202,16 @@ export default function MfaPanel({ enrolled, unusedRecoveryCount = 0 }: Props) {
               >
                 Cancel
               </button>
-              <button
+              <Button
                 type="button"
+                variant="solid"
+                size="sm"
+                fullWidth
                 onClick={handleRegenerate}
-                disabled={regenerating}
-                className="flex-1 px-4 py-2.5 rounded-xl bg-brand-green dark:bg-pine-deep text-white text-sm font-semibold hover:bg-emerald-800 dark:hover:bg-evergreen transition-colors disabled:opacity-50"
+                loading={regenerating}
               >
                 {regenerating ? "Generating…" : "Yes, regenerate"}
-              </button>
+              </Button>
             </div>
           </div>
         </div>
@@ -239,14 +242,16 @@ export default function MfaPanel({ enrolled, unusedRecoveryCount = 0 }: Props) {
               >
                 Cancel
               </button>
-              <button
+              <Button
                 type="button"
+                variant="solid"
+                size="sm"
+                fullWidth
                 onClick={handleReplace}
-                disabled={isPending}
-                className="flex-1 px-4 py-2.5 rounded-xl bg-brand-green dark:bg-pine-deep text-white text-sm font-semibold hover:bg-emerald-800 dark:hover:bg-evergreen transition-colors disabled:opacity-50"
+                loading={isPending}
               >
                 {isPending ? "Removing…" : "Yes, replace"}
-              </button>
+              </Button>
             </div>
           </div>
         </div>
