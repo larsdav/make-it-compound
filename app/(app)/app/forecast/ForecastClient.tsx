@@ -7,6 +7,7 @@ import { createPlannedEvent, deletePlannedEvent } from "./actions";
 import PageShell from "@/components/app/PageShell";
 import PageHeader from "@/components/app/PageHeader";
 import Button from "@/components/ui/Button";
+import Card from "@/components/ui/Card";
 import Alert from "@/components/ui/Alert";
 import Input from "@/components/ui/Input";
 import Select from "@/components/ui/Select";
@@ -302,9 +303,10 @@ export function ForecastClient({ payload }: { payload: ForecastPayload }) {
               const hasNarrative = (isLow || isNegative) && narratives[week.startDate];
 
               return (
-                <div
+                <Card
                   key={week.startDate}
-                  className={`bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm overflow-hidden ${isPast ? "opacity-50" : ""}`}
+                  bordered
+                  className={`overflow-hidden ${isPast ? "opacity-50" : ""}`}
                 >
                   {/* Week header — wrap-friendly on mobile */}
                   <div className="flex items-center justify-between px-4 sm:px-5 py-3 border-b border-stone-100 dark:border-white/8 flex-wrap gap-2">
@@ -452,7 +454,7 @@ export function ForecastClient({ payload }: { payload: ForecastPayload }) {
                       No bills or income expected
                     </p>
                   )}
-                </div>
+                </Card>
               );
             })}
           </div>
@@ -501,10 +503,10 @@ function SummaryCard({ label, value, tone, negative }: {
 }) {
   const cls = negative ? "text-rose-600" : tone === "emerald" ? "text-emerald-600" : "text-brand-black dark:text-ink-50";
   return (
-    <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm px-4 sm:px-5 py-3 sm:py-4">
+    <Card bordered className="px-4 sm:px-5 py-3 sm:py-4">
       <p className="text-[10px] sm:text-xs text-gray-500 dark:text-ink-50/65 mb-1 leading-tight">{label}</p>
       <p className={`text-base sm:text-xl font-bold ${cls}`}>{value}</p>
-    </div>
+    </Card>
   );
 }
 
@@ -879,7 +881,7 @@ function PlanEventModal({ onClose, existing, onDelete }: {
 
 function EmptyState() {
   return (
-    <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-8 sm:p-12 text-center">
+    <Card bordered className="p-8 sm:p-12 text-center">
       <div className="text-4xl sm:text-5xl mb-4" aria-hidden="true">🔮</div>
       <h2 className="text-lg font-bold text-brand-black dark:text-ink-50 mb-2">
         Your forecast is just getting started
@@ -896,6 +898,6 @@ function EmptyState() {
           Add a subscription manually
         </Link>
       </div>
-    </div>
+    </Card>
   );
 }

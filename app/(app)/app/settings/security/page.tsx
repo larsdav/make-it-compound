@@ -7,6 +7,7 @@ import MfaPanel from "../MfaPanel";
 import SessionsPanel from "../SessionsPanel";
 import PasswordPanel from "../PasswordPanel";
 import { getActiveSessionsForCurrentUser } from "../sessions-actions";
+import Card from "@/components/ui/Card";
 
 export const metadata: Metadata = {
   title: "Security",
@@ -20,7 +21,7 @@ export default async function SecuritySettingsPage() {
 
   return (
     <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-0 space-y-6">
-      <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm dark:shadow-none p-6 space-y-6">
+      <Card bordered className="p-6 space-y-6">
         <h2 className="text-sm font-bold text-brand-black dark:text-ink-50">Security</h2>
         <Suspense fallback={<Skeleton />}>
           <MfaSection />
@@ -35,7 +36,7 @@ export default async function SecuritySettingsPage() {
             <SessionsSection />
           </Suspense>
         </div>
-      </div>
+      </Card>
     </div>
   );
 }

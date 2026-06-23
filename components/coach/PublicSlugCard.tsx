@@ -16,6 +16,7 @@ import { toast } from "sonner";
 import { claimSlug, releaseSlug } from "@/app/(coach)/coach/settings/slug.actions";
 import { validateSlug, SLUG_MIN_LENGTH, SLUG_MAX_LENGTH } from "@/lib/coach/slug";
 import Button from "@/components/ui/Button";
+import Card from "@/components/ui/Card";
 
 interface Props {
   initialSlug: string | null;
@@ -71,7 +72,7 @@ export default function PublicSlugCard({ initialSlug, siteUrl }: Props) {
   }
 
   return (
-    <section className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-6">
+    <Card bordered className="p-6">
       <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-1">
         Public Page
       </h2>
@@ -150,6 +151,6 @@ export default function PublicSlugCard({ initialSlug, siteUrl }: Props) {
           </Button>
         </div>
       </form>
-    </section>
+    </Card>
   );
 }

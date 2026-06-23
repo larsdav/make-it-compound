@@ -7,6 +7,7 @@ import { createCategory, updateCategory, archiveCategory } from "@/app/(app)/act
 import Input from "@/components/ui/Input";
 import Button from "@/components/ui/Button";
 import Alert from "@/components/ui/Alert";
+import Card from "@/components/ui/Card";
 
 interface Category {
   id: string;
@@ -329,7 +330,7 @@ export default function CategoriesManager({ categories }: { categories: Category
   return (
     <div className="space-y-4">
       {/* Active categories */}
-      <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm dark:shadow-none overflow-hidden">
+      <Card bordered className="overflow-hidden">
         <div className="px-6 py-4 border-b border-stone-100 dark:border-white/8 flex items-center justify-between">
           <h2 className="text-sm font-bold text-brand-black dark:text-ink-50">Active Categories</h2>
           <button
@@ -403,11 +404,11 @@ export default function CategoriesManager({ categories }: { categories: Category
             ))}
           </div>
         )}
-      </div>
+      </Card>
 
       {/* Archived categories */}
       {archived.length > 0 && (
-        <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm dark:shadow-none overflow-hidden">
+        <Card bordered className="overflow-hidden">
           <button
             type="button"
             onClick={() => setShowArchived(v => !v)}
@@ -446,7 +447,7 @@ export default function CategoriesManager({ categories }: { categories: Category
               ))}
             </div>
           )}
-        </div>
+        </Card>
       )}
     </div>
   );

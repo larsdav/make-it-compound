@@ -6,6 +6,7 @@ import {
   ComposedChart, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
   LineChart, Line, Legend, Cell, ReferenceLine,
 } from "recharts";
+import Card from "@/components/ui/Card";
 
 interface CashFlowRow    { month: string; income: number; expense: number; net: number; }
 interface CategoryRow    { name: string; icon: string; color: string; total: number; }
@@ -70,7 +71,7 @@ export default function SpendingCharts({ cashFlow, yoyCashFlow, topCategories, t
     <div className="space-y-8">
 
       {/* ── Cash flow bar chart ── */}
-      <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm dark:shadow-none p-6">
+      <Card bordered className="p-6">
         <div className="flex items-center justify-between mb-5">
           <h2
             className="text-sm font-bold text-gray-500 dark:text-ink-50/65 uppercase tracking-widest cursor-help"
@@ -100,10 +101,10 @@ export default function SpendingCharts({ cashFlow, yoyCashFlow, topCategories, t
             {showYoY && <Line dataKey="yoyIncome"  name="Income (last yr)"   stroke={BRAND_GREEN} strokeWidth={1.5} strokeDasharray="5 3" dot={false} />}
           </ComposedChart>
         </ResponsiveContainer>
-      </div>
+      </Card>
 
       {/* ── Top spending categories (this month) ── */}
-      <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm dark:shadow-none p-6">
+      <Card bordered className="p-6">
         <h2
           className="text-sm font-bold text-gray-500 dark:text-ink-50/65 uppercase tracking-widest mb-5 cursor-help"
           title="Sum of expense transactions in the current calendar month, grouped by category and sorted highest first. Income categories (paycheck, refunds) are excluded. Top 10 shown."
@@ -136,11 +137,11 @@ export default function SpendingCharts({ cashFlow, yoyCashFlow, topCategories, t
             })}
           </div>
         )}
-      </div>
+      </Card>
 
       {/* ── Month-over-month trend (top 5 categories) ── */}
       {top5Cats.length > 0 && (
-        <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm dark:shadow-none p-6">
+        <Card bordered className="p-6">
           <h2
             className="text-sm font-bold text-gray-500 dark:text-ink-50/65 uppercase tracking-widest mb-5 cursor-help"
             title="Month-by-month spend for your 5 highest-spending categories (this month's top 5, plotted backward across the last 6 months). Lets you spot which categories are creeping up over time."
@@ -160,11 +161,11 @@ export default function SpendingCharts({ cashFlow, yoyCashFlow, topCategories, t
               ))}
             </LineChart>
           </ResponsiveContainer>
-        </div>
+        </Card>
       )}
 
       {/* ── Savings Rate by month ── */}
-      <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm dark:shadow-none p-6">
+      <Card bordered className="p-6">
         <div className="flex items-start justify-between mb-5">
           <h2
             className="text-sm font-bold text-gray-500 dark:text-ink-50/65 uppercase tracking-widest cursor-help"
@@ -245,10 +246,10 @@ export default function SpendingCharts({ cashFlow, yoyCashFlow, topCategories, t
         <p className="text-xs text-gray-500 dark:text-ink-50/65 mt-3">
           Headline is your blended rate across the window (total saved ÷ total earned), so a single big month — a home repair, an annual bill — doesn’t define your whole picture. The gold line marks that average; bars are each month on its own. 20%+ is generally considered healthy.
         </p>
-      </div>
+      </Card>
 
       {/* ── Average monthly spend per category ── */}
-      <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm dark:shadow-none p-6">
+      <Card bordered className="p-6">
         <h2
           className="text-sm font-bold text-gray-500 dark:text-ink-50/65 uppercase tracking-widest mb-5 cursor-help"
           title="Total expense per category over the last 6 months, divided by 6 to get the monthly average. Use this to set realistic budget amounts — your actual baseline, not a guess."
@@ -272,7 +273,7 @@ export default function SpendingCharts({ cashFlow, yoyCashFlow, topCategories, t
             </BarChart>
           </ResponsiveContainer>
         )}
-      </div>
+      </Card>
 
     </div>
   );

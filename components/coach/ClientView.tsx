@@ -8,6 +8,7 @@ import ClientSnapshotPdfButton from "./ClientSnapshotPdfButton";
 import ClientTransactions from "./ClientTransactions";
 import Alert from "@/components/ui/Alert";
 import Heading from "@/components/ui/Heading";
+import Card from "@/components/ui/Card";
 
 /**
  * Read-only client view shared by:
@@ -380,21 +381,21 @@ export default async function ClientView({ customerId, backHref, backLabel, isAd
       </header>
 
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4 mb-10">
-        <div className="bg-white dark:bg-ink-800 rounded-2xl p-5 shadow-sm">
+        <Card className="p-5">
           <p className="text-xs font-semibold text-gray-500 dark:text-ink-50/65 uppercase tracking-wider mb-2">Assets</p>
           <p className="text-2xl font-bold text-brand-black dark:text-ink-50 tabular-nums">{fmtWhole(totalAssets)}</p>
-        </div>
-        <div className="bg-white dark:bg-ink-800 rounded-2xl p-5 shadow-sm">
+        </Card>
+        <Card className="p-5">
           <p className="text-xs font-semibold text-gray-500 dark:text-ink-50/65 uppercase tracking-wider mb-2">Debt</p>
           <p className="text-2xl font-bold text-brand-black dark:text-ink-50 tabular-nums">{fmtWhole(totalDebt)}</p>
-        </div>
-        <div className="bg-white dark:bg-ink-800 rounded-2xl p-5 shadow-sm">
+        </Card>
+        <Card className="p-5">
           <p className="text-xs font-semibold text-gray-500 dark:text-ink-50/65 uppercase tracking-wider mb-2">
             Income · {now.toLocaleDateString("en-US", { month: "short" })}
           </p>
           <p className="text-2xl font-bold text-brand-black dark:text-ink-50 tabular-nums">{fmtWhole(incomeCents)}</p>
-        </div>
-        <div className="bg-white dark:bg-ink-800 rounded-2xl p-5 shadow-sm">
+        </Card>
+        <Card className="p-5">
           <p className="text-xs font-semibold text-gray-500 dark:text-ink-50/65 uppercase tracking-wider mb-2">
             Spent · {now.toLocaleDateString("en-US", { month: "short" })}
           </p>
@@ -406,8 +407,8 @@ export default async function ClientView({ customerId, backHref, backLabel, isAd
               {fmtWhole(incomeCents - expenseCents)} {incomeCents >= expenseCents ? "left" : "over"}
             </p>
           )}
-        </div>
-        <div className="bg-white dark:bg-ink-800 rounded-2xl p-5 shadow-sm">
+        </Card>
+        <Card className="p-5">
           <p className="text-xs font-semibold text-gray-500 dark:text-ink-50/65 uppercase tracking-wider mb-2">Savings Rate</p>
           <p className={`text-2xl font-bold tabular-nums ${
             savingsRatePct === null ? "text-gray-500 dark:text-ink-50/65" :
@@ -417,7 +418,7 @@ export default async function ClientView({ customerId, backHref, backLabel, isAd
             {savingsRatePct === null ? "—" : `${savingsRatePct}%`}
           </p>
           <p className="text-xs text-gray-500 dark:text-ink-50/65 mt-1">This Month</p>
-        </div>
+        </Card>
       </div>
 
       {/* ── Cash-flow trend (6 months) ── */}
@@ -459,7 +460,7 @@ export default async function ClientView({ customerId, backHref, backLabel, isAd
         <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-3">
           Budget vs. Actual — {now.toLocaleDateString("en-US", { month: "long" })}
         </h2>
-        <div className="bg-white dark:bg-ink-800 rounded-2xl p-6 shadow-sm">
+        <Card className="p-6">
           {budgetVsActual.length === 0 ? (
             <p className="px-2 py-6 text-sm text-gray-500 dark:text-ink-50/65 text-center">
               No budget or spending recorded this month yet.
@@ -492,13 +493,13 @@ export default async function ClientView({ customerId, backHref, backLabel, isAd
               })}
             </ul>
           )}
-        </div>
+        </Card>
       </section>
 
       {/* ── Goals — visible to coach so on-track conversations are data-driven. ── */}
       <section className="mb-10" aria-label="Client savings goals">
         <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-3">Goals</h2>
-        <div className="bg-white dark:bg-ink-800 rounded-2xl overflow-hidden shadow-sm">
+        <Card className="overflow-hidden">
           {goalsWithProgress.length === 0 ? (
             <p className="px-6 py-8 text-sm text-gray-500 dark:text-ink-50/65 text-center">
               No active goals.{" "}
@@ -562,12 +563,12 @@ export default async function ClientView({ customerId, backHref, backLabel, isAd
               })}
             </ul>
           )}
-        </div>
+        </Card>
       </section>
 
       <section className="mb-10">
         <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-3">Accounts</h2>
-        <div className="bg-white dark:bg-ink-800 rounded-2xl overflow-hidden shadow-sm overflow-x-auto">
+        <Card className="overflow-hidden overflow-x-auto">
           {accounts.length === 0 ? (
             <p className="px-6 py-8 text-sm text-gray-500 dark:text-ink-50/65 text-center">No accounts connected yet.</p>
           ) : (
@@ -586,7 +587,7 @@ export default async function ClientView({ customerId, backHref, backLabel, isAd
               </tbody>
             </table>
           )}
-        </div>
+        </Card>
       </section>
 
       <ClientTransactions

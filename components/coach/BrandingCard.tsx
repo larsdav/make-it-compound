@@ -19,6 +19,7 @@ import BrandLogoUpload from "@/components/coach/BrandLogoUpload";
 import { COACH_PLAN_BY_KEY } from "@/lib/coach/plans";
 import Input from "@/components/ui/Input";
 import Button from "@/components/ui/Button";
+import Card from "@/components/ui/Card";
 
 interface Props {
   isPro:          boolean;
@@ -45,7 +46,7 @@ export default function BrandingCard({ isPro, initialTagline, initialLogoKey }: 
   }
 
   return (
-    <section className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-6">
+    <Card bordered className="p-6">
       <header className="flex items-baseline justify-between mb-1">
         <h2 className="text-sm font-bold text-brand-black dark:text-ink-50">White-Label Branding</h2>
         <span className={`text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full ${
@@ -99,6 +100,6 @@ export default function BrandingCard({ isPro, initialTagline, initialLogoKey }: 
           </div>
         )}
       </form>
-    </section>
+    </Card>
   );
 }

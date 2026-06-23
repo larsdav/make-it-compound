@@ -6,6 +6,8 @@ import { createAdminClient } from "@/lib/auth/admin";
 import { getEnvAsync } from "@/lib/cf-context";
 import { listConnectedCustomers } from "@/lib/coach/access";
 import Heading from "@/components/ui/Heading";
+import Card from "@/components/ui/Card";
+import TextLink from "@/components/ui/TextLink";
 
 export const metadata: Metadata = {
   title: "Admin · My clients",
@@ -61,13 +63,13 @@ export default async function AdminClientsPage() {
       </header>
 
       {customers.length === 0 ? (
-        <div className="bg-white dark:bg-ink-800 rounded-2xl p-10 text-center">
+        <Card shadow={false} className="p-10 text-center">
           <p className="text-gray-500 dark:text-ink-50/65">
             No clients yet. Share your code so a customer can connect via their settings page.
           </p>
-        </div>
+        </Card>
       ) : (
-        <div className="bg-white dark:bg-ink-800 rounded-2xl overflow-hidden shadow-sm">
+        <Card className="overflow-hidden">
           <div className="overflow-x-auto">
           <table className="w-full min-w-[520px]">
             <thead className="bg-stone-50 dark:bg-ink-750">
@@ -85,19 +87,19 @@ export default async function AdminClientsPage() {
                   <td className="px-6 py-4 text-sm text-gray-500">{emailMap.get(c.customerId) ?? "—"}</td>
                   <td className="px-6 py-4 text-sm text-gray-500">{formatDate(c.connectedAt)}</td>
                   <td className="px-6 py-4 text-right">
-                    <Link
+                    <TextLink
                       href={`/admin/clients/${c.customerId}`}
-                      className="text-sm font-semibold text-brand-green hover:text-brand-gold transition-colors"
+                      className="text-sm font-semibold"
                     >
                       View →
-                    </Link>
+                    </TextLink>
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
           </div>
-        </div>
+        </Card>
       )}
 
       <p className="mt-6 text-xs text-gray-400">

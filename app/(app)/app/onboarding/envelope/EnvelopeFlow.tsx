@@ -21,11 +21,12 @@ import { ENVELOPE_DEFAULT_ENVELOPES } from "@/lib/budget-methods/defaults";
 import { CUSTOM_COLOR_RAMPS } from "@/lib/budget-methods/types";
 import type { EnvelopeSetupStateResponse } from "@/schemas/api/responses";
 import Button from "@/components/ui/Button";
+import Card from "@/components/ui/Card";
 import Heading from "@/components/ui/Heading";
 
 const STEPS = ["Accounts", "Income", "Envelopes", "Summary"] as const;
 
-const cardCls   = "w-full max-w-2xl bg-white dark:bg-ink-800 rounded-2xl shadow-sm border border-stone-200/70 dark:border-white/8 p-6 sm:p-8";
+const cardCls   = "w-full max-w-2xl p-6 sm:p-8";
 const inputCls  = "w-full px-3 py-2.5 border border-stone-200 dark:border-white/5 rounded-xl text-sm text-brand-black dark:text-ink-50 dark:bg-ink-750 focus:outline-none focus:ring-2 focus:ring-brand-green";
 const labelCls  = "block text-xs font-semibold text-gray-500 dark:text-ink-50/65 uppercase tracking-wider mb-1.5";
 const secondaryBtnCls = "px-4 py-2.5 rounded-xl border border-stone-200 dark:border-white/8 text-sm font-semibold text-gray-600 dark:text-ink-50/80 hover:border-brand-green min-h-[44px]";
@@ -210,7 +211,7 @@ export default function EnvelopeFlow({
   }
 
   return (
-    <div className={cardCls}>
+    <Card bordered className={cardCls}>
       {/* Step indicator */}
       <ol className="flex items-center gap-1.5 mb-8" aria-label="Setup progress">
         {STEPS.map((label, i) => (
@@ -407,6 +408,6 @@ export default function EnvelopeFlow({
           </div>
         </div>
       )}
-    </div>
+    </Card>
   );
 }

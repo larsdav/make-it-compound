@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { toast } from "sonner";
 import Select from "@/components/ui/Select";
+import Card from "@/components/ui/Card";
 
 interface Category {
   id:      string;
@@ -41,7 +42,7 @@ export default function TaxCategoryEditor({ categories, taxLineLabels }: Props) 
   const untagged = cats.filter((c) => c.taxLine === null);
 
   return (
-    <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm overflow-hidden">
+    <Card bordered className="overflow-hidden">
       <button
         onClick={() => setOpen((v) => !v)}
         className="w-full flex items-center justify-between px-5 py-4 text-left"
@@ -98,7 +99,7 @@ export default function TaxCategoryEditor({ categories, taxLineLabels }: Props) 
           )}
         </div>
       )}
-    </div>
+    </Card>
   );
 }
 

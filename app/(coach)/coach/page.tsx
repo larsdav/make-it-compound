@@ -16,6 +16,7 @@ import CoachOnboardingChecklist from "@/components/coach/CoachOnboardingChecklis
 import PageShell from "@/components/app/PageShell";
 import PageHeader from "@/components/app/PageHeader";
 import Alert from "@/components/ui/Alert";
+import Card from "@/components/ui/Card";
 
 export const metadata: Metadata = {
   title: "Coach · Dashboard",
@@ -287,7 +288,7 @@ export default async function CoachDashboardPage() {
       )}
 
       {enrichedRows.length === 0 ? (
-        <div className="bg-white dark:bg-ink-800 rounded-2xl p-10 text-center">
+        <Card shadow={false} className="p-10 text-center">
           <h2 className="text-lg font-bold text-brand-black dark:text-ink-50 mb-2">
             Ready to bring on your first client?
           </h2>
@@ -307,7 +308,7 @@ export default async function CoachDashboardPage() {
           >
             Invite a client
           </Link>
-        </div>
+        </Card>
       ) : (
         <ClientsTable rows={enrichedRows} />
       )}
@@ -318,10 +319,10 @@ export default async function CoachDashboardPage() {
 function Stat({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: "warn" }) {
   const v = tone === "warn" ? "text-amber-600" : "text-brand-black dark:text-ink-50";
   return (
-    <div className="bg-white dark:bg-ink-800 rounded-2xl p-5 shadow-sm">
+    <Card className="p-5">
       <p className="text-xs font-semibold text-gray-500 dark:text-ink-50/65 uppercase tracking-wider mb-2">{label}</p>
       <p className={`text-2xl font-bold ${v}`}>{value}</p>
       {sub && <p className="text-xs text-gray-500 dark:text-ink-50/65 mt-1">{sub}</p>}
-    </div>
+    </Card>
   );
 }

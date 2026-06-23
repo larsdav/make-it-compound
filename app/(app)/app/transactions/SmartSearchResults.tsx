@@ -15,6 +15,7 @@
 import { useEffect, useState } from "react";
 import { BUDGET_METHOD_INFO } from "@/lib/budget-methods/types";
 import type { TransactionSearchResponse, TransactionSearchResult } from "@/schemas/api/responses";
+import Card from "@/components/ui/Card";
 
 function fmt(cents: number) {
   return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(Math.abs(cents) / 100);
@@ -51,7 +52,7 @@ export default function SmartSearchResults({ query }: { query: string }) {
   const results = fetched.results;
 
   return (
-    <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm dark:shadow-none mb-4 overflow-hidden">
+    <Card bordered className="mb-4 overflow-hidden">
       <div className="px-5 pt-4 pb-2 flex items-center gap-2">
         <span aria-hidden="true" className="text-base">✨</span>
         <h2 className="text-sm font-bold text-brand-black dark:text-ink-50">Smart Matches</h2>
@@ -85,6 +86,6 @@ export default function SmartSearchResults({ query }: { query: string }) {
           </li>
         ))}
       </ul>
-    </div>
+    </Card>
   );
 }

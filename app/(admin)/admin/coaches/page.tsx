@@ -3,6 +3,8 @@ import Link from "next/link";
 import { createAdminClient } from "@/lib/auth/admin";
 import { listAllCoaches, pendingApplicationCount } from "@/lib/coach/access";
 import Heading from "@/components/ui/Heading";
+import Card from "@/components/ui/Card";
+import TextLink from "@/components/ui/TextLink";
 
 export const metadata: Metadata = {
   title: "Admin · Coaches",
@@ -48,7 +50,7 @@ export default async function AdminCoachesPage() {
         )}
       </header>
 
-      <div className="bg-white dark:bg-ink-800 rounded-2xl overflow-hidden shadow-sm">
+      <Card className="overflow-hidden">
         <div className="overflow-x-auto">
         <table className="w-full min-w-[800px]">
           <thead className="bg-stone-50 dark:bg-ink-750">
@@ -78,12 +80,12 @@ export default async function AdminCoachesPage() {
                 <td className="px-6 py-4 text-sm text-right font-semibold text-brand-black dark:text-ink-50">{c.clientCount}</td>
                 <td className="px-6 py-4 text-sm text-gray-500">{formatDate(c.lastActiveAt)}</td>
                 <td className="px-6 py-4 text-right">
-                  <Link
+                  <TextLink
                     href={`/admin/coaches/${c.id}`}
-                    className="text-sm font-semibold text-brand-green hover:text-brand-gold transition-colors"
+                    className="text-sm font-semibold"
                   >
                     View →
-                  </Link>
+                  </TextLink>
                 </td>
               </tr>
             ))}
@@ -93,7 +95,7 @@ export default async function AdminCoachesPage() {
           </tbody>
         </table>
         </div>
-      </div>
+      </Card>
     </div>
   );
 }

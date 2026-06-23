@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ARTICLES, articleBySlug, articlesByCategory } from "../_articles";
 import Heading from "@/components/ui/Heading";
+import TextLink from "@/components/ui/TextLink";
 
 interface PageProps {
   params: Promise<{ slug: string }>;
@@ -38,12 +39,9 @@ export default async function HelpArticlePage({ params }: PageProps) {
     <div className="bg-brand-cream min-h-screen">
       <div className="bg-white border-b border-stone-200">
         <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-          <Link
-            href="/help"
-            className="text-brand-green text-sm font-medium hover:text-brand-gold transition-colors mb-3 inline-block"
-          >
+          <TextLink href="/help" className="text-sm mb-3 inline-block">
             ← All articles
-          </Link>
+          </TextLink>
           <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-2">
             {article.category}
           </p>

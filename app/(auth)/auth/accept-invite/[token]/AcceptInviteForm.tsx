@@ -8,6 +8,7 @@ import Checkbox from "@/components/ui/Checkbox";
 import Button from "@/components/ui/Button";
 import Alert from "@/components/ui/Alert";
 import Heading from "@/components/ui/Heading";
+import TextLink from "@/components/ui/TextLink";
 
 /**
  * Coach client / household invite acceptance — magic-link flow.
@@ -123,13 +124,13 @@ export default function AcceptInviteForm({
             label={
               <>
                 I agree to the{" "}
-                <a href="/terms" target="_blank" rel="noopener noreferrer" className="text-brand-green hover:text-brand-gold transition-colors font-medium">
+                <TextLink href="/terms" external>
                   Terms &amp; Conditions
-                </a>{" "}
+                </TextLink>{" "}
                 and{" "}
-                <a href="/privacy" target="_blank" rel="noopener noreferrer" className="text-brand-green hover:text-brand-gold transition-colors font-medium">
+                <TextLink href="/privacy" external>
                   Privacy Policy
-                </a>
+                </TextLink>
                 , including the use of Plaid to connect bank accounts and storage of my financial data.
               </>
             }

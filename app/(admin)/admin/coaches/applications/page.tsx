@@ -6,6 +6,8 @@ import { BUDGET_METHOD_INFO, BUDGET_METHODS, type BudgetMethod } from "@/lib/bud
 import { adminApproveCoach, adminRejectCoach } from "./actions";
 import Button from "@/components/ui/Button";
 import Heading from "@/components/ui/Heading";
+import Card from "@/components/ui/Card";
+import TextLink from "@/components/ui/TextLink";
 
 export const metadata: Metadata = {
   title: "Admin · Coach Applications",
@@ -67,13 +69,13 @@ export default async function CoachApplicationsPage() {
       <section className="mb-14">
         <h2 className="text-lg font-bold text-brand-black dark:text-ink-50 mb-4">Pending Review</h2>
         {pending.length === 0 ? (
-          <div className="bg-white dark:bg-ink-800 rounded-2xl shadow-sm px-6 py-10 text-center text-sm text-gray-500">
+          <Card className="px-6 py-10 text-center text-sm text-gray-500">
             No pending applications.
-          </div>
+          </Card>
         ) : (
           <div className="space-y-4">
             {pending.map((app) => (
-              <div key={app.id} className="bg-white dark:bg-ink-800 rounded-2xl shadow-sm p-6">
+              <Card key={app.id} className="p-6">
                 <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-4">
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 mb-1">
@@ -147,7 +149,7 @@ export default async function CoachApplicationsPage() {
                     </Link>
                   </div>
                 </div>
-              </div>
+              </Card>
             ))}
           </div>
         )}
@@ -157,7 +159,7 @@ export default async function CoachApplicationsPage() {
       {rejected.length > 0 && (
         <section>
           <h2 className="text-lg font-bold text-brand-black dark:text-ink-50 mb-4">Previously Rejected</h2>
-          <div className="bg-white dark:bg-ink-800 rounded-2xl overflow-hidden shadow-sm">
+          <Card className="overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full min-w-[640px] text-sm">
                 <thead className="bg-stone-50 dark:bg-ink-750 text-xs uppercase tracking-wider text-gray-500">
@@ -175,19 +177,19 @@ export default async function CoachApplicationsPage() {
                       <td className="px-6 py-3 text-gray-500">{app.email ?? "—"}</td>
                       <td className="px-6 py-3 text-gray-500">{formatDate(app.submittedAt)}</td>
                       <td className="px-6 py-3 text-right">
-                        <Link
+                        <TextLink
                           href={`/admin/coaches/${app.id}`}
-                          className="text-sm font-semibold text-brand-green hover:text-brand-gold"
+                          className="text-sm font-semibold"
                         >
                           View →
-                        </Link>
+                        </TextLink>
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-          </div>
+          </Card>
         </section>
       )}
     </div>

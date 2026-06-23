@@ -5,6 +5,7 @@ import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
 import { BUDGET_METHODS, BUDGET_METHOD_INFO, type BudgetMethod } from "@/lib/budget-methods/types";
 import Heading from "@/components/ui/Heading";
+import Card from "@/components/ui/Card";
 import CheckoutButtons from "../settings/billing/CheckoutButtons";
 
 export const metadata: Metadata = {
@@ -80,12 +81,12 @@ export default async function ReactivatePage() {
         )}
       </div>
 
-      <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-6">
+      <Card bordered className="p-6">
         <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-4">
           Pick a Plan to Reactivate
         </h2>
         <CheckoutButtons />
-      </div>
+      </Card>
 
       <p className="text-center text-sm text-gray-500 dark:text-ink-50/65">
         Questions about your account?{" "}

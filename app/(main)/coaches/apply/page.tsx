@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import ApplyForm from "./ApplyForm";
+import TextLink from "@/components/ui/TextLink";
 import { signupsEnabled } from "@/lib/signups";
 
 export const metadata: Metadata = {
@@ -25,12 +25,9 @@ export default function CoachApplyPage() {
             We&apos;re finishing launch preparations and aren&apos;t accepting new
             coach applications just yet. Check back shortly — we&apos;d love to have you.
           </p>
-          <Link
-            href="/for-coaches"
-            className="mt-8 inline-block text-brand-green hover:text-brand-gold transition-colors font-medium"
-          >
+          <TextLink href="/for-coaches" className="mt-8 inline-block">
             See what Compound offers coaches →
-          </Link>
+          </TextLink>
         </div>
       </section>
     );

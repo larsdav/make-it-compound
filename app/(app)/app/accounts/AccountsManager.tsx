@@ -16,6 +16,7 @@ import Input from "@/components/ui/Input";
 import Select from "@/components/ui/Select";
 import Button from "@/components/ui/Button";
 import Alert from "@/components/ui/Alert";
+import Card from "@/components/ui/Card";
 
 // react-plaid-link is ~490 KB minified. Keep it out of the /app/accounts
 // initial bundle so LCP isn't paying for a chunk that only fires when the
@@ -576,7 +577,7 @@ export default function AccountsManager({
 
       {/* Empty state */}
       {accounts.length === 0 && !showAdd && (
-        <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm dark:shadow-none p-10 text-center">
+        <Card bordered className="p-10 text-center">
           <div className="w-14 h-14 rounded-2xl bg-brand-green/10 text-brand-green flex items-center justify-center mx-auto mb-4 text-2xl" aria-hidden="true">🏦</div>
           <p className="text-sm font-semibold text-brand-black dark:text-ink-50 mb-1">No accounts yet</p>
           <p className="text-xs text-gray-500 dark:text-ink-50/65 mb-5 max-w-xs mx-auto">
@@ -594,14 +595,14 @@ export default function AccountsManager({
               <span className="text-lg leading-none" aria-hidden="true">+</span> Add Manually
             </button>
           </div>
-        </div>
+        </Card>
       )}
 
       {/* ── Add action bar (TOP) ──────────────────────────────────────────
           All three "add" entry points live together, above the account
           list, so the primary actions are immediately discoverable. */}
       {accounts.length > 0 && !formOpen && (
-        <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm dark:shadow-none p-4">
+        <Card bordered className="p-4">
           <div className="flex flex-wrap items-center gap-2">
             <PlaidLinkButton
               label="Connect a Bank"
@@ -675,12 +676,12 @@ export default function AccountsManager({
               </div>
             );
           })()}
-        </div>
+        </Card>
       )}
 
       {/* Add form — rendered near the top so the user doesn't scroll. */}
       {showAdd && (
-        <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm dark:shadow-none p-4">
+        <Card bordered className="p-4">
           <p className="text-sm font-semibold text-brand-black dark:text-ink-50 mb-3">
             {addInitial?.type === "investment" ? "Add Investment Account" : "Add Manual Account"}
           </p>
@@ -697,7 +698,7 @@ export default function AccountsManager({
             fieldErrors={addFieldErrors}
             onChange={field => setAddFieldErrors(f => ({ ...f, [field]: null }))}
           />
-        </div>
+        </Card>
       )}
 
       {/* Grouping toggle */}
@@ -741,7 +742,7 @@ export default function AccountsManager({
         const typeMeta = groupBy === "type" ? TYPE_GROUPS.find((t) => t.label === groupKey) : undefined;
 
         return (
-          <div key={groupKey} className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm dark:shadow-none overflow-hidden">
+          <Card key={groupKey} bordered className="overflow-hidden">
             <div className="flex items-center justify-between px-6 py-4 border-b border-stone-100 dark:border-white/8 gap-3">
               <div className="flex items-center gap-3 min-w-0">
                 <div className="w-9 h-9 rounded-xl bg-brand-green/10 text-brand-green flex items-center justify-center font-bold text-sm shrink-0" aria-hidden="true">
@@ -989,7 +990,7 @@ export default function AccountsManager({
                 </div>
               ))}
             </div>
-          </div>
+          </Card>
         );
       })}
 

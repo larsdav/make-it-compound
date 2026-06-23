@@ -10,6 +10,7 @@ import ShareButtons from "@/components/blog/ShareButtons";
 import JsonLd from "@/components/seo/JsonLd";
 import TableOfContents, { type TocEntry } from "@/components/blog/TableOfContents";
 import NewsletterSignup from "@/components/marketing/NewsletterSignup";
+import TextLink from "@/components/ui/TextLink";
 import { SITE_URL } from "@/lib/constants";
 import { TRIAL_DAYS } from "@/schemas/domain/subscription";
 
@@ -399,12 +400,9 @@ export default async function BlogPost({
               {/* Share + back */}
               <div className="mt-12 pt-8 border-t border-stone-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
                 <ShareButtons url={postUrl} title={post.title} />
-                <Link
-                  href="/blog"
-                  className="text-brand-green font-semibold text-sm hover:text-brand-gold transition-colors"
-                >
+                <TextLink href="/blog" className="font-semibold text-sm">
                   ← Back to all posts
-                </Link>
+                </TextLink>
               </div>
             </article>
 

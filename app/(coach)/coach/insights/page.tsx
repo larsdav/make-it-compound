@@ -5,6 +5,7 @@ import { createClient } from "@/lib/auth/server";
 import { getCoachInsights } from "@/lib/coach/insights";
 import HelpHint from "@/components/ui/HelpHint";
 import Alert from "@/components/ui/Alert";
+import Card from "@/components/ui/Card";
 import PageShell from "@/components/app/PageShell";
 import PageHeader from "@/components/app/PageHeader";
 import { fmtCentsRound } from "@/lib/format";
@@ -59,14 +60,14 @@ export default async function CoachInsightsPage() {
       />
 
       {insights.totalClients === 0 ? (
-        <div className="bg-white dark:bg-ink-800 rounded-2xl p-10 text-center">
+        <Card shadow={false} className="p-10 text-center">
           <p className="text-gray-500 dark:text-ink-50/65 mb-4">
             You haven&apos;t connected any clients yet.
           </p>
           <Link href="/coach/invite" className="inline-block px-4 py-2 rounded-lg bg-brand-green dark:bg-pine-deep text-white text-sm font-semibold hover:bg-brand-green/85">
             Invite Your First Client
           </Link>
-        </div>
+        </Card>
       ) : (
         <>
           {/* Headline stat grid — responsive: 2-up on mobile, 4-up on desktop */}
@@ -101,7 +102,7 @@ export default async function CoachInsightsPage() {
           </div>
 
           {/* Budget health histogram */}
-          <section className="bg-white dark:bg-ink-800 rounded-2xl p-6 mb-6">
+          <Card shadow={false} className="p-6 mb-6">
             <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-1">
               Budget Health
             </h2>
@@ -126,7 +127,7 @@ export default async function CoachInsightsPage() {
                 />
               </div>
             )}
-          </section>
+          </Card>
 
           {/* Re-auth alerts (high-priority, full width) */}
           {insights.clientsNeedingReauth > 0 && (
@@ -149,7 +150,7 @@ export default async function CoachInsightsPage() {
 
           {/* Top merchants across all clients */}
           {insights.topMerchantsAcrossClients.length > 0 && (
-            <section className="bg-white dark:bg-ink-800 rounded-2xl p-6">
+            <Card shadow={false} className="p-6">
               <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-1">
                 Top Merchants This Month
               </h2>
@@ -168,7 +169,7 @@ export default async function CoachInsightsPage() {
                   </li>
                 ))}
               </ul>
-            </section>
+            </Card>
           )}
         </>
       )}

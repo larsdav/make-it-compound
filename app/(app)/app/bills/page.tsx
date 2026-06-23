@@ -12,6 +12,8 @@ import BillFeedbackButton from "./BillFeedbackButton";
 import PageShell from "@/components/app/PageShell";
 import PageHeader from "@/components/app/PageHeader";
 import Alert from "@/components/ui/Alert";
+import Card from "@/components/ui/Card";
+import TextLink from "@/components/ui/TextLink";
 import { computePlanAheadBillsCoverage } from "@/lib/budget-methods/plan-ahead/bills-coverage";
 
 export const metadata: Metadata = {
@@ -333,9 +335,9 @@ export default async function BillsPage() {
         description={
           <>
             Expected billing dates for your recurring expenses.{" "}
-            <Link href="/app/subscriptions" className="text-brand-green hover:text-brand-gold underline-offset-2 hover:underline">
+            <TextLink href="/app/subscriptions" className="underline-offset-2 hover:underline">
               Manage subscriptions →
-            </Link>
+            </TextLink>
           </>
         }
       />
@@ -386,13 +388,13 @@ export default async function BillsPage() {
       )}
 
       {!hasData ? (
-        <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-10 text-center">
+        <Card bordered className="p-10 text-center">
           <div className="w-14 h-14 rounded-2xl bg-stone-100 dark:bg-ink-750 flex items-center justify-center mx-auto mb-4 text-2xl">📅</div>
           <p className="text-sm font-semibold text-brand-black dark:text-ink-50 mb-1">No recurring bills yet</p>
           <p className="text-xs text-gray-500 dark:text-ink-50/65 max-w-xs mx-auto">
             We auto-detect bills from 3+ months of transaction history. Once a few subscriptions or utilities show a pattern, they&apos;ll appear here.
           </p>
-        </div>
+        </Card>
       ) : (
         <>
           {/* Next-7-days callout */}
@@ -458,7 +460,7 @@ export default async function BillsPage() {
                   </div>
                 </div>
 
-                <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm dark:shadow-none p-3 sm:p-4">
+                <Card bordered className="p-3 sm:p-4">
                   {/* Weekday header */}
                   <div className="grid grid-cols-7 gap-1 mb-1">
                     {weekdayLabels.map((w, i) => (
@@ -600,7 +602,7 @@ export default async function BillsPage() {
                       })}
                     </div>
                   </details>
-                </div>
+                </Card>
               </section>
             );
           })()}
@@ -614,7 +616,7 @@ export default async function BillsPage() {
                   {fmtCents(totalCents)} <span className="font-normal">total</span>
                 </p>
               </div>
-              <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm dark:shadow-none divide-y divide-stone-50 dark:divide-white/8">
+              <Card bordered className="divide-y divide-stone-50 dark:divide-white/8">
                 {entries.map((e) => {
                   const bill = bills.find(b => b.merchant === e.merchant);
                   return (
@@ -650,7 +652,7 @@ export default async function BillsPage() {
                     </div>
                   );
                 })}
-              </div>
+              </Card>
             </section>
           ))}
 

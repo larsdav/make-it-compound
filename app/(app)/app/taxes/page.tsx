@@ -13,6 +13,7 @@ import PageShell from "@/components/app/PageShell";
 import Heading from "@/components/ui/Heading";
 import PageHeader from "@/components/app/PageHeader";
 import Alert from "@/components/ui/Alert";
+import Card from "@/components/ui/Card";
 import {
   getTaxInputs, defaultTaxYear, availableTaxYears,
   standardDeductionCents, saltCapCents,
@@ -368,16 +369,16 @@ export default async function TaxesPage({
             </DeductionCard>
           )}
 
-          <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm px-4 sm:px-5 py-3.5 flex items-center justify-between">
+          <Card bordered className="px-4 sm:px-5 py-3.5 flex items-center justify-between">
             <span className="text-sm font-bold text-brand-black dark:text-ink-50">Total Itemized</span>
             <span className="text-base font-bold text-brand-black dark:text-ink-50">{fmt(itemizedTotal)}</span>
-          </div>
+          </Card>
         </div>
       )}
 
       {/* Above-the-line: student loan interest */}
       {studentLoanRaw > 0 && (
-        <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-4 sm:p-5">
+        <Card bordered className="p-4 sm:p-5">
           <p className="text-xs font-bold text-sky-700 dark:text-sky-300 uppercase tracking-wider mb-1">Above-the-line adjustment</p>
           <h3 className="text-sm font-bold text-brand-black dark:text-ink-50">Student Loan Interest (1098-E)</h3>
           <p className="text-xs text-gray-500 dark:text-ink-50/65 mt-0.5">
@@ -390,12 +391,12 @@ export default async function TaxesPage({
             </span>
             <span className="text-lg font-bold text-brand-black dark:text-ink-50">{fmt(studentLoanApplied)}</span>
           </div>
-        </div>
+        </Card>
       )}
 
       {/* Self-employed: Schedule C + estimated taxes */}
       {(inputs.scheduleCGrossCents || inputs.quarterlyPaidCents) && (
-        <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-4 sm:p-5 space-y-3">
+        <Card bordered className="p-4 sm:p-5 space-y-3">
           <h3 className="text-sm font-bold text-brand-black dark:text-ink-50">Self-Employed</h3>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {inputs.scheduleCGrossCents !== null && (
@@ -411,7 +412,7 @@ export default async function TaxesPage({
           {drillByLine.business_expense && drillByLine.business_expense.length > 0 && (
             <DrillDown rows={drillByLine.business_expense} />
           )}
-        </div>
+        </Card>
       )}
 
       {/* Category tax-line editor (charitable/medical/SALT/business/etc) */}
@@ -428,14 +429,14 @@ export default async function TaxesPage({
 
       {/* Empty state — no inputs AND no tagged categories */}
       {!hasItemizedData && !inputs.filingStatus && Object.keys(byTaxLine).length === 0 && (
-        <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-6 sm:p-8 text-center space-y-3">
+        <Card bordered className="p-6 sm:p-8 text-center space-y-3">
           <div className="text-3xl">📋</div>
           <p className="text-sm text-brand-black dark:text-ink-50 font-semibold">Start your {taxYear} summary</p>
           <p className="text-xs text-gray-500 dark:text-ink-50/65 max-w-sm mx-auto">
             Open the &ldquo;Your {taxYear} numbers&rdquo; panel above to enter your filing status and 1098s, then tag
             categories like Charity, Medical, or State Taxes as deductible.
           </p>
-        </div>
+        </Card>
       )}
 
       {/* CPA-ready export */}
@@ -475,7 +476,7 @@ function DeductionCard({
   children?:   React.ReactNode;
 }) {
   return (
-    <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm overflow-hidden">
+    <Card bordered className="overflow-hidden">
       <div className="flex items-start justify-between gap-3 px-4 sm:px-5 py-3.5 border-b border-stone-100 dark:border-white/8">
         <div className="min-w-0 flex-1">
           <h3 className="text-sm font-semibold text-brand-black dark:text-ink-50 truncate">{title}</h3>
@@ -493,7 +494,7 @@ function DeductionCard({
         </div>
       </div>
       {children}
-    </div>
+    </Card>
   );
 }
 

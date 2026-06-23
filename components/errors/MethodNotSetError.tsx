@@ -1,4 +1,5 @@
 import Link from "next/link";
+import Card from "@/components/ui/Card";
 
 /**
  * METHOD_NOT_SET (Gap 7) — shown when a surface needs a resolved budget
@@ -16,7 +17,7 @@ export default function MethodNotSetError({
   reason?: "no_method" | "partner_view";
 }) {
   return (
-    <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-8 text-center max-w-xl mx-auto">
+    <Card bordered className="p-8 text-center max-w-xl mx-auto">
       <div className="w-12 h-12 rounded-2xl bg-brand-green/10 text-brand-green dark:text-emerald-400 flex items-center justify-center mx-auto mb-4">
         <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M12 4.5v15m7.5-7.5h-15" />
@@ -38,6 +39,6 @@ export default function MethodNotSetError({
           Set up my budget
         </Link>
       )}
-    </div>
+    </Card>
   );
 }

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { createAdminClient } from "@/lib/auth/admin";
 import { getEnvAsync } from "@/lib/cf-context";
 import Heading from "@/components/ui/Heading";
+import Card from "@/components/ui/Card";
 import { AiOptOutToggle } from "./AiOptOutToggle";
 
 export const metadata: Metadata = {
@@ -54,7 +55,7 @@ export default async function AdminUsersPage() {
         <p className="text-sm text-gray-500 mt-2">{profiles.length} accounts</p>
       </header>
 
-      <div className="bg-white dark:bg-ink-800 rounded-2xl overflow-hidden shadow-sm">
+      <Card className="overflow-hidden">
         <div className="overflow-x-auto">
         <table className="w-full min-w-[700px] text-sm">
           <thead className="bg-stone-50 dark:bg-ink-750 text-xs uppercase tracking-wider text-gray-500">
@@ -87,7 +88,7 @@ export default async function AdminUsersPage() {
           </tbody>
         </table>
         </div>
-      </div>
+      </Card>
 
       <p className="mt-6 text-xs text-gray-400">
         To view a user&apos;s data, first establish a coach connection from your settings → coach page, then visit <Link href="/coach" className="text-brand-green hover:underline">/coach</Link>.

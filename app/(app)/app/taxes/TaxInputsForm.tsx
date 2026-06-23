@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { FILING_STATUS_LABELS, type FilingStatus } from "@/lib/tax/inputs";
 import Button from "@/components/ui/Button";
 import Select from "@/components/ui/Select";
+import Card from "@/components/ui/Card";
 
 interface Props {
   taxYear:                       number;
@@ -66,7 +67,7 @@ export default function TaxInputsForm(initial: Props) {
   }
 
   return (
-    <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm overflow-hidden">
+    <Card bordered className="overflow-hidden">
       <button
         onClick={() => setOpen((v) => !v)}
         className="w-full flex items-center justify-between px-4 sm:px-5 py-4 text-left"
@@ -150,7 +151,7 @@ export default function TaxInputsForm(initial: Props) {
           </div>
         </div>
       )}
-    </div>
+    </Card>
   );
 }
 

@@ -17,6 +17,7 @@ import {
 import Input from "@/components/ui/Input";
 import Textarea from "@/components/ui/Textarea";
 import Button from "@/components/ui/Button";
+import Card from "@/components/ui/Card";
 
 interface Props {
   customerId:         string;
@@ -68,7 +69,7 @@ export default function AssignmentsPanel({ customerId, initialAssignments, readO
   const visible = items.filter((i) => i.status !== "dismissed");
 
   return (
-    <section className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200 dark:border-white/8 p-5">
+    <Card bordered shadow={false} className="p-5">
       <header className="flex items-center justify-between mb-3">
         <h3 className="text-sm font-bold text-brand-black dark:text-ink-50">Homework</h3>
         {!readOnly && !composing && (
@@ -169,6 +170,6 @@ export default function AssignmentsPanel({ customerId, initialAssignments, readO
           ))}
         </ul>
       )}
-    </section>
+    </Card>
   );
 }

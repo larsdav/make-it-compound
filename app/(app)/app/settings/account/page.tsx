@@ -5,6 +5,7 @@ import { getRequestUser } from "@/lib/auth/request-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import SettingsForm from "../SettingsForm";
 import AvatarUpload from "@/components/app/AvatarUpload";
+import Card from "@/components/ui/Card";
 
 export const metadata: Metadata = {
   title: "Account",
@@ -38,7 +39,7 @@ export default async function AccountSettingsPage() {
 
   return (
     <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-0 space-y-6">
-      <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm dark:shadow-none p-6">
+      <Card bordered className="p-6">
         <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-5">Profile</h2>
         <div className="mb-5 pb-5 border-b border-stone-100 dark:border-white/8">
           <p className="text-xs font-semibold text-gray-600 dark:text-ink-50/65 uppercase tracking-wider mb-2">Picture</p>
@@ -62,10 +63,10 @@ export default async function AccountSettingsPage() {
           grossIncomeCents={profile?.gross_income_cents ?? null}
           email={user.email ?? ""}
         />
-      </div>
+      </Card>
 
       {profile?.role === "customer" && (
-        <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm dark:shadow-none p-6 flex items-center justify-between gap-4">
+        <Card bordered className="p-6 flex items-center justify-between gap-4">
           <div>
             <p className="text-sm font-semibold text-brand-black dark:text-ink-50">Are You a Financial Coach?</p>
             <p className="text-xs text-gray-500 dark:text-ink-50/65 mt-0.5">
@@ -78,7 +79,7 @@ export default async function AccountSettingsPage() {
           >
             Apply for Compound for Coaches →
           </Link>
-        </div>
+        </Card>
       )}
     </div>
   );

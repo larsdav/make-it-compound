@@ -11,6 +11,7 @@ import Input from "@/components/ui/Input";
 import Select from "@/components/ui/Select";
 import Button from "@/components/ui/Button";
 import Alert from "@/components/ui/Alert";
+import Card from "@/components/ui/Card";
 import {
   createTransaction,
   bulkUpdateTransactionCategory,
@@ -333,7 +334,7 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
         </Alert>
       )}
       {showAddForm && accounts.length > 0 && (
-        <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm dark:shadow-none p-5 mb-4 border border-brand-green/20">
+        <Card bordered className="p-5 mb-4 border border-brand-green/20">
           <h3 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-4">Add Transaction</h3>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
@@ -443,7 +444,7 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
               {addSaving ? "Saving…" : "Add Transaction"}
             </Button>
           </div>
-        </div>
+        </Card>
       )}
 
       {/* Bulk action bar */}
@@ -520,7 +521,7 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
               )}
             </div>
 
-            <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm dark:shadow-none divide-y divide-stone-50 dark:divide-white/8 overflow-hidden">
+            <Card bordered className="divide-y divide-stone-50 dark:divide-white/8 overflow-hidden">
               {grouped[date]!.map(t => (
                 <div key={t.id} className={`flex items-stretch ${selectMode ? "pr-0" : ""}`}>
                   {selectMode && (
@@ -567,7 +568,7 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
                   </div>
                 </div>
               ))}
-            </div>
+            </Card>
           </div>
           );
         })}

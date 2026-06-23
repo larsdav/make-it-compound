@@ -10,6 +10,8 @@ import { COACH_PLAN_DISPLAY } from "@/lib/coach/billing";
 import type { CoachSubscriptionPlan, SubscriptionStatus } from "@/lib/types/db";
 import Heading from "@/components/ui/Heading";
 import Button from "@/components/ui/Button";
+import Card from "@/components/ui/Card";
+import TextLink from "@/components/ui/TextLink";
 
 export const metadata: Metadata = {
   title: "Admin · Coach Detail",
@@ -193,7 +195,7 @@ export default async function AdminCoachDetailPage({
 
       {/* Credential + review actions for pending/rejected applicants */}
       {coachProfile && (coachProfile.application_status === "pending" || coachProfile.application_status === "rejected") && (
-        <section className="mb-8 bg-white dark:bg-ink-800 rounded-2xl shadow-sm p-6">
+        <Card className="mb-8 p-6">
           <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-4">Application &amp; Review</h2>
           <dl className="text-sm mb-6 space-y-4">
             <div>
@@ -254,7 +256,7 @@ export default async function AdminCoachDetailPage({
               </details>
             </div>
           )}
-        </section>
+        </Card>
       )}
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-10">
@@ -265,7 +267,7 @@ export default async function AdminCoachDetailPage({
       </div>
 
       {coachProfile && (coachProfile.bio || coachProfile.specialties.length > 0 || coachProfile.website) && (
-        <section className="mb-8 bg-white dark:bg-ink-800 rounded-2xl shadow-sm p-6">
+        <Card className="mb-8 p-6">
           <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-3">Public Profile</h2>
           {coachProfile.bio && <p className="text-sm text-gray-600 dark:text-ink-50/80 mb-3 whitespace-pre-wrap">{coachProfile.bio}</p>}
           {coachProfile.website && (
@@ -280,11 +282,11 @@ export default async function AdminCoachDetailPage({
               ))}
             </div>
           )}
-        </section>
+        </Card>
       )}
 
       {subscription && (
-        <section className="mb-8 bg-white dark:bg-ink-800 rounded-2xl shadow-sm p-6">
+        <Card className="mb-8 p-6">
           <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-3">Subscription</h2>
           <dl className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
             <KV label="Plan"           value={subscription.plan ? `${COACH_PLAN_DISPLAY[subscription.plan].name} · $${COACH_PLAN_DISPLAY[subscription.plan].priceUsd}/mo` : "—"} />
@@ -294,11 +296,11 @@ export default async function AdminCoachDetailPage({
             <KV label="Covers Clients" value={subscription.covers_client_subscriptions ? "yes" : "no"} />
             <KV label="Started"        value={formatDate(subscription.created_at)} />
           </dl>
-        </section>
+        </Card>
       )}
 
       <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-3">Connected Clients</h2>
-      <div className="bg-white dark:bg-ink-800 rounded-2xl overflow-hidden shadow-sm">
+      <Card className="overflow-hidden">
         {customers.length === 0 ? (
           <p className="px-6 py-8 text-sm text-gray-500 text-center">No active clients.</p>
         ) : (
@@ -317,12 +319,12 @@ export default async function AdminCoachDetailPage({
                   <td className="px-6 py-3 text-brand-black dark:text-ink-50">{c.fullName ?? "(no name set)"}</td>
                   <td className="px-6 py-3 text-gray-500">{formatDate(c.connectedAt)}</td>
                   <td className="px-6 py-3 text-right">
-                    <Link
+                    <TextLink
                       href={`/admin/clients/${c.customerId}`}
-                      className="text-sm font-semibold text-brand-green hover:text-brand-gold transition-colors"
+                      className="text-sm font-semibold"
                     >
                       View →
-                    </Link>
+                    </TextLink>
                   </td>
                 </tr>
               ))}
@@ -330,18 +332,18 @@ export default async function AdminCoachDetailPage({
           </table>
           </div>
         )}
-      </div>
+      </Card>
     </div>
   );
 }
 
 function Stat({ label, value, sub }: { label: string; value: string; sub?: string }) {
   return (
-    <div className="bg-white dark:bg-ink-800 rounded-2xl p-5 shadow-sm">
+    <Card className="p-5">
       <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">{label}</p>
       <p className="text-xl font-bold text-brand-black dark:text-ink-50">{value}</p>
       {sub && <p className="text-xs text-gray-400 mt-1">{sub}</p>}
-    </div>
+    </Card>
   );
 }
 

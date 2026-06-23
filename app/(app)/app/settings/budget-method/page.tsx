@@ -11,6 +11,7 @@ import Heading from "@/components/ui/Heading";
 import CoachManagedMethod from "@/components/errors/CoachManagedMethod";
 import MethodNotSetError from "@/components/errors/MethodNotSetError";
 import BudgetMethodChanger from "./BudgetMethodChanger";
+import Card from "@/components/ui/Card";
 
 export const metadata: Metadata = {
   title: "Budget Method",
@@ -78,7 +79,7 @@ export default async function BudgetMethodSettingsPage() {
       {!hasSetup ? (
         <MethodNotSetError reason={view.isPartnerView ? "partner_view" : "no_method"} />
       ) : (
-      <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-6">
+      <Card bordered className="p-6">
           <>
             <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">Current Method</p>
             <p className="text-lg font-bold text-brand-black dark:text-ink-50">
@@ -119,7 +120,7 @@ export default async function BudgetMethodSettingsPage() {
               )}
             </div>
           </>
-      </div>
+      </Card>
       )}
     </div>
   );

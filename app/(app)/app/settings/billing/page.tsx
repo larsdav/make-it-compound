@@ -13,6 +13,7 @@ import { AnnualUpsellBanner } from "@/components/app/AnnualUpsellBanner";
 import { getUserHousehold, getHouseholdMembers } from "@/lib/household";
 import { getSponsorshipForClient } from "@/lib/coach/sponsorship";
 import Alert from "@/components/ui/Alert";
+import Card from "@/components/ui/Card";
 
 export const metadata: Metadata = {
   title: "Billing",
@@ -92,7 +93,7 @@ export default async function BillingPage({
           <Heading level={2}>Billing &amp; Subscription</Heading>
         </div>
 
-        <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-6">
+        <Card bordered className="p-6">
           <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-2">
             Included with your Make It Compound coaching plan
           </h2>
@@ -108,7 +109,7 @@ export default async function BillingPage({
           >
             Go to coach billing →
           </Link>
-        </div>
+        </Card>
 
         <div className="bg-stone-50 dark:bg-ink-750/40 border border-stone-200 dark:border-white/5 rounded-2xl p-6">
           <h3 className="text-sm font-semibold text-brand-black dark:text-ink-50 mb-1">
@@ -139,7 +140,7 @@ export default async function BillingPage({
           <Heading level={2}>Billing &amp; Subscription</Heading>
         </div>
 
-        <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-6">
+        <Card bordered className="p-6">
           <div className="flex items-center justify-between mb-2">
             <h2 className="text-sm font-bold text-brand-black dark:text-ink-50">
               Covered by your coach
@@ -154,7 +155,7 @@ export default async function BillingPage({
             pay here. If the sponsorship ever ends you&apos;ll keep access for
             14 days and can subscribe individually any time.
           </p>
-        </div>
+        </Card>
       </div>
     );
   }
@@ -188,7 +189,7 @@ export default async function BillingPage({
           <Heading level={2}>Billing &amp; Subscription</Heading>
         </div>
 
-        <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-6">
+        <Card bordered className="p-6">
           <div className="flex items-center justify-between mb-2">
             <h2 className="text-sm font-bold text-brand-black dark:text-ink-50">
               Covered by your household
@@ -218,7 +219,7 @@ export default async function BillingPage({
               <BillingPortalButton />
             </div>
           )}
-        </div>
+        </Card>
 
         <div className="bg-stone-50 dark:bg-ink-750/40 border border-stone-200 dark:border-white/5 rounded-2xl p-6">
           <h3 className="text-sm font-semibold text-brand-black dark:text-ink-50 mb-1">
@@ -337,7 +338,7 @@ export default async function BillingPage({
       )}
 
       {/* Current plan */}
-      <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-6">
+      <Card bordered className="p-6">
         <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-4">Current Plan</h2>
         {sub ? (
           <dl className="text-sm space-y-2">
@@ -379,10 +380,10 @@ export default async function BillingPage({
         ) : (
           <p className="text-sm text-gray-500 dark:text-ink-50/65">No subscription on file.</p>
         )}
-      </div>
+      </Card>
 
       {/* Action */}
-      <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-6">
+      <Card bordered className="p-6">
         {needsCheckout ? (
           <>
             <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-3">
@@ -428,7 +429,7 @@ export default async function BillingPage({
             )}
           </>
         )}
-      </div>
+      </Card>
     </div>
   );
 }

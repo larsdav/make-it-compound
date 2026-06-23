@@ -14,6 +14,7 @@ import { useEffect, useState } from "react";
 import { fetchJson } from "@/lib/fetch-json";
 import { useFocusTrap } from "@/lib/hooks/useFocusTrap";
 import Button from "@/components/ui/Button";
+import Card from "@/components/ui/Card";
 
 interface Components {
   spendingVsBudget:    number;
@@ -92,7 +93,7 @@ export function BudgetHealthScore({ initialData }: { initialData?: Payload }) {
 
   return (
     <>
-      <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-5 sm:p-6 h-full flex flex-col">
+      <Card bordered className="p-5 sm:p-6 h-full flex flex-col">
         <div className="flex items-start gap-4 sm:gap-5 flex-1 min-h-0">
           <button
             type="button"
@@ -142,7 +143,7 @@ export function BudgetHealthScore({ initialData }: { initialData?: Payload }) {
             </button>
           </div>
         </div>
-      </div>
+      </Card>
 
       {expanded && (
         <HealthScoreModal
@@ -290,7 +291,7 @@ function EmptyStateWithCompute({ onComputed }: { onComputed: () => void }) {
   }
 
   return (
-    <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-5 sm:p-6 h-full min-h-[200px] flex flex-col items-center justify-center text-center">
+    <Card bordered className="p-5 sm:p-6 h-full min-h-[200px] flex flex-col items-center justify-center text-center">
       <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 uppercase tracking-wider mb-1">Budget Health Score</h2>
       <p className="text-sm text-gray-500 dark:text-ink-50/65 mb-4 max-w-xs">
         Your weekly score lands every Monday morning. Want it now? Calculate the current week on demand.
@@ -308,6 +309,6 @@ function EmptyStateWithCompute({ onComputed }: { onComputed: () => void }) {
       {error && (
         <p className="text-xs text-rose-600 dark:text-rose-400 mt-3" role="alert">{error}</p>
       )}
-    </div>
+    </Card>
   );
 }

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { getEnvAsync } from "@/lib/cf-context";
 import { revokeOrphan, dismissOrphan } from "./actions";
 import Heading from "@/components/ui/Heading";
+import Card from "@/components/ui/Card";
 
 export const metadata: Metadata = {
   title: "Admin · Orphaned Plaid Items",
@@ -73,7 +74,7 @@ export default async function OrphanedItemsPage() {
         </p>
       </header>
 
-      <section className="bg-white dark:bg-ink-800 rounded-2xl shadow-sm overflow-hidden">
+      <Card className="overflow-hidden">
         <div className="overflow-x-auto">
         <table className="w-full min-w-[560px] text-sm">
           <thead className="bg-stone-50 dark:bg-ink-750 text-xs uppercase tracking-wider text-gray-500">
@@ -128,7 +129,7 @@ export default async function OrphanedItemsPage() {
           </tbody>
         </table>
         </div>
-      </section>
+      </Card>
     </div>
   );
 }

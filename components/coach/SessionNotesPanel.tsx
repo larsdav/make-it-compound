@@ -7,6 +7,7 @@
 
 import Link from "next/link";
 import type { SessionNoteRow } from "@/lib/coach/session-notes";
+import Card from "@/components/ui/Card";
 
 interface Props {
   coachId:      string;
@@ -20,7 +21,7 @@ function formatDate(iso: string): string {
 
 export default function SessionNotesPanel({ clientId, initialNotes }: Props) {
   return (
-    <section className="bg-white dark:bg-ink-800 rounded-2xl p-5 shadow-sm">
+    <Card className="p-5">
       <header className="flex items-baseline justify-between mb-3">
         <h2 className="text-sm font-bold text-brand-black dark:text-ink-50">Session Notes</h2>
         <Link href={`/coach/clients/${clientId}/notes`} className="text-xs text-brand-green dark:text-emerald-400 underline">
@@ -41,6 +42,6 @@ export default function SessionNotesPanel({ clientId, initialNotes }: Props) {
           ))}
         </ul>
       )}
-    </section>
+    </Card>
   );
 }

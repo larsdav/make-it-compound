@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { createAdminClient } from "@/lib/auth/admin";
 import { getEnvAsync } from "@/lib/cf-context";
 import Heading from "@/components/ui/Heading";
+import Card from "@/components/ui/Card";
 
 export const metadata: Metadata = {
   title: "Admin · Subscriptions",
@@ -66,7 +67,7 @@ export default async function AdminSubscriptionsPage() {
         ))}
       </div>
 
-      <div className="bg-white dark:bg-ink-800 rounded-2xl overflow-hidden shadow-sm">
+      <Card className="overflow-hidden">
         <div className="overflow-x-auto">
         <table className="w-full min-w-[640px] text-sm">
           <thead className="bg-stone-50 dark:bg-ink-750 text-xs uppercase tracking-wider text-gray-500">
@@ -97,7 +98,7 @@ export default async function AdminSubscriptionsPage() {
           </tbody>
         </table>
         </div>
-      </div>
+      </Card>
     </div>
   );
 }

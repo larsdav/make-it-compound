@@ -16,6 +16,7 @@ import { resolveDebtBalanceCents, calcDebtPayoff } from "@/lib/debts";
 import LedgerHistory from "@/components/app/LedgerHistory";
 import AutoLinkPanel from "@/components/app/AutoLinkPanel";
 import Button from "@/components/ui/Button";
+import Card from "@/components/ui/Card";
 import Alert from "@/components/ui/Alert";
 import type { TransactionLink } from "@/lib/transaction-links";
 
@@ -779,7 +780,7 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
         )}
 
         {goals.length === 0 && !showAddGoal ? (
-          <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm dark:shadow-none p-10 text-center">
+          <Card bordered className="p-10 text-center">
             <div className="w-14 h-14 rounded-2xl bg-brand-green/10 text-brand-green flex items-center justify-center mx-auto mb-4 text-2xl" aria-hidden="true">🎯</div>
             <p className="text-sm font-semibold text-brand-black dark:text-ink-50 mb-1">No goals yet</p>
             <p className="text-xs text-gray-500 dark:text-ink-50/65 mb-5 max-w-xs mx-auto">
@@ -793,7 +794,7 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
             >
               Add your first goal
             </Button>
-          </div>
+          </Card>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {goals.map(g => {
@@ -831,7 +832,7 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
               }
 
               return (
-                <div key={g.id} className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm dark:shadow-none p-6 flex flex-col gap-4">
+                <Card key={g.id} bordered className="p-6 flex flex-col gap-4">
                   <div className="flex items-start justify-between">
                     <div>
                       <p className="font-bold text-brand-black dark:text-ink-50">{g.name}</p>
@@ -928,7 +929,7 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
                       )}
                     </div>
                   )}
-                </div>
+                </Card>
               );
             })}
           </div>
@@ -971,7 +972,7 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
         )}
 
         {debts.length === 0 && !showAddDebt ? (
-          <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm dark:shadow-none p-10 text-center">
+          <Card bordered className="p-10 text-center">
             <div className="w-14 h-14 rounded-2xl bg-rose-50 dark:bg-rose-950/40 text-rose-500 dark:text-rose-400 flex items-center justify-center mx-auto mb-4 text-2xl" aria-hidden="true">💳</div>
             <p className="text-sm font-semibold text-brand-black dark:text-ink-50 mb-1">No debts tracked</p>
             <p className="text-xs text-gray-500 dark:text-ink-50/65 mb-5 max-w-xs mx-auto">
@@ -985,9 +986,9 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
             >
               Add a debt
             </Button>
-          </div>
+          </Card>
         ) : (
-          <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm dark:shadow-none divide-y divide-stone-100 dark:divide-white/8 overflow-hidden">
+          <Card bordered className="divide-y divide-stone-100 dark:divide-white/8 overflow-hidden">
             {debts.map(d => {
               // Linked debts track the live account balance; non-linked use
               // the stored balance (maintained by the edit form + /pay).
@@ -1207,7 +1208,7 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
                 </div>
               );
             })}
-          </div>
+          </Card>
         )}
       </section>
     </div>

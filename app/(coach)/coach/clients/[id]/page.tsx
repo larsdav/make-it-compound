@@ -22,6 +22,7 @@ import SponsorshipPanel from "@/components/coach/SponsorshipPanel";
 import { getSeatUsage, isSponsoredByCoach } from "@/lib/coach/sponsorship";
 import AssignmentsPanel from "@/components/coach/AssignmentsPanel";
 import SessionNavBar from "@/components/coach/SessionNavBar";
+import Card from "@/components/ui/Card";
 import { listAssignmentsForCoach } from "@/lib/coach/assignments";
 
 export const metadata: Metadata = {
@@ -144,9 +145,9 @@ export default async function CoachClientPage({
         )}
 
         {access.isAdminBypass ? (
-          <div className="bg-white dark:bg-ink-800 rounded-2xl p-6 shadow-sm text-sm text-gray-500">
+          <Card className="p-6 text-sm text-gray-500">
             Session notes hidden — admin bypass does not include the owning coach&apos;s private notes.
-          </div>
+          </Card>
         ) : (
           <SessionNotesPanel
             coachId={user.id}

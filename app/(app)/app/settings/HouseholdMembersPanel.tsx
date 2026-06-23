@@ -16,6 +16,7 @@ import type { HouseholdMember } from "@/lib/household";
 import UserAvatar from "@/components/app/UserAvatar";
 import Input from "@/components/ui/Input";
 import Button from "@/components/ui/Button";
+import Card from "@/components/ui/Card";
 
 interface Props {
   currentUserId: string;
@@ -83,7 +84,7 @@ export function HouseholdMembersPanel({ currentUserId, isOwner, members }: Props
   const others = memberList.filter((m) => m.id !== currentUserId);
 
   return (
-    <section className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm dark:shadow-none p-6">
+    <Card bordered className="p-6">
       <h2 className="text-lg font-bold text-brand-black dark:text-ink-50 mb-1">Household Members</h2>
       <p className="text-sm text-gray-500 dark:text-ink-50/65 mb-5">
         Invite your partner or spouse so you both see the same budgets, goals, and account balances.
@@ -194,6 +195,6 @@ export function HouseholdMembersPanel({ currentUserId, isOwner, members }: Props
       ) : (
         <p className="text-xs text-gray-400">Household is full (max 5 members).</p>
       )}
-    </section>
+    </Card>
   );
 }

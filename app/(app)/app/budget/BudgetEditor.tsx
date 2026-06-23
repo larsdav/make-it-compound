@@ -13,6 +13,7 @@ import InlineAmount from "./InlineAmount";
 import BudgetRowMenu from "./BudgetRowMenu";
 import Button from "@/components/ui/Button";
 import Alert from "@/components/ui/Alert";
+import Card from "@/components/ui/Card";
 
 type BudgetRow = {
   id: string;
@@ -153,7 +154,7 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
       {/* First-time empty state. Explains the mental model + points at the add
           form below. Hidden once any category is added. */}
       {noBudgetsYet && (
-        <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm dark:shadow-none px-6 py-7 text-center">
+        <Card bordered className="px-6 py-7 text-center">
           <div className="w-14 h-14 rounded-2xl bg-brand-green/10 text-brand-green flex items-center justify-center mx-auto mb-4 text-2xl" aria-hidden="true">📊</div>
           <p className="text-base font-semibold text-brand-black dark:text-ink-50 mb-1">No budget for {new Date(monthStart + "T12:00:00").toLocaleDateString("en-US", { month: "long" })} yet</p>
           <p className="text-sm text-gray-500 dark:text-ink-50/65 mb-5 max-w-md mx-auto leading-relaxed">
@@ -176,7 +177,7 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
           <p className="text-xs text-gray-500 dark:text-ink-50/65 mt-3">
             …or use <span className="font-medium">Copy last month</span> below if you already had one.
           </p>
-        </div>
+        </Card>
       )}
 
       {/* Income section. The "ready to assign" reframe lives in the
@@ -184,7 +185,7 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
           unassigned-income figure can't disagree with itself. Each expected
           amount is tap-to-edit in place. */}
       {(incomeBudgets.length > 0 || unbudgetedIncomeCats.length > 0) && (
-        <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm dark:shadow-none overflow-hidden">
+        <Card bordered className="overflow-hidden">
           <div className="flex items-center justify-between px-6 py-3.5 bg-emerald-50 dark:bg-emerald-950/30 border-b border-emerald-100 dark:border-emerald-900/40">
             <p className="text-xs font-bold text-emerald-700 dark:text-emerald-400 uppercase tracking-widest">Income</p>
             <div className="flex items-center gap-3 text-xs text-gray-500 dark:text-ink-50/65">
@@ -241,11 +242,11 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
               </div>
             )}
           </div>
-        </div>
+        </Card>
       )}
 
       {/* 2. Overall remaining bar */}
-      <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm dark:shadow-none px-6 py-4">
+      <Card bordered className="px-6 py-4">
         <div className="flex justify-between text-xs text-gray-500 dark:text-ink-50/65 mb-2">
           <span>{fmt(totalSpent)} of {fmt(totalBudgeted)} spent</span>
           <span className={remaining < 0 ? "text-rose-600 font-semibold" : ""}>
@@ -266,11 +267,11 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
             style={{ width: `${totalBudgeted > 0 ? Math.min((totalSpent / totalBudgeted) * 100, 100) : 0}%` }}
           />
         </div>
-      </div>
+      </Card>
 
       {/* 3. Add category to budget */}
       {unbudgetedCats.length > 0 && (
-        <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm dark:shadow-none px-6 py-4">
+        <Card bordered className="px-6 py-4">
           <p className="text-xs font-bold text-gray-500 dark:text-ink-50/65 uppercase tracking-widest mb-3" id="add-cat-label">Add category to budget</p>
           <AddBudgetRow
             categories={unbudgetedCats}
@@ -285,7 +286,7 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
               router.refresh();
             }}
           />
-        </div>
+        </Card>
       )}
 
       {/* 4. Copy-last-month — only when there's nothing to start from. */}
@@ -326,7 +327,7 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
         const groupBudgeted = group.rows.reduce((s, b) => s + b.amount_cents, 0);
         const groupSpent    = group.rows.reduce((s, b) => s + (spendByCat[b.category_id] ?? 0), 0);
         return (
-          <div key={group.label} className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm dark:shadow-none overflow-hidden">
+          <Card key={group.label} bordered className="overflow-hidden">
             <div className="flex items-center justify-between px-6 py-3.5 bg-stone-50 dark:bg-ink-750 border-b border-stone-100 dark:border-white/5">
               <p className="text-xs font-bold text-gray-500 dark:text-ink-50/65 uppercase tracking-widest">{group.label}</p>
               <div className="flex items-center gap-3 text-xs text-gray-500 dark:text-ink-50/65">
@@ -452,7 +453,7 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
                 );
               })}
             </div>
-          </div>
+          </Card>
         );
       })}
 

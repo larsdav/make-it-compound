@@ -14,6 +14,7 @@ import { setCategoryTarget, removeCategoryTarget } from "@/app/(app)/actions";
 import type { TargetProgress } from "@/lib/category-targets";
 import Button from "@/components/ui/Button";
 import MoneyInput from "@/components/ui/MoneyInput";
+import Card from "@/components/ui/Card";
 
 export interface TargetItem {
   categoryId:        string;
@@ -104,7 +105,7 @@ export default function CategoryTargetsPanel({ items, availableCategories }: Pro
   if (items.length === 0 && availableCategories.length === 0) return null;
 
   return (
-    <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm dark:shadow-none overflow-hidden">
+    <Card bordered className="overflow-hidden">
       <div className="flex items-center justify-between px-6 py-3.5 bg-stone-50 dark:bg-ink-750 border-b border-stone-100 dark:border-white/5">
         <div>
           <p className="text-xs font-bold text-gray-500 dark:text-ink-50/65 uppercase tracking-widest">Sinking Funds</p>
@@ -208,6 +209,6 @@ export default function CategoryTargetsPanel({ items, availableCategories }: Pro
           </div>
         )}
       </div>
-    </div>
+    </Card>
   );
 }

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import Button from "@/components/ui/Button";
 import Alert from "@/components/ui/Alert";
 import Heading from "@/components/ui/Heading";
+import Card from "@/components/ui/Card";
 
 interface Props {
   email:           string;
@@ -53,7 +54,7 @@ export default function DeletionScheduledClient({ email, daysLeft, formattedDate
 
   return (
     <div className="max-w-md w-full">
-      <div className="bg-white dark:bg-ink-800 rounded-2xl shadow-sm p-8 text-center">
+      <Card className="p-8 text-center">
         <div className="w-16 h-16 rounded-full bg-rose-50 dark:bg-rose-950/40 flex items-center justify-center mx-auto mb-6 text-3xl" aria-hidden="true">
           ⏳
         </div>
@@ -103,7 +104,7 @@ export default function DeletionScheduledClient({ email, daysLeft, formattedDate
           After {formattedDate}, your transactions, accounts, budgets, goals, and
           any linked bank connections will be permanently erased. This cannot be undone.
         </p>
-      </div>
+      </Card>
     </div>
   );
 }

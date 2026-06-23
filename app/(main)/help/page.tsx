@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ARTICLES, CATEGORY_ORDER, articlesByCategory } from "./_articles";
 import Heading from "@/components/ui/Heading";
+import TextLink from "@/components/ui/TextLink";
 
 export const metadata: Metadata = {
   alternates: { canonical: "/help" },
@@ -17,18 +18,15 @@ export default function HelpIndex() {
     <div className="bg-brand-cream min-h-screen">
       <div className="bg-white border-b border-stone-200">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-          <Link
-            href="/"
-            className="text-brand-green text-sm font-medium hover:text-brand-gold transition-colors mb-4 inline-block"
-          >
+          <TextLink href="/" className="text-sm mb-4 inline-block">
             ← Make It Compound
-          </Link>
+          </TextLink>
           <Heading level={1}>Help Center</Heading>
           <p className="text-gray-500 text-sm mt-2">
             {ARTICLES.length} articles covering the most common questions. Can&apos;t find an answer?{" "}
-            <Link href="/contact" className="text-brand-green hover:text-brand-gold transition-colors font-medium">
+            <TextLink href="/contact">
               Get in touch
-            </Link>
+            </TextLink>
             .
           </p>
         </div>

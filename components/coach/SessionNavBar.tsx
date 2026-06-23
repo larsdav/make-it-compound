@@ -13,6 +13,7 @@ import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { pushSessionNavAction } from "@/app/(coach)/coach/clients/[id]/session-nav.actions";
 import { SESSION_NAV_TARGETS } from "@/lib/coach/session-nav";
+import Card from "@/components/ui/Card";
 
 interface Props {
   customerId: string;
@@ -39,7 +40,7 @@ export default function SessionNavBar({ customerId, readOnly }: Props) {
   }
 
   return (
-    <section className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200 dark:border-white/8 p-5">
+    <Card bordered shadow={false} className="p-5">
       <header className="flex items-center justify-between">
         <h3 className="text-sm font-bold text-brand-black dark:text-ink-50">Live Session</h3>
         <button
@@ -77,6 +78,6 @@ export default function SessionNavBar({ customerId, readOnly }: Props) {
           </div>
         </>
       )}
-    </section>
+    </Card>
   );
 }

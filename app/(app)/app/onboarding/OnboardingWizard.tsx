@@ -2,7 +2,6 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
 import { updateProfile } from "@/app/(app)/actions";
 import { setOnboardingStep, completeOnboarding, saveOnboardingAnswers, acceptOnboardingTerms, skipOnboardingPlaid } from "./actions";
 import type { BiggestStress, EmergencyFund } from "@/schemas/domain/lifecycle";
@@ -12,10 +11,12 @@ import OnboardingProgress from "@/components/onboarding/OnboardingProgress";
 import { logClientError } from "@/lib/log-client";
 import { GENERIC_ERRORS } from "@/lib/errors/messages";
 import Button from "@/components/ui/Button";
+import Card from "@/components/ui/Card";
 import Heading from "@/components/ui/Heading";
 import Alert from "@/components/ui/Alert";
 import Checkbox from "@/components/ui/Checkbox";
 import Select from "@/components/ui/Select";
+import TextLink from "@/components/ui/TextLink";
 
 interface Props {
   email: string;
@@ -146,7 +147,7 @@ export default function OnboardingWizard({ email, profile, hasAccounts, initialS
     <div className="w-full max-w-lg">
       <OnboardingProgress phase={step} />
 
-      <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm dark:shadow-none p-5 sm:p-8">
+      <Card bordered className="p-5 sm:p-8">
         {/* Step 0: Welcome + ToS */}
         {step === 0 && (
           <div className="space-y-5">
@@ -169,13 +170,13 @@ export default function OnboardingWizard({ email, profile, hasAccounts, initialS
                 label={
                   <span className="text-gray-600 dark:text-ink-50/80 leading-relaxed">
                     I agree to the{" "}
-                    <Link href="/terms" target="_blank" rel="noopener noreferrer" className="text-brand-green hover:text-brand-gold transition-colors font-medium">
+                    <TextLink href="/terms" external>
                       Terms &amp; Conditions
-                    </Link>{" "}
+                    </TextLink>{" "}
                     and{" "}
-                    <Link href="/privacy" target="_blank" rel="noopener noreferrer" className="text-brand-green hover:text-brand-gold transition-colors font-medium">
+                    <TextLink href="/privacy" external>
                       Privacy Policy
-                    </Link>
+                    </TextLink>
                     , including storage of financial data and use of Plaid for optional bank connections.
                   </span>
                 }
@@ -481,7 +482,7 @@ export default function OnboardingWizard({ email, profile, hasAccounts, initialS
             </div>
           </div>
         )}
-      </div>
+      </Card>
     </div>
   );
 }

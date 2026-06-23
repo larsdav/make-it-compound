@@ -4,6 +4,7 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { getStaleLegalDocs, LEGAL_DOC_LABELS, type StoredLegalVersions } from "@/lib/legal/reaccept";
 import ReacceptForm from "./ReacceptForm";
 import Heading from "@/components/ui/Heading";
+import TextLink from "@/components/ui/TextLink";
 
 /**
  * Blocking interstitial shown when a user's accepted legal-document version is
@@ -45,14 +46,9 @@ export default async function ReacceptPage() {
           {stale.map((key) => (
             <li key={key} className="flex items-center gap-2 text-sm">
               <span className="w-1.5 h-1.5 rounded-full bg-brand-green shrink-0" />
-              <a
-                href={docLinks[key]}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-brand-green hover:text-brand-gold transition-colors font-medium"
-              >
+              <TextLink href={docLinks[key] ?? "#"} external>
                 {LEGAL_DOC_LABELS[key]}
-              </a>
+              </TextLink>
             </li>
           ))}
         </ul>

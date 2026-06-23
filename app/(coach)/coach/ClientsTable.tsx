@@ -18,6 +18,7 @@ import {
   ZeroBasedMiniBars,
 } from "./ClientBudgetPanel";
 import type { ClientBudgetSummaryResponse } from "@/schemas/api/responses";
+import Card from "@/components/ui/Card";
 
 export interface ClientRow {
   customerId:    string;
@@ -331,7 +332,7 @@ export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
           </ul>
 
           {/* Desktop: full table */}
-          <div className="hidden md:block bg-white dark:bg-ink-800 rounded-2xl overflow-hidden shadow-sm overflow-x-auto">
+          <Card className="hidden md:block overflow-hidden overflow-x-auto">
             <table className="w-full min-w-[720px]" aria-label="Connected clients">
             <thead className="bg-stone-50 dark:bg-ink-750 text-xs uppercase tracking-wider text-gray-500 dark:text-ink-50/65">
               <tr>
@@ -447,7 +448,7 @@ export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
               })}
             </tbody>
           </table>
-          </div>
+          </Card>
         </>
       )}
     </div>

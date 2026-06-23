@@ -19,6 +19,7 @@ import {
 import type { CoachSeatUsageResponse } from "@/schemas/api/responses";
 import Button from "@/components/ui/Button";
 import Alert from "@/components/ui/Alert";
+import Card from "@/components/ui/Card";
 
 interface Props {
   customerId:       string;
@@ -70,7 +71,7 @@ export default function SponsorshipPanel({ customerId, initialSponsored, initial
   }
 
   return (
-    <section className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200 dark:border-white/8 p-5">
+    <Card bordered shadow={false} className="p-5">
       <header className="flex items-center justify-between mb-2">
         <h3 className="text-sm font-bold text-brand-black dark:text-ink-50">Sponsored Seat</h3>
         <span
@@ -151,6 +152,6 @@ export default function SponsorshipPanel({ customerId, initialSponsored, initial
           {pending ? "Saving…" : sponsored ? "Stop sponsoring" : "Sponsor this client"}
         </button>
       )}
-    </section>
+    </Card>
   );
 }

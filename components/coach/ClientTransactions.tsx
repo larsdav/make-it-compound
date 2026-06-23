@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import Card from "@/components/ui/Card";
 
 interface TxRow {
   id: string;
@@ -109,7 +110,7 @@ export default function ClientTransactions({ transactions, categories }: Props) 
         </div>
       </div>
 
-      <div className="bg-white dark:bg-ink-800 rounded-2xl overflow-hidden shadow-sm overflow-x-auto">
+      <Card className="overflow-hidden overflow-x-auto">
         {visible.length === 0 ? (
           <p className="px-6 py-8 text-sm text-gray-500 dark:text-ink-50/65 text-center">No transactions match this filter.</p>
         ) : (
@@ -147,7 +148,7 @@ export default function ClientTransactions({ transactions, categories }: Props) 
             </tbody>
           </table>
         )}
-      </div>
+      </Card>
 
       {visible.length > 0 && (
         <div className="flex items-center justify-between gap-3 mt-3 text-xs text-gray-500 dark:text-ink-50/65">

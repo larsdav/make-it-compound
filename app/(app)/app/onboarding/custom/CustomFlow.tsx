@@ -20,12 +20,13 @@ import { logClientError } from "@/lib/log-client";
 import { GENERIC_ERRORS } from "@/lib/errors/messages";
 import { fmtCentsRound } from "@/lib/format";
 import Button from "@/components/ui/Button";
+import Card from "@/components/ui/Card";
 import Heading from "@/components/ui/Heading";
 import type { CustomColorRampWire, CustomSetupStateResponse, CustomTemplateBucketWire } from "@/schemas/api/responses";
 
 const STEPS = ["Accounts", "Income", "Your plan", "Buckets", "Summary"] as const;
 
-const cardCls   = "w-full max-w-2xl bg-white dark:bg-ink-800 rounded-2xl shadow-sm border border-stone-200/70 dark:border-white/8 p-6 sm:p-8";
+const cardCls   = "w-full max-w-2xl p-6 sm:p-8";
 const inputCls  = "w-full px-3 py-2.5 border border-stone-200 dark:border-white/5 rounded-xl text-sm text-brand-black dark:text-ink-50 dark:bg-ink-750 focus:outline-none focus:ring-2 focus:ring-brand-green";
 const labelCls  = "block text-xs font-semibold text-gray-500 dark:text-ink-50/65 uppercase tracking-wider mb-1.5";
 const secondaryBtnCls = "px-4 py-2.5 rounded-xl border border-stone-200 dark:border-white/8 text-sm font-semibold text-gray-600 dark:text-ink-50/80 hover:border-brand-green min-h-[44px]";
@@ -200,19 +201,19 @@ export default function CustomFlow({
 
   if (loadFailed) {
     return (
-      <div className={cardCls}>
+      <Card bordered className={cardCls}>
         <p className="text-sm text-gray-500 dark:text-ink-50/65">
           Couldn&apos;t load your coach&apos;s plan right now.{" "}
           <button type="button" onClick={() => location.reload()} className="font-semibold text-brand-green dark:text-emerald-400 hover:underline">
             Try again
           </button>
         </p>
-      </div>
+      </Card>
     );
   }
 
   return (
-    <div className={cardCls}>
+    <Card bordered className={cardCls}>
       {/* Step indicator */}
       <ol className="flex items-center gap-1.5 mb-8" aria-label="Setup progress">
         {STEPS.map((label, i) => (
@@ -446,6 +447,6 @@ export default function CustomFlow({
           </div>
         </div>
       )}
-    </div>
+    </Card>
   );
 }

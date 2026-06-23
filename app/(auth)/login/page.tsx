@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import SignInForm from "@/app/(auth)/auth/sign-in/SignInForm";
 import { AUTH_LINK_ERRORS, AUTH_ERRORS } from "@/lib/errors/messages";
 import Heading from "@/components/ui/Heading";
+import TextLink from "@/components/ui/TextLink";
 
 export const metadata: Metadata = {
   title: "Log In",
@@ -44,16 +44,16 @@ export default async function LoginPage({
 
         <p className="text-xs text-gray-500 mt-8 text-center leading-relaxed">
           New here?{" "}
-          <Link href="/signup" className="text-brand-green hover:text-brand-gold transition-colors font-medium">
+          <TextLink href="/signup">
             Create an account
-          </Link>
+          </TextLink>
         </p>
 
         <p className="text-xs text-gray-500 mt-4 text-center leading-relaxed">
           By signing in you agree to our{" "}
-          <a href="/terms" target="_blank" rel="noopener noreferrer" className="text-brand-green underline underline-offset-2 hover:text-brand-gold transition-colors">Terms</a>{" "}
+          <TextLink href="/terms" external underline>Terms</TextLink>{" "}
           and{" "}
-          <a href="/privacy" target="_blank" rel="noopener noreferrer" className="text-brand-green underline underline-offset-2 hover:text-brand-gold transition-colors">Privacy Policy</a>.
+          <TextLink href="/privacy" external underline>Privacy Policy</TextLink>.
         </p>
       </div>
     </div>

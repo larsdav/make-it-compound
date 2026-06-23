@@ -9,6 +9,7 @@ import { getCategoriesForScope, pickerCategories } from "@/lib/categories-cache"
 import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import PageShell from "@/components/app/PageShell";
 import PageHeader from "@/components/app/PageHeader";
+import Card from "@/components/ui/Card";
 import TransactionFilters from "./TransactionFilters";
 import TransactionList from "./TransactionList";
 import SmartSearchResults from "./SmartSearchResults";
@@ -549,7 +550,7 @@ export default async function TransactionsPage({
             memberNames={memberNames}
             suggestedTransferIds={new Set()}
           />
-          <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm dark:shadow-none p-10 text-center mt-4">
+          <Card bordered className="p-10 text-center mt-4">
             <div className="w-12 h-12 rounded-2xl bg-stone-100 dark:bg-ink-750 flex items-center justify-center mx-auto mb-3 text-2xl">📋</div>
             <p className="text-sm font-semibold text-brand-black dark:text-ink-50 mb-1">No transactions yet</p>
             <p className="text-xs text-gray-500 dark:text-ink-50/65 mb-4 max-w-xs mx-auto">
@@ -560,7 +561,7 @@ export default async function TransactionsPage({
                 ↑ Use the “Add Transaction” button above
               </p>
             )}
-          </div>
+          </Card>
         </div>
       ) : (
         <>

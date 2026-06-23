@@ -22,6 +22,7 @@ import type { CohortKey } from "@/lib/coach/cohorts";
 import { BULK_SEND_MAX_RECIPIENTS, BULK_TEMPLATE_MAX_LENGTH } from "@/lib/coach/bulk-email";
 import Input from "@/components/ui/Input";
 import Button from "@/components/ui/Button";
+import Card from "@/components/ui/Card";
 
 interface CohortOption {
   key:         CohortKey;
@@ -88,7 +89,7 @@ export default function OutreachClient({ cohorts }: Props) {
   return (
     <div className="space-y-6">
       {/* Cohort picker */}
-      <section className="bg-white dark:bg-ink-800 rounded-2xl p-5 shadow-sm">
+      <Card className="p-5">
         <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-3">1. Who to Message</h2>
         <div role="radiogroup" aria-label="Cohort" className="space-y-2">
           {cohorts.map((c) => (
@@ -115,10 +116,10 @@ export default function OutreachClient({ cohorts }: Props) {
             </label>
           ))}
         </div>
-      </section>
+      </Card>
 
       {/* Template */}
-      <section className="bg-white dark:bg-ink-800 rounded-2xl p-5 shadow-sm">
+      <Card className="p-5">
         <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-3">2. Draft Your Message</h2>
         <div className="mb-3">
           <Input
@@ -164,7 +165,7 @@ export default function OutreachClient({ cohorts }: Props) {
             </span>
           </span>
         </label>
-      </section>
+      </Card>
 
       {/* Preview */}
       <section ref={previewRef} className="bg-white dark:bg-ink-800 rounded-2xl p-5 shadow-sm">
@@ -232,7 +233,7 @@ export default function OutreachClient({ cohorts }: Props) {
 
       {/* Send */}
       {preview && preview.members.length > 0 && (
-        <section className="bg-white dark:bg-ink-800 rounded-2xl p-5 shadow-sm">
+        <Card className="p-5">
           <Button
             type="button"
             variant="primary"
@@ -247,7 +248,7 @@ export default function OutreachClient({ cohorts }: Props) {
           <p className="text-xs text-gray-500 dark:text-ink-50/65 mt-2 text-center">
             One bulk send per day. Per-client nudges are unmetered and live on the dashboard.
           </p>
-        </section>
+        </Card>
       )}
     </div>
   );

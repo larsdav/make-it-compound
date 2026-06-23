@@ -8,6 +8,7 @@ import { listSessionNotes } from "@/lib/coach/session-notes";
 import { sessionTypeForNote, SESSION_TYPE_LABELS } from "@/packages/shared/noteTemplates";
 import { AddNoteForm, EditNoteForm, DeleteNoteForm } from "./NoteForms";
 import NoteSummaryCallout from "@/components/coach/NoteSummaryCallout";
+import Card from "@/components/ui/Card";
 import PageShell from "@/components/app/PageShell";
 import PageHeader from "@/components/app/PageHeader";
 
@@ -63,10 +64,10 @@ export default async function SessionNotesPage({
         }
       />
 
-      <section className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-6 mb-8">
+      <Card bordered className="p-6 mb-8">
         <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-4">Add a New Note</h2>
         <AddNoteForm clientId={clientId} today={today} />
-      </section>
+      </Card>
 
       <section className="space-y-4">
         {notes.length === 0 ? (

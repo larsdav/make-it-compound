@@ -13,6 +13,7 @@ import {
 import { Inline1098Form, ManualAprForm, PayoffSlider } from "./InterestClient";
 import PageShell from "@/components/app/PageShell";
 import PageHeader from "@/components/app/PageHeader";
+import Card from "@/components/ui/Card";
 import { fmtCents, fmtCentsRound as fmt } from "@/lib/format";
 
 export const metadata: Metadata = {
@@ -124,13 +125,13 @@ export default async function InterestPage() {
       />
 
       {!hasData ? (
-        <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-8 text-center">
+        <Card bordered className="p-8 text-center">
           <p className="text-gray-400 text-sm mb-1">No interest charges detected yet.</p>
           <p className="text-xs text-gray-400">
             We watch for &ldquo;INTEREST CHARGE&rdquo; and &ldquo;FINANCE CHG&rdquo; line items on your credit and loan accounts.
             Either you don&apos;t carry interest-bearing balances (nice work) or no charges have posted this year yet.
           </p>
-        </div>
+        </Card>
       ) : (
         <>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -147,20 +148,20 @@ export default async function InterestPage() {
                 <p className="text-xs text-rose-600/70 mt-1">vs {fmt(lastYearCents)} in {lastYear}</p>
               )}
             </div>
-            <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-5">
+            <Card bordered className="p-5">
               <p className="text-xs text-gray-500 dark:text-ink-50/65 uppercase tracking-wider mb-1">Projected full year</p>
               <p className="text-2xl font-bold text-brand-black dark:text-ink-50">{fmt(projectedYearCents)}</p>
               <p className="text-xs text-gray-400 mt-1">At Current Monthly Pace</p>
-            </div>
-            <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-5">
+            </Card>
+            <Card bordered className="p-5">
               <p className="text-xs text-gray-500 dark:text-ink-50/65 uppercase tracking-wider mb-1">Opportunity Cost</p>
               <p className="text-2xl font-bold text-brand-green">{fmt(oppCostCents)}</p>
               <p className="text-xs text-gray-400 mt-1">If Invested 10yr @ 7%</p>
-            </div>
+            </Card>
           </div>
 
           {/* Lifetime + income-share line */}
-          <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-5 flex flex-wrap gap-x-8 gap-y-2 items-baseline">
+          <Card bordered className="p-5 flex flex-wrap gap-x-8 gap-y-2 items-baseline">
             <div>
               <span className="text-xs text-gray-500 dark:text-ink-50/65 uppercase tracking-wider mr-2">Lifetime</span>
               <span className="text-lg font-bold text-brand-black dark:text-ink-50">{fmt(lifetimeCents)}</span>
@@ -173,7 +174,7 @@ export default async function InterestPage() {
                 <span className="text-xs text-gray-400 ml-2">Going to Interest</span>
               </div>
             )}
-          </div>
+          </Card>
 
           {/* Biggest culprit callout + inline payoff slider */}
           {topAccount && perAccountByDollars.length > 1 && (
@@ -229,7 +230,7 @@ export default async function InterestPage() {
 
           {/* Per-account breakdown (by dollars) */}
           {perAccountByDollars.length > 0 && (
-            <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm overflow-hidden">
+            <Card bordered className="overflow-hidden">
               <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 px-5 py-4 border-b border-stone-100 dark:border-white/8">
                 By Account ({thisYear})
               </h2>
@@ -278,12 +279,12 @@ export default async function InterestPage() {
                   );
                 })}
               </div>
-            </div>
+            </Card>
           )}
 
           {/* APR-weighted ranking — avalanche-method recommendation */}
           {perAccountByApr.length > 0 && (
-            <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm overflow-hidden">
+            <Card bordered className="overflow-hidden">
               <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 px-5 py-4 border-b border-stone-100 dark:border-white/8">
                 Pay Off in This Order (Highest APR First)
               </h2>
@@ -308,7 +309,7 @@ export default async function InterestPage() {
                   );
                 })}
               </div>
-            </div>
+            </Card>
           )}
 
           {/* Deductibility callout — feeds users back into /app/taxes */}
@@ -388,7 +389,7 @@ export default async function InterestPage() {
 
           {/* Recent charges */}
           {txns.length > 0 && (
-            <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm overflow-hidden">
+            <Card bordered className="overflow-hidden">
               <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 px-5 py-4 border-b border-stone-100 dark:border-white/8">
                 Recent Interest Charges
               </h2>
@@ -407,7 +408,7 @@ export default async function InterestPage() {
                   </div>
                 ))}
               </div>
-            </div>
+            </Card>
           )}
 
           {/* Action CTA — turn awareness into action */}

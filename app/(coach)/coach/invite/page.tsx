@@ -12,6 +12,7 @@ import CoachCodeCard from "./CoachCodeCard";
 import PageShell from "@/components/app/PageShell";
 import PageHeader from "@/components/app/PageHeader";
 import Alert from "@/components/ui/Alert";
+import Card from "@/components/ui/Card";
 
 export const metadata: Metadata = {
   title: "Invite a Client",
@@ -102,26 +103,26 @@ export default async function CoachInvitePage() {
         </Alert>
       )}
 
-      <section className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-6 mb-6">
+      <Card bordered className="p-6 mb-6">
         <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-4">Invite One Client</h2>
         <InviteForm />
-      </section>
+      </Card>
 
-      <section className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-6 mb-10">
+      <Card bordered className="p-6 mb-10">
         <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-1">Invite Your Whole Book at Once</h2>
         <p className="text-xs text-gray-500 dark:text-ink-50/65 mb-4 leading-relaxed">
           Migrating existing clients? Paste a list of emails or upload a CSV export from your old tool —
           we&apos;ll send each one an invitation. Up to {/* cap surfaced inside the form */}50 per batch.
         </p>
         <BulkInviteForm />
-      </section>
+      </Card>
 
       <section className="mb-10">
         <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-3">Pending Invitations</h2>
         {pending.length === 0 ? (
           <p className="text-sm text-gray-500 dark:text-ink-50/65 italic">No pending invitations.</p>
         ) : (
-          <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm overflow-hidden">
+          <Card bordered className="overflow-hidden">
             <div className="overflow-x-auto">
             <table className="w-full min-w-[480px] text-sm">
               <thead className="bg-stone-50 dark:bg-ink-750 text-xs uppercase text-gray-500 dark:text-ink-50/65">
@@ -146,14 +147,14 @@ export default async function CoachInvitePage() {
               </tbody>
             </table>
             </div>
-          </div>
+          </Card>
         )}
       </section>
 
       {past.length > 0 && (
         <section>
           <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-3">Past Invitations</h2>
-          <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm overflow-hidden">
+          <Card bordered className="overflow-hidden">
             <div className="overflow-x-auto">
             <table className="w-full min-w-[400px] text-sm">
               <thead className="bg-stone-50 dark:bg-ink-750 text-xs uppercase text-gray-500 dark:text-ink-50/65">
@@ -174,7 +175,7 @@ export default async function CoachInvitePage() {
               </tbody>
             </table>
             </div>
-          </div>
+          </Card>
         </section>
       )}
     </PageShell>

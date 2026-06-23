@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { getEnvAsync } from "@/lib/cf-context";
 import { sha256Hex } from "@/lib/crypto";
 import { signupsEnabled } from "@/lib/signups";
@@ -7,6 +6,7 @@ import SignupForm from "./SignupForm";
 import Alert from "@/components/ui/Alert";
 import { PRICE_MONTHLY_USD, PRICE_ANNUAL_USD, TRIAL_DAYS } from "@/app/(main)/_home/pricing-constants";
 import Heading from "@/components/ui/Heading";
+import TextLink from "@/components/ui/TextLink";
 
 export const metadata: Metadata = {
   title: "Sign Up",
@@ -83,17 +83,14 @@ export default async function SignupPage({
             Make It Compound is putting the finishing touches on launch. New
             accounts will open shortly — thanks for your patience.
           </p>
-          <Link
-            href="/"
-            className="text-brand-green hover:text-brand-gold transition-colors font-medium text-sm"
-          >
+          <TextLink href="/" className="text-sm">
             ← Back to home
-          </Link>
+          </TextLink>
           <p className="text-xs text-gray-400 mt-6 leading-relaxed">
             Already have an account?{" "}
-            <Link href="/login" className="text-brand-green hover:text-brand-gold transition-colors font-medium">
+            <TextLink href="/login">
               Log in
-            </Link>
+            </TextLink>
           </p>
         </div>
       </div>
@@ -141,16 +138,16 @@ export default async function SignupPage({
 
         <p className="text-xs text-gray-400 mt-8 text-center leading-relaxed">
           Already have an account?{" "}
-          <Link href="/login" className="text-brand-green hover:text-brand-gold transition-colors font-medium">
+          <TextLink href="/login">
             Log in
-          </Link>
+          </TextLink>
         </p>
 
         <p className="text-xs text-gray-400 mt-4 text-center leading-relaxed">
           By creating an account you agree to our{" "}
-          <a href="/terms" target="_blank" rel="noopener noreferrer" className="text-brand-green hover:text-brand-gold transition-colors">Terms</a>{" "}
+          <TextLink href="/terms" external>Terms</TextLink>{" "}
           and{" "}
-          <a href="/privacy" target="_blank" rel="noopener noreferrer" className="text-brand-green hover:text-brand-gold transition-colors">Privacy Policy</a>.
+          <TextLink href="/privacy" external>Privacy Policy</TextLink>.
         </p>
       </div>
     </div>

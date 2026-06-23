@@ -1,6 +1,8 @@
 import { brand } from "@/lib/brand";
 import { Fragment, type ReactNode } from "react";
 import Link from "next/link";
+import Card from "@/components/ui/Card";
+import TextLink from "@/components/ui/TextLink";
 import { computeEarmarked } from "@/lib/budget/earmarked";
 import { resolveGoalCurrentCents } from "@/lib/goals";
 import DashboardCharts from "./DashboardChartsLazy";
@@ -367,12 +369,12 @@ export default async function DashboardBelowFold({
       {(topCats.length > 0 || displayGoals.length > 0) && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           {topCats.length > 0 ? (
-            <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm dark:shadow-none px-6 py-5">
+            <Card bordered className="px-6 py-5">
               <div className="flex items-center justify-between mb-5">
                 <p className="font-semibold text-brand-black dark:text-ink-50">Top Spending · {monthLabel}</p>
-                <Link href="/app/transactions" className="text-xs text-brand-green font-medium hover:text-brand-gold transition-colors">
+                <TextLink href="/app/transactions" className="text-xs">
                   All Transactions →
-                </Link>
+                </TextLink>
               </div>
               <div className="space-y-3">
                 {topCats.map((cat) => {
@@ -402,7 +404,7 @@ export default async function DashboardBelowFold({
                   </span>
                 </div>
               )}
-            </div>
+            </Card>
           ) : (
             <MonthAtGlanceCard
               monthLabel={monthLabel}
@@ -415,12 +417,12 @@ export default async function DashboardBelowFold({
           )}
 
           {displayGoals.length > 0 ? (
-            <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm dark:shadow-none px-6 py-5">
+            <Card bordered className="px-6 py-5">
               <div className="flex items-center justify-between mb-5">
                 <p className="font-semibold text-brand-black dark:text-ink-50">Active Goals</p>
-                <Link href="/app/goals" className="text-xs text-brand-green font-medium hover:text-brand-gold transition-colors">
+                <TextLink href="/app/goals" className="text-xs">
                   View All →
-                </Link>
+                </TextLink>
               </div>
               <div className="space-y-5">
                 {displayGoals.map((g) => {
@@ -448,7 +450,7 @@ export default async function DashboardBelowFold({
                   );
                 })}
               </div>
-            </div>
+            </Card>
           ) : (
             <StartAGoalCard topCats={topCats} totalSpent={totalSpent} />
           )}
@@ -457,15 +459,15 @@ export default async function DashboardBelowFold({
 
       {/* ── Upcoming recurring ── */}
       {upcomingRecurring.length > 0 && (
-        <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm dark:shadow-none overflow-hidden">
+        <Card bordered className="overflow-hidden">
           <div className="flex items-center justify-between px-6 py-4 border-b border-stone-100 dark:border-white/8">
             <div>
               <p className="font-semibold text-brand-black dark:text-ink-50">Due This Month</p>
               <p className="text-xs text-gray-500 dark:text-ink-50/65 mt-0.5">Recurring Bills Not Yet Seen in {monthLabel}</p>
             </div>
-            <Link href="/app/transactions" className="text-xs text-brand-green font-medium hover:text-brand-gold transition-colors">
+            <TextLink href="/app/transactions" className="text-xs">
               Transactions →
-            </Link>
+            </TextLink>
           </div>
           <div className="divide-y divide-stone-100 dark:divide-white/8">
             {upcomingRecurring.map((item) => (
@@ -484,7 +486,7 @@ export default async function DashboardBelowFold({
               </div>
             ))}
           </div>
-        </div>
+        </Card>
       )}
 
       {/* ── Find a coach nudge (established users only) ── */}
@@ -497,12 +499,12 @@ export default async function DashboardBelowFold({
 
       {/* ── Recent transactions ── */}
       {recentTxns.length > 0 && (
-        <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm dark:shadow-none overflow-hidden">
+        <Card bordered className="overflow-hidden">
           <div className="flex items-center justify-between px-6 py-4 border-b border-stone-100 dark:border-white/8">
             <p className="font-semibold text-brand-black dark:text-ink-50">Recent Transactions</p>
-            <Link href="/app/transactions" className="text-xs text-brand-green font-medium hover:text-brand-gold transition-colors">
+            <TextLink href="/app/transactions" className="text-xs">
               See All →
-            </Link>
+            </TextLink>
           </div>
           <div className="divide-y divide-stone-100 dark:divide-white/8">
             {recentTxns.map((t) => {
@@ -526,7 +528,7 @@ export default async function DashboardBelowFold({
               );
             })}
           </div>
-        </div>
+        </Card>
       )}
 
       {/* Auto-refresh when Plaid sync writes new data. */}
@@ -616,7 +618,7 @@ function MonthAtGlanceCard({
   const daysLeft = Math.max(0, daysInMonth - daysElapsed);
   const net = totalIncome - totalSpent;
   return (
-    <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm dark:shadow-none px-6 py-5">
+    <Card bordered className="px-6 py-5">
       <p className="font-semibold text-brand-black dark:text-ink-50 mb-4">{monthLabel} at a glance</p>
       <div className="grid grid-cols-2 gap-4 text-sm">
         <div>
@@ -636,6 +638,6 @@ function MonthAtGlanceCard({
           <p className="text-lg font-bold text-brand-black dark:text-ink-50">{daysLeft}</p>
         </div>
       </div>
-    </div>
+    </Card>
   );
 }

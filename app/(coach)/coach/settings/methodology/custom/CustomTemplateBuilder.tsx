@@ -18,6 +18,7 @@ import { toast } from "sonner";
 import { fmtCentsRound } from "@/lib/format";
 import Alert from "@/components/ui/Alert";
 import Heading from "@/components/ui/Heading";
+import Card from "@/components/ui/Card";
 import type {
   CoachCustomTemplateResponse,
   CustomColorRampWire,
@@ -240,7 +241,7 @@ export default function CustomTemplateBuilder({ initialTemplate }: { initialTemp
   return (
     <div className="grid lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-6 items-start">
       {/* ── Left panel: template metadata ── */}
-      <section className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-6 space-y-5">
+      <Card bordered className="p-6 space-y-5">
         <div>
           <label htmlFor="tpl-name" className={labelCls}>Framework name</label>
           <input
@@ -349,7 +350,7 @@ export default function CustomTemplateBuilder({ initialTemplate }: { initialTemp
             Preview as client
           </button>
         </div>
-      </section>
+      </Card>
 
       {/* ── Right panel: bucket builder ── */}
       <section className="space-y-3">
@@ -516,7 +517,7 @@ function ClientPreviewModal({
   return (
     <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label="Preview as client">
       <button type="button" aria-label="Close preview" onClick={onClose} className="absolute inset-0 bg-black/40 cursor-default" />
-      <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-full max-w-lg max-h-[85vh] overflow-y-auto bg-white dark:bg-ink-800 rounded-2xl shadow-xl p-6">
+      <Card shadow={false} className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-full max-w-lg max-h-[85vh] overflow-y-auto shadow-xl p-6">
         <div className="flex items-center justify-between mb-4">
           <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-stone-100 text-gray-600 dark:bg-ink-750 dark:text-ink-50/80">
             Preview · what clients will see
@@ -559,7 +560,7 @@ function ClientPreviewModal({
             );
           })}
         </ul>
-      </div>
+      </Card>
     </div>
   );
 }

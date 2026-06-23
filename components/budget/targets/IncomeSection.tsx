@@ -10,6 +10,7 @@ import { notifyTargetsSaved } from "./targets-refresh";
 import Button from "@/components/ui/Button";
 import Alert from "@/components/ui/Alert";
 import MoneyInput from "@/components/ui/MoneyInput";
+import Card from "@/components/ui/Card";
 
 /**
  * The shared "Income" card at the top of /app/settings/budget (Gap 13) —
@@ -71,7 +72,7 @@ export default function IncomeSection({
 
   if (incomeSource === "profile") {
     return (
-      <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-6">
+      <Card bordered className="p-6">
         <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">Monthly income</p>
         <div className="flex items-center justify-between gap-3">
           <p className="text-lg font-bold text-brand-black dark:text-ink-50">
@@ -89,12 +90,12 @@ export default function IncomeSection({
           everyone&apos;s take-home combined. Change it in Settings and your budget follows
           automatically.
         </p>
-      </div>
+      </Card>
     );
   }
 
   return (
-    <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-6">
+    <Card bordered className="p-6">
       <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">Monthly income</p>
       {!editing ? (
         <div className="flex items-center justify-between gap-3">
@@ -146,6 +147,6 @@ export default function IncomeSection({
           every dollar is still assigned.
         </Alert>
       )}
-    </div>
+    </Card>
   );
 }

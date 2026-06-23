@@ -10,6 +10,7 @@ import { useMemo, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import Button from "@/components/ui/Button";
+import Card from "@/components/ui/Card";
 
 interface Coach {
   id:          string;
@@ -36,7 +37,7 @@ export default function CoachDirectory({
 
   if (initialCoaches.length === 0) {
     return (
-      <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-10 text-center">
+      <Card bordered className="p-10 text-center">
         <div className="text-4xl mb-3" aria-hidden="true">👋</div>
         <h2 className="text-lg font-bold text-brand-black dark:text-ink-50 mb-2">
           We&apos;re onboarding coaches now
@@ -53,7 +54,7 @@ export default function CoachDirectory({
         >
           Get in touch
         </Button>
-      </div>
+      </Card>
     );
   }
 

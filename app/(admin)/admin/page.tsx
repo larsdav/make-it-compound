@@ -3,6 +3,7 @@ import Link from "next/link";
 import { createAdminClient } from "@/lib/auth/admin";
 import { getEnvAsync } from "@/lib/cf-context";
 import Heading from "@/components/ui/Heading";
+import Card from "@/components/ui/Card";
 import {
   fetchCostMetrics,
   fetchEnrichMetrics,
@@ -148,7 +149,7 @@ export default async function AdminOverviewPage() {
       </div>
 
       {/* ── Activation funnel ───────────────────────────────────────────────── */}
-      <section className="bg-white dark:bg-ink-800 rounded-2xl shadow-sm p-6 mb-6">
+      <Card className="p-6 mb-6">
         <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-5">Activation Funnel</h2>
         <div className="space-y-3">
           {funnelSteps.map((step, i) => (
@@ -171,10 +172,10 @@ export default async function AdminOverviewPage() {
             </div>
           ))}
         </div>
-      </section>
+      </Card>
 
       {/* ── Trial conversion (current month) ───────────────────────────────── */}
-      <section className="bg-white dark:bg-ink-800 rounded-2xl shadow-sm p-6 mb-6">
+      <Card className="p-6 mb-6">
         <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-4">Trial Conversion · This Month</h2>
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           <Stat label="Started"   value={String(metrics.trialsStartedThisMonth)} />
@@ -193,10 +194,10 @@ export default async function AdminOverviewPage() {
             sub="started this month"
           />
         </div>
-      </section>
+      </Card>
 
       {/* ── Plaid cost ──────────────────────────────────────────────────────── */}
-      <section className="bg-white dark:bg-ink-800 rounded-2xl shadow-sm p-6 mb-6">
+      <Card className="p-6 mb-6">
         <div className="flex items-baseline justify-between mb-4">
           <h2 className="text-sm font-bold text-brand-black dark:text-ink-50">Plaid Cost</h2>
           <p className="text-xs text-gray-400">
@@ -273,10 +274,10 @@ export default async function AdminOverviewPage() {
             <Link href="/admin/orphaned-items" className="underline">Review</Link>
           </p>
         )}
-      </section>
+      </Card>
 
       {/* ── Merchant enrichment cache ───────────────────────────────────────── */}
-      <section className="bg-white dark:bg-ink-800 rounded-2xl shadow-sm p-6 mb-6">
+      <Card className="p-6 mb-6">
         <div className="flex items-baseline justify-between mb-4">
           <h2 className="text-sm font-bold text-brand-black dark:text-ink-50">Merchant Enrichment Cache</h2>
           <p className="text-xs text-gray-400">
@@ -311,10 +312,10 @@ export default async function AdminOverviewPage() {
             sub={`${formatUsd(enrich.enrich7dCostUsd)} · ${enrich.enrich7dFailed.toLocaleString()} failed`}
           />
         </div>
-      </section>
+      </Card>
 
       {/* ── Unit economics + infra ──────────────────────────────────────────── */}
-      <section className="bg-white dark:bg-ink-800 rounded-2xl shadow-sm p-6 mb-6">
+      <Card className="p-6 mb-6">
         <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-4">Unit Economics &amp; Infra</h2>
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           <Stat
@@ -338,7 +339,7 @@ export default async function AdminOverviewPage() {
           />
           <div>
             {/* Outlier drill-in */}
-            <div className={`bg-white dark:bg-ink-800 rounded-2xl p-5 shadow-sm ${metrics.usersOverItemThreshold.length > 0 ? "ring-1 ring-amber-300 dark:ring-amber-600" : ""}`}>
+            <Card className={`p-5 ${metrics.usersOverItemThreshold.length > 0 ? "ring-1 ring-amber-300 dark:ring-amber-600" : ""}`}>
               <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">Outliers (&gt;5 items)</p>
               <p className={`text-2xl font-bold ${metrics.usersOverItemThreshold.length > 0 ? "text-amber-600" : "text-brand-black dark:text-ink-50"}`}>
                 {metrics.usersOverItemThreshold.length}
@@ -363,13 +364,13 @@ export default async function AdminOverviewPage() {
               ) : (
                 <p className="text-xs text-gray-400 mt-1">No Outliers</p>
               )}
-            </div>
+            </Card>
           </div>
         </div>
-      </section>
+      </Card>
 
       {/* ── Compound for Coaches ────────────────────────────────────────────── */}
-      <section className="bg-white dark:bg-ink-800 rounded-2xl shadow-sm p-6 mb-6">
+      <Card className="p-6 mb-6">
         <div className="flex items-baseline justify-between mb-4">
           <h2 className="text-sm font-bold text-brand-black dark:text-ink-50">Compound for Coaches</h2>
         </div>
@@ -424,7 +425,7 @@ export default async function AdminOverviewPage() {
             })}
           </div>
         </div>
-      </section>
+      </Card>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-10">
         <QuickLink href="/admin/clients" label="My Clients" description="Customers connected via your coach code" />
@@ -434,7 +435,7 @@ export default async function AdminOverviewPage() {
 
       <section>
         <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-3">Recent Signups</h2>
-        <div className="bg-white dark:bg-ink-800 rounded-2xl overflow-hidden shadow-sm">
+        <Card className="overflow-hidden">
           <div className="overflow-x-auto">
           <table className="w-full min-w-[600px] text-sm">
             <thead className="bg-stone-50 dark:bg-ink-750 text-xs uppercase tracking-wider text-gray-500">
@@ -464,7 +465,7 @@ export default async function AdminOverviewPage() {
             </tbody>
           </table>
           </div>
-        </div>
+        </Card>
       </section>
     </div>
   );
@@ -501,7 +502,7 @@ function Stat({
 }) {
   const valueTone = tone === "bad" ? "text-rose-600" : tone === "warn" ? "text-amber-600" : "text-brand-black dark:text-ink-50";
   return (
-    <div className="bg-white dark:bg-ink-800 rounded-2xl p-5 shadow-sm">
+    <Card className="p-5">
       <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">{label}</p>
       <p className={`text-2xl font-bold ${valueTone}`}>{value}</p>
       {sub && <p className="text-xs text-gray-400 mt-1">{sub}</p>}
@@ -511,17 +512,17 @@ function Stat({
           {deltaLabel && <span className="text-xs text-gray-400">{deltaLabel}</span>}
         </p>
       )}
-    </div>
+    </Card>
   );
 }
 
 function SubStat({ label, value, tone }: { label: string; value: number; tone: "ok" | "warn" | "bad" }) {
   const toneClass = tone === "bad" ? "text-rose-600" : tone === "warn" ? "text-amber-600" : "text-emerald-600";
   return (
-    <div className="bg-white dark:bg-ink-800 rounded-2xl p-5 shadow-sm">
+    <Card className="p-5">
       <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">{label}</p>
       <p className={`text-2xl font-bold ${toneClass}`}>{value}</p>
-    </div>
+    </Card>
   );
 }
 

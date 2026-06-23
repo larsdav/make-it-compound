@@ -4,6 +4,7 @@ import { createClient } from "@/lib/auth/server";
 import { getCoachSubscriptionState } from "@/lib/coach/billing";
 import { COACH_TIERS } from "@/app/(main)/_home/pricing-constants";
 import BillingActions from "../settings/billing/BillingActions";
+import Card from "@/components/ui/Card";
 
 export const metadata: Metadata = {
   title: "Welcome to Compound for Coaches",
@@ -88,7 +89,7 @@ export default async function CoachOnboardingPage() {
         ))}
       </section>
 
-      <section className="mb-10 bg-white dark:bg-ink-800 rounded-2xl p-6 shadow-sm">
+      <Card className="mb-10 p-6">
         <p className="text-xs font-bold text-brand-black dark:text-ink-50 uppercase tracking-wider mb-3">
           Every plan includes
         </p>
@@ -100,7 +101,7 @@ export default async function CoachOnboardingPage() {
             </li>
           ))}
         </ul>
-      </section>
+      </Card>
 
       <BillingActions hasActiveSub={false} currentPlan={null} />
     </div>

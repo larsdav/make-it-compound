@@ -12,6 +12,7 @@ import Link from "next/link";
 import { toast } from "sonner";
 import { BUDGET_METHOD_INFO, METHOD_PICKER_ORDER, type BudgetMethod } from "@/lib/budget-methods/types";
 import Button from "@/components/ui/Button";
+import Card from "@/components/ui/Card";
 
 /** Coach-facing positioning notes shown under a method's shared description. */
 const COACH_NOTE: Partial<Record<BudgetMethod, string>> = {
@@ -55,7 +56,7 @@ export default function MethodologySettingsForm({
   return (
     <div className="space-y-6">
       {/* Default method */}
-      <section className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-6">
+      <Card bordered className="p-6">
         <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-1">Default Method for New Clients</h2>
         <p className="text-xs text-gray-500 dark:text-ink-50/65 mb-4 leading-relaxed">
           New invites and new connections start on this method. Existing clients keep
@@ -105,10 +106,10 @@ export default function MethodologySettingsForm({
             . New clients can&apos;t start on it until your template is active.
           </p>
         )}
-      </section>
+      </Card>
 
       {/* Client choice toggle */}
-      <section className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-6">
+      <Card bordered className="p-6">
         <div className="flex items-start justify-between gap-4">
           <div>
             <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-1">Let Clients Choose Their Own Method</h2>
@@ -138,7 +139,7 @@ export default function MethodologySettingsForm({
             />
           </button>
         </div>
-      </section>
+      </Card>
 
       <div className="flex justify-end">
         <Button

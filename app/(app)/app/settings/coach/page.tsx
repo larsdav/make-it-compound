@@ -5,6 +5,7 @@ import { getEnvAsync } from "@/lib/cf-context";
 import Heading from "@/components/ui/Heading";
 import CoachConnectForm from "./CoachConnectForm";
 import DisconnectButton from "./DisconnectButton";
+import Card from "@/components/ui/Card";
 
 export const metadata: Metadata = {
   title: "Coach Connection",
@@ -110,7 +111,7 @@ export default async function CoachSettingsPage() {
       {connection ? (
         <>
           {/* Current connection */}
-          <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-6">
+          <Card bordered className="p-6">
             <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">Connected Coach</p>
             <p className="text-lg font-bold text-brand-black dark:text-ink-50">{coachName ?? "(no name set)"}</p>
             <p className="text-xs text-gray-400 mt-1">
@@ -123,10 +124,10 @@ export default async function CoachSettingsPage() {
                 Your coach loses access immediately. Your data is kept — only the connection is severed.
               </p>
             </div>
-          </div>
+          </Card>
 
           {/* What they can see (Section 8 transparency) */}
-          <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-6">
+          <Card bordered className="p-6">
             <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-3">What Your Coach Can See</h2>
             <ul className="space-y-1.5 text-sm">
               {ACCESS_ITEMS.map((item) => (
@@ -143,10 +144,10 @@ export default async function CoachSettingsPage() {
             <p className="text-xs text-gray-400 mt-3 leading-relaxed">
               Your coach has <strong>read-only</strong> access — they cannot make any changes to your accounts, transactions, or budget.
             </p>
-          </div>
+          </Card>
 
           {/* Recent access log */}
-          <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-6">
+          <Card bordered className="p-6">
             <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-3">Recent Coach Activity</h2>
             {recentAccess.length === 0 ? (
               <p className="text-sm text-gray-400">No activity yet.</p>
@@ -160,10 +161,10 @@ export default async function CoachSettingsPage() {
                 ))}
               </ul>
             )}
-          </div>
+          </Card>
         </>
       ) : (
-        <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-6">
+        <Card bordered className="p-6">
           <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-2">Connect with a Coach</h2>
           <p className="text-sm text-gray-500 dark:text-ink-50/65 leading-relaxed mb-5">
             Working with a financial coach? Enter their connection code below. They&apos;ll get
@@ -187,7 +188,7 @@ export default async function CoachSettingsPage() {
               ))}
             </ul>
           </div>
-        </div>
+        </Card>
       )}
     </div>
   );

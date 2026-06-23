@@ -15,6 +15,7 @@ import Input from "@/components/ui/Input";
 import Select from "@/components/ui/Select";
 import Button from "@/components/ui/Button";
 import Alert from "@/components/ui/Alert";
+import Card from "@/components/ui/Card";
 
 type Category = { id: string; name: string; icon: string | null; color: string | null; is_income: boolean };
 
@@ -138,7 +139,7 @@ export default function RulesManager({
       )}
 
       {/* Add rule form */}
-      <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-6">
+      <Card bordered className="p-6">
         <h2 className="text-sm font-bold text-gray-500 dark:text-ink-50/65 uppercase tracking-widest mb-4">New Rule</h2>
         <form onSubmit={handleAdd} className="flex flex-wrap gap-3 items-end" noValidate aria-label="New categorization rule">
           <div className="flex-1 min-w-40">
@@ -212,10 +213,10 @@ export default function RulesManager({
             <Alert variant="danger">{addError}</Alert>
           </div>
         )}
-      </div>
+      </Card>
 
       {/* Rules list */}
-      <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm overflow-hidden">
+      <Card bordered className="overflow-hidden">
         <div className="flex items-center justify-between px-6 py-4 border-b border-stone-100 dark:border-white/8">
           <h2 className="text-sm font-bold text-gray-500 dark:text-ink-50/65 uppercase tracking-widest">
             {totalRules} rule{totalRules !== 1 ? "s" : ""}
@@ -264,11 +265,11 @@ export default function RulesManager({
             ))}
           </div>
         )}
-      </div>
+      </Card>
 
       {/* Smart (auto-learned) rules */}
       {analysis.smartRules.length > 0 && (
-        <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm overflow-hidden">
+        <Card bordered className="overflow-hidden">
           <div className="px-6 py-4 border-b border-stone-100 dark:border-white/8">
             <h2 className="text-sm font-bold text-gray-500 dark:text-ink-50/65 uppercase tracking-widest">
               Smart Rules ({analysis.smartRules.length})
@@ -284,7 +285,7 @@ export default function RulesManager({
               </div>
             ))}
           </div>
-        </div>
+        </Card>
       )}
     </div>
   );

@@ -1,7 +1,6 @@
 import { lightTokens } from "@/lib/brand";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import Link from "next/link";
 import { createClient } from "@/lib/auth/server";
 import { getRequestProfile } from "@/lib/auth/request-profile";
 import { getEnvAsync } from "@/lib/cf-context";
@@ -13,6 +12,7 @@ import { normalizeMerchant } from "@/lib/merchants/normalize";
 import { computeSubscriptionCreep } from "@/lib/subscriptions/creep";
 import { computePlanAheadBillsCoverage } from "@/lib/budget-methods/plan-ahead/bills-coverage";
 import SubscriptionsClient from "./SubscriptionsClient";
+import TextLink from "@/components/ui/TextLink";
 import HelpHint from "@/components/ui/HelpHint";
 import ProactiveHint from "@/components/app/ProactiveHint";
 import { getDismissedHints, HINT_KEYS, subscriptionAlertHintKey } from "@/lib/hints";
@@ -259,9 +259,9 @@ export default async function SubscriptionsPage() {
           <>
             Merchants that appear in 3+ of the last 6 months are tracked here — or just 2 for
             obvious subscription categories like streaming and utilities.{" "}
-            <Link href="/app/bills" className="text-brand-green hover:text-brand-gold underline-offset-2 hover:underline">
+            <TextLink href="/app/bills" className="underline-offset-2 hover:underline">
               See these on a calendar →
-            </Link>
+            </TextLink>
           </>
         }
       />

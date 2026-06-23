@@ -6,6 +6,7 @@ import {
   AreaChart, Area, BarChart, Bar, XAxis, YAxis, CartesianGrid,
   Tooltip, ResponsiveContainer,
 } from "recharts";
+import Card from "@/components/ui/Card";
 
 interface Props {
   netWorthHistory: { month: string; netWorth: number; assets?: number; debts?: number }[];
@@ -55,7 +56,7 @@ export default function DashboardCharts({ netWorthHistory, cashFlow }: Props) {
 
       {/* Net worth over time */}
       {showNetWorth && (
-        <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm dark:shadow-none px-6 py-5">
+        <Card bordered className="px-6 py-5">
           <div className="flex items-center justify-between mb-4">
             <p className="font-semibold text-brand-black dark:text-ink-50">Net Worth Over Time</p>
             <div className="flex items-center gap-2">
@@ -122,11 +123,11 @@ export default function DashboardCharts({ netWorthHistory, cashFlow }: Props) {
               </AreaChart>
             )}
           </ResponsiveContainer>
-        </div>
+        </Card>
       )}
 
       {/* Cash flow */}
-      <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm dark:shadow-none px-6 py-5">
+      <Card bordered className="px-6 py-5">
         <p className="font-semibold text-brand-black dark:text-ink-50 mb-4">Cash Flow · Last 6 Months</p>
         <ResponsiveContainer width="100%" height={160}>
           <BarChart data={cashFlow} barGap={2} barCategoryGap="30%">
@@ -138,7 +139,7 @@ export default function DashboardCharts({ netWorthHistory, cashFlow }: Props) {
             <Bar dataKey="expense" name="Expenses" fill={brand.danger} radius={[3, 3, 0, 0]} />
           </BarChart>
         </ResponsiveContainer>
-      </div>
+      </Card>
     </div>
   );
 }

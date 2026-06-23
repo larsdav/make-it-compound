@@ -15,6 +15,7 @@ import { fetchJson } from "@/lib/fetch-json";
 import { logClientError } from "@/lib/log-client";
 import ShareReportButton from "@/components/app/ShareReportButton";
 import { Skeleton } from "@/components/ui/skeleton";
+import Card from "@/components/ui/Card";
 import type { MonthlyReportListItem } from "@/schemas/api/responses";
 
 type ListItem = MonthlyReportListItem;
@@ -52,13 +53,13 @@ function asciiBar(percent: number): string {
 export default function ReportsList({ items }: { items: ListItem[] }) {
   if (items.length === 0) {
     return (
-      <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-10 text-center">
+      <Card bordered className="p-10 text-center">
         <div className="text-4xl mb-3" aria-hidden="true">📅</div>
         <h2 className="text-lg font-bold text-brand-black dark:text-ink-50 mb-2">No Reports Yet</h2>
         <p className="text-sm text-gray-500 dark:text-ink-50/65">
           Your first monthly report lands the 1st of next month.
         </p>
-      </div>
+      </Card>
     );
   }
 

@@ -17,6 +17,7 @@ import { getBrandingForCoach } from "@/lib/coach/branding";
 import PageShell from "@/components/app/PageShell";
 import PageHeader from "@/components/app/PageHeader";
 import Alert from "@/components/ui/Alert";
+import Card from "@/components/ui/Card";
 
 export const metadata: Metadata = {
   title: "Coach · Settings",
@@ -152,7 +153,7 @@ export default async function CoachSettingsPage({
       {/* Profile tab */}
       {tab === "profile" && (
         <div className="space-y-6">
-          <section className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-6">
+          <Card bordered className="p-6">
             <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-1">Directory Photo</h2>
             <p className="text-xs text-gray-500 dark:text-ink-50/65 mb-4 leading-relaxed">
               Shown on your card in <code>/app/find-a-coach</code>. Headshot, well-lit, square-cropped.
@@ -161,9 +162,9 @@ export default async function CoachSettingsPage({
               currentKey={profile?.avatar_r2_key ?? null}
               displayName={profile?.display_name ?? ""}
             />
-          </section>
+          </Card>
 
-          <section className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-6">
+          <Card bordered className="p-6">
             <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-4">Profile</h2>
             <p className="text-xs text-gray-500 dark:text-ink-50/65 mb-4 leading-relaxed">
               These fields power your card in the in-app coach directory at <code>/app/find-a-coach</code>.
@@ -179,21 +180,21 @@ export default async function CoachSettingsPage({
                 bio:         profile?.bio ?? "",
               }}
             />
-          </section>
+          </Card>
 
-          <section className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-6">
+          <Card bordered className="p-6">
             <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-2">Your Coach Code</h2>
             <p className="text-xs text-gray-500 dark:text-ink-50/65 mb-3">Clients enter this code in their settings to connect with you.</p>
             <code className="block px-3 py-2 bg-stone-100 dark:bg-ink-750 rounded font-mono text-brand-green dark:text-emerald-400 text-base">
               {profile?.connection_code ?? "—"}
             </code>
-          </section>
+          </Card>
 
-          <section className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-6">
+          <Card bordered className="p-6">
             <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-2">Accepting New Clients?</h2>
             <p className="text-xs text-gray-500 dark:text-ink-50/65 mb-3">When off, your coach code stops accepting new connections.</p>
             <AcceptingClientsToggle accepting={profile?.is_accepting_clients ?? false} />
-          </section>
+          </Card>
         </div>
       )}
 
@@ -212,7 +213,7 @@ export default async function CoachSettingsPage({
       {/* Billing tab */}
       {tab === "billing" && (
         <div className="space-y-6">
-          <section className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-6">
+          <Card bordered className="p-6">
             {sub.hasActive && sub.plan ? (
               <div>
                 <p className="text-xs uppercase tracking-wider text-gray-500 dark:text-ink-50/65 font-semibold mb-1">Current Plan</p>
@@ -228,7 +229,7 @@ export default async function CoachSettingsPage({
             ) : (
               <p className="text-sm text-gray-600">No active subscription. Choose a plan to unlock the coach dashboard.</p>
             )}
-          </section>
+          </Card>
 
           {isPendingCancel && (
             <Alert variant="warning">
@@ -240,7 +241,7 @@ export default async function CoachSettingsPage({
           )}
 
           {sub.hasActive && seatUsage && (
-            <section className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-6">
+            <Card bordered className="p-6">
               <p className="text-xs uppercase tracking-wider text-gray-500 dark:text-ink-50/65 font-semibold mb-1">Sponsored Client Seats</p>
               <p className="text-2xl font-bold text-brand-black dark:text-ink-50">
                 {seatUsage.activeSeats} <span className="text-base font-medium text-gray-500 dark:text-ink-50/65">of {seatUsage.includedSeats} included</span>
@@ -256,7 +257,7 @@ export default async function CoachSettingsPage({
                 to this subscription automatically — no separate checkout — charged prorated
                 that day and renewed in your monthly total.
               </p>
-            </section>
+            </Card>
           )}
 
           <BillingActions hasActiveSub={sub.hasActive} currentPlan={sub.plan} />

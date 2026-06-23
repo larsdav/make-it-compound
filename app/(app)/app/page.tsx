@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import Heading from "@/components/ui/Heading";
+import Card from "@/components/ui/Card";
 import { getRequestUser } from "@/lib/auth/request-user";
 import { getRequestProfile } from "@/lib/auth/request-profile";
 import { getEnvAsync } from "@/lib/cf-context";
@@ -570,7 +571,7 @@ export default async function AppDashboard({
 
       {/* ── Mid-method-change setup state (Sprint 5) ── */}
       {setupInProgressMethod && (
-        <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-6">
+        <Card bordered className="p-6">
           <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Setup in progress</p>
           <h2 className="text-lg font-bold text-brand-black dark:text-ink-50">
             You&apos;re setting up {BUDGET_METHOD_INFO[setupInProgressMethod].name}
@@ -588,7 +589,7 @@ export default async function AppDashboard({
               Continue setup
             </Link>
           )}
-        </div>
+        </Card>
       )}
 
       {/* ── Post-restore gap review (Sprint 5) ── */}

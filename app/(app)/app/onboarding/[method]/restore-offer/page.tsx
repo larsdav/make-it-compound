@@ -7,6 +7,7 @@ import { findRestorableSetup } from "@/lib/budget-methods/method-change";
 import { summarizeRestorableSetup } from "@/lib/budget-methods/restore-summary";
 import { BUDGET_METHOD_INFO, METHOD_ONBOARDING_PATH, ONBOARDING_SLUG_TO_METHOD } from "@/lib/budget-methods/types";
 import Alert from "@/components/ui/Alert";
+import Card from "@/components/ui/Card";
 import Heading from "@/components/ui/Heading";
 import RestoreOfferActions from "./RestoreOfferActions";
 
@@ -53,7 +54,7 @@ export default async function RestoreOfferPage(ctx: { params: Promise<{ method: 
 
   return (
     <div className="min-h-screen bg-brand-cream dark:bg-ink-900 flex items-start justify-center px-4 py-12">
-      <div className="w-full max-w-xl bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-8">
+      <Card bordered className="w-full max-w-xl p-8">
         <Heading level={2} className="mb-2">
           Welcome back to {methodName}
         </Heading>
@@ -83,7 +84,7 @@ export default async function RestoreOfferPage(ctx: { params: Promise<{ method: 
           startFreshHref={onboardingPath}
           methodName={methodName}
         />
-      </div>
+      </Card>
     </div>
   );
 }

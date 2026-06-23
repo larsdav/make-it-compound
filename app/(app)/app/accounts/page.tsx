@@ -9,6 +9,7 @@ import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import AccountsManager from "./AccountsManager";
 import PageShell from "@/components/app/PageShell";
 import PageHeader from "@/components/app/PageHeader";
+import Card from "@/components/ui/Card";
 import { fmtCents, fmtCentsShort, fmtDelta } from "@/lib/format";
 import { Sparkline } from "@/components/app/Sparkline";
 import { isAssetAccount, isLiabilityAccount } from "@/schemas/domain/account";
@@ -187,7 +188,7 @@ export default async function AccountsPage() {
       <div className="space-y-2 sm:space-y-3">
         {/* Featured net-worth card with 30-day trend — the single most
             motivating number on the page, so it gets the room. */}
-        <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm dark:shadow-none px-4 py-4 sm:px-5 flex items-center justify-between gap-4">
+        <Card bordered className="px-4 py-4 sm:px-5 flex items-center justify-between gap-4">
           <div className="min-w-0">
             <p className="text-[10px] sm:text-xs text-gray-500 dark:text-ink-50/65 mb-0.5">Net Worth</p>
             <p className="text-2xl sm:text-3xl font-bold tabular-nums text-brand-green truncate" title={fmtCents(netWorth)}>
@@ -210,17 +211,17 @@ export default async function AccountsPage() {
               ariaLabel={`Net worth 30-day trend, ${fmtDelta(nwDelta)}`}
             />
           )}
-        </div>
+        </Card>
 
         <div className="grid grid-cols-2 gap-2 sm:gap-3">
           {[
             { label: "Total Assets", value: totalAssets, color: "text-brand-black dark:text-ink-50" },
             { label: "Total Debt",   value: totalDebt,   color: "text-rose-600"   },
           ].map(({ label, value, color }) => (
-            <div key={label} className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm dark:shadow-none px-3 py-3 sm:px-5 sm:py-4 min-w-0">
+            <Card key={label} bordered className="px-3 py-3 sm:px-5 sm:py-4 min-w-0">
               <p className="text-[10px] sm:text-xs text-gray-500 dark:text-ink-50/65 mb-0.5 sm:mb-1">{label}</p>
               <p className={`text-base sm:text-xl font-bold truncate tabular-nums ${color}`} title={fmtCents(value)}>{fmtCentsShort(value)}</p>
-            </div>
+            </Card>
           ))}
         </div>
       </div>

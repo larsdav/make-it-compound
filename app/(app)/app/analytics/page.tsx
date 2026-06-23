@@ -21,6 +21,7 @@ import MerchantAvatar from "@/components/app/MerchantAvatar";
 import CashflowSankey from "@/components/app/CashflowSankey";
 import PageShell from "@/components/app/PageShell";
 import PageHeader from "@/components/app/PageHeader";
+import Card from "@/components/ui/Card";
 import MethodLensCard from "@/components/analytics/MethodLensCard";
 import { computeMethodLens } from "@/lib/budget-methods/analytics-lens";
 
@@ -502,7 +503,7 @@ export default async function AnalyticsPage({
           and "*9X8Y7" collapse into one Amazon row. Each row links into
           /app/transactions with a merchant search pre-applied. Delta vs
           the prior window of the same length, 🔄 badge for recurring. */}
-      <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm dark:shadow-none p-5 sm:p-6">
+      <Card bordered className="p-5 sm:p-6">
         <div className="flex items-start justify-between gap-3 flex-wrap mb-4">
           <div>
             <p className="text-xs font-bold uppercase tracking-widest text-brand-gold mb-1">Top Merchants</p>
@@ -583,7 +584,7 @@ export default async function AnalyticsPage({
             </ul>
           </>
         )}
-      </div>
+      </Card>
     </PageShell>
   );
 }

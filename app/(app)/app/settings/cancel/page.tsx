@@ -7,6 +7,7 @@ import Heading from "@/components/ui/Heading";
 import CancelSubscriptionFlow from "../billing/CancelSubscriptionFlow";
 import { getMethodPageContext, framedMethod } from "@/lib/budget-methods/page-context";
 import { BUDGET_METHOD_INFO } from "@/lib/budget-methods/types";
+import Card from "@/components/ui/Card";
 
 export const metadata: Metadata = {
   title: "Cancel Subscription",
@@ -80,7 +81,7 @@ export default async function CancelSettingsPage() {
         <Heading level={2}>Cancel Subscription</Heading>
       </div>
 
-      <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-6 space-y-3">
+      <Card bordered className="p-6 space-y-3">
         <h2 className="text-sm font-bold text-brand-black dark:text-ink-50">What you&apos;ll lose</h2>
         <ul className="space-y-2 text-sm text-gray-600 dark:text-ink-50/80 leading-relaxed list-disc pl-5">
           <li>
@@ -97,9 +98,9 @@ export default async function CancelSettingsPage() {
             <li>Your partner will lose access to your shared budget.</li>
           )}
         </ul>
-      </div>
+      </Card>
 
-      <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-6 space-y-3">
+      <Card bordered className="p-6 space-y-3">
         <h2 className="text-sm font-bold text-brand-black dark:text-ink-50">What you&apos;ll keep</h2>
         <p className="text-sm text-gray-600 dark:text-ink-50/80 leading-relaxed">
           {keptMethodName
@@ -109,7 +110,7 @@ export default async function CancelSettingsPage() {
             : <>Your budget setup and transaction history are saved for 12 months. If you
               resubscribe, you can restore your full setup and pick up where you left off.</>}
         </p>
-      </div>
+      </Card>
 
       <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3">
         <CancelSubscriptionFlow

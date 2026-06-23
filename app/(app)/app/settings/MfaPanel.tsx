@@ -8,6 +8,7 @@ import { removeAuthenticatorAction } from "./mfa-actions";
 import { useFocusTrap } from "@/lib/hooks/useFocusTrap";
 import Button from "@/components/ui/Button";
 import Alert from "@/components/ui/Alert";
+import TextLink from "@/components/ui/TextLink";
 
 interface Props {
   enrolled:           boolean;
@@ -124,12 +125,12 @@ export default function MfaPanel({ enrolled, unusedRecoveryCount = 0 }: Props) {
           // onClick. The Next 16.2.6 `isAbsoluteUrl` hydration race (see
           // CLAUDE.md "Known issues") can leave client handlers unattached in
           // dev, which made "Set up" silently dead. A real href always works.
-          <a
+          <TextLink
             href="/auth/mfa/enroll?next=/app/settings/security"
-            className="flex-shrink-0 text-xs font-semibold text-brand-green hover:text-brand-gold transition-colors"
+            className="flex-shrink-0 text-xs font-semibold"
           >
             Set up →
-          </a>
+          </TextLink>
         )}
       </div>
 

@@ -10,6 +10,7 @@
 
 import { useRef, useState } from "react";
 import { SkeletonText } from "@/components/ui/skeleton";
+import Card from "@/components/ui/Card";
 import Button from "@/components/ui/Button";
 
 interface Exchange {
@@ -72,7 +73,7 @@ export default function AskClient() {
   return (
     <div className="space-y-4">
       {exchanges.length === 0 && !pending ? (
-        <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm p-5">
+        <Card bordered className="p-5">
           <p className="text-sm text-gray-500 dark:text-ink-50/65">
             Ask a question about your own money — your data stays private and never leaves
             Compound. Try one of these:
@@ -89,7 +90,7 @@ export default function AskClient() {
               </button>
             ))}
           </div>
-        </div>
+        </Card>
       ) : (
         <div className="space-y-3">
           {exchanges.map((x) => (

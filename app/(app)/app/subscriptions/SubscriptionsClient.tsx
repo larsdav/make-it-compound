@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { setRecurringOverride, clearRecurringOverride, setRecurringFrequency, setRecurringExpectedAmount, snoozeStaleSubscription, dismissHint } from "@/app/(app)/actions";
 import { subscriptionAlertHintKey, type SubscriptionAlert } from "@/lib/hints";
 import Select from "@/components/ui/Select";
+import Card from "@/components/ui/Card";
 
 interface PriceChange {
   prevCents:   number;
@@ -400,7 +401,7 @@ export default function SubscriptionsClient({
 
   if (subscriptions.length === 0 && excludedMerchants.length === 0 && candidates.length === 0) {
     return (
-      <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm dark:shadow-none p-8 text-center">
+      <Card bordered className="p-8 text-center">
         <div className="w-14 h-14 rounded-2xl bg-brand-green/10 text-brand-green flex items-center justify-center mx-auto mb-4 text-2xl" aria-hidden="true">🔁</div>
         <p className="text-base font-semibold text-brand-black dark:text-ink-50 mb-1">Nothing to Show Yet</p>
         <p className="text-sm text-gray-500 dark:text-ink-50/65 mb-4 max-w-md mx-auto leading-relaxed">
@@ -418,7 +419,7 @@ export default function SubscriptionsClient({
         >
           Connect an account →
         </Link>
-      </div>
+      </Card>
     );
   }
 
@@ -458,10 +459,10 @@ export default function SubscriptionsClient({
             { label: "Est. Monthly Total",  value: fmt(totalMonthly) },
             { label: "Est. Annual Total",   value: fmt(totalMonthly * 12) },
           ].map(({ label, value }) => (
-            <div key={label} className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm px-5 py-4">
+            <Card key={label} bordered className="px-5 py-4">
               <p className="text-xs text-gray-500 dark:text-ink-50/65 mb-1">{label}</p>
               <p className="text-xl font-bold text-brand-black dark:text-ink-50">{value}</p>
-            </div>
+            </Card>
           ))}
         </div>
       )}
@@ -544,7 +545,7 @@ export default function SubscriptionsClient({
 
       {/* Subscription list */}
       {optimisticSubs.length > 0 && (
-        <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm overflow-hidden">
+        <Card bordered className="overflow-hidden">
           <div className="divide-y divide-stone-100 dark:divide-white/8">
             {optimisticSubs.map(sub => {
               const isManual = forceIncludedSet.has(sub.merchant);
@@ -737,11 +738,11 @@ export default function SubscriptionsClient({
               );
             })}
           </div>
-        </div>
+        </Card>
       )}
 
       {/* Mark merchant as subscription */}
-      <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm overflow-hidden">
+      <Card bordered className="overflow-hidden">
         <div className="px-4 sm:px-6 py-4 border-b border-stone-100 dark:border-white/8 flex items-center justify-between gap-3">
           <div>
             <p className="text-sm font-semibold text-brand-black dark:text-ink-50">Missing a Subscription?</p>
@@ -793,11 +794,11 @@ export default function SubscriptionsClient({
             )}
           </div>
         )}
-      </div>
+      </Card>
 
       {/* Excluded list */}
       {excludedMerchants.length > 0 && (
-        <div className="bg-white dark:bg-ink-800 rounded-2xl border border-stone-200/70 dark:border-white/8 shadow-sm overflow-hidden">
+        <Card bordered className="overflow-hidden">
           <div className="px-4 sm:px-6 py-3 border-b border-stone-100 dark:border-white/8">
             <p className="text-sm font-semibold text-brand-black dark:text-ink-50">Hidden From This List</p>
             <p className="text-xs text-gray-500 dark:text-ink-50/65 mt-0.5">Merchants you&apos;ve marked as &ldquo;not a subscription.&rdquo;</p>
@@ -819,7 +820,7 @@ export default function SubscriptionsClient({
               );
             })}
           </ul>
-        </div>
+        </Card>
       )}
 
       <p className="text-xs text-gray-400 text-center">
