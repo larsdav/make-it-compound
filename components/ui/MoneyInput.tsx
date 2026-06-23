@@ -30,6 +30,9 @@ interface MoneyInputProps {
   disabled?: boolean;
   required?: boolean;
   className?: string;
+  /** Accessible name when there's no visible `label` (e.g. an inline edit
+   *  under a section heading). */
+  "aria-label"?: string;
 }
 
 /**
@@ -41,7 +44,7 @@ interface MoneyInputProps {
  * @category Forms
  */
 const MoneyInput = forwardRef<HTMLInputElement, MoneyInputProps>(function MoneyInput(
-  { valueCents, onChangeCents, label, hint, error, id, name, placeholder = "0.00", disabled, required, className = "" },
+  { valueCents, onChangeCents, label, hint, error, id, name, placeholder = "0.00", disabled, required, className = "", "aria-label": ariaLabel },
   ref,
 ) {
   const reactId = useId();
@@ -81,6 +84,7 @@ const MoneyInput = forwardRef<HTMLInputElement, MoneyInputProps>(function MoneyI
           placeholder={placeholder}
           disabled={disabled}
           required={required}
+          aria-label={!label ? ariaLabel : undefined}
           aria-invalid={invalid || undefined}
           aria-describedby={hint || error ? describedById : undefined}
           onFocus={() => { focused.current = true; }}

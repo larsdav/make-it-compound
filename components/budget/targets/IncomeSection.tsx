@@ -6,10 +6,10 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { fmtCentsRound } from "@/lib/format";
 import type { BudgetMethodWire } from "@/schemas/api/responses";
-import { parseDollarsToCents, centsToDollarInput } from "./currency";
 import { notifyTargetsSaved } from "./targets-refresh";
 import Button from "@/components/ui/Button";
 import Alert from "@/components/ui/Alert";
+import MoneyInput from "@/components/ui/MoneyInput";
 
 /**
  * The shared "Income" card at the top of /app/settings/budget (Gap 13) —
@@ -34,12 +34,12 @@ export default function IncomeSection({
   const router = useRouter();
   const [incomeCents, setIncomeCents] = useState(initialIncomeCents);
   const [editing, setEditing] = useState(false);
-  const [input, setInput] = useState(initialIncomeCents !== null ? centsToDollarInput(initialIncomeCents) : "");
+  const [draftCents, setDraftCents] = useState<number | null>(initialIncomeCents);
   const [saving, setSaving] = useState(false);
   const [showZbHint, setShowZbHint] = useState(false);
 
   async function handleSave() {
-    const cents = parseDollarsToCents(input);
+    const cents = draftCents;
     if (cents === null || cents <= 0) {
       toast.error("Income must be greater than $0");
       return;
@@ -104,7 +104,7 @@ export default function IncomeSection({
           <button
             type="button"
             onClick={() => {
-              setInput(incomeCents !== null ? centsToDollarInput(incomeCents) : "");
+              setDraftCents(incomeCents);
               setEditing(true);
             }}
             className="px-3 py-1.5 rounded-xl text-sm font-semibold text-brand-green dark:text-mint hover:bg-brand-green/10 dark:hover:bg-pine/15 transition-colors min-h-[40px]"
@@ -114,15 +114,11 @@ export default function IncomeSection({
         </div>
       ) : (
         <div className="flex flex-wrap items-center gap-3">
-          <div className="relative">
-            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-gray-400">$</span>
-            <input
-              type="text"
-              inputMode="decimal"
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              aria-label="Monthly income in dollars"
-              className="w-36 pl-7 pr-3 py-2 rounded-xl border border-stone-200 dark:border-white/8 bg-white dark:bg-ink-700 text-sm text-brand-black dark:text-ink-50 focus:outline-none focus:ring-2 focus:ring-brand-green dark:focus:ring-pine"
+          <div className="w-36">
+            <MoneyInput
+              aria-label="Monthly income"
+              valueCents={draftCents}
+              onChangeCents={setDraftCents}
             />
           </div>
           <Button
