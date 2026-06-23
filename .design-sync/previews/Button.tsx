@@ -46,3 +46,20 @@ export function AsLink() {
     </div>
   );
 }
+
+export function Loading() {
+  return (
+    <div style={row}>
+      <Button variant="primary" loading>Saving…</Button>
+      <Button variant="secondary" loading>Connecting</Button>
+    </div>
+  );
+}
+
+export function FullWidth() {
+  return (
+    <div style={{ maxWidth: 320 }}>
+      <Button variant="primary" fullWidth>Continue</Button>
+    </div>
+  );
+}

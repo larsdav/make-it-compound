@@ -14,6 +14,9 @@ export { default as HelpHint } from "@/components/ui/HelpHint";
 export { default as Input } from "@/components/ui/Input";
 export { default as Select } from "@/components/ui/Select";
 export { default as Checkbox } from "@/components/ui/Checkbox";
+export { default as Textarea } from "@/components/ui/Textarea";
+export { default as Switch } from "@/components/ui/Switch";
+export { default as RadioGroup } from "@/components/ui/RadioGroup";
 
 // Overlays + controls + marketing (live outside components/ui).
 export { default as Tooltip, InfoIcon } from "@/components/portal/Tooltip";

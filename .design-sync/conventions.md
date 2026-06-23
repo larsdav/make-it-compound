@@ -45,16 +45,24 @@ Overlays, Loading, Marketing; see each `<Name>.d.ts` for the full contract):
 
 *Actions* —
 - `Button` — `variant` `primary|secondary|ghost|light`, `size` `sm|md|lg`,
-  optional `href` (renders an anchor).
+  optional `href` (renders an anchor), `loading` (spinner + disabled),
+  `fullWidth`, `leadingIcon`. **Prefer `Button` over a styled `<button>`** —
+  including submit buttons (use `loading` for the in-flight state).
 - `ThemeToggle` — segmented light/dark/system switch; optional `className`.
 
-*Forms* (all support `label` / `hint` / `error` and forward native props) —
+*Forms* (Input/Select/Textarea support `label` / `hint` / `error` and forward
+native props) —
 - `Input` — text field; `label`, `hint`, `error`, plus native input props
   (`type`, `inputMode`, `placeholder`, `value`, `onChange`, `disabled`…).
 - `Select` — native select; same `label`/`hint`/`error`, pass `<option>`s as
   `children`.
+- `Textarea` — multi-line field; same scaffolding, `rows` (default 4).
 - `Checkbox` — `label` (required), optional `description`; native checkbox
   props (`checked`, `onChange`…). Whole row is the click target.
+- `Switch` — controlled on/off toggle; `checked` + `onCheckedChange`, optional
+  `label`/`description`. Use for binary settings.
+- `RadioGroup` — single choice; `name`, `value`, `onChange`, and
+  `options: { value, label, description? }[]`, optional group `label`.
 
 *Display* —
 - `Badge` — `variant` `green|gold|default`.

@@ -68,9 +68,16 @@ the safelist** or it won't resolve.
 
 ## Re-sync risks / watch-list
 
-- **Run order matters:** `build-css.mjs` → converter/driver. The driver runs
-  `cfg.buildCmd` for you; a bare `package-build.mjs` does not — run build-css
-  first by hand.
+- **ALWAYS run `node .design-sync/build-css.mjs` immediately before the driver
+  OR `package-build.mjs`.** Neither runs `cfg.buildCmd` automatically (confirmed
+  2026-06-23 — a stale sheet made a new `Switch` render invisible because
+  `w-11`/`translate-x-*` weren't compiled). The CSS is content-scanned from
+  `components/ui` + `components/portal/*` + `components/layout/PageHero` +
+  `.design-sync/previews` + the safelist; any NEW component with novel utility
+  classes needs a fresh build-css or those classes silently won't ship.
+- When grepping the compiled CSS to verify a class shipped, remember Tailwind
+  escapes `:` and `.` in selectors (`dark\:bg-ink-800`, `translate-x-0\.5`) —
+  naive `grep -F 'dark:bg-ink-800'` gives false negatives.
 - **`dtsPropsFor` is hand-maintained.** It will silently go stale if a
   component's props change. Re-read the 8 `components/ui/*` files on a re-sync
   and reconcile.

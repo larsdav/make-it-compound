@@ -18,6 +18,9 @@
     "Input": ".design-sync/groups/Forms/Input.tsx",
     "Select": ".design-sync/groups/Forms/Select.tsx",
     "Checkbox": ".design-sync/groups/Forms/Checkbox.tsx",
+    "Textarea": ".design-sync/groups/Forms/Textarea.tsx",
+    "Switch": ".design-sync/groups/Forms/Switch.tsx",
+    "RadioGroup": ".design-sync/groups/Forms/RadioGroup.tsx",
     "Accordion": ".design-sync/groups/Display/Accordion.tsx",
     "Badge": ".design-sync/groups/Display/Badge.tsx",
     "Card": ".design-sync/groups/Display/Card.tsx",
@@ -29,7 +32,7 @@
     "PageHero": ".design-sync/groups/Marketing/PageHero.tsx"
   },
   "dtsPropsFor": {
-    "Button": "variant?: \"primary\" | \"secondary\" | \"ghost\" | \"light\"; size?: \"sm\" | \"md\" | \"lg\"; href?: string; className?: string; children: React.ReactNode; onClick?: () => void;",
+    "Button": "variant?: \"primary\" | \"secondary\" | \"ghost\" | \"light\"; size?: \"sm\" | \"md\" | \"lg\"; href?: string; className?: string; children: React.ReactNode; onClick?: () => void; loading?: boolean; fullWidth?: boolean; leadingIcon?: React.ReactNode; disabled?: boolean;",
     "Badge": "children: React.ReactNode; variant?: \"gold\" | \"green\" | \"default\"; className?: string;",
     "Card": "children: React.ReactNode; className?: string;",
     "Avatar": "src?: string; name: string; size?: \"sm\" | \"md\" | \"lg\";",
@@ -40,6 +43,9 @@
     "Input": "label?: string; hint?: React.ReactNode; error?: React.ReactNode; id?: string; type?: string; name?: string; value?: string; defaultValue?: string; placeholder?: string; disabled?: boolean; required?: boolean; inputMode?: \"text\" | \"decimal\" | \"numeric\" | \"email\" | \"tel\" | \"url\"; onChange?: (e: React.ChangeEvent<HTMLInputElement>) => void; className?: string;",
     "Select": "label?: string; hint?: React.ReactNode; error?: React.ReactNode; id?: string; name?: string; value?: string; defaultValue?: string; disabled?: boolean; required?: boolean; onChange?: (e: React.ChangeEvent<HTMLSelectElement>) => void; children: React.ReactNode; className?: string;",
     "Checkbox": "label: React.ReactNode; description?: React.ReactNode; id?: string; name?: string; checked?: boolean; defaultChecked?: boolean; disabled?: boolean; required?: boolean; onChange?: (e: React.ChangeEvent<HTMLInputElement>) => void; className?: string;",
+    "Textarea": "label?: string; hint?: React.ReactNode; error?: React.ReactNode; id?: string; name?: string; rows?: number; value?: string; defaultValue?: string; placeholder?: string; disabled?: boolean; required?: boolean; onChange?: (e: React.ChangeEvent<HTMLTextAreaElement>) => void; className?: string;",
+    "Switch": "checked: boolean; onCheckedChange: (checked: boolean) => void; label?: React.ReactNode; description?: React.ReactNode; disabled?: boolean; id?: string; className?: string;",
+    "RadioGroup": "name: string; value?: string; onChange?: (value: string) => void; options: { value: string; label: React.ReactNode; description?: React.ReactNode; disabled?: boolean }[]; label?: string;",
     "Tooltip": "content: string; children: React.ReactNode; side?: \"top\" | \"bottom\" | \"left\" | \"right\";",
     "ThemeToggle": "className?: string;",
     "PageHero": "eyebrow?: string; headline: string; subtitle?: string; ctas?: { label: string; href: string; variant?: \"primary\" | \"secondary\" | \"ghost\" | \"light\" }[]; footnote?: React.ReactNode; imageSlot?: React.ReactNode; align?: \"left\" | \"center\";"
