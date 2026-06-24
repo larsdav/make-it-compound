@@ -36,8 +36,7 @@ export function AnnualUpsellBanner({ initialDismissed, tier = "base" }: Props) {
   // savings is that minus the annual price.
   const monthlyUsd = tier === "plus" ? PRICE_PLUS_MONTHLY_USD : PRICE_MONTHLY_USD;
   const annualUsd  = tier === "plus" ? PRICE_PLUS_ANNUAL_USD  : PRICE_ANNUAL_USD;
-  const annualizedMonthly = Math.round(monthlyUsd * 12);
-  const savingsUsd        = Math.round(monthlyUsd * 12 - annualUsd);
+  const savingsUsd = Math.floor(monthlyUsd * 12 - annualUsd);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   if (dismissed) return null;
@@ -93,7 +92,7 @@ export function AnnualUpsellBanner({ initialDismissed, tier = "base" }: Props) {
         <div className="flex-1 min-w-0">
           <h3 className="text-base font-bold mb-1">Switch to Annual and Save ${savingsUsd} This Year</h3>
           <p className="text-sm text-white/90 leading-relaxed mb-3">
-            Same Compound, billed once a year at ${annualUsd} instead of ${annualizedMonthly}. Locks in today&apos;s price.
+            Same Compound, billed once a year at ${annualUsd} instead of ${monthlyUsd}/mo. Locks in today&apos;s price.
           </p>
           <button
             type="button"
