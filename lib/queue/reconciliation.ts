@@ -24,6 +24,14 @@ const log = logger.child({ module: "queue.reconciliation" });
 
 /** Item is considered stale this many minutes after its last successful sync. */
 export const STALE_SYNC_THRESHOLD_MIN = 360; // 6 hours
+/** Backoff for an item that has ATTEMPTED a sync (last_synced_at stamped) but
+ *  still has no cursor — i.e. its initial pull never established one. Re-running
+ *  it triggers initialSync, which re-pages the full 24-month /transactions/get
+ *  window (+ up to $0.10 of Enrich) EVERY time. At the normal 6h cadence a
+ *  genuinely-stuck item re-pulls 4×/day forever; 24h bounds that to 1×/day
+ *  while still eventually recovering. Never-synced items (last_synced_at IS
+ *  NULL) keep the prompt 6h backstop — their re-enqueue is cheap. */
+export const STALE_NO_CURSOR_THRESHOLD_MIN = 1_440; // 24 hours
 /** Job stuck in 'processing' this long is presumed dead. */
 export const STUCK_JOB_THRESHOLD_MIN  = 15;
 /** Webhook event stuck in non-terminal state this long is re-enqueued. */
@@ -79,19 +87,29 @@ export async function runReconciliation(): Promise<ReconciliationResult> {
  */
 async function reconcileStaleItems(): Promise<number> {
   const env = await getEnvAsync();
-  const staleBefore = new Date(Date.now() - STALE_SYNC_THRESHOLD_MIN * 60_000).toISOString();
+  const staleBefore         = new Date(Date.now() - STALE_SYNC_THRESHOLD_MIN * 60_000).toISOString();
+  const staleNoCursorBefore = new Date(Date.now() - STALE_NO_CURSOR_THRESHOLD_MIN * 60_000).toISOString();
 
   let items: { item_id: string; user_id: string; last_synced_at: string | null }[] = [];
   try {
     const res = await env.DB_CORE
       .prepare(
+        // Three buckets:
+        //   • never synced (last_synced_at IS NULL) → enqueue now (cheap first pull)
+        //   • healthy (cursor present) → 6h staleness
+        //   • attempted-but-no-cursor (cursor IS NULL, already stamped) → 24h
+        //     backoff, so a stuck item doesn't re-pull the full history every 6h
         `SELECT item_id, user_id, last_synced_at FROM plaid_items
          WHERE status = 'active'
            AND item_id NOT LIKE 'demo-%'
-           AND (last_synced_at IS NULL OR last_synced_at < ?)
+           AND (
+             last_synced_at IS NULL
+             OR (cursor IS NOT NULL AND last_synced_at < ?)
+             OR (cursor IS NULL     AND last_synced_at < ?)
+           )
          LIMIT 100`,
       )
-      .bind(staleBefore)
+      .bind(staleBefore, staleNoCursorBefore)
       .all<{ item_id: string; user_id: string; last_synced_at: string | null }>();
     items = res.results ?? [];
   } catch (err) {

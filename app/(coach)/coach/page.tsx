@@ -172,21 +172,30 @@ export default async function CoachDashboardPage() {
     const budgeted    = budgetedByUser.get(c.customerId) ?? 0;
     const spent       = spentByUser.get(c.customerId) ?? 0;
     const hasBudget   = budgeted > 0;
+    const summary     = budgetSummaries.get(c.customerId)?.summary ?? null;
     const lastActiveAt    = activityByUser.get(c.customerId) ?? null;
     const nextSessionAt   = nextSessionByUser.get(c.customerId) ?? null;
 
     // Budget health: needs bank sync + budget set + not over budget by >10%.
+    // Method clients (PYF/zero-based/envelope/etc.) have no legacy `budgets`
+    // rows, so when a method setup is complete we map its rollup status
+    // instead of mis-reporting "no_data". Keep in lockstep with
+    // lib/coach/roster.ts (the REST mirror).
     let budgetHealth: ClientRow["budgetHealth"] = "no_data";
     if (plaidStatus === "needs_reauth") {
       budgetHealth = "needs_attention";
-    } else if (!hasBudget || plaidStatus === "no_connection") {
+    } else if (plaidStatus === "no_connection") {
       budgetHealth = "no_data";
-    } else if (budgeted > 0 && spent > budgeted * 1.1) {
-      budgetHealth = "over_budget";
-    } else if (budgeted > 0 && spent > budgeted * 0.8) {
-      budgetHealth = "on_track";
+    } else if (hasBudget) {
+      budgetHealth = spent > budgeted * 1.1 ? "over_budget" : "on_track";
+    } else if (summary?.setupComplete) {
+      budgetHealth =
+        summary.status === "over_budget"     ? "over_budget"
+        : summary.status === "needs_attention" ? "needs_attention"
+        : summary.status === "on_track"        ? "on_track"
+        : "no_data"; // not_started / in_progress — no usable budget yet
     } else {
-      budgetHealth = "on_track";
+      budgetHealth = "no_data";
     }
 
     return {
@@ -200,7 +209,7 @@ export default async function CoachDashboardPage() {
       budgetHealth,
       budgetedCents: budgeted,
       spentCents:    spent,
-      budgetSummary: budgetSummaries.get(c.customerId)?.summary ?? null,
+      budgetSummary: summary,
       methodChangedAt: c.methodChangedAt,
       subscriptionEndedAt: c.subscriptionEndedAt,
       household: (() => {

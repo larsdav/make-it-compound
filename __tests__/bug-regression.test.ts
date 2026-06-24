@@ -88,13 +88,24 @@ describe("#3 meeting-cadence cron dedup", () => {
 });
 
 // ─────────────────────────────────────────────────────────────────────
-// #4 — nudge cron must scope budget SUM to the current month, else the
-//      "budgeted" figure scales linearly with months of history.
+// #4 — nudge cron budget framing must be method-aware. The legacy `budgets`
+//      table is only populated for the three-bucket / Plan-Ahead method, so
+//      reading it for every method showed PYF / zero-based / envelope /
+//      50-30-20 users "$X spent out of your $0 budget" (2026-06-24 bug). The
+//      headline figure now comes from the resolved setup's method_data, and
+//      the spend SUM stays scoped to the current month.
 // ─────────────────────────────────────────────────────────────────────
-describe("#4 nudge.ts budget query scopes to month", () => {
-  it("budget query includes `AND month = ?`", () => {
+describe("#4 nudge.ts budget figure is method-aware", () => {
+  it("no longer derives the budget figure from the legacy budgets table", () => {
     const src = readSource("src/workers/cron/nudge.ts");
-    expect(src).toMatch(/FROM budgets WHERE user_id = \? AND month = \?/);
+    expect(src).not.toMatch(/FROM budgets WHERE/);
+    // Resolves the user's setup (method_data carries each method's figure).
+    expect(src).toMatch(/dbGetBudgetSetup/);
+  });
+  it("still scopes the month-to-date spend SUM to the current month", () => {
+    const src = readSource("src/workers/cron/nudge.ts");
+    expect(src).toMatch(/amount_cents > 0\$\{spendExcl\.sql\}/);
+    expect(src).toMatch(/date >= \?/);
   });
 });
 

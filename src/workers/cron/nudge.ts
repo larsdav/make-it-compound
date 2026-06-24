@@ -11,9 +11,12 @@
 
 import type { D1Database, Queue, Ai, KVNamespace } from "@cloudflare/workers-types";
 import { signUnsubToken } from "@/lib/unsub-token";
-import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
+import { getCashflowExcludedCategoryIdsForUsers, budgetSpendExclusionClause } from "@/lib/categories/system";
 import type { CompoundEnv } from "@/lib/db/env";
 import { ledgerForUser } from "@/lib/db/ledger";
+import { dbGetBudgetSetup } from "@/lib/budget-methods/setup";
+import { methodBudget } from "@/lib/budget-methods/headline-budget";
+import type { BudgetMethod } from "@/lib/budget-methods/types";
 import { aiRunGatewayOpts } from "@/lib/ai/gateway";
 import { isAiOptedOut } from "@/lib/ai/opt-out";
 import { scanAndEnqueue } from "./fanout-producer";
@@ -63,11 +66,18 @@ async function isRecentlyActive(userId: string, env: NudgeEnv): Promise<boolean>
 
 type Pace = "ahead" | "on" | "behind";
 
-interface BudgetStatus {
+export interface BudgetStatus {
+  method:          BudgetMethod | null;
   daysElapsed:     number;
   totalDays:       number;
   spentCents:      number;
   budgetedCents:   number;
+  /** True when budgetedCents is a meaningful figure for this method — drives
+   *  whether the copy names a budget at all (vs a spend-only check-in). */
+  hasBudget:       boolean;
+  /** Method-appropriate noun for the budgeted figure ("budget", "available to
+   *  spend", "funded across your envelopes", …). */
+  budgetNoun:      string;
   remainingCents:  number;
   pace:            Pace;
 }
@@ -87,33 +97,40 @@ async function budgetStatus(userId: string, env: NudgeEnv): Promise<BudgetStatus
   const monthEnd   = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0));
   const totalDays   = monthEnd.getUTCDate();
   const daysElapsed = Math.min(now.getUTCDate(), totalDays);
+  const monthStartIso = monthStart.toISOString().slice(0, 10);
 
-  const transferIds = await getTransferCategoryIds(userId, env as unknown as CompoundEnv);
-  const xSc = transferExclusionClause(transferIds);
-  const [spendRow, budgetRow] = await Promise.all([
+  const cenv = env as unknown as CompoundEnv;
+
+  // Budget-judgment spend convention (CLAUDE.md): exclude transfers AND
+  // user-flagged one-offs — the same exclusion the budget page / PYF dashboard
+  // use, so the nudge's "spent" matches what the user sees on screen.
+  const excludedCatIds = await getCashflowExcludedCategoryIdsForUsers([userId], cenv);
+  const spendExcl = budgetSpendExclusionClause(excludedCatIds);
+
+  const [spendRow, setup] = await Promise.all([
     ledgerForUser(userId, env)
       .prepare(
         `SELECT COALESCE(SUM(amount_cents), 0) AS total
          FROM transactions
-         WHERE user_id = ? AND date >= ? AND amount_cents > 0${xSc.sql}`,
+         WHERE user_id = ? AND date >= ? AND amount_cents > 0${spendExcl.sql}`,
       )
-      .bind(userId, monthStart.toISOString().slice(0, 10), ...xSc.binds)
+      .bind(userId, monthStartIso, ...spendExcl.binds)
       .first<{ total: number }>(),
-    env.DB_CORE
-      .prepare("SELECT COALESCE(SUM(amount_cents), 0) AS total FROM budgets WHERE user_id = ? AND month = ?")
-      .bind(userId, monthStart.toISOString().slice(0, 10))
-      .first<{ total: number }>(),
+    dbGetBudgetSetup(cenv.DB_CORE, userId),
   ]);
 
-  const spentCents    = spendRow?.total    ?? 0;
-  const budgetedCents = budgetRow?.total   ?? 0;
+  const spentCents = spendRow?.total ?? 0;
+  const mb = methodBudget(setup);
   return {
+    method:         setup?.budgetMethod ?? null,
     daysElapsed,
     totalDays,
     spentCents,
-    budgetedCents,
-    remainingCents: Math.max(budgetedCents - spentCents, 0),
-    pace:           paceOf(spentCents, budgetedCents, daysElapsed, totalDays),
+    budgetedCents:  mb.budgetedCents,
+    hasBudget:      mb.known,
+    budgetNoun:     mb.noun,
+    remainingCents: Math.max(mb.budgetedCents - spentCents, 0),
+    pace:           mb.known ? paceOf(spentCents, mb.budgetedCents, daysElapsed, totalDays) : "on",
   };
 }
 
@@ -159,19 +176,27 @@ async function generateSubject(
   return templatedSubject(firstName, status);
 }
 
-function bodyFor(status: BudgetStatus, _firstName: string): string {
+export function bodyFor(status: BudgetStatus): string {
+  const spent    = fmt(status.spentCents);
+  const daysLeft = status.totalDays - status.daysElapsed;
+
+  // No single sensible budget figure for this method (custom, or setup not
+  // finished) — an honest spend-only check-in beats naming a wrong number.
+  if (!status.hasBudget) {
+    return `Here's your mid-month snapshot: ${spent} spent so far, with ${daysLeft} days to go. Tap in for the full picture.`;
+  }
+
   const remaining = fmt(status.remainingCents);
-  const spent     = fmt(status.spentCents);
   const budgeted  = fmt(status.budgetedCents);
-  const daysLeft  = status.totalDays - status.daysElapsed;
+  const noun      = status.budgetNoun;
 
   switch (status.pace) {
     case "ahead":
-      return `Halfway through the month and you've still got ${remaining} in your flex budget. You're on track — here's a look at where you stand: ${spent} of ${budgeted} spent.`;
+      return `Nice and steady this month — you've still got ${remaining} of your ${budgeted} ${noun} with ${daysLeft} days to go. Here's where you stand: ${spent} spent so far.`;
     case "on":
-      return `You're right on pace this month, ${spent} spent out of your ${budgeted} budget. Keep it up — ${daysLeft} days to go.`;
+      return `You're right on pace this month — ${spent} spent of your ${budgeted} ${noun}. Keep it up — ${daysLeft} days to go.`;
     case "behind":
-      return `This month has been a bit spendy — you've used ${spent} of your ${budgeted} budget with ${daysLeft} days to go. No stress, let's look at where to trim.`;
+      return `This month has been a bit spendy — you've used ${spent} of your ${budgeted} ${noun} with ${daysLeft} days to go. No stress, let's look at where to trim.`;
   }
 }
 
@@ -204,11 +229,22 @@ export async function nudgeOneUser(userId: string, env: NudgeEnv): Promise<void>
 
   const firstName  = (profile?.full_name?.split(" ")[0] ?? "there").trim() || "there";
   const status     = await budgetStatus(userId, env);
+
+  // No resolvable budget figure (incomplete setup, income not declared, or a
+  // method with no single headline number) → skip. A mid-month *budget*
+  // check-in with no budget is hollow, and this is what produced the
+  // "$X spent out of your $0 budget" emails. The user isn't marked sent, so
+  // they're re-evaluated next cycle once they have a real budget.
+  if (!status.hasBudget) {
+    log.info("nudge_skipped_no_budget", { userId, method: status.method });
+    return;
+  }
+
   const active     = await isRecentlyActive(userId, env);
   // AI opt-out (Privacy Policy §9) — opted-out users get the templated subject.
   const aiOk       = active && !(await isAiOptedOut(userId, env));
   const subject    = await generateSubject(env.AI, firstName, status, aiOk);
-  const body       = bodyFor(status, firstName);
+  const body       = bodyFor(status);
   const unsubToken = await signUnsubToken(userId, "nudge");
 
   await env.EMAIL_QUEUE.send({

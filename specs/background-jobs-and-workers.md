@@ -79,7 +79,20 @@ runs off the request path so user requests never block.
   (coach/household/sponsored-seat, some cross-DB).
 - `weekly-score.ts` — weekly budget-health score (narrative is LAZY, not generated
   here).
-- `nudge.ts` — mid-month nudge. `monthly-report.ts` — monthly report email. Also
+- `nudge.ts` — mid-month nudge. The headline budget figure is **method-aware**
+  (sourced from the resolved setup's `method_data`, not the legacy `budgets`
+  table, which is Plan-Ahead-only): PYF → available-to-spend, envelope → funded
+  total, zero-based → income assigned, 50/30/20 → spendable (needs+wants) share,
+  plan-ahead → fixed+day-to-day+sinking. When no meaningful figure resolves
+  (incomplete setup, income not declared, or custom — no single headline
+  number), `nudgeOneUser` **skips the send entirely** (user stays eligible for
+  next cycle) rather than email a contentless check-in. Reading `budgets` for
+  every method showed PYF users "$X spent out of your $0 budget" (2026-06-24).
+  `monthly-report.ts` — monthly report email + PDF. Per-category "over/under
+  budget" labels render ONLY when the category has a budget (`budgetedCents >
+  0`) — method users have no legacy `budgets` rows, so unconditionally labeling
+  showed every category "over budget" (2026-06-24); the method narrative comes
+  from `methodReportSummary`. Also
   renders a branded PDF (`renderMonthlyReportPdfHtml` → Browser Rendering REST via
   `lib/pdf/render.ts`) and stores it at `reports/{userId}/{month}.pdf` for the
   web/email/mobile download. Best-effort: needs `CLOUDFLARE_API_TOKEN` (Browser

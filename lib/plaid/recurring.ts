@@ -239,6 +239,17 @@ export async function syncRecurringStreams(
 
   const env = envArg ?? (await getEnvAsync());
 
+  if (env.PLAID_RECURRING_ENABLED !== "true") {
+    // Feature flag off — never call /transactions/recurring/get, so the
+    // recurring product is never initialized and Plaid never starts firing
+    // the RECURRING_TRANSACTIONS webhook or billing the $0.15/account/mo for
+    // it. Bill detection falls back to the heuristic in lib/recurring.ts.
+    // This is the single choke point: every caller (initial-link queue,
+    // webhook, onboarding workflow, manual /api/plaid/recurring/sync) routes
+    // through here, so the gate covers all of them. Flip the flag to enable.
+    return stats;
+  }
+
   // 1. Load item + access token
   const item = await env.DB_CORE
     .prepare(

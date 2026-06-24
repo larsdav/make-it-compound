@@ -126,6 +126,13 @@ export interface CompoundEnv {
    *  lib/plaid/investments.ts. ~$0.18 per connected investment account/mo
    *  when enabled. Disable in dev to avoid sandbox billing surprises. */
   PLAID_INVESTMENTS_ENABLED?: string;
+  /** Set to "true" to enable Plaid Recurring Transactions stream sync. Gates
+   *  the RECURRING_TRANSACTIONS webhook → /transactions/recurring/get flow in
+   *  lib/plaid/recurring.ts. ~$0.15 per connected account/mo when enabled (on
+   *  top of the transactions base). When off, the recurring product is never
+   *  initialized, so Plaid stops firing the webhook and stops billing for it;
+   *  bill detection falls back to the heuristic (lib/recurring.ts). */
+  PLAID_RECURRING_ENABLED?: string;
   /** Financial Modeling Prep API key. When unset, fund_metrics rows stay
    *  in 'disabled' status and the drain cron is a no-op. */
   FMP_API_KEY?: string;

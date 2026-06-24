@@ -45,15 +45,18 @@ export function renderMonthlyReportHtml(input: RenderInput): string {
   const unsubUrl = `${siteUrl}/api/notifications/unsubscribe?token=${encodeURIComponent(unsubToken)}&type=monthly_report`;
 
   const catRows = report.topCategories.map((c) => {
-    const overUnder = c.deltaCents > 0
-      ? `${usd(c.deltaCents)} over budget`
-      : `${usd(-c.deltaCents)} under budget`;
+    // Only label over/under when the category actually has a budget. Method
+    // users (PYF/zero-based/envelope/etc.) and unbudgeted classic categories
+    // have budgetedCents = 0 — showing "$X over budget" there is wrong (every
+    // category would read "over"). Show the spend alone in that case.
+    const overUnder = c.budgetedCents > 0
+      ? (c.deltaCents > 0 ? `${usd(c.deltaCents)} over budget` : `${usd(-c.deltaCents)} under budget`)
+      : "";
     return `
       <tr>
         <td style="padding:8px 0; color:${BLACK}; font-size:14px;">${c.name}</td>
         <td style="padding:8px 0; color:${BLACK}; font-size:14px; text-align:right;">
-          <strong>${usd(c.spentCents)}</strong><br/>
-          <span style="color:#5B7567; font-size:12px;">${overUnder}</span>
+          <strong>${usd(c.spentCents)}</strong>${overUnder ? `<br/><span style="color:#5B7567; font-size:12px;">${overUnder}</span>` : ""}
         </td>
       </tr>`;
   }).join("");
@@ -93,7 +96,15 @@ export function renderMonthlyReportHtml(input: RenderInput): string {
 <body style="margin:0; padding:0; background:${CREAM}; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;">
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:${CREAM}; padding:24px 12px;">
     <tr><td align="center">
-      <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="background:#ffffff; border-radius:16px; max-width:600px; width:100%;">
+      <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="max-width:600px; width:100%;">
+        <tr><td align="center" style="padding:8px 0 22px;">
+          <img src="${siteUrl}/icon-192.png" width="46" height="46" alt="Compound" style="display:block; margin:0 auto 10px; border-radius:12px;" />
+          <div style="font-size:19px; font-weight:800; letter-spacing:-0.01em; color:${PRIMARY};">Compound</div>
+          <div style="margin-top:5px; font-size:12.5px; font-style:italic; color:#5B7567;">Every dollar, building on the last.</div>
+        </td></tr>
+      </table>
+      <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="background:#ffffff; border-radius:16px; max-width:600px; width:100%; border:1px solid #EAEFEC;">
+        <tr><td style="height:4px; background:#1C8A64; border-radius:16px 16px 0 0; font-size:0; line-height:0;">&nbsp;</td></tr>
         <tr><td style="padding:32px 28px 12px;">
           <div style="color:${PRIMARY}; font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:2px;">${report.label}</div>
           <h1 style="margin:8px 0 0; color:${BLACK}; font-size:24px; line-height:1.3;">${report.headline}</h1>
@@ -120,7 +131,7 @@ export function renderMonthlyReportHtml(input: RenderInput): string {
 
         ${report.safeToSpendCents !== null ? `
         <tr><td style="padding:8px 28px 4px;">
-          <div style="background:#ecfdf5; border:1px solid #a7f3d0; border-radius:12px; padding:14px 16px;">
+          <div style="background:#E8F2EE; border:1px solid #D1E6DD; border-radius:12px; padding:14px 16px;">
             <div style="color:${PRIMARY}; font-size:11px; text-transform:uppercase; letter-spacing:1px; font-weight:700;">Safe to spend this month</div>
             <div style="color:${BLACK}; font-size:22px; font-weight:800;">${usd(report.safeToSpendCents)}</div>
             <div style="color:#5B7567; font-size:11px; margin-top:2px;">Your income minus your recurring bills — what's free for everything else.</div>

@@ -166,6 +166,7 @@ export function createMockEnv() {
     PADDLE_COACH_SEAT_PRICE_ID: "pri_seat",
     FMP_API_KEY: undefined as string | undefined,
     PLAID_INVESTMENTS_ENABLED: undefined as string | undefined,
+    PLAID_RECURRING_ENABLED: undefined as string | undefined,
   };
 }
 

@@ -123,14 +123,32 @@ export async function computeCohort(coachId: string, cohort: CohortKey): Promise
     case "no_budget_this_month": {
       const now = new Date();
       const monthStart = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01`;
-      const { results } = await env.DB_CORE
-        .prepare(
-          `SELECT DISTINCT user_id FROM budgets
-           WHERE user_id IN (${placeholders}) AND month = ?`,
-        )
-        .bind(...ids, monthStart)
-        .all<{ user_id: string }>();
-      const withBudget = new Set((results ?? []).map((r) => r.user_id));
+      // "Has a budget" = a legacy per-category `budgets` row this month OR a
+      // completed budget_setup (any method). Method users (PYF/zero-based/
+      // envelope/etc.) never write `budgets` rows — their standing method
+      // setup IS their budget — so keying only off `budgets` mis-flagged every
+      // method client into this outreach cohort.
+      const [budgetRows, setupRows] = await Promise.all([
+        env.DB_CORE
+          .prepare(
+            `SELECT DISTINCT user_id FROM budgets
+             WHERE user_id IN (${placeholders}) AND month = ?`,
+          )
+          .bind(...ids, monthStart)
+          .all<{ user_id: string }>(),
+        env.DB_CORE
+          .prepare(
+            `SELECT user_id FROM budget_setup
+             WHERE user_id IN (${placeholders})
+               AND completed_at IS NOT NULL AND archived_at IS NULL AND cancelled_at IS NULL`,
+          )
+          .bind(...ids)
+          .all<{ user_id: string }>(),
+      ]);
+      const withBudget = new Set([
+        ...(budgetRows.results ?? []).map((r) => r.user_id),
+        ...(setupRows.results ?? []).map((r) => r.user_id),
+      ]);
       return ids
         .filter((id) => !withBudget.has(id))
         .map((id) => ({

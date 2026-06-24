@@ -9,6 +9,9 @@ import { toUserMessage } from "@/lib/errors";
 import { requireRequestUser } from "@/lib/auth/request-user";
 import { invalidateProfileCache } from "@/lib/subscription";
 import { resolveGoalCurrentCents } from "@/lib/goals";
+import { emailChrome, emailBtn } from "@/lib/email";
+import { dbGetBudgetSetup } from "@/lib/budget-methods/setup";
+import { methodBudget } from "@/lib/budget-methods/headline-budget";
 import { uuid as uuidSchema } from "@/schemas/primitives";
 import { isAssetAccount, isLiabilityAccount } from "@/schemas/domain/account";
 import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
@@ -69,7 +72,7 @@ export async function sendSummaryEmail(clientId: string) {
   const monthLabel = now.toLocaleDateString("en-US", { month: "long", year: "numeric" });
 
   const adminClient = createAdminClient();
-  const [clientProfile, accountsRes, spendTxnsRes, incomeTxnsRes, budgetsRes, goalsRes, clientUser] =
+  const [clientProfile, accountsRes, spendTxnsRes, incomeTxnsRes, budgetSetup, goalsRes, clientUser] =
     await Promise.all([
       core.prepare("SELECT full_name FROM profiles WHERE id = ? LIMIT 1").bind(clientId).first<{ full_name: string | null }>(),
       core.prepare(
@@ -97,9 +100,10 @@ export async function sendSummaryEmail(clientId: string) {
         )
         .bind(clientId, monthStart, monthEnd)
         .all<{ amount_cents: number }>(),
-      core.prepare("SELECT amount_cents FROM budgets WHERE user_id = ? AND month = ?")
-        .bind(clientId, monthStart)
-        .all<{ amount_cents: number }>(),
+      // Method-aware budget figure (NOT the legacy per-category `budgets`
+      // table, which is empty for method users — that made the summary say
+      // "No budget set" to PYF/zero-based/envelope clients who are budgeting).
+      dbGetBudgetSetup(core, clientId),
       core.prepare(
         `SELECT g.name, g.target_amount_cents, g.current_amount_cents,
                 g.account_id, g.starting_balance_cents,
@@ -114,7 +118,6 @@ export async function sendSummaryEmail(clientId: string) {
   const accounts = accountsRes.results ?? [];
   const spendTxns = spendTxnsRes.results ?? [];
   const incomeTxns = incomeTxnsRes.results ?? [];
-  const budgets = budgetsRes.results ?? [];
   const goals = goalsRes.results ?? [];
 
   // Hydrate category names from compound-core in one query.
@@ -139,7 +142,7 @@ export async function sendSummaryEmail(clientId: string) {
   const netWorth    = totalAssets - totalDebt;
   const totalSpent  = spendTxns.reduce((s, t) => s + t.amount_cents, 0);
   const totalIncome = incomeTxns.reduce((s, t) => s + Math.abs(t.amount_cents), 0);
-  const totalBudgeted = budgets.reduce((s, b) => s + b.amount_cents, 0);
+  const budget = methodBudget(budgetSetup);
 
   const catSpend: Record<string, { name: string; total: number }> = {};
   for (const t of spendTxns) {
@@ -151,23 +154,22 @@ export async function sendSummaryEmail(clientId: string) {
   const topCats = Object.values(catSpend).sort((a, b) => b.total - a.total).slice(0, 3);
 
   const firstName = clientProfile?.full_name?.split(" ")[0] ?? "there";
-  const budgetStatus = totalBudgeted > 0
-    ? totalSpent <= totalBudgeted
-      ? `✅ On track — ${fmt(totalBudgeted - totalSpent)} remaining of your ${fmt(totalBudgeted)} budget.`
-      : `⚠️ Over budget by ${fmt(totalSpent - totalBudgeted)} this month.`
-    : "No budget set for this month.";
+  const budgetStatus = budget.known
+    ? totalSpent <= budget.budgetedCents
+      ? `✅ On track — ${fmt(budget.budgetedCents - totalSpent)} remaining of your ${fmt(budget.budgetedCents)} ${budget.noun}.`
+      : `⚠️ Over by ${fmt(totalSpent - budget.budgetedCents)} of your ${fmt(budget.budgetedCents)} ${budget.noun} this month.`
+    : "Your full budget is in your dashboard.";
 
-  const html = `<!DOCTYPE html>
-<html>
-<body style="font-family: -apple-system, sans-serif; max-width: 560px; margin: 0 auto; padding: 24px; color: #11281F;">
-  <div style="background: #0E5A41; border-radius: 16px; padding: 28px; margin-bottom: 24px; color: white;">
-    <p style="margin: 0 0 4px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.1em; color: rgba(255,255,255,0.6);">Make It Compound · ${monthLabel}</p>
-    <p style="margin: 0 0 8px; font-size: 14px; color: rgba(255,255,255,0.8);">Hi ${firstName},</p>
-    <h1 style="margin: 0; font-size: 28px; font-weight: 700;">Net Worth: ${fmt(netWorth)}</h1>
-    <div style="display: flex; gap: 24px; margin-top: 16px; font-size: 13px;">
+  const html = emailChrome(`
+  <p style="margin: 0 0 16px; font-size: 14px; color: #5B7567;">Hi ${firstName}, here's your ${monthLabel} summary.</p>
+  <div style="background: #0E5A41; background-image:linear-gradient(135deg,#0F624A 0%,#0A3B2B 100%); border-radius: 16px; padding: 26px; margin-bottom: 20px; color: white;">
+    <p style="margin: 0 0 6px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.1em; color: rgba(255,255,255,0.65);">Net worth · ${monthLabel}</p>
+    <h2 style="margin: 0; font-size: 28px; font-weight: 700; color:#ffffff;">${fmt(netWorth)}</h2>
+    <p style="margin: 14px 0 0; font-size: 13px;">
       <span style="color: rgba(255,255,255,0.7);">Assets: <strong style="color:white">${fmt(totalAssets)}</strong></span>
+      &nbsp;&middot;&nbsp;
       <span style="color: rgba(255,255,255,0.7);">Debt: <strong style="color:white">${fmt(totalDebt)}</strong></span>
-    </div>
+    </p>
   </div>
 
   <div style="background: #F4FAF6; border-radius: 12px; padding: 20px; margin-bottom: 16px;">
@@ -197,12 +199,7 @@ export async function sendSummaryEmail(clientId: string) {
     }).join("")}
   </div>` : ""}
 
-  <div style="text-align: center; margin-top: 24px;">
-    <a href="${process.env.NEXT_PUBLIC_SITE_URL ?? "https://makeitcompound.com"}/app" style="background: #0E5A41; color: white; text-decoration: none; padding: 12px 28px; border-radius: 12px; font-weight: 600; font-size: 14px; display: inline-block;">View your portal →</a>
-  </div>
-  <p style="text-align: center; font-size: 11px; color: #A8B5AF; margin-top: 20px;">Make It Compound · Financial Coaching</p>
-</body>
-</html>`;
+  <div style="text-align: center; margin-top: 24px;">${emailBtn(`${process.env.NEXT_PUBLIC_SITE_URL ?? "https://makeitcompound.com"}/app`, "View your portal →")}</div>`);
 
   const response = await fetch("https://api.resend.com/emails", {
     method: "POST",

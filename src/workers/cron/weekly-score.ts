@@ -19,6 +19,7 @@ import { getHouseholdReadScope, householdScopeSql, getHouseholdKey, sharedResour
 import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
 import { loadHouseholdPretax } from "@/lib/savings/pretax";
 import { getMethodPageContext, framedMethod } from "@/lib/budget-methods/page-context";
+import { methodBudget } from "@/lib/budget-methods/headline-budget";
 import { detectSavingsTransferForUsers } from "@/lib/budget-methods/pay-yourself-first/setup";
 import type { CompoundEnv } from "@/lib/db/env";
 import { ledgerForUser } from "@/lib/db/ledger";
@@ -153,29 +154,35 @@ export async function scoreOneUser(
     };
   });
 
-  // Method-aware scoring (2026-06-12): Pay Yourself First has no category
-  // envelopes, so the envelope-derived inputs would grade the user on a
-  // thing their method says not to do. Replace budgetedCents with the
-  // method's own weekly ceiling (available-to-spend / 4) and swap the
-  // category sub-score for the savings-transfer signal (best-effort —
-  // 'detected' scores, everything else is neutral). Other methods are
-  // unchanged. Best-effort: a resolution failure keeps the legacy inputs.
-  let pyfBudgetedCents: number | null = null;
+  // Method-aware scoring: the legacy `budgets` table is only populated for the
+  // three-bucket / Plan-Ahead method, so `budgetedCents` above is 0 for
+  // zero-based / envelope / 50-30-20 / PYF users — grading them against a $0
+  // budget. Replace it with the method's own monthly ceiling (weekly = /4)
+  // resolved from method_data. Plan Ahead keeps the budgets-table figure it
+  // already computed (it's the method that owns that table). PYF additionally
+  // swaps the category sub-score for the savings-transfer signal (best-effort).
+  // Best-effort throughout: a resolution failure keeps the legacy inputs.
+  let methodWeeklyBudgetCents: number | null = null;
   let pyfInput: { transferStatus: "detected" | "not_detected" | "untrackable" } | undefined;
   try {
     const methodCtx = await getMethodPageContext(cfEnv, userId);
-    if (framedMethod(methodCtx) === "pay_yourself_first" && methodCtx.setup) {
-      const available = methodCtx.setup.payYourselfFirstData.available_to_spend_cents;
-      if (available > 0) pyfBudgetedCents = Math.round(available / 4);
-      const detection = (
-        await detectSavingsTransferForUsers(
-          [methodCtx.budgetOwnerId],
-          cfEnv,
-          `${scoreDate.slice(0, 7)}-01`,
-          new Map([[methodCtx.budgetOwnerId, methodCtx.setup.payYourselfFirstData.savings_target_cents]]),
-        )
-      ).get(methodCtx.budgetOwnerId);
-      pyfInput = { transferStatus: detection?.status ?? "untrackable" };
+    const method = framedMethod(methodCtx);
+    if (methodCtx.setup) {
+      const mb = methodBudget(methodCtx.setup);
+      if (mb.known && method !== "plan_ahead") {
+        methodWeeklyBudgetCents = Math.round(mb.budgetedCents / 4);
+      }
+      if (method === "pay_yourself_first") {
+        const detection = (
+          await detectSavingsTransferForUsers(
+            [methodCtx.budgetOwnerId],
+            cfEnv,
+            `${scoreDate.slice(0, 7)}-01`,
+            new Map([[methodCtx.budgetOwnerId, methodCtx.setup.payYourselfFirstData.savings_target_cents]]),
+          )
+        ).get(methodCtx.budgetOwnerId);
+        pyfInput = { transferStatus: detection?.status ?? "untrackable" };
+      }
     }
   } catch (err) {
     log.warn("method_score_inputs_failed", { userId, err });
@@ -198,7 +205,7 @@ export async function scoreOneUser(
   const { score, components } = computeHealthScore({
     monthlyTakeHomeCents,
     spentCents,
-    budgetedCents: pyfBudgetedCents ?? budgetedCents,
+    budgetedCents: methodWeeklyBudgetCents ?? budgetedCents,
     topCategories,
     loggedIn,
     manualAction,

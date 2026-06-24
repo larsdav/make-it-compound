@@ -16,7 +16,7 @@
 
 import { cache } from "react";
 import type { CompoundEnv } from "@/lib/db/env";
-import { trackedSend } from "@/lib/email";
+import { trackedSend, emailChrome, emailBtn } from "@/lib/email";
 import { SITE_URL } from "@/lib/constants";
 import { sha256Hex } from "@/lib/crypto";
 import { invalidateCategoriesForHousehold } from "@/lib/categories-cache";
@@ -259,24 +259,14 @@ export async function createHouseholdInvitation(
   await trackedSend({
     to:      invitedEmail,
     subject: `${senderLabel} invited you to their household on Compound`,
-    html: `
-<!DOCTYPE html><html><body style="font-family:sans-serif;background:#FBFAF4;margin:0;padding:32px 16px">
-  <div style="max-width:520px;margin:0 auto;background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 1px 4px rgba(0,0,0,.08)">
-    <div style="background:#0E5A41;padding:28px 32px;text-align:center">
-      <span style="font-size:20px;font-weight:700;color:#fff;letter-spacing:-.3px">Make It <span style="color:#D9952B">Compound</span></span>
-    </div>
-    <div style="padding:40px 32px">
-      <h1 style="margin:0 0 12px;font-size:22px;font-weight:700;color:#11281F">${escapeHtml(senderLabel)} invited you to Compound</h1>
-      <p style="margin:0 0 16px;font-size:15px;color:#5B7567;line-height:1.6">
+    html: emailChrome(
+      `<h1 style="margin:0 0 14px;font-size:22px;font-weight:700;color:#11281F;letter-spacing:-0.3px">${escapeHtml(senderLabel)} invited you to Compound</h1>
+      <p style="margin:0 0 22px;font-size:15px;color:#5B7567;line-height:1.65">
         ${escapeHtml(senderLabel)} uses Compound to track their family budget and wants you to join their household so you can both stay on the same financial page.
       </p>
-      <div style="text-align:center;margin:24px 0">
-        <a href="${inviteUrl}" style="display:inline-block;background:#D9952B;color:#11281F;font-weight:700;font-size:15px;padding:14px 32px;border-radius:12px;text-decoration:none">Accept invitation →</a>
-      </div>
-      <p style="margin:24px 0 0;font-size:12px;color:#A8B5AF;text-align:center">This link expires in 7 days. If you didn&apos;t expect this, you can safely ignore it.</p>
-    </div>
-  </div>
-</body></html>`.trim(),
+      <div style="text-align:center">${emailBtn(inviteUrl, "Accept invitation →", "gold")}</div>
+      <p style="margin:26px 0 0;font-size:12px;color:#A8B5AF;text-align:center;line-height:1.6">This link expires in 7 days. If you didn&apos;t expect this, you can safely ignore it.</p>`,
+    ).trim(),
   });
 
   trackEvent(env, "household.invite_sent", { owner_id: ownerId });

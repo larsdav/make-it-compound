@@ -64,15 +64,15 @@ describe("aiBudgetExhausted", () => {
     expect(await aiBudgetExhausted(makeEnv(kv))).toBe(false);
   });
 
-  it("uses the default cap (50000) when AI_DAILY_CALL_CAP is unset", async () => {
+  it("uses the default cap (10000) when AI_DAILY_CALL_CAP is unset", async () => {
     delete process.env.AI_DAILY_CALL_CAP;
-    expect(await aiBudgetExhausted(makeEnv(makeKv("49999")))).toBe(false);
-    expect(await aiBudgetExhausted(makeEnv(makeKv("50000")))).toBe(true);
+    expect(await aiBudgetExhausted(makeEnv(makeKv("9999")))).toBe(false);
+    expect(await aiBudgetExhausted(makeEnv(makeKv("10000")))).toBe(true);
   });
 
   it("falls back to default cap when AI_DAILY_CALL_CAP is non-numeric", async () => {
     process.env.AI_DAILY_CALL_CAP = "not-a-number";
-    expect(await aiBudgetExhausted(makeEnv(makeKv("50000")))).toBe(true);
+    expect(await aiBudgetExhausted(makeEnv(makeKv("10000")))).toBe(true);
   });
 });
 

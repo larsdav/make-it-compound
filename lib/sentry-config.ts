@@ -84,6 +84,25 @@ export function beforeSend(event: ErrorEvent, _hint: EventHint): ErrorEvent | nu
 export const sharedSentryOptions = {
   dsn: process.env.NEXT_PUBLIC_SENTRY_DSN ?? "",
 
+  // Drop known-noise errors before they count against the event quota.
+  // `isAbsoluteUrl is not a function` is a documented Next.js 16.2.x browser
+  // bundle bug (a CJS lazy-getter init race vs the first <Link> render — see
+  // CLAUDE.md Known Issues). It can fire on EVERY page load in the browser, so
+  // left unfiltered it's a per-pageview event flood and a guaranteed overage as
+  // traffic scales — one Issue group, but billed per event. Server-side the
+  // export resolves fine, so this only matters for the client bundle. The rest
+  // are third-party/extension/network noise the app can't act on.
+  ignoreErrors: [
+    /isAbsoluteUrl is not a function/,
+    // Browser extension + injected-script noise.
+    /ResizeObserver loop (?:limit exceeded|completed with undelivered notifications)/,
+    "Non-Error promise rejection captured",
+    // Transient network errors from fetch in the browser — not actionable.
+    /Failed to fetch/,
+    /NetworkError when attempting to fetch resource/,
+    /Load failed/,
+  ],
+
   // Errors are captured at 100% by default (sampling applies to traces).
   // We disable tracing entirely: every traced request on Workers wraps in
   // spans + ships a transaction event, which is real CPU + bandwidth cost.

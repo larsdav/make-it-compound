@@ -195,6 +195,54 @@ export async function POST(req: NextRequest) {
     } catch { /* skip undecryptable rows */ }
   }
 
+  // Hard cap on connected accounts per HOUSEHOLD. Plaid bills per connected
+  // account/mo, but a household bundles up to 6 people on ONE subscription —
+  // so an adversarial or just-heavy household (6 members × several banks each)
+  // can drive Plaid spend well past the single sub's revenue. The cost-alert
+  // cron only EMAILS at >20 accounts/household; this is the hard stop that
+  // actually prevents the spend. New (non-repointed) accounts are what count —
+  // a re-link repoint adds no net account. Override via PLAID_MAX_HOUSEHOLD_ACCOUNTS.
+  const netNewAccounts = accounts.filter(
+    (a) => !(a.mask && existingByMask.has(a.mask)),
+  ).length;
+  if (netNewAccounts > 0) {
+    try {
+      const { getHouseholdKey, getHouseholdMembers } = await import("@/lib/household");
+      const { householdId } = await getHouseholdKey(user.id, env);
+      const memberIds = householdId
+        ? (await getHouseholdMembers(householdId, env)).map((m) => m.id)
+        : [user.id];
+      const ph = memberIds.map(() => "?").join(",");
+      const row = await env.DB_CORE
+        .prepare(
+          `SELECT COUNT(*) AS n FROM accounts a
+           JOIN plaid_items pi ON pi.id = a.plaid_item_id
+           WHERE a.user_id IN (${ph}) AND pi.status != 'disconnected'`,
+        )
+        .bind(...memberIds)
+        .first<{ n: number }>();
+      const current = row?.n ?? 0;
+      const cap = (() => {
+        const raw = (env as unknown as { PLAID_MAX_HOUSEHOLD_ACCOUNTS?: string }).PLAID_MAX_HOUSEHOLD_ACCOUNTS;
+        const n = raw ? Number(raw) : NaN;
+        return Number.isFinite(n) && n > 0 ? n : 30;
+      })();
+      if (current + netNewAccounts > cap) {
+        await releaseOrphanedItem("account_cap");
+        log.warn("plaid_account_cap_reached", { userId: user.id, householdId, current, netNewAccounts, cap });
+        track(env, "plaid_connection_failed", {
+          userId:   user.id,
+          metadata: { stage: "account_cap" },
+        });
+        return apiError(403, "You've reached the maximum number of connected accounts for your household. Disconnect an account before adding another, or contact support.", { code: "account_cap_reached" });
+      }
+    } catch (err) {
+      // Cap check is best-effort — a counting failure must never block a
+      // legitimate link. Log and proceed.
+      log.warn("plaid_account_cap_check_failed", { userId: user.id, err });
+    }
+  }
+
   const itemRowId  = crypto.randomUUID();
   const encrypted  = encryptPlaidAccessToken(accessToken);
   let repointed = 0;

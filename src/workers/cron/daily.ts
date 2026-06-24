@@ -209,44 +209,55 @@ async function writeCronAudit(
   });
 }
 
-// ── D1 ANALYZE (weekly query-planner refresh) ──────────────────────────────
+// ── D1 ANALYZE (query-planner refresh) ─────────────────────────────────────
 //
 // SQLite's planner relies on sqlite_stat1 to pick efficient index paths.
 // On D1 those stats go stale as tables grow + archive — without periodic
 // ANALYZE, the planner can fall back to full scans on indexed columns.
-// Running ANALYZE rewrites the stats; queries against the largest tables
-// (transactions, audit_log, webhook_events) speed up measurably.
 //
-// Runs only on Sundays to keep the daily cron CPU budget free. D1 won't
-// authorize PRAGMA analysis_limit (SQLITE_AUTH), so ANALYZE runs unbounded
-// and is best-effort per shard (failures are logged, not fatal).
+// Cost discipline: a plain `ANALYZE;` re-samples EVERY index on EVERY table of
+// a DB, and D1 won't authorize `PRAGMA analysis_limit` (SQLITE_AUTH) to cap the
+// sampling. On the unbounded `transactions` (ledger) + `audit_log` (audit)
+// tables that's a large recurring rows-read charge and risks the cron CPU cap.
+// So we:
+//   • TARGET specific planner-critical tables instead of whole-DB ANALYZE;
+//   • run the small/bounded ones WEEKLY (core, webhook_events);
+//   • run the unbounded giants (transactions, audit_log) MONTHLY — their
+//     distribution shifts slowly, so weekly re-sampling bought little;
+//   • SKIP cache/sessions/notifs entirely — high-churn, planner-insensitive,
+//     and their stats don't drive expensive query paths.
+// Best-effort per target (failures are logged, not fatal).
 
 async function refreshD1QueryPlanner(env: DailyCronEnv): Promise<void> {
   const today = new Date();
-  if (today.getUTCDay() !== 0) return; // Sundays only
+  if (today.getUTCDay() !== 0) return;                 // Sundays only
+  const firstSundayOfMonth = today.getUTCDate() <= 7;  // monthly cadence anchor
 
   const ledgerShards = allLedgerShards(env);
-  const targets: Array<{ name: string; db: D1Database }> = [
-    { name: "core",     db: env.DB_CORE },
-    // ANALYZE every ledger shard (one today).
+
+  // (db label, statement) pairs. `ANALYZE <table>` re-samples just that table's
+  // indexes — far cheaper than a whole-DB ANALYZE when one table dwarfs the rest.
+  const targets: Array<{ name: string; db: D1Database; sql: string; monthly?: boolean }> = [
+    // Core is schema-heavy but each table is bounded — a full ANALYZE is cheap
+    // and keeps every planner path fresh. Weekly.
+    { name: "core",                 db: env.DB_CORE,  sql: "ANALYZE;" },
+    // Audit: webhook_events is bounded (churns, retention-pruned) → weekly;
+    // audit_log is append-only + unbounded → monthly.
+    { name: "audit:webhook_events", db: env.DB_AUDIT, sql: "ANALYZE webhook_events;" },
+    { name: "audit:audit_log",      db: env.DB_AUDIT, sql: "ANALYZE audit_log;", monthly: true },
+    // Ledger: the `transactions` table is the unbounded grower → monthly.
     ...ledgerShards.map((db, i) => ({
-      name: ledgerShards.length === 1 ? "ledger" : `ledger-${i}`,
+      name: ledgerShards.length === 1 ? "ledger:transactions" : `ledger-${i}:transactions`,
       db,
+      sql: "ANALYZE transactions;",
+      monthly: true,
     })),
-    { name: "audit",    db: env.DB_AUDIT },
-    { name: "sessions", db: env.DB_SESSIONS },
-    { name: "cache",    db: env.DB_CACHE },
-    { name: "notifs",   db: env.DB_NOTIFS },
   ];
-  for (const { name, db } of targets) {
+
+  for (const { name, db, sql, monthly } of targets) {
+    if (monthly && !firstSundayOfMonth) continue;
     try {
-      // D1 only authorizes a fixed allowlist of PRAGMAs; "PRAGMA analysis_limit"
-      // is NOT on it and is rejected with SQLITE_AUTH ("not authorized"), which
-      // killed the whole call before ANALYZE ever ran. There is no way to cap
-      // per-index sampling on D1, so we run a plain ANALYZE. If a shard's table
-      // is large enough that ANALYZE exceeds the exec time budget, the catch
-      // below logs analyze_failed and we move on — stats just stay stale for it.
-      await db.exec("ANALYZE;");
+      await db.exec(sql);
       log.info("analyze_ok", { db: name });
     } catch (err) {
       log.error("analyze_failed", { db: name, err });
@@ -937,19 +948,30 @@ async function archiveOldTransactions(env: DailyCronEnv): Promise<void> {
 
     // Visibility for backlog drift — if groupsRemaining stays > 0 for many
     // days in a row, raise TRANSACTION_ARCHIVE_MAX_GROUPS or move to a queue.
+    //
+    // The unbounded COUNT over a GROUP-BY subquery is a full scan of every
+    // pre-cutoff transaction across all shards — expensive as the ledger grows.
+    // We only NEED it when the candidate scan hit the cap (there might be more
+    // groups than we pulled). When it returned UNDER the cap, that scan already
+    // saw the entire backlog, so the remaining count is exactly what we didn't
+    // process this run — no second scan required (the steady-state path).
     let groupsRemaining = 0;
-    for (const ledger of allLedgerShards(env)) {
-      const backlogRow = await ledger
-        .prepare(
-          `SELECT COUNT(*) AS n FROM (
-             SELECT 1 FROM transactions
-             WHERE date < ?
-             GROUP BY user_id, substr(date, 1, 7)
-           )`,
-        )
-        .bind(cutoffDate)
-        .first<{ n: number }>();
-      groupsRemaining += backlogRow?.n ?? 0;
+    if (groups.length >= TRANSACTION_ARCHIVE_MAX_GROUPS) {
+      for (const ledger of allLedgerShards(env)) {
+        const backlogRow = await ledger
+          .prepare(
+            `SELECT COUNT(*) AS n FROM (
+               SELECT 1 FROM transactions
+               WHERE date < ?
+               GROUP BY user_id, substr(date, 1, 7)
+             )`,
+          )
+          .bind(cutoffDate)
+          .first<{ n: number }>();
+        groupsRemaining += backlogRow?.n ?? 0;
+      }
+    } else {
+      groupsRemaining = groups.length - groupsProcessed;
     }
     await env.KV_CACHE.put(
       "metrics:archiveBacklogGroups",

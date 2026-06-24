@@ -204,10 +204,19 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
       body.issues,
       body,
     );
-    // 401s are routine (expired session) and handled by the auth gate; a
-    // caller can also mark other statuses as expected (e.g. the 404 a method
-    // summary returns when the cached method is stale — see expectStatuses).
-    if (response.status !== 401 && !options.expectStatuses?.includes(response.status)) {
+    // Which failures are worth a client-side Sentry event:
+    //   • 401 — routine expired session, handled by the auth gate. Never report.
+    //   • caller-expected statuses (e.g. the 404 a stale method summary returns).
+    //   • 5xx / 429 — a SERVER problem the server already reports via its own
+    //     Sentry path. Capturing here too just double-counts: one backend
+    //     incident × N devices × query retries = thousands of duplicate Issues.
+    // Everything else (client-side 4xx that isn't expected) is worth a look.
+    const isServerSide = response.status >= 500 || response.status === 429;
+    if (
+      response.status !== 401 &&
+      !isServerSide &&
+      !options.expectStatuses?.includes(response.status)
+    ) {
       Sentry.captureException(error, { extra: { path, status: response.status } });
     }
     throw error;

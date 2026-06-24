@@ -29,9 +29,12 @@ import { writeMetric } from "@/lib/analytics/metric";
 const log = logger.child({ module: "ai.budget" });
 
 /** Default daily AI-call ceiling. Override with `AI_DAILY_CALL_CAP`.
- *  ~$1–3/day of inference at our model mix; comfortably above legitimate
- *  load at 1k MAU, low enough to cap a regression overnight. */
-const DEFAULT_DAILY_CALL_CAP = 50_000;
+ *  10k calls/day ≈ 200k transactions categorized (20/batch) — comfortably
+ *  above legitimate load at our MAU, but a real backstop: the prior 50k
+ *  default was so high a bad deploy or first-link storm could run ~1M txns/day
+ *  of inference before tripping (the breaker WAS the ceiling, not a backstop).
+ *  Raise via the env var on a genuine traffic increase. */
+const DEFAULT_DAILY_CALL_CAP = 10_000;
 
 /** Default per-user daily ceiling for interactive surfaces (Ask).
  *  Override with `AI_USER_DAILY_CALL_CAP`. Generous for a human asking

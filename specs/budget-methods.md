@@ -2230,12 +2230,17 @@ Beyond pages, the system-generated surfaces are method-aware too:
   other methods keep per-category anomaly alerts. (Was a method-blind gap
   until 2026-06-22.)
 - **Health score** ([lib/health-score.ts](../lib/health-score.ts) +
-  weekly-score cron). For PYF, `budgetedCents` becomes
-  available-to-spend/4 (spend graded against the method's own ceiling) and
-  the `categoryConsistency` sub-score is replaced by the savings-transfer
-  signal — `detected` = 25, anything else = NEUTRAL 12 (best-effort
-  detection must never punish; "not yet recorded" ≠ "not done"). Other
-  methods are unchanged; component keys are stable.
+  weekly-score cron). The weekly `budgetedCents` ceiling comes from the
+  method's own monthly figure / 4 (`methodBudget` →
+  [lib/budget-methods/headline-budget.ts](../lib/budget-methods/headline-budget.ts)),
+  NOT the legacy `budgets` table — that table is empty for every method
+  except Plan Ahead, so zero-based / envelope / 50-30-20 / PYF users were
+  graded against a $0 budget. Plan Ahead keeps the budgets-table figure it
+  owns. For PYF the `categoryConsistency` sub-score is additionally replaced
+  by the savings-transfer signal — `detected` = 25, anything else = NEUTRAL
+  12 (best-effort detection must never punish; "not yet recorded" ≠ "not
+  done"). Best-effort: a resolution failure keeps the legacy inputs.
+  Component keys are stable.
 - **Safe-to-spend is the method's number for PYF.** The web dashboard hero,
   `GET /api/mobile/dashboard` (`safeToSpendSource:
   "pay_yourself_first"` optional wire flag → "Available to spend" label +
@@ -2258,6 +2263,33 @@ Beyond pages, the system-generated surfaces are method-aware too:
 - **Budget-page nudge copy.** `ReadyToAssign` takes `methodTone` — "give
   every dollar a job" (zero-based vocabulary) only renders for zero-based /
   method-less users; other methods get neutral phrasing. Math unchanged.
+- **Coach session brief** ([lib/coach/session-brief.ts](../lib/coach/session-brief.ts)).
+  The brief's `categoryAlerts` (and the AI suggested-topics prompt + the
+  "steady week" topInsight derived from them) read the legacy `budgets`
+  table, which is empty for method clients — so a method client mid-overspend
+  showed an empty alert list and a false "no major deviations" headline. When
+  the `budgets` path yields nothing, the brief falls back to per-method
+  over/under derived from `buildClientBudgetSummaries` (zero-based groups,
+  envelope balances, 50/30/20 buckets, custom most-off bucket, PYF
+  available-to-spend). Best-effort.
+- **Coach roster `budgetHealth`** ([lib/coach/roster.ts](../lib/coach/roster.ts)
+  + [app/(coach)/coach/page.tsx](../app/(coach)/coach/page.tsx), kept in
+  lockstep). A complete method setup with no `budgets` rows no longer falls
+  through to `no_data`; the per-method rollup `status` maps to the health
+  badge (`over_budget`/`needs_attention`/`on_track`; not_started/in_progress
+  → `no_data`). Plaid gating (needs_reauth, no_connection) is unchanged.
+- **Coach "no budget this month" cohort** ([lib/coach/cohorts.ts](../lib/coach/cohorts.ts)).
+  "Has a budget" now means a `budgets` row this month OR a completed
+  `budget_setup` (any method) — method clients have no `budgets` rows, so
+  keying only off that table mis-flagged every one of them into the outreach
+  cohort.
+- **Coach client summary email** ([app/(app)/_actions/coach.ts](../app/(app)/_actions/coach.ts))
+  + **mid-month nudge** ([src/workers/cron/nudge.ts](../src/workers/cron/nudge.ts))
+  + **monthly report** ([lib/reports/monthly.ts](../lib/reports/monthly.ts),
+  email + PDF) all resolve their budget figure via `methodBudget` / guard the
+  per-category over/under on a non-zero budget, so method users never see "$0
+  budget", "No budget set", or "$X over budget" on every category
+  (2026-06-24). The nudge suppresses the send when no figure resolves.
 - **Demo seed** (`npm run seed:demo`) now gives the four demo clients
   varied methods (plan-ahead ×2, 50/30/20, PYF) via `budget_setup` rows —
   method_data-only methods deliberately (zero-based/custom/envelope would

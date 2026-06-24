@@ -154,17 +154,28 @@ export async function buildCoachRoster(coachId: string): Promise<CoachRoster> {
     const budgeted  = budgetedByUser.get(c.customerId) ?? 0;
     const spent     = spentByUser.get(c.customerId) ?? 0;
     const hasBudget = budgeted > 0;
+    const summary   = budgetSummaries.get(c.customerId)?.summary;
 
     // Same derivation as the web coach dashboard — keep in lockstep.
+    // Method clients (PYF/zero-based/envelope/etc.) have no legacy `budgets`
+    // rows, so `budgeted` is 0 — falling through to "no_data" hid their real
+    // standing. When a method setup is complete, map its rollup status
+    // instead of mis-reporting "no budget yet".
     let budgetHealth: CoachClientResponse["budgetHealth"];
     if (plaidStatus === "needs_reauth") {
       budgetHealth = "needs_attention";
-    } else if (!hasBudget || plaidStatus === "no_connection") {
+    } else if (plaidStatus === "no_connection") {
       budgetHealth = "no_data";
-    } else if (spent > budgeted * 1.1) {
-      budgetHealth = "over_budget";
+    } else if (hasBudget) {
+      budgetHealth = spent > budgeted * 1.1 ? "over_budget" : "on_track";
+    } else if (summary?.setupComplete) {
+      budgetHealth =
+        summary.status === "over_budget"     ? "over_budget"
+        : summary.status === "needs_attention" ? "needs_attention"
+        : summary.status === "on_track"        ? "on_track"
+        : "no_data"; // not_started / in_progress — no usable budget yet
     } else {
-      budgetHealth = "on_track";
+      budgetHealth = "no_data";
     }
 
     const householdId = householdByUser.get(c.customerId);
@@ -183,7 +194,7 @@ export async function buildCoachRoster(coachId: string): Promise<CoachRoster> {
       spentCents:    spent,
       planTier:      planByUser.get(c.customerId) ?? null,
       lastSessionAt: lastNoteByUser.get(c.customerId) ?? null,
-      budgetSummary: budgetSummaries.get(c.customerId)?.summary,
+      budgetSummary: summary,
       methodChangedAt: c.methodChangedAt,
       subscriptionEndedAt: c.subscriptionEndedAt,
       household: {

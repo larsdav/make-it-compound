@@ -9,6 +9,13 @@ describe("isTransientD1Error", () => {
       isTransientD1Error(new Error("reset because its code was updated")),
     ).toBe(true);
     expect(isTransientD1Error("Cannot resolve D1 database")).toBe(true);
+    // Backpressure shedding — the request was rejected from the queue and never
+    // executed, so it is safe to retry.
+    expect(
+      isTransientD1Error(
+        new Error("D1_ERROR: D1 DB is overloaded. Requests queued for too long."),
+      ),
+    ).toBe(true);
   });
 
   it("does NOT retry deterministic SQL failures", () => {

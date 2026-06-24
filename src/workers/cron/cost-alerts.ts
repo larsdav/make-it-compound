@@ -15,6 +15,9 @@
  *   • Households with > 20 connected accounts on one shared subscription
  *   • Newly-detected orphaned Plaid Items (subscription cancelled but Item
  *     still active — we keep paying Plaid for nothing)
+ *   • Zero-account "zombie" Plaid Items (active Item, no accounts — a re-link
+ *     husk whose revoke failed; billed + dead-letters webhooks, even for
+ *     active subscribers the orphan detector misses)
  *   • D1 size > 8 GB (warn) or > 9.5 GB (shard needed)
  *   • Transaction archival stalled (2+ consecutive nights archiving nothing
  *     while a backlog exists, or the health record went stale) — a stalled
@@ -32,6 +35,7 @@ import type { D1Database, KVNamespace } from "@cloudflare/workers-types";
 import { sendAdminAlert } from "./alert-email";
 import { logger } from "@/lib/log";
 import { writeMetric } from "@/lib/analytics/metric";
+import { resendPlanLimit } from "@/lib/email/plan-limit";
 
 const log = logger.child({ module: "cron.cost-alerts" });
 
@@ -56,9 +60,9 @@ interface Alert {
   body:      string; // HTML
 }
 
-// Plan limits — keep in sync with lib/admin/metrics.ts. Inlined here so the
-// cron worker doesn't import Next.js code paths.
-const RESEND_PLAN_LIMIT       = 3_000;     // Resend free tier
+// Plan limit single-sourced in lib/email/plan-limit.ts (shared with the
+// email-queue kill switch). The plan-limit module is plain TS — no Next.js
+// imports — so it's safe in the cron worker.
 const RESEND_USAGE_THRESHOLD  = 0.80;      // 80% of plan
 const PLAID_ITEM_TRIPWIRES    = [500, 1_000, 2_000];
 const PLAID_ITEMS_PER_USER    = 5;
@@ -106,7 +110,8 @@ async function checkEmailUsage(env: CostAlertEnv, alerts: Alert[]): Promise<void
     .bind(month)
     .first<{ count: number }>();
   const count = row?.count ?? 0;
-  const pct = count / RESEND_PLAN_LIMIT;
+  const planLimit = resendPlanLimit(env as unknown as { RESEND_PLAN_LIMIT?: string });
+  const pct = count / planLimit;
   writeMetric(env, "cost.email_sends", { value: count, value2: Math.round(pct * 100) });
   if (pct >= RESEND_USAGE_THRESHOLD) {
     alerts.push({
@@ -114,7 +119,7 @@ async function checkEmailUsage(env: CostAlertEnv, alerts: Alert[]): Promise<void
       threshold: RESEND_USAGE_THRESHOLD,
       observed:  pct,
       subject:   `Resend usage at ${Math.round(pct * 100)}% of plan`,
-      body:      `<p>You've sent <strong>${count.toLocaleString()}</strong> emails this month against a plan limit of ${RESEND_PLAN_LIMIT.toLocaleString()}. At ${Math.round(pct * 100)}% utilization, plan to upgrade Resend before the cap.</p>`,
+      body:      `<p>You've sent <strong>${count.toLocaleString()}</strong> emails this month against a plan limit of ${planLimit.toLocaleString()}. At ${Math.round(pct * 100)}% utilization, plan to upgrade Resend before the cap.</p>`,
     });
   }
 }
@@ -235,6 +240,58 @@ async function detectOrphanedPlaidItems(env: CostAlertEnv, alerts: Alert[]): Pro
       observed:  inserted,
       subject:   `${inserted} new orphaned Plaid Item(s) detected`,
       body:      `<p><strong>${inserted}</strong> Plaid Item(s) belong to users with cancelled or paused subscriptions. We're paying for them but never syncing. Resolve at /admin/orphaned-items.</p>`,
+    });
+  }
+}
+
+/**
+ * Detect ACTIVE Plaid Items with zero accounts — "zombie" husks. A re-link
+ * repoints accounts onto a new Item and revokes the vacated one at exchange
+ * time (app/api/plaid/exchange), but if that best-effort revoke fails the old
+ * Item lingers: active, billed per (zero) accounts at Plaid's minimum, firing
+ * webhooks that only dead-letter. The existing orphan detector only catches
+ * Items owned by CANCELLED/PAUSED users; a zombie owned by an active,
+ * subscribed user was previously unmonitored (the gap the spec admits). This
+ * sweep is subscription-agnostic — any active Item with no accounts is a leak.
+ * Files them into plaid_orphaned_items (status 'zero_accounts') for the admin
+ * revoke UI, idempotent on the daily detected_at.
+ */
+async function detectZeroAccountItems(env: CostAlertEnv, alerts: Alert[]): Promise<void> {
+  const today = new Date().toISOString().slice(0, 10);
+  const res = await env.DB_CORE
+    .prepare(
+      `SELECT pi.item_id AS plaid_item_id, pi.user_id
+       FROM plaid_items pi
+       WHERE pi.status = 'active'
+         AND pi.item_id NOT LIKE 'demo-%'
+         AND NOT EXISTS (SELECT 1 FROM accounts a WHERE a.plaid_item_id = pi.id)`,
+    )
+    .all<{ plaid_item_id: string; user_id: string }>();
+  const candidates = res.results ?? [];
+  writeMetric(env, "cost.plaid_zombie_items", { value: candidates.length });
+  if (candidates.length === 0) return;
+
+  let inserted = 0;
+  for (const row of candidates) {
+    const id = `${row.plaid_item_id}-${today}`;
+    const result = await env.DB_CORE
+      .prepare(
+        `INSERT OR IGNORE INTO plaid_orphaned_items
+         (id, plaid_item_id, user_id, subscription_status)
+         VALUES (?, ?, ?, 'zero_accounts')`,
+      )
+      .bind(id, row.plaid_item_id, row.user_id)
+      .run();
+    if ((result.meta?.changes ?? 0) > 0) inserted++;
+  }
+
+  if (inserted > 0) {
+    alerts.push({
+      metric:    "plaid_zombie_items_detected",
+      threshold: 1,
+      observed:  inserted,
+      subject:   `${inserted} zero-account Plaid Item(s) detected`,
+      body:      `<p><strong>${inserted}</strong> active Plaid Item(s) have zero accounts — likely zombie husks from a re-link whose vacated-Item revoke failed. We're billed for them and they only fire dead-letter webhooks. Resolve at /admin/orphaned-items.</p>`,
     });
   }
 }
@@ -560,6 +617,7 @@ export async function checkCostThresholds(env: CostAlertEnv): Promise<void> {
     checkUsersOverItemThreshold(env, alerts),
     checkHouseholdPlaidCost(env, alerts),
     detectOrphanedPlaidItems(env, alerts),
+    detectZeroAccountItems(env, alerts),
     checkD1Size(env, alerts),
     checkEnrichFailures(env, alerts),
     checkArchiveStall(env, alerts),

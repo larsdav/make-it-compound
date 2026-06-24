@@ -160,4 +160,46 @@ describe("GET /api/mobile/boot", () => {
     const res = await GET();
     expect(res.headers.get("cache-control")).toBe("no-store");
   });
+
+  it("retries the gate-critical fanout on a transient D1 overload and still boots 200", async () => {
+    // D1 sheds requests under load with this exact message. It's a backpressure
+    // rejection (nothing executed), so the boot must retry rather than 500.
+    let firstCalls = 0;
+    env.DB_CORE._stmt.first.mockImplementation(() => {
+      firstCalls += 1;
+      // The very first statement of the very first attempt throws; the retried
+      // batch resolves cleanly (all rows null).
+      if (firstCalls === 1) {
+        return Promise.reject(
+          new Error("D1_ERROR: D1 DB is overloaded. Requests queued for too long."),
+        );
+      }
+      return Promise.resolve(null);
+    });
+
+    const { GET } = await import("@/app/api/mobile/boot/route");
+    const res = await GET();
+    expect(res.status).toBe(200);
+    // The batch was re-issued, so first() ran more than the 3 statements of a
+    // single clean attempt.
+    expect(firstCalls).toBeGreaterThan(3);
+  });
+
+  it("500s when a fanout read fails with a non-transient (deterministic) error", async () => {
+    env.DB_CORE._stmt.first.mockRejectedValue(
+      new Error("D1_ERROR: no such column: bogus"),
+    );
+    const { GET } = await import("@/app/api/mobile/boot/route");
+    const res = await GET();
+    expect(res.status).toBe(500);
+  });
+
+  it("degrades the cosmetic unread count to 0 instead of failing the boot", async () => {
+    unreadMock.mockRejectedValue(new Error("notifications DB blip"));
+    const { GET } = await import("@/app/api/mobile/boot/route");
+    const res = await GET();
+    expect(res.status).toBe(200);
+    const json = await res.json() as Record<string, unknown>;
+    expect(json.unreadCount).toBe(0);
+  });
 });

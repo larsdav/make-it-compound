@@ -9,6 +9,8 @@
 
 import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
 import { resolveGoalCurrentCents } from "@/lib/goals";
+import { buildClientBudgetSummaries } from "@/lib/budget-methods/coach-summary";
+import type { ClientBudgetSummaryResponse } from "@/schemas/api/responses";
 import type { CompoundEnv } from "@/lib/db/env";
 import { ledgerForUser } from "@/lib/db/ledger";
 import { aiRunGatewayOpts } from "@/lib/ai/gateway";
@@ -83,6 +85,57 @@ Write exactly 3 specific, open-ended coaching questions the coach should ask thi
   } catch {
     return [];
   }
+}
+
+type CategoryAlert = { category: string; status: "over" | "under"; percentDiff: number };
+
+/**
+ * Derive over/under alerts from the per-method budget rollup (the same one the
+ * coach roster uses) for clients who don't populate the legacy `budgets` table.
+ * Without this a method client's brief showed an EMPTY alert list → the
+ * topInsight read "No major budget deviations — a steady week" even when they
+ * were over their envelopes / zero-based groups. Plan Ahead / classic clients
+ * keep the `budgets`-table path (this is only consulted when that yields none).
+ */
+function methodCategoryAlerts(summary: ClientBudgetSummaryResponse): CategoryAlert[] {
+  const out: CategoryAlert[] = [];
+  const push = (category: string, spent: number, target: number) => {
+    if (target <= 0) return;
+    const pct = Math.round(((spent - target) / target) * 100);
+    out.push({ category, status: spent > target ? "over" : "under", percentDiff: Math.abs(pct) });
+  };
+
+  if (summary.zeroBased) {
+    for (const g of summary.zeroBased.topGroups) push(g.group, g.spentCents, g.budgetCents);
+  }
+  if (summary.envelope) {
+    for (const e of summary.envelope.topEnvelopes) push(e.name, e.spentCents, e.availableCents);
+  }
+  if (summary.planAhead) {
+    push("Day-to-day", summary.planAhead.daytodayActualCents, summary.planAhead.daytodayBudgetCents);
+  }
+  if (summary.payYourselfFirst && summary.payYourselfFirst.availableToSpendCents > 0) {
+    push("Available to spend", summary.payYourselfFirst.spentThisMonthCents, summary.payYourselfFirst.availableToSpendCents);
+  }
+  const off = summary.custom?.mostOffTargetBucket;
+  if (off && off.deltaPct !== null) {
+    out.push({ category: off.name, status: off.deltaCents > 0 ? "over" : "under", percentDiff: Math.abs(off.deltaPct) });
+  }
+  if (summary.fiftyThirtyTwenty) {
+    const f = summary.fiftyThirtyTwenty;
+    const buckets: Array<[string, number | null, number]> = [
+      ["Needs", f.needsActualPct, f.needsTargetPct],
+      ["Wants", f.wantsActualPct, f.wantsTargetPct],
+      ["Savings", f.savingsActualPct, f.savingsTargetPct],
+    ];
+    for (const [name, actual, target] of buckets) {
+      if (actual === null) continue;
+      const diff = actual - target;
+      if (Math.abs(diff) < 5) continue; // only flag a meaningful deviation
+      out.push({ category: name, status: diff > 0 ? "over" : "under", percentDiff: Math.abs(diff) });
+    }
+  }
+  return out.sort((a, b) => b.percentDiff - a.percentDiff).slice(0, 3);
 }
 
 export async function buildSessionBrief(clientId: string, env: CompoundEnv): Promise<Brief> {
@@ -189,7 +242,18 @@ export async function buildSessionBrief(clientId: string, env: CompoundEnv): Pro
     .all<{ win_narrative: string }>();
   const recentWins = (wins.results ?? []).map((w) => w.win_narrative);
 
-  const top = categoryAlerts[0];
+  // Method clients have no `budgets` rows, so categoryAlerts is empty above —
+  // fall back to the per-method rollup so the brief reflects how they're
+  // tracking on THEIR method (not a budget they don't use). Best-effort.
+  let alertsForBrief = categoryAlerts;
+  if (alertsForBrief.length === 0) {
+    try {
+      const summary = (await buildClientBudgetSummaries([clientId], env)).get(clientId)?.summary;
+      if (summary) alertsForBrief = methodCategoryAlerts(summary);
+    } catch { /* keep the empty legacy list */ }
+  }
+
+  const top = alertsForBrief[0];
   const topInsight = top
     ? `${top.category} is ${top.status === "over" ? "over" : "under"} budget by ${top.percentDiff}% this month.`
     : "No major budget deviations this month — a steady week.";
@@ -200,7 +264,7 @@ export async function buildSessionBrief(clientId: string, env: CompoundEnv): Pro
     budgetHealthScore: latestScore,
     budgetHealthDelta,
     topInsight,
-    categoryAlerts,
+    categoryAlerts: alertsForBrief,
     goalProgress,
     recentWins,
   };

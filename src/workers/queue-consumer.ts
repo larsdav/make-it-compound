@@ -47,6 +47,7 @@ import { jwtVerify, createRemoteJWKSet, type JWTVerifyGetKey } from "jose";
 import { logger } from "@/lib/log";
 import { writeMetric } from "@/lib/analytics/metric";
 import { suppressOutboundMessaging } from "@/lib/prod-guard";
+import { resendPlanLimit, EMAIL_PLAN_STOP_FRACTION } from "@/lib/email/plan-limit";
 
 const log = logger.child({ module: "queue-consumer" });
 
@@ -806,6 +807,37 @@ function htmlToText(html: string): string {
     .trim();
 }
 
+/**
+ * Deterministic idempotency key for a queued email, so a Cloudflare Queue
+ * retry (message.retry — up to max_retries) never produces a SECOND Resend
+ * send when the first send actually succeeded but the consumer didn't observe
+ * the 2xx (timeout / eviction / transient 5xx). The dedup `notification_log`
+ * row is written by the PRODUCER cron before enqueue and is never re-checked
+ * here, so without this a retry was a fresh, un-deduped send — multiplying the
+ * largest mail event of the month (monthly_report: one per active user) by up
+ * to 4× during any Resend hiccup.
+ *
+ * Resend retains an Idempotency-Key for 24h; the key is built from the
+ * message's stable identity (type + recipient + the per-type discriminator),
+ * so two genuinely-different sends to the same person never collide while a
+ * retry of the same logical send always does.
+ */
+function emailIdempotencyKey(msg: EmailQueueMessage, recipient: string): string {
+  const m = msg as Record<string, unknown>;
+  // Per-type discriminator: the field(s) that make a send unique beyond the
+  // recipient. Anything not listed falls back to type+recipient alone, which
+  // is correct for the once-per-event lifecycle notices.
+  const disc =
+    msg.type === "monthly_report"          ? String(m.month ?? "")
+    : msg.type === "trial_email"           ? String(m.stage ?? "")
+    : msg.type === "winback"               ? String(m.stage ?? "")
+    : msg.type === "win_of_week"           ? String(m.winTitle ?? "")
+    : msg.type === "bank_disconnect_warning" ? String(m.daysUntilDisconnect ?? "")
+    : msg.type === "renewal_reminder"      ? String(m.renewsAt ?? "")
+    : "";
+  return `${msg.type}:${recipient}:${disc}`.slice(0, 256);
+}
+
 async function sendQueuedEmail(msg: EmailQueueMessage, env: ConsumerEnv): Promise<void> {
   // Outbound email is suppressed on the deployed dev worker — only production
   // reaches real inboxes (see suppressOutboundMessaging). This queue path hits
@@ -851,6 +883,29 @@ async function sendQueuedEmail(msg: EmailQueueMessage, env: ConsumerEnv): Promis
   // types (bank warnings, trial emails) skip this — CAN-SPAM prohibits
   // List-Unsubscribe on required transactional mail.
   const MARKETING_TYPES = new Set(["reengage", "mid_month_nudge", "win_of_week", "monthly_report", "winback"]);
+
+  // Per-recipient daily ceiling on NON-transactional mail. Each email type
+  // dedups independently (producer notification_log), but nothing caps the
+  // TOTAL count to one address — a cron bug, an activity storm, or several
+  // marketing types landing the same day could pile up. >MARKETING_DAILY_CAP
+  // deferrable emails/day to one person is a runaway, not a feature, so drop
+  // the overflow. This protects deliverability (bounce/complaint cost) as much
+  // as Resend spend. Transactional mail (renewal_reminder, bank/coach/household
+  // lifecycle notices) is exempt — it's required and low-volume. Best-effort:
+  // a KV failure must never block a send (fail-open).
+  if (MARKETING_TYPES.has(msg.type)) {
+    const day = new Date().toISOString().slice(0, 10);
+    const capKey = `email_daily:${recipient}:${day}`;
+    try {
+      const sent = Number((await env.KV_CACHE.get(capKey)) ?? "0");
+      if (sent >= MARKETING_DAILY_CAP) {
+        log.warn("email_daily_cap_skip", { type: msg.type, sent });
+        writeMetric(env, "email.daily_cap_skipped", { label1: msg.type });
+        return;
+      }
+    } catch { /* fail-open — telemetry/KV read must not suppress mail */ }
+  }
+
   let unsubToken: string | null = null;
   if (MARKETING_TYPES.has(msg.type) && "userId" in msg && msg.userId) {
     try {
@@ -886,6 +941,9 @@ async function sendQueuedEmail(msg: EmailQueueMessage, env: ConsumerEnv): Promis
       headers: {
         Authorization: `Bearer ${env.RESEND_API_KEY}`,
         "Content-Type": "application/json",
+        // Server-side dedup so a Queue retry after a successful-but-unobserved
+        // send is a no-op instead of a duplicate email (see emailIdempotencyKey).
+        "Idempotency-Key": emailIdempotencyKey(msg, recipient),
       },
       body: JSON.stringify({
         from: MARKETING_TYPES.has(msg.type)
@@ -920,7 +978,22 @@ async function sendQueuedEmail(msg: EmailQueueMessage, env: ConsumerEnv): Promis
   void bumpEmailCounter(env).catch((err) =>
     log.warn("email_counter_bump_failed", { err }),
   );
+
+  // Bump the per-recipient daily marketing counter that gates the ceiling
+  // above. Non-atomic read-modify-write (KV has no INCR) — good enough for a
+  // soft cap; a lost race just lets one extra through. 2-day TTL self-expires.
+  if (MARKETING_TYPES.has(msg.type)) {
+    const day = new Date().toISOString().slice(0, 10);
+    const capKey = `email_daily:${recipient}:${day}`;
+    void (async () => {
+      const sent = Number((await env.KV_CACHE.get(capKey)) ?? "0");
+      await env.KV_CACHE.put(capKey, String(sent + 1), { expirationTtl: 60 * 60 * 48 });
+    })().catch((err) => log.warn("email_daily_counter_bump_failed", { err }));
+  }
 }
+
+/** Max non-transactional (marketing/digest) emails to one recipient per day. */
+const MARKETING_DAILY_CAP = 3;
 
 async function lookupUserEmail(env: ConsumerEnv, userId: string): Promise<string | null> {
   if (!env.SUPABASE_SERVICE_ROLE_KEY || !env.NEXT_PUBLIC_SUPABASE_URL) return null;
@@ -942,25 +1015,17 @@ async function lookupUserEmail(env: ConsumerEnv, userId: string): Promise<string
   }
 }
 
-// Resend plan limit + the fraction at which we stop sending deferrable mail.
-// Keep RESEND_PLAN_LIMIT in sync with src/workers/cron/cost-alerts.ts. The
-// limit is overridable via env for when the plan is upgraded.
-const RESEND_PLAN_LIMIT_DEFAULT = 3_000;
-const EMAIL_PLAN_STOP_FRACTION  = 0.95;
-
 /**
  * True when this month's Resend send count is at/above 95% of plan. Reads the
- * same email_send_counters row the admin dashboard + cost alerter use. Fails
- * OPEN (returns false) on any error — a telemetry read must never silently
- * suppress mail; the 80% admin alert is the early-warning layer.
+ * same email_send_counters row the admin dashboard + cost alerter use. The
+ * plan limit + stop fraction are single-sourced in lib/email/plan-limit.ts
+ * (shared with the cost-alert cron). Fails OPEN (returns false) on any error —
+ * a telemetry read must never silently suppress mail; the 80% admin alert is
+ * the early-warning layer.
  */
 async function emailPlanLimitReached(env: ConsumerEnv): Promise<boolean> {
   try {
-    const planLimit = (() => {
-      const raw = (env as unknown as { RESEND_PLAN_LIMIT?: string }).RESEND_PLAN_LIMIT;
-      const n = raw ? Number(raw) : NaN;
-      return Number.isFinite(n) && n > 0 ? n : RESEND_PLAN_LIMIT_DEFAULT;
-    })();
+    const planLimit = resendPlanLimit(env as unknown as { RESEND_PLAN_LIMIT?: string });
     const month = new Date().toISOString().slice(0, 7);
     const row = await env.DB_AUDIT
       .prepare("SELECT count FROM email_send_counters WHERE period_month = ? LIMIT 1")
@@ -990,18 +1055,31 @@ async function bumpEmailCounter(env: ConsumerEnv): Promise<void> {
 
 async function renderEmail(msg: EmailQueueMessage, env: ConsumerEnv, unsubToken: string | null = null): Promise<{ subject: string; html: string }> {
   const siteUrl = "https://makeitcompound.com";
-  // Branded shell shared by every consumer email: a "Compound" wordmark header
-  // (text wordmark renders reliably everywhere — SVG logos don't), the white
-  // card, and the brand tagline footer (pattern shared with lib/email.ts +
-  // lib/email/templates/*). Keep this on new templates.
-  const wrap = (innerHtml: string, footerHtml = "") => `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="margin:0;padding:0;background:#FAF8F4;font-family:system-ui,sans-serif">
-<div style="max-width:560px;margin:24px auto;padding:24px;background:#fff;border-radius:16px;color:#1A1A18">
-<div style="text-align:center;padding-bottom:18px;margin-bottom:20px;border-bottom:1px solid #EAEFEC">
-<a href="${siteUrl}" style="text-decoration:none;font-size:19px;font-weight:800;letter-spacing:-0.01em;color:#0E5A41">Compound</a>
+  // Branded shell shared by every consumer email. Mirrors the OTP / magic-link
+  // design (logo mark + "Compound" wordmark + tagline above the card, brand
+  // accent bar across the top of the card) so every email — auth and
+  // transactional — shares one look. Kept in sync by hand with the identical
+  // shell in lib/email.ts (`emailChrome`) + lib/email/templates/* — the
+  // consumer worker can't import lib/email without pulling half the app in.
+  // The logo mark is a hosted PNG (<img>, not SVG — SVG doesn't render in
+  // Gmail/Outlook); the wordmark text below it survives image-blocking.
+  const wrap = (innerHtml: string, footerHtml = "") => `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="margin:0;padding:0;background:#FBFAF4;font-family:system-ui,-apple-system,sans-serif;color:#11281F">
+<div style="max-width:560px;margin:0 auto;padding:40px 16px">
+<div style="text-align:center;margin-bottom:24px">
+<img src="${siteUrl}/icon-192.png" width="46" height="46" alt="Compound" style="display:block;margin:0 auto 10px;border-radius:12px" />
+<div style="font-size:19px;font-weight:800;letter-spacing:-0.01em;color:#0E5A41">Compound</div>
+<div style="margin-top:5px;font-size:12.5px;font-style:italic;color:#5B7567">Every dollar, building on the last.</div>
 </div>
+<div style="background:#fff;border:1px solid #EAEFEC;border-radius:16px;overflow:hidden;box-shadow:0 1px 4px rgba(17,40,31,0.05)">
+<div style="height:4px;background:linear-gradient(90deg,#0E5A41 0%,#1C8A64 55%,#5FC79B 100%)"></div>
+<div style="padding:36px 32px">
 ${innerHtml}
 ${footerHtml}
-<p style="margin:24px 0 0;font-size:12px;font-style:italic;color:#5B7567;text-align:center">Every dollar, building on the last.</p>
+</div>
+</div>
+<div style="text-align:center;padding:22px 8px 0">
+<p style="margin:0;font-size:12px;color:#A8B5AF;line-height:1.6">Sent by <a href="${siteUrl}" style="color:#5B7567;text-decoration:none">Make It Compound</a> &middot; Questions? <a href="mailto:hello@makeitcompound.com" style="color:#5B7567;text-decoration:none">hello@makeitcompound.com</a></p>
+</div>
 </div></body></html>`;
 
   // Branded CTA button (email-safe table cell) + evergreen hero card for
@@ -1036,7 +1114,7 @@ ${footerHtml}
       return {
         subject: copy.subject,
         html: wrap(
-          `<p style="color:#475569;font-size:14px;margin:0 0 8px">${escapeHtml(copy.previewText)}</p>
+          `<p style="color:#5B7567;font-size:14px;margin:0 0 8px">${escapeHtml(copy.previewText)}</p>
            <h2 style="margin:0 0 16px;font-size:20px">${escapeHtml(copy.bodyHeadline)}</h2>
            <p><a href="${siteUrl}/app" style="display:inline-block;padding:12px 20px;background:#0E5A41;color:#fff;text-decoration:none;border-radius:12px;font-weight:600">Open your dashboard</a></p>`,
           unsubToken ? unsubFooterDb(unsubToken, "product_updates", siteUrl) : "",
@@ -1047,7 +1125,9 @@ ${footerHtml}
       return {
         subject: msg.subject,
         html: wrap(
-          `<p>${escapeHtml(msg.body)}</p><p><a href="${siteUrl}/app" style="display:inline-block;padding:12px 20px;background:#0E5A41;color:#fff;text-decoration:none;border-radius:12px;font-weight:600">Open dashboard</a></p>`,
+          `<p style="margin:0 0 6px;font-size:11px;font-weight:700;letter-spacing:0.14em;text-transform:uppercase;color:#9C6210">Mid-month check-in</p>
+           <p style="margin:0 0 22px;font-size:16px;color:#11281F;line-height:1.65">${escapeHtml(msg.body)}</p>
+           <div style="text-align:center">${btn(`${siteUrl}/app`, "Open dashboard →")}</div>`,
           unsubFooter(msg.unsubToken, "nudge", siteUrl),
         ),
       };
@@ -1207,12 +1287,12 @@ function escapeHtml(s: string): string {
 
 function unsubFooter(token: string, type: string, siteUrl: string): string {
   const url = `${siteUrl}/api/notifications/unsubscribe?token=${encodeURIComponent(token)}&type=${type}`;
-  return `<p style="margin-top:24px;color:#6b7280;font-size:12px;text-align:center"><a href="${url}" style="color:#6b7280">Unsubscribe from these emails</a></p>`;
+  return `<p style="margin-top:24px;color:#5B7567;font-size:12px;text-align:center"><a href="${url}" style="color:#5B7567">Unsubscribe from these emails</a></p>`;
 }
 
 function unsubFooterDb(token: string, channel: string, siteUrl: string): string {
   const url = `${siteUrl}/unsubscribe?token=${encodeURIComponent(token)}&channel=${channel}`;
-  return `<p style="margin-top:24px;color:#6b7280;font-size:12px;text-align:center"><a href="${url}" style="color:#6b7280">Unsubscribe from these emails</a></p>`;
+  return `<p style="margin-top:24px;color:#5B7567;font-size:12px;text-align:center"><a href="${url}" style="color:#5B7567">Unsubscribe from these emails</a></p>`;
 }
 
 // ── Notification HTTP handlers ──────────────────────────────────────────────

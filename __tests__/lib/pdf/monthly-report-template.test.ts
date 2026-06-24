@@ -7,6 +7,7 @@
  */
 
 import { renderMonthlyReportPdfHtml } from "@/lib/pdf/templates";
+import { renderMonthlyReportHtml } from "@/lib/email/templates/monthly-report";
 import type { MonthlyReport } from "@/lib/reports/monthly";
 
 function baseReport(overrides: Partial<MonthlyReport> = {}): MonthlyReport {
@@ -55,6 +56,12 @@ describe("renderMonthlyReportPdfHtml", () => {
     expect(html).toContain("$2,800");
   });
 
+  it("carries the brand name and tagline in the eyebrow and footer", () => {
+    const html = renderMonthlyReportPdfHtml(baseReport(), "Dana");
+    expect(html).toContain("MAKE IT COMPOUND · MONTHLY REPORT");
+    expect(html).toContain("Make It Compound · Every dollar, building on the last.");
+  });
+
   it("escapes user-controlled strings", () => {
     const html = renderMonthlyReportPdfHtml(
       baseReport({
@@ -79,5 +86,33 @@ describe("renderMonthlyReportPdfHtml", () => {
     expect(html).toContain("Your first budget health score lands soon.");
     // No win band when biggestWin is null.
     expect(html).not.toContain("Biggest win of the month");
+  });
+
+  // Regression (2026-06-24): method users (PYF/zero-based/envelope) have no
+  // legacy `budgets` rows, so every top category had budgetedCents = 0 and the
+  // report labeled them ALL "over budget". With no budget, show no over/under.
+  it("does not label a category over/under when it has no budget", () => {
+    const noBudget = baseReport({
+      topCategories: [
+        { name: "Groceries", spentCents: 60000, budgetedCents: 0, deltaCents: 60000 },
+        { name: "Dining",    spentCents: 30000, budgetedCents: 0, deltaCents: 30000 },
+      ],
+    });
+    const pdf = renderMonthlyReportPdfHtml(noBudget, "Dana");
+    expect(pdf).toContain("Groceries");
+    expect(pdf).toContain("$600"); // spend still shown
+    expect(pdf).not.toContain("over budget");
+    expect(pdf).not.toContain("under budget");
+
+    const email = renderMonthlyReportHtml({ report: noBudget, firstName: "Dana", siteUrl: "https://makeitcompound.com", unsubToken: "tok" });
+    expect(email).toContain("Groceries");
+    expect(email).not.toContain("over budget");
+    expect(email).not.toContain("under budget");
+  });
+
+  it("still labels over/under when the category has a real budget", () => {
+    const pdf = renderMonthlyReportPdfHtml(baseReport(), "Dana");
+    expect(pdf).toContain("over budget");  // Groceries 60k vs 50k
+    expect(pdf).toContain("under budget"); // Dining 30k vs 40k
   });
 });

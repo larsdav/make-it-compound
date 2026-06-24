@@ -276,6 +276,13 @@
 		// NOTE: the dedicated Holdings/Projection UI is still paused — only the
 		// account BALANCE renders today; synced holdings detail has no surface yet.
 		"PLAID_INVESTMENTS_ENABLED": "true",
+		// Plaid Recurring Transactions stream sync (lib/plaid/recurring.ts).
+		// OFF: the recurring product adds ~$0.15 per connected account/mo on top
+		// of the transactions base, and only AUGMENTS the heuristic bill detector
+		// in lib/recurring.ts — not worth +50%/account at scale. Flip to "true"
+		// to re-enable (the choke point is syncRecurringStreams). Must match the
+		// value on the consumer worker (wrangler.consumer.jsonc).
+		"PLAID_RECURRING_ENABLED": "false",
 		"NEXT_PUBLIC_R2_PUBLIC_URL": "https://assets.makeitcompound.com",
 		// Paddle price IDs (LIVE). Not secret — price IDs are exposed
 		// client-side at checkout anyway, so they live here as plaintext for
@@ -466,6 +473,8 @@
 				// Off in dev for the same reason — sandbox investment data is
 				// fake + we don't want billable calls.
 				"PLAID_INVESTMENTS_ENABLED": "false",
+				// Off in dev — recurring product is billable + sandbox streams are fake.
+				"PLAID_RECURRING_ENABLED": "false",
 				"NEXT_PUBLIC_R2_PUBLIC_URL": "https://dev-assets.makeitcompound.com",
 				// Paddle (SANDBOX) — dev runs on the Paddle sandbox (Stripe was
 				// removed 2026-06-16). Price IDs are not secret (exposed at

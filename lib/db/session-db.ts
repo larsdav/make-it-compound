@@ -24,6 +24,10 @@ export type Bookmark = string | null;
  *   - "storage caused object to be reset" / "reset because its code was updated"
  *                                      — the backing DO was recycled
  *   - "Cannot resolve" / "internal error" — generic transient backend failure
+ *   - "overloaded" / "requests queued for too long" — D1 shed the request under
+ *                                      backpressure; it was rejected from the
+ *                                      queue and never executed, so a retry
+ *                                      after a short back-off is safe.
  *
  * A single D1 statement is effectively transactional, so retrying one of these
  * is safe (the prior attempt did not land). We do NOT retry constraint
@@ -35,6 +39,8 @@ const TRANSIENT_D1_PATTERNS = [
   "reset because its code was updated",
   "cannot resolve d1",
   "d1_error: internal error",
+  "overloaded",
+  "requests queued for too long",
 ];
 
 export function isTransientD1Error(err: unknown): boolean {

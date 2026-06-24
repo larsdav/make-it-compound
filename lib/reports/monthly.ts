@@ -392,6 +392,41 @@ export function reportPdfKey(userId: string, monthKey: string): string {
 }
 
 /**
+ * Render the monthly-report PDF via Browser Rendering and store it at
+ * reportPdfKey, returning the bytes. Shared by the cron (eager render for
+ * recently-active users) and the PDF route (lazy render-on-first-download for
+ * everyone else). Browser Rendering is the most expensive per-op CF service
+ * here — a full Chromium render — so we no longer pre-render for every active
+ * user on the 1st; inactive users who never open the report cost nothing, and
+ * a returning user triggers exactly one render on demand.
+ *
+ * Best-effort: returns null (no throw) when the Browser Rendering token is
+ * unset or the render fails, so the JSON + email path is never blocked.
+ */
+export async function renderAndStoreReportPdf(
+  env:       CompoundEnv,
+  report:    MonthlyReport,
+  firstName: string,
+  userId:    string,
+  monthKey:  string,
+): Promise<Uint8Array | null> {
+  const token = (env as unknown as { CLOUDFLARE_API_TOKEN?: string }).CLOUDFLARE_API_TOKEN;
+  if (!token) return null; // optional — skip when unconfigured
+  try {
+    const { renderMonthlyReportPdfHtml } = await import("@/lib/pdf/templates");
+    const { renderHtmlToPdf } = await import("@/lib/pdf/render");
+    const html = renderMonthlyReportPdfHtml(report, firstName);
+    const pdf = await renderHtmlToPdf(env, html, { format: "Letter" });
+    await env.R2.put(reportPdfKey(userId, monthKey), pdf, {
+      httpMetadata: { contentType: "application/pdf" },
+    });
+    return pdf;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * List a user's stored monthly reports (newest first, up to `limit` months).
  *
  * Reads the `reports/{userId}/` R2 prefix, which holds both `{month}.json`

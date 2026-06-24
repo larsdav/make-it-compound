@@ -73,6 +73,15 @@ jest.mock("@/lib/email", () => ({
   sendBankConnectionSuccessEmail: (...a: unknown[]) => sendBankConnectionSuccessEmail(...a),
 }));
 
+// Household resolution for the per-household connected-account cap. Default:
+// solo user (no household) so the cap counts only this user's accounts.
+const getHouseholdKey     = jest.fn().mockResolvedValue({ householdId: null });
+const getHouseholdMembers = jest.fn().mockResolvedValue([]);
+jest.mock("@/lib/household", () => ({
+  getHouseholdKey:     (...a: unknown[]) => getHouseholdKey(...a),
+  getHouseholdMembers: (...a: unknown[]) => getHouseholdMembers(...a),
+}));
+
 // ── fixtures ──────────────────────────────────────────────────────────────────
 
 const USER = { id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", email: "u@test.com" };
@@ -250,6 +259,38 @@ describe("orphaned Item release", () => {
     itemRemove.mockRejectedValue(new Error("remove failed too"));
     const res = await post(validBody);
     expect(res.status).toBe(502);
+  });
+});
+
+// ── per-household connected-account cap ───────────────────────────────────────
+//
+// Plaid bills per connected account/mo, but a household shares one sub — so the
+// route hard-caps total connected accounts per household. New (non-repointed)
+// accounts past the cap are rejected with a stable code, and the live-but-
+// unpersisted Item is released at Plaid so it doesn't orphan.
+describe("household account cap", () => {
+  it("rejects (403 account_cap_reached) and releases the Item when the cap is exceeded", async () => {
+    // First .first() = existing-item check (null); second = the cap COUNT.
+    env.DB_CORE._stmt.first
+      .mockResolvedValueOnce(null)        // no existing item
+      .mockResolvedValueOnce({ n: 30 });  // household already at the default cap of 30
+
+    const res = await post(validBody);    // would add 2 net-new accounts → 32 > 30
+    expect(res.status).toBe(403);
+    expect((await res.json() as { code: string }).code).toBe("account_cap_reached");
+    // Nothing persisted, and the orphaned Item is released at Plaid.
+    expect(env.DB_CORE.batch).not.toHaveBeenCalled();
+    expect(itemRemove).toHaveBeenCalledWith({ access_token: PLAINTEXT_TOKEN });
+  });
+
+  it("allows the link when the household is under the cap", async () => {
+    env.DB_CORE._stmt.first
+      .mockResolvedValueOnce(null)        // no existing item
+      .mockResolvedValueOnce({ n: 5 });   // well under the cap
+
+    const res = await post(validBody);
+    expect(res.status).toBe(200);
+    expect(env.DB_CORE.batch).toHaveBeenCalledTimes(1);
   });
 });
 

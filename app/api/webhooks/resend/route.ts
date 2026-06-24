@@ -38,6 +38,37 @@ const log = logger.child({ module: "api.webhooks.resend" });
  * as "on". Best-effort — newsletter-only subscribers (no app account) are
  * skipped, and any failure just leaves the local toggle until the next change.
  */
+/**
+ * Resolve an app user id from an email. Primary path is an INDEXED D1 lookup on
+ * profiles.email (migration 0073, idx_profiles_email — login-maintained), which
+ * is O(1) and has no row ceiling. Falls back to the Supabase admin listUsers
+ * scan only on a miss (covers the brief lag between a Supabase email change and
+ * the user's next login). The bare scan that this replaces loaded up to 1000
+ * users into memory on EVERY webhook event and silently broke past 1000 users.
+ */
+async function resolveUserIdByEmail(
+  db: import("@cloudflare/workers-types").D1Database,
+  email: string,
+): Promise<string | null> {
+  const lower = email.toLowerCase();
+  try {
+    const row = await db
+      .prepare("SELECT id FROM profiles WHERE LOWER(email) = ? LIMIT 1")
+      .bind(lower)
+      .first<{ id: string }>();
+    if (row?.id) return row.id;
+  } catch {
+    // fall through to the admin scan
+  }
+  try {
+    const admin = createAdminClient();
+    const { data: { users } } = await admin.auth.admin.listUsers({ perPage: 1000 });
+    return users.find((u) => u.email?.toLowerCase() === lower)?.id ?? null;
+  } catch {
+    return null;
+  }
+}
+
 async function reconcileMarketingPrefs(
   env: Record<string, unknown>,
   email: string,
@@ -64,13 +95,9 @@ async function reconcileMarketingPrefs(
     return t ? t.subscription === "opt_in" : null;
   };
 
-  // Resolve the app user by email. Reuse the listUsers scan the admin-alert
-  // path already uses (fine at current scale; revisit with an indexed lookup
-  // if the user base outgrows one page).
-  const admin = createAdminClient();
-  const { data: { users } } = await admin.auth.admin.listUsers({ perPage: 1000 });
-  const user = users.find((u) => u.email?.toLowerCase() === email.toLowerCase());
-  if (!user) return; // newsletter-only subscriber — no local prefs to sync
+  // Resolve the app user by email via the indexed profiles.email lookup.
+  const userId = await resolveUserIdByEmail(db, email);
+  if (!userId) return; // newsletter-only subscriber — no local prefs to sync
 
   const newsletterOn = globallyUnsubbed ? false : topicState(newsletterTopic);
   const productOn = globallyUnsubbed ? false : topicState(productTopic);
@@ -84,12 +111,12 @@ async function reconcileMarketingPrefs(
   await db.prepare(
     `INSERT INTO notification_preferences (id, user_id) VALUES (?, ?)
      ON CONFLICT(user_id) DO NOTHING`,
-  ).bind(crypto.randomUUID(), user.id).run();
+  ).bind(crypto.randomUUID(), userId).run();
   await db.prepare(
     `UPDATE notification_preferences SET ${sets.join(", ")},
        updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
      WHERE user_id = ?`,
-  ).bind(...vals, user.id).run();
+  ).bind(...vals, userId).run();
   log.info("marketing_prefs_reconciled", { newsletterOn, productOn, globallyUnsubbed });
 }
 
@@ -249,16 +276,14 @@ export async function POST(req: NextRequest): Promise<Response> {
       subject:    event.data?.subject,
     });
     const adminEmail = env.ADMIN_EMAIL?.toLowerCase();
-    if (adminEmail) {
-      const admin = createAdminClient();
-      const { data: { users } } = await admin.auth.admin.listUsers({ perPage: 1000 });
-      const adminUser = users.find((u) => u.email?.toLowerCase() === adminEmail);
-      if (adminUser) {
+    if (adminEmail && env.DB_CORE) {
+      const adminUserId = await resolveUserIdByEmail(env.DB_CORE, adminEmail);
+      if (adminUserId) {
         // Await — a bare `void notify(...)` here is killed at response
         // teardown on Workers (notify() does its own DB write + push), so
         // the admin deliverability alert was being dropped after the 200.
         await notify({
-          userId:    adminUser.id,
+          userId:    adminUserId,
           type:      "system",
           title:     `Email ${event.type === "email.bounced" ? "bounced" : "complaint"} — ${recipient ?? "?"}`,
           body:      event.data?.subject ?? "Open the admin email log for full details.",

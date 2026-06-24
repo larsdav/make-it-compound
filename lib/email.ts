@@ -199,6 +199,50 @@ async function trackEmailSend(): Promise<void> {
   }
 }
 
+// ── Branded email shell ──────────────────────────────────────────────────────
+
+const SITE_HOST = SITE_URL.replace(/^https?:\/\//, "");
+
+/**
+ * The one branded shell every transactional email shares: the OTP / magic-link
+ * look — logo mark (hosted PNG; SVG doesn't render in Gmail/Outlook) +
+ * "Compound" wordmark + tagline above a white card with a brand accent bar,
+ * and a "Sent by Make It Compound" footer. `innerHtml` is the card body only
+ * (headline + paragraphs + CTA). Kept visually identical (by hand) to the
+ * `wrap()` shell in src/workers/queue-consumer.ts + lib/email/templates/* —
+ * the consumer worker can't import this module without pulling in half the app.
+ */
+export function emailChrome(innerHtml: string, footerExtraHtml = ""): string {
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="margin:0;padding:0;background:#FBFAF4;font-family:-apple-system,'Segoe UI',sans-serif;color:#11281F">
+<div style="max-width:560px;margin:0 auto;padding:40px 16px">
+  <div style="text-align:center;margin-bottom:24px">
+    <img src="${SITE_URL}/icon-192.png" width="46" height="46" alt="${SITE_NAME}" style="display:block;margin:0 auto 10px;border-radius:12px" />
+    <div style="font-size:19px;font-weight:800;letter-spacing:-0.01em;color:#0E5A41">Compound</div>
+    <div style="margin-top:5px;font-size:12.5px;font-style:italic;color:#5B7567">Every dollar, building on the last.</div>
+  </div>
+  <div style="background:#fff;border:1px solid #EAEFEC;border-radius:16px;overflow:hidden;box-shadow:0 1px 4px rgba(17,40,31,0.05)">
+    <div style="height:4px;background:linear-gradient(90deg,#0E5A41 0%,#1C8A64 55%,#5FC79B 100%)"></div>
+    <div style="padding:36px 32px">
+      ${innerHtml}
+    </div>
+  </div>
+  <div style="text-align:center;padding:22px 8px 0">
+    ${footerExtraHtml}
+    <p style="margin:0;font-size:12px;color:#A8B5AF;line-height:1.6">© ${new Date().getFullYear()} ${SITE_NAME} · <a href="${SITE_URL}" style="color:#5B7567;text-decoration:none">${SITE_HOST}</a></p>
+  </div>
+</div>
+</body></html>`;
+}
+
+/** Email-safe CTA button (bulletproof table cell). `gold` for high-intent
+ *  invites (matches the existing gold invite buttons), `primary` evergreen
+ *  for everything else. */
+export function emailBtn(href: string, label: string, variant: "primary" | "gold" = "primary"): string {
+  const bg    = variant === "gold" ? "#D9952B" : "#0E5A41";
+  const color = variant === "gold" ? "#11281F" : "#ffffff";
+  return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 auto"><tr><td bgcolor="${bg}" style="border-radius:12px"><a href="${href}" style="display:inline-block;padding:13px 30px;font-size:15px;font-weight:700;color:${color};text-decoration:none;border-radius:12px">${label}</a></td></tr></table>`;
+}
+
 export async function sendInviteEmail(
   email: string,
   inviteUrl: string,
@@ -212,44 +256,19 @@ export async function sendInviteEmail(
     to: email,
     subject: `You've been invited to ${SITE_NAME}`,
     idempotencyKey: inviteToken ? `invite/${inviteToken}` : `invite/${email}/${new Date().toISOString().slice(0, 10)}`,
-    html: `
-<!DOCTYPE html>
-<html>
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
-<body style="font-family:sans-serif;background:#FBFAF4;margin:0;padding:40px 16px">
-  <div style="max-width:520px;margin:0 auto;background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 1px 4px rgba(0,0,0,.08)">
-    <div style="background:#0E5A41;padding:28px 32px;text-align:center">
-      <span style="font-size:20px;font-weight:700;color:#fff;letter-spacing:-.3px">
-        Make It <span style="color:#D9952B">Compound</span>
-      </span>
-    </div>
-    <div style="padding:40px 32px">
-      <h1 style="margin:0 0 12px;font-size:22px;font-weight:700;color:#11281F">You&apos;re invited</h1>
-      <p style="margin:0 0 24px;font-size:15px;color:#5B7567;line-height:1.6">
+    html: emailChrome(
+      `<h1 style="margin:0 0 14px;font-size:22px;font-weight:700;color:#11281F;letter-spacing:-0.3px">You&apos;re invited</h1>
+      <p style="margin:0 0 26px;font-size:15px;color:#5B7567;line-height:1.65">
         ${greeting} Your financial coaching portal is ready. Click the button below to create your account and get started.
       </p>
-      <div style="text-align:center;margin:32px 0">
-        <a href="${inviteUrl}"
-           style="display:inline-block;background:#D9952B;color:#11281F;font-weight:700;font-size:15px;padding:14px 32px;border-radius:12px;text-decoration:none">
-          Accept invitation →
-        </a>
-      </div>
-      <p style="margin:24px 0 0;font-size:13px;color:#A8B5AF;text-align:center">
+      <div style="text-align:center">${emailBtn(inviteUrl, "Accept invitation →", "gold")}</div>
+      <p style="margin:26px 0 0;font-size:13px;color:#A8B5AF;text-align:center;line-height:1.6">
         This link expires in 14 days. If you didn&apos;t expect this email, you can safely ignore it.
       </p>
       <p style="margin:8px 0 0;font-size:12px;color:#CBD8CF;text-align:center;word-break:break-all">
         ${inviteUrl}
-      </p>
-    </div>
-    <div style="background:#F4FAF6;padding:20px 32px;text-align:center;border-top:1px solid #E8F2EE">
-      <p style="margin:0 0 6px;font-size:12px;font-style:italic;color:#5B7567">Every dollar, building on the last.</p>
-      <p style="margin:0;font-size:12px;color:#A8B5AF">
-        © ${new Date().getFullYear()} ${SITE_NAME} · <a href="${SITE_URL}" style="color:#0E5A41;text-decoration:none">${SITE_URL.replace(/^https?:\/\//, "")}</a>
-      </p>
-    </div>
-  </div>
-</body>
-</html>`,
+      </p>`,
+    ),
   });
 }
 
@@ -275,47 +294,23 @@ export async function sendDeletionScheduledEmail(
     to:      email,
     subject: `Your ${SITE_NAME} account is scheduled for deletion`,
     idempotencyKey: `deletion-scheduled/${email}/${scheduledAt.slice(0, 10)}`,
-    html: `
-<!DOCTYPE html>
-<html>
-<body style="font-family:sans-serif;background:#FBFAF4;margin:0;padding:40px 16px">
-  <div style="max-width:520px;margin:0 auto;background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 1px 4px rgba(0,0,0,.08)">
-    <div style="background:#0E5A41;padding:28px 32px;text-align:center">
-      <span style="font-size:20px;font-weight:700;color:#fff;letter-spacing:-.3px">
-        Make It <span style="color:#D9952B">Compound</span>
-      </span>
-    </div>
-    <div style="padding:40px 32px">
-      <h1 style="margin:0 0 12px;font-size:22px;font-weight:700;color:#11281F">Deletion scheduled</h1>
-      <p style="margin:0 0 16px;font-size:15px;color:#5B7567;line-height:1.6">
+    html: emailChrome(
+      `<h1 style="margin:0 0 14px;font-size:22px;font-weight:700;color:#11281F;letter-spacing:-0.3px">Deletion scheduled</h1>
+      <p style="margin:0 0 16px;font-size:15px;color:#5B7567;line-height:1.65">
         Your account is scheduled for permanent deletion on
         <strong style="color:#11281F">${formatted}</strong>.
       </p>
-      <p style="margin:0 0 24px;font-size:15px;color:#5B7567;line-height:1.6">
+      <p style="margin:0 0 26px;font-size:15px;color:#5B7567;line-height:1.65">
         We've signed you out of all active sessions. If you change your mind,
         you have 7 days to cancel by signing back in and clicking the cancel
         link.
       </p>
-      <div style="text-align:center;margin:32px 0">
-        <a href="${cancelUrl}"
-           style="display:inline-block;background:#0E5A41;color:#fff;font-weight:600;font-size:14px;padding:12px 28px;border-radius:12px;text-decoration:none">
-          Cancel deletion
-        </a>
-      </div>
-      <p style="margin:24px 0 0;font-size:12px;color:#A8B5AF;line-height:1.6">
+      <div style="text-align:center">${emailBtn(cancelUrl, "Cancel deletion")}</div>
+      <p style="margin:26px 0 0;font-size:12px;color:#A8B5AF;line-height:1.6">
         After ${formatted}, your transactions, accounts, budgets, goals, and any
         connected banks will be permanently erased. This cannot be undone.
-      </p>
-    </div>
-    <div style="background:#F4FAF6;padding:20px 32px;text-align:center;border-top:1px solid #E8F2EE">
-      <p style="margin:0 0 6px;font-size:12px;font-style:italic;color:#5B7567">Every dollar, building on the last.</p>
-      <p style="margin:0;font-size:12px;color:#A8B5AF">
-        © ${new Date().getFullYear()} ${SITE_NAME}
-      </p>
-    </div>
-  </div>
-</body>
-</html>`.trim(),
+      </p>`,
+    ).trim(),
   });
 }
 
@@ -328,36 +323,17 @@ export async function sendDeletionCompletedEmail(email: string): Promise<void> {
     to:      email,
     subject: `Your ${SITE_NAME} account has been deleted`,
     idempotencyKey: `deletion-completed/${email}/${new Date().toISOString().slice(0, 10)}`,
-    html: `
-<!DOCTYPE html>
-<html>
-<body style="font-family:sans-serif;background:#FBFAF4;margin:0;padding:40px 16px">
-  <div style="max-width:520px;margin:0 auto;background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 1px 4px rgba(0,0,0,.08)">
-    <div style="background:#0E5A41;padding:28px 32px;text-align:center">
-      <span style="font-size:20px;font-weight:700;color:#fff;letter-spacing:-.3px">
-        Make It <span style="color:#D9952B">Compound</span>
-      </span>
-    </div>
-    <div style="padding:40px 32px">
-      <h1 style="margin:0 0 12px;font-size:22px;font-weight:700;color:#11281F">Account deleted</h1>
-      <p style="margin:0 0 16px;font-size:15px;color:#5B7567;line-height:1.6">
+    html: emailChrome(
+      `<h1 style="margin:0 0 14px;font-size:22px;font-weight:700;color:#11281F;letter-spacing:-0.3px">Account deleted</h1>
+      <p style="margin:0 0 16px;font-size:15px;color:#5B7567;line-height:1.65">
         Your ${SITE_NAME} account and all associated data have been permanently
         erased — transactions, accounts, budgets, goals, and any linked bank
         connections.
       </p>
-      <p style="margin:0;font-size:15px;color:#5B7567;line-height:1.6">
+      <p style="margin:0;font-size:15px;color:#5B7567;line-height:1.65">
         Thanks for being with us. If you decide to return, you're always welcome to sign up again.
-      </p>
-    </div>
-    <div style="background:#F4FAF6;padding:20px 32px;text-align:center;border-top:1px solid #E8F2EE">
-      <p style="margin:0 0 6px;font-size:12px;font-style:italic;color:#5B7567">Every dollar, building on the last.</p>
-      <p style="margin:0;font-size:12px;color:#A8B5AF">
-        © ${new Date().getFullYear()} ${SITE_NAME}
-      </p>
-    </div>
-  </div>
-</body>
-</html>`.trim(),
+      </p>`,
+    ).trim(),
   });
 }
 
@@ -376,25 +352,11 @@ function billingEmail(
     to:      email,
     subject,
     idempotencyKey,
-    html: `
-<!DOCTYPE html><html><body style="font-family:sans-serif;background:#FBFAF4;margin:0;padding:40px 16px">
-  <div style="max-width:520px;margin:0 auto;background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 1px 4px rgba(0,0,0,.08)">
-    <div style="background:#0E5A41;padding:28px 32px;text-align:center">
-      <span style="font-size:20px;font-weight:700;color:#fff;letter-spacing:-.3px">Make It <span style="color:#D9952B">Compound</span></span>
-    </div>
-    <div style="padding:40px 32px">
-      <h1 style="margin:0 0 12px;font-size:22px;font-weight:700;color:#11281F">${headline}</h1>
+    html: emailChrome(
+      `<h1 style="margin:0 0 14px;font-size:22px;font-weight:700;color:#11281F;letter-spacing:-0.3px">${headline}</h1>
       ${bodyHtml}
-      <div style="text-align:center;margin:32px 0 8px">
-        <a href="${ctaHref}" style="display:inline-block;background:#0E5A41;color:#fff;font-weight:600;font-size:14px;padding:12px 28px;border-radius:12px;text-decoration:none">${ctaLabel}</a>
-      </div>
-    </div>
-    <div style="background:#F4FAF6;padding:20px 32px;text-align:center;border-top:1px solid #E8F2EE">
-      <p style="margin:0 0 6px;font-size:12px;font-style:italic;color:#5B7567">Every dollar, building on the last.</p>
-      <p style="margin:0;font-size:12px;color:#A8B5AF">© ${new Date().getFullYear()} ${SITE_NAME}</p>
-    </div>
-  </div>
-</body></html>`.trim(),
+      <div style="text-align:center;margin-top:26px">${emailBtn(ctaHref, ctaLabel)}</div>`,
+    ).trim(),
   });
 }
 
@@ -757,35 +719,18 @@ export async function sendAdminCoachApplicationEmail(input: {
     to:      adminEmail,
     subject: `New coach application — ${input.applicantName}`,
     idempotencyKey: `admin-coach-application/${input.applicantEmail}/${new Date().toISOString().slice(0, 10)}`,
-    html: `
-<!DOCTYPE html><html><body style="font-family:sans-serif;background:#FBFAF4;margin:0;padding:40px 16px">
-  <div style="max-width:520px;margin:0 auto;background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 1px 4px rgba(0,0,0,.08)">
-    <div style="background:#0E5A41;padding:28px 32px;text-align:center">
-      <span style="font-size:20px;font-weight:700;color:#fff;letter-spacing:-.3px">Make It <span style="color:#D9952B">Compound</span></span>
-    </div>
-    <div style="padding:40px 32px">
-      <h1 style="margin:0 0 12px;font-size:22px;font-weight:700;color:#11281F">New coach application</h1>
+    html: emailChrome(
+      `<h1 style="margin:0 0 16px;font-size:22px;font-weight:700;color:#11281F;letter-spacing:-0.3px">New coach application</h1>
       <table style="width:100%;font-size:14px;color:#5B7567;border-collapse:collapse;margin:0 0 24px">
         <tr><td style="padding:6px 0;font-weight:600;color:#11281F;width:140px">Name</td><td>${escapeHtml(input.applicantName)}</td></tr>
         <tr><td style="padding:6px 0;font-weight:600;color:#11281F">Email</td><td>${escapeHtml(input.applicantEmail)}</td></tr>
       </table>
       <p style="font-size:13px;font-weight:600;color:#11281F;margin:0 0 6px">How they currently help people with money:</p>
-      <blockquote style="margin:0 0 24px;padding:12px 16px;border-left:3px solid #D9952B;background:#FBFAF4;font-size:14px;color:#5B7567;line-height:1.6">
+      <blockquote style="margin:0 0 26px;padding:12px 16px;border-left:3px solid #D9952B;background:#FBFAF4;font-size:14px;color:#5B7567;line-height:1.65">
         ${escapeHtml(input.practiceDescription)}
       </blockquote>
-      <div style="text-align:center;margin:32px 0 8px">
-        <a href="${SITE_URL}/admin/coaches/applications"
-           style="display:inline-block;background:#0E5A41;color:#fff;font-weight:600;font-size:14px;padding:12px 28px;border-radius:12px;text-decoration:none">
-          Review application →
-        </a>
-      </div>
-    </div>
-    <div style="background:#F4FAF6;padding:20px 32px;text-align:center;border-top:1px solid #E8F2EE">
-      <p style="margin:0 0 6px;font-size:12px;font-style:italic;color:#5B7567">Every dollar, building on the last.</p>
-      <p style="margin:0;font-size:12px;color:#A8B5AF">© ${new Date().getFullYear()} ${SITE_NAME}</p>
-    </div>
-  </div>
-</body></html>`.trim(),
+      <div style="text-align:center">${emailBtn(`${SITE_URL}/admin/coaches/applications`, "Review application →")}</div>`,
+    ).trim(),
   });
 }
 
@@ -848,23 +793,13 @@ export async function sendClientInvitationEmail(input: {
     to:      input.toEmail,
     subject: `${input.coachName} invited you to Compound`,
     idempotencyKey: coachInviteToken ? `coach-invite/${coachInviteToken}` : `coach-invite/${input.toEmail}/${new Date().toISOString().slice(0, 10)}`,
-    html: `
-<!DOCTYPE html><html><body style="font-family:sans-serif;background:#FBFAF4;margin:0;padding:32px 16px">
-  <div style="max-width:520px;margin:0 auto;background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 1px 4px rgba(0,0,0,.08)">
-    <div style="background:#0E5A41;padding:28px 32px;text-align:center">
-      <span style="font-size:20px;font-weight:700;color:#fff;letter-spacing:-.3px">Make It <span style="color:#D9952B">Compound</span></span>
-    </div>
-    <div style="padding:40px 32px">
-      <h1 style="margin:0 0 12px;font-size:22px;font-weight:700;color:#11281F">${escapeHtml(input.coachName)} invited you to Compound</h1>
-      <p style="margin:0 0 12px;font-size:15px;color:#5B7567;line-height:1.6">${escapeHtml(input.coachName)} uses Compound to support their coaching clients. Click below to set up your free account and connect with your coach.</p>
+    html: emailChrome(
+      `<h1 style="margin:0 0 14px;font-size:22px;font-weight:700;color:#11281F;letter-spacing:-0.3px">${escapeHtml(input.coachName)} invited you to Compound</h1>
+      <p style="margin:0 0 12px;font-size:15px;color:#5B7567;line-height:1.65">${escapeHtml(input.coachName)} uses Compound to support their coaching clients. Click below to set up your free account and connect with your coach.</p>
       ${personalBlock}
-      <div style="text-align:center;margin:24px 0">
-        <a href="${input.inviteUrl}" style="display:inline-block;background:#D9952B;color:#11281F;font-weight:700;font-size:15px;padding:14px 32px;border-radius:12px;text-decoration:none">Accept invitation →</a>
-      </div>
-      <p style="margin:24px 0 0;font-size:12px;color:#A8B5AF;text-align:center">This link expires in 7 days. If you didn&apos;t expect this email, you can safely ignore it.</p>
-    </div>
-  </div>
-</body></html>`.trim(),
+      <div style="text-align:center;margin-top:22px">${emailBtn(input.inviteUrl, "Accept invitation →", "gold")}</div>
+      <p style="margin:26px 0 0;font-size:12px;color:#A8B5AF;text-align:center;line-height:1.6">This link expires in 7 days. If you didn&apos;t expect this email, you can safely ignore it.</p>`,
+    ).trim(),
   });
 }
 
@@ -1028,28 +963,13 @@ export async function sendDataExportEmail(
     to:      email,
     subject: `Your ${SITE_NAME} data export`,
     idempotencyKey: `data-export/${email}/${new Date().toISOString().slice(0, 10)}`,
-    html: `
-<!DOCTYPE html>
-<html>
-<body style="font-family:sans-serif;background:#FBFAF4;margin:0;padding:40px 16px">
-  <div style="max-width:520px;margin:0 auto;background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 1px 4px rgba(0,0,0,.08)">
-    <div style="background:#0E5A41;padding:28px 32px;text-align:center">
-      <span style="font-size:20px;font-weight:700;color:#fff;letter-spacing:-.3px">
-        Make It <span style="color:#D9952B">Compound</span>
-      </span>
-    </div>
-    <div style="padding:40px 32px">
-      <h1 style="margin:0 0 12px;font-size:22px;font-weight:700;color:#11281F">Your data export is ready</h1>
-      <p style="margin:0 0 20px;font-size:15px;color:#5B7567;line-height:1.6">
+    html: emailChrome(
+      `<h1 style="margin:0 0 14px;font-size:22px;font-weight:700;color:#11281F;letter-spacing:-0.3px">Your data export is ready</h1>
+      <p style="margin:0 0 22px;font-size:15px;color:#5B7567;line-height:1.65">
         We&rsquo;ve packaged every record we hold for your account &mdash;
         ${totalRows.toLocaleString()} rows in total &mdash; into a ${payload.format.toUpperCase()} file.
       </p>
-      <p style="margin:0 0 24px;text-align:center">
-        <a href="${payload.downloadUrl}"
-           style="display:inline-block;padding:12px 24px;background:#0E5A41;color:#fff;text-decoration:none;border-radius:12px;font-weight:600;font-size:14px">
-          Download your export
-        </a>
-      </p>
+      <div style="text-align:center;margin-bottom:24px">${emailBtn(payload.downloadUrl, "Download your export")}</div>
       <p style="margin:0 0 16px;font-size:13px;color:#A8B5AF;line-height:1.6">
         The link expires on <strong>${expiresLabel}</strong>. You&rsquo;ll need
         to be signed in to download. If the link expires, request a new export
@@ -1058,16 +978,7 @@ export async function sendDataExportEmail(
       ${rowSummary ? `<details style="margin:0 0 16px"><summary style="font-size:13px;color:#5B7567;cursor:pointer">What&rsquo;s included</summary><ul style="margin:8px 0 0;padding-left:20px;font-size:13px;color:#5B7567">${rowSummary}</ul></details>` : ""}
       <p style="margin:0;font-size:13px;color:#A8B5AF;line-height:1.6">
         This file contains financial information &mdash; keep it somewhere safe.
-      </p>
-    </div>
-    <div style="background:#F4FAF6;padding:20px 32px;text-align:center;border-top:1px solid #E8F2EE">
-      <p style="margin:0 0 6px;font-size:12px;font-style:italic;color:#5B7567">Every dollar, building on the last.</p>
-      <p style="margin:0;font-size:12px;color:#A8B5AF">
-        © ${new Date().getFullYear()} ${SITE_NAME}
-      </p>
-    </div>
-  </div>
-</body>
-</html>`.trim(),
+      </p>`,
+    ).trim(),
   });
 }

@@ -38,6 +38,8 @@ import { gateForApp, sponsorshipCovers } from "@/schemas/domain/subscription";
 import { countUnread } from "@/lib/notifications";
 import { getStaleLegalDocs } from "@/lib/legal/reaccept";
 import { unauthorized, serverError } from "@/lib/api-error";
+import { isTransientD1Error } from "@/lib/db/session-db";
+import { withRetry } from "@/lib/resilience";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "api.mobile.boot" });
@@ -127,50 +129,74 @@ export async function GET() {
   let profile:      ProfileRow | null;
   let subscription: Awaited<ReturnType<typeof getSubscription>> | null;
   let coachSub:     CoachSubLite | null;
-  let unread:       number;
   let seatRow:      { status: string; ended_at: string | null } | null;
 
+  // The unread badge count is cosmetic — never fail a cold start over it. Start
+  // it in parallel with the gate-critical reads and swallow any error to 0, so
+  // a transient D1 blip on notifications doesn't drop the user onto the boot
+  // error screen. Awaited below after the critical fanout settles.
+  const unreadPromise = countUnread(user.id).catch((err) => {
+    log.warn("unread_count_failed", { userId: user.id, err });
+    return 0;
+  });
+
   try {
-    [profile, subscription, coachSub, unread, seatRow] = await Promise.all([
-      env.DB_CORE
-        .prepare(
-          `SELECT full_name, avatar_r2_key, onboarding_completed_at,
-                  household_size, monthly_income_cents,
-                  terms_version, privacy_version, coach_agreement_version
-           FROM profiles WHERE id = ? LIMIT 1`,
-        )
-        .bind(user.id)
-        .first<ProfileRow>(),
-      getSubscription(user.id),
-      env.DB_CORE
-        .prepare(
-          // coach_subscriptions is keyed by coach_id (→ profiles.id), NOT
-          // user_id — every other query in the app uses coach_id. user.id is
-          // the coach's profile id here, so the bound value is unchanged.
-          `SELECT status, trial_ends_at, current_period_ends_at
-           FROM coach_subscriptions WHERE coach_id = ? LIMIT 1`,
-        )
-        .bind(user.id)
-        .first<{ status: string; trial_ends_at: string | null; current_period_ends_at: string | null }>()
-        .then((row) => row ? ({
-          status:        row.status as CoachSubLite["status"],
-          trial_ends_at: row.trial_ends_at,
-        }) : null),
-      countUnread(user.id),
-      // Coach-sponsored seat coverage (migration 0100) — mirrors the web
-      // middleware's gate input so a sponsored client boots into the app.
-      env.DB_CORE
-        .prepare(
-          "SELECT status, ended_at FROM sponsored_seats " +
-          "WHERE client_user_id = ? ORDER BY started_at DESC LIMIT 1",
-        )
-        .bind(user.id)
-        .first<{ status: string; ended_at: string | null }>(),
-    ]);
+    // Gate-critical reads. D1 sheds requests under load with "D1 DB is
+    // overloaded. Requests queued for too long." — a transient backpressure
+    // rejection where nothing executed, so retry the read-only fanout with a
+    // short jittered back-off rather than 500-ing the entire boot (these all
+    // hit DB_CORE; one overloaded read previously failed the whole Promise.all).
+    [profile, subscription, coachSub, seatRow] = await withRetry(
+      () => Promise.all([
+        env.DB_CORE
+          .prepare(
+            `SELECT full_name, avatar_r2_key, onboarding_completed_at,
+                    household_size, monthly_income_cents,
+                    terms_version, privacy_version, coach_agreement_version
+             FROM profiles WHERE id = ? LIMIT 1`,
+          )
+          .bind(user.id)
+          .first<ProfileRow>(),
+        getSubscription(user.id),
+        env.DB_CORE
+          .prepare(
+            // coach_subscriptions is keyed by coach_id (→ profiles.id), NOT
+            // user_id — every other query in the app uses coach_id. user.id is
+            // the coach's profile id here, so the bound value is unchanged.
+            `SELECT status, trial_ends_at, current_period_ends_at
+             FROM coach_subscriptions WHERE coach_id = ? LIMIT 1`,
+          )
+          .bind(user.id)
+          .first<{ status: string; trial_ends_at: string | null; current_period_ends_at: string | null }>()
+          .then((row) => row ? ({
+            status:        row.status as CoachSubLite["status"],
+            trial_ends_at: row.trial_ends_at,
+          }) : null),
+        // Coach-sponsored seat coverage (migration 0100) — mirrors the web
+        // middleware's gate input so a sponsored client boots into the app.
+        env.DB_CORE
+          .prepare(
+            "SELECT status, ended_at FROM sponsored_seats " +
+            "WHERE client_user_id = ? ORDER BY started_at DESC LIMIT 1",
+          )
+          .bind(user.id)
+          .first<{ status: string; ended_at: string | null }>(),
+      ]),
+      {
+        maxAttempts: 3,
+        baseDelayMs: 50,
+        maxDelayMs:  1_000,
+        isRetryable: isTransientD1Error,
+        onRetry: (attempt, err) =>
+          log.warn("fanout_retry", { userId: user.id, attempt, err }),
+      },
+    );
   } catch (err) {
     log.error("fanout_failed", { userId: user.id, err });
     return serverError();
   }
+
+  const unread = await unreadPromise;
 
   const subForGate = subscription ? {
     status:        subscription.status,

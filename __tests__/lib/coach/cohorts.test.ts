@@ -89,7 +89,11 @@ describe("computeCohort", () => {
     ]);
   });
 
-  it("no_budget_this_month inverts the budgets set", async () => {
+  it("no_budget_this_month inverts the budgets set AND a completed method setup", async () => {
+    // u2 has a legacy `budgets` row; u3 is on a budget METHOD (no `budgets`
+    // rows, but a completed budget_setup). Both must be excluded — only u1,
+    // who has neither, is in the cohort. Regression: method users were
+    // mis-flagged as "no budget" because only the `budgets` table was checked.
     setupSqlRouter([
       (sql) => sql.includes("FROM coach_connections")
         ? { all: async () => ({ results: [
@@ -98,13 +102,16 @@ describe("computeCohort", () => {
             { customer_id: "u3", full_name: "Lee" },
           ] }) }
         : null,
+      (sql) => sql.includes("FROM budget_setup")
+        ? { all: async () => ({ results: [{ user_id: "u3" }] }) }       // u3 budgets via a method
+        : null,
       (sql) => sql.includes("FROM budgets")
-        ? { all: async () => ({ results: [{ user_id: "u2" }] }) }       // u2 has a budget
+        ? { all: async () => ({ results: [{ user_id: "u2" }] }) }       // u2 has a classic budget
         : null,
     ]);
     const r = await computeCohort("c-1", "no_budget_this_month");
     const ids = r.map((x) => x.clientId).sort();
-    expect(ids).toEqual(["u1", "u3"]);
+    expect(ids).toEqual(["u1"]);
   });
 
   it("goal_at_risk dedups multiple at-risk goals per user", async () => {
