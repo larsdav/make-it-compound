@@ -9,6 +9,8 @@ import Card from "@/components/ui/Card";
 import PageShell from "@/components/app/PageShell";
 import PageHeader from "@/components/app/PageHeader";
 import { fmtCentsRound } from "@/lib/format";
+import ProgressBar from "@/components/ui/ProgressBar";
+import EmptyState from "@/components/ui/EmptyState";
 
 export const metadata: Metadata = {
   title: "Coach · Insights",
@@ -60,13 +62,15 @@ export default async function CoachInsightsPage() {
       />
 
       {insights.totalClients === 0 ? (
-        <Card shadow={false} className="p-10 text-center">
-          <p className="text-gray-500 dark:text-ink-50/65 mb-4">
-            You haven&apos;t connected any clients yet.
-          </p>
-          <Link href="/coach/invite" className="inline-block px-4 py-2 rounded-lg bg-brand-green dark:bg-pine-deep text-white text-sm font-semibold hover:bg-brand-green/85">
-            Invite Your First Client
-          </Link>
+        <Card shadow={false}>
+          <EmptyState
+            title="You haven't connected any clients yet."
+            action={
+              <Link href="/coach/invite" className="inline-block px-4 py-2 rounded-lg bg-brand-green dark:bg-pine-deep text-white text-sm font-semibold hover:bg-brand-green/85">
+                Invite Your First Client
+              </Link>
+            }
+          />
         </Card>
       ) : (
         <>
@@ -203,16 +207,12 @@ function HistogramRow({ label, count, total, barClass }: { label: string; count:
         <span className="text-gray-600 dark:text-ink-50/80 font-semibold">{label}</span>
         <span className="text-gray-500 dark:text-ink-50/65 tabular-nums">{count} ({pct}%)</span>
       </div>
-      <div
-        className="h-2 bg-stone-100 dark:bg-ink-750 rounded-full overflow-hidden"
-        role="progressbar"
-        aria-valuenow={pct}
-        aria-valuemin={0}
-        aria-valuemax={100}
+      <ProgressBar
+        value={pct}
+        height="md"
+        fillClassName={barClass}
         aria-label={`${label}: ${count} of ${total}`}
-      >
-        <div className={`h-full ${barClass} transition-all`} style={{ width: `${pct}%` }} />
-      </div>
+      />
     </div>
   );
 }

@@ -9,6 +9,9 @@ import ClientTransactions from "./ClientTransactions";
 import Alert from "@/components/ui/Alert";
 import Heading from "@/components/ui/Heading";
 import Card from "@/components/ui/Card";
+import ProgressBar from "@/components/ui/ProgressBar";
+import Stat from "@/components/ui/Stat";
+import EmptyState from "@/components/ui/EmptyState";
 
 /**
  * Read-only client view shared by:
@@ -382,42 +385,38 @@ export default async function ClientView({ customerId, backHref, backLabel, isAd
 
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4 mb-10">
         <Card className="p-5">
-          <p className="text-xs font-semibold text-gray-500 dark:text-ink-50/65 uppercase tracking-wider mb-2">Assets</p>
-          <p className="text-2xl font-bold text-brand-black dark:text-ink-50 tabular-nums">{fmtWhole(totalAssets)}</p>
+          <Stat label="Assets" value={fmtWhole(totalAssets)} />
         </Card>
         <Card className="p-5">
-          <p className="text-xs font-semibold text-gray-500 dark:text-ink-50/65 uppercase tracking-wider mb-2">Debt</p>
-          <p className="text-2xl font-bold text-brand-black dark:text-ink-50 tabular-nums">{fmtWhole(totalDebt)}</p>
+          <Stat label="Debt" value={fmtWhole(totalDebt)} />
         </Card>
         <Card className="p-5">
-          <p className="text-xs font-semibold text-gray-500 dark:text-ink-50/65 uppercase tracking-wider mb-2">
-            Income · {now.toLocaleDateString("en-US", { month: "short" })}
-          </p>
-          <p className="text-2xl font-bold text-brand-black dark:text-ink-50 tabular-nums">{fmtWhole(incomeCents)}</p>
+          <Stat
+            label={`Income · ${now.toLocaleDateString("en-US", { month: "short" })}`}
+            value={fmtWhole(incomeCents)}
+          />
         </Card>
         <Card className="p-5">
-          <p className="text-xs font-semibold text-gray-500 dark:text-ink-50/65 uppercase tracking-wider mb-2">
-            Spent · {now.toLocaleDateString("en-US", { month: "short" })}
-          </p>
-          <p className={`text-2xl font-bold tabular-nums ${expenseCents > incomeCents && incomeCents > 0 ? "text-rose-600 dark:text-rose-400" : "text-brand-black dark:text-ink-50"}`}>
-            {fmtWhole(expenseCents)}
-          </p>
-          {incomeCents > 0 && (
-            <p className="text-xs text-gray-500 dark:text-ink-50/65 mt-1 tabular-nums">
-              {fmtWhole(incomeCents - expenseCents)} {incomeCents >= expenseCents ? "left" : "over"}
-            </p>
-          )}
+          <Stat
+            label={`Spent · ${now.toLocaleDateString("en-US", { month: "short" })}`}
+            value={fmtWhole(expenseCents)}
+            tone={expenseCents > incomeCents && incomeCents > 0 ? "danger" : "default"}
+            hint={incomeCents > 0
+              ? <span className="tabular-nums">{fmtWhole(incomeCents - expenseCents)} {incomeCents >= expenseCents ? "left" : "over"}</span>
+              : undefined}
+          />
         </Card>
         <Card className="p-5">
-          <p className="text-xs font-semibold text-gray-500 dark:text-ink-50/65 uppercase tracking-wider mb-2">Savings Rate</p>
-          <p className={`text-2xl font-bold tabular-nums ${
-            savingsRatePct === null ? "text-gray-500 dark:text-ink-50/65" :
-            savingsRatePct >= 20   ? "text-emerald-700 dark:text-emerald-400" :
-            savingsRatePct >= 10   ? "text-amber-700 dark:text-amber-400"   : "text-rose-600 dark:text-rose-400"
-          }`}>
-            {savingsRatePct === null ? "—" : `${savingsRatePct}%`}
-          </p>
-          <p className="text-xs text-gray-500 dark:text-ink-50/65 mt-1">This Month</p>
+          <Stat
+            label="Savings Rate"
+            value={savingsRatePct === null ? "—" : `${savingsRatePct}%`}
+            tone={
+              savingsRatePct === null ? "default" :
+              savingsRatePct >= 20   ? "success" :
+              savingsRatePct >= 10   ? "warning" : "danger"
+            }
+            hint="This Month"
+          />
         </Card>
       </div>
 
@@ -501,12 +500,10 @@ export default async function ClientView({ customerId, backHref, backLabel, isAd
         <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-3">Goals</h2>
         <Card className="overflow-hidden">
           {goalsWithProgress.length === 0 ? (
-            <p className="px-6 py-8 text-sm text-gray-500 dark:text-ink-50/65 text-center">
-              No active goals.{" "}
-              <span className="text-xs text-gray-500 dark:text-ink-50/65">
-                A great first session question: &quot;What are you saving for?&quot;
-              </span>
-            </p>
+            <EmptyState
+              title="No active goals."
+              description={'A great first session question: "What are you saving for?"'}
+            />
           ) : (
             <ul className="divide-y divide-stone-100 dark:divide-white/8">
               {goalsWithProgress.map((g) => {
@@ -536,16 +533,12 @@ export default async function ClientView({ customerId, backHref, backLabel, isAd
                       </span>
                       <span className="tabular-nums">{Math.round(g.pct)}%</span>
                     </div>
-                    <div
-                      className="h-2 bg-stone-100 dark:bg-ink-750 rounded-full overflow-hidden"
-                      role="progressbar"
-                      aria-valuenow={Math.round(g.pct)}
-                      aria-valuemin={0}
-                      aria-valuemax={100}
+                    <ProgressBar
+                      value={g.pct}
+                      height="md"
+                      fillClassName={toneClass}
                       aria-label={`${g.name}: ${Math.round(g.pct)} percent complete`}
-                    >
-                      <div className={`h-full ${toneClass} transition-all`} style={{ width: `${g.pct}%` }} />
-                    </div>
+                    />
                     {g.target_date && g.monthsRemaining !== null && g.pct < 100 && (
                       <p className="text-xs text-gray-500 dark:text-ink-50/65 mt-2">
                         {g.monthsRemaining === 0
@@ -570,7 +563,7 @@ export default async function ClientView({ customerId, backHref, backLabel, isAd
         <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-3">Accounts</h2>
         <Card className="overflow-hidden overflow-x-auto">
           {accounts.length === 0 ? (
-            <p className="px-6 py-8 text-sm text-gray-500 dark:text-ink-50/65 text-center">No accounts connected yet.</p>
+            <EmptyState title="No accounts connected yet." />
           ) : (
             <table className="w-full min-w-[480px] text-sm">
               <thead className="bg-stone-50 dark:bg-ink-750 text-xs text-gray-500 dark:text-ink-50/65 uppercase tracking-wider">

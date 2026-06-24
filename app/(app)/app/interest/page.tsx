@@ -14,6 +14,8 @@ import { Inline1098Form, ManualAprForm, PayoffSlider } from "./InterestClient";
 import PageShell from "@/components/app/PageShell";
 import PageHeader from "@/components/app/PageHeader";
 import Card from "@/components/ui/Card";
+import EmptyState from "@/components/ui/EmptyState";
+import Stat from "@/components/ui/Stat";
 import { fmtCents, fmtCentsRound as fmt } from "@/lib/format";
 
 export const metadata: Metadata = {
@@ -125,12 +127,14 @@ export default async function InterestPage() {
       />
 
       {!hasData ? (
-        <Card bordered className="p-8 text-center">
-          <p className="text-gray-400 text-sm mb-1">No interest charges detected yet.</p>
-          <p className="text-xs text-gray-400">
-            We watch for &ldquo;INTEREST CHARGE&rdquo; and &ldquo;FINANCE CHG&rdquo; line items on your credit and loan accounts.
-            Either you don&apos;t carry interest-bearing balances (nice work) or no charges have posted this year yet.
-          </p>
+        <Card bordered>
+          <EmptyState
+            title="No interest charges detected yet."
+            description={<>
+              We watch for &ldquo;INTEREST CHARGE&rdquo; and &ldquo;FINANCE CHG&rdquo; line items on your credit and loan accounts.
+              Either you don&apos;t carry interest-bearing balances (nice work) or no charges have posted this year yet.
+            </>}
+          />
         </Card>
       ) : (
         <>
@@ -149,14 +153,10 @@ export default async function InterestPage() {
               )}
             </div>
             <Card bordered className="p-5">
-              <p className="text-xs text-gray-500 dark:text-ink-50/65 uppercase tracking-wider mb-1">Projected full year</p>
-              <p className="text-2xl font-bold text-brand-black dark:text-ink-50">{fmt(projectedYearCents)}</p>
-              <p className="text-xs text-gray-400 mt-1">At Current Monthly Pace</p>
+              <Stat label="Projected full year" value={fmt(projectedYearCents)} hint="At Current Monthly Pace" />
             </Card>
             <Card bordered className="p-5">
-              <p className="text-xs text-gray-500 dark:text-ink-50/65 uppercase tracking-wider mb-1">Opportunity Cost</p>
-              <p className="text-2xl font-bold text-brand-green">{fmt(oppCostCents)}</p>
-              <p className="text-xs text-gray-400 mt-1">If Invested 10yr @ 7%</p>
+              <Stat label="Opportunity Cost" value={fmt(oppCostCents)} hint="If Invested 10yr @ 7%" tone="brand" />
             </Card>
           </div>
 

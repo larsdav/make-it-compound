@@ -8,6 +8,7 @@ import Input from "@/components/ui/Input";
 import Button from "@/components/ui/Button";
 import Alert from "@/components/ui/Alert";
 import Card from "@/components/ui/Card";
+import EmptyState from "@/components/ui/EmptyState";
 
 interface Category {
   id: string;
@@ -349,9 +350,7 @@ export default function CategoriesManager({ categories }: { categories: Category
         )}
 
         {active.length === 0 && !showForm ? (
-          <div className="px-6 py-8 text-center text-sm text-gray-500 dark:text-ink-50/65">
-            No categories yet. Add one above.
-          </div>
+          <EmptyState title="No categories yet. Add one above." />
         ) : (
           <div className="divide-y divide-stone-50 dark:divide-white/8">
             {active.map(cat => (

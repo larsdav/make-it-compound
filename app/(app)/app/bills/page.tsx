@@ -13,6 +13,7 @@ import PageShell from "@/components/app/PageShell";
 import PageHeader from "@/components/app/PageHeader";
 import Alert from "@/components/ui/Alert";
 import Card from "@/components/ui/Card";
+import EmptyState from "@/components/ui/EmptyState";
 import TextLink from "@/components/ui/TextLink";
 import { computePlanAheadBillsCoverage } from "@/lib/budget-methods/plan-ahead/bills-coverage";
 
@@ -388,12 +389,12 @@ export default async function BillsPage() {
       )}
 
       {!hasData ? (
-        <Card bordered className="p-10 text-center">
-          <div className="w-14 h-14 rounded-2xl bg-stone-100 dark:bg-ink-750 flex items-center justify-center mx-auto mb-4 text-2xl">📅</div>
-          <p className="text-sm font-semibold text-brand-black dark:text-ink-50 mb-1">No recurring bills yet</p>
-          <p className="text-xs text-gray-500 dark:text-ink-50/65 max-w-xs mx-auto">
-            We auto-detect bills from 3+ months of transaction history. Once a few subscriptions or utilities show a pattern, they&apos;ll appear here.
-          </p>
+        <Card bordered>
+          <EmptyState
+            icon={<span className="w-14 h-14 rounded-2xl bg-stone-100 dark:bg-ink-750 flex items-center justify-center text-2xl">📅</span>}
+            title="No recurring bills yet"
+            description="We auto-detect bills from 3+ months of transaction history. Once a few subscriptions or utilities show a pattern, they'll appear here."
+          />
         </Card>
       ) : (
         <>

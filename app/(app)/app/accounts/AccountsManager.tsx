@@ -17,6 +17,7 @@ import Select from "@/components/ui/Select";
 import Button from "@/components/ui/Button";
 import Alert from "@/components/ui/Alert";
 import Card from "@/components/ui/Card";
+import EmptyState from "@/components/ui/EmptyState";
 
 // react-plaid-link is ~490 KB minified. Keep it out of the /app/accounts
 // initial bundle so LCP isn't paying for a chunk that only fires when the
@@ -577,24 +578,26 @@ export default function AccountsManager({
 
       {/* Empty state */}
       {accounts.length === 0 && !showAdd && (
-        <Card bordered className="p-10 text-center">
-          <div className="w-14 h-14 rounded-2xl bg-brand-green/10 text-brand-green flex items-center justify-center mx-auto mb-4 text-2xl" aria-hidden="true">🏦</div>
-          <p className="text-sm font-semibold text-brand-black dark:text-ink-50 mb-1">No accounts yet</p>
-          <p className="text-xs text-gray-500 dark:text-ink-50/65 mb-5 max-w-xs mx-auto">
-            Connect your bank in seconds with Plaid, or add accounts manually.
-          </p>
-          <div className="flex flex-col sm:flex-row gap-2 justify-center">
-            <PlaidLinkButton
-              label="Connect a Bank →"
-              className="inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-brand-green dark:bg-pine-deep text-white rounded-xl text-sm font-semibold hover:bg-brand-green/90 transition-colors disabled:opacity-50"
-            />
-            <button
-              onClick={() => setShowAdd(true)}
-              className="inline-flex items-center justify-center gap-1.5 px-4 py-2 border border-stone-200 dark:border-white/5 text-brand-black dark:text-ink-50 rounded-xl text-sm font-semibold hover:bg-stone-50 dark:hover:bg-ink-750 transition-colors"
-            >
-              <span className="text-lg leading-none" aria-hidden="true">+</span> Add Manually
-            </button>
-          </div>
+        <Card bordered>
+          <EmptyState
+            icon={<span className="w-14 h-14 rounded-2xl bg-brand-green/10 text-brand-green flex items-center justify-center text-2xl">🏦</span>}
+            title="No accounts yet"
+            description="Connect your bank in seconds with Plaid, or add accounts manually."
+            action={
+              <div className="flex flex-col sm:flex-row gap-2 justify-center">
+                <PlaidLinkButton
+                  label="Connect a Bank →"
+                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-brand-green dark:bg-pine-deep text-white rounded-xl text-sm font-semibold hover:bg-brand-green/90 transition-colors disabled:opacity-50"
+                />
+                <button
+                  onClick={() => setShowAdd(true)}
+                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2 border border-stone-200 dark:border-white/5 text-brand-black dark:text-ink-50 rounded-xl text-sm font-semibold hover:bg-stone-50 dark:hover:bg-ink-750 transition-colors"
+                >
+                  <span className="text-lg leading-none" aria-hidden="true">+</span> Add Manually
+                </button>
+              </div>
+            }
+          />
         </Card>
       )}
 

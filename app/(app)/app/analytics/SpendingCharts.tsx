@@ -7,6 +7,7 @@ import {
   LineChart, Line, Legend, Cell, ReferenceLine,
 } from "recharts";
 import Card from "@/components/ui/Card";
+import ProgressBar from "@/components/ui/ProgressBar";
 
 interface CashFlowRow    { month: string; income: number; expense: number; net: number; }
 interface CategoryRow    { name: string; icon: string; color: string; total: number; }
@@ -129,9 +130,7 @@ export default function SpendingCharts({ cashFlow, yoyCashFlow, topCategories, t
                       <span className="font-semibold text-brand-black dark:text-ink-50 w-20 text-right">{fmt(c.total)}</span>
                     </div>
                   </div>
-                  <div className="w-full bg-stone-100 dark:bg-ink-750 rounded-full h-2">
-                    <div className="h-2 rounded-full transition-all" style={{ width: `${pct}%`, backgroundColor: c.color || BRAND_GREEN }} />
-                  </div>
+                  <ProgressBar value={pct} fillStyle={{ backgroundColor: c.color || BRAND_GREEN }} aria-label={`${c.name} share`} />
                 </div>
               );
             })}

@@ -7,6 +7,7 @@ import { projectHolding, HORIZONS } from "@/lib/projection";
 import { fmtCents as fmtCentsExact, fmtCentsRound, fmtRelativeTime } from "@/lib/format";
 import Button from "@/components/ui/Button";
 import Card from "@/components/ui/Card";
+import EmptyState from "@/components/ui/EmptyState";
 import Heading from "@/components/ui/Heading";
 
 export type HoldingMetrics = {
@@ -156,14 +157,16 @@ export function RetirementClient({ accounts }: { accounts: AccountWithHoldings[]
 
 function EmptyAccountsCard() {
   return (
-    <Card bordered className="p-6 text-center">
-      <p className="text-sm font-semibold text-brand-black dark:text-ink-50">No investment accounts yet</p>
-      <p className="mt-1 text-xs text-gray-500 dark:text-ink-50/65">
-        Add a 401(k), IRA, brokerage, or HSA on the accounts page to start tracking holdings.
-      </p>
-      <Button href="/app/accounts" variant="primary" size="sm" className="mt-4">
-        Go to Accounts
-      </Button>
+    <Card bordered>
+      <EmptyState
+        title="No investment accounts yet"
+        description="Add a 401(k), IRA, brokerage, or HSA on the accounts page to start tracking holdings."
+        action={
+          <Button href="/app/accounts" variant="primary" size="sm">
+            Go to Accounts
+          </Button>
+        }
+      />
     </Card>
   );
 }

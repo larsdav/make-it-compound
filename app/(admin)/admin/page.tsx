@@ -4,6 +4,7 @@ import { createAdminClient } from "@/lib/auth/admin";
 import { getEnvAsync } from "@/lib/cf-context";
 import Heading from "@/components/ui/Heading";
 import Card from "@/components/ui/Card";
+import ProgressBar from "@/components/ui/ProgressBar";
 import {
   fetchCostMetrics,
   fetchEnrichMetrics,
@@ -158,17 +159,17 @@ export default async function AdminOverviewPage() {
                 <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider">{step.label}</span>
                 <span className="text-xs text-gray-400">{step.count.toLocaleString()} · {step.pct}%</span>
               </div>
-              <div className="h-2 rounded-full bg-stone-100 dark:bg-ink-750 overflow-hidden">
-                <div
-                  className={`h-2 rounded-full transition-all ${
-                    i === 0 ? "bg-brand-gold"
-                    : i === 1 ? "bg-emerald-400"
-                    : i === 2 ? "bg-sky-400"
-                    : "bg-violet-400"
-                  }`}
-                  style={{ width: `${step.pct}%` }}
-                />
-              </div>
+              <ProgressBar
+                value={step.pct}
+                height="md"
+                fillClassName={
+                  i === 0 ? "bg-brand-gold"
+                  : i === 1 ? "bg-emerald-400"
+                  : i === 2 ? "bg-sky-400"
+                  : "bg-violet-400"
+                }
+                aria-label={`${step.label}: ${step.count} (${step.pct}%)`}
+              />
             </div>
           ))}
         </div>

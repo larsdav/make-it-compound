@@ -14,6 +14,7 @@ import BudgetRowMenu from "./BudgetRowMenu";
 import Button from "@/components/ui/Button";
 import Alert from "@/components/ui/Alert";
 import Card from "@/components/ui/Card";
+import ProgressBar from "@/components/ui/ProgressBar";
 
 type BudgetRow = {
   id: string;
@@ -218,9 +219,7 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
                       <BudgetRowMenu categoryName={cat.name} onDelete={() => handleDelete(b.id)} />
                     </div>
                   </div>
-                  <div className="w-full bg-stone-100 dark:bg-ink-750 rounded-full h-1.5">
-                    <div className="h-1.5 rounded-full bg-brand-green transition-all" style={{ width: `${pct}%` }} />
-                  </div>
+                  <ProgressBar value={pct} height="sm" aria-label={`${cat.name} progress`} />
                 </div>
               );
             })}
@@ -389,9 +388,7 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
                         />
                       </div>
                     </div>
-                    <div className="w-full bg-stone-100 dark:bg-ink-750 rounded-full h-1.5">
-                      <div className={`h-1.5 rounded-full transition-all ${over ? "bg-rose-500" : "bg-brand-green"}`} style={{ width: `${pct}%` }} />
-                    </div>
+                    <ProgressBar value={pct} height="sm" fillClassName={over ? "bg-rose-500" : "bg-brand-green"} aria-label={`${cat.name} progress`} />
                     <div className="flex items-center justify-between mt-1.5">
                       <div className="flex items-center gap-2">
                         <p className={`text-xs ${over ? "text-rose-500 font-medium" : "text-gray-500 dark:text-ink-50/65"}`}>

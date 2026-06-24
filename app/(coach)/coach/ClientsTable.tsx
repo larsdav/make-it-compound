@@ -19,6 +19,7 @@ import {
 } from "./ClientBudgetPanel";
 import type { ClientBudgetSummaryResponse } from "@/schemas/api/responses";
 import Card from "@/components/ui/Card";
+import EmptyState from "@/components/ui/EmptyState";
 
 export interface ClientRow {
   customerId:    string;
@@ -228,8 +229,8 @@ export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
       </div>
 
       {visible.length === 0 ? (
-        <div className="bg-white dark:bg-ink-800 rounded-2xl p-10 text-center text-sm text-gray-500 dark:text-ink-50/65" role="status">
-          No clients match this filter.
+        <div className="bg-white dark:bg-ink-800 rounded-2xl" role="status">
+          <EmptyState title="No clients match this filter." />
         </div>
       ) : (
         <>

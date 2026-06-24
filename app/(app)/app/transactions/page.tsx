@@ -10,6 +10,7 @@ import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import PageShell from "@/components/app/PageShell";
 import PageHeader from "@/components/app/PageHeader";
 import Card from "@/components/ui/Card";
+import EmptyState from "@/components/ui/EmptyState";
 import TransactionFilters from "./TransactionFilters";
 import TransactionList from "./TransactionList";
 import SmartSearchResults from "./SmartSearchResults";
@@ -550,17 +551,17 @@ export default async function TransactionsPage({
             memberNames={memberNames}
             suggestedTransferIds={new Set()}
           />
-          <Card bordered className="p-10 text-center mt-4">
-            <div className="w-12 h-12 rounded-2xl bg-stone-100 dark:bg-ink-750 flex items-center justify-center mx-auto mb-3 text-2xl">📋</div>
-            <p className="text-sm font-semibold text-brand-black dark:text-ink-50 mb-1">No transactions yet</p>
-            <p className="text-xs text-gray-500 dark:text-ink-50/65 mb-4 max-w-xs mx-auto">
-              {q || account ? "No results match your filters — try adjusting the month or search." : "Add your first transaction or change the month above."}
-            </p>
-            {!q && !account && (
-              <p className="inline-flex items-center gap-1.5 text-sm font-medium text-brand-green dark:text-emerald-400">
-                ↑ Use the “Add Transaction” button above
-              </p>
-            )}
+          <Card bordered className="mt-4">
+            <EmptyState
+              icon={<span className="w-12 h-12 rounded-2xl bg-stone-100 dark:bg-ink-750 flex items-center justify-center text-2xl">📋</span>}
+              title="No transactions yet"
+              description={q || account ? "No results match your filters — try adjusting the month or search." : "Add your first transaction or change the month above."}
+              action={!q && !account ? (
+                <p className="inline-flex items-center gap-1.5 text-sm font-medium text-brand-green dark:text-emerald-400">
+                  ↑ Use the “Add Transaction” button above
+                </p>
+              ) : undefined}
+            />
           </Card>
         </div>
       ) : (

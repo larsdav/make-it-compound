@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { dismissGettingStarted } from "@/app/(app)/actions";
+import ProgressBar from "@/components/ui/ProgressBar";
 
 export interface ChecklistItem {
   key:   string;
@@ -54,12 +55,7 @@ export default function GettingStartedChecklist({ items, dismissed }: Props) {
         </form>
       </div>
 
-      <div className="h-1.5 bg-stone-100 dark:bg-ink-750 rounded-full overflow-hidden mb-4">
-        <div
-          className="h-full bg-brand-green transition-all"
-          style={{ width: `${pct}%` }}
-        />
-      </div>
+      <ProgressBar value={pct} height="sm" className="mb-4" aria-label="Setup progress" />
 
       <ul className="space-y-1">
         {items.map((item) => (

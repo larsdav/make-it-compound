@@ -3,6 +3,7 @@ import { Fragment, type ReactNode } from "react";
 import Link from "next/link";
 import Card from "@/components/ui/Card";
 import TextLink from "@/components/ui/TextLink";
+import ProgressBar from "@/components/ui/ProgressBar";
 import { computeEarmarked } from "@/lib/budget/earmarked";
 import { resolveGoalCurrentCents } from "@/lib/goals";
 import DashboardCharts from "./DashboardChartsLazy";
@@ -388,9 +389,7 @@ export default async function DashboardBelowFold({
                         </div>
                         <span className="text-sm font-semibold text-brand-black dark:text-ink-50">{fmt(cat.total)}</span>
                       </div>
-                      <div className="w-full bg-stone-100 dark:bg-ink-750 rounded-full h-1.5">
-                        <div className="h-1.5 rounded-full" style={{ width: `${barPct}%`, backgroundColor: cat.color }} />
-                      </div>
+                      <ProgressBar value={barPct} height="sm" fillStyle={{ backgroundColor: cat.color }} aria-label={`${cat.name} spending`} />
                     </div>
                   );
                 })}
@@ -442,9 +441,7 @@ export default async function DashboardBelowFold({
                         <p className="text-sm font-medium text-brand-black dark:text-ink-50">{g.name}</p>
                         <p className="text-sm font-bold text-brand-green">{p}%</p>
                       </div>
-                      <div className="w-full bg-stone-100 dark:bg-ink-750 rounded-full h-2">
-                        <div className="h-2 rounded-full bg-brand-green" style={{ width: `${p}%` }} />
-                      </div>
+                      <ProgressBar value={p} aria-label={`${g.name} progress`} />
                       <p className="text-xs text-gray-500 dark:text-ink-50/65 mt-1">{fmt(currentCents)} of {fmt(g.target_amount_cents)}</p>
                     </div>
                   );

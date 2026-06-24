@@ -16,6 +16,7 @@ import Select from "@/components/ui/Select";
 import Button from "@/components/ui/Button";
 import Alert from "@/components/ui/Alert";
 import Card from "@/components/ui/Card";
+import EmptyState from "@/components/ui/EmptyState";
 
 type Category = { id: string; name: string; icon: string | null; color: string | null; is_income: boolean };
 
@@ -231,7 +232,7 @@ export default function RulesManager({
         </div>
 
         {totalRules === 0 ? (
-          <p className="text-sm text-gray-400 text-center py-8">No rules yet. Add one above.</p>
+          <EmptyState title="No rules yet. Add one above." />
         ) : (
           <div className="divide-y divide-stone-100 dark:divide-white/8">
             {analysis.groups.map(group => (

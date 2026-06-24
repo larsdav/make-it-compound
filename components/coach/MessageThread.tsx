@@ -25,6 +25,7 @@ import {
   markClientThreadRead,
 } from "@/app/(app)/app/coach-messages.actions";
 import Button from "@/components/ui/Button";
+import EmptyState from "@/components/ui/EmptyState";
 
 interface Props {
   viewer:           "coach" | "client";
@@ -123,9 +124,7 @@ export default function MessageThread({ viewer, customerId, counterpartyName, in
         aria-relevant="additions"
       >
         {messages.length === 0 ? (
-          <p className="text-sm text-gray-500 dark:text-ink-50/65 italic text-center py-8">
-            No messages yet — say hi 👋
-          </p>
+          <EmptyState title="No messages yet — say hi 👋" />
         ) : (
           messages.map((m) => {
             const dateLabel = formatDate(m.createdAt);

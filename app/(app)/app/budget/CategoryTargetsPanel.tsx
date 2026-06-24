@@ -15,6 +15,7 @@ import type { TargetProgress } from "@/lib/category-targets";
 import Button from "@/components/ui/Button";
 import MoneyInput from "@/components/ui/MoneyInput";
 import Card from "@/components/ui/Card";
+import ProgressBar from "@/components/ui/ProgressBar";
 
 export interface TargetItem {
   categoryId:        string;
@@ -145,9 +146,7 @@ export default function CategoryTargetsPanel({ items, availableCategories }: Pro
                 </div>
               </div>
 
-              <div className="w-full bg-stone-100 dark:bg-ink-750 rounded-full h-1.5">
-                <div className="h-1.5 rounded-full bg-brand-green transition-all" style={{ width: `${p.pctComplete}%` }} />
-              </div>
+              <ProgressBar value={p.pctComplete} height="sm" aria-label={`${it.name} target progress`} />
 
               <div className="flex items-center justify-between mt-1.5 gap-2 flex-wrap">
                 <p className="text-xs text-gray-500 dark:text-ink-50/65">

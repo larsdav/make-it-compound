@@ -17,6 +17,8 @@ import LedgerHistory from "@/components/app/LedgerHistory";
 import AutoLinkPanel from "@/components/app/AutoLinkPanel";
 import Button from "@/components/ui/Button";
 import Card from "@/components/ui/Card";
+import ProgressBar from "@/components/ui/ProgressBar";
+import EmptyState from "@/components/ui/EmptyState";
 import Alert from "@/components/ui/Alert";
 import type { TransactionLink } from "@/lib/transaction-links";
 
@@ -780,20 +782,22 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
         )}
 
         {goals.length === 0 && !showAddGoal ? (
-          <Card bordered className="p-10 text-center">
-            <div className="w-14 h-14 rounded-2xl bg-brand-green/10 text-brand-green flex items-center justify-center mx-auto mb-4 text-2xl" aria-hidden="true">🎯</div>
-            <p className="text-sm font-semibold text-brand-black dark:text-ink-50 mb-1">No goals yet</p>
-            <p className="text-xs text-gray-500 dark:text-ink-50/65 mb-5 max-w-xs mx-auto">
-              Set a savings target — emergency fund, vacation, home down payment — and track your progress month by month.
-            </p>
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={() => setShowAddGoal(true)}
-              leadingIcon={<span className="text-lg leading-none" aria-hidden="true">+</span>}
-            >
-              Add your first goal
-            </Button>
+          <Card bordered>
+            <EmptyState
+              icon={<span className="w-14 h-14 rounded-2xl bg-brand-green/10 text-brand-green flex items-center justify-center text-2xl">🎯</span>}
+              title="No goals yet"
+              description="Set a savings target — emergency fund, vacation, home down payment — and track your progress month by month."
+              action={
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={() => setShowAddGoal(true)}
+                  leadingIcon={<span className="text-lg leading-none" aria-hidden="true">+</span>}
+                >
+                  Add your first goal
+                </Button>
+              }
+            />
           </Card>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -972,20 +976,22 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
         )}
 
         {debts.length === 0 && !showAddDebt ? (
-          <Card bordered className="p-10 text-center">
-            <div className="w-14 h-14 rounded-2xl bg-rose-50 dark:bg-rose-950/40 text-rose-500 dark:text-rose-400 flex items-center justify-center mx-auto mb-4 text-2xl" aria-hidden="true">💳</div>
-            <p className="text-sm font-semibold text-brand-black dark:text-ink-50 mb-1">No debts tracked</p>
-            <p className="text-xs text-gray-500 dark:text-ink-50/65 mb-5 max-w-xs mx-auto">
-              Add your credit cards, loans, and other debts to see your payoff timeline and choose the best strategy.
-            </p>
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={() => setShowAddDebt(true)}
-              leadingIcon={<span className="text-lg leading-none" aria-hidden="true">+</span>}
-            >
-              Add a debt
-            </Button>
+          <Card bordered>
+            <EmptyState
+              icon={<span className="w-14 h-14 rounded-2xl bg-rose-50 dark:bg-rose-950/40 text-rose-500 dark:text-rose-400 flex items-center justify-center text-2xl">💳</span>}
+              title="No debts tracked"
+              description="Add your credit cards, loans, and other debts to see your payoff timeline and choose the best strategy."
+              action={
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={() => setShowAddDebt(true)}
+                  leadingIcon={<span className="text-lg leading-none" aria-hidden="true">+</span>}
+                >
+                  Add a debt
+                </Button>
+              }
+            />
           </Card>
         ) : (
           <Card bordered className="divide-y divide-stone-100 dark:divide-white/8 overflow-hidden">
@@ -1076,9 +1082,7 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
                       </button>
                     </div>
                   </div>
-                  <div className="w-full bg-stone-100 dark:bg-ink-750 rounded-full h-2" role="progressbar" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100} aria-label={`${d.name} payoff progress`}>
-                    <div className="h-2 rounded-full bg-rose-400" style={{ width: `${progress}%` }} />
-                  </div>
+                  <ProgressBar value={progress} fillClassName="bg-rose-400" aria-label={`${d.name} payoff progress`} />
                   <div className="flex justify-between text-xs text-gray-500 dark:text-ink-50/65 mt-1.5">
                     <span>{progress}% paid off</span>
                     <span>{fmt(Math.max(0, paid))} of {fmt(d.original_balance_cents)} paid</span>
