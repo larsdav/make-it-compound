@@ -12,7 +12,7 @@ export const metadata: Metadata = {
 
 import { TERMS_VERSION, COACH_AGREEMENT_VERSION } from "@/lib/legal/versions";
 
-const LAST_UPDATED = "June 17, 2026";
+const LAST_UPDATED = "June 24, 2026";
 const CONTACT_EMAIL = "hello@makeitcompound.com";
 
 export default function Terms() {
@@ -142,9 +142,9 @@ export default function Terms() {
 
             <h3>Household access</h3>
             <p>
-              The portal lets you invite up to five partners or family members
-              to share your budget as a household. By inviting someone to your
-              household, you authorize them to view the combined household
+              The portal lets you invite a partner or family member to share
+              your budget as a household (currently one additional member). By
+              inviting someone to your household, you authorize them to view the combined household
               financial data described in Section 4 of the{" "}
               <Link href="/privacy">Privacy Policy</Link> — including your
               budget setup, transaction feed, and goal progress — and you are

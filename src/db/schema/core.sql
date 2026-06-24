@@ -143,6 +143,12 @@ CREATE TABLE IF NOT EXISTS subscriptions (
   billing_subscription_ref TEXT UNIQUE,
   plan                   TEXT NOT NULL
                            CHECK (plan IN ('legacy_free','free_trial','monthly','annual')),
+  -- Feature tier, orthogonal to `plan` (billing cycle). 'plus' = Compound Plus
+  -- upper tier. Written by the Paddle webhook from the checkout's price id
+  -- (migration 0107). Read by lib/billing/tier.ts to gate Plus-only features;
+  -- NOT part of the app-access gate (gateForApp stays boolean).
+  plan_tier              TEXT NOT NULL DEFAULT 'base'
+                           CHECK (plan_tier IN ('base','plus')),
   status                 TEXT NOT NULL
                            CHECK (status IN ('trialing','active','past_due','cancelled','paused')),
   trial_ends_at          TEXT,

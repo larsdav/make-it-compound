@@ -11,7 +11,7 @@
  *   cancelled (period ended) deny + "cancelled"           /app/settings/billing   ← reactivation card
  *   cancelled (period live)  allow                        —                       ← cancel-at-period-end
  *   paused                   deny + "paused"              /pricing
- *   null (no subscription)   deny + "no_subscription"     /pricing
+ *   null (no subscription)   deny + "no_subscription"     /app/settings/billing
  */
 
 import { gateForApp, isPathAlwaysAllowed } from "@/schemas/domain/subscription";
@@ -73,11 +73,11 @@ describe("gateForApp", () => {
     }
   });
 
-  it("redirects missing subscription to /pricing", () => {
+  it("redirects missing subscription to /app/settings/billing (start card-required trial)", () => {
     const r = gateForApp(null);
     expect(r.allow).toBe(false);
     if (!r.allow) {
-      expect(r.redirectTo).toBe("/pricing");
+      expect(r.redirectTo).toBe("/app/settings/billing");
       expect(r.reason).toBe("no_subscription");
     }
   });
@@ -261,9 +261,11 @@ describe("isPathAlwaysAllowed", () => {
     expect(isPathAlwaysAllowed("/app/settings/billing")).toBe(true);
   });
 
-  it("lets new customers reach onboarding regardless of sub state", () => {
-    expect(isPathAlwaysAllowed("/app/onboarding")).toBe(true);
-    expect(isPathAlwaysAllowed("/app/onboarding/step-2")).toBe(true);
+  it("onboarding is NOT always-allowed (card before onboarding, 2026-06-24)", () => {
+    // A no-sub user must start the card-required trial before the wizard, so the
+    // sub gate runs on /app/onboarding too — it's no longer always-allowed.
+    expect(isPathAlwaysAllowed("/app/onboarding")).toBe(false);
+    expect(isPathAlwaysAllowed("/app/onboarding/step-2")).toBe(false);
   });
 
   it("blocks regular portal routes", () => {

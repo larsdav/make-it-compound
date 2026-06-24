@@ -408,9 +408,13 @@ changes were needed:
   `POST /api/account/delete`; the route is step-up gated (`mic-mfa-step`)
   which mobile can't satisfy yet → on 403 the screen routes users to the web
   settings page. Mobile step-up flow is an open Session-3+ item.
-- **Subscription gate:** `(app)/_layout` now enforces boot's `gate` with a
-  Paywall screen (manage via Stripe portal in a system browser tab) and
-  redirects `onboardingCompletedAt === null` users to `/onboarding/welcome`.
+- **Subscription gate:** `(app)/_layout` enforces boot's `gate` with a Paywall
+  screen and redirects `onboardingCompletedAt === null` users to
+  `/onboarding/welcome`. **(Updated 2026-06-24)** the Paywall is now store-safe
+  / login-only — no in-app checkout or portal link; it points users to
+  makeitcompound.com as plain text (Apple 3.1.1/Google Play Billing; mobile has
+  no native IAP and no billing API surface). The subscription settings screen
+  is likewise read-only.
 
 ## New deps (npx expo install): `expo-web-browser`,
 `@react-native-community/datetimepicker`, `expo-file-system` (new File/Paths
@@ -1317,8 +1321,9 @@ Mobile shipped now:
 
 Web-only by design (see web-parity-gaps.md): the `/app/settings/cancel`
 pre-cancellation screen, `/app/reactivate` landing, and the dashboard
-welcome-back banner — all payment flows under the App Store IAP constraint;
-mobile keeps its "manage billing on the web" subscription screen.
+welcome-back banner — all payment flows under the store-policy constraint;
+mobile's subscription screen is read-only and points to makeitcompound.com
+(no in-app checkout/portal — 2026-06-24).
 
 ---
 

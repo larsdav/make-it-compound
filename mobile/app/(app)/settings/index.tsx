@@ -178,15 +178,6 @@ export default function SettingsScreen() {
   });
   const memberCount = household.data?.members.length ?? 0;
 
-  const openPortal = async () => {
-    try {
-      const { url } = await api.billing.portalUrl();
-      await WebBrowser.openBrowserAsync(url);
-    } catch (err) {
-      toast.show({ message: messageForError(err), variant: "error" });
-    }
-  };
-
   const exportData = async () => {
     if (exporting) return;
     setExporting(true);
@@ -226,7 +217,6 @@ export default function SettingsScreen() {
                 : null
           }
         />
-        <Row label="Manage Subscription" onPress={() => void openPortal()} />
         <Row label="Plan Details" onPress={() => router.push("/(app)/settings/subscription")} />
 
         <SectionTitle>Household</SectionTitle>

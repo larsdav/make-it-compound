@@ -247,11 +247,18 @@
     // HOLDINGS webhook. Holdings detail UI is still paused; only the account
     // balance renders today.
     "PLAID_INVESTMENTS_ENABLED": "true",
-    // Plaid Recurring Transactions sync — OFF (mirrors wrangler.jsonc). The
+    // Plaid Recurring Transactions sync — ON (mirrors wrangler.jsonc). The
     // consumer runs syncRecurringStreams (initial-link queue + RECURRING_*
-    // webhook), so the gate must match the main worker. ~$0.15/account/mo when
-    // on; only augments the heuristic bill detector. Flip both to "true".
-    "PLAID_RECURRING_ENABLED": "false",
+    // webhook), so the gate must match the main worker. ~$0.15/account/mo;
+    // enriches bill detection. Kill switch if per-account cost grows.
+    "PLAID_RECURRING_ENABLED": "true",
+    // Dormant-account pruning sweep (src/workers/cron/dormant-accounts.ts,
+    // weekly Monday). DETECT-ONLY here: surfaces long-broken (needs_reauth >90d)
+    // connections on active subs to /admin/orphaned-items, no user email/no
+    // disconnect. Set "true" to also send the user a one-time reconnect warning
+    // (grace period) before admin-confirmed revoke. Leave detect-only until the
+    // candidate volume is understood.
+    "PLAID_DORMANT_PRUNE_ENABLED": "false",
     "NEXT_PUBLIC_SITE_URL": "https://makeitcompound.com",
     // Sentry DSN — public by design (safe to commit). Required here because
     // Cloudflare Workers have no process.env at runtime; withSentry reads
@@ -273,6 +280,9 @@
     "PADDLE_COACH_PRO_PRICE_ID":     "pri_01kvb17wxjf59eg7ny12fmeg34",
     "PADDLE_MONTHLY_PRICE_ID":       "pri_01kvb177edehytz7evq40dz34b",
     "PADDLE_ANNUAL_PRICE_ID":        "pri_01kvb16mrxdf2s47gz6mvbqrw3",
+    // Compound Plus (upper tier) — LIVE price ids (created 2026-06-24).
+    "PADDLE_PLUS_MONTHLY_PRICE_ID":  "pri_01kvx3j2bktayfyrryk7fky607",
+    "PADDLE_PLUS_ANNUAL_PRICE_ID":   "pri_01kvx3k0ebxprhh2vt2cpejqmt",
     "PADDLE_COACH_SEAT_PRICE_ID":    "pri_01kvb11hwbe0583h18b4s3whnh",
     "PADDLE_ENV":                    "production",
   },
@@ -402,6 +412,7 @@
         // billable calls from a sandbox environment.
         "PLAID_INVESTMENTS_ENABLED": "false",
         "PLAID_RECURRING_ENABLED": "false",
+        "PLAID_DORMANT_PRUNE_ENABLED": "false",
         "RESEND_FROM_EMAIL": "noreply@makeitcompound.com",
         "ADMIN_ALERT_EMAIL": "david.larsen@makeitcompound.com",
         "NEXT_PUBLIC_SUPABASE_URL": "https://dkbkxcjoasijpditqrqw.supabase.co",
@@ -415,6 +426,9 @@
         "PADDLE_COACH_PRO_PRICE_ID":     "pri_01kv6ext6xxpr4dtgw9w1cdtxg",
         "PADDLE_MONTHLY_PRICE_ID":       "pri_01kv6ezmbc1aqyyhzmt14t10sb",
         "PADDLE_ANNUAL_PRICE_ID":        "pri_01kv6f0hf7vh10jw0rc48s3cgz",
+        // Compound Plus (SANDBOX) — created 2026-06-24.
+        "PADDLE_PLUS_MONTHLY_PRICE_ID":  "pri_01kvx4jy40vd4sdvhx6yd864be",
+        "PADDLE_PLUS_ANNUAL_PRICE_ID":   "pri_01kvx4kysxg2wpqfsss2wd44d0",
         "PADDLE_COACH_SEAT_PRICE_ID":    "pri_01kv6f9mdph1hhc1a1gzt4wcpf"
       }
     }

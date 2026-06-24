@@ -18,6 +18,7 @@ import Button from "@/components/ui/Button";
 import Alert from "@/components/ui/Alert";
 import Card from "@/components/ui/Card";
 import EmptyState from "@/components/ui/EmptyState";
+import HomeValuePanel, { type HomeValueState } from "./HomeValuePanel";
 
 // react-plaid-link is ~490 KB minified. Keep it out of the /app/accounts
 // initial bundle so LCP isn't paying for a chunk that only fires when the
@@ -56,6 +57,9 @@ type Account = {
   /** ISO timestamp of the most recent Plaid sync for this account's item,
    *  or null for manual accounts. */
   last_synced_at?: string | null;
+  /** Home-value (AVM) link state for a manual property account; null when not
+   *  linked. Only populated when the integration is enabled. */
+  homeValue?: HomeValueState | null;
 };
 
 type FieldErrors = {
@@ -294,6 +298,7 @@ export default function AccountsManager({
   plaidItems = [],
   currentUserId,
   memberNames = {},
+  homeValueEnabled = false,
 }: {
   accounts:      Account[];
   plaidItems?:   PlaidItem[];
@@ -301,6 +306,8 @@ export default function AccountsManager({
   /** Map of user_id → display name for household members. The caller's
    *  own id can be omitted; missing entries fall back to "Family member". */
   memberNames?: Record<string, string>;
+  /** When true, render the home-value (AVM) panel on manual property rows. */
+  homeValueEnabled?: boolean;
 }) {
   const router = useRouter();
   // Read accounts straight from props so router.refresh() + Realtime updates
@@ -990,6 +997,14 @@ export default function AccountsManager({
                       )}
                     </div>
                   )}
+                  {/* Home-value (AVM) controls — manual property accounts the
+                      caller owns, when the integration is enabled. */}
+                  {homeValueEnabled
+                    && a.type === "other" && a.subtype === "property"
+                    && a.is_manual && a.user_id === currentUserId
+                    && editId !== a.id && (
+                      <HomeValuePanel accountId={a.id} homeValue={a.homeValue ?? null} />
+                    )}
                 </div>
               ))}
             </div>

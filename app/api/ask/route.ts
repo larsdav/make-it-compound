@@ -22,6 +22,7 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { apiError, unauthorized, rateLimited } from "@/lib/api-error";
 import { rateLimit, rateLimitKv } from "@/lib/rate-limit";
 import { answerQuestion } from "@/lib/ai/ask";
+import { isPlusTier, PLUS_REQUIRED_CODE } from "@/lib/billing/tier";
 import { getMethodPageContext, framedMethod } from "@/lib/budget-methods/page-context";
 import { BUDGET_METHOD_INFO } from "@/lib/budget-methods/types";
 import type { AskResponse } from "@/schemas/api/responses";
@@ -41,6 +42,15 @@ export async function POST(req: NextRequest) {
   }
 
   const env = await getEnvAsync();
+
+  // Compound Plus gate. Ask is a Plus-only feature (and AI-cost-bearing), so
+  // base-tier users get a 402 the client turns into the upgrade wall. Checked
+  // before the rate-limit + the paid Workers-AI call. Covers BOTH web and
+  // mobile — they both POST here (no Server Action bypass).
+  if (!(await isPlusTier(user.id, env))) {
+    return apiError(402, "Ask Compound is a Compound Plus feature.", { code: PLUS_REQUIRED_CODE });
+  }
+
   // KV (cross-isolate) limiter so a bot can't get N× the cap by spreading
   // requests across edge locations — /api/ask drives a paid Workers-AI call.
   // Falls back to the per-isolate limiter where KV is unbound (dev/jest).

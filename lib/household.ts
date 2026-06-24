@@ -28,7 +28,8 @@ import type { HouseholdInviteErrorCode } from "@/lib/api/errors";
 const log = logger.child({ module: "lib.household" });
 
 /**
- * Hard ceiling on household size, INCLUDING the owner. One owner + 5 members.
+ * Hard ceiling on household size, INCLUDING the owner. Today: one owner + one
+ * partner (a couple) = 2.
  *
  * This is load-bearing for unit economics, not just UX: every member rides on
  * the owner's single subscription (see gateForApp household bundling) but can
@@ -37,8 +38,18 @@ const log = logger.child({ module: "lib.household" });
  * ~4 accounts each ≈ $24/mo Plaid against one $12 sub). Enforce at BOTH the
  * invite path AND the redemption path — invite-time alone is bypassable by
  * interleaving invites and redemptions.
+ *
+ * Set to 2 (2026-06-24) — the per-household Plaid breakeven sits around the
+ * 3rd–4th member (~$0.47/account × ~5 accounts/member + per-member infra vs
+ * ~$10.90 net/sub), so a 6-person household lost ~$7/mo. "Household budgeting"
+ * is a couple for ~95% of users, so a 2-person ceiling protects margin with no
+ * cost to the common case. Larger families become a future PAID expansion
+ * ("add a member for $X/seat", mirroring the coach seat-overage machinery) —
+ * raise this only once that per-seat billing exists, or households go negative
+ * again. Enforced at invite/redeem time, so raising/lowering it never kicks an
+ * existing member; it only governs NEW invites.
  */
-export const MAX_HOUSEHOLD_MEMBERS = 6;
+export const MAX_HOUSEHOLD_MEMBERS = 2;
 
 function escapeHtml(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");

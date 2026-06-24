@@ -145,6 +145,12 @@ beforeEach(() => {
   env.DB_CORE._stmt.first.mockResolvedValue(null);                       // no existing item
   env.DB_CORE._stmt.all.mockResolvedValue({ results: [], success: true, meta: {} }); // no mask matches
   env.DB_CORE.batch.mockResolvedValue([]);
+
+  // Default: solo user (no household) so the cap + dedup checks are no-ops.
+  // clearAllMocks() does NOT reset implementations, so re-assert defaults here
+  // or a household override from one test bleeds into the next.
+  getHouseholdKey.mockResolvedValue({ householdId: null });
+  getHouseholdMembers.mockResolvedValue([]);
 });
 
 afterEach(() => {
@@ -273,9 +279,9 @@ describe("household account cap", () => {
     // First .first() = existing-item check (null); second = the cap COUNT.
     env.DB_CORE._stmt.first
       .mockResolvedValueOnce(null)        // no existing item
-      .mockResolvedValueOnce({ n: 30 });  // household already at the default cap of 30
+      .mockResolvedValueOnce({ n: 30 });  // household already past the default cap of 20
 
-    const res = await post(validBody);    // would add 2 net-new accounts → 32 > 30
+    const res = await post(validBody);    // would add 2 net-new accounts → 32 > 20
     expect(res.status).toBe(403);
     expect((await res.json() as { code: string }).code).toBe("account_cap_reached");
     // Nothing persisted, and the orphaned Item is released at Plaid.
@@ -291,6 +297,124 @@ describe("household account cap", () => {
     const res = await post(validBody);
     expect(res.status).toBe(200);
     expect(env.DB_CORE.batch).toHaveBeenCalledTimes(1);
+  });
+});
+
+// ── cross-member household de-duplication ─────────────────────────────────────
+//
+// A household shares a unioned read scope, so once one member connects an
+// account every member already sees it. A second member linking the SAME
+// account (same institution + mask) is soft-blocked: the live Item is released
+// at Plaid and the route returns 409 household_duplicate. "Connect anyway"
+// (confirmDuplicate=true) bypasses. Only an ALL-overlap link blocks.
+describe("household duplicate de-duplication", () => {
+  function householdOfTwo() {
+    getHouseholdKey.mockResolvedValue({ householdId: "house-1" });
+    getHouseholdMembers.mockResolvedValue([{ id: USER.id }, { id: "member-2" }]);
+  }
+
+  it("soft-blocks (409 household_duplicate) + releases the Item when another member already has both accounts", async () => {
+    householdOfTwo();
+    env.DB_CORE._stmt.first
+      .mockResolvedValueOnce(null)              // no existing item
+      .mockResolvedValueOnce({ n: 2 })          // cap count — under cap
+      .mockResolvedValueOnce({ full_name: "Pat" }); // owner name lookup
+    env.DB_CORE._stmt.all
+      .mockResolvedValueOnce({ success: true, meta: {}, results: [] }) // within-user existing-by-mask: none
+      .mockResolvedValueOnce({ success: true, meta: {}, results: [    // other member's accounts
+        { mask: encryptAccountMask("1234"), user_id: "member-2" },
+        { mask: encryptAccountMask("9876"), user_id: "member-2" },
+      ] });
+
+    const res = await post(validBody);
+    expect(res.status).toBe(409);
+    const json = await res.json() as { code: string; duplicate?: { ownerName: string; accounts: unknown[] } };
+    expect(json.code).toBe("household_duplicate");
+    expect(json.duplicate?.ownerName).toBe("Pat");
+    expect(json.duplicate?.accounts).toHaveLength(2);
+    // Nothing persisted; the orphaned Item is released at Plaid.
+    expect(env.DB_CORE.batch).not.toHaveBeenCalled();
+    expect(itemRemove).toHaveBeenCalledWith({ access_token: PLAINTEXT_TOKEN });
+  });
+
+  it("proceeds when confirmDuplicate=true (Connect anyway)", async () => {
+    householdOfTwo();
+    env.DB_CORE._stmt.first
+      .mockResolvedValueOnce(null)       // no existing item
+      .mockResolvedValueOnce({ n: 2 });  // cap count
+    env.DB_CORE._stmt.all
+      .mockResolvedValueOnce({ success: true, meta: {}, results: [] }); // within-user: none
+
+    const res = await post({ ...validBody, confirmDuplicate: true });
+    expect(res.status).toBe(200);
+    expect(env.DB_CORE.batch).toHaveBeenCalledTimes(1);
+    expect(itemRemove).not.toHaveBeenCalled();
+  });
+
+  it("proceeds when the same bank has a DIFFERENT account (mask) — not a duplicate", async () => {
+    householdOfTwo();
+    env.DB_CORE._stmt.first
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ n: 2 });
+    env.DB_CORE._stmt.all
+      .mockResolvedValueOnce({ success: true, meta: {}, results: [] })
+      .mockResolvedValueOnce({ success: true, meta: {}, results: [
+        { mask: encryptAccountMask("0000"), user_id: "member-2" }, // unrelated account
+      ] });
+
+    const res = await post(validBody);
+    expect(res.status).toBe(200);
+    expect(env.DB_CORE.batch).toHaveBeenCalledTimes(1);
+  });
+
+  it("proceeds on PARTIAL overlap — member adds a genuinely new account at the same bank", async () => {
+    householdOfTwo();
+    env.DB_CORE._stmt.first
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ n: 2 });
+    env.DB_CORE._stmt.all
+      .mockResolvedValueOnce({ success: true, meta: {}, results: [] })
+      .mockResolvedValueOnce({ success: true, meta: {}, results: [
+        { mask: encryptAccountMask("1234"), user_id: "member-2" }, // only the checking overlaps
+      ] });
+
+    const res = await post(validBody);
+    expect(res.status).toBe(200);
+    expect(env.DB_CORE.batch).toHaveBeenCalledTimes(1);
+  });
+
+  it("scopes the duplicate query to non-disconnected items of OTHER members", async () => {
+    householdOfTwo();
+    env.DB_CORE._stmt.first
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ n: 2 })
+      .mockResolvedValueOnce({ full_name: "Pat" });
+    env.DB_CORE._stmt.all
+      .mockResolvedValueOnce({ success: true, meta: {}, results: [] })
+      .mockResolvedValueOnce({ success: true, meta: {}, results: [
+        { mask: encryptAccountMask("1234"), user_id: "member-2" },
+        { mask: encryptAccountMask("9876"), user_id: "member-2" },
+      ] });
+
+    await post(validBody);
+    const dedupSql = env.DB_CORE.prepare.mock.calls
+      .map(([sql]: [string]) => sql)
+      .find((s) => s.includes("FROM accounts a") && s.includes("a.institution_id = ?") && s.includes("JOIN plaid_items"));
+    expect(dedupSql).toBeDefined();
+    expect(dedupSql).toContain("status != 'disconnected'");
+  });
+
+  it("does not run a dedup query for a solo user (no other members)", async () => {
+    // Default beforeEach: solo household. The within-user existing-by-mask
+    // query is the ONLY accounts SELECT; no cross-member query is issued.
+    const res = await post(validBody);
+    expect(res.status).toBe(200);
+    const dedupSelects = env.DB_CORE.prepare.mock.calls
+      .map(([sql]: [string]) => sql)
+      .filter((s) => s.includes("FROM accounts a") && s.includes("a.institution_id = ?"));
+    // The cross-member dedup SELECT is the only one matching this shape; it must
+    // not run for a solo user.
+    expect(dedupSelects).toHaveLength(0);
   });
 });
 

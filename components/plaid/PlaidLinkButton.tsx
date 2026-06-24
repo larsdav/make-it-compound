@@ -32,6 +32,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { usePlaidLink, type PlaidLinkOnSuccessMetadata, type PlaidLinkError } from "react-plaid-link";
 import { toast } from "sonner";
+import Dialog from "@/components/ui/Dialog";
 
 /** An account detached by Account Select (manage mode). */
 export interface ManagedRemovedAccount {
@@ -39,6 +40,18 @@ export interface ManagedRemovedAccount {
   name: string;
   mask: string | null;
   transactionCount: number;
+}
+
+/** Payload from a 409 `household_duplicate` — a household member already
+ *  connected this account. */
+interface DuplicatePrompt {
+  institutionName: string | null;
+  ownerName: string;
+  accounts: { name: string; mask: string | null }[];
+  /** Held so "Connect anyway" can re-exchange with confirmDuplicate=true. */
+  publicToken: string;
+  institutionId: string | null;
+  metaInstitutionName: string | null;
 }
 
 interface Props {
@@ -74,6 +87,7 @@ export function PlaidLinkButton({
   const [linkToken, setLinkToken] = useState<string | null>(null);
   const [loading,   setLoading]   = useState(false);
   const [exchanging, setExchanging] = useState(false);
+  const [dupPrompt, setDupPrompt] = useState<DuplicatePrompt | null>(null);
 
   const fetchLinkToken = useCallback(async () => {
     setLoading(true);
@@ -106,6 +120,65 @@ export function PlaidLinkButton({
   // opens Link instantly because `linkToken` is now set.
   void prefetch;
 
+  // Exchange the public token. On a 409 `household_duplicate` (a household
+  // member already connected this exact account) we open a confirm dialog
+  // instead of erroring — the user can skip (it's already in their shared
+  // view) or "Connect anyway", which re-exchanges with confirmDuplicate=true.
+  const exchange = useCallback(async (
+    publicToken: string,
+    institutionId: string | null,
+    metaInstitutionName: string | null,
+    confirmDuplicate: boolean,
+  ) => {
+    const res = await fetch("/api/plaid/exchange", {
+      method:  "POST",
+      headers: { "Content-Type": "application/json" },
+      body:    JSON.stringify({
+        publicToken,
+        institutionId,
+        institutionName: metaInstitutionName,
+        ...(confirmDuplicate ? { confirmDuplicate: true } : {}),
+      }),
+    });
+    const json = await res.json() as {
+      itemId?: string;
+      institutionName?: string | null;
+      accountCount?: number;
+      reLinked?: boolean;
+      error?: string;
+      code?: string;
+      duplicate?: {
+        institutionName: string | null;
+        ownerName: string;
+        accounts: { name: string; mask: string | null }[];
+      };
+    };
+    if (res.status === 409 && json.code === "household_duplicate" && json.duplicate) {
+      setDupPrompt({
+        institutionName: json.duplicate.institutionName,
+        ownerName:       json.duplicate.ownerName,
+        accounts:        json.duplicate.accounts,
+        publicToken,
+        institutionId,
+        metaInstitutionName,
+      });
+      return;
+    }
+    if (!res.ok || !json.itemId) {
+      toast.error(json.error ?? "Could not finish connecting your bank.");
+      return;
+    }
+    if (json.reLinked) {
+      toast.success("Bank already connected — refreshing transactions.");
+    } else {
+      toast.success(
+        `Connected ${json.institutionName ?? "your bank"} (${json.accountCount ?? 0} account${json.accountCount === 1 ? "" : "s"}). Pulling your transactions…`,
+      );
+    }
+    onLinked?.({ itemId: json.itemId, institutionName: json.institutionName ?? null });
+    router.refresh();
+  }, [router, onLinked]);
+
   const onSuccess = useCallback(async (publicToken: string, metadata: PlaidLinkOnSuccessMetadata) => {
     setExchanging(true);
     try {
@@ -126,40 +199,14 @@ export function PlaidLinkButton({
         router.refresh();
         return;
       }
-      const res = await fetch("/api/plaid/exchange", {
-        method:  "POST",
-        headers: { "Content-Type": "application/json" },
-        body:    JSON.stringify({
-          publicToken,
-          institutionId:   metadata.institution?.institution_id ?? null,
-          institutionName: metadata.institution?.name ?? null,
-        }),
-      });
-      const json = await res.json() as {
-        itemId?: string;
-        institutionName?: string | null;
-        accountCount?: number;
-        reLinked?: boolean;
-        error?: string;
-      };
-      if (!res.ok || !json.itemId) {
-        toast.error(json.error ?? "Could not finish connecting your bank.");
-        return;
-      }
-      if (json.reLinked) {
-        toast.success("Bank already connected — refreshing transactions.");
-      } else {
-        toast.success(
-          `Connected ${json.institutionName ?? "your bank"} (${json.accountCount ?? 0} account${json.accountCount === 1 ? "" : "s"}). Pulling your transactions…`,
-        );
-      }
-      onLinked?.({ itemId: json.itemId, institutionName: json.institutionName ?? null });
-      router.refresh();
+      const institutionId   = metadata.institution?.institution_id ?? null;
+      const metaInstitutionName = metadata.institution?.name ?? null;
+      await exchange(publicToken, institutionId, metaInstitutionName, false);
     } finally {
       setExchanging(false);
       setLinkToken(null);   // Invalidate the spent token.
     }
-  }, [router, onLinked, onManaged, mode, itemId]);
+  }, [router, onManaged, mode, itemId, exchange]);
 
   const onExit = useCallback((err: PlaidLinkError | null) => {
     if (err && err.error_code !== "USER_EXITED") {
@@ -197,15 +244,65 @@ export function PlaidLinkButton({
 
   const disabled = loading || exchanging || (linkToken !== null && !ready);
 
+  async function connectAnyway() {
+    if (!dupPrompt) return;
+    const p = dupPrompt;
+    setDupPrompt(null);
+    setExchanging(true);
+    try {
+      await exchange(p.publicToken, p.institutionId, p.metaInstitutionName, true);
+    } finally {
+      setExchanging(false);
+    }
+  }
+
   return (
-    <button
-      type="button"
-      onClick={handleClick}
-      disabled={disabled}
-      aria-disabled={disabled}
-      className={className}
-    >
-      {exchanging ? "Connecting…" : loading ? "Starting…" : label}
-    </button>
+    <>
+      <button
+        type="button"
+        onClick={handleClick}
+        disabled={disabled}
+        aria-disabled={disabled}
+        className={className}
+      >
+        {exchanging ? "Connecting…" : loading ? "Starting…" : label}
+      </button>
+
+      <Dialog
+        open={dupPrompt !== null}
+        onClose={() => setDupPrompt(null)}
+        title={`${dupPrompt?.ownerName ?? "Someone"} already connected this account`}
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setDupPrompt(null)}
+              className="px-4 py-2 rounded-xl text-sm font-semibold bg-brand-green dark:bg-pine-deep text-white hover:bg-brand-green/90 transition-colors"
+            >
+              Skip — it&apos;s already shared
+            </button>
+            <button
+              type="button"
+              onClick={connectAnyway}
+              className="px-4 py-2 rounded-xl text-sm font-semibold text-sage hover:bg-stone-100 dark:hover:bg-ink-750 transition-colors"
+            >
+              Connect anyway
+            </button>
+          </>
+        }
+      >
+        <p className="mb-3">
+          {dupPrompt?.institutionName ?? "This bank"}
+          {dupPrompt?.accounts.length
+            ? ` (${dupPrompt.accounts.map((a) => (a.mask ? `••${a.mask}` : a.name)).join(", ")})`
+            : ""}{" "}
+          is already in your shared household view, so you don&apos;t need to connect it again.
+        </p>
+        <p className="text-sage">
+          You&apos;ll keep seeing it as long as {dupPrompt?.ownerName ?? "they"} keep it connected and
+          you&apos;re both in the household. Connect it yourself only if you want your own connection.
+        </p>
+      </Dialog>
+    </>
   );
 }

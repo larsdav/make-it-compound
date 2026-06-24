@@ -1,9 +1,8 @@
 /**
  * Subscription helpers — server-side only.
  *
- *   • ensureSubscription(userId) — idempotently creates a TRIAL_DAYS free
- *     trial row if the user has no subscription.
- *   • getSubscription(userId)    — D1 read of the current row.
+ *   • getSubscription(userId)    — D1 read of the current row (null until the
+ *     user starts a card-required Paddle trial; the webhook creates the row).
  *   • gateForApp(subscription)   — pure function (re-exported from
  *     schemas/domain/subscription).
  *
@@ -13,12 +12,9 @@
 
 import { getEnvAsync } from "@/lib/cf-context";
 import { createSession } from "@/lib/db";
-import { TRIAL_DAYS } from "@/schemas/domain/subscription";
 
 export { gateForApp, isPathAlwaysAllowed } from "@/schemas/domain/subscription";
 export type { GateDecision } from "@/schemas/domain/subscription";
-
-const TRIAL_MS = TRIAL_DAYS * 24 * 60 * 60 * 1000;
 
 export interface Subscription {
   id: string;
@@ -26,6 +22,8 @@ export interface Subscription {
   billing_customer_ref: string | null;
   billing_subscription_ref: string | null;
   plan: "legacy_free" | "free_trial" | "monthly" | "annual";
+  /** Feature tier (migration 0107), orthogonal to `plan`. 'plus' = Compound Plus. */
+  plan_tier: "base" | "plus";
   status: "trialing" | "active" | "past_due" | "cancelled" | "paused";
   trial_ends_at: string | null;
   current_period_ends_at: string | null;
@@ -36,11 +34,6 @@ export interface Subscription {
   cancel_at: string | null;
   created_at: string;
   updated_at: string;
-}
-
-export interface EnsureSubscriptionResult {
-  subscription: Subscription;
-  created: boolean;
 }
 
 // ── Subscription-gate KV cache ───────────────────────────────────────────
@@ -59,6 +52,12 @@ export type GateRow = {
   // it). Optional so the same shape covers all three; gateForApp also types it
   // optional and only reads it for the cancel-at-period-end grace window.
   current_period_ends_at?: string | null;
+  // Feature tier (migration 0107). Carried on the consumer `sub` AND
+  // `householdOwnerSub` so resolvePlanTier (lib/billing/tier.ts) can read both
+  // the user's own tier and, for a household member, the inherited owner tier
+  // straight from this cache — no extra D1 read. Optional: legacy cached
+  // entries + the coach gate row read `undefined`, which resolves to 'base'.
+  plan_tier?: "base" | "plus";
 } | null;
 
 export interface GateCacheShape {
@@ -259,46 +258,16 @@ export async function invalidateHouseholdGateCaches(
 }
 
 const SELECT_COLS =
-  "id, user_id, billing_customer_ref, billing_subscription_ref, plan, status, " +
+  "id, user_id, billing_customer_ref, billing_subscription_ref, plan, plan_tier, status, " +
   "trial_ends_at, current_period_ends_at, cancelled_at, " +
   "cancel_at_period_end, cancel_at, created_at, updated_at";
 
-export async function ensureSubscription(userId: string): Promise<EnsureSubscriptionResult> {
-  const env = await getEnvAsync();
-  const session = createSession(env.DB_CORE, "first-primary");
-
-  const existing = await session.first<Subscription>(
-    `SELECT ${SELECT_COLS} FROM subscriptions WHERE user_id = ? LIMIT 1`,
-    [userId],
-  );
-  if (existing) return { subscription: existing, created: false };
-
-  const id = crypto.randomUUID();
-  const trialEndsAt = new Date(Date.now() + TRIAL_MS).toISOString();
-
-  try {
-    await session.exec(
-      `INSERT INTO subscriptions
-         (id, user_id, plan, status, trial_ends_at)
-       VALUES (?, ?, 'free_trial', 'trialing', ?)`,
-      [id, userId, trialEndsAt],
-    );
-  } catch (err) {
-    // Race-condition path: unique(user_id) hit. Re-fetch the winning row.
-    const msg = err instanceof Error ? err.message : String(err);
-    if (!/unique|constraint/i.test(msg)) throw err;
-  }
-
-  const row = await session.first<Subscription>(
-    `SELECT ${SELECT_COLS} FROM subscriptions WHERE user_id = ? LIMIT 1`,
-    [userId],
-  );
-  if (!row) throw new Error("ensureSubscription: insert and refetch both failed");
-  // Drop any stale "no subscription" gate-cache entry from before the trial
-  // bootstrap so the next middleware pass sees the trialing row.
-  await invalidateGateCache(env.KV_CACHE, userId);
-  return { subscription: row, created: row.id === id };
-}
+// The local card-free `ensureSubscription` trial bootstrap was REMOVED
+// 2026-06-24: the consumer trial is now a CARD-REQUIRED Paddle trial. A new
+// user has NO subscriptions row until the trial's first webhook lands; the
+// webhook is the single writer of the row (see app/api/webhooks/paddle). A
+// no-sub user is blocked by gateForApp and routed to /app/settings/billing to
+// start the card-required trial (card before onboarding).
 
 export async function getSubscription(userId: string): Promise<Subscription | null> {
   const env = await getEnvAsync();

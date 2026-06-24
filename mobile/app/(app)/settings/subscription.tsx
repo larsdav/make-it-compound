@@ -1,13 +1,9 @@
-import { useState } from "react";
 import { ScrollView, Text, View } from "react-native";
-import * as WebBrowser from "expo-web-browser";
 import { formatDate } from "@compound/shared";
-import { api } from "@/lib/api";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
-import { messageForError } from "@/lib/errors/messages";
 import { Screen } from "@/components/layout/Screen";
 import { Header } from "@/components/layout/Header";
-import { Badge, Button, Card, useToast } from "@/components/ui";
+import { Badge, Card } from "@/components/ui";
 
 const PLAN_LABEL: Record<string, string> = {
   free_trial: "Free trial",
@@ -16,46 +12,15 @@ const PLAN_LABEL: Record<string, string> = {
   legacy_free: "Free (legacy)",
 };
 
+/** Subscription status — READ-ONLY by design (store-safe, 2026-06-24).
+ *  Purchasing, switching plans, updating a card, and cancelling all happen on
+ *  the web (makeitcompound.com). Apple App Review 3.1.1/3.1.3 and Google Play
+ *  Billing forbid in-app management of (or external links to) a digital
+ *  subscription that isn't sold through native IAP, and we have no native IAP.
+ *  So this screen shows status only and points the user to the website — it
+ *  never opens a checkout/portal or changes the plan from inside the app. */
 export default function SubscriptionSettingsScreen() {
-  const toast = useToast();
-  const { subscription, sponsorship, refetch } = useCurrentUser();
-  const [opening, setOpening] = useState(false);
-  const [switching, setSwitching] = useState(false);
-
-  const openPortal = async () => {
-    setOpening(true);
-    try {
-      const { url } = await api.billing.portalUrl();
-      await WebBrowser.openBrowserAsync(url);
-    } catch (err) {
-      toast.show({ message: messageForError(err), variant: "error" });
-    } finally {
-      setOpening(false);
-    }
-  };
-
-  // In-place plan switch (monthly↔annual). Paddle's portal can't self-serve
-  // plan switches, so we drive it through /api/billing/change-plan; the
-  // subscription.updated webhook writes the new plan a few seconds later, so we
-  // refetch the boot snapshot after a short delay rather than expect it instant.
-  const switchPlan = async (target: "monthly" | "annual") => {
-    setSwitching(true);
-    try {
-      await api.billing.changePlan(target);
-      toast.show({ message: "Plan change submitted — it'll update shortly.", variant: "success" });
-      setTimeout(() => void refetch(), 3000);
-    } catch (err) {
-      toast.show({ message: messageForError(err), variant: "error" });
-    } finally {
-      setSwitching(false);
-    }
-  };
-
-  // Only offer a switch for a real paid plan (monthly/annual) that's live.
-  const canSwitch =
-    (subscription?.plan === "monthly" || subscription?.plan === "annual") &&
-    (subscription?.status === "active" || subscription?.status === "trialing");
-  const switchTarget: "monthly" | "annual" = subscription?.plan === "monthly" ? "annual" : "monthly";
+  const { subscription, sponsorship } = useCurrentUser();
 
   const statusBadge = (status: string): "success" | "warning" | "danger" | "default" => {
     if (status === "active" || status === "trialing") return "success";
@@ -105,30 +70,15 @@ export default function SubscriptionSettingsScreen() {
             </>
           ) : (
             <Text className="font-sans text-sm text-muted-foreground">
-              No subscription on file. Start one from the web app at makeitcompound.com.
+              No subscription on file.
             </Text>
           )}
-          {canSwitch ? (
-            <View className="mt-4">
-              <Button
-                variant="secondary"
-                onPress={() => void switchPlan(switchTarget)}
-                loading={switching}
-                disabled={opening}
-              >
-                {switchTarget === "annual"
-                  ? "Switch to annual · $120/yr (save $24)"
-                  : "Switch to monthly · $12/mo"}
-              </Button>
-            </View>
-          ) : null}
-          <View className="mt-4">
-            <Button onPress={() => void openPortal()} loading={opening} disabled={switching}>
-              Manage subscription
-            </Button>
-          </View>
-          <Text className="mt-3 font-sans text-xs text-muted-foreground">
-            Payment methods and cancellation are handled securely in your browser.
+          <Text className="mt-4 font-sans text-sm text-muted-foreground">
+            Your plan, payment method, and cancellation are managed on our
+            website. Sign in at the address below to make changes.
+          </Text>
+          <Text className="mt-2 font-sans text-base font-semibold text-foreground">
+            makeitcompound.com
           </Text>
         </Card>
       </ScrollView>

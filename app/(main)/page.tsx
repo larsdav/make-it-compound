@@ -547,7 +547,7 @@ function IndividualsSection() {
             </Heading>
             <p className="text-sm text-gray-500 leading-relaxed max-w-xl">
               Compound is a serious budgeting app on its own. Start a {TRIAL_DAYS}-day free
-              trial — no credit card, no coach required.
+              trial — card required, no charge until it ends, no coach required.
             </p>
           </div>
           <div className="shrink-0">

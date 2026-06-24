@@ -13,11 +13,16 @@
  *   • Resend monthly sends > 80% of plan limit
  *   • Users with > 5 active Plaid Items (outlier per user)
  *   • Households with > 20 connected accounts on one shared subscription
+ *     (count-based early warning)
+ *   • Households whose estimated Plaid $/mo (by product mix) reaches their net
+ *     subscription revenue — margin-NEGATIVE households (the actionable signal)
  *   • Newly-detected orphaned Plaid Items (subscription cancelled but Item
  *     still active — we keep paying Plaid for nothing)
  *   • Zero-account "zombie" Plaid Items (active Item, no accounts — a re-link
  *     husk whose revoke failed; billed + dead-letters webhooks, even for
  *     active subscribers the orphan detector misses)
+ *   • Household duplicate connections (two members linked the same real-world
+ *     account — double Plaid cost + double-counted transactions; detect-only)
  *   • D1 size > 8 GB (warn) or > 9.5 GB (shard needed)
  *   • Transaction archival stalled (2+ consecutive nights archiving nothing
  *     while a backlog exists, or the health record went stale) — a stalled
@@ -36,6 +41,7 @@ import { sendAdminAlert } from "./alert-email";
 import { logger } from "@/lib/log";
 import { writeMetric } from "@/lib/analytics/metric";
 import { resendPlanLimit } from "@/lib/email/plan-limit";
+import { decryptAccountMask } from "@/lib/encryption";
 
 const log = logger.child({ module: "cron.cost-alerts" });
 
@@ -50,6 +56,16 @@ export interface CostAlertEnv {
   ADMIN_ALERT_EMAIL?:    string;
   ANALYTICS?:            import("@cloudflare/workers-types").AnalyticsEngineDataset;
   ENVIRONMENT?:          string;
+  // Plaid cost model — used by checkHouseholdMargin to estimate $/household.
+  PLAID_COST_PER_ACCOUNT?:   string; // USD/account/mo base (default 0.30)
+  PLAID_RECURRING_ENABLED?:  string; // "true" → +0.15/account
+  PLAID_INVESTMENTS_ENABLED?: string; // "true" → +0.18/investment account
+  /** Net monthly revenue per consumer sub (after processor fees) used as the
+   *  margin denominator. Override per-pricing; default 10.90 (~$12 − Paddle). */
+  NET_REVENUE_PER_SUB_USD?:  string;
+  // Home-value (AVM) integration cost model — used by checkHomeValueCost.
+  HOME_VALUE_ENABLED?:        string; // "true" → integration live
+  HOME_VALUE_COST_PER_LOOKUP?: string; // USD per AVM call (default 0.20)
 }
 
 interface Alert {
@@ -75,8 +91,25 @@ const PLAID_ITEMS_PER_USER    = 5;
  * 6-person household sits near here; anything well past it is worth a look.
  */
 const HOUSEHOLD_ACCOUNTS_THRESHOLD = 20;
+/** Plaid per-account monthly rates (fallbacks; PLAID_COST_PER_ACCOUNT overrides
+ *  the base). Recurring/Investments are added only when their flag is on. */
+const PLAID_BASE_COST_DEFAULT    = 0.30;
+const PLAID_RECURRING_COST       = 0.15;
+const PLAID_INVESTMENTS_COST     = 0.18;
+/** Default net monthly revenue per consumer sub (after ~Paddle fees). */
+const NET_REVENUE_PER_SUB_DEFAULT = 10.90;
+/** Alert when a household's estimated Plaid cost reaches this fraction of its
+ *  net revenue. 1.0 = cost ≥ revenue → the household is margin-negative. */
+const HOUSEHOLD_MARGIN_ALERT_FRACTION = 1.0;
 const D1_WARN_BYTES           = 8 * 1024 ** 3;   // 8 GB
 const D1_SHARD_BYTES          = 9.5 * 1024 ** 3; // 9.5 GB
+/** Home-value AVM cost: per-lookup USD (RentCast-ish) + account-count tripwires.
+ *  One auto refresh/account/month, so monthly spend ≈ accounts × per-lookup. */
+const HOME_VALUE_COST_PER_LOOKUP_DEFAULT = 0.20;
+const HOME_VALUE_ACCOUNT_TRIPWIRES       = [250, 1_000, 5_000];
+/** Per-user auto-sync property outlier — more than this is worth a look (a
+ *  normal user has 1, maybe a handful for a small landlord). */
+const HOME_VALUE_PER_USER_THRESHOLD = 10;
 
 function currentPeriodMonth(): string {
   return new Date().toISOString().slice(0, 7); // YYYY-MM
@@ -194,6 +227,103 @@ async function checkHouseholdPlaidCost(env: CostAlertEnv, alerts: Alert[]): Prom
 }
 
 /**
+ * Margin-based household check — the ACTIONABLE complement to the count-based
+ * one above. Rather than alerting on a raw account count, it estimates each
+ * household's Plaid $/mo from its actual product mix (base + recurring on every
+ * account, + investments on investment accounts) and flags households whose
+ * estimated cost reaches HOUSEHOLD_MARGIN_ALERT_FRACTION of net revenue — i.e.
+ * the households actually LOSING money, not just the big ones. This is the
+ * signal that matters: a 25-account household of cheap depository accounts may
+ * still be fine, while a 16-account household heavy on investment accounts can
+ * be underwater.
+ */
+/** Per-account monthly Plaid rates derived from the env cost model. */
+export interface PlaidCostRates {
+  /** $/mo for a non-investment account (base + recurring if enabled). */
+  otherCost:  number;
+  /** $/mo for an investment account (base + recurring + investments). */
+  investCost: number;
+  /** Net monthly revenue per consumer sub (margin denominator). */
+  netRevenue: number;
+}
+
+/** Resolve the cost model from env (testable seam for checkHouseholdMargin). */
+export function resolvePlaidCostRates(env: CostAlertEnv): PlaidCostRates {
+  const base = (() => {
+    const n = env.PLAID_COST_PER_ACCOUNT ? Number(env.PLAID_COST_PER_ACCOUNT) : NaN;
+    return Number.isFinite(n) && n > 0 ? n : PLAID_BASE_COST_DEFAULT;
+  })();
+  const recurring   = env.PLAID_RECURRING_ENABLED === "true"   ? PLAID_RECURRING_COST   : 0;
+  const investments = env.PLAID_INVESTMENTS_ENABLED === "true" ? PLAID_INVESTMENTS_COST : 0;
+  const netRevenue  = (() => {
+    const n = env.NET_REVENUE_PER_SUB_USD ? Number(env.NET_REVENUE_PER_SUB_USD) : NaN;
+    return Number.isFinite(n) && n > 0 ? n : NET_REVENUE_PER_SUB_DEFAULT;
+  })();
+  return { otherCost: base + recurring, investCost: base + recurring + investments, netRevenue };
+}
+
+/** Estimated monthly Plaid $ for a household given its account mix. */
+export function estimateHouseholdPlaidCost(
+  otherAccounts:  number,
+  investAccounts: number,
+  rates:          PlaidCostRates,
+): number {
+  return otherAccounts * rates.otherCost + investAccounts * rates.investCost;
+}
+
+/** True when a household's estimated Plaid cost reaches the margin alarm. */
+export function isHouseholdMarginNegative(estCost: number, rates: PlaidCostRates): boolean {
+  return estCost >= rates.netRevenue * HOUSEHOLD_MARGIN_ALERT_FRACTION;
+}
+
+async function checkHouseholdMargin(env: CostAlertEnv, alerts: Alert[]): Promise<void> {
+  const rates = resolvePlaidCostRates(env);
+  const { otherCost, investCost, netRevenue } = rates;
+
+  const res = await env.DB_CORE
+    .prepare(
+      `SELECT p.household_id AS household_id,
+              SUM(CASE WHEN a.type = 'investment' THEN 1 ELSE 0 END) AS invest_accounts,
+              SUM(CASE WHEN a.type != 'investment' THEN 1 ELSE 0 END) AS other_accounts
+       FROM accounts a
+       JOIN profiles p     ON p.id = a.user_id
+       JOIN plaid_items pi ON pi.id = a.plaid_item_id
+       WHERE pi.status = 'active'
+         AND p.household_id IS NOT NULL
+       GROUP BY p.household_id
+       LIMIT 500`,
+    )
+    .all<{ household_id: string; invest_accounts: number; other_accounts: number }>();
+
+  const negative = (res.results ?? [])
+    .map((r) => ({
+      household_id: r.household_id,
+      accounts:     (r.invest_accounts ?? 0) + (r.other_accounts ?? 0),
+      estCost:      estimateHouseholdPlaidCost(r.other_accounts ?? 0, r.invest_accounts ?? 0, rates),
+    }))
+    .filter((r) => isHouseholdMarginNegative(r.estCost, rates))
+    .sort((a, b) => b.estCost - a.estCost)
+    .slice(0, 20);
+
+  writeMetric(env, "cost.households_margin_negative", { value: negative.length });
+  if (negative.length === 0) return;
+
+  const list = negative
+    .map(
+      (o) =>
+        `<li><code>${o.household_id}</code> — ${o.accounts} accounts ≈ <strong>$${o.estCost.toFixed(2)}/mo</strong> Plaid vs $${netRevenue.toFixed(2)} net revenue (margin ${(((netRevenue - o.estCost) / netRevenue) * 100).toFixed(0)}%)</li>`,
+    )
+    .join("");
+  alerts.push({
+    metric:    "household_margin_negative",
+    threshold: HOUSEHOLD_MARGIN_ALERT_FRACTION,
+    observed:  negative.length,
+    subject:   `${negative.length} household(s) Plaid-margin negative`,
+    body:      `<p>These households' estimated Plaid cost has reached or exceeded their net subscription revenue — they're losing money on aggregation. This is the actionable signal (cost vs revenue, by product mix), not just a raw account count. Consider per-seat household pricing or a tighter cap:</p><ul>${list}</ul><p style="font-size:12px;color:#5B7567">Cost model: $${otherCost.toFixed(2)}/non-investment + $${investCost.toFixed(2)}/investment account, vs $${netRevenue.toFixed(2)} net/sub.</p>`,
+  });
+}
+
+/**
  * Detect Plaid Items belonging to users whose subscription is cancelled —
  * we're paying Plaid for an Item we will never sync. Inserts each new orphan
  * into `plaid_orphaned_items` (idempotent on the daily detected_at) so the
@@ -292,6 +422,180 @@ async function detectZeroAccountItems(env: CostAlertEnv, alerts: Alert[]): Promi
       observed:  inserted,
       subject:   `${inserted} zero-account Plaid Item(s) detected`,
       body:      `<p><strong>${inserted}</strong> active Plaid Item(s) have zero accounts — likely zombie husks from a re-link whose vacated-Item revoke failed. We're billed for them and they only fire dead-letter webhooks. Resolve at /admin/orphaned-items.</p>`,
+    });
+  }
+}
+
+/** A connected account row with its mask already DECRYPTED, for the household
+ *  duplicate scan. */
+export interface DuplicateScanRow {
+  household_id:   string;
+  institution_id: string;
+  mask:           string; // plaintext (decrypted)
+  user_id:        string;
+  plaid_item_id:  string;
+  created_at:     string | null;
+}
+
+/**
+ * Pure core of the household-duplicate detector: group rows by
+ * household + institution + mask, and for every group held by 2+ DISTINCT
+ * members keep the EARLIEST member's Item as canonical and flag each later
+ * member's Item. Returns `plaid_item_id → user_id` for the Items to flag.
+ *
+ * Extracted (and exported) so the grouping is unit-testable without a DB.
+ */
+export function householdDuplicateItemsToFlag(rows: DuplicateScanRow[]): Map<string, string> {
+  type Row = { user_id: string; plaid_item_id: string; created_at: string | null };
+  const groups = new Map<string, Row[]>();
+  for (const r of rows) {
+    const key = `${r.household_id}|${r.institution_id}|${r.mask}`;
+    const arr = groups.get(key) ?? [];
+    arr.push({ user_id: r.user_id, plaid_item_id: r.plaid_item_id, created_at: r.created_at });
+    groups.set(key, arr);
+  }
+
+  const toFlag = new Map<string, string>(); // plaid_item_id → user_id
+  for (const grp of groups.values()) {
+    const byMember = new Set(grp.map((r) => r.user_id));
+    if (byMember.size < 2) continue;
+    const sorted = [...grp].sort((a, b) => (a.created_at ?? "").localeCompare(b.created_at ?? ""));
+    const canonicalUser = sorted[0]!.user_id;
+    for (const r of sorted) {
+      if (r.user_id !== canonicalUser) toFlag.set(r.plaid_item_id, r.user_id);
+    }
+  }
+  return toFlag;
+}
+
+/**
+ * Pre-existing household duplicates: two members of the same household who each
+ * connected the SAME real-world account (same institution + mask). Link-time
+ * de-dup (`/api/plaid/exchange`) only catches NEW links — pairs connected before
+ * that shipped (or via "Connect anyway") keep double-paying Plaid and
+ * double-counting transactions in every household aggregate.
+ *
+ * Detect-only: flag the LATER member's Item into plaid_orphaned_items
+ * ('household_duplicate') for the admin revoke UI. NEVER auto-revoke — picking
+ * the wrong side deletes the member who actually relies on that connection, and
+ * an Item may also own non-duplicate accounts.
+ */
+async function detectHouseholdDuplicateAccounts(env: CostAlertEnv, alerts: Alert[]): Promise<void> {
+  const today = new Date().toISOString().slice(0, 10);
+  const res = await env.DB_CORE
+    .prepare(
+      `SELECT p.household_id AS household_id, a.institution_id AS institution_id,
+              a.mask AS mask, a.user_id AS user_id,
+              pi.item_id AS plaid_item_id, a.created_at AS created_at
+       FROM accounts a
+       JOIN plaid_items pi ON pi.id = a.plaid_item_id
+       JOIN profiles p ON p.id = a.user_id
+       WHERE p.household_id IS NOT NULL
+         AND a.mask IS NOT NULL
+         AND a.institution_id IS NOT NULL
+         AND pi.status != 'disconnected'
+         AND pi.item_id NOT LIKE 'demo-%'`,
+    )
+    .all<{
+      household_id: string; institution_id: string; mask: string;
+      user_id: string; plaid_item_id: string; created_at: string | null;
+    }>();
+
+  // Decrypt masks (non-deterministic encryption ⇒ group on plaintext), then
+  // delegate the grouping to the pure core.
+  const decrypted: DuplicateScanRow[] = [];
+  for (const r of res.results ?? []) {
+    try {
+      decrypted.push({ ...r, mask: decryptAccountMask(r.mask) });
+    } catch {
+      // undecryptable row — skip
+    }
+  }
+  const toFlag = householdDuplicateItemsToFlag(decrypted);
+
+  writeMetric(env, "cost.plaid_household_duplicates", { value: toFlag.size });
+  if (toFlag.size === 0) return;
+
+  let inserted = 0;
+  for (const [plaidItemId, userId] of toFlag) {
+    const id = `${plaidItemId}-${today}`;
+    const result = await env.DB_CORE
+      .prepare(
+        `INSERT OR IGNORE INTO plaid_orphaned_items
+         (id, plaid_item_id, user_id, subscription_status)
+         VALUES (?, ?, ?, 'household_duplicate')`,
+      )
+      .bind(id, plaidItemId, userId)
+      .run();
+    if ((result.meta?.changes ?? 0) > 0) inserted++;
+  }
+
+  if (inserted > 0) {
+    alerts.push({
+      metric:    "plaid_household_duplicates_detected",
+      threshold: 1,
+      observed:  inserted,
+      subject:   `${inserted} duplicate household Plaid connection(s) detected`,
+      body:      `<p><strong>${inserted}</strong> Plaid Item(s) appear to duplicate an account another household member already connected (same institution + account). We're billed twice and the transactions double-count in household totals. Review at /admin/orphaned-items — do NOT bulk-revoke (an Item may also own non-duplicate accounts; confirm which member to keep).</p>`,
+    });
+  }
+}
+
+/**
+ * Home-value (AVM) spend monitor. Counts auto-sync property accounts (each
+ * costs one provider lookup per monthly refresh) and surfaces (a) account-count
+ * tripwires with estimated $/mo, and (b) per-user outliers. No-op when the
+ * integration is off. Manual refreshes add cost on top but are per-user
+ * rate-limited; the monthly auto sweep is the dominant, predictable spend.
+ */
+async function checkHomeValueCost(env: CostAlertEnv, alerts: Alert[]): Promise<void> {
+  if (env.HOME_VALUE_ENABLED !== "true") return;
+  const perLookup = (() => {
+    const n = env.HOME_VALUE_COST_PER_LOOKUP ? Number(env.HOME_VALUE_COST_PER_LOOKUP) : NaN;
+    return Number.isFinite(n) && n >= 0 ? n : HOME_VALUE_COST_PER_LOOKUP_DEFAULT;
+  })();
+
+  const row = await env.DB_CORE
+    .prepare(
+      `SELECT COUNT(*) AS n FROM accounts
+        WHERE home_value_auto_sync = 1 AND home_value_provider IS NOT NULL`,
+    )
+    .first<{ n: number }>();
+  const count = row?.n ?? 0;
+  const monthlyUsd = count * perLookup;
+  writeMetric(env, "cost.home_value_autosync", { value: count, value2: Math.round(monthlyUsd) });
+
+  for (const t of HOME_VALUE_ACCOUNT_TRIPWIRES) {
+    if (count >= t) {
+      alerts.push({
+        metric:    "home_value_autosync_count",
+        threshold: t,
+        observed:  count,
+        subject:   `Home-value auto-sync crossed ${t.toLocaleString()} properties`,
+        body:      `<p>There are now <strong>${count.toLocaleString()}</strong> auto-sync property accounts, crossing the ${t.toLocaleString()} tripwire. At $${perLookup.toFixed(2)}/lookup and one monthly refresh each, that's roughly <strong>$${monthlyUsd.toFixed(0)}/mo</strong> in AVM-provider spend (manual refreshes add a rate-limited amount on top).</p>`,
+      });
+    }
+  }
+
+  // Per-user outlier — a single account holding many auto-sync properties.
+  const outliers = await env.DB_CORE
+    .prepare(
+      `SELECT user_id, COUNT(*) AS n FROM accounts
+        WHERE home_value_auto_sync = 1 AND home_value_provider IS NOT NULL
+        GROUP BY user_id HAVING n > ?
+        ORDER BY n DESC LIMIT 20`,
+    )
+    .bind(HOME_VALUE_PER_USER_THRESHOLD)
+    .all<{ user_id: string; n: number }>();
+  const rows = outliers.results ?? [];
+  if (rows.length > 0) {
+    const list = rows.map((r) => `<li><code>${r.user_id}</code> — ${r.n} properties</li>`).join("");
+    alerts.push({
+      metric:    "home_value_per_user_outlier",
+      threshold: HOME_VALUE_PER_USER_THRESHOLD,
+      observed:  rows[0]!.n,
+      subject:   `${rows.length} user(s) over ${HOME_VALUE_PER_USER_THRESHOLD} auto-sync properties`,
+      body:      `<p>These users have more than ${HOME_VALUE_PER_USER_THRESHOLD} auto-sync property accounts — verify they aren't abusing the AVM lookups:</p><ul>${list}</ul>`,
     });
   }
 }
@@ -616,13 +920,16 @@ export async function checkCostThresholds(env: CostAlertEnv): Promise<void> {
     checkEmailUsage(env, alerts),
     checkUsersOverItemThreshold(env, alerts),
     checkHouseholdPlaidCost(env, alerts),
+    checkHouseholdMargin(env, alerts),
     detectOrphanedPlaidItems(env, alerts),
     detectZeroAccountItems(env, alerts),
+    detectHouseholdDuplicateAccounts(env, alerts),
     checkD1Size(env, alerts),
     checkEnrichFailures(env, alerts),
     checkArchiveStall(env, alerts),
     checkReaperHealth(env, alerts),
     checkUsersWithoutBudgetSetup(env, alerts),
+    checkHomeValueCost(env, alerts),
   ]);
 
   for (const alert of alerts) {

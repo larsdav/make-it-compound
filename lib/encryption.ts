@@ -38,7 +38,12 @@ import { logger } from "@/lib/log";
 const ALGORITHM = "aes-256-gcm" as const;
 const PREFIX_RE = /^enc:v(\d+):/;
 
-type Domain = "coaching_notes" | "plaid_access_token" | "plaid_cursor" | "account_mask";
+type Domain =
+  | "coaching_notes"
+  | "plaid_access_token"
+  | "plaid_cursor"
+  | "account_mask"
+  | "home_value_address";
 
 // Domains where a decrypt failure means a stored secret is unrecoverable.
 // For these, we throw rather than silently returning corrupted ciphertext,
@@ -221,6 +226,13 @@ export const decryptAccountMask = (v: string) => decrypt(v, "account_mask");
 
 export const encryptNote = (v: string) => encrypt(v, "coaching_notes");
 export const decryptNote = (v: string) => decrypt(v, "coaching_notes");
+
+// Home-value integration — the property address a user attaches for AVM
+// valuation. PII (a residential address), so encrypted at rest, but NOT a
+// credential: a decrypt failure should degrade (hide the address) rather than
+// throw mid net-worth read, so it stays OUT of SENSITIVE_DOMAINS above.
+export const encryptHomeValueAddress = (v: string) => encrypt(v, "home_value_address");
+export const decryptHomeValueAddress = (v: string) => decrypt(v, "home_value_address");
 
 // Compound for Coaches — session notes (coach-private journal entries).
 // Same crypto + domain as the legacy admin coaching_notes so we share key

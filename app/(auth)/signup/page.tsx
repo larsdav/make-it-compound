@@ -10,7 +10,7 @@ import TextLink from "@/components/ui/TextLink";
 
 export const metadata: Metadata = {
   title: "Sign Up",
-  description: `Create your Make It Compound account — ${TRIAL_DAYS}-day free trial, no credit card required.`,
+  description: `Create your Make It Compound account — ${TRIAL_DAYS}-day free trial. Card required, no charge until your trial ends.`,
 };
 
 // Cookies for the invite-token round-trip (mic_invite_token,

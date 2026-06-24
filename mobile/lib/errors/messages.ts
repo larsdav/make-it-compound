@@ -62,6 +62,18 @@ export const CODE_MESSAGES: Record<string, string> = {
   // Bucket → goal/debt links (migration 0099)
   target_not_linkable:  "That goal or debt is tied to a connected account and updates automatically — no link needed.",
   link_not_found:       "That link was already removed. Pull to refresh and try again.",
+  // Plaid connect (stable slug from /api/plaid/exchange — per-household cap)
+  account_cap_reached:  "You've reached the maximum number of connected accounts for your household. Disconnect one before adding another, or contact support.",
+  // Compound Plus gate (stable slug from any Plus-only surface — 402)
+  plus_required:        "This is a Compound Plus feature. Upgrade to unlock it.",
+  // Home-value (AVM) — stable slugs from the home-value routes
+  address_not_found:    "We couldn't find a home value for that address. Double-check it and try again.",
+  invalid_address:      "That address doesn't look valid. Check it and try again.",
+  provider_unavailable: "Home value lookups are temporarily unavailable. Please try again later.",
+  provider_busy:        "Home value lookups are busy right now. Try again in a moment.",
+  // Cross-member de-dup — normally handled inline with a skip/connect-anyway
+  // prompt; this is the fallback copy if it ever reaches messageForError.
+  household_duplicate:  "A household member already connected this account — it's already in your shared view.",
   // Household invites (Gap 7 — stable slugs from /api/household/invite)
   self_invite:          "You can't invite yourself — enter your partner's email instead.",
   too_many_pending:     "You can share your budget with one partner at a time. Remove a pending invitation before sending another.",

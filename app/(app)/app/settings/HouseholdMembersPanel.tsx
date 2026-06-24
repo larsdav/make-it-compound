@@ -123,8 +123,10 @@ export function HouseholdMembersPanel({ currentUserId, isOwner, members }: Props
         </div>
       )}
 
-      {/* Invite form — owner only, up to 5 members total */}
-      {isOwner && memberList.length < 5 ? (
+      {/* Invite form — owner only. Mirrors MAX_HOUSEHOLD_MEMBERS (2) from
+          lib/household.ts; can't import the constant here (client bundle would
+          pull in its server deps). A household is owner + one partner. */}
+      {isOwner && memberList.length < 2 ? (
         <div className={others.length > 0 ? "border-t border-stone-100 dark:border-white/8 pt-5" : ""}>
           <label htmlFor="household-invite-email" className="block text-xs font-semibold text-gray-500 dark:text-ink-50/65 uppercase tracking-wider mb-2">
             Invite Partner by Email
@@ -193,7 +195,7 @@ export function HouseholdMembersPanel({ currentUserId, isOwner, members }: Props
           </div>
         </div>
       ) : (
-        <p className="text-xs text-gray-400">Household is full (max 5 members).</p>
+        <p className="text-xs text-gray-400">Household is full (max 2 members).</p>
       )}
     </Card>
   );

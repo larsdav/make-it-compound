@@ -53,6 +53,10 @@ score, and coach views.
   (migration 0082, manual valuation). Liquid/FI math
   ([lib/freedom-inputs.ts](../lib/freedom-inputs.ts)) deliberately does NOT use
   `isAssetAccount` — illiquid assets MUST NOT enter the 4%-rule projection.
+  A `property` account may carry an automated home-value estimate (AVM) that
+  updates its `current_balance_cents`; that flows into net worth via
+  `isAssetAccount` like any manual value, and stays out of FI math by the same
+  rule. See [home-value-integration.md](home-value-integration.md).
 - **Subscription creep is derived from the existing scan, never a new query.**
   The subscriptions page's "recurring costs are up $X/mo vs 3 months ago" banner
   is computed by the pure `computeSubscriptionCreep`

@@ -68,35 +68,117 @@ consumer app and that households share one subscription.
   live in `app/(main)/_home/pricing-constants.ts`. The active provider is the
   billing truth — displayed amounts MUST match the live Paddle price the
   `PADDLE_*_PRICE_ID` env var points to.
-- **The consumer trial is local, card-free, and `TRIAL_DAYS` = 34 days**
-  (2026-06-12; was 7). `ensureSubscription` bootstraps a D1-only
-  `free_trial`/`trialing` row at first auth (the one exception to
-  webhook-only writes — there is no processor object behind it). Consumer
-  checkout NEVER grants a second trial (`grantTrialDays` is the coach-only
-  first-checkout knob; Paddle models trials on the Price). Expiry is enforced by
-  `gateForApp` (authoritative) + the daily trial-emails cron (flips the row).
-  The 34-day length guarantees every trialer crosses at least one
-  calendar-month boundary — a budget app only proves itself over a full
-  money cycle. The canonical constant is
-  `schemas/domain/subscription.ts:TRIAL_DAYS`; marketing re-exports it via
-  `pricing-constants.ts`; copy interpolates it (never hardcode the number).
+- **The consumer trial is a CARD-REQUIRED, Paddle-managed `TRIAL_DAYS` = 14-day
+  trial** (2026-06-24 — was a local card-FREE trial; length was 34 since
+  2026-06-12, 7 before). The trial lives on the Paddle Price: a new subscription
+  starts `trialing` with the card on file and AUTO-CHARGES when the trial ends
+  unless the user cancels. There is **NO local trial bootstrap** anymore
+  (`ensureSubscription` was removed) — a new user has NO `subscriptions` row
+  until the trial's first webhook lands; the webhook is the single writer.
+  - **Card BEFORE onboarding.** A no-sub authenticated user fails `gateForApp`
+    (`no_subscription`) and is routed to `/app/settings/billing` (start the
+    card-required trial). The web middleware now runs its sub-gate AHEAD of the
+    onboarding redirect (and on `/app/onboarding`, which is no longer
+    always-allowed); the mobile `(app)/_layout` runs the Paywall before the
+    onboarding redirect. The mobile Paywall's `no_subscription` branch opens a
+    Paddle checkout (`api.billing.checkout`) since mobile has no native checkout.
+  - **Correlation anchor: `profiles.billing_customer_ref`** (migration 0108).
+    Paddle does NOT reliably copy a checkout's transaction `custom_data` onto the
+    subscription, so the checkout stamps the customer ref on PROFILES (always
+    exists, since the subscriptions row doesn't yet); the webhook correlates
+    `existing subscriptions ref → profiles ref → custom_data` in that order.
+  - **`trial_ends_at` comes from Paddle** — the webhook reads it from the
+    trialing subscription's `current_billing_period.ends_at`. The trial-email
+    cadence + renewal reminder are END-anchored, so they track it automatically.
+    The day-7 trial-emails status flip is now VESTIGIAL (it only ever touched
+    local `billing_subscription_ref IS NULL` rows, which no longer exist; Paddle
+    owns status).
+  - **14 days is a deliberate cost lever** — every trial day bills Plaid per
+    connected account, so a shorter trial halves that vs 34 and adds urgency;
+    the card-required auto-convert covers the "hasn't seen a full money cycle"
+    risk. Canonical constant `schemas/domain/subscription.ts:TRIAL_DAYS`;
+    marketing re-exports via `pricing-constants.ts`; copy interpolates it.
+    The Paddle Price's trial period must be configured to match TRIAL_DAYS.
 
 ## Data model
 
 - `subscriptions` — one row per user; consumer billing. Columns include
-  `status`, `current_period_ends_at`, `cancel_at_period_end` (migration 0072),
-  `entitlement_lost_at` (migration 0103 — set-once non-granting-since stamp the
-  Plaid reaper times revocation from). Read on every `/app/*` request.
+  `plan` (billing cycle), `plan_tier` (migration 0107 — feature tier
+  'base'|'plus', see §Plan tiers), `status`, `current_period_ends_at`,
+  `cancel_at_period_end` (migration 0072), `entitlement_lost_at` (migration
+  0103 — set-once non-granting-since stamp the Plaid reaper times revocation
+  from). Read on every `/app/*` request.
 - `coach_subscriptions` — parallel B2B billing, keyed by the same user id.
   `covers_client_subscriptions` (default 0) exists but is currently **unread**
   (planned Pro perk — see below).
 - `webhook_events` (compound-audit) — idempotency ledger (`payload_hash` =
   event id, `source` = `"paddle"`).
 - Paddle price env vars: `PADDLE_MONTHLY_PRICE_ID`, `PADDLE_ANNUAL_PRICE_ID`,
-  `PADDLE_COACH_STARTER_PRICE_ID`, `PADDLE_COACH_GROWTH_PRICE_ID`,
-  `PADDLE_COACH_PRO_PRICE_ID`, `PADDLE_COACH_SEAT_PRICE_ID` (sponsored-seat
-  add-on). Resolved outbound via `provider.resolvePriceRef(key)` and inbound
-  via `classifyPaddlePrice` — feature code never reads these directly.
+  `PADDLE_PLUS_MONTHLY_PRICE_ID`, `PADDLE_PLUS_ANNUAL_PRICE_ID` (Compound Plus —
+  optional, post-launch), `PADDLE_COACH_STARTER_PRICE_ID`,
+  `PADDLE_COACH_GROWTH_PRICE_ID`, `PADDLE_COACH_PRO_PRICE_ID`,
+  `PADDLE_COACH_SEAT_PRICE_ID` (sponsored-seat add-on). Resolved outbound via
+  `provider.resolvePriceRef(key)` and inbound via `classifyPaddlePrice` —
+  feature code never reads these directly.
+
+### Plan tiers (Compound Plus — Phase 1 landed 2026-06-24)
+
+- **`plan_tier` ('base'|'plus') is ORTHOGONAL to `plan` (billing cycle).** A
+  subscription is e.g. "annual + plus" or "monthly + base". Tier got its own
+  column (migration 0107) rather than new `plan` enum values to avoid a
+  combinatorial mess and to keep the monthly↔annual switch logic untouched.
+- **Tier is derived from the checkout's price id, by the single classifier.**
+  `classifyPaddlePrice` ([lib/billing/providers/paddle.ts](../lib/billing/providers/paddle.ts))
+  maps a Plus price id → `{ productKind:'consumer', tier:'plus' }`; everything
+  else is `'base'`. It flows through `CanonicalSubscriptionData.tier` to the
+  webhook, which stamps `plan_tier` on the upsert — so a base↔Plus
+  upgrade/downgrade restamps it exactly like `plan`. The webhook remains the
+  SINGLE writer. An empty/unset `PADDLE_PLUS_*` env never matches a real price
+  id (the placeholder state before Plus launches), so tier safely stays 'base'.
+- **Tier is NOT part of the app-access gate.** `gateForApp` stays a pure
+  boolean entitlement decision — do NOT thread tier through it (bundled-access
+  users — coach/household/sponsored — have no consumer plan row, so tier
+  semantics there are undefined at the gate). The separate resolver
+  `resolvePlanTier` ([lib/billing/tier.ts](../lib/billing/tier.ts)) is what
+  Plus-only feature gates call (advanced investments, AI Ask, tax exports,
+  advanced analytics, long-range forecast — Phase 3, the per-feature gates). It
+  is the orthogonal SECOND axis on top of access, never a re-implementation of
+  the gate. Stable error code for a base user hitting a Plus surface:
+  `plus_required` (`PLUS_REQUIRED_CODE`) — part of the mobile contract.
+- **Resolution rules (2026-06-24):** an own access-GRANTING (active/trialing)
+  Plus sub → 'plus'; else a HOUSEHOLD MEMBER inherits the OWNER's tier (a Plus
+  owner's partner gets Plus — "partner included"); else 'base'. A non-granting
+  Plus sub (cancelled/past_due) does NOT confer Plus. Coach-bundled / sponsored
+  users are 'base' unless they buy Plus themselves.
+- **Read-time is cache-first, zero extra D1.** `plan_tier` is carried on the
+  middleware-warmed gate KV cache (`GateRow`, on both the own `sub` and the
+  `householdOwnerSub`), so `resolvePlanTier` is a single KV read on an
+  authenticated request; cold path (cron / cache miss) reads D1. Tier changes
+  ride the existing gate-cache invalidation (the webhook busts the key on every
+  consumer write), so no new bust hook is needed.
+- **DEFAULT 'base'; existing users grandfathered to 'plus'.** New rows insert
+  base unless a Plus checkout stamps them. Migration 0107 one-time UPDATEs every
+  pre-existing subscriber to 'plus' (goodwill — they predate the split). The Zod
+  record + `Subscription` interface default tier to 'base' so a pre-0107 read or
+  a column-omitting caller parses safely.
+- **Buying Plus (outbound).** `POST /api/billing/checkout` accepts an optional
+  `tier: 'plus'`; `resolvePriceRef({kind:'consumer', plan, tier})` →
+  `PADDLE_PLUS_*_PRICE_ID`. An empty placeholder env resolves to null →
+  `billing_unconfigured`, so a pre-launch Plus button can't create a broken
+  checkout. The webhook then derives `plan_tier` from the price id as above.
+- **Plus-gated features (Phase 3, 2026-06-24).** Each Plus surface enforces
+  server-side via `isPlusTier` → 402 `plus_required` (the gate is never
+  client-trustable): **AI Ask** (`/api/ask` + the `/app/ask` page wall),
+  **investment analysis** (`/api/funds/holdings` + the `/app/retirement` page),
+  **tax-prep CSV export** (`/api/tax-summary/export` — the summary VIEW stays
+  free), **PDF reports** (`/api/reports/monthly/[month]/pdf` — the in-app report
+  view stays free). Web base users see `<UpgradeToPlus>` (gold = premium); the
+  CTA starts a Plus checkout. Mobile gets the resolved tier on `/api/mobile/boot`
+  (`planTier`, top-level + optional) and the `plus_required` copy in
+  `messageForError`. **DEFERRED (boundary is a product decision):** forecast
+  (basic-free vs long-range-Plus) and analytics (current-month-free vs
+  lens/Sankey-Plus) splits are not yet gated — gate them once the exact
+  free/Plus line is set.
 
 ### Plans (2026-06-12 repricing — sponsored seats included)
 
@@ -391,10 +473,18 @@ Paddle never emits it — the trial-ending reminder email does not fire on Paddl
 ## Edge cases & rationale
 
 - **Household bundling breaks per-user cost assumptions.** A household bundles up
-  to `MAX_HOUSEHOLD_MEMBERS` (6) people onto the owner's single subscription via
+  to `MAX_HOUSEHOLD_MEMBERS` people onto the owner's single subscription via
   `gateForApp`. Each member links their own Plaid accounts, so cost scales per
-  member while revenue stays flat at one sub. The 6-member ceiling is enforced at
-  BOTH invite and redemption in `lib/household.ts`. See
+  member while revenue stays flat at one sub — the per-household Plaid breakeven
+  sits around the 3rd–4th member. **Set to 2 (2026-06-24): owner + one partner
+  (a couple), the ~95% case.** A 6-person household lost ~$7/mo; capping at 2
+  protects margin with no cost to the common case. The ceiling is enforced at
+  BOTH invite and redemption in `lib/household.ts`, so changing it never kicks an
+  existing member — it only governs NEW invites. Larger families are a FUTURE
+  paid expansion (per-seat, mirroring the coach seat-overage machinery); raise
+  this only once that per-seat billing exists, or households go negative again.
+  The per-household connected-account cap (`PLAID_MAX_HOUSEHOLD_ACCOUNTS`, 20) +
+  the margin alert (`checkHouseholdMargin`) remain as secondary backstops. See
   [plaid-integration.md](plaid-integration.md) for the cost math.
 - **Planned, not implemented: Pro "covers connected clients".**
   `coach_subscriptions.covers_client_subscriptions` exists but is unread. The

@@ -551,7 +551,7 @@ export async function middleware(request: NextRequest) {
     // We catch it and let the request continue with null profile/sub so
     // route handlers can render — they'll do their own auth/data checks.
     let profile:      { role: string | null; onboarding_completed_at: string | null; deletion_scheduled_at: string | null; full_name: string | null; preferred_timezone: string | null; avatar_r2_key: string | null; household_id: string | null; terms_version: string | null; privacy_version: string | null; coach_agreement_version: string | null } | null = null;
-    let subscription: { status: "trialing" | "active" | "past_due" | "cancelled" | "paused"; trial_ends_at: string | null; current_period_ends_at?: string | null } | null = null;
+    let subscription: { status: "trialing" | "active" | "past_due" | "cancelled" | "paused"; trial_ends_at: string | null; current_period_ends_at?: string | null; plan_tier?: "base" | "plus" } | null = null;
     // coach_subscriptions row for the same user. Used by gateForApp to
     // grant /app/* access while a coach is paying for the practice
     // platform (Compound is bundled into the coach plan). Only fetched
@@ -563,7 +563,7 @@ export async function middleware(request: NextRequest) {
     // gateForApp grants /app/* access while the owner's sub is active/trialing
     // (household bundling). Owners and solo users leave these null/false.
     let householdOwnerSub:
-      | { status: "trialing" | "active" | "past_due" | "cancelled" | "paused"; trial_ends_at: string | null }
+      | { status: "trialing" | "active" | "past_due" | "cancelled" | "paused"; trial_ends_at: string | null; plan_tier?: "base" | "plus" }
       | null = null;
     let isHouseholdMember = false;
     // Coach-sponsored seat coverage (sponsored_seats, migration 0100). A
@@ -643,9 +643,9 @@ export async function middleware(request: NextRequest) {
       if (!cachedGate) {
         gateReads.push(
           env.DB_CORE
-            .prepare("SELECT status, trial_ends_at, current_period_ends_at FROM subscriptions WHERE user_id = ? LIMIT 1")
+            .prepare("SELECT status, trial_ends_at, current_period_ends_at, plan_tier FROM subscriptions WHERE user_id = ? LIMIT 1")
             .bind(user.id)
-            .first<{ status: "trialing" | "active" | "past_due" | "cancelled" | "paused"; trial_ends_at: string | null; current_period_ends_at: string | null }>(),
+            .first<{ status: "trialing" | "active" | "past_due" | "cancelled" | "paused"; trial_ends_at: string | null; current_period_ends_at: string | null; plan_tier: "base" | "plus" }>(),
         );
         if (isAppRoute) {
           gateReads.push(
@@ -694,6 +694,7 @@ export async function middleware(request: NextRequest) {
           status: "trialing" | "active" | "past_due" | "cancelled" | "paused";
           trial_ends_at: string | null;
           current_period_ends_at: string | null;
+          plan_tier: "base" | "plus";
         } | null) ?? null;
         coachSubscription = (gateResults[1] as {
           status: "trialing" | "active" | "past_due" | "cancelled" | "paused";
@@ -708,17 +709,18 @@ export async function middleware(request: NextRequest) {
         if (isAppRoute && profile?.household_id) {
           const ownerRow = await env.DB_CORE
             .prepare(
-              "SELECT s.status AS owner_status, s.trial_ends_at AS owner_trial " +
+              "SELECT s.status AS owner_status, s.trial_ends_at AS owner_trial, s.plan_tier AS owner_tier " +
               "FROM households h " +
               "LEFT JOIN subscriptions s ON s.user_id = h.owner_id " +
               "WHERE h.id = ? AND h.owner_id != ? LIMIT 1",
             )
             .bind(profile.household_id, user.id)
-            .first<{ owner_status: "trialing" | "active" | "past_due" | "cancelled" | "paused" | null; owner_trial: string | null }>();
+            .first<{ owner_status: "trialing" | "active" | "past_due" | "cancelled" | "paused" | null; owner_trial: string | null; owner_tier: "base" | "plus" | null }>();
           if (ownerRow) {
             isHouseholdMember = true;
+            // Member inherits the owner's tier (Plus flows to the partner).
             householdOwnerSub = ownerRow.owner_status
-              ? { status: ownerRow.owner_status, trial_ends_at: ownerRow.owner_trial }
+              ? { status: ownerRow.owner_status, trial_ends_at: ownerRow.owner_trial, plan_tier: ownerRow.owner_tier ?? "base" }
               : null;
           }
         }
@@ -791,13 +793,29 @@ export async function middleware(request: NextRequest) {
     // mic-onboarding-done is a 60 s cookie set by completeOnboarding() to
     // bridge the window where D1 replication lag might make the middleware
     // read a stale onboarding_completed_at = null from a read replica.
+    // Subscription gate decision, computed ONCE here so the onboarding gate can
+    // enforce "card before onboarding" (a no-sub consumer is sent to the
+    // card-required checkout BEFORE the wizard, 2026-06-24) and the dedicated
+    // sub-gate block below can reuse it.
+    const subGate = gateForApp(subscription, {
+      coachSubscription,
+      householdOwnerSubscription: householdOwnerSub,
+      isHouseholdMember,
+      sponsorCovered,
+      isSponsoredClient,
+    });
+
     const onboardingDoneCookie = request.cookies.has("mic-onboarding-done");
     if (
       isAppRoute &&
       !profileLookupFailed &&
       !profile?.onboarding_completed_at &&
       !onboardingDoneCookie &&
-      !isOnboardingRoute
+      !isOnboardingRoute &&
+      // Don't fire on billing/coverage-ended/reaccept/etc. — a not-onboarded
+      // no-sub user is sent to /app/settings/billing, which is always-allowed;
+      // without this guard the gate would redirect that page to itself (loop).
+      !isPathAlwaysAllowed(pathname)
     ) {
       const isCoachOrAdmin = profile?.role === "coach" || profile?.role === "admin";
       const hasActiveCoachSub =
@@ -811,6 +829,13 @@ export async function middleware(request: NextRequest) {
       } else if (isCoachOrAdmin) {
         const redirectUrl = request.nextUrl.clone();
         redirectUrl.pathname = "/coach/onboarding";
+        redirectUrl.search   = "";
+        return NextResponse.redirect(redirectUrl);
+      } else if (!subGate.allow) {
+        // Card before onboarding: a consumer who hasn't started their
+        // card-required trial goes to billing (checkout) first, not the wizard.
+        const redirectUrl = request.nextUrl.clone();
+        redirectUrl.pathname = subGate.redirectTo;
         redirectUrl.search   = "";
         return NextResponse.redirect(redirectUrl);
       } else {
@@ -842,22 +867,17 @@ export async function middleware(request: NextRequest) {
     }
 
     // ── Subscription gate ───────────────────────────────────────────────────
-    // Runs after onboarding so a new user mid-wizard never gets bounced to
-    // /pricing. Bypassed for paths that should remain reachable even on a
-    // lapsed sub (settings/billing so they can pay; onboarding + reaccept
-    // handled above, kept reachable so a stale-version user can re-accept).
-    if (isAppRoute && !isOnboardingRoute && !isReacceptRoute) {
-      const decision = gateForApp(subscription, {
-        coachSubscription,
-        householdOwnerSubscription: householdOwnerSub,
-        isHouseholdMember,
-        sponsorCovered,
-        isSponsoredClient,
-      });
-
-      if (!decision.allow && !isPathAlwaysAllowed(pathname)) {
+    // Reuses the `subGate` decision computed above. Now ALSO runs on the
+    // onboarding route (card before onboarding, 2026-06-24): a no-sub user must
+    // be sent to the card-required checkout even from /app/onboarding, which is
+    // no longer in the always-allowed list. `/app/settings/billing` (the
+    // checkout destination) and the coverage-ended/reaccept loop-avoidance
+    // paths stay reachable via isPathAlwaysAllowed. Reaccept is still skipped so
+    // a stale-version user can re-accept.
+    if (isAppRoute && !isReacceptRoute) {
+      if (!subGate.allow && !isPathAlwaysAllowed(pathname)) {
         const redirectUrl = request.nextUrl.clone();
-        redirectUrl.pathname = decision.redirectTo;
+        redirectUrl.pathname = subGate.redirectTo;
         redirectUrl.search   = "";
         return NextResponse.redirect(redirectUrl);
       }

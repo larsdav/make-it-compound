@@ -206,7 +206,7 @@ export default function SignupForm() {
       </button>
 
       <p className="text-xs text-gray-500 text-center">
-        {TRIAL_DAYS} days free · no credit card required
+        {TRIAL_DAYS} days free · card required, no charge until it ends · cancel anytime
       </p>
     </form>
   );

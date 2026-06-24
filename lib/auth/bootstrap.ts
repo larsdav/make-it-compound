@@ -23,7 +23,6 @@
  * to call on every login (web) or every boot (mobile).
  */
 
-import { ensureSubscription } from "@/lib/subscription";
 import type { CompoundEnv } from "@/lib/db/env";
 import { logger } from "@/lib/log";
 
@@ -73,14 +72,12 @@ export async function ensureUserBootstrap(
     }
   }
 
-  // Free-trial subscription (idempotent). Gate-critical: without a row
-  // gateForApp() blocks. Never fail the caller on this — the gate handles a
-  // missing row by blocking, which is the safe default.
-  try {
-    await ensureSubscription(user.id);
-  } catch (err) {
-    log.error("ensureSubscription_failed", { userId: user.id, err });
-  }
+  // NO trial bootstrap (2026-06-24): the consumer trial is now a CARD-REQUIRED
+  // Paddle trial. A new user has no `subscriptions` row until they start the
+  // trial via checkout (card taken, not charged until it ends) — the webhook
+  // creates the row. gateForApp blocks a no-sub user and the middleware routes
+  // them to /app/settings/billing to start the trial (card before onboarding).
+  // The local card-free `ensureSubscription` bootstrap was removed.
 
   return { profileCreated };
 }

@@ -68,6 +68,19 @@ export {
 } from "./net-worth";
 
 export {
+  dbGetHomeValueLink,
+  dbGetHomeValueAddress,
+  dbInsertHomeValueEstimate,
+  dbLinkHomeValue,
+  dbApplyHomeValueRefresh,
+  dbSetHomeValueAutoSync,
+  dbSetHomeValueManualOverride,
+  dbGetLatestHomeValueEstimate,
+  dbDetachHomeValue,
+} from "./home-value";
+export type { HomeValueLinkRow, HomeValueEstimateSource } from "./home-value";
+
+export {
   dbGetPaySchedule,
   dbUpsertPaySchedule,
   dbDeletePaySchedule,

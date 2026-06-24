@@ -148,11 +148,12 @@ async function sendStage(env: TrialEmailEnv, stage: Stage): Promise<number> {
           )
           .run();
 
-        // On day-7, flip status to `cancelled` so admin metrics + UI reflect
-        // the lapse. The gate's date check (`trial_ends_at < now`) is the
-        // authoritative cut-off so a missed cron run doesn't leave access
-        // open — this just keeps the row consistent with reality. Only
-        // touches subs that haven't been upgraded to a paid plan.
+        // VESTIGIAL (2026-06-24): this flip only ever touched LOCAL card-free
+        // trials (`billing_subscription_ref IS NULL`), which no longer exist —
+        // the trial is now a CARD-REQUIRED Paddle trial whose status Paddle
+        // owns (trial → active on auto-charge, or → cancelled if the user
+        // cancelled), so this clause matches nothing for the new flow. Kept as
+        // a harmless backstop for any legacy local-trial rows still in flight.
         if (stage === "day_7") {
           await env.DB_CORE
             .prepare(

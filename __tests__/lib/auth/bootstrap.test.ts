@@ -2,20 +2,17 @@
  * ensureUserBootstrap — first-touch provisioning shared by the web magic-link
  * callback and the mobile boot endpoint.
  *
- *   1. Inserts the profile row (INSERT OR IGNORE) and creates the trial
+ *   1. Inserts the profile row (INSERT OR IGNORE)
  *   2. Reports profileCreated from the insert's row count
  *   3. Seeds defaults ONLY on first creation AND only when asked
- *   4. Never throws when ensureSubscription fails (gate handles a missing row)
+ *
+ * NOTE: the local card-free trial bootstrap was removed 2026-06-24 — the trial
+ * is now a card-required Paddle trial, so bootstrap creates NO subscriptions row.
  */
 
 import { createMockEnv } from "../../../__mocks__/cfEnvMock";
 
 const env = createMockEnv();
-
-const ensureSubMock = jest.fn();
-jest.mock("@/lib/subscription", () => ({
-  ensureSubscription: (...args: unknown[]) => ensureSubMock(...args),
-}));
 
 const seedCategoriesMock = jest.fn();
 const seedRulesMock = jest.fn();
@@ -30,7 +27,6 @@ const USER = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 
 beforeEach(() => {
   jest.clearAllMocks();
-  ensureSubMock.mockResolvedValue({ created: true });
   const stmt = env.DB_CORE._stmt;
   env.DB_CORE.prepare.mockReturnValue(stmt);
   stmt.bind.mockReturnValue(stmt);
@@ -39,13 +35,12 @@ beforeEach(() => {
 });
 
 describe("ensureUserBootstrap", () => {
-  it("inserts the profile row and creates the trial", async () => {
+  it("inserts the profile row (no trial bootstrap — Paddle owns the trial now)", async () => {
     const { ensureUserBootstrap } = await import("@/lib/auth/bootstrap");
     const result = await ensureUserBootstrap(env, { id: USER, email: "a@test.com" });
 
     const sql = env.DB_CORE.prepare.mock.calls[0]![0] as string;
     expect(sql).toContain("INSERT OR IGNORE INTO profiles");
-    expect(ensureSubMock).toHaveBeenCalledWith(USER);
     expect(result.profileCreated).toBe(true);
   });
 
@@ -68,13 +63,5 @@ describe("ensureUserBootstrap", () => {
     const { ensureUserBootstrap } = await import("@/lib/auth/bootstrap");
     await ensureUserBootstrap(env, { id: USER, email: "a@test.com" }, { seedDefaultsOnCreate: false });
     expect(seedCategoriesMock).not.toHaveBeenCalled();
-  });
-
-  it("never throws when ensureSubscription fails", async () => {
-    ensureSubMock.mockRejectedValue(new Error("d1 down"));
-    const { ensureUserBootstrap } = await import("@/lib/auth/bootstrap");
-    await expect(
-      ensureUserBootstrap(env, { id: USER, email: "a@test.com" }),
-    ).resolves.toEqual({ profileCreated: true });
   });
 });

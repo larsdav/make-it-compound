@@ -365,10 +365,10 @@ export function sendTrialEndingEmail(email: string, trialEndIso: string | null, 
   return billingEmail(
     email,
     `Your ${SITE_NAME} trial ends ${dateStr}`,
-    "Your free trial is ending soon",
-    `<p style="margin:0 0 16px;font-size:15px;color:#5B7567;line-height:1.6">Your ${TRIAL_DAYS}-day free trial ends on <strong>${dateStr}</strong>. Add a payment method to keep your account active and avoid losing access to your budget and connected accounts.</p>`,
+    "Your trial is ending soon",
+    `<p style="margin:0 0 16px;font-size:15px;color:#5B7567;line-height:1.6">Your ${TRIAL_DAYS}-day free trial ends on <strong>${dateStr}</strong>. Your card on file will be charged then to keep your budget and connected accounts active — no action needed. If you'd rather not continue, you can cancel anytime before that date.</p>`,
     `${SITE_URL}/app/settings/billing`,
-    "Add payment method",
+    "Manage subscription",
     `trial-ending/${email}/${trialEndIso?.slice(0, 7) ?? new Date().toISOString().slice(0, 7)}`,
   );
 }

@@ -47,7 +47,7 @@ export type BillingKind = "consumer" | "coach";
  * callers never touch a processor-named env var directly.
  */
 export type BillingPriceRefKey =
-  | { kind: "consumer"; plan: "monthly" | "annual" }
+  | { kind: "consumer"; plan: "monthly" | "annual"; tier?: "base" | "plus" }
   | { kind: "coach"; plan: "starter" | "growth" | "pro" }
   | { kind: "coach_seat" };
 
@@ -150,6 +150,10 @@ export interface CanonicalSubscriptionData {
   priceRef:            string | null;
   /** Internal plan enum: "monthly"/"annual" (consumer) or a coach plan key, or null. */
   plan:                string | null;
+  /** Consumer feature tier ('base'|'plus'), orthogonal to `plan` (billing
+   *  cycle). Derived from the price id (Plus price → 'plus'). 'base' for any
+   *  non-Plus consumer price; null/'base' for coach. */
+  tier:                "base" | "plus";
   /** Already normalized to our local SubscriptionStatus vocabulary (incl. "paused"). */
   status:              string;
   customerRef:         string;

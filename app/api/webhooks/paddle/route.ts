@@ -119,7 +119,19 @@ async function handleSubscriptionUpsert(c: CanonicalSubscriptionData, isCreated:
     .bind(customerId)
     .first<{ user_id: string; plan: string | null; status: string; cancel_at_period_end: number | null }>();
   const metaUserId = c.metadata.mic_user_id ?? null;
-  const userId     = existingRow?.user_id ?? metaUserId;
+  // Correlation precedence: an existing subscriptions row (after the first
+  // event) → the customer ref we stamped on PROFILES at checkout (the reliable
+  // anchor for a brand-new card-required trial whose subscriptions row doesn't
+  // exist yet — migration 0108) → the checkout's custom_data (last resort;
+  // Paddle doesn't guarantee it propagates onto the subscription).
+  let userId = existingRow?.user_id ?? null;
+  if (!userId) {
+    const profileRow = await env.DB_CORE
+      .prepare("SELECT id FROM profiles WHERE billing_customer_ref = ? LIMIT 1")
+      .bind(customerId)
+      .first<{ id: string }>();
+    userId = profileRow?.id ?? metaUserId;
+  }
   if (!userId) {
     log.error("cannot_resolve_user_id", { customerId });
     return;
@@ -140,14 +152,17 @@ async function handleSubscriptionUpsert(c: CanonicalSubscriptionData, isCreated:
     await env.DB_CORE
       .prepare(
         `INSERT INTO subscriptions
-           (id, user_id, billing_customer_ref, billing_subscription_ref, plan, status,
+           (id, user_id, billing_customer_ref, billing_subscription_ref, plan, plan_tier, status,
             trial_ends_at, current_period_ends_at, cancelled_at,
             cancel_at_period_end, cancel_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(user_id) DO UPDATE SET
            billing_customer_ref     = excluded.billing_customer_ref,
            billing_subscription_ref = excluded.billing_subscription_ref,
            plan                   = excluded.plan,
+           -- Feature tier (migration 0107) tracks the checkout's price id, so an
+           -- upgrade/downgrade between base and Plus restamps it like plan does.
+           plan_tier              = excluded.plan_tier,
            status                 = excluded.status,
            trial_ends_at          = excluded.trial_ends_at,
            current_period_ends_at = excluded.current_period_ends_at,
@@ -171,6 +186,7 @@ async function handleSubscriptionUpsert(c: CanonicalSubscriptionData, isCreated:
         customerId,
         c.subscriptionRef,
         plan,
+        c.tier,
         status,
         trialEndsAt,
         currentPeriodEndsAt,

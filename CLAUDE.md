@@ -31,6 +31,7 @@ reverted/deleted/regressed.
 | Coach apply/approve, invites, session notes, limits, gating | [specs/coach-platform.md](specs/coach-platform.md) |
 | Transactions, splits, category `kind`/`flow_role`, rules | [specs/transactions-and-categorization.md](specs/transactions-and-categorization.md) |
 | Budgets, expected income, cover, goals, debts, net worth | [specs/budgets-goals-debts.md](specs/budgets-goals-debts.md) |
+| Home-value (AVM) property valuation, provider abstraction, refresh cron | [specs/home-value-integration.md](specs/home-value-integration.md) |
 | Budget methods (Plan Ahead, zero-based, 50/30/20), setup flows, coach method cards, method-aware AI summaries | [specs/budget-methods.md](specs/budget-methods.md) |
 | AI surfaces, models, caching, fallbacks, Vectorize isolation | [specs/ai-features.md](specs/ai-features.md) |
 | In-app + email + push, NotificationHub DO, realtime invalidation | [specs/notifications-and-realtime.md](specs/notifications-and-realtime.md) |
@@ -887,6 +888,10 @@ spec; these are the short enforce-in-review versions kept in always-on context.
   handlers (login/signup) from attaching after hydration. Workaround: test auth
   flows in a production build (`npm run preview`) where the bundle differs; watch
   the Next changelog for a patch-level fix before relying on dev auth behavior.
+  **Sentry cost note (2026-06-24):** this error is filtered via `ignoreErrors`
+  in `lib/sentry-config.ts` (`/isAbsoluteUrl is not a function/`) so the
+  per-page-load browser throw can't flood the Sentry event quota — remove the
+  filter once the underlying Next bug is patched.
 
 ---
 
@@ -905,6 +910,11 @@ PLAID_ENV=                          # production (not sandbox)
 PLAID_WEBHOOK_SECRET=
 PLAID_COST_PER_ACCOUNT=             # USD per active CONNECTED ACCOUNT per month (Plaid 2026 model). Default 0.30. Legacy PLAID_COST_PER_ITEM is still read as fallback.
 PLAID_COST_REFRESH_PER_CALL=        # USD per /api/plaid/refresh-balance call. Default 0.12.
+PLAID_INVESTMENTS_ENABLED=          # "true" enables the Investments Holdings product (~$0.18/connected investment account/mo). Gated in lib/plaid/investments.ts. Prod=true, dev=false (set in wrangler.jsonc + wrangler.consumer.jsonc).
+PLAID_RECURRING_ENABLED=            # "true" enables the Recurring Transactions stream product (~$0.15/connected account/mo, ON TOP of transactions). The SINGLE choke point is syncRecurringStreams (lib/plaid/recurring.ts) — every caller (initial-link queue, RECURRING_* webhook, onboarding workflow, manual /api/plaid/recurring/sync) routes through it, so the flag covers them all. PROD=true (the streams enrich bill detection: early new-subscription detection, exact next-charge dates/amounts, cross-bank patterns, "looks cancelled" signals — the heuristic in lib/recurring.ts is the graceful fallback), dev=false (sandbox). NOTE: prior to 2026-06-24 the gate was documented but never actually CHECKED, so the product billed unconditionally with no off-switch; the gate is now real, so this is the kill switch if per-account cost grows — flip BOTH workers' values together.
+PLAID_MAX_HOUSEHOLD_ACCOUNTS=       # Hard cap on connected accounts per HOUSEHOLD, enforced at /api/plaid/exchange (403, stable code `account_cap_reached`). Default 20 (≈ per-household Plaid breakeven: ~$0.49/account/mo × 20 ≈ the ~$10.90 net per $12 sub). A household shares ONE sub but bills per connected account, so this is an abuse/runaway backstop set AT breakeven — worst case ~break-even, never a loss. The durable fix for large legit households is per-seat household pricing (not built yet). The cost-alert cron EMAILS at >20/household (early warning) and on negative margin (checkHouseholdMargin); this is the hard stop. Related: `/api/plaid/exchange` also soft-blocks a link that FULLY duplicates a household member's existing account (same institution + mask, non-disconnected) with `409 household_duplicate` + a "Connect anyway" (`confirmDuplicate:true`) override — stops redundant Plaid cost AND transaction double-counting; pre-existing dupes surfaced by `detectHouseholdDuplicateAccounts` (cost-alerts cron → `plaid_orphaned_items` `household_duplicate`), never auto-revoked. Detail: specs/plaid-integration.md.
+PLAID_DORMANT_PRUNE_ENABLED=        # Consumer worker. Weekly dormant-account sweep (src/workers/cron/dormant-accounts.ts) targets connections stuck in `needs_reauth` >90d on ACTIVE subs — billed but yielding no fresh data. DETECT-ONLY by default (surfaces to /admin/orphaned-items as status `dormant_reauth`, no email/no disconnect). Set "true" to ALSO send the user a one-time reconnect-warning email (14d grace) before admin-confirmed revoke. Distinct from the entitlement reaper (churned users) + stale-items (inactive users). Default off.
+NET_REVENUE_PER_SUB_USD=            # Consumer worker (optional). Net monthly revenue per consumer sub after processor fees, used as the margin denominator by cost-alerts.ts checkHouseholdMargin (estimated Plaid $/household ÷ this → flags margin-negative households). Default 10.90 (~$12 − Paddle).
 
 # Encryption
 DATA_ENCRYPTION_KEY=                # AES-256 key (64 hex chars) — generate with: openssl rand -hex 32. Code reads DATA_ENCRYPTION_KEY (see lib/encryption.ts); optional DATA_ENCRYPTION_KEY_V<N> + ENCRYPTION_KEY_VERSION support key rotation.
@@ -957,6 +967,8 @@ PADDLE_WEBHOOK_SECRET=               # Notification-destination secret; verifies
 PADDLE_CLIENT_TOKEN=                 # Public client-side token for Paddle.js (@paddle/paddle-js). Used by the /checkout overlay page (app/checkout) AND the Paddle Retain init (components/billing/PaddleScript) mounted on the marketing homepage + the authenticated /app portal layout. A LIVE token authenticates both Billing and Retain; Retain features only load on live accounts. ALSO seeds the legacy ProfitWell engagement snippet in app/layout.tsx: the snippet's pw-auth token is derived as `paddletoken_${PADDLE_CLIENT_TOKEN}` (verified against the live profitwell.js request) so the raw-HTML snippet that Paddle's Retain engagement-snippet checker greps for (id="profitwell-js" + public.profitwell.com/js/profitwell.js, loader-only per Paddle's SPA guide) is present — no separate PROFITWELL_TOKEN var needed. Set per-env in wrangler.jsonc (prod `live_…`, dev `test_…`).
 PADDLE_MONTHLY_PRICE_ID=             # pri_… consumer monthly ($12/mo)
 PADDLE_ANNUAL_PRICE_ID=              # pri_… consumer annual ($120/yr)
+PADDLE_PLUS_MONTHLY_PRICE_ID=        # pri_… Compound PLUS (upper tier) monthly. OPTIONAL + NOT launch-required (Plus ships post-launch). Drives classifyPaddlePrice → plan_tier='plus' on the subscriptions row (migration 0107). Empty/unset = no Plus checkout + no webhook ever maps to 'plus'. Tier is ORTHOGONAL to plan (billing cycle) and is NOT part of the app-access gate; it will gate Plus-only features via lib/billing/tier.ts (Phase 2, not yet built). wrangler.jsonc + wrangler.consumer.jsonc carry "" placeholders until the Plus products exist.
+PADDLE_PLUS_ANNUAL_PRICE_ID=         # pri_… Compound PLUS annual. Same notes as PADDLE_PLUS_MONTHLY_PRICE_ID.
 
 # Compound for Coaches — B2B coach price IDs (2026-06-12 repricing; sponsored seats included)
 PADDLE_COACH_STARTER_PRICE_ID=       # pri_… $79/mo — up to 10 clients, 10 sponsored seats included
@@ -966,6 +978,18 @@ PADDLE_COACH_SEAT_PRICE_ID=          # pri_… sponsored-seat add-on, quantity-b
 
 # Market data (investment projections)
 FMP_API_KEY=                         # Financial Modeling Prep key. Optional — used as fallback to Yahoo Finance via /stable/profile when Yahoo returns empty. Without it, Yahoo failures surface as "data unavailable" in the projection card. Free Basic tier (250 calls/day) is sufficient.
+
+# Home value (AVM) — net-worth property valuation. Provider-abstracted
+# (lib/home-value, mirrors getBillingProvider); RentCast is the first/only
+# impl. Ships DARK behind HOME_VALUE_ENABLED. Detail: specs/home-value-integration.md.
+HOME_VALUE_ENABLED=                  # Master gate ("true"/"1"/"yes" = on). Off by default; routes 404 + cron no-ops when off. Flip per-env like the PLAID_*_ENABLED switches.
+HOME_VALUE_PROVIDER=                 # AVM source. Default/unset = "rentcast". getHomeValueProvider() THROWS on any other value (fail loud, never value from an unintended source) — the abstraction point for ATTOM/Zillow later.
+RENTCAST_API_KEY=                    # X-Api-Key for RentCast (self-serve; free tier of 50 calls/mo, paid plans above). Unset → estimate calls throw HomeValueError(auth) → routes return 503 provider_unavailable. Set on the MAIN worker (the monthly refresh runs there via the MAIN_APP service binding).
+RENTCAST_API_BASE_URL=               # Optional override of the RentCast base URL (tests/mocks). Default https://api.rentcast.io/v1.
+HOME_VALUE_COST_PER_LOOKUP=          # Est. USD per AVM call for the cost-alert tripwire (checkHomeValueCost). Default 0.20. Monthly spend ≈ auto-sync accounts × this.
+HOME_VALUE_REFRESH_BATCH=            # Max property accounts re-estimated per monthly sweep. Default 500.
+# Optional resilience tuning (default in code): HOME_VALUE_REQUEST_TIMEOUT_MS,
+# HOME_VALUE_RETRY_MAX, HOME_VALUE_RETRY_BASE_DELAY_MS, HOME_VALUE_RETRY_MAX_DELAY_MS.
 
 # Cloudflare platform
 CLOUDFLARE_API_TOKEN=                # Token with "Browser Rendering: Edit". Drives all HTML→PDF rendering via the Browser Rendering REST API (lib/pdf/render.ts) — coach snapshot/compliance exports + transactions export on the MAIN worker, AND the monthly-report PDF in the cron on the CONSUMER worker. Set on BOTH workers. PDF generation is best-effort (fails closed to "no PDF"), but the monthly-report PDF + coach/transactions exports won't work without it. CLOUDFLARE_ACCOUNT_ID (already a var) is the other half.
@@ -1047,7 +1071,7 @@ SENTRY_AUTH_TOKEN=
 - [ ] Set EAS project env vars (`EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_ANON_KEY`, `EXPO_PUBLIC_SENTRY_DSN`) — `mobile/eas.json` carries only API URL + ENV per profile
 - [ ] Verify Universal Links via Apple's CDN validator
 - [ ] Send a test push to a real device to confirm the FCM path
-- [ ] App Store Reader-exemption form filed (or StoreKit fallback ready)
+- [x] Billing is store-safe / login-only (2026-06-24) — the app sells/manages NO subscription in-app and shows no purchase or portal CTA (the subscription-gate Paywall and settings/subscription screen are read-only, pointing users to makeitcompound.com as plain text). No native IAP and no billing API surface on mobile. At review time, confirm no screen links out to checkout/portal; to ever sell in-app, ship native IAP or take Apple's External-Link-Account entitlement / Google's external-offers program first
 
 (Full mobile surface + native-client detail: [specs/mobile-and-api.md](specs/mobile-and-api.md).)
 

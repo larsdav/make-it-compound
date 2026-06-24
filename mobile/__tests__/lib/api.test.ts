@@ -94,8 +94,14 @@ describe("request", () => {
     expect(captureException).not.toHaveBeenCalled();
   });
 
-  it("STILL reports a method-summary non-404 error to Sentry", async () => {
+  it("does NOT report 5xx to Sentry (the server already reports those — no double-count)", async () => {
     fetchMock.mockResolvedValue(jsonResponse(500, { error: "boom", code: "server_error" }));
+    await expect(api.budgetMethod.envelope.summary()).rejects.toBeInstanceOf(ApiError);
+    expect(captureException).not.toHaveBeenCalled();
+  });
+
+  it("STILL reports an unexpected client-side 4xx to Sentry", async () => {
+    fetchMock.mockResolvedValue(jsonResponse(400, { error: "bad", code: "bad_request" }));
     await expect(api.budgetMethod.envelope.summary()).rejects.toBeInstanceOf(ApiError);
     expect(captureException).toHaveBeenCalledTimes(1);
   });

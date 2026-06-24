@@ -31,6 +31,7 @@ import type {
 import { runDailyCron } from "./cron/daily";
 import { runMeetingCadenceCron } from "./cron/meeting-cadence";
 import { runStaleItemDetector } from "./cron/stale-items";
+import { runDormantAccountSweep, type DormantAccountsEnv } from "./cron/dormant-accounts";
 import { runWeeklyScoreCron } from "./cron/weekly-score";
 import { runNudgeCron } from "./cron/nudge";
 import { runWinsCron } from "./cron/wins";
@@ -342,6 +343,10 @@ const consumerWorker = {
         } else if (dayOfWeek === 1) {                  // Monday
           jobs.push(runStaleItemDetector(env));
           jobs.push(runWeeklyScoreCron(env));
+          // Dormant broken-connection sweep (needs_reauth > 90d on active subs).
+          // Detect-only unless PLAID_DORMANT_PRUNE_ENABLED='true'; the revoke
+          // stays admin-confirmed via /admin/orphaned-items.
+          jobs.push(runDormantAccountSweep(env as unknown as DormantAccountsEnv));
         } else if (dayOfWeek === 3) {                  // Wednesday
           jobs.push(runNudgeCron(env));
         } else if (dayOfWeek === 5) {                  // Friday
@@ -359,6 +364,26 @@ const consumerWorker = {
             }
           }),
         ));
+
+        // Monthly (1st) — re-estimate auto-sync property home values. Runs on
+        // the MAIN worker (lib/home-value reads process.env / the OpenNext
+        // context, unavailable here) via the service binding; no-op when
+        // HOME_VALUE_ENABLED is off. Same pattern as reap-entitlements below.
+        if (dayOfMonth === 1) {
+          ctx.waitUntil(withSentryFlush((async () => {
+            if (!env.MAIN_APP || !env.JOBS_TRIGGER_SECRET) {
+              log.warn("home_value_refresh_skipped", { reason: "missing MAIN_APP or JOBS_TRIGGER_SECRET" });
+              return;
+            }
+            const res = await env.MAIN_APP.fetch("https://make-it-compound/api/jobs/home-value-refresh", {
+              method:  "POST",
+              headers: { Authorization: `Bearer ${env.JOBS_TRIGGER_SECRET}` },
+            });
+            if (!res.ok) {
+              log.error("home_value_refresh_failed", { status: res.status, body: await res.text() });
+            }
+          })()));
+        }
 
         // Daily — revoke Plaid Items for entitlement-lapsed users (cancelled/
         // past_due/paused past grace, or expired trial) so we stop paying Plaid
@@ -1266,13 +1291,15 @@ ${footerHtml}
         ),
       };
     case "trial_email": {
-      const ctaUrl = msg.stage === "day_7" ? `${siteUrl}/app/settings/billing` : `${siteUrl}/pricing`;
-      const ctaLabel = msg.stage === "day_7" ? "Reactivate" : "Choose your plan";
+      // Card-required trial (2026-06-24): the card is already on file, so these
+      // are "you'll be charged unless you cancel" reminders, not "pick a plan".
+      const ctaUrl = `${siteUrl}/app/settings/billing`;
+      const ctaLabel = "Manage subscription";
       const body = msg.stage === "day_4"
-        ? `Three days left in your free trial. Pick a plan and keep your budget rolling.`
+        ? `Three days left in your free trial — your card will be charged when it ends unless you cancel before then.`
         : msg.stage === "day_6"
-        ? `Tomorrow your trial ends. Don't lose your budget data.`
-        : `Your 7-day trial is up. Your data is safe — reactivate in 30 seconds.`;
+        ? `Your trial ends tomorrow — you'll be charged then unless you cancel. Cancel anytime from your billing settings.`
+        : `Your trial has ended. If you didn't cancel, you're all set as a member — manage your subscription anytime.`;
       return {
         subject: msg.subject,
         html: wrap(`<p>Hey ${escapeHtml(msg.firstName)},</p><p>${body}</p><p><a href="${ctaUrl}" style="display:inline-block;padding:12px 20px;background:#0E5A41;color:#fff;text-decoration:none;border-radius:12px;font-weight:600">${ctaLabel}</a></p>`),

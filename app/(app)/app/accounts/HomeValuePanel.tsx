@@ -1,0 +1,269 @@
+"use client";
+
+/**
+ * Home-value (AVM) controls for a manual PROPERTY account, rendered inline under
+ * the account row on /app/accounts. Owner-only (the parent gates on
+ * a.user_id === currentUserId). Calls the home-value Server Actions, which share
+ * lib/mutations/home-value + the provider abstraction with the mobile REST
+ * mirrors. Detail: specs/home-value-integration.md.
+ */
+
+import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { toast } from "sonner";
+import {
+  previewHomeValue,
+  linkHomeValue,
+  refreshHomeValue,
+  updateHomeValueSettings,
+  detachHomeValue,
+} from "@/app/(app)/actions";
+import { fmtCents } from "@/lib/format";
+import Input from "@/components/ui/Input";
+import Button from "@/components/ui/Button";
+
+export interface HomeValueState {
+  provider: string;
+  autoSync: boolean;
+  isManualOverride: boolean;
+  lastSyncedAt: string | null;
+  latestEstimate: {
+    valueCents: number;
+    rangeLowCents: number | null;
+    rangeHighCents: number | null;
+    asOf: string;
+  } | null;
+}
+
+interface PreviewEstimate {
+  valueCents: number;
+  rangeLowCents: number | null;
+  rangeHighCents: number | null;
+}
+
+function providerLabel(id: string): string {
+  return id === "rentcast" ? "RentCast" : id;
+}
+
+function rangeText(low: number | null, high: number | null): string | null {
+  if (low == null || high == null) return null;
+  return `${fmtCents(low)} – ${fmtCents(high)}`;
+}
+
+export default function HomeValuePanel({
+  accountId,
+  homeValue,
+}: {
+  accountId: string;
+  homeValue: HomeValueState | null;
+}) {
+  const router = useRouter();
+  const [pending, startTransition] = useTransition();
+  const [showForm, setShowForm] = useState(false);
+  const [addr, setAddr] = useState({ line1: "", city: "", state: "", postalCode: "" });
+  const [preview, setPreview] = useState<PreviewEstimate | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  function refresh() {
+    startTransition(() => router.refresh());
+  }
+
+  async function handlePreview() {
+    if (addr.line1.trim().length < 3) {
+      toast.error("Enter the property's street address.");
+      return;
+    }
+    setBusy(true);
+    const res = await previewHomeValue(addr);
+    setBusy(false);
+    if ("error" in res && res.error) {
+      toast.error(res.error);
+      return;
+    }
+    if ("estimate" in res && res.estimate) {
+      setPreview({
+        valueCents: res.estimate.valueCents,
+        rangeLowCents: res.estimate.rangeLowCents,
+        rangeHighCents: res.estimate.rangeHighCents,
+      });
+    }
+  }
+
+  async function handleLink() {
+    setBusy(true);
+    const res = await linkHomeValue(accountId, addr);
+    setBusy(false);
+    if (res?.error) {
+      toast.error(res.error);
+      return;
+    }
+    toast.success("Home value linked — it'll refresh automatically each month.");
+    setShowForm(false);
+    setPreview(null);
+    setAddr({ line1: "", city: "", state: "", postalCode: "" });
+    refresh();
+  }
+
+  async function handleRefresh() {
+    setBusy(true);
+    const res = await refreshHomeValue(accountId);
+    setBusy(false);
+    if (res?.error) {
+      toast.error(res.error);
+      return;
+    }
+    toast.success(
+      res.skippedDueToOverride
+        ? "Estimate recorded. Your manual value is kept — turn off the manual override to use the new estimate."
+        : "Home value refreshed.",
+    );
+    refresh();
+  }
+
+  async function handleToggle(settings: { autoSync?: boolean; manualOverride?: boolean }) {
+    setBusy(true);
+    const res = await updateHomeValueSettings(accountId, settings);
+    setBusy(false);
+    if (res?.error) {
+      toast.error(res.error);
+      return;
+    }
+    refresh();
+  }
+
+  async function handleDetach() {
+    if (!confirm("Stop auto-valuing this property? Its value becomes manual again. History is kept.")) return;
+    setBusy(true);
+    const res = await detachHomeValue(accountId);
+    setBusy(false);
+    if (res?.error) {
+      toast.error(res.error);
+      return;
+    }
+    toast.success("Stopped tracking home value.");
+    refresh();
+  }
+
+  const disabled = busy || pending;
+
+  // ── Not linked: offer to start tracking ──────────────────────────────────
+  if (!homeValue) {
+    if (!showForm) {
+      return (
+        <div className="mt-2 pl-1">
+          <button
+            type="button"
+            onClick={() => setShowForm(true)}
+            className="text-xs font-medium text-brand-green dark:text-mint hover:underline"
+          >
+            Track this home&apos;s value automatically
+          </button>
+        </div>
+      );
+    }
+    return (
+      <div className="mt-2 rounded-xl border border-stone-200 dark:border-white/8 bg-stone-50 dark:bg-ink-750 p-3 space-y-2">
+        <p className="text-xs text-gray-600 dark:text-ink-50/70">
+          Enter the property address to get an automated value estimate, refreshed monthly.
+        </p>
+        <Input
+          value={addr.line1}
+          onChange={(e) => { setAddr((a) => ({ ...a, line1: e.target.value })); setPreview(null); }}
+          placeholder="Street address"
+          aria-label="Street address"
+        />
+        <div className="grid grid-cols-3 gap-2">
+          <Input value={addr.city} onChange={(e) => { setAddr((a) => ({ ...a, city: e.target.value })); setPreview(null); }} placeholder="City" aria-label="City" />
+          <Input value={addr.state} onChange={(e) => { setAddr((a) => ({ ...a, state: e.target.value })); setPreview(null); }} placeholder="State" aria-label="State" />
+          <Input value={addr.postalCode} onChange={(e) => { setAddr((a) => ({ ...a, postalCode: e.target.value })); setPreview(null); }} placeholder="ZIP" aria-label="ZIP" />
+        </div>
+
+        {preview && (
+          <div className="rounded-lg bg-white dark:bg-ink-800 border border-stone-200 dark:border-white/8 px-3 py-2">
+            <p className="text-sm font-semibold tabular-nums text-brand-green">{fmtCents(preview.valueCents)}</p>
+            {rangeText(preview.rangeLowCents, preview.rangeHighCents) && (
+              <p className="text-[11px] text-gray-500 dark:text-ink-50/65 tabular-nums">
+                Estimated range {rangeText(preview.rangeLowCents, preview.rangeHighCents)}
+              </p>
+            )}
+          </div>
+        )}
+
+        <div className="flex gap-2 pt-0.5">
+          {!preview ? (
+            <Button size="sm" onClick={handlePreview} loading={busy} disabled={disabled}>Get estimate</Button>
+          ) : (
+            <Button size="sm" onClick={handleLink} loading={busy} disabled={disabled}>Use this value</Button>
+          )}
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => { setShowForm(false); setPreview(null); }}
+            disabled={disabled}
+          >
+            Cancel
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  // ── Linked: show value + controls ────────────────────────────────────────
+  const est = homeValue.latestEstimate;
+  return (
+    <div className="mt-2 rounded-xl border border-stone-200 dark:border-white/8 bg-stone-50 dark:bg-ink-750 p-3 space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <span className="inline-flex items-center gap-1 text-[11px] font-medium text-brand-green dark:text-mint">
+          <span className="w-1.5 h-1.5 rounded-full bg-brand-green dark:bg-mint" aria-hidden="true" />
+          Auto-valued by {providerLabel(homeValue.provider)}
+        </span>
+        <button
+          type="button"
+          onClick={handleDetach}
+          disabled={disabled}
+          className="text-[11px] text-gray-500 dark:text-ink-50/65 hover:text-rose-500 disabled:opacity-40"
+        >
+          Stop tracking
+        </button>
+      </div>
+
+      {est && rangeText(est.rangeLowCents, est.rangeHighCents) && (
+        <p className="text-[11px] text-gray-500 dark:text-ink-50/65 tabular-nums">
+          Estimated range {rangeText(est.rangeLowCents, est.rangeHighCents)}
+        </p>
+      )}
+
+      {homeValue.isManualOverride && (
+        <p className="text-[11px] text-gold-deep dark:text-gold-light">
+          You&apos;ve set this value manually — automatic estimates are recorded but won&apos;t change the balance.
+        </p>
+      )}
+
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-0.5">
+        <Button size="sm" variant="ghost" onClick={handleRefresh} loading={busy} disabled={disabled}>
+          Refresh now
+        </Button>
+        <label className="inline-flex items-center gap-1.5 text-xs text-gray-600 dark:text-ink-50/70 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={homeValue.autoSync}
+            onChange={(e) => handleToggle({ autoSync: e.target.checked })}
+            disabled={disabled}
+            className="rounded border-stone-300 text-brand-green focus:ring-brand-green"
+          />
+          Auto-refresh monthly
+        </label>
+        <label className="inline-flex items-center gap-1.5 text-xs text-gray-600 dark:text-ink-50/70 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={homeValue.isManualOverride}
+            onChange={(e) => handleToggle({ manualOverride: e.target.checked })}
+            disabled={disabled}
+            className="rounded border-stone-300 text-brand-green focus:ring-brand-green"
+          />
+          Keep my manual value
+        </label>
+      </div>
+    </div>
+  );
+}

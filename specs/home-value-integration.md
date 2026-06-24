@@ -1,0 +1,149 @@
+# Home-Value (AVM) Integration
+
+**Status:** complete — backend (provider layer, data model, REST surface,
+monthly refresh cron, cost monitoring), web UI (accounts manager), and mobile
+parity (REST methods + accounts-screen section). The optional per-household
+link cap is the one tracked follow-up (see §Open items). Ships **dark** behind
+`HOME_VALUE_ENABLED` (off by default).
+
+Behavioral contract for letting a user attach a real address to a manual
+**property** account and have its value auto-estimated by an AVM (automated
+valuation model) provider, feeding the existing net-worth rollup.
+
+Related specs: [budgets-goals-debts.md](budgets-goals-debts.md) (net worth),
+[transactions-and-categorization.md](transactions-and-categorization.md)
+(`isAssetAccount`), [security.md](security.md) (encryption).
+
+## Why not Zillow
+
+Zillow retired its self-serve public API (2021). The gated Zestimate API's terms
+**forbid storing values** (so no monthly history) and **mandate Zillow branding**
+next to every figure — incompatible with an embedded, monthly-refreshed
+net-worth widget. **RentCast** is the first provider: self-serve key, free tier
+(50 calls/mo) with paid plans above, permits caching/retention, no branding
+mandate. The provider is abstracted
+([lib/home-value](../lib/home-value)) so ATTOM — or Zillow, if its terms ever
+permit — is a drop-in `providers/*.ts` file, not a feature rewrite. (Mirrors the
+`getBillingProvider()` abstraction.)
+
+## Invariants (MUST / MUST NOT)
+
+- **The provider is abstracted; call sites use `getHomeValueProvider()`** — never
+  a concrete provider. An unknown `HOME_VALUE_PROVIDER` **throws** (fail loud,
+  never silently value from an unintended source).
+- **The feature gate is separate from the provider.** `isHomeValueEnabled()`
+  (`HOME_VALUE_ENABLED`, off by default) gates every route + the cron; routes
+  return **404** when off (anti-enumeration).
+- **Only manual property accounts are eligible** — `is_manual = 1 AND
+  type = 'other' AND subtype = 'property'`, owner-scoped. Enforced in every
+  mutation helper's WHERE clause; a Plaid-linked or non-property account can
+  never gain a home-value link.
+- **The address is PII → stored encrypted** (`home_value_address` domain,
+  [lib/encryption.ts](../lib/encryption.ts)). Never store the raw address. The
+  domain is deliberately NON-sensitive (decrypt failure degrades — hides the
+  address — rather than throwing mid net-worth read).
+- **A manual override is never silently clobbered.** When
+  `home_value_is_manual_override = 1`, the refresh records a new estimate row
+  for history but **MUST NOT** write the balance. AVMs are frequently disputed;
+  the user's hand-entered value stands until they clear the override.
+- **`home_value_estimates` is append-only** — the valuation trail. Never UPDATE
+  or DELETE a row (RentCast's terms permit retention; this is the history Zillow
+  forbids).
+- **All money is integer cents.** `confidence` is 0..1 when the provider supplies
+  one (RentCast does not — it returns a range; `confidence` is NULL and the UI
+  shows the range instead).
+- **Net worth is unchanged.** The estimate updates `accounts.current_balance_cents`,
+  which already flows into net-worth assets via `isAssetAccount`. **Illiquid
+  assets (property/vehicle) MUST NOT enter liquid/FI / 4%-rule math** — that gate
+  is unchanged (see budgets-goals-debts.md).
+
+## Data model (migration 0106, compound-core)
+
+`accounts` (additive, nullable/defaulted — step-0-migrate safe):
+- `home_value_address_encrypted`, `home_value_provider`, `home_value_provider_ref`,
+  `home_value_auto_sync` (default 0), `home_value_is_manual_override` (default 0),
+  `home_value_last_synced_at`.
+- Partial index `idx_accounts_home_value_autosync` for the cron scan.
+
+`home_value_estimates` (append-only): `id, account_id, user_id, provider,
+value_cents, range_low_cents, range_high_cents, confidence, as_of,
+source('initial'|'auto'|'manual_refresh'), created_at`. Indexed by
+`(account_id, created_at DESC)` and `(user_id, created_at DESC)`.
+
+## Flows
+
+**Preview** — `POST /api/home-value/estimate` `{ line1, city?, state?, postalCode? }`:
+fetches an estimate, persists nothing (so the user sees the number first). Rate
+limited per user + IP (each call costs a lookup).
+
+**Link** — `POST /api/accounts/[id]/home-value` `{ address }`: confirms the
+account is an eligible property, fetches an estimate, persists the encrypted
+address + first `initial` estimate row + the balance, enables auto-sync. 201
+with the link status.
+
+**Status** — `GET /api/accounts/[id]/home-value`: link state + latest estimate.
+
+**Toggle** — `PATCH /api/accounts/[id]/home-value` `{ autoSync?, manualOverride? }`.
+
+**Manual refresh** — `POST /api/accounts/[id]/home-value/sync`: re-estimates now
+(rate limited 5/h per user per account); respects the override.
+
+**Detach** — `DELETE /api/accounts/[id]/home-value`: clears the link (history
+retained); reverts to a plain manual property.
+
+**Monthly auto-refresh** — `POST /api/jobs/home-value-refresh` (MAIN worker,
+bearer `JOBS_TRIGGER_SECRET`), triggered by the consumer's monthly (1st-of-month)
+dispatcher over the `MAIN_APP` service binding. Runs on the MAIN worker because
+the provider/encryption/mutation layers read `process.env` / the OpenNext
+context, which the raw consumer worker doesn't populate. Bounded
+(`HOME_VALUE_REFRESH_BATCH`, default 500), best-effort per item, busts the
+accounts cache for affected users. No-op when the integration is off.
+
+## Cost
+
+One auto refresh per account per month, so monthly spend ≈ auto-sync accounts ×
+`HOME_VALUE_COST_PER_LOOKUP` (default $0.20). The daily cost-alerts cron
+(`checkHomeValueCost`) surfaces account-count tripwires (250/1k/5k) with
+estimated $/mo and per-user outliers (>10 auto-sync properties). Manual refreshes
+add a per-user/account rate-limited amount on top.
+
+## Web ↔ Mobile parity
+
+REST surface is the shared contract (shapes in
+[schemas/api/responses.ts](../schemas/api/responses.ts):
+`homeValueEstimateResponseSchema`, `homeValueLinkResponseSchema` — new fields
+`.optional()`). Stable error codes: `address_not_found`, `invalid_address`,
+`provider_unavailable`, `provider_busy` — never rename.
+
+## Implementing files
+
+- Provider: [lib/home-value/provider.ts](../lib/home-value/provider.ts),
+  [index.ts](../lib/home-value/index.ts),
+  [providers/rentcast.ts](../lib/home-value/providers/rentcast.ts),
+  [http.ts](../lib/home-value/http.ts), [refresh.ts](../lib/home-value/refresh.ts)
+- Mutations: [lib/mutations/home-value.ts](../lib/mutations/home-value.ts)
+- Routes: `app/api/home-value/estimate`, `app/api/accounts/[id]/home-value`
+  (+ `/sync`), `app/api/jobs/home-value-refresh`
+- Cron wiring: [src/workers/queue-consumer.ts](../src/workers/queue-consumer.ts)
+  (monthly dispatcher), cost: [src/workers/cron/cost-alerts.ts](../src/workers/cron/cost-alerts.ts)
+- Migration: [src/db/migrations/0106_home_value_integration.sql](../src/db/migrations/0106_home_value_integration.sql)
+
+## UI
+
+- **Web** — `HomeValuePanel` ([app/(app)/app/accounts/HomeValuePanel.tsx](../app/(app)/app/accounts/HomeValuePanel.tsx))
+  rendered inline under manual property rows in `AccountsManager` (owner-only,
+  gated on `homeValueEnabled`): address entry → preview → link, then value/range,
+  refresh, auto-sync + keep-my-manual-value toggles, stop-tracking. Server
+  Actions in [app/(app)/_actions/home-value.ts](../app/(app)/_actions/home-value.ts).
+- **Mobile** — `HomeValueSection` ([mobile/components/accounts/HomeValueSection.tsx](../mobile/components/accounts/HomeValueSection.tsx))
+  under property rows on the accounts screen; self-fetches link state via
+  `api.accounts.homeValue.get` (404s → renders nothing when the feature is off).
+  Error copy in `mobile/lib/errors/messages.ts`.
+
+## Open items (tracked follow-ups)
+
+- **Per-household link cap** — currently soft (cost-alert outlier detection
+  only); a hard link-time cap is a product decision, deliberately not guessed.
+- **`is_manual_override` auto-set** — editing a linked property's balance via the
+  normal account-edit path could flip the override automatically; today the user
+  toggles "Keep my manual value" explicitly.

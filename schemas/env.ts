@@ -157,6 +157,12 @@ const optionalSchema = z.object({
   PADDLE_CLIENT_TOKEN:                z.string().optional(),
   PADDLE_MONTHLY_PRICE_ID:            z.string().optional(),
   PADDLE_ANNUAL_PRICE_ID:             z.string().optional(),
+  // Compound Plus (upper tier) price ids. Optional + NOT in the launch refine:
+  // Plus is an additive tier that can ship after launch, so prod must boot
+  // without them (a missing Plus price just means no Plus checkout exists yet,
+  // and classifyPaddlePrice can't map a Plus webhook → tier='plus').
+  PADDLE_PLUS_MONTHLY_PRICE_ID:       z.string().optional(),
+  PADDLE_PLUS_ANNUAL_PRICE_ID:        z.string().optional(),
 
   // Compound for Coaches — coach platform plans. Optional so dev/CI runs
   // without them don't fail.
@@ -212,6 +218,31 @@ const optionalSchema = z.object({
     },
     z.string().min(1).optional(),
   ),
+
+  // Home-value integration (net-worth property valuation). All optional /
+  // feature-gated — read directly in code, none required at boot.
+  //   HOME_VALUE_ENABLED  master gate ("true"/"1"/"yes" = on). Off by default
+  //                       so the integration ships dark; flip per-env like the
+  //                       PLAID_*_ENABLED switches.
+  //   HOME_VALUE_PROVIDER which AVM source (default "rentcast"; unknown value
+  //                       throws in getHomeValueProvider() rather than silently
+  //                       mis-valuing). Abstraction point for ATTOM/Zillow later.
+  //   RENTCAST_API_KEY    X-Api-Key for RentCast; unset → estimate calls throw
+  //                       HomeValueError(auth). Self-serve key, free tier
+  //                       (50 calls/mo), paid plans above.
+  //   RENTCAST_API_BASE_URL  override the RentCast base (tests/mocks).
+  //   HOME_VALUE_COST_PER_LOOKUP  est. USD per AVM call, for the cost-alert
+  //                       tripwire (added with the refresh cron). Default in code.
+  HOME_VALUE_ENABLED:           z.string().optional(),
+  HOME_VALUE_PROVIDER:          z.string().optional(),
+  RENTCAST_API_KEY:             z.string().optional(),
+  RENTCAST_API_BASE_URL:        httpsOrLocalhost.optional(),
+  HOME_VALUE_COST_PER_LOOKUP:   z.coerce.number().nonnegative("Must be a non-negative number.").optional(),
+  // Resilience tuning — default in code if absent.
+  HOME_VALUE_REQUEST_TIMEOUT_MS: positiveIntString.optional(),
+  HOME_VALUE_RETRY_MAX:          positiveIntString.optional(),
+  HOME_VALUE_RETRY_BASE_DELAY_MS: positiveIntString.optional(),
+  HOME_VALUE_RETRY_MAX_DELAY_MS: positiveIntString.optional(),
 
   // Monitoring
   SENTRY_DSN:        z.string().optional(),

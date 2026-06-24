@@ -18,7 +18,8 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
-import { unauthorized, notFound } from "@/lib/api-error";
+import { unauthorized, notFound, apiError } from "@/lib/api-error";
+import { isPlusTier, PLUS_REQUIRED_CODE } from "@/lib/billing/tier";
 import { reportPdfKey, reportKey, renderAndStoreReportPdf, monthlyReportSchema } from "@/lib/reports/monthly";
 
 function pdfResponse(body: BodyInit, month: string) {
@@ -42,6 +43,13 @@ export async function GET(
   if (!user) return unauthorized();
 
   const env = await getEnvAsync();
+
+  // Compound Plus gate — the downloadable PDF report is a Plus feature (the
+  // in-app monthly report view stays free).
+  if (!(await isPlusTier(user.id, env))) {
+    return apiError(402, "PDF reports are a Compound Plus feature.", { code: PLUS_REQUIRED_CODE });
+  }
+
   const obj = await env.R2.get(reportPdfKey(user.id, month));
   if (obj) return pdfResponse(obj.body as unknown as BodyInit, month);
 

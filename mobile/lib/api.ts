@@ -74,6 +74,8 @@ import type {
   MonthlyReportsListResponse,
   NetWorthMilestoneResponse,
   NetWorthSnapshotsResponse,
+  HomeValueEstimateResponse,
+  HomeValueLinkResponse,
   NoteSummaryResponse,
   NotificationsResponse,
   SessionBriefResponse,
@@ -331,6 +333,31 @@ export const api = {
      *  deleteAccount action). */
     delete: (id: string) =>
       request<Json>(`/api/accounts/${id}`, { method: "DELETE" }),
+
+    /** Home-value (AVM) controls for a manual PROPERTY account. Gated by
+     *  HOME_VALUE_ENABLED server-side (routes 404 when off). Mirrors the web
+     *  home-value Server Actions; addresses are plain strings (city/state/ZIP
+     *  optional). All amounts integer cents. See specs/home-value-integration.md. */
+    homeValue: {
+      /** Preview an estimate without persisting (so the user sees it first). */
+      preview: (body: { line1: string; city?: string; state?: string; postalCode?: string }) =>
+        request<HomeValueEstimateResponse>("/api/home-value/estimate", { method: "POST", body: body as Json }),
+      /** Current link state + latest estimate for a property account. */
+      get: (accountId: string) =>
+        request<HomeValueLinkResponse>(`/api/accounts/${accountId}/home-value`),
+      /** Link an address: estimate, persist, set balance, enable auto-sync. */
+      link: (accountId: string, body: { line1: string; city?: string; state?: string; postalCode?: string }) =>
+        request<HomeValueLinkResponse>(`/api/accounts/${accountId}/home-value`, { method: "POST", body: body as Json }),
+      /** Toggle auto-sync and/or the keep-my-manual-value override. */
+      update: (accountId: string, body: { autoSync?: boolean; manualOverride?: boolean }) =>
+        request<HomeValueLinkResponse>(`/api/accounts/${accountId}/home-value`, { method: "PATCH", body: body as Json }),
+      /** Detach the link (revert to a plain manual property; history kept). */
+      detach: (accountId: string) =>
+        request<Json>(`/api/accounts/${accountId}/home-value`, { method: "DELETE" }),
+      /** Manually refresh the estimate now (rate-limited; respects override). */
+      refresh: (accountId: string) =>
+        request<Json>(`/api/accounts/${accountId}/home-value/sync`, { method: "POST", body: {} }),
+    },
   },
 
   plaid: {
@@ -1206,17 +1233,16 @@ export const api = {
     },
   },
 
-  billing: {
-    /** Billing-provider customer portal session — open `url` in a system
-     *  browser tab (expo-web-browser), never a WebView. */
-    portalUrl: () => request<{ url: string }>("/api/billing/portal", { method: "POST", body: {} }),
-    /** Switch the consumer plan in place (monthly↔annual) — Paddle's portal
-     *  can't self-serve plan switches. The subscription.updated webhook writes
-     *  the new plan a few seconds later (refetch the gate/boot snapshot after).
-     *  Stable error codes: no_active_subscription | same_plan | price_missing. */
-    changePlan: (plan: "monthly" | "annual") =>
-      request<{ ok: boolean }>("/api/billing/change-plan", { method: "POST", body: { plan } }),
-  },
+  // NOTE: there is intentionally NO billing API surface on mobile (2026-06-24).
+  // Compound subscriptions are purchased/managed on the web only. Apple App
+  // Review 3.1.1/3.1.3 and Google Play Billing forbid selling — or linking out
+  // to an external checkout/portal for — an in-app digital subscription that
+  // isn't sold through native IAP, and we have no native IAP. The app is
+  // login-only past the subscription gate (see app/(app)/_layout.tsx Paywall)
+  // and the subscription settings screen is read-only. Do NOT add checkout /
+  // portal / change-plan calls here or wire a purchase CTA into any screen
+  // without first taking Apple's External Link Account entitlement / Google's
+  // external-offers program (or shipping native IAP).
 
   analytics: {
     event: (event: string, metadata?: Record<string, string>, value?: number) =>

@@ -5,6 +5,8 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { ledgerForUser } from "@/lib/db/ledger";
 import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import { lookupMany } from "@/lib/funds/intelligence";
+import { isPlusTier } from "@/lib/billing/tier";
+import UpgradeToPlus from "@/components/billing/UpgradeToPlus";
 import { RetirementClient, type AccountWithHoldings, type HoldingRow } from "./RetirementClient";
 
 export const metadata: Metadata = {
@@ -39,6 +41,20 @@ export default async function RetirementPage() {
   if (!user) redirect("/login");
 
   const env = await getEnvAsync();
+
+  // Compound Plus gate — investment analysis + retirement projection is a Plus
+  // feature. Render the paywall (and skip the heavy holdings/FMP load) for base.
+  if (!(await isPlusTier(user.id, env))) {
+    return (
+      <div className="py-12">
+        <UpgradeToPlus
+          feature="Retirement & investments"
+          description="Track holdings, analyze allocation and gains, and project your retirement path with Compound Plus."
+        />
+      </div>
+    );
+  }
+
   const scope = await getHouseholdReadScope(user.id, env);
   const acctSc = householdScopeSql(scope, "user_id");
   const holdSc = householdScopeSql(scope, "user_id");

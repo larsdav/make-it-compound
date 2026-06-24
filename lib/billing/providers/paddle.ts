@@ -109,6 +109,14 @@ async function paddleApi<T>(path: string, init?: RequestInit): Promise<T> {
 function paddlePriceEnv(key: BillingPriceRefKey): string | null {
   switch (key.kind) {
     case "consumer":
+      if (key.tier === "plus") {
+        // `|| null` (not ??) so an empty placeholder env before Plus launch
+        // resolves to null → checkout returns billing_unconfigured rather than
+        // creating a checkout against an empty price id.
+        return (key.plan === "monthly"
+          ? process.env.PADDLE_PLUS_MONTHLY_PRICE_ID
+          : process.env.PADDLE_PLUS_ANNUAL_PRICE_ID) || null;
+      }
       return (key.plan === "monthly"
         ? process.env.PADDLE_MONTHLY_PRICE_ID
         : process.env.PADDLE_ANNUAL_PRICE_ID) ?? null;
@@ -123,20 +131,28 @@ function paddlePriceEnv(key: BillingPriceRefKey): string | null {
   }
 }
 
-/** Reverse of the price map — classify a Paddle price id for webhook routing. */
+/** Reverse of the price map — classify a Paddle price id for webhook routing.
+ *  `tier` is the consumer feature tier ('base'|'plus'), orthogonal to `plan`
+ *  (billing cycle). A Plus price id → consumer + tier 'plus'; everything else
+ *  is 'base'. (An empty/unset PADDLE_PLUS_* env never matches a real price id —
+ *  the `!priceRef` guard above is the only empty-string case, and it returns
+ *  early.) */
 function classifyPaddlePrice(priceRef: string | null): {
   productKind: CanonicalSubscriptionData["productKind"];
   plan: string | null;
+  tier: "base" | "plus";
 } {
-  if (!priceRef) return { productKind: "unknown", plan: null };
-  if (priceRef === process.env.PADDLE_MONTHLY_PRICE_ID) return { productKind: "consumer", plan: "monthly" };
-  if (priceRef === process.env.PADDLE_ANNUAL_PRICE_ID)  return { productKind: "consumer", plan: "annual" };
-  if (priceRef === process.env.PADDLE_COACH_STARTER_PRICE_ID) return { productKind: "coach", plan: "starter" };
-  if (priceRef === process.env.PADDLE_COACH_GROWTH_PRICE_ID)  return { productKind: "coach", plan: "growth" };
-  if (priceRef === process.env.PADDLE_COACH_PRO_PRICE_ID)     return { productKind: "coach", plan: "pro" };
+  if (!priceRef) return { productKind: "unknown", plan: null, tier: "base" };
+  if (priceRef === process.env.PADDLE_MONTHLY_PRICE_ID) return { productKind: "consumer", plan: "monthly", tier: "base" };
+  if (priceRef === process.env.PADDLE_ANNUAL_PRICE_ID)  return { productKind: "consumer", plan: "annual",  tier: "base" };
+  if (priceRef === process.env.PADDLE_PLUS_MONTHLY_PRICE_ID) return { productKind: "consumer", plan: "monthly", tier: "plus" };
+  if (priceRef === process.env.PADDLE_PLUS_ANNUAL_PRICE_ID)  return { productKind: "consumer", plan: "annual",  tier: "plus" };
+  if (priceRef === process.env.PADDLE_COACH_STARTER_PRICE_ID) return { productKind: "coach", plan: "starter", tier: "base" };
+  if (priceRef === process.env.PADDLE_COACH_GROWTH_PRICE_ID)  return { productKind: "coach", plan: "growth",  tier: "base" };
+  if (priceRef === process.env.PADDLE_COACH_PRO_PRICE_ID)     return { productKind: "coach", plan: "pro",     tier: "base" };
   // The seat add-on is a coach price but not a PLAN — leave it unknown so
   // primaryPaddlePrice() skips it so the plan item is the one classified.
-  return { productKind: "unknown", plan: null };
+  return { productKind: "unknown", plan: null, tier: "base" };
 }
 
 // ── Webhook signature (Paddle-Signature HMAC) ───────────────────────────────
@@ -229,18 +245,23 @@ function primaryPaddlePrice(sub: PaddleSubscription): string | null {
 
 function toCanonicalSubscription(sub: PaddleSubscription, occurredAt: string): CanonicalSubscriptionData {
   const priceRef = primaryPaddlePrice(sub);
-  const { productKind, plan } = classifyPaddlePrice(priceRef);
+  const { productKind, plan, tier } = classifyPaddlePrice(priceRef);
   const cancelScheduled = sub.scheduled_change?.action === "cancel";
   return {
     productKind,
     priceRef,
     plan,
+    tier,
     status:              paddleStatus(sub.status),
     customerRef:         sub.customer_id,
     subscriptionRef:     sub.id,
     currentPeriodEndsAt: sub.current_billing_period?.ends_at ?? null,
-    // Paddle models trials on the Price, not a top-level trial_end timestamp.
-    trialEndsAt:         null,
+    // During a Paddle trial the subscription status is 'trialing' and its
+    // `current_billing_period.ends_at` IS the trial end (the date the first
+    // real charge happens). For a non-trial sub there's no trial, so null.
+    // (The trial lives on the Paddle Price — card-required, charged at this
+    // date unless cancelled. Card-required trial flow, 2026-06-24.)
+    trialEndsAt:         sub.status === "trialing" ? (sub.current_billing_period?.ends_at ?? null) : null,
     cancelledAt:         sub.status === "canceled" ? occurredAt : null,
     cancelAtPeriodEnd:   cancelScheduled,
     cancelAt:            cancelScheduled ? sub.scheduled_change?.effective_at ?? null : null,

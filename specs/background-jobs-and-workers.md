@@ -33,6 +33,14 @@ runs off the request path so user requests never block.
   `transactions_sync_queue` D1 table for stuck/stale jobs. It is bearer-gated by
   `JOBS_TRIGGER_SECRET` (set on BOTH workers; consumer calls the main worker's
   reconcile route via the `MAIN_APP`/`MAIN_APP` service binding).
+  - **Stale-item re-enqueue backs off for no-cursor items (2026-06-24, cost).**
+    `reconcileStaleItems` re-pulls active items past a staleness threshold, but a
+    cursor-less item re-runs `initialSync` (the full 24-month `/transactions/get`
+    + Enrich). To stop a genuinely-stuck item re-pulling the whole history every
+    6h: never-synced items (`last_synced_at IS NULL`) keep the prompt 6h backstop,
+    healthy items (cursor present) use 6h, but an item that ATTEMPTED a sync
+    (stamped) yet still has `cursor IS NULL` backs off to 24h
+    (`STALE_NO_CURSOR_THRESHOLD_MIN`).
 - **The Plaid webhook-silence alert is production-only.** `checkPlaidWebhookSilence`
   (in `lib/queue/reconciliation.ts`, run by the every-30-min reconcile cron) emails
   `ADMIN_ALERT_EMAIL` when no Plaid webhook has landed in `WEBHOOK_SILENCE_THRESHOLD_MIN`
@@ -53,6 +61,18 @@ runs off the request path so user requests never block.
 ### Consumer worker (`wrangler.consumer.jsonc`)
 - `src/workers/queue-consumer.ts` — drains `PLAID_QUEUE` (sync + auto-categorize)
   and the email queue. Wrapped in `@sentry/cloudflare withSentry`.
+  - **Email-send dedup + frequency cap (2026-06-24, cost).** The deferrable
+    mail path is at-least-once (Queue `message.retry`), and the dedup
+    `notification_log` row is written by the PRODUCER before enqueue — so a
+    retry after a successful-but-unobserved send used to re-send. `sendQueuedEmail`
+    now passes a deterministic Resend `Idempotency-Key` (`<type>:<recipient>:<disc>`,
+    Resend dedups for 24h), so a retry is a no-op. It also enforces a per-recipient
+    daily ceiling on NON-transactional mail (`MARKETING_DAILY_CAP` = 3, KV counter
+    `email_daily:<recipient>:<day>`) — caps fan-out/activity storms and protects
+    deliverability; transactional lifecycle notices are exempt. The Resend plan
+    limit + 95% kill switch are single-sourced in
+    [lib/email/plan-limit.ts](../lib/email/plan-limit.ts) (shared with the
+    cost-alert cron's 80% warning).
 - `src/workers/notification-hub.ts` — `NotificationHub` Durable Object (one per
   user). See [notifications-and-realtime.md](notifications-and-realtime.md).
 - `src/workers/push-delivery.ts` — native push dispatch.
@@ -66,7 +86,28 @@ runs off the request path so user requests never block.
   retention sweeps, `checkD1Sizes`, Plaid orphan detection,
   `notifyCoachesWithoutSubscription`, cost checks. (One pass, no separate retention
   worker.)
-- `cost-alerts.ts` — `checkCostThresholds`, `checkHouseholdPlaidCost`,
+  - **D1 ANALYZE is targeted + tiered (2026-06-24, cost).** A whole-DB `ANALYZE;`
+    re-samples every index on every table and D1 won't authorize
+    `PRAGMA analysis_limit` to cap it, so `refreshD1QueryPlanner` now ANALYZEs
+    specific tables: core (full, bounded) + `webhook_events` WEEKLY; the
+    unbounded giants `transactions` (ledger) + `audit_log` (audit) MONTHLY (first
+    Sunday); cache/sessions/notifs are SKIPPED (churny, planner-insensitive).
+  - **The archive backlog `COUNT(*)` is skipped in steady state (2026-06-24).**
+    `archiveOldTransactions` only runs the unbounded GROUP-BY count when the
+    candidate scan hit the cap (`groups.length >= TRANSACTION_ARCHIVE_MAX_GROUPS`);
+    otherwise that scan already saw the whole backlog and remaining is derived.
+- `cost-alerts.ts` — `checkCostThresholds`, `checkHouseholdPlaidCost`
+  (count-based >20/household early warning), `checkHouseholdMargin` (2026-06-24,
+  **margin-based**: estimates each household's Plaid $/mo from its product mix —
+  base + recurring on every account, + investments on investment accounts — and
+  alerts on households whose cost reaches their net subscription revenue, i.e.
+  the ones actually LOSING money, not just the big ones; cost model + net-revenue
+  denominator overridable via `PLAID_COST_PER_ACCOUNT`/`NET_REVENUE_PER_SUB_USD`),
+  `detectZeroAccountItems` (subscription-agnostic daily sweep for active Plaid
+  Items with zero accounts — re-link zombie husks billed for nothing, files them
+  into `plaid_orphaned_items` status `'zero_accounts'`; closes the gap where the
+  orphan detector only caught cancelled users — see
+  [plaid-integration.md](plaid-integration.md)),
   `checkArchiveStall` (alerts when the nightly ledger archive stalls 2+
   nights against a backlog, or its `metrics:archiveHealth` KV record goes
   48h+ stale — a stalled archive otherwise looks like organic ledger growth),
@@ -99,6 +140,16 @@ runs off the request path so user requests never block.
   Rendering: Edit) on the consumer worker; when unset the PDF is skipped and the
   JSON + email still deliver. PDF presence is tracked separately from the JSON so a
   retry can backfill it.
+  - **PDF render is gated on 30-day activity, lazy for everyone else
+    (2026-06-24, cost).** Browser Rendering is the most expensive per-op CF
+    service — a full Chromium render — so the cron eagerly renders the PDF ONLY
+    for recently-active users (`isRecentlyActive`, the same gate the AI
+    narrative uses); the bulk of the monthly fan-out fires no render on the 1st.
+    Inactive users get the PDF rendered LAZILY on first download:
+    `/api/reports/monthly/[month]/pdf` reads the stored report JSON, renders +
+    caches to R2 on miss, and serves it (shared helper
+    `renderAndStoreReportPdf` in [lib/reports/monthly.ts](../lib/reports/monthly.ts)).
+    An inactive user who never downloads costs nothing.
   - **Forward-looking "safe to spend this month" rides INSIDE the report —
     there is no separate 1st-of-month job.** `assembleMonthlyReport` sets
     `safeToSpendCents = max(0, declared monthly income − non-stale recurring
@@ -110,6 +161,21 @@ runs off the request path so user requests never block.
 - `trial-emails.ts`, `stale-items.ts`, `meeting-cadence.ts`, `wins.ts`,
   `enrich-drain.ts` (≤250/day), `fund-metrics-drain.ts`, `audit-integrity.ts`,
   `heartbeat.ts`, `alert-email.ts`.
+- `dormant-accounts.ts` — `runDormantAccountSweep`, weekly (Monday 09:00 UTC,
+  alongside stale-items). Targets a DISTINCT dormancy signal: Plaid Items stuck
+  in `needs_reauth` >90d (`requires_reauth_at`) owned by an ACTIVE/trialing
+  subscriber — a long-broken connection that bills per account but yields no
+  fresh data (orthogonal to the reaper = churned users, stale-items = inactive
+  users, orphan/zombie detectors = cancelled-user / zero-account husks). Uses
+  `status`+`requires_reauth_at` (both in compound-core) so detection is one
+  indexed read — never a cross-shard ledger query, and a HEALTHY quiet account
+  (`status='active'`) is never touched. **DETECT-ONLY by default** — surfaces
+  candidates to `plaid_orphaned_items` (status `'dormant_reauth'`) for admin
+  review; `PLAID_DORMANT_PRUNE_ENABLED='true'` ADDS a one-time user
+  reconnect-warning email (KV-deduped, 14d grace, reuses `bank_disconnect_warning`).
+  The actual disconnect stays admin-confirmed via /admin/orphaned-items (revoke
+  needs `getEnvAsync` on the MAIN worker — same constraint as the reaper), per
+  the established "we do NOT auto-revoke" rule.
 - `winback.ts` — `runWinbackCron`, daily in the 09:00 UTC dispatcher (Gap 5):
   re-engagement emails to paid-then-cancelled consumers at +1d ("Your Compound
   setup is saved"), +7d (AI-personalized check-in — one positive observation

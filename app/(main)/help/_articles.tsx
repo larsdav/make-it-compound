@@ -372,10 +372,11 @@ export const ARTICLES: HelpArticle[] = [
         </p>
         <h3>The Free Trial</h3>
         <p>
-          Every new account gets a {TRIAL_DAYS}-day free trial automatically — no credit
-          card required to start. The trial gives you full access to every
+          New accounts start a {TRIAL_DAYS}-day free trial at checkout — a card is
+          required to start, but you&apos;re not charged until the trial ends, and you
+          can cancel anytime before then. The trial gives you full access to every
           feature. We&apos;ll send a reminder a few days before it ends so you
-          can decide whether to subscribe.
+          can decide whether to stay subscribed.
         </p>
         <h3>Plans</h3>
         <p>

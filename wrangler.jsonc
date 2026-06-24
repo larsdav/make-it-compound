@@ -277,12 +277,14 @@
 		// account BALANCE renders today; synced holdings detail has no surface yet.
 		"PLAID_INVESTMENTS_ENABLED": "true",
 		// Plaid Recurring Transactions stream sync (lib/plaid/recurring.ts).
-		// OFF: the recurring product adds ~$0.15 per connected account/mo on top
-		// of the transactions base, and only AUGMENTS the heuristic bill detector
-		// in lib/recurring.ts — not worth +50%/account at scale. Flip to "true"
-		// to re-enable (the choke point is syncRecurringStreams). Must match the
-		// value on the consumer worker (wrangler.consumer.jsonc).
-		"PLAID_RECURRING_ENABLED": "false",
+		// ON: adds ~$0.15 per connected account/mo on top of transactions, but
+		// enriches bill detection — early new-subscription detection, exact
+		// next-charge dates/amounts, cross-bank patterns, "looks cancelled"
+		// signals (the heuristic in lib/recurring.ts is the fallback). Worth it
+		// at current scale; the gate (choke point: syncRecurringStreams) lets you
+		// kill it instantly if per-account cost grows. Must match the consumer
+		// worker (wrangler.consumer.jsonc).
+		"PLAID_RECURRING_ENABLED": "true",
 		"NEXT_PUBLIC_R2_PUBLIC_URL": "https://assets.makeitcompound.com",
 		// Paddle price IDs (LIVE). Not secret — price IDs are exposed
 		// client-side at checkout anyway, so they live here as plaintext for
@@ -299,6 +301,9 @@
 		"PADDLE_COACH_PRO_PRICE_ID":     "pri_01kvb17wxjf59eg7ny12fmeg34",
 		"PADDLE_MONTHLY_PRICE_ID":       "pri_01kvb177edehytz7evq40dz34b",
 		"PADDLE_ANNUAL_PRICE_ID":        "pri_01kvb16mrxdf2s47gz6mvbqrw3",
+		// Compound Plus (upper tier) — LIVE price ids (created 2026-06-24).
+		"PADDLE_PLUS_MONTHLY_PRICE_ID":  "pri_01kvx3j2bktayfyrryk7fky607",
+		"PADDLE_PLUS_ANNUAL_PRICE_ID":   "pri_01kvx3k0ebxprhh2vt2cpejqmt",
 		"PADDLE_COACH_SEAT_PRICE_ID":    "pri_01kvb11hwbe0583h18b4s3whnh",
 		"RESEND_FROM_EMAIL": "noreply@makeitcompound.com"
 	},
@@ -489,6 +494,9 @@
 				"PADDLE_COACH_PRO_PRICE_ID":     "pri_01kv6ext6xxpr4dtgw9w1cdtxg",
 				"PADDLE_MONTHLY_PRICE_ID":       "pri_01kv6ezmbc1aqyyhzmt14t10sb",
 				"PADDLE_ANNUAL_PRICE_ID":        "pri_01kv6f0hf7vh10jw0rc48s3cgz",
+				// Compound Plus (SANDBOX) — created 2026-06-24.
+				"PADDLE_PLUS_MONTHLY_PRICE_ID":  "pri_01kvx4jy40vd4sdvhx6yd864be",
+				"PADDLE_PLUS_ANNUAL_PRICE_ID":   "pri_01kvx4kysxg2wpqfsss2wd44d0",
 				"PADDLE_COACH_SEAT_PRICE_ID":    "pri_01kv6f9mdph1hhc1a1gzt4wcpf",
 				"RESEND_FROM_EMAIL": "noreply@makeitcompound.com"
 			}

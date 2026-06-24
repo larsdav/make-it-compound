@@ -1,49 +1,57 @@
 import { useEffect, useState } from "react";
 import { Text, View } from "react-native";
 import { Redirect, Tabs } from "expo-router";
-import * as WebBrowser from "expo-web-browser";
 import { useSession } from "../../hooks/useSession";
 import { useCurrentUser } from "../../hooks/useCurrentUser";
 import { useRealtime } from "../../hooks/useRealtime";
 import { useAuthStore } from "../../stores/auth";
 import { registerForPushNotifications } from "../../lib/push";
-import { messageForError } from "../../lib/errors/messages";
-import { api } from "../../lib/api";
 import { TabBar } from "../../components/layout/TabBar";
 import { Screen } from "../../components/layout/Screen";
 import { LegalReacceptScreen } from "../../components/LegalReacceptScreen";
 import { BootErrorScreen } from "../../components/BootErrorScreen";
-import { Button, Skeleton, useToast } from "../../components/ui";
+import { Button, Skeleton } from "../../components/ui";
 
 /** Subscription gate wall — boot's `gate` is the same server-side answer the
- *  web middleware enforces; mobile must not render product data past it. */
-function Paywall({ reason }: { reason: string | null }) {
-  const toast = useToast();
+ *  web middleware enforces; mobile must not render product data past it.
+ *
+ *  STORE-SAFE / login-only by design (2026-06-24): the app does NOT sell or
+ *  start a subscription in-app and shows NO tappable purchase/checkout link.
+ *  Apple App Review 3.1.1/3.1.3 and Google Play Billing both forbid sending
+ *  users to an external web checkout for an in-app digital subscription, and
+ *  we have no native IAP. So Compound subscriptions are purchased/managed on
+ *  the web (makeitcompound.com); the app is login-only past this wall and the
+ *  domain is shown as plain text, never a button that opens checkout. The
+ *  `no_subscription` reason is a brand-new user who hasn't started the
+ *  card-required trial on the web yet; past_due/cancelled point at web account
+ *  management the same way. (If we later take Apple's External Link Account
+ *  entitlement / Google's external-offers program, this is where a single
+ *  disclosed link would go.) */
+function Paywall({ reason, isCoach = false }: { reason: string | null; isCoach?: boolean }) {
   const signOut = useAuthStore((s) => s.signOut);
 
-  const openPortal = async () => {
-    try {
-      const { url } = await api.billing.portalUrl();
-      await WebBrowser.openBrowserAsync(url);
-    } catch (err) {
-      toast.show({ message: messageForError(err), variant: "error" });
-    }
-  };
+  // A brand-new consumer who hasn't started the web trial yet (vs. a lapsed
+  // sub). Coaches manage billing on the web regardless.
+  const needsTrial = reason === "no_subscription" && !isCoach;
 
   return (
     <Screen>
       <View className="flex-1 justify-center px-6">
-        <Text className="text-5xl">🔒</Text>
+        <Text className="text-5xl">{needsTrial ? "🌱" : "🔒"}</Text>
         <Text className="mt-4 font-sans text-2xl font-bold text-foreground">
-          Your subscription needs attention
+          {needsTrial ? "Finish setting up on the web" : "Your subscription needs attention"}
         </Text>
         <Text className="mt-2 font-sans text-base text-muted-foreground">
-          {reason === "past_due"
-            ? "Your last payment didn't go through. Update your payment method to get back in."
-            : "An active subscription is required to use Compound. Manage your plan to continue."}
+          {needsTrial
+            ? "Compound subscriptions are managed on our website. Start your free trial at makeitcompound.com, then come back here and sign in to get going."
+            : reason === "past_due"
+              ? "Your last payment didn't go through. Update your payment method at makeitcompound.com, then return here."
+              : "An active subscription is required to use Compound. Manage your plan at makeitcompound.com, then return here."}
+        </Text>
+        <Text className="mt-4 font-sans text-base font-semibold text-foreground">
+          makeitcompound.com
         </Text>
         <View className="mt-6 gap-3">
-          <Button onPress={() => void openPortal()}>Manage subscription</Button>
           <Button variant="ghost" onPress={() => void signOut()}>
             Sign out
           </Button>
@@ -68,7 +76,7 @@ function BootSkeleton() {
 
 export default function AppLayout() {
   const { session, isInitialized, isCoach, mfaRequired, mfaEnrollRequired } = useSession();
-  const { profile, gate, staleLegalDocs, isLoading, isBootError, refetch } = useCurrentUser();
+  const { profile, gate, gateReason, staleLegalDocs, isLoading, isBootError, refetch } = useCurrentUser();
   const [pushRegistered, setPushRegistered] = useState(false);
 
   // Register the native push token once per signed-in launch.
@@ -109,19 +117,23 @@ export default function AppLayout() {
     return <LegalReacceptScreen staleDocs={staleLegalDocs} />;
   }
 
-  // New users finish onboarding before anything else — but coaches skip the
-  // CONSUMER wizard, mirroring the web middleware's coach bypass
-  // (middleware.ts "Onboarding gate"). Mobile has no /coach/onboarding
-  // plan-selection route, so an un-onboarded coach falls through to the
-  // subscription gate below (lapsed → Paywall) and the coach zone's own
-  // banner, never the consumer onboarding flow — which would force a coach
-  // through a completed-budget loop (2026-06-17 trapped-coach incident).
-  if (profile && profile.onboardingCompletedAt === null && !isCoach) {
-    return <Redirect href="/onboarding/welcome" />;
+  // Subscription gate FIRST — "card before onboarding" (2026-06-24): the trial
+  // is card-required, so a no-sub consumer hits the start-trial Paywall before
+  // the wizard, mirroring the web middleware (which now runs its sub-gate ahead
+  // of the onboarding redirect). The Paywall branches on `gateReason`
+  // (no_subscription → start trial; past_due/cancelled → manage). Applies to
+  // coaches too (a lapsed coach sub → Paywall), but the consumer start-trial
+  // CTA is suppressed for them (`isCoach`) — coaches manage billing on web.
+  if (gate !== null && gate !== "allow") {
+    return <Paywall reason={gateReason} isCoach={isCoach} />;
   }
 
-  if (gate !== null && gate !== "allow") {
-    return <Paywall reason={gate === "block" ? "blocked" : "past_due"} />;
+  // New users finish onboarding next (consumers only; coaches skip the wizard,
+  // mirroring the web coach bypass — Mobile has no /coach/onboarding route, so
+  // an un-onboarded coach falls through to their zone + banner, never the
+  // consumer onboarding flow; 2026-06-17 trapped-coach incident).
+  if (profile && profile.onboardingCompletedAt === null && !isCoach) {
+    return <Redirect href="/onboarding/welcome" />;
   }
 
   return (

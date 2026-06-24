@@ -87,7 +87,7 @@ function buildRequest(headers: Record<string, string> = {}) {
 
 function sub(overrides: Partial<CanonicalSubscriptionData> = {}): CanonicalSubscriptionData {
   return {
-    productKind: "consumer", priceRef: "pri_x", plan: "monthly", status: "active",
+    productKind: "consumer", priceRef: "pri_x", plan: "monthly", tier: "base", status: "active",
     customerRef: "cus_consumer", subscriptionRef: "sub_consumer",
     currentPeriodEndsAt: "2026-07-15T00:00:00.000Z", trialEndsAt: null, cancelledAt: null,
     cancelAtPeriodEnd: false, cancelAt: null, metadata: {}, ...overrides,
@@ -169,11 +169,27 @@ describe("POST /api/webhooks/paddle", () => {
     expect(res.status).toBe(200);
     const upsert = coreLog.find((r) => r.sql.includes("INSERT INTO subscriptions"));
     expect(upsert).toBeDefined();
+    // Bind order: id, user_id, customer_ref, sub_ref, plan, plan_tier, status, …
     expect(upsert!.binds[2]).toBe("cus_consumer");
     expect(upsert!.binds[3]).toBe("sub_consumer");
     expect(upsert!.binds[4]).toBe("monthly");
-    expect(upsert!.binds[5]).toBe("trialing");
+    expect(upsert!.binds[5]).toBe("base");      // default tier
+    expect(upsert!.binds[6]).toBe("trialing");  // status
     expect(coreLog.find((r) => r.sql.includes("INSERT INTO coach_subscriptions"))).toBeUndefined();
+  });
+
+  it("persists plan_tier='plus' when the canonical subscription is the Plus tier", async () => {
+    const coreLog = instrumentCore();
+    instrumentAudit();
+    parseWebhook.mockResolvedValue({ ...base("subscription.created"), kind: "subscription_upsert", created: true,
+      subscription: sub({ status: "active", plan: "annual", tier: "plus" }) } as CanonicalBillingEvent);
+    const res = await post();
+    expect(res.status).toBe(200);
+    const upsert = coreLog.find((r) => r.sql.includes("INSERT INTO subscriptions"));
+    expect(upsert).toBeDefined();
+    expect(upsert!.sql).toContain("plan_tier");
+    expect(upsert!.binds[4]).toBe("annual");
+    expect(upsert!.binds[5]).toBe("plus");      // tier persisted
   });
 
   it("routes a coach subscription to coach_subscriptions, never subscriptions", async () => {
@@ -219,8 +235,10 @@ describe("POST /api/webhooks/paddle", () => {
     const res = await post();
     expect(res.status).toBe(200);
     const upsert = coreLog.find((r) => r.sql.includes("INSERT INTO subscriptions"));
-    expect(upsert!.binds[9]).toBe(1);
-    expect(upsert!.binds[10]).not.toBeNull();
+    // plan_tier inserted at bind[5] shifts the tail by one:
+    // cancel_at_period_end → bind[10], cancel_at → bind[11].
+    expect(upsert!.binds[10]).toBe(1);
+    expect(upsert!.binds[11]).not.toBeNull();
     expect(notify).toHaveBeenCalledTimes(1);
     const arg = notify.mock.calls[0][0] as { userId: string; type: string; metadata?: { kind?: string } };
     expect(arg.userId).toBe("admin-1");

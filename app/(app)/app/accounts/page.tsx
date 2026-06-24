@@ -13,6 +13,7 @@ import Card from "@/components/ui/Card";
 import { fmtCents, fmtCentsShort, fmtDelta } from "@/lib/format";
 import { Sparkline } from "@/components/app/Sparkline";
 import { isAssetAccount, isLiabilityAccount } from "@/schemas/domain/account";
+import { isHomeValueEnabled } from "@/lib/home-value";
 
 export const metadata: Metadata = {
   title: "Accounts",
@@ -31,6 +32,10 @@ interface AccountRow {
   available_balance_cents: number | null;
   is_manual: number;
   plaid_item_id: string | null;
+  home_value_provider: string | null;
+  home_value_auto_sync: number;
+  home_value_is_manual_override: number;
+  home_value_last_synced_at: string | null;
 }
 
 interface PlaidItemRow {
@@ -85,7 +90,8 @@ export default async function AccountsPage() {
         // math). Manual accounts (plaid_item_id IS NULL) are always shown.
         `SELECT id, user_id, name, mask, type, subtype, institution_name,
                 current_balance_cents, available_balance_cents, is_manual,
-                plaid_item_id
+                plaid_item_id, home_value_provider, home_value_auto_sync,
+                home_value_is_manual_override, home_value_last_synced_at
          FROM accounts
          WHERE ${accountsScope.whereClause}
            AND (
@@ -155,12 +161,56 @@ export default async function AccountsPage() {
     plaidItemMap.set(it.id, { last_synced_at: it.last_synced_at, status: it.status });
   }
 
+  // Latest AVM estimate per linked property account (for the range + as-of the
+  // home-value panel renders). Only when the integration is on and there are
+  // linked properties — a small, bounded set.
+  const hvEnabled = isHomeValueEnabled();
+  const linkedPropertyIds = hvEnabled
+    ? accounts.filter((a) => a.home_value_provider != null).map((a) => a.id)
+    : [];
+  const latestEstimateByAccount = new Map<
+    string,
+    { valueCents: number; rangeLowCents: number | null; rangeHighCents: number | null; asOf: string }
+  >();
+  if (linkedPropertyIds.length > 0) {
+    const ph = linkedPropertyIds.map(() => "?").join(",");
+    const { results: estRows } = await env.DB_CORE
+      .prepare(
+        `SELECT account_id, value_cents, range_low_cents, range_high_cents, as_of
+         FROM home_value_estimates
+         WHERE account_id IN (${ph})
+         ORDER BY created_at DESC`,
+      )
+      .bind(...linkedPropertyIds)
+      .all<{ account_id: string; value_cents: number; range_low_cents: number | null; range_high_cents: number | null; as_of: string }>();
+    // First row per account is the newest (ordered DESC).
+    for (const r of estRows ?? []) {
+      if (!latestEstimateByAccount.has(r.account_id)) {
+        latestEstimateByAccount.set(r.account_id, {
+          valueCents: r.value_cents,
+          rangeLowCents: r.range_low_cents,
+          rangeHighCents: r.range_high_cents,
+          asOf: r.as_of,
+        });
+      }
+    }
+  }
+
   const list = accounts.map((a) => ({
     ...a,
     is_manual: a.is_manual === 1,
     mask: a.mask ? decryptAccountMask(a.mask) : null,
     sparkline: balanceSeries(a.id, a.current_balance_cents),
     last_synced_at: a.plaid_item_id ? plaidItemMap.get(a.plaid_item_id)?.last_synced_at ?? null : null,
+    homeValue: a.home_value_provider
+      ? {
+          provider: a.home_value_provider,
+          autoSync: a.home_value_auto_sync === 1,
+          isManualOverride: a.home_value_is_manual_override === 1,
+          lastSyncedAt: a.home_value_last_synced_at,
+          latestEstimate: latestEstimateByAccount.get(a.id) ?? null,
+        }
+      : null,
   }));
   const totalAssets = list.filter(a => isAssetAccount(a.type, a.subtype)).reduce((s, a) => s + a.current_balance_cents, 0);
   const totalDebt   = list.filter(a => isLiabilityAccount(a.type)).reduce((s, a) => s + Math.abs(a.current_balance_cents), 0);
@@ -231,6 +281,7 @@ export default async function AccountsPage() {
         plaidItems={plaidItems ?? []}
         currentUserId={user.id}
         memberNames={memberNames}
+        homeValueEnabled={hvEnabled}
       />
     </PageShell>
   );

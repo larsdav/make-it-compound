@@ -8,6 +8,7 @@ export * from "./_actions/budget";
 export * from "./_actions/goals";
 export * from "./_actions/debts";
 export * from "./_actions/accounts";
+export * from "./_actions/home-value";
 export * from "./_actions/transactions";
 export * from "./_actions/categories";
 export * from "./_actions/coach";

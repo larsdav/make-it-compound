@@ -10,7 +10,7 @@ export const metadata: Metadata = {
     "How Make It Compound collects, uses, and protects your personal information — including financial data in the client portal.",
 };
 
-const LAST_UPDATED = "June 17, 2026";
+const LAST_UPDATED = "June 24, 2026";
 const CONTACT_EMAIL = "hello@makeitcompound.com";
 
 export default function Privacy() {
@@ -135,8 +135,8 @@ export default function Privacy() {
                 retention.
               </li>
               <li>
-                <strong>Household data</strong> — If you invite a partner or
-                family member to share your budget (up to six people per
+                <strong>Household data</strong> — If you invite a partner to
+                share your budget (currently up to one additional member per
                 household), we store the email address you invite and record
                 the household relationship for both the owner and each member.
                 What household members can see is described in Section 4.

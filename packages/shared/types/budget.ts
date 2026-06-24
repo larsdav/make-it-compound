@@ -37,6 +37,9 @@ export type {
   MonthlyReportsListResponse,
   NetWorthMilestoneResponse,
   NetWorthSnapshotsResponse,
+  // Home-value (AVM) property valuation — 2026-06-24
+  HomeValueEstimateResponse,
+  HomeValueLinkResponse,
   SpendingInsightResponse as SpendingInsight,
   SpendingInsightsResponse,
   MobileDashboardAccount,

@@ -149,9 +149,14 @@ broken items are surfaced for manual re-auth rather than auto-revoked.
   accounts (a partial-overlap re-link). Best-effort: a revoke failure leaves the
   husk for the admin orphaned-items sweep; it never blocks the link. Before this
   fix a user who retried Link N times accumulated N−1 zombie Items (the admin
-  active-Item count diverged from the accounts the user actually saw). Neither
-  the stale-items nor cost-alerts detector catches these — both gate on
-  inactive/cancelled users, and the owner here is active and subscribed.
+  active-Item count diverged from the accounts the user actually saw).
+  - **Zero-account zombie sweep (2026-06-24).** If that best-effort revoke
+    fails, the husk would previously go unmonitored for an ACTIVE, subscribed
+    owner (the stale-items + orphan detectors only gate on inactive/cancelled
+    users). `detectZeroAccountItems` in [cost-alerts.ts](../src/workers/cron/cost-alerts.ts)
+    now closes the gap: a subscription-agnostic daily sweep for `status='active'`
+    Items with `NOT EXISTS` accounts, filing each into `plaid_orphaned_items`
+    (status `'zero_accounts'`) for the admin revoke UI and alerting on new ones.
 
 ### Revocation (`lib/plaid/revoke.ts` → `revokeAllUserPlaidItems`)
 Called from: the billing webhook's `subscription_deleted` handler (inline fast
@@ -206,10 +211,55 @@ entitlement-lapsed users.
   Plaid's external `item_id`, `cost-alerts.ts` the internal `id` (normalized to
   `item_id` 2026-06-17 for new rows) — so the revoke matches a candidate on
   EITHER column.
-- **Recurring streams** ($0.15/account) are merged into heuristic bill detection
-  via `lib/recurring.ts enrichBillsWithPlaidStreams` — they augment, not replace,
-  the heuristics. Webhook: `RECURRING_TRANSACTIONS:DEFAULT_UPDATE/HISTORICAL_UPDATE`
-  → `lib/plaid/recurring.ts syncRecurringStreams`.
+- **Recurring streams** ($0.15/account, ON TOP of transactions) are merged into
+  heuristic bill detection via `lib/recurring.ts enrichBillsWithPlaidStreams` —
+  they augment, not replace, the heuristics. Webhook:
+  `RECURRING_TRANSACTIONS:DEFAULT_UPDATE/HISTORICAL_UPDATE` →
+  `lib/plaid/recurring.ts syncRecurringStreams`.
+  - **Gated by `PLAID_RECURRING_ENABLED` (2026-06-24). PROD=true, dev=false.**
+    The gate is the first thing `syncRecurringStreams` checks, so when off the
+    recurring product is never initialized (no `/transactions/recurring/get`
+    call) and Plaid never fires the webhook or bills for it. The flag was
+    documented since migration 0062 but was never actually CHECKED — the product
+    billed unconditionally with NO off-switch until the real gate landed. It runs
+    ON in prod (the enrichment is worth $0.15/account at current scale); the gate
+    is the kill switch if per-account cost grows — flip BOTH `wrangler.jsonc` +
+    `wrangler.consumer.jsonc` together.
+- **Per-household connected-account cap (2026-06-24).** `/api/plaid/exchange`
+  hard-caps total connected accounts per household at `PLAID_MAX_HOUSEHOLD_ACCOUNTS`
+  (default 30) BEFORE persisting a new Item — net-new (non-repointed) accounts
+  past the cap return 403 `account_cap_reached` and the live Item is released at
+  Plaid (no orphan). A household bundles ≤6 people on one sub but bills per
+  connected account, so this is the hard stop the cost-alert email (>20/household)
+  only warns about. Best-effort: a count failure never blocks a legit link.
+- **Cross-member household de-duplication (2026-06-24).** A household shares a
+  unioned read scope, so once one member connects an account every member
+  already SEES it (accounts page + dashboard query `user_id IN (members)`).
+  `/api/plaid/exchange` therefore detects when an incoming link **fully**
+  duplicates a household member's existing connection — same `institution_id` +
+  decrypted `mask` on a non-`disconnected` item (masks are non-deterministically
+  encrypted, so it decrypts the other members' rows in memory, same as the
+  within-user repoint map) — and **soft-blocks** it: the live Item is released at
+  Plaid (no orphan, no billing) and the route returns `409 household_duplicate`
+  with `{ duplicate: { institutionName, ownerName, accounts:[{name,mask}] } }`.
+  The client (web `PlaidLinkButton` dialog; mobile ActionSheet / onboarding
+  `Alert`) prompts "skip — it's already shared" (default) vs. "Connect anyway",
+  which re-exchanges with `confirmDuplicate: true` to bypass. **Only the
+  all-overlap case blocks** — a member adding a genuinely new account at the same
+  bank (partial overlap) proceeds. This prevents both the redundant per-account
+  Plaid cost AND the transaction double-count in household aggregates. The shared
+  view is read-scope-dependent (it disappears if the owning member disconnects or
+  leaves the household) — the prompt copy says so; we never auto-heal that.
+  Best-effort: any failure in the check proceeds with the link.
+  - **Pre-existing duplicates** (both connected before this shipped, or via
+    "Connect anyway") are surfaced by `detectHouseholdDuplicateAccounts` in
+    [cost-alerts.ts](../src/workers/cron/cost-alerts.ts): a daily sweep groups
+    every household's connected accounts by institution + decrypted mask, and
+    files the LATER member's Item into `plaid_orphaned_items`
+    (`subscription_status = 'household_duplicate'`) for the admin revoke UI,
+    alerting on new ones. **Never auto-revoked** — picking the wrong side deletes
+    the member who relies on the connection, and an Item may also own
+    non-duplicate accounts. Pure grouping core: `householdDuplicateItemsToFlag`.
 - **Investments Transactions is NOT wired** (TODO in `lib/plaid/investments.ts`).
   Holdings ($0.18/account) is gated by `PLAID_INVESTMENTS_ENABLED` via
   `additional_consented_products`.

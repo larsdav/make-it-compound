@@ -4,7 +4,7 @@ import { useLocalSearchParams } from "expo-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
 import { formatCurrency, type Account } from "@compound/shared";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { queryKeys } from "@/constants/queryKeys";
 import { queryClient } from "@/lib/queryClient";
 import { usePlaidLink } from "@/hooks/usePlaidLink";
@@ -24,6 +24,7 @@ import {
   type AccountHealth,
 } from "@/components/ui";
 import { AccountsSkeleton } from "@/components/skeletons";
+import { HomeValueSection } from "@/components/accounts/HomeValueSection";
 import { colors } from "@/constants/colors";
 import { MIN_TOUCH_TARGET } from "@/constants/spacing";
 
@@ -139,6 +140,13 @@ export default function AccountsScreen() {
   const { openPlaidLink, isOpening } = usePlaidLink();
   const [showFidelityNote, setShowFidelityNote] = useState(false);
   const [disconnectTarget, setDisconnectTarget] = useState<{ itemId: string; name: string } | null>(null);
+  // Cross-member household-duplicate soft-block (409 household_duplicate).
+  const [dupPrompt, setDupPrompt] = useState<{
+    ownerName: string;
+    institutionName: string | null;
+    publicToken: string;
+    institutionId: string | null;
+  } | null>(null);
 
   // Add / edit sheet state
   const [formOpen, setFormOpen] = useState(false);
@@ -207,23 +215,51 @@ export default function AccountsScreen() {
     [toast],
   );
 
+  // Exchange the public token. On a 409 household_duplicate (a household member
+  // already connected this exact account) open a confirm prompt instead of
+  // erroring — the user can skip (it's already in their shared view) or
+  // "Connect anyway", which re-exchanges with confirmDuplicate=true.
+  const runExchange = useCallback(
+    async (publicToken: string, institutionId: string | null, confirmDuplicate: boolean) => {
+      try {
+        await api.plaid.exchange({
+          publicToken,
+          institutionId,
+          ...(confirmDuplicate ? { confirmDuplicate: true } : {}),
+        });
+        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        await invalidateAll();
+      } catch (err) {
+        if (err instanceof ApiError && err.code === "household_duplicate") {
+          const dup = (err.body?.duplicate ?? {}) as {
+            ownerName?: string;
+            institutionName?: string | null;
+          };
+          setDupPrompt({
+            ownerName:       dup.ownerName ?? "A household member",
+            institutionName: dup.institutionName ?? null,
+            publicToken,
+            institutionId,
+          });
+          return;
+        }
+        toast.show({ message: messageForError(err), variant: "error" });
+      }
+    },
+    [invalidateAll, toast],
+  );
+
   const connectBank = useCallback(() => {
     void openPlaidLink({
       onSuccess: async ({ publicToken, institutionId }) => {
         if (institutionId && POLICY_BLOCKED_INSTITUTIONS.has(institutionId)) {
           setShowFidelityNote(true);
         }
-        try {
-          await api.plaid.exchange({ publicToken, institutionId });
-          void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-          await invalidateAll();
-        } catch (err) {
-          toast.show({ message: messageForError(err), variant: "error" });
-        }
+        await runExchange(publicToken, institutionId, false);
       },
       onError: handlePlaidError,
     });
-  }, [openPlaidLink, invalidateAll, toast, handlePlaidError]);
+  }, [openPlaidLink, runExchange, handlePlaidError]);
 
   const reconnect = useCallback(
     (itemId: string) => {
@@ -452,9 +488,10 @@ export default function AccountsScreen() {
                 {accts.map((a) => {
                   const health = healthById.get(a.id) ?? "healthy";
                   const highlighted = highlight === a.id;
+                  const isProperty = a.isManual && a.type === "other" && a.subtype === "property";
                   return (
+                    <View key={a.id}>
                     <Pressable
-                      key={a.id}
                       accessibilityRole="button"
                       accessibilityLabel={`Edit ${a.name}`}
                       onPress={() => startEdit(a)}
@@ -492,6 +529,12 @@ export default function AccountsScreen() {
                         />
                       ) : null}
                     </Pressable>
+                    {isProperty ? (
+                      <View className="px-4 pb-2">
+                        <HomeValueSection accountId={a.id} />
+                      </View>
+                    ) : null}
+                    </View>
                   );
                 })}
 
@@ -683,6 +726,27 @@ export default function AccountsScreen() {
             onPress: () => {
               if (deleteTarget) deleteAccount.mutate(deleteTarget.id);
               setDeleteTarget(null);
+            },
+          },
+        ]}
+      />
+
+      {/* Household-duplicate soft-block: a member already connected this account */}
+      <ActionSheet
+        isOpen={dupPrompt !== null}
+        onClose={() => setDupPrompt(null)}
+        title={
+          dupPrompt
+            ? `${dupPrompt.ownerName} already connected ${dupPrompt.institutionName ?? "this bank"} to your household — it's already in your shared view, so you don't need to connect it again. You'll keep seeing it while they stay connected and you're both in the household.`
+            : undefined
+        }
+        actions={[
+          {
+            label: "Connect anyway",
+            onPress: () => {
+              const p = dupPrompt;
+              setDupPrompt(null);
+              if (p) void runExchange(p.publicToken, p.institutionId, true);
             },
           },
         ]}

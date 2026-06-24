@@ -16,19 +16,12 @@ jest.mock("@/lib/cf-context", () => ({
 }));
 
 import {
-  ensureSubscription,
   getSubscription,
   invalidateHouseholdGateCaches,
 } from "@/lib/subscription";
-import { TRIAL_DAYS } from "@/schemas/domain/subscription";
 
 const dbCore = env.DB_CORE as unknown as MockD1;
 const kv = env.KV_CACHE as unknown as { delete: jest.Mock };
-
-const NOW_ISH = Date.now();
-// Derived from the canonical constant so a trial-length change can't
-// silently break these assertions.
-const TRIAL_LENGTH_MS = TRIAL_DAYS * 24 * 60 * 60 * 1000;
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -36,92 +29,6 @@ beforeEach(() => {
   dbCore._stmt.first.mockResolvedValue(null);
   dbCore._stmt.run.mockResolvedValue({ success: true, meta: { changes: 1 } });
   dbCore.prepare.mockReturnValue(dbCore._stmt);
-});
-
-describe("ensureSubscription", () => {
-  it("returns the existing row without inserting when one exists", async () => {
-    const existing = {
-      id: "sub-1",
-      user_id: "user-1",
-      plan: "legacy_free",
-      status: "active",
-    };
-    // First call (SELECT) returns the existing row → no insert needed.
-    dbCore._stmt.first.mockResolvedValueOnce(existing);
-
-    const r = await ensureSubscription("user-1");
-    expect(r.created).toBe(false);
-    expect(r.subscription).toEqual(existing);
-    expect(dbCore._stmt.run).not.toHaveBeenCalled();
-  });
-
-  it("creates a free_trial row when none exists", async () => {
-    const inserted = {
-      id: "sub-new",
-      user_id: "user-1",
-      plan: "free_trial",
-      status: "trialing",
-      trial_ends_at: new Date(NOW_ISH + TRIAL_LENGTH_MS).toISOString(),
-    };
-    // First SELECT → null (no row), INSERT succeeds, second SELECT → inserted.
-    dbCore._stmt.first
-      .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce(inserted);
-
-    const r = await ensureSubscription("user-1");
-    expect(r.subscription.plan).toBe("free_trial");
-    expect(r.subscription.status).toBe("trialing");
-    expect(dbCore._stmt.run).toHaveBeenCalledTimes(1);
-  });
-
-  it("sets trial_ends_at ~TRIAL_DAYS in the future", async () => {
-    const before = Date.now();
-    dbCore._stmt.first
-      .mockResolvedValueOnce(null) // no existing
-      .mockResolvedValueOnce({     // re-fetch after insert
-        id: "x", user_id: "user-1", plan: "free_trial", status: "trialing",
-        trial_ends_at: new Date(before + TRIAL_LENGTH_MS).toISOString(),
-      });
-
-    await ensureSubscription("user-1");
-
-    // The bind() call for the INSERT carries trial_ends_at as a string.
-    const bindCall = dbCore._stmt.bind.mock.calls.find((c: unknown[]) =>
-      c.some((arg: unknown) => typeof arg === "string" && /^\d{4}-\d{2}-\d{2}T/.test(arg)),
-    );
-    expect(bindCall).toBeTruthy();
-    const trialEnds = new Date(
-      (bindCall ?? []).find(
-        (a: unknown) => typeof a === "string" && /^\d{4}-\d{2}-\d{2}T/.test(a),
-      ) as string,
-    ).getTime();
-    expect(trialEnds).toBeGreaterThan(before + TRIAL_LENGTH_MS - 5_000);
-    expect(trialEnds).toBeLessThan(before + TRIAL_LENGTH_MS + 5_000);
-  });
-
-  it("handles race condition — duplicate insert returns existing row", async () => {
-    const winner = {
-      id: "sub-racewinner",
-      user_id: "user-1",
-      plan: "free_trial",
-      status: "trialing",
-    };
-    dbCore._stmt.first
-      .mockResolvedValueOnce(null)     // initial SELECT
-      .mockResolvedValueOnce(winner);  // re-fetch after constraint error
-    dbCore._stmt.run.mockRejectedValueOnce(new Error("UNIQUE constraint failed: subscriptions.user_id"));
-
-    const r = await ensureSubscription("user-1");
-    expect(r.created).toBe(false);
-    expect(r.subscription.id).toBe("sub-racewinner");
-  });
-
-  it("rethrows non-constraint errors from the insert", async () => {
-    dbCore._stmt.first.mockResolvedValueOnce(null);
-    dbCore._stmt.run.mockRejectedValueOnce(new Error("DB unreachable"));
-
-    await expect(ensureSubscription("user-1")).rejects.toThrow(/DB unreachable/);
-  });
 });
 
 describe("getSubscription", () => {

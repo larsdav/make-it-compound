@@ -268,26 +268,27 @@ describe("middleware", () => {
     );
   });
 
-  it("redirects users with no subscription to /pricing", async () => {
+  it("redirects users with no subscription to /app/settings/billing (start card-required trial)", async () => {
     mockGetUser.mockResolvedValue({ data: { user: { id: "user-uuid" } } });
     setRoleAndSub("customer", null);
     const { middleware } = await import("@/middleware");
     await middleware(makeRequest("/app"));
     expect(mockNextResponseRedirect).toHaveBeenCalledWith(
-      expect.stringContaining("/pricing")
+      expect.stringContaining("/app/settings/billing")
     );
   });
 
-  it("lets onboarding-incomplete users through to /app/onboarding even without sub", async () => {
+  it("card before onboarding: a no-sub onboarding-incomplete user is sent to billing even on /app/onboarding", async () => {
     mockGetUser.mockResolvedValue({ data: { user: { id: "user-uuid" } } });
-    // Profile shows onboarding incomplete, no subscription.
+    // Profile shows onboarding incomplete, no subscription → must start the
+    // card-required trial BEFORE onboarding (2026-06-24). The sub gate now runs
+    // on the onboarding route too (it's no longer always-allowed).
     mockProfileRow = { role: "customer", onboarding_completed_at: null, deletion_scheduled_at: null };
     mockSubRow = null;
     const { middleware } = await import("@/middleware");
     await middleware(makeRequest("/app/onboarding"));
-    // Should NOT redirect — onboarding bypasses sub gate per spec.
     const calls = mockNextResponseRedirect.mock.calls.map((c) => c[0] as string);
-    expect(calls.some((url) => url.includes("/pricing") || url.includes("/billing"))).toBe(false);
+    expect(calls.some((url) => url.includes("/app/settings/billing"))).toBe(true);
   });
 
   it("redirects /app to sign-in when Supabase env vars are missing", async () => {

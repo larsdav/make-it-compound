@@ -1,8 +1,8 @@
 import { useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Alert, Pressable, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import * as Haptics from "expo-haptics";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { queryKeys } from "@/constants/queryKeys";
 import { queryClient } from "@/lib/queryClient";
 import { usePlaidLink } from "@/hooks/usePlaidLink";
@@ -31,24 +31,51 @@ export default function ConnectBankScreen() {
     goNext();
   };
 
+  const runExchange = async (
+    publicToken: string,
+    institutionId: string | null,
+    confirmDuplicate: boolean,
+  ) => {
+    setExchanging(true);
+    try {
+      await api.plaid.exchange({
+        publicToken,
+        institutionId,
+        ...(confirmDuplicate ? { confirmDuplicate: true } : {}),
+      });
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      setBankConnected(true);
+      trackEvent("onboarding_step_completed", { step: "connect-bank" });
+      await queryClient.invalidateQueries({ queryKey: queryKeys.accounts });
+      goNext();
+    } catch (err) {
+      // A household member already connected this exact account — it's already
+      // in the shared view. Offer skip (default) vs. connect their own anyway.
+      if (err instanceof ApiError && err.code === "household_duplicate") {
+        const dup = (err.body?.duplicate ?? {}) as {
+          ownerName?: string;
+          institutionName?: string | null;
+        };
+        Alert.alert(
+          `${dup.ownerName ?? "A household member"} already connected this`,
+          `${dup.institutionName ?? "This bank"} is already in your shared household view, so you don't need to connect it again.`,
+          [
+            { text: "Skip — it's already shared", style: "cancel", onPress: () => { setBankConnected(true); goNext(); } },
+            { text: "Connect anyway", onPress: () => void runExchange(publicToken, institutionId, true) },
+          ],
+        );
+        return;
+      }
+      setFailed(true);
+    } finally {
+      setExchanging(false);
+    }
+  };
+
   const connect = () => {
     setFailed(false);
     void openPlaidLink({
-      onSuccess: async ({ publicToken, institutionId }) => {
-        setExchanging(true);
-        try {
-          await api.plaid.exchange({ publicToken, institutionId });
-          void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-          setBankConnected(true);
-          trackEvent("onboarding_step_completed", { step: "connect-bank" });
-          await queryClient.invalidateQueries({ queryKey: queryKeys.accounts });
-          goNext();
-        } catch {
-          setFailed(true);
-        } finally {
-          setExchanging(false);
-        }
-      },
+      onSuccess: ({ publicToken, institutionId }) => runExchange(publicToken, institutionId, false),
       onError: () => setFailed(true),
     });
   };

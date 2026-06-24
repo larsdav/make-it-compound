@@ -296,7 +296,7 @@ def pdf_comparison(styles):
     story.append(Spacer(1, 14))
     story.append(Paragraph(
         "Try Compound free for 14 days at <font color='#085041'><b>makeitcompound.com/signup</b></font>. "
-        "No credit card required.",
+        "A card is required to start, but you won't be charged until your trial ends — cancel anytime before then.",
         styles["body"]))
 
     doc.build(story, onFirstPage=footer_canvas, onLaterPages=footer_canvas)

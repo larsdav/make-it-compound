@@ -41,6 +41,10 @@ const BodySchema = z.object({
   publicToken:     z.string().min(10),
   institutionId:   z.string().optional(),
   institutionName: z.string().optional(),
+  /** Set by the client's "Connect anyway" action to bypass the cross-member
+   *  household-duplicate soft-block (the user wants their own connection even
+   *  though a household member already linked this account). */
+  confirmDuplicate: z.boolean().optional(),
 });
 
 const PLAID_TYPE_TO_DB = (t: string): string => {
@@ -196,22 +200,35 @@ export async function POST(req: NextRequest) {
   }
 
   // Hard cap on connected accounts per HOUSEHOLD. Plaid bills per connected
-  // account/mo, but a household bundles up to 6 people on ONE subscription —
-  // so an adversarial or just-heavy household (6 members × several banks each)
-  // can drive Plaid spend well past the single sub's revenue. The cost-alert
-  // cron only EMAILS at >20 accounts/household; this is the hard stop that
-  // actually prevents the spend. New (non-repointed) accounts are what count —
+  // account/mo, but a household bundles multiple people on ONE subscription
+  // (MAX_HOUSEHOLD_MEMBERS) — so a heavy household can drive Plaid spend past
+  // the single sub's revenue. The household member ceiling (currently 2) is the
+  // primary margin guard; this account cap is the secondary abuse backstop. The
+  // cost-alert cron only EMAILS at >20 accounts/household; this is the hard stop
+  // that actually prevents the spend. New (non-repointed) accounts are what count —
   // a re-link repoint adds no net account. Override via PLAID_MAX_HOUSEHOLD_ACCOUNTS.
-  const netNewAccounts = accounts.filter(
+  const netNewList = accounts.filter(
     (a) => !(a.mask && existingByMask.has(a.mask)),
-  ).length;
+  );
+  const netNewAccounts = netNewList.length;
   if (netNewAccounts > 0) {
+    // Resolve the household ONCE — shared by the connected-account cap check and
+    // the cross-member duplicate check below.
+    let memberIds: string[] = [user.id];
     try {
       const { getHouseholdKey, getHouseholdMembers } = await import("@/lib/household");
       const { householdId } = await getHouseholdKey(user.id, env);
-      const memberIds = householdId
+      memberIds = householdId
         ? (await getHouseholdMembers(householdId, env)).map((m) => m.id)
         : [user.id];
+
+      // Hard cap on connected accounts per HOUSEHOLD. Plaid bills per connected
+      // account/mo, but a household bundles up to 6 people on ONE subscription —
+      // so an adversarial or just-heavy household (6 members × several banks each)
+      // can drive Plaid spend well past the single sub's revenue. The cost-alert
+      // cron only EMAILS at >20 accounts/household; this is the hard stop that
+      // actually prevents the spend. New (non-repointed) accounts are what count —
+      // a re-link repoint adds no net account. Override via PLAID_MAX_HOUSEHOLD_ACCOUNTS.
       const ph = memberIds.map(() => "?").join(",");
       const row = await env.DB_CORE
         .prepare(
@@ -225,11 +242,17 @@ export async function POST(req: NextRequest) {
       const cap = (() => {
         const raw = (env as unknown as { PLAID_MAX_HOUSEHOLD_ACCOUNTS?: string }).PLAID_MAX_HOUSEHOLD_ACCOUNTS;
         const n = raw ? Number(raw) : NaN;
-        return Number.isFinite(n) && n > 0 ? n : 30;
+        // Default 20 ≈ the per-household Plaid breakeven. At ~$0.49/account/mo
+        // (0.30 base + 0.15 recurring, ~0.20 blended for the investment slice)
+        // against ~$10.90 net per $12 sub, ~20 accounts is where a household
+        // stops being profitable. The cap is an ABUSE/runaway backstop set at
+        // breakeven, so the worst case is ~break-even, never a loss — the real
+        // fix for large legitimate households is per-seat household pricing.
+        return Number.isFinite(n) && n > 0 ? n : 20;
       })();
       if (current + netNewAccounts > cap) {
         await releaseOrphanedItem("account_cap");
-        log.warn("plaid_account_cap_reached", { userId: user.id, householdId, current, netNewAccounts, cap });
+        log.warn("plaid_account_cap_reached", { userId: user.id, current, netNewAccounts, cap });
         track(env, "plaid_connection_failed", {
           userId:   user.id,
           metadata: { stage: "account_cap" },
@@ -240,6 +263,83 @@ export async function POST(req: NextRequest) {
       // Cap check is best-effort — a counting failure must never block a
       // legitimate link. Log and proceed.
       log.warn("plaid_account_cap_check_failed", { userId: user.id, err });
+    }
+
+    // Cross-member de-duplication. A household shares a unioned read scope, so
+    // once one member connects an account every member already SEES it. If this
+    // link fully duplicates a household member's existing connection (same
+    // institution + mask), soft-block it: connecting again only doubles the
+    // Plaid cost AND double-counts the same transactions in every household
+    // aggregate (`user_id IN (members)`). The user can override with
+    // `confirmDuplicate` ("Connect anyway"). Best-effort: any failure here must
+    // never block a legitimate link.
+    const otherMemberIds = memberIds.filter((id) => id !== user.id);
+    if (institutionId && !body.data.confirmDuplicate && otherMemberIds.length > 0) {
+      try {
+        const ph = otherMemberIds.map(() => "?").join(",");
+        const { results: memberAccounts } = await env.DB_CORE
+          .prepare(
+            `SELECT a.mask, a.user_id FROM accounts a
+             JOIN plaid_items pi ON pi.id = a.plaid_item_id
+             WHERE a.user_id IN (${ph})
+               AND a.institution_id = ?
+               AND a.mask IS NOT NULL
+               AND pi.status != 'disconnected'`,
+          )
+          .bind(...otherMemberIds, institutionId)
+          .all<{ mask: string; user_id: string }>();
+
+        // mask → owning member id (first wins). Masks are non-deterministically
+        // encrypted, so we decrypt in memory and compare — the same approach as
+        // the within-user repoint map (`existingByMask`) above.
+        const otherMemberMaskOwner = new Map<string, string>();
+        for (const r of memberAccounts ?? []) {
+          try {
+            const decrypted = decryptAccountMask(r.mask);
+            if (!otherMemberMaskOwner.has(decrypted)) otherMemberMaskOwner.set(decrypted, r.user_id);
+          } catch { /* skip undecryptable rows */ }
+        }
+
+        const overlapping = netNewList.filter((a) => a.mask && otherMemberMaskOwner.has(a.mask));
+        // Only block a FULL duplicate — every net-new account already exists on a
+        // household member's connection. A partial overlap (member adding a
+        // genuinely new account at the same bank) proceeds normally.
+        if (overlapping.length > 0 && overlapping.length === netNewList.length) {
+          const ownerId = otherMemberMaskOwner.get(overlapping[0]!.mask!);
+          let ownerName = "Another household member";
+          if (ownerId) {
+            const ownerRow = await env.DB_CORE
+              .prepare("SELECT full_name FROM profiles WHERE id = ? LIMIT 1")
+              .bind(ownerId)
+              .first<{ full_name: string | null }>();
+            if (ownerRow?.full_name) ownerName = ownerRow.full_name;
+          }
+          await releaseOrphanedItem("household_duplicate");
+          log.info("plaid_household_duplicate_blocked", {
+            userId: user.id, institutionId, count: overlapping.length,
+          });
+          track(env, "plaid_connection_failed", {
+            userId:   user.id,
+            metadata: { stage: "household_duplicate" },
+          });
+          return apiError(
+            409,
+            `${ownerName} already connected ${institutionName ?? "this bank"} to your household — it's already in your shared view, so you don't need to connect it again.`,
+            {
+              code: "household_duplicate",
+              extra: {
+                duplicate: {
+                  institutionName: institutionName ?? null,
+                  ownerName,
+                  accounts: overlapping.map((a) => ({ name: a.name, mask: a.mask })),
+                },
+              },
+            },
+          );
+        }
+      } catch (err) {
+        log.warn("plaid_household_dedup_check_failed", { userId: user.id, err });
+      }
     }
   }
 

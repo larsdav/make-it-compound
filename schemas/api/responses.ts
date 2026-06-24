@@ -1819,6 +1819,40 @@ export const netWorthSnapshotsResponseSchema = z.object({
   history:  z.array(z.object({ month: z.string(), netWorthCents: z.number() })).optional(),
 });
 
+// ── Home value / AVM (property net-worth valuation) ───────────────────────
+
+/** A single AVM estimate. Money is integer cents; `confidence` is 0..1 when
+ *  the provider supplies one (RentCast does not — it reports a range instead),
+ *  else null. `asOf` is the ISO instant the provider computed the value. */
+export const homeValueEstimateSchema = z.object({
+  valueCents:     z.number().int(),
+  rangeLowCents:  z.number().int().nullable(),
+  rangeHighCents: z.number().int().nullable(),
+  confidence:     z.number().nullable(),
+  asOf:           z.string(),
+  provider:       z.string(),
+});
+
+/** POST /api/home-value/estimate — a preview of an address's value BEFORE the
+ *  user commits to linking it (so they see the number first). Nothing persisted. */
+export const homeValueEstimateResponseSchema = z.object({
+  estimate: homeValueEstimateSchema,
+});
+
+/** The home-value linkage state of a property account. `linked` is false for a
+ *  plain manual property with no AVM attached. All home-value fields are
+ *  optional so an app build that ships before the server deploy degrades. */
+export const homeValueLinkResponseSchema = z.object({
+  accountId:        z.string(),
+  linked:           z.boolean(),
+  provider:         z.string().nullable().optional(),
+  autoSync:         z.boolean().optional(),
+  isManualOverride: z.boolean().optional(),
+  lastSyncedAt:     z.string().nullable().optional(),
+  currentBalanceCents: z.number().int().optional(),
+  latestEstimate:   homeValueEstimateSchema.nullable().optional(),
+});
+
 // ── Coach session brief (GET /api/coach/clients/[clientId]/session-brief) ──
 
 /** Mirrors `Brief` in lib/coach/session-brief.ts — the AI pre-session
@@ -1909,6 +1943,8 @@ export const netWorthMilestoneResponseSchema = z.object({
 });
 
 export type NetWorthMilestoneResponse = z.infer<typeof netWorthMilestoneResponseSchema>;
+export type HomeValueEstimateResponse = z.infer<typeof homeValueEstimateResponseSchema>;
+export type HomeValueLinkResponse     = z.infer<typeof homeValueLinkResponseSchema>;
 
 // ── Ask Compound ────────────────────────────────────────────────────────────
 

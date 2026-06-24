@@ -29,6 +29,8 @@ beforeAll(() => {
   process.env.PADDLE_WEBHOOK_SECRET = SECRET;
   process.env.PADDLE_MONTHLY_PRICE_ID = "pri_monthly";
   process.env.PADDLE_ANNUAL_PRICE_ID = "pri_annual";
+  process.env.PADDLE_PLUS_MONTHLY_PRICE_ID = "pri_plus_monthly";
+  process.env.PADDLE_PLUS_ANNUAL_PRICE_ID = "pri_plus_annual";
   process.env.PADDLE_COACH_STARTER_PRICE_ID = "pri_coach_starter";
   process.env.PADDLE_COACH_SEAT_PRICE_ID = "pri_seat";
 });
@@ -84,11 +86,56 @@ describe("PaddleBillingProvider.parseWebhook — mapping", () => {
     expect(evt.created).toBe(true);
     expect(evt.subscription.productKind).toBe("consumer");
     expect(evt.subscription.plan).toBe("monthly");
+    expect(evt.subscription.tier).toBe("base"); // base price → base tier
     expect(evt.subscription.status).toBe("trialing");
     expect(evt.subscription.customerRef).toBe("ctm_1");
     expect(evt.subscription.subscriptionRef).toBe("sub_1");
     expect(evt.subscription.currentPeriodEndsAt).toBe("2026-07-15T00:00:00Z");
     expect(evt.subscription.metadata.mic_user_id).toBe("u-1");
+  });
+
+  it("classifies a Plus price id → consumer + tier 'plus' (cycle preserved)", async () => {
+    const body = JSON.stringify({
+      event_id: "evt_plus",
+      event_type: "subscription.created",
+      occurred_at: "2026-06-24T00:00:00Z",
+      data: {
+        id: "sub_plus",
+        customer_id: "ctm_plus",
+        status: "active",
+        items: [{ price: { id: "pri_plus_annual" }, quantity: 1 }],
+        current_billing_period: { ends_at: "2027-06-24T00:00:00Z" },
+        custom_data: { mic_user_id: "u-plus" },
+      },
+    });
+    const evt = await provider.parseWebhook(body, headers(sign(body)));
+    expect(evt.kind).toBe("subscription_upsert");
+    if (evt.kind !== "subscription_upsert") return;
+    expect(evt.subscription.productKind).toBe("consumer");
+    expect(evt.subscription.plan).toBe("annual"); // billing cycle preserved
+    expect(evt.subscription.tier).toBe("plus");   // tier derived from the Plus price id
+  });
+
+  it("treats an empty/unset PADDLE_PLUS_* env as no match (defends the placeholder default)", async () => {
+    const prev = process.env.PADDLE_PLUS_MONTHLY_PRICE_ID;
+    process.env.PADDLE_PLUS_MONTHLY_PRICE_ID = ""; // wrangler placeholder before launch
+    try {
+      const body = JSON.stringify({
+        event_id: "evt_base2",
+        event_type: "subscription.created",
+        occurred_at: "2026-06-24T00:00:00Z",
+        data: {
+          id: "sub_base2", customer_id: "ctm_base2", status: "active",
+          items: [{ price: { id: "pri_monthly" }, quantity: 1 }],
+          custom_data: { mic_user_id: "u-2" },
+        },
+      });
+      const evt = await provider.parseWebhook(body, headers(sign(body)));
+      if (evt.kind !== "subscription_upsert") throw new Error("expected upsert");
+      expect(evt.subscription.tier).toBe("base"); // empty Plus env never spuriously matches
+    } finally {
+      process.env.PADDLE_PLUS_MONTHLY_PRICE_ID = prev;
+    }
   });
 
   it("skips the seat add-on item when picking the plan price (coach)", async () => {
@@ -176,5 +223,27 @@ describe("PaddleBillingProvider.parseWebhook — mapping", () => {
     const body = JSON.stringify({ event_id: "evt_7", event_type: "report.created", data: {} });
     const evt = await provider.parseWebhook(body, headers(sign(body)));
     expect(evt.kind).toBe("unhandled");
+  });
+});
+
+describe("PaddleBillingProvider.resolvePriceRef — outbound (Plus checkout)", () => {
+  it("resolves the base price for a consumer plan with no/base tier", () => {
+    expect(provider.resolvePriceRef({ kind: "consumer", plan: "monthly" })).toBe("pri_monthly");
+    expect(provider.resolvePriceRef({ kind: "consumer", plan: "annual", tier: "base" })).toBe("pri_annual");
+  });
+
+  it("resolves the Plus price when tier is 'plus'", () => {
+    expect(provider.resolvePriceRef({ kind: "consumer", plan: "monthly", tier: "plus" })).toBe("pri_plus_monthly");
+    expect(provider.resolvePriceRef({ kind: "consumer", plan: "annual", tier: "plus" })).toBe("pri_plus_annual");
+  });
+
+  it("returns null for a Plus price when the env is an empty placeholder", () => {
+    const prev = process.env.PADDLE_PLUS_ANNUAL_PRICE_ID;
+    process.env.PADDLE_PLUS_ANNUAL_PRICE_ID = ""; // pre-launch placeholder
+    try {
+      expect(provider.resolvePriceRef({ kind: "consumer", plan: "annual", tier: "plus" })).toBeNull();
+    } finally {
+      process.env.PADDLE_PLUS_ANNUAL_PRICE_ID = prev;
+    }
   });
 });

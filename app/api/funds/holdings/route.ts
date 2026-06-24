@@ -12,7 +12,8 @@ import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { ledgerForUser } from "@/lib/db/ledger";
 import { lookupMany } from "@/lib/funds/intelligence";
-import { unauthorized, badRequest } from "@/lib/api-error";
+import { isPlusTier, PLUS_REQUIRED_CODE } from "@/lib/billing/tier";
+import { unauthorized, badRequest, apiError } from "@/lib/api-error";
 
 const QuerySchema = z.object({
   account_id: z.string().uuid(),
@@ -28,6 +29,11 @@ export async function GET(req: NextRequest) {
   if (!parsed.success) return badRequest("invalid_request", parsed.error.issues);
 
   const env = await getEnvAsync();
+
+  // Compound Plus gate — investment analysis is a Plus feature.
+  if (!(await isPlusTier(user.id, env))) {
+    return apiError(402, "Investment analysis is a Compound Plus feature.", { code: PLUS_REQUIRED_CODE });
+  }
 
   // Holdings live in compound-ledger. Filter strictly by the caller's
   // user_id — the account_id is supplied by the client; we don't trust it

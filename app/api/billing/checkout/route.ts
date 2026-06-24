@@ -27,6 +27,9 @@ const log = logger.child({ module: "api.billing.checkout" });
 
 const bodySchema = z.object({
   plan: z.enum(["monthly", "annual"]),
+  // Feature tier — 'plus' resolves the Compound Plus price ids. Optional +
+  // defaults to base so existing callers (the base checkout) are unchanged.
+  tier: z.enum(["base", "plus"]).optional(),
 });
 
 function appUrl(): string {
@@ -39,7 +42,7 @@ export async function POST(req: NextRequest) {
 
   const parsed = await validateBody(req, bodySchema);
   if (!parsed.ok) return parsed.response;
-  const { plan } = parsed.data;
+  const { plan, tier } = parsed.data;
 
   let provider: ReturnType<typeof getBillingProvider>;
   try {
@@ -49,47 +52,49 @@ export async function POST(req: NextRequest) {
     return apiError(503, "Billing not configured", { code: "billing_unconfigured" });
   }
 
-  const priceId = provider.resolvePriceRef({ kind: "consumer", plan });
+  const priceId = provider.resolvePriceRef({ kind: "consumer", plan, tier });
   if (!priceId) {
-    log.error("missing_price_id_env", { plan });
+    log.error("missing_price_id_env", { plan, tier });
     return apiError(503, "Billing not configured", { code: "billing_unconfigured" });
   }
 
   // Reuse the billing customer if we already created one for this user.
   const env = await getEnvAsync();
-  const existingSub = await env.DB_CORE
-    .prepare("SELECT billing_customer_ref FROM subscriptions WHERE user_id = ? LIMIT 1")
+  // Read the prior customer ref from PROFILES (always exists) — a brand-new
+  // card-required-trial user has no subscriptions row yet (migration 0108).
+  const existingProfile = await env.DB_CORE
+    .prepare("SELECT billing_customer_ref FROM profiles WHERE id = ? LIMIT 1")
     .bind(user.id)
     .first<{ billing_customer_ref: string | null }>();
 
   try {
-    // Ensure a provider customer up front and persist its ref BEFORE checkout —
-    // mirrors the coach flow (lib/coach/billing.ts). The webhook correlates a
-    // `subscription.created` back to this user primarily via
-    // `billing_customer_ref` (metadata/custom_data on the transaction is NOT
-    // guaranteed to propagate onto the subscription in Paddle), so the ref must
-    // be in D1 before the first event can arrive. A subscriptions row always
-    // exists here (ensureSubscription runs at first auth), so the UPDATE always
-    // lands. Writing the correlation ref (not plan/status) keeps the webhook's
-    // single-writer-of-state invariant intact — same as the coach path.
+    // Ensure a provider customer up front and persist its ref BEFORE checkout.
+    // The webhook correlates a `subscription.created` back to this user via the
+    // customer ref (metadata/custom_data on the transaction is NOT guaranteed to
+    // propagate onto the subscription in Paddle), so the ref must be in D1
+    // before the first event can arrive. We stamp it on PROFILES (not
+    // subscriptions): the subscriptions row doesn't exist until the trial's
+    // first webhook lands, but the profile always does. Writing only the
+    // correlation ref keeps the webhook's single-writer-of-state invariant.
     const { customerRef, created } = await provider.ensureCustomer({
       kind:                "consumer",
       email:               user.email,
       metadata:            { mic_user_id: user.id, subscription_kind: "consumer" },
-      existingCustomerRef: existingSub?.billing_customer_ref ?? null,
+      existingCustomerRef: existingProfile?.billing_customer_ref ?? null,
     });
-    if (created || existingSub?.billing_customer_ref !== customerRef) {
+    if (created || existingProfile?.billing_customer_ref !== customerRef) {
       await env.DB_CORE
-        .prepare("UPDATE subscriptions SET billing_customer_ref = ? WHERE user_id = ?")
+        .prepare("UPDATE profiles SET billing_customer_ref = ? WHERE id = ?")
         .bind(customerRef, user.id)
         .run();
     }
 
-    // Never grant a processor trial — the local free-trial row created at
-    // signup is the one and only trial. A subscriptions row already exists for
-    // every user who reaches Checkout (ensureSubscription runs at first auth),
-    // so a trial here would give them a second TRIAL_DAYS window on top of the
-    // no-card local trial (so `grantTrialDays` is intentionally omitted).
+    // The trial is now CARD-REQUIRED and lives on the Paddle Price (the local
+    // card-free trial was removed 2026-06-24) — a new subscription created from
+    // a trial Price starts in `trialing` with the card on file, charged when the
+    // trial ends. `grantTrialDays` stays omitted (Paddle models trials on the
+    // Price, not per-checkout). The webhook stamps trial_ends_at from the
+    // subscription's first billing period.
     const { url } = await provider.createCheckout({
       kind:          "consumer",
       priceRef:      priceId,

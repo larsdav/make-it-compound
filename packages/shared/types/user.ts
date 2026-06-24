@@ -40,6 +40,13 @@ export interface MobileBootResponse {
   user:         BootUser;
   profile:      BootProfile | null;
   subscription: BootSubscription | null;
+  /** Resolved feature tier (Compound Plus). Top-level (not on `subscription`)
+   *  because a household member can inherit the owner's Plus tier while having
+   *  no own subscription row. OPTIONAL so an app build shipped before the
+   *  server deploy degrades gracefully (absent → treat as 'base'). Drives the
+   *  mobile "Upgrade to Plus" affordance + Plus-feature visibility; the server
+   *  still ENFORCES every Plus surface with a 402 `plus_required`. */
+  planTier?:    "base" | "plus";
   /** Coach-side billing state — null for non-coaches. Drives the coach
    *  zone's lapsed-subscription banner (server still enforces limits). */
   coachSubscription: {

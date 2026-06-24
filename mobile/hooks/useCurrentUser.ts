@@ -32,6 +32,8 @@ export function useCurrentUser() {
     coachSubscription: query.data?.coachSubscription ?? null,
     sponsorship: query.data?.sponsorship ?? null,
     gate: query.data?.gate ?? null,
+    gateReason: query.data?.gateReason ?? null,
+    planTier: query.data?.planTier ?? "base",
     staleLegalDocs: query.data?.staleLegalDocs ?? [],
     unreadCount: query.data?.unreadCount ?? 0,
     isLoading: query.isLoading,

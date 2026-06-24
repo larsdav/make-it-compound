@@ -15,6 +15,7 @@ import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { ledgerForUser } from "@/lib/db/ledger";
 import { apiError } from "@/lib/api-error";
+import { isPlusTier, PLUS_REQUIRED_CODE } from "@/lib/billing/tier";
 import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import {
   getTaxInputs, standardDeductionCents, saltCapCents,
@@ -63,6 +64,13 @@ export async function GET(req: NextRequest): Promise<Response> {
   }
 
   const env = await getEnvAsync();
+
+  // Compound Plus gate — tax-prep exports are a Plus feature (the in-app tax
+  // SUMMARY view stays free; only the CPA-ready export is gated).
+  if (!(await isPlusTier(user.id, env))) {
+    return apiError(402, "Tax-prep export is a Compound Plus feature.", { code: PLUS_REQUIRED_CODE });
+  }
+
   const inputs = await getTaxInputs(user.id, year, env);
   const scope  = await getHouseholdReadScope(user.id, env);
   const sc     = householdScopeSql(scope, "user_id");

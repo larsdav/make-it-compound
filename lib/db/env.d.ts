@@ -143,6 +143,10 @@ export interface CompoundEnv {
   PADDLE_CLIENT_TOKEN?: string;   // public client-side token for the /checkout page
   PADDLE_MONTHLY_PRICE_ID?: string;
   PADDLE_ANNUAL_PRICE_ID?: string;
+  /** Compound Plus (upper tier) price ids. Optional — Plus can ship post-launch.
+   *  Drive classifyPaddlePrice → tier='plus'. */
+  PADDLE_PLUS_MONTHLY_PRICE_ID?: string;
+  PADDLE_PLUS_ANNUAL_PRICE_ID?: string;
   PADDLE_COACH_STARTER_PRICE_ID?: string;
   PADDLE_COACH_GROWTH_PRICE_ID?: string;
   PADDLE_COACH_PRO_PRICE_ID?: string;

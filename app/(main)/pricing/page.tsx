@@ -44,6 +44,25 @@ const CLIENT_FEATURES = [
   "Export your data any time",
 ];
 
+const PRIVACY_POINTS = [
+  {
+    title: "Never sold, never shared",
+    body: "Your transactions and balances are never sold to anyone or shared with advertisers. No ad networks, no data brokers.",
+  },
+  {
+    title: "Bank-level encryption",
+    body: "Plaid access tokens are encrypted with AES-256-GCM and your data is encrypted at rest. Queries are scoped per-user.",
+  },
+  {
+    title: "Read-only bank access",
+    body: "We connect through Plaid, so we never see your bank credentials and can never move your money — we can only read balances and transactions.",
+  },
+  {
+    title: "Export or delete any time",
+    body: "Your data is yours: download everything whenever you want, or delete your account and have it permanently erased.",
+  },
+];
+
 const FAQ = [
   {
     q: "Who is the coach plan for?",
@@ -154,8 +173,8 @@ export default function PricingPage() {
               </Heading>
               <p className="text-gray-600 leading-relaxed mb-6">
                 Compound is a serious budgeting app on its own. Start a {TRIAL_DAYS}-day
-                free trial — no credit card, no coach required. Connect a coach
-                later if you want one.
+                free trial — card required, no charge until it ends, no coach
+                required. Connect a coach later if you want one.
               </p>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6">
@@ -188,7 +207,7 @@ export default function PricingPage() {
               </div>
 
               <p className="text-xs text-gray-600">
-                {TRIAL_DAYS} days free · no card required · cancel anytime
+                {TRIAL_DAYS} days free · card required, no charge until it ends · cancel anytime
               </p>
             </div>
 
@@ -203,6 +222,32 @@ export default function PricingPage() {
                 ))}
               </ul>
             </div>
+          </div>
+        </div>
+      </section>
+
+      {/* ── Privacy / trust ──────────────────────────────── */}
+      <section className="px-6 pb-16">
+        <div className="max-w-4xl mx-auto bg-gradient-deep-evergreen rounded-3xl p-8 lg:p-12 text-center">
+          <p className="text-xs font-bold text-gold-light uppercase tracking-widest mb-3">Your data is yours</p>
+          <Heading level={2} className="text-paper mb-3">
+            We Sell Software, Not Your Data.
+          </Heading>
+          <p className="text-paper/70 max-w-xl mx-auto mb-10 leading-relaxed">
+            You pay for Compound, so your financial data is never the product.
+            We don&rsquo;t sell it, we don&rsquo;t share it with advertisers, and
+            there are no ads in the app — ever.
+          </p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-6 text-left max-w-2xl mx-auto">
+            {PRIVACY_POINTS.map((p) => (
+              <div key={p.title} className="flex items-start gap-3">
+                <span className="text-mint mt-0.5 shrink-0" aria-hidden="true">✓</span>
+                <div>
+                  <p className="text-paper font-semibold text-sm mb-0.5">{p.title}</p>
+                  <p className="text-paper/60 text-sm leading-relaxed">{p.body}</p>
+                </div>
+              </div>
+            ))}
           </div>
         </div>
       </section>

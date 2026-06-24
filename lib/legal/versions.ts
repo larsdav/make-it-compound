@@ -16,6 +16,12 @@
  * dates so users see the same version they're being asked to accept.
  */
 
+// 2026-06-24: household access scope reduced from up-to-6 to owner + one
+// partner (2 members) — a scope change to a documented capability + the set of
+// people who can access shared financial data, so substantive → Terms (§
+// Household access) + Privacy (Household data) bumped. Coach Agreement (§13)
+// text unchanged → COACH_AGREEMENT_VERSION not bumped (its file hash tracks the
+// shared Terms file automatically).
 // 2026-06-17: refund policy rewritten to MATCH Paddle's reseller Refund Policy
 // verbatim-in-substance (consumer §10b + coach §13.4) after Paddle review
 // flagged seller-added qualifiers — the prior unconditional 14-day full-refund
@@ -45,6 +51,6 @@
 // Compound LLC" — both substantive (fee/refund + legal-entity) → Terms bumped.
 // 2026-06-12: coach tier fee change ($79/$159/$299) + sponsored client seats
 // added to §13.4 — substantive (fee change) → Terms + Coach Agreement bumped.
-export const TERMS_VERSION           = "2026-06-17";
-export const PRIVACY_VERSION         = "2026-06-17";
+export const TERMS_VERSION           = "2026-06-24";
+export const PRIVACY_VERSION         = "2026-06-24";
 export const COACH_AGREEMENT_VERSION = "2026-06-12";

@@ -8,6 +8,8 @@ export const queryKeys = {
   dashboard: ["dashboard"] as const,
   profile: ["profile"] as const,
   accounts: ["accounts"] as const,
+  /** Home-value (AVM) link state for one property account. */
+  accountHomeValue: (id: string) => ["accounts", "home-value", id] as const,
   categories: ["categories"] as const,
   /** Active + archived — the settings/categories manager. */
   categoriesAll: ["categories", "all"] as const,

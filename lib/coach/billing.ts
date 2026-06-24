@@ -25,8 +25,9 @@ import type { CoachSubscriptionPlan, SubscriptionStatus } from "@/lib/types/db";
  * Sized so a coach's value has time to materialise: they invite clients,
  * those clients sign up, connect a bank via Plaid, and accumulate enough
  * transaction history for the dashboard/insights to populate — realistically
- * 2–4 weeks. (The consumer trial is `TRIAL_DAYS` = 34 for the same
- * see-a-full-month-cycle reason.)
+ * 2–4 weeks. (The consumer trial is shorter — `TRIAL_DAYS` = 14, 2026-06-24 —
+ * because it's headed card-required + auto-convert, where trial length is a
+ * cost lever; a coach needs the longer window to evaluate the client roster.)
  */
 export const COACH_TRIAL_DAYS = 34;
 

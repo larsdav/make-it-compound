@@ -390,14 +390,14 @@ export default async function BillingPage({
               {sub?.status === "past_due"   ? "Update Your Payment Method"
                : sub?.status === "cancelled" ? "Welcome Back — Pick Up Where You Left Off"
                : isTrialExpired              ? "Your Free Trial Has Ended"
-               :                              "Start Your Subscription"}
+               :                              "Start Your Free Trial"}
             </h2>
             <p className="text-sm text-gray-500 dark:text-ink-50/65 mb-5 leading-relaxed">
               {sub?.status === "cancelled"
                 ? "Your data is still here — everything you set up before is waiting. Reactivate to regain access."
                 : isTrialExpired
                 ? "Your data and setup are preserved. Subscribe to pick up right where you left off."
-                : "Subscribe to keep access after your free trial. You'll go to our secure checkout."}
+                : "Start your free trial — a card is required, but you're not charged until the trial ends, and you can cancel anytime before then. You'll go to our secure checkout."}
             </p>
             <CheckoutButtons />
           </>

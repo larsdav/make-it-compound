@@ -27,6 +27,11 @@ export const subscriptionStatusSchema = z.enum([
   "paused",
 ]);
 
+/** Feature tier — orthogonal to `plan` (billing cycle). 'plus' = Compound Plus
+ *  upper tier (migration 0107). NOT part of the app-access gate. */
+export const subscriptionTierSchema = z.enum(["base", "plus"]);
+export type SubscriptionTier = z.infer<typeof subscriptionTierSchema>;
+
 /** Statuses that grant access to /app/*. */
 export const ACCESS_GRANTING_STATUSES = ["trialing", "active"] as const;
 export type AccessGrantingStatus = typeof ACCESS_GRANTING_STATUSES[number];
@@ -43,6 +48,9 @@ export const subscriptionSchema = z.object({
   billing_customer_ref:     z.string().nullable(),
   billing_subscription_ref: z.string().nullable(),
   plan:                   subscriptionPlanSchema,
+  // Default 'base' so a row read before migration 0107 (or any caller that
+  // doesn't select the column) parses safely instead of throwing.
+  plan_tier:              subscriptionTierSchema.default("base"),
   status:                 subscriptionStatusSchema,
   trial_ends_at:          isoTimestamp.nullable(),
   current_period_ends_at: isoTimestamp.nullable(),
@@ -58,10 +66,16 @@ export type SubscriptionRecord = z.infer<typeof subscriptionSchema>;
 
 // ── Trial constants ───────────────────────────────────────────────────────────
 
-// 34 days (was 7 until 2026-06-12): a budget app only proves itself across a
-// full money cycle — paycheck in, bills out, first month-roll. 34 days
-// guarantees every trialer sees at least one calendar-month boundary.
-export const TRIAL_DAYS                = 34;
+// 14 days (was 34 until 2026-06-24; 7 before 2026-06-12). The trial is
+// CARD-REQUIRED and auto-converts, so conversion happens largely by inertia and
+// length is a COST lever, not a conversion one: every trial day bills Plaid
+// ~$0.30+/connected account for users who may never pay. 14 days roughly halves
+// that vs 34 and adds urgency, while a card-required auto-convert covers the
+// risk that a budgeter hasn't yet seen a full money cycle (they keep the app
+// and then see it). NOTE: the trial-email cadence (src/workers/cron/trial-emails.ts)
+// + the renewal reminder are END-anchored (N days before trial end), so they
+// track this value automatically — no email-timing change needed.
+export const TRIAL_DAYS                = 14;
 export const TRIAL_REMINDER_DAYS_BEFORE = 3;
 
 // ── Middleware gate ──────────────────────────────────────────────────────────
@@ -107,9 +121,9 @@ export function sponsorshipCovers(
  *   trialing | active  → allow
  *   past_due           → redirect to /app/settings/billing
  *   cancelled | paused → redirect to /pricing
- *   no row             → redirect to /pricing (the auth callback bootstraps a
- *                        trial; missing rows are a system error not the
- *                        user's fault — same redirect is fine)
+ *   no row             → redirect to /app/settings/billing (the user hasn't
+ *                        started their card-required Paddle trial yet — the
+ *                        local card-free bootstrap was removed 2026-06-24)
  *
  * Coach bundling:
  *   An active or trialing coach_subscriptions row for the same user
@@ -212,7 +226,12 @@ export function gateForApp(
         : { allow: false, redirectTo, reason };
 
   if (!subscription) {
-    return deny("/pricing", "no_subscription");
+    // No subscriptions row = the user hasn't started their card-required
+    // Paddle trial yet (the local card-free trial was removed 2026-06-24).
+    // Send them to billing to start it — NOT /pricing, whose CTAs target
+    // /signup and would loop an already-authenticated user. "Card before
+    // onboarding": the middleware applies this even on the onboarding route.
+    return deny("/app/settings/billing", "no_subscription");
   }
   if (canAccessApp(subscription.status)) {
     // Bootstrapped trials live entirely in D1 (no Paddle subscription = no
@@ -259,7 +278,11 @@ export function gateForApp(
 /** Paths that remain reachable even when gateForApp would otherwise block. */
 const ALWAYS_ALLOWED_PREFIXES = [
   "/app/settings/billing",
-  "/app/onboarding",
+  // NOTE: /app/onboarding is deliberately NOT here (2026-06-24). The trial is
+  // card-required and comes BEFORE onboarding, so a no-sub user must be routed
+  // to billing even from the onboarding route — the middleware sub-gate now
+  // runs on /app/onboarding too. (An onboarded/active user passes the gate, so
+  // dropping it from the always-allowed list never affects them.)
   // A gated household member is redirected here — it must remain reachable
   // while gated or the redirect would loop.
   "/app/household-coverage-ended",

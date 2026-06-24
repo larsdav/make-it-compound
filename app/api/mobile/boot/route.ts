@@ -34,6 +34,7 @@ import { getApiUser, getApiCallerSid } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { ensureUserBootstrap } from "@/lib/auth/bootstrap";
 import { getSubscription } from "@/lib/subscription";
+import { resolvePlanTier } from "@/lib/billing/tier";
 import { gateForApp, sponsorshipCovers } from "@/schemas/domain/subscription";
 import { countUnread } from "@/lib/notifications";
 import { getStaleLegalDocs } from "@/lib/legal/reaccept";
@@ -53,6 +54,7 @@ interface ProfileRow {
   full_name:                string | null;
   avatar_r2_key:            string | null;
   onboarding_completed_at:  string | null;
+  household_id:             string | null;
   household_size:           number | null;
   monthly_income_cents:     number | null;
   terms_version:            string | null;
@@ -151,7 +153,7 @@ export async function GET() {
         env.DB_CORE
           .prepare(
             `SELECT full_name, avatar_r2_key, onboarding_completed_at,
-                    household_size, monthly_income_cents,
+                    household_id, household_size, monthly_income_cents,
                     terms_version, privacy_version, coach_agreement_version
              FROM profiles WHERE id = ? LIMIT 1`,
           )
@@ -203,13 +205,46 @@ export async function GET() {
     trial_ends_at: subscription.trial_ends_at,
   } : null;
 
+  // Household bundling — a member rides on the OWNER's subscription. Without
+  // this a covered member (who now has no own subscriptions row, since the
+  // card-free local trial was removed 2026-06-24) would wrongly fail the gate
+  // and see the start-trial paywall. Mirrors the web middleware's gate input.
+  // Only for non-owner members (owner_id != self); one indexed read, members only.
+  let householdOwnerSub: { status: CoachSubLite["status"]; trial_ends_at: string | null } | null = null;
+  let isHouseholdMember = false;
+  if (profile?.household_id) {
+    const ownerRow = await env.DB_CORE
+      .prepare(
+        "SELECT s.status AS owner_status, s.trial_ends_at AS owner_trial " +
+        "FROM households h LEFT JOIN subscriptions s ON s.user_id = h.owner_id " +
+        "WHERE h.id = ? AND h.owner_id != ? LIMIT 1",
+      )
+      .bind(profile.household_id, user.id)
+      .first<{ owner_status: CoachSubLite["status"] | null; owner_trial: string | null }>()
+      .catch(() => null);
+    if (ownerRow) {
+      isHouseholdMember = true;
+      householdOwnerSub = ownerRow.owner_status
+        ? { status: ownerRow.owner_status, trial_ends_at: ownerRow.owner_trial }
+        : null;
+    }
+  }
+
   const gate = gateForApp(subForGate, {
     coachSubscription: coachSub,
+    householdOwnerSubscription: householdOwnerSub,
+    isHouseholdMember,
     sponsorCovered:    seatRow ? sponsorshipCovers(seatRow) : false,
     isSponsoredClient: !!seatRow,
   });
   const gateKind: "allow" | "redirect" =
     gate.allow ? "allow" : "redirect";
+
+  // Resolved feature tier (Plus). Separate from the access gate; handles
+  // household-member inheritance (own sub may be null/base while the owner is
+  // Plus). Tries the warm gate cache, falls back to D1 — best-effort, never
+  // blocks the boot snapshot.
+  const planTier = await resolvePlanTier(user.id, env).catch(() => "base" as const);
 
   // Ensure the best-effort activity stamp completes within this invocation
   // (it has almost certainly already finished overlapping the fanout above).
@@ -233,6 +268,7 @@ export async function GET() {
       trialEndsAt:         subscription.trial_ends_at,
       currentPeriodEndsAt: subscription.current_period_ends_at,
     } : null,
+    planTier,
     // Coach-side billing state (null for non-coaches). The mobile coach
     // zone shows a lapsed/past-due banner from this — the server still
     // enforces invite limits regardless.
