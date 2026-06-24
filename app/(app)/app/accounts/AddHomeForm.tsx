@@ -107,7 +107,7 @@ export default function AddHomeForm({
 
   return (
     <div className="space-y-3">
-      <p className="text-sm font-semibold text-brand-black dark:text-ink-50">Add a home or property</p>
+      <p className="text-sm font-semibold text-brand-black dark:text-ink-50">Add a Home or Property</p>
 
       <Input
         label="Name"
@@ -155,9 +155,9 @@ export default function AddHomeForm({
 
           <div className="flex flex-wrap gap-2">
             {!preview ? (
-              <Button size="sm" onClick={handlePreview} loading={busy} disabled={busy}>Get estimate</Button>
+              <Button size="sm" onClick={handlePreview} loading={busy} disabled={busy}>Get Estimate</Button>
             ) : (
-              <Button size="sm" onClick={handleAddTracked} loading={busy} disabled={busy}>Add home</Button>
+              <Button size="sm" onClick={handleAddTracked} loading={busy} disabled={busy}>Add Home</Button>
             )}
             <Button size="sm" variant="ghost" onClick={onDone} disabled={busy}>Cancel</Button>
             <button
@@ -182,7 +182,7 @@ export default function AddHomeForm({
             inputMode="decimal"
           />
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" onClick={handleAddManual} loading={busy} disabled={busy}>Add home</Button>
+            <Button size="sm" onClick={handleAddManual} loading={busy} disabled={busy}>Add Home</Button>
             <Button size="sm" variant="ghost" onClick={onDone} disabled={busy}>Cancel</Button>
             {canEstimate ? (
               <button

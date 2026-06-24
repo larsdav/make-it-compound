@@ -6,10 +6,10 @@ import { Header } from "@/components/layout/Header";
 import { Badge, Card } from "@/components/ui";
 
 const PLAN_LABEL: Record<string, string> = {
-  free_trial: "Free trial",
-  monthly: "Monthly plan",
-  annual: "Annual plan",
-  legacy_free: "Free (legacy)",
+  free_trial: "Free Trial",
+  monthly: "Monthly Plan",
+  annual: "Annual Plan",
+  legacy_free: "Free (Legacy)",
 };
 
 /** Subscription status — READ-ONLY by design (store-safe, 2026-06-24).
@@ -37,7 +37,7 @@ export default function SubscriptionSettingsScreen() {
           <Card style={{ marginBottom: 12 }}>
             <View className="flex-row items-center justify-between">
               <Text className="font-sans text-base font-semibold text-foreground">
-                Covered by your coach
+                Covered by Your Coach
               </Text>
               <Badge label="Active" variant="success" />
             </View>

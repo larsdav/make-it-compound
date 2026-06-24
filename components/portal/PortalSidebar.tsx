@@ -365,7 +365,7 @@ function NavLinks({ pathname, isAdmin, isCoach, isPlus, userEmail, userFullName,
             <button
               type="button"
               onClick={onSignOut}
-              aria-label="Sign out"
+              aria-label="Sign Out"
               className="flex items-center justify-center w-8 h-8 rounded-lg text-gray-500 dark:text-ink-50/65 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors"
             >
               <SignOutIcon />
@@ -387,7 +387,7 @@ function NavLinks({ pathname, isAdmin, isCoach, isPlus, userEmail, userFullName,
               className="flex items-center gap-2 text-xs text-gray-500 dark:text-ink-50/65 hover:text-rose-500 transition-colors py-1.5 -my-1.5"
             >
               <SignOutIcon />
-              Sign out
+              Sign Out
             </button>
             <ThemeToggle />
           </div>

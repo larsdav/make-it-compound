@@ -201,7 +201,7 @@ export function HomeValueSection({ accountId }: { accountId: string }) {
           <View className="flex-1">
             {preview ? (
               <Button size="sm" loading={linkMut.isPending} disabled={busy} onPress={() => linkMut.mutate()}>
-                Use this value
+                Use This Value
               </Button>
             ) : (
               <Button
@@ -210,7 +210,7 @@ export function HomeValueSection({ accountId }: { accountId: string }) {
                 disabled={busy || addr.line1.trim().length < 3}
                 onPress={() => previewMut.mutate()}
               >
-                Get estimate
+                Get Estimate
               </Button>
             )}
           </View>

@@ -181,7 +181,8 @@
       "mcp__kit__get_current_account",
       "mcp__plugin_resend_resend__list-topics",
       "mcp__plugin_resend_resend__list-contact-properties",
-      "WebFetch(domain:makeitcompound.com)"
+      "WebFetch(domain:makeitcompound.com)",
+      "mcp__plugin_playwright_playwright__browser_wait_for"
     ],
     "additionalDirectories": [
       "c:\\make-it-compound\\app\\(admin)\\admin\\clients\\[id]",

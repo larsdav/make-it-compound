@@ -79,7 +79,7 @@ export default function AskScreen() {
         <Header title="Ask Compound" />
         <ScrollView contentContainerStyle={{ padding: 16 }}>
           <PlusUpsellCard
-            title="Ask Compound is a Plus feature"
+            title="Ask Compound Is a Plus Feature"
             body="Upgrade to Compound Plus to ask questions about your budget, spending, goals, and debts — answered privately from your own numbers. Manage your plan on the web."
           />
         </ScrollView>

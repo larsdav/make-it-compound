@@ -224,9 +224,9 @@ export default function HomeValuePanel({
 
         <div className="flex gap-2 pt-0.5">
           {!preview ? (
-            <Button size="sm" onClick={handlePreview} loading={busy} disabled={disabled}>Get estimate</Button>
+            <Button size="sm" onClick={handlePreview} loading={busy} disabled={disabled}>Get Estimate</Button>
           ) : (
-            <Button size="sm" onClick={handleLink} loading={busy} disabled={disabled}>Use this value</Button>
+            <Button size="sm" onClick={handleLink} loading={busy} disabled={disabled}>Use This Value</Button>
           )}
           <Button
             size="sm"

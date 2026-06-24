@@ -82,7 +82,7 @@ export default function UpgradeToPlus({
         Compound Plus
       </span>
       <h2 className="text-lg font-bold text-brand-black dark:text-ink-50 mb-1">
-        {feature} is a Plus feature
+        {feature} Is a Plus Feature
       </h2>
       <p className="text-sm text-gray-500 dark:text-ink-50/65 mb-5">
         {description ?? "Upgrade to Compound Plus to unlock advanced planning, investing, and tax tools."}

@@ -97,7 +97,7 @@ export default async function BillingPage({
 
         <Card bordered className="p-6">
           <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-2">
-            Included with your Make It Compound coaching plan
+            Included with Your Make It Compound Coaching Plan
           </h2>
           <p className="text-sm text-gray-600 dark:text-ink-50/80 leading-relaxed mb-5">
             Your Compound app access is bundled with your
@@ -109,13 +109,13 @@ export default async function BillingPage({
             href="/coach/settings/billing"
             className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-brand-green dark:bg-pine-deep text-white text-sm font-medium hover:bg-brand-green/90 transition-colors"
           >
-            Go to coach billing →
+            Go to Coach Billing →
           </Link>
         </Card>
 
         <div className="bg-stone-50 dark:bg-ink-750/40 border border-stone-200 dark:border-white/5 rounded-2xl p-6">
           <h3 className="text-sm font-semibold text-brand-black dark:text-ink-50 mb-1">
-            Just need Compound on its own?
+            Just Need Compound on Its Own?
           </h3>
           <p className="text-sm text-gray-600 dark:text-ink-50/80 leading-relaxed">
             If you ever cancel your coaching plan, you can keep using Compound on the
@@ -145,7 +145,7 @@ export default async function BillingPage({
         <Card bordered className="p-6">
           <div className="flex items-center justify-between mb-2">
             <h2 className="text-sm font-bold text-brand-black dark:text-ink-50">
-              Covered by your coach
+              Covered by Your Coach
             </h2>
             <span className={`text-xs px-2 py-0.5 rounded-full border ${TONE_CLS.ok}`}>
               Active
@@ -194,7 +194,7 @@ export default async function BillingPage({
         <Card bordered className="p-6">
           <div className="flex items-center justify-between mb-2">
             <h2 className="text-sm font-bold text-brand-black dark:text-ink-50">
-              Covered by your household
+              Covered by Your Household
             </h2>
             {/* Members ride on the owner's subscription (read-time bundling),
                 so their own row may still read `trialing`/`cancelled`. Surface
@@ -225,7 +225,7 @@ export default async function BillingPage({
 
         <div className="bg-stone-50 dark:bg-ink-750/40 border border-stone-200 dark:border-white/5 rounded-2xl p-6">
           <h3 className="text-sm font-semibold text-brand-black dark:text-ink-50 mb-1">
-            Need to manage billing on your own?
+            Need to Manage Billing on Your Own?
           </h3>
           <p className="text-sm text-gray-600 dark:text-ink-50/80 leading-relaxed">
             If you leave the household you can start your own individual plan.{" "}
@@ -449,7 +449,7 @@ export default async function BillingPage({
                   href="/app/settings/cancel"
                   className="text-sm text-gray-500 dark:text-ink-50/65 underline underline-offset-2 hover:text-rose-700 dark:hover:text-rose-400 min-h-11 inline-flex items-center px-2"
                 >
-                  Cancel subscription
+                  Cancel Subscription
                 </Link>
               </div>
             )}

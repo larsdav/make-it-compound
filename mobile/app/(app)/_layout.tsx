@@ -39,7 +39,7 @@ function Paywall({ reason, isCoach = false }: { reason: string | null; isCoach?:
       <View className="flex-1 justify-center px-6">
         <Text className="text-5xl">{needsTrial ? "🌱" : "🔒"}</Text>
         <Text className="mt-4 font-sans text-2xl font-bold text-foreground">
-          {needsTrial ? "Finish setting up on the web" : "Your subscription needs attention"}
+          {needsTrial ? "Finish Setting Up on the Web" : "Your Subscription Needs Attention"}
         </Text>
         <Text className="mt-2 font-sans text-base text-muted-foreground">
           {needsTrial
@@ -53,7 +53,7 @@ function Paywall({ reason, isCoach = false }: { reason: string | null; isCoach?:
         </Text>
         <View className="mt-6 gap-3">
           <Button variant="ghost" onPress={() => void signOut()}>
-            Sign out
+            Sign Out
           </Button>
         </View>
       </View>

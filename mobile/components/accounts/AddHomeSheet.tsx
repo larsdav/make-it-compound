@@ -110,7 +110,7 @@ export function AddHomeSheet({
   return (
     <BottomSheet isOpen={isOpen} onClose={close} snapPoints={[0.7, 0.92]}>
       <ScrollView className="flex-1 px-4" keyboardShouldPersistTaps="handled">
-        <Text className="mb-3 font-sans text-lg font-semibold text-foreground">Add a home or property</Text>
+        <Text className="mb-3 font-sans text-lg font-semibold text-foreground">Add a Home or Property</Text>
 
         <Input label="Name" value={name} onChangeText={setName} placeholder="Primary Residence" maxLength={100} />
 
@@ -152,11 +152,11 @@ export function AddHomeSheet({
             <View className="mt-4 gap-3 pb-8">
               {preview ? (
                 <Button loading={addTrackedMut.isPending} disabled={busy || name.trim().length === 0} onPress={() => addTrackedMut.mutate()}>
-                  Add home
+                  Add Home
                 </Button>
               ) : (
                 <Button loading={previewMut.isPending} disabled={busy || addr.line1.trim().length < 3} onPress={() => previewMut.mutate()}>
-                  Get estimate
+                  Get Estimate
                 </Button>
               )}
               <Button variant="ghost" disabled={busy} onPress={() => { setManual(true); setPreview(null); }}>
@@ -178,7 +178,7 @@ export function AddHomeSheet({
             ) : null}
             <View className="mt-4 gap-3 pb-8">
               <Button loading={addManualMut.isPending} disabled={busy || name.trim().length === 0 || manualCents === null} onPress={() => addManualMut.mutate()}>
-                Add home
+                Add Home
               </Button>
               {isPlus ? (
                 <Button variant="ghost" disabled={busy} onPress={() => setManual(false)}>

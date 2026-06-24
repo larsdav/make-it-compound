@@ -60,19 +60,19 @@ const PLUS_EXTRAS = [
 
 const PRIVACY_POINTS = [
   {
-    title: "Never sold, never shared",
+    title: "Never Sold, Never Shared",
     body: "Your transactions and balances are never sold to anyone or shared with advertisers. No ad networks, no data brokers.",
   },
   {
-    title: "Bank-level encryption",
+    title: "Bank-Level Encryption",
     body: "Plaid access tokens are encrypted with AES-256-GCM and your data is encrypted at rest. Queries are scoped per-user.",
   },
   {
-    title: "Read-only bank access",
+    title: "Read-Only Bank Access",
     body: "We connect through Plaid, so we never see your bank credentials and can never move your money — we can only read balances and transactions.",
   },
   {
-    title: "Export or delete any time",
+    title: "Export or Delete Any Time",
     body: "Your data is yours: download everything whenever you want, or delete your account and have it permanently erased.",
   },
 ];
