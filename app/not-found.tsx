@@ -1,6 +1,7 @@
 import Link from "next/link";
 import Image from "next/image";
 import type { Metadata } from "next";
+import Heading from "@/components/ui/Heading";
 
 export const metadata: Metadata = {
   title: "Page Not Found | Make It Compound",
@@ -30,9 +31,9 @@ export default function NotFound() {
           <p className="text-8xl lg:text-9xl font-bold text-brand-green leading-none mb-6 select-none">
             404
           </p>
-          <h1 className="text-2xl lg:text-3xl font-bold text-brand-black leading-snug mb-4">
+          <Heading level={2} as="h1" className="mb-4">
             Looks like this page hasn&apos;t compounded yet.
-          </h1>
+          </Heading>
           <p className="text-gray-600 leading-relaxed mb-10">
             The page you&apos;re looking for doesn&apos;t exist or may have moved. But
             don&apos;t let that slow your financial journey — there&apos;s plenty to explore.
