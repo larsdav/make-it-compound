@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
 import type { Goal } from "@compound/shared";
+import { formatCurrency } from "@compound/shared";
 import { api } from "../lib/api";
 import { queryKeys } from "../constants/queryKeys";
 import { queryClient } from "../lib/queryClient";
@@ -24,7 +25,7 @@ export interface GoalFormSheetProps {
   isOpen: boolean;
   onClose: () => void;
   /** Present = edit mode (PATCH); absent = create (POST). */
-  goal?: Pick<Goal, "id" | "title" | "type" | "emoji" | "targetAmount" | "targetDate"> | null;
+  goal?: Pick<Goal, "id" | "title" | "type" | "emoji" | "targetAmount" | "targetDate" | "accountId"> | null;
 }
 
 export function GoalFormSheet({ isOpen, onClose, goal }: GoalFormSheetProps) {
@@ -35,6 +36,16 @@ export function GoalFormSheet({ isOpen, onClose, goal }: GoalFormSheetProps) {
   const [targetCents, setTargetCents] = useState<number | null>(null);
   const [hasDate, setHasDate] = useState(false);
   const [targetDate, setTargetDate] = useState<Date>(new Date());
+  const [accountId, setAccountId] = useState<string | null>(null);
+
+  // Live accounts to offer as a balance-tracking link. Only fetched while the
+  // sheet is open. Mirrors the web /app/goals "Linked account" dropdown.
+  const accounts = useQuery({
+    queryKey: queryKeys.accounts,
+    queryFn: api.accounts.list,
+    enabled: isOpen,
+    staleTime: 5 * 60 * 1000,
+  });
 
   // Re-seed the form whenever the sheet opens for a different goal.
   useEffect(() => {
@@ -45,6 +56,7 @@ export function GoalFormSheet({ isOpen, onClose, goal }: GoalFormSheetProps) {
     setTargetCents(goal?.targetAmount ?? null);
     setHasDate(Boolean(goal?.targetDate));
     setTargetDate(goal?.targetDate ? new Date(goal.targetDate) : new Date());
+    setAccountId(goal?.accountId ?? null);
   }, [isOpen, goal]);
 
   const save = useMutation({
@@ -57,6 +69,7 @@ export function GoalFormSheet({ isOpen, onClose, goal }: GoalFormSheetProps) {
         targetDate: hasDate
           ? `${targetDate.getFullYear()}-${String(targetDate.getMonth() + 1).padStart(2, "0")}-${String(targetDate.getDate()).padStart(2, "0")}`
           : null,
+        accountId,
       };
       return goal ? api.goals.update(goal.id, body) : api.goals.create(body);
     },
@@ -137,6 +150,75 @@ export function GoalFormSheet({ isOpen, onClose, goal }: GoalFormSheetProps) {
         {hasDate ? (
           <DateField value={targetDate} minimumDate={new Date()} onChange={setTargetDate} />
         ) : null}
+
+        {/* Linked account — when set, progress tracks the account balance
+            automatically (deposits/withdrawals move the goal) instead of
+            manual contributions. Web parity: /app/goals "Linked account". */}
+        <Text className="mb-1 mt-4 font-sans text-sm font-medium text-foreground">
+          Linked account (optional)
+        </Text>
+        <View className="flex-row flex-wrap gap-2">
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ selected: accountId === null }}
+            onPress={() => setAccountId(null)}
+            className="items-center justify-center rounded-full px-4"
+            style={{
+              minHeight: MIN_TOUCH_TARGET - 8,
+              backgroundColor: accountId === null ? colors.primary : colors.surface,
+              borderWidth: 1,
+              borderColor: accountId === null ? colors.primary : colors.border,
+            }}
+          >
+            <Text
+              className="font-sans text-sm font-medium"
+              style={{ color: accountId === null ? colors.onPrimary : colors.foreground }}
+            >
+              None
+            </Text>
+          </Pressable>
+          {(accounts.data?.accounts ?? []).map((a) => {
+            const selected = accountId === a.id;
+            return (
+              <Pressable
+                key={a.id}
+                accessibilityRole="button"
+                accessibilityState={{ selected }}
+                onPress={() => setAccountId(a.id)}
+                className="items-center justify-center rounded-full px-4"
+                style={{
+                  minHeight: MIN_TOUCH_TARGET - 8,
+                  backgroundColor: selected ? colors.primary : colors.surface,
+                  borderWidth: 1,
+                  borderColor: selected ? colors.primary : colors.border,
+                }}
+              >
+                <Text
+                  className="font-sans text-sm font-medium"
+                  style={{ color: selected ? colors.onPrimary : colors.foreground }}
+                >
+                  {a.name}
+                  {a.mask ? ` ····${a.mask}` : ""}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+        {accountId ? (
+          <Text className="mt-2 font-sans text-xs text-muted-foreground">
+            Progress tracks this account&apos;s balance automatically — deposits and
+            withdrawals move the goal, so manual contributions are disabled.
+            {(() => {
+              const a = accounts.data?.accounts.find((x) => x.id === accountId);
+              return a ? ` Current balance ${formatCurrency(a.currentBalanceCents)}.` : "";
+            })()}
+          </Text>
+        ) : (
+          <Text className="mt-2 font-sans text-xs text-muted-foreground">
+            Leave as None to track this goal with manual contributions.
+          </Text>
+        )}
+
         <View className="mt-5 pb-8">
           <Button
             onPress={() => save.mutate()}
