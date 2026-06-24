@@ -5,10 +5,13 @@
  * user. The server still ENFORCES every Plus surface (402 `plus_required`);
  * this is the friendly client-side wall + upgrade CTA.
  *
- * The CTA starts a Plus checkout via POST /api/billing/checkout
- * ({ plan, tier: 'plus' }) and redirects to the provider-hosted checkout.
- * Gold is the brand's "premium" accent (see CLAUDE.md Brand) — used here
- * deliberately to signal the upper tier.
+ * The CTA upgrades to Plus. A user who ALREADY has a live subscription is
+ * switched IN PLACE via POST /api/billing/change-plan ({ tier: 'plus' }, cycle
+ * preserved) — NOT a fresh checkout, which would create a duplicate Paddle
+ * subscription and double-bill them. Only when there's no live subscription to
+ * upgrade (409 `no_active_subscription`) does it fall back to a Plus checkout
+ * via POST /api/billing/checkout. Gold is the brand's "premium" accent (see
+ * CLAUDE.md Brand) — used here deliberately to signal the upper tier.
  */
 
 import { useState } from "react";
@@ -32,6 +35,29 @@ export default function UpgradeToPlus({
   async function upgrade() {
     setLoading(true);
     try {
+      // Already subscribed → switch tier IN PLACE on the existing subscription
+      // (cycle preserved). A second checkout would create a DUPLICATE Paddle
+      // subscription, so this is the only correct upgrade path for a live sub.
+      const changeRes = await fetch("/api/billing/change-plan", {
+        method:  "POST",
+        headers: { "Content-Type": "application/json" },
+        body:    JSON.stringify({ tier: "plus" }),
+      });
+      const change = (await changeRes.json().catch(() => ({}))) as { ok?: boolean; code?: string; error?: string };
+      if (changeRes.ok && change.ok) {
+        // The `subscription.updated` webhook flips the tier + busts the gate
+        // cache a few seconds later; reload then so the Plus feature unlocks.
+        toast.success("You're on Compound Plus — unlocking your features…");
+        setTimeout(() => window.location.reload(), 3000);
+        return;
+      }
+      // Fall back to checkout ONLY when there's genuinely no subscription to
+      // upgrade; any other error is a real failure, not a reason to double-bill.
+      if (!(changeRes.status === 409 && change.code === "no_active_subscription")) {
+        toast.error(change.error ?? "Couldn't upgrade. Please try again.");
+        return;
+      }
+
       const res = await fetch("/api/billing/checkout", {
         method:  "POST",
         headers: { "Content-Type": "application/json" },
@@ -44,7 +70,7 @@ export default function UpgradeToPlus({
       }
       window.location.href = json.url;
     } catch {
-      toast.error("Couldn't start checkout. Please try again.");
+      toast.error("Couldn't upgrade. Please try again.");
     } finally {
       setLoading(false);
     }

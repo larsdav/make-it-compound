@@ -6,7 +6,9 @@ import { api } from "@/lib/api";
 import { queryKeys } from "@/constants/queryKeys";
 import { queryClient } from "@/lib/queryClient";
 import { messageForError } from "@/lib/errors/messages";
+import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { Button, Input, useToast } from "@/components/ui";
+import { PlusBadge, PlusUpsellCard } from "@/components/billing/PlusUpsell";
 import { colors } from "@/constants/colors";
 
 /**
@@ -35,7 +37,10 @@ function rangeText(low: number | null | undefined, high: number | null | undefin
 
 export function HomeValueSection({ accountId }: { accountId: string }) {
   const toast = useToast();
+  const { planTier } = useCurrentUser();
+  const isPlus = planTier === "plus";
   const [showForm, setShowForm] = useState(false);
+  const [showPaywall, setShowPaywall] = useState(false);
   const [addr, setAddr] = useState({ line1: "", city: "", state: "", postalCode: "" });
   const [preview, setPreview] = useState<PreviewEstimate | null>(null);
 
@@ -114,6 +119,33 @@ export function HomeValueSection({ accountId }: { accountId: string }) {
 
   // ── Not linked: offer to start tracking ──────────────────────────────────
   if (!state.linked) {
+    // Base tier — automatic valuation is a Plus feature. Mobile has no in-app
+    // checkout, so show an informational upsell (manage on web). The property's
+    // manual value stays editable on the account row itself.
+    if (!isPlus) {
+      return (
+        <View className="mt-2 border-t border-border pt-2">
+          {showPaywall ? (
+            <PlusUpsellCard
+              title="Automatic home valuation"
+              body="Track this home's value automatically with a monthly estimate — included in Compound Plus. Manage your plan on the web."
+            />
+          ) : (
+            <View className="flex-row items-center gap-2">
+              <Text
+                accessibilityRole="button"
+                onPress={() => setShowPaywall(true)}
+                className="font-sans text-xs font-medium"
+                style={{ color: colors.primary }}
+              >
+                Track this home&apos;s value automatically
+              </Text>
+              <PlusBadge />
+            </View>
+          )}
+        </View>
+      );
+    }
     if (!showForm) {
       return (
         <View className="mt-2 border-t border-border pt-2">

@@ -8,6 +8,7 @@ import Heading from "@/components/ui/Heading";
 import BillingPortalButton from "./BillingPortalButton";
 import CheckoutButtons from "./CheckoutButtons";
 import ChangePlanButton from "./ChangePlanButton";
+import ChangeTierButton from "./ChangeTierButton";
 import { ResumeSubscriptionButton } from "./CancelSubscriptionFlow";
 import { AnnualUpsellBanner } from "@/components/app/AnnualUpsellBanner";
 import { getUserHousehold, getHouseholdMembers } from "@/lib/household";
@@ -48,13 +49,14 @@ export default async function BillingPage({
   const [sub, annualDismissed, bundling, householdProfile, sponsorship] = await Promise.all([
     env.DB_CORE
       .prepare(
-        `SELECT plan, status, trial_ends_at, current_period_ends_at, billing_customer_ref,
+        `SELECT plan, plan_tier, status, trial_ends_at, current_period_ends_at, billing_customer_ref,
                 billing_subscription_ref, cancel_at_period_end, cancel_at
          FROM subscriptions WHERE user_id = ? LIMIT 1`,
       )
       .bind(user.id)
       .first<{
         plan: string;
+        plan_tier: string | null;
         status: string;
         trial_ends_at: string | null;
         current_period_ends_at: string | null;
@@ -264,10 +266,15 @@ export default async function BillingPage({
     ? new Date(sub.trial_ends_at).toLocaleDateString("en-US", { timeZone: tz })
     : null;
   const hasBillingCustomer = !!sub?.billing_customer_ref;
+  // NB: `past_due` is deliberately NOT here. A past_due subscription is still
+  // LIVE in Paddle (dunning is retrying it) — the fix is to update the card on
+  // the EXISTING sub via the portal. Routing past_due through checkout would
+  // create a SECOND Paddle subscription and double-bill (the old one keeps
+  // dunning). They land on the "Manage Billing" portal branch below, with the
+  // past_due alert already shown above.
   const needsCheckout =
     !hasBillingCustomer ||
     sub?.status === "cancelled" ||
-    sub?.status === "past_due" ||
     isTrialExpired;
 
   // Scheduled cancel-at-period-end: status is still active/trialing but the
@@ -289,7 +296,7 @@ export default async function BillingPage({
       </div>
 
       {showAnnualUpsell && (
-        <AnnualUpsellBanner initialDismissed={false} />
+        <AnnualUpsellBanner initialDismissed={false} tier={sub?.plan_tier === "plus" ? "plus" : "base"} />
       )}
 
       {checkout === "success" && (
@@ -331,8 +338,8 @@ export default async function BillingPage({
 
       {isPendingCancellation && (
         <Alert variant="warning">
-          Your subscription is set to cancel{endsAtFormatted ? ` on ${endsAtFormatted}` : " at the end of the billing period"} and
-          won&apos;t renew. You keep full access until then. Changed your mind? Use{" "}
+          Your subscription is set to cancel{endsAtFormatted ? ` on ${endsAtFormatted}` : " at the end of the billing period"}{" "}
+          and won&apos;t renew. You keep full access until then. Changed your mind? Use{" "}
           <span className="font-semibold">Manage Billing</span> below to resume.
         </Alert>
       )}
@@ -345,6 +352,16 @@ export default async function BillingPage({
             <div className="flex justify-between">
               <dt className="text-gray-500 dark:text-ink-50/65">Plan</dt>
               <dd className="text-brand-black dark:text-ink-50 font-medium">{sub.plan.replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase())}</dd>
+            </div>
+            <div className="flex justify-between items-center">
+              <dt className="text-gray-500 dark:text-ink-50/65">Tier</dt>
+              <dd>
+                {sub.plan_tier === "plus" ? (
+                  <span className="inline-flex items-center rounded-full bg-gradient-gold px-2 py-0.5 text-xs font-bold text-white">Plus</span>
+                ) : (
+                  <span className="text-brand-black dark:text-ink-50 font-medium">Base</span>
+                )}
+              </dd>
             </div>
             <div className="flex justify-between items-center">
               <dt className="text-gray-500 dark:text-ink-50/65">Status</dt>
@@ -410,10 +427,19 @@ export default async function BillingPage({
             <BillingPortalButton />
             {/* In-place plan switch (monthly↔annual). The portal can't switch
                 plans, so we drive it through /api/billing/change-plan. Only for
-                a real (paid) subscription that isn't pending-cancel/paused. */}
-            {!isPendingCancellation && sub?.status !== "paused" && sub?.billing_subscription_ref &&
+                a real, LIVE (active/trialing) subscription — a past_due sub
+                isn't "live" to changeConsumerPlan, so the switch would just
+                error; that user fixes their card via the portal first. */}
+            {!isPendingCancellation && sub?.status !== "paused" && sub?.status !== "past_due" &&
+              sub?.billing_subscription_ref &&
               (sub.plan === "monthly" || sub.plan === "annual") && (
-              <ChangePlanButton currentPlan={sub.plan as "monthly" | "annual"} />
+              <>
+                <ChangePlanButton currentPlan={sub.plan as "monthly" | "annual"} />
+                <ChangeTierButton
+                  currentTier={sub.plan_tier === "plus" ? "plus" : "base"}
+                  currentPlan={sub.plan as "monthly" | "annual"}
+                />
+              </>
             )}
             {!isPendingCancellation && sub?.status !== "paused" && sub?.billing_subscription_ref && (
               <div className="mt-4 pt-4 border-t border-stone-100 dark:border-white/8">

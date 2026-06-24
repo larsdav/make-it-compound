@@ -14,7 +14,8 @@ import { type NextRequest } from "next/server";
 import { z } from "zod";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
-import { unauthorized, badRequest, notFound, serverError, rateLimited } from "@/lib/api-error";
+import { isPlusTier, PLUS_REQUIRED_CODE } from "@/lib/billing/tier";
+import { unauthorized, badRequest, notFound, serverError, rateLimited, apiError } from "@/lib/api-error";
 import { rateLimit } from "@/lib/rate-limit";
 import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
 import { invalidateAccountsForUser } from "@/lib/accounts-cache";
@@ -42,6 +43,12 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
   if (!rl.allowed) return rateLimited(Math.ceil((rl.resetAt - Date.now()) / 1000));
 
   const env = await getEnvAsync();
+
+  // Compound Plus gate — automatic valuation is a Plus feature (provider cost).
+  if (!(await isPlusTier(user.id, env))) {
+    return apiError(402, "Automatic home valuation is a Compound Plus feature.", { code: PLUS_REQUIRED_CODE });
+  }
+
   const core = openWriteSession(env.DB_CORE);
 
   const address = await dbGetHomeValueAddress(core, user.id, id);

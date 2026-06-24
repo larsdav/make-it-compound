@@ -24,8 +24,14 @@ export async function POST() {
   if (!user) return unauthorized();
 
   const env = await getEnvAsync();
+  // Read the customer ref from PROFILES, not `subscriptions`. Since the
+  // card-required Paddle trial (migration 0108) the checkout stamps the customer
+  // ref on profiles BEFORE any webhook lands, and a brand-new trialing user has
+  // no `subscriptions` row until the first webhook arrives. Reading from
+  // subscriptions 409'd the portal for that whole post-checkout/pre-webhook
+  // window even though the customer exists.
   const sub = await env.DB_CORE
-    .prepare("SELECT billing_customer_ref FROM subscriptions WHERE user_id = ? LIMIT 1")
+    .prepare("SELECT billing_customer_ref FROM profiles WHERE id = ? LIMIT 1")
     .bind(user.id)
     .first<{ billing_customer_ref: string | null }>();
 

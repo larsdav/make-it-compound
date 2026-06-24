@@ -745,17 +745,27 @@ export async function middleware(request: NextRequest) {
           }
         }
 
-        // Backfill the cache (fire-and-forget) so the next request hits KV.
-        // Note: when isAppRoute=false we don't read coach_subscriptions, so
-        // we store null for it; an /app/* request shortly after will repopulate.
-        void setCachedGateRows(env.KV_CACHE, user.id, {
-          sub:               subscription,
-          coachSub:          isAppRoute ? coachSubscription : null,
-          householdOwnerSub: isAppRoute ? householdOwnerSub : null,
-          isHouseholdMember: isAppRoute ? isHouseholdMember : false,
-          sponsorCovered:    isAppRoute ? sponsorCovered : false,
-          isSponsoredClient: isAppRoute ? isSponsoredClient : false,
-        });
+        // Backfill the cache (fire-and-forget) so the next request hits KV —
+        // but ONLY on an app route. The household/sponsor bundle fields are
+        // computed only when isAppRoute (the lookups above are guarded on it),
+        // so writing on a NON-app route would persist them as null/false. A
+        // following /app/* request reads that poisoned entry as a cache HIT and
+        // (because the bundle fields read false) wrongly denies a household
+        // member / sponsored client for up to the 5-min TTL — the "repopulate
+        // on next /app/* request" assumption never fires because there's no
+        // longer a cache miss. Skipping the write on coach/other routes keeps
+        // the gate cache always a full, app-route-accurate snapshot; the next
+        // /app/* request does a (correct) cold read + write.
+        if (isAppRoute) {
+          void setCachedGateRows(env.KV_CACHE, user.id, {
+            sub:               subscription,
+            coachSub:          coachSubscription,
+            householdOwnerSub: householdOwnerSub,
+            isHouseholdMember: isHouseholdMember,
+            sponsorCovered:    sponsorCovered,
+            isSponsoredClient: isSponsoredClient,
+          });
+        }
       }
     } catch (err) {
       // Dev-only race: OpenNext bindings not ready yet. In production this

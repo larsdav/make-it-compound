@@ -3,9 +3,11 @@ import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } fro
 import * as Haptics from "expo-haptics";
 import { api } from "@/lib/api";
 import { messageForError } from "@/lib/errors/messages";
+import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { Screen } from "@/components/layout/Screen";
 import { Header } from "@/components/layout/Header";
 import { Button, Input, Card, useToast } from "@/components/ui";
+import { PlusUpsellCard } from "@/components/billing/PlusUpsell";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { colors } from "@/constants/colors";
 import { MIN_TOUCH_TARGET } from "@/constants/spacing";
@@ -36,6 +38,8 @@ const MAX_EXCHANGES = 5;
  */
 export default function AskScreen() {
   const toast = useToast();
+  const { planTier } = useCurrentUser();
+  const isPlus = planTier === "plus";
   const scrollRef = useRef<ScrollView>(null);
   const [draft, setDraft] = useState("");
   const [pendingQuestion, setPendingQuestion] = useState<string | null>(null);
@@ -64,6 +68,24 @@ export default function AskScreen() {
       setPendingQuestion(null);
     }
   };
+
+  // Ask is a Compound Plus feature — the server enforces it (402 plus_required).
+  // Show the store-safe upsell wall for base users instead of letting them type
+  // a question only to hit a generic error toast on the 402 (web shows the
+  // equivalent UpgradeToPlus wall). No in-app purchase — points to the web.
+  if (!isPlus) {
+    return (
+      <Screen>
+        <Header title="Ask Compound" />
+        <ScrollView contentContainerStyle={{ padding: 16 }}>
+          <PlusUpsellCard
+            title="Ask Compound is a Plus feature"
+            body="Upgrade to Compound Plus to ask questions about your budget, spending, goals, and debts — answered privately from your own numbers. Manage your plan on the web."
+          />
+        </ScrollView>
+      </Screen>
+    );
+  }
 
   return (
     <Screen>

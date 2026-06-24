@@ -206,7 +206,7 @@ export function ForecastClient({ payload }: { payload: ForecastPayload }) {
                 onChange={(e) => setIncludeDiscretionary(e.target.checked)}
                 className="accent-brand-green"
               />
-              Include typical spending
+              Include typical spending{" "}
               {discretionary.weeklyAvgCents > 0 && (
                 <span className="text-gray-400 hidden sm:inline">({fmt(discretionary.weeklyAvgCents)}/wk)</span>
               )}

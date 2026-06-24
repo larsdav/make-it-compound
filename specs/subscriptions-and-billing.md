@@ -3,7 +3,8 @@
 ## Purpose
 
 Two parallel Paddle-billed surfaces gate access to the app: consumer
-subscriptions (`subscriptions`, $12/mo or $120/yr) and coach subscriptions
+subscriptions (`subscriptions`, Base $9.99/mo or $99/yr; Plus $16.99/mo or
+$169/yr) and coach subscriptions
 (`coach_subscriptions`, $79/$159/$299/mo). A single gate function, `gateForApp`,
 decides `/app/*` access from BOTH rows, honoring that coach plans bundle the
 consumer app and that households share one subscription.
@@ -140,8 +141,8 @@ consumer app and that households share one subscription.
   users — coach/household/sponsored — have no consumer plan row, so tier
   semantics there are undefined at the gate). The separate resolver
   `resolvePlanTier` ([lib/billing/tier.ts](../lib/billing/tier.ts)) is what
-  Plus-only feature gates call (advanced investments, AI Ask, tax exports,
-  advanced analytics, long-range forecast — Phase 3, the per-feature gates). It
+  Plus-only feature gates call (advanced investments + holdings sync, AI Ask,
+  tax CSV export, automatic home valuation — Phase 3, the per-feature gates). It
   is the orthogonal SECOND axis on top of access, never a re-implementation of
   the gate. Stable error code for a base user hitting a Plus surface:
   `plus_required` (`PLUS_REQUIRED_CODE`) — part of the mobile contract.
@@ -168,24 +169,48 @@ consumer app and that households share one subscription.
   checkout. The webhook then derives `plan_tier` from the price id as above.
 - **Plus-gated features (Phase 3, 2026-06-24).** Each Plus surface enforces
   server-side via `isPlusTier` → 402 `plus_required` (the gate is never
-  client-trustable): **AI Ask** (`/api/ask` + the `/app/ask` page wall),
-  **investment analysis** (`/api/funds/holdings` + the `/app/retirement` page),
-  **tax-prep CSV export** (`/api/tax-summary/export` — the summary VIEW stays
-  free), **PDF reports** (`/api/reports/monthly/[month]/pdf` — the in-app report
-  view stays free). Web base users see `<UpgradeToPlus>` (gold = premium); the
-  CTA starts a Plus checkout. Mobile gets the resolved tier on `/api/mobile/boot`
-  (`planTier`, top-level + optional) and the `plus_required` copy in
-  `messageForError`. **DEFERRED (boundary is a product decision):** forecast
-  (basic-free vs long-range-Plus) and analytics (current-month-free vs
-  lens/Sankey-Plus) splits are not yet gated — gate them once the exact
-  free/Plus line is set.
+  client-trustable). The set:
+  - **AI Ask** (`/api/ask` + the `/app/ask` page wall).
+  - **Investment analysis + live holdings** (`/api/funds/holdings` + the
+    `/app/retirement` page) AND the Plaid **holdings sync itself**
+    (`syncInvestmentHoldings` no-ops for a base owner — saves the ~$0.18/acct/mo
+    Plaid Investments cost). A base user keeps the investment account + balance
+    and can add holdings MANUALLY; live positions/allocation/projections are
+    Plus. Manual investment accounts (the quick-add tiles) are free by design.
+  - **Tax-prep CSV export** (`/api/tax-summary/export` — the summary VIEW stays
+    free; the export card on `/app/taxes` renders `<UpgradeToPlus>` for base
+    instead of letting the Download CSV link hit the 402).
+  - **Automatic home valuation (AVM)** — every provider-cost path is gated:
+    `previewHomeValue` / `addHomeWithValue` / `linkHomeValue` / `refreshHomeValue`
+    Server Actions, `/api/home-value/estimate`, `/api/accounts/[id]/home-value`
+    POST, and `/api/accounts/[id]/home-value/sync`, plus the monthly
+    `runHomeValueRefresh` cron (skips non-Plus owners → `skippedNonPlus`). Base
+    users still add a property + a MANUAL value for free; the auto-track
+    affordances (`HomeValuePanel`, `AddHomeForm`) show a "Plus"-badged paywall.
+    Toggle/detach (no provider cost) stay ungated.
+
+  Web base users see `<UpgradeToPlus>` (gold = premium); the CTA starts a Plus
+  checkout. A gated affordance must NEVER be a plain link/navigation to the 402
+  route — show the in-app paywall (and a "Plus" badge where the surface stays
+  visible). Mobile gets the resolved tier on `/api/mobile/boot` (`planTier`,
+  top-level + optional) and the `plus_required` copy in `messageForError`.
+- **Monthly report PDF is BASE, not Plus (2026-06-24).** `/api/reports/monthly/
+  [month]/pdf` is open to all users — the analytics page's client-side jsPDF
+  "Download PDF report" was already free, so gating only the server route was
+  inconsistent. `ReportsList`'s Download PDF link works for everyone.
+- **DEFERRED (boundary is a product decision):** forecast (basic-free vs
+  long-range-Plus) and analytics (current-month-free vs lens/Sankey-Plus) splits
+  are not yet gated — gate them once the exact free/Plus line is set, and keep
+  them FREE until then.
 
 ### Plans (2026-06-12 repricing — sponsored seats included)
 
 | Plan | Price/mo | Connection cap | Sponsored seats included | Env var |
 |---|---|---|---|---|
-| Individual monthly | $12 | — | — | `PADDLE_MONTHLY_PRICE_ID` |
-| Individual annual | $120/yr | — | — | `PADDLE_ANNUAL_PRICE_ID` |
+| Individual Base monthly | $9.99 | — | — | `PADDLE_MONTHLY_PRICE_ID` |
+| Individual Base annual | $99/yr | — | — | `PADDLE_ANNUAL_PRICE_ID` |
+| Individual Plus monthly | $16.99 | — | — | `PADDLE_PLUS_MONTHLY_PRICE_ID` |
+| Individual Plus annual | $169/yr | — | — | `PADDLE_PLUS_ANNUAL_PRICE_ID` |
 | Coach Starter | $79 | 10 clients | 10 | `PADDLE_COACH_STARTER_PRICE_ID` |
 | Coach Growth | $159 | 30 clients | 30 | `PADDLE_COACH_GROWTH_PRICE_ID` |
 | Coach Pro | $299 | unlimited (100k index cap) | 50 | `PADDLE_COACH_PRO_PRICE_ID` |
@@ -195,6 +220,21 @@ mo, floor $4 — see the COGS note in `lib/coach/plans.ts`) as a quantity on the
 `PADDLE_COACH_SEAT_PRICE_ID` price attached to the coach's subscription.
 (No legacy-price grandfathering: there were no paying coaches at the
 2026-06-12 repricing.)
+
+**Consumer repricing + Plus pricing (2026-06-24).** Base dropped from
+$12/mo·$120/yr to **$9.99/mo·$99/yr**; Plus launched at **$16.99/mo·$169/yr**
+(both cycles ≈17% off annual). Display amounts have a single source of truth in
+[app/(main)/_home/pricing-constants.ts](../app/(main)/_home/pricing-constants.ts)
+(`PRICE_MONTHLY_USD`/`PRICE_ANNUAL_USD` + `PRICE_PLUS_MONTHLY_USD`/
+`PRICE_PLUS_ANNUAL_USD`) and MUST match the Paddle products behind the four
+`PADDLE_*_PRICE_ID` env vars. Surfaces that render the two tiers: the marketing
+**`/pricing`** page (Base vs Plus two-card grid, feature split mirrors the
+server gate) and the in-app card-required trial wall **`/app/settings/billing`**
+(`CheckoutButtons` offers Base AND Plus × monthly/annual — the only place a new
+user can START a Plus trial; the `UpgradeToPlus` paywall is the in-app upgrade
+path for a base user hitting a Plus feature). Other consumer-price mentions
+(home, `/for-coaches`, `/contact`, coach `/c/[slug]`) import the constants or
+were swept to $9.99.
 
 ### Sponsored seats (2026-06-12)
 
@@ -296,7 +336,13 @@ Paddle never emits it — the trial-ending reminder email does not fire on Paddl
   `transaction.completed` for the $0 trial setup, which must NOT activate a
   trial (the `subscription.*` events own status; a 2026-06-16 incident showed a
   trialing coach wrongly flipped to active without this guard).
-- `subscription_deleted` → mark cancelled **and** call
+- `subscription_deleted` → mark cancelled (stamping `cancelled_at` from the
+  EVENT's `occurred_at`, not processing time, so a webhook replay can't rewrite
+  it; **also pin `current_period_ends_at` to the access cutoff** —
+  `c.currentPeriodEndsAt ?? cancelled_at` — since `gateForApp` grants a cancelled
+  user access until that date, an IMMEDIATE cancel where Paddle nulls the billing
+  period must cut access NOW instead of lingering at a stale future period-end;
+  fixed 2026-06-24), **and** call
   `revokeAllUserPlaidItems(userId, reason)` to stop paying Plaid per-item for a
   cancelled customer, then run `applyCancellationLifecycle`
   (`lib/billing/cancellation-lifecycle.ts`, Gap 5): stamp
@@ -329,7 +375,19 @@ Paddle never emits it — the trial-ending reminder email does not fire on Paddl
 - `payment_failed` (`transaction.payment_failed`) → set `past_due`; send
   payment-failed email; fire `notify(type: subscription_payment_failed)` (in-app
   bell + WebSocket + native push, deduped per invoice ref so retries don't
-  re-alert; deep-links to `/app/settings/billing`).
+  re-alert; deep-links to billing). **Routes by which table owns the ref:** a
+  consumer ref flips `subscriptions` → `past_due` (notify → `/app/settings/billing`);
+  a COACH ref flips `coach_subscriptions` → `past_due`, busts the coach gate AND
+  `invalidateSponsoredClientGates(coachId)` (a coach decline affects every
+  sponsored client's coverage), notify → `/coach/settings/billing`. (Before
+  2026-06-24 the handler only touched `subscriptions`, so a coach decline matched
+  0 rows and the coach kept `/coach/*` access + kept sponsoring indefinitely.)
+- **A `past_due` consumer is sent to the PORTAL, not checkout.** The sub is still
+  live in Paddle (dunning is retrying it); `/app/settings/billing` shows the
+  "Manage Billing" portal branch (update the card on the EXISTING sub), NOT
+  `CheckoutButtons`. Routing `past_due` through checkout would create a SECOND
+  Paddle subscription and double-bill. `needsCheckout` therefore excludes
+  `past_due` (only `cancelled`/trial-expired/no-customer use checkout).
 - **`entitlement_lost_at` (migration 0103) is the Plaid-reaper backstop.** Every
   webhook writer that moves the consumer sub into a non-granting status
   (`cancelled`/`past_due`/`paused`) stamps it via `COALESCE(entitlement_lost_at,
@@ -376,23 +434,76 @@ Paddle never emits it — the trial-ending reminder email does not fire on Paddl
 - **Paddle's customer portal cannot switch plans — it only offers cancel.** So
   an already-subscribed customer/coach changes plan IN PLACE through a dedicated
   route, never the portal:
-  - Consumer (monthly↔annual): `POST /api/billing/change-plan` →
+  - Consumer (monthly↔annual cycle AND/OR base↔Plus tier): `POST
+    /api/billing/change-plan` (body `{ plan?, tier? }`, at least one) →
     `changeConsumerPlan` ([lib/billing/consumer.ts](../lib/billing/consumer.ts)).
+    `target` specifies only the axis to CHANGE; the other is preserved from the
+    current row, so a cycle switch keeps Plus as Plus and a tier switch keeps the
+    cycle. (Before 2026-06-24 this resolved the BASE price unconditionally — a
+    Plus subscriber switching cycle was silently downgraded to base. Fixed:
+    `plan_tier` is read and threaded into `resolvePriceRef`.)
   - Coach (starter/growth/pro): `POST /api/coach/billing/change-plan` →
-    `changeCoachPlan` ([lib/coach/billing.ts](../lib/coach/billing.ts)).
+    `changeCoachPlan` ([lib/coach/billing.ts](../lib/coach/billing.ts)). Coaches
+    have no base/Plus tier axis (consumer-only). **A downgrade that would leave
+    the coach OVER the new plan's client cap is blocked** (stable code
+    `over_client_limit`, with `activeClients`/`limit`) — the webhook lowers
+    `client_limit` but never severs existing connections, so without the guard a
+    coach could keep more clients than the cheaper tier allows. The coach must
+    disconnect clients under the cap first. (Fixed 2026-06-24.)
 - Both call `provider.changePlan(subscriptionRef, newPriceRef)`, which GETs the
   subscription, swaps ONLY the plan item (keeps the seat add-on + quantity), and
-  PATCHes — prorating immediately on an active sub, deferring to the next period
-  on a trial. The route never writes the row: the resulting `subscription.updated`
-  webhook writes the new plan/`client_limit` and re-syncs seat overage.
+  PATCHes — `proration_billing_mode: prorated_immediately` on an active sub, but
+  **`do_not_bill` on a TRIALING sub** (Paddle rejects any prorated/full mode for
+  a trialing item change with `subscription_trialing_items_update_invalid_options`;
+  the new price just applies when the trial converts — fixed 2026-06-24, was
+  `prorated_next_billing_period` which 500'd every in-trial plan/tier switch). The
+  route never writes the row: the resulting `subscription.updated` webhook writes
+  the new plan/tier/`client_limit` and re-syncs seat overage.
+- **A tier upgrade (base→Plus) MUST go through this in-place path, never a second
+  checkout.** A fresh `POST /api/billing/checkout` creates a DUPLICATE Paddle
+  subscription (the old base sub is orphaned in our `subscriptions` row — which is
+  `ON CONFLICT(user_id) DO UPDATE`, one row per user — but stays live and billing
+  in Paddle, double-charging the customer). The on-ramp `UpgradeToPlus` paywall
+  tries `change-plan { tier: 'plus' }` FIRST and only falls back to checkout on
+  `409 no_active_subscription` (genuinely nothing to upgrade). Fixed 2026-06-24;
+  was previously a checkout-always upgrade → duplicate-subscription bug.
+- **The billing page surfaces tier + the switch (2026-06-24).**
+  `/app/settings/billing` "Current Plan" shows BOTH the cycle (Plan: Monthly/
+  Annual) and the tier (Tier: Base / gold "Plus" badge), and renders
+  `ChangeTierButton` (Base↔Plus, posts `change-plan { tier }`) next to
+  `ChangePlanButton` (cycle) for any live paid/trialing sub. Mobile's read-only
+  subscription screen shows the tier badge too (login-only — no switch there).
+  Before this, the page showed only the cycle and had no tier-downgrade path.
+- **Tier change reflects immediately (optimistic gate cache, 2026-06-24).**
+  After `provider.changePlan` succeeds, `changeConsumerPlan` optimistically
+  patches `plan_tier` on the user's `sub-gate:<userId>` KV row, so feature gates
+  (`isPlusTier`) flip the instant the route returns — the user does NOT wait on
+  the `subscription.updated` webhook (seconds) + the 300s gate-cache TTL. The
+  webhook stays the single source of truth (it overwrites D1 + busts the key,
+  reconciling). Only `plan_tier` is gated, so that's all that's patched; the
+  acting user is always a sub OWNER (members can't reach the route — no own live
+  sub), and household members reconcile via the webhook's household bust. Without
+  this, a downgrade left stale Plus access (or an upgrade left a paid user locked
+  out) for up to the TTL — the gate cache is only (re)warmed on a miss, so one
+  stale re-warm pinned the old tier. (The billing-page DISPLAY still reads D1, so
+  the Tier row catches up when the webhook lands a few seconds later.)
+- **The middleware only WARMS the gate cache on an `/app/*` request.** The
+  household-owner-sub / sponsored-seat lookups are guarded on `isAppRoute`, so on
+  a coach/other route those bundle fields aren't computed. The middleware must
+  NOT write a `sub-gate:<userId>` entry on a non-app route — a partial entry
+  (bundle fields false/null) would be read as a cache HIT by a following `/app/*`
+  request and wrongly deny a household member / sponsored client for up to the
+  TTL (the "repopulate on next request" never fires because there's no miss).
+  Fixed 2026-06-24; the next `/app/*` request does a correct cold read + write.
 - **Stable error codes** (mobile + web depend on them — never rename):
   `no_active_subscription` (no live sub / no `billing_subscription_ref` — run
-  checkout instead), `same_plan`, `price_missing`.
+  checkout instead), `same_plan` (already on the target plan+tier), `price_missing`.
 - Consumer UI: the `AnnualUpsellBanner` "Upgrade now" + the billing page's
-  `ChangePlanButton` (both directions) call the route; the "submitted — updates
-  shortly" + reload pattern accounts for webhook lag. Initial selection (no live
-  sub) still uses checkout. Mobile mirror: `api.billing.changePlan` on
-  `/app/settings/subscription`.
+  `ChangePlanButton` (cycle, both directions) + the `UpgradeToPlus` paywall
+  (tier) call the route; the "submitted — updates shortly" + reload pattern
+  accounts for webhook lag. Initial selection (no live sub) still uses checkout.
+  Mobile mirror: none — mobile billing is read-only by design (store-safe), so
+  there is no `change-plan` call to mirror.
 
 ### In-app cancellation flow (consumer)
 - **Pre-cancellation screen (Gap 5): `/app/settings/cancel`** — linked from the
@@ -492,7 +603,7 @@ Paddle never emits it — the trial-ending reminder email does not fire on Paddl
   coach's connected clients; surface "Your coach covers your subscription") is
   documented in CLAUDE.md. Do not assume it is live.
 - **Coaches must not pay twice.** The bundle exists specifically so a coach paying
-  for the practice platform isn't also charged $12/mo for the app they use with
+  for the practice platform isn't also charged $9.99/mo for the app they use with
   clients.
 
 ## Implemented by

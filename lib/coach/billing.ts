@@ -189,7 +189,11 @@ export async function createCoachPortalSession(input: {
 export async function changeCoachPlan(
   coachId: string,
   plan: CoachSubscriptionPlan,
-): Promise<{ ok: true } | { ok: false; error: "no_active_subscription" | "same_plan" | "price_missing" }> {
+): Promise<
+  | { ok: true }
+  | { ok: false; error: "no_active_subscription" | "same_plan" | "price_missing" }
+  | { ok: false; error: "over_client_limit"; activeClients: number; limit: number }
+> {
   const provider = getBillingProvider();
   const newPriceRef = provider.resolvePriceRef({ kind: "coach", plan });
   if (!newPriceRef) return { ok: false, error: "price_missing" };
@@ -206,6 +210,22 @@ export async function changeCoachPlan(
   // should run checkout (initial selection), not a plan change.
   if (!live || !sub!.billing_subscription_ref) return { ok: false, error: "no_active_subscription" };
   if (sub!.plan === plan) return { ok: false, error: "same_plan" };
+
+  // Block a downgrade that would leave the coach OVER the new plan's client cap.
+  // The webhook lowers `client_limit` on the resulting subscription.updated, but
+  // existing connections are never severed — so without this guard a coach could
+  // drop to a cheaper tier while keeping more clients than it allows (new invites
+  // get blocked, but the excess clients keep access at the lower price). Pro is
+  // effectively unlimited so this never trips on an upgrade to/within Pro.
+  const newLimit = clientLimitForPlan(plan);
+  const activeRow = await env.DB_CORE
+    .prepare("SELECT COUNT(*) AS n FROM coach_connections WHERE coach_id = ? AND status = 'active'")
+    .bind(coachId)
+    .first<{ n: number }>();
+  const activeClients = activeRow?.n ?? 0;
+  if (activeClients > newLimit) {
+    return { ok: false, error: "over_client_limit", activeClients, limit: newLimit };
+  }
 
   await provider.changePlan(sub!.billing_subscription_ref, newPriceRef);
   return { ok: true };

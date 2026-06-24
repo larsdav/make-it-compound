@@ -413,6 +413,10 @@
         "PLAID_INVESTMENTS_ENABLED": "false",
         "PLAID_RECURRING_ENABLED": "false",
         "PLAID_DORMANT_PRUNE_ENABLED": "false",
+        // Home-value (AVM) ON in dev — lets the cost-alerts cron's
+        // checkHomeValueCost run. The monthly refresh itself executes on the
+        // MAIN worker (via service binding); this flag only gates the cost check.
+        "HOME_VALUE_ENABLED": "true",
         "RESEND_FROM_EMAIL": "noreply@makeitcompound.com",
         "ADMIN_ALERT_EMAIL": "david.larsen@makeitcompound.com",
         "NEXT_PUBLIC_SUPABASE_URL": "https://dkbkxcjoasijpditqrqw.supabase.co",

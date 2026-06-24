@@ -453,7 +453,12 @@ export class PaddleBillingProvider implements BillingProvider {
       method: "PATCH",
       body: JSON.stringify({
         items: nextItems,
-        proration_billing_mode: sub.status === "trialing" ? "prorated_next_billing_period" : "prorated_immediately",
+        // A TRIALING sub has nothing to prorate yet, and Paddle REJECTS any
+        // prorated/full billing mode for a trialing item change with
+        // `subscription_trialing_items_update_invalid_options` — the only valid
+        // mode is `do_not_bill` (the new price simply applies when the trial
+        // converts). An active sub prorates the difference immediately.
+        proration_billing_mode: sub.status === "trialing" ? "do_not_bill" : "prorated_immediately",
       }),
     });
   }

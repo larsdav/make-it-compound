@@ -480,6 +480,10 @@
 				"PLAID_INVESTMENTS_ENABLED": "false",
 				// Off in dev — recurring product is billable + sandbox streams are fake.
 				"PLAID_RECURRING_ENABLED": "false",
+				// Home-value (AVM) — ON in dev for testing. Provider defaults to
+				// rentcast; RENTCAST_API_KEY is a `wrangler secret put` (never
+				// plaintext). RentCast's free tier (50 calls/mo) covers dev.
+				"HOME_VALUE_ENABLED": "true",
 				"NEXT_PUBLIC_R2_PUBLIC_URL": "https://dev-assets.makeitcompound.com",
 				// Paddle (SANDBOX) — dev runs on the Paddle sandbox (Stripe was
 				// removed 2026-06-16). Price IDs are not secret (exposed at

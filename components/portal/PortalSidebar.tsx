@@ -32,6 +32,9 @@ interface NavItem {
   mobile?:   "primary";
   /** If set, only show when the user has one of these roles. */
   roles?:    NavRole[];
+  /** Compound Plus feature — shows a "Plus" badge for base-tier users. The
+   *  page itself still renders its own paywall; the badge sets expectations. */
+  plus?:     boolean;
 }
 
 // Single source of truth. Mobile bottom-nav is derived from `mobile: "primary"`;
@@ -48,9 +51,9 @@ const NAV: NavItem[] = [
   { label: "Reports",      href: "/app/reports",      icon: ReportIcon,   section: "planning" },
   { label: "Analytics",    href: "/app/analytics",    icon: ChartIcon,    section: "planning" },
   { label: "Forecast",     href: "/app/forecast",     icon: ForecastIcon, section: "planning" },
-  { label: "Retirement",   href: "/app/retirement",   icon: ChartIcon,    section: "planning" },
+  { label: "Retirement",   href: "/app/retirement",   icon: ChartIcon,    section: "planning", plus: true },
   { label: "Subscriptions",href: "/app/subscriptions",icon: RepeatIcon,   section: "planning" },
-  { label: "Ask Compound", href: "/app/ask",          icon: AskIcon,      section: "planning" },
+  { label: "Ask Compound", href: "/app/ask",          icon: AskIcon,      section: "planning", plus: true },
 
   { label: "Tax Summary",  href: "/app/taxes",        icon: TaxIcon,      section: "taxes" },
   { label: "Interest Paid",href: "/app/interest",     icon: InterestIcon, section: "taxes" },
@@ -124,6 +127,7 @@ interface NavLinksProps {
   pathname: string;
   isAdmin: boolean;
   isCoach: boolean;
+  isPlus: boolean;
   userEmail: string;
   userFullName: string | null;
   avatarKey: string | null;
@@ -132,7 +136,7 @@ interface NavLinksProps {
   onSignOut: () => void;
 }
 
-function NavLinks({ pathname, isAdmin, isCoach, userEmail, userFullName, avatarKey, collapsed, onNavigate, onSignOut }: NavLinksProps) {
+function NavLinks({ pathname, isAdmin, isCoach, isPlus, userEmail, userFullName, avatarKey, collapsed, onNavigate, onSignOut }: NavLinksProps) {
   const role: NavRole = isAdmin ? "admin" : isCoach ? "coach" : "customer";
   const items = visibleFor(role);
   const showSwitcher = isCoach || isAdmin;
@@ -285,8 +289,12 @@ function NavLinks({ pathname, isAdmin, isCoach, userEmail, userFullName, avatarK
               )}
 
               {sectionOpen && <div className="space-y-0.5">
-                {sectionItems.map(({ label: itemLabel, href, icon: Icon }) => {
+                {sectionItems.map((item) => {
+                  const { label: itemLabel, href, icon: Icon } = item;
                   const active = isActiveRoute(pathname, href);
+                  // Plus features get a badge for base users (the page still
+                  // shows its own paywall — this just sets expectations).
+                  const showPlus = !!item.plus && !isPlus;
 
                   if (collapsed) {
                     const iconColorClass = isStaff
@@ -297,14 +305,17 @@ function NavLinks({ pathname, isAdmin, isCoach, userEmail, userFullName, avatarK
                         <Link
                           href={href}
                           onClick={onNavigate}
-                          aria-label={itemLabel}
+                          aria-label={showPlus ? `${itemLabel} (Plus)` : itemLabel}
                           aria-current={active ? "page" : undefined}
                           prefetch={isAccessGated(href) ? false : undefined}
                           className={`flex items-center justify-center h-9 w-9 mx-auto rounded-xl transition-colors ${iconColorClass}`}
                         >
                           <Icon />
                         </Link>
-                        <Tooltip label={itemLabel} />
+                        {showPlus && (
+                          <span aria-hidden="true" className="absolute top-1 right-1 h-1.5 w-1.5 rounded-full bg-gold ring-2 ring-white dark:ring-ink-800" />
+                        )}
+                        <Tooltip label={showPlus ? `${itemLabel} · Plus` : itemLabel} />
                       </div>
                     );
                   }
@@ -327,6 +338,11 @@ function NavLinks({ pathname, isAdmin, isCoach, userEmail, userFullName, avatarK
                     >
                       <span aria-hidden="true" className={iconClass}><Icon /></span>
                       {itemLabel}
+                      {showPlus && (
+                        <span className={`ml-auto inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-bold ${active ? "bg-white/20 text-white" : "bg-gradient-gold text-white"}`}>
+                          Plus
+                        </span>
+                      )}
                     </Link>
                   );
                 })}
@@ -395,6 +411,7 @@ function NavLinks({ pathname, isAdmin, isCoach, userEmail, userFullName, avatarK
 export default function PortalSidebar({
   isAdmin,
   isCoach = false,
+  isPlus = true,
   userEmail,
   userFullName = null,
   avatarKey = null,
@@ -402,6 +419,7 @@ export default function PortalSidebar({
 }: {
   isAdmin: boolean;
   isCoach?: boolean;
+  isPlus?: boolean;
   userEmail: string;
   userFullName?: string | null;
   avatarKey?: string | null;
@@ -590,6 +608,7 @@ export default function PortalSidebar({
           pathname={pathname}
           isAdmin={isAdmin}
           isCoach={isCoach}
+          isPlus={isPlus}
           userEmail={userEmail}
           userFullName={userFullName}
           avatarKey={avatarKey}
@@ -711,6 +730,7 @@ export default function PortalSidebar({
           pathname={pathname}
           isAdmin={isAdmin}
           isCoach={isCoach}
+          isPlus={isPlus}
           userEmail={userEmail}
           userFullName={userFullName}
           avatarKey={avatarKey}

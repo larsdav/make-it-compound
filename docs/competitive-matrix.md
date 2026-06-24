@@ -74,7 +74,7 @@ All verified in the codebase; none offered by YNAB, Monarch, Monarch for Profess
 - **Semantic transaction search** (embeddings + Vectorize), not just keyword filters.
 - **Shareable public report snapshots** (`/share/[shareId]`) and a **teen/family budget share link** with AI summary.
 - **Spending-anomaly detection** with push/email narration.
-- **Household bundle at consumer price** — one $12/mo sub covers the household (YNAB Together is comparable, so this is parity-plus, not exclusive — listed for the coach pitch where it matters: a coach's client family is one seat).
+- **Household bundle at consumer price** — one $9.99/mo sub covers the household (YNAB Together is comparable, so this is parity-plus, not exclusive — listed for the coach pitch where it matters: a coach's client family is one seat).
 
 ## Critical Gaps (Pre-Launch Blockers)
 Features competitors have that a beta coach (or their clients) would notice immediately:
@@ -101,8 +101,8 @@ Acceptable to launch the coach beta without:
 
 | | Compound | YNAB | Monarch | Monarch for Professionals |
 |-|----------|------|---------|--------------------------|
-| Consumer monthly | $12 | $14.99 [verify] | $14.99 [verify] | N/A |
-| Consumer annual | $120 | $109 [verify] | $99.99 [verify] | N/A |
+| Consumer monthly | $9.99 base / $16.99 Plus | $14.99 [verify] | $14.99 [verify] | N/A |
+| Consumer annual | $99 base / $169 Plus | $109 [verify] | $99.99 [verify] | N/A |
 | Coach / advisor entry | $79/mo (10 sponsored client seats incl.) | N/A | N/A | $49/mo (+ ~$9/client) [verify] |
 | Coach / advisor mid | $159/mo (30 sponsored client seats incl.) | N/A | N/A | N/A |
 | Coach / advisor top | $299/mo (50 sponsored client seats incl.) | N/A | N/A | N/A |

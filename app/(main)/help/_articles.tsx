@@ -380,9 +380,11 @@ export const ARTICLES: HelpArticle[] = [
         </p>
         <h3>Plans</h3>
         <p>
-          Two paid options: monthly or annual. Annual is roughly 30% cheaper
-          per month if you want to commit. Both unlock the same features —
-          there&apos;s no feature gating between them.
+          Two billing cycles — monthly or annual — across two tiers, Base and
+          Compound Plus. Annual saves roughly 17% per month versus paying
+          monthly. Plus adds the advanced tools (Ask Compound AI, investment
+          analysis, tax export, and automatic home valuation); core budgeting,
+          accounts, and monthly reports are included on Base.
         </p>
         <h3>Managing Your Subscription</h3>
         <p>

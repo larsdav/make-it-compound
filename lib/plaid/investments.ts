@@ -78,6 +78,18 @@ export async function syncInvestmentHoldings(
     log.warn("item_not_found", { plaidItemId });
     return stats;
   }
+
+  // Compound Plus gate (2026-06-24) — live investment HOLDINGS are a Plus
+  // feature, and each connected investment account bills ~$0.18/mo. A base-tier
+  // owner never triggers the billable `/investments/holdings/get` call; the
+  // account + its balance still sync via the (cheap) balance product, and the
+  // user can add holdings manually or upgrade. Resolved against the item OWNER
+  // (household tier inheritance applies inside isPlusTier).
+  const { isPlusTier } = await import("@/lib/billing/tier");
+  if (!(await isPlusTier(item.user_id, env))) {
+    log.info("holdings_sync_skipped_base_tier", { plaidItemId, userId: item.user_id });
+    return stats;
+  }
   const raw = item.access_token_encrypted;
   const encrypted = raw.startsWith("enc:v1:")
     ? raw

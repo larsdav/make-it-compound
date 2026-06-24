@@ -9,6 +9,8 @@ import TaxInputsForm from "./TaxInputsForm";
 import YearPicker from "./YearPicker";
 import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import { ensureSystemCategories } from "@/lib/categories/system";
+import { isPlusTier } from "@/lib/billing/tier";
+import UpgradeToPlus from "@/components/billing/UpgradeToPlus";
 import PageShell from "@/components/app/PageShell";
 import Heading from "@/components/ui/Heading";
 import PageHeader from "@/components/app/PageHeader";
@@ -249,6 +251,12 @@ export default async function TaxesPage({
   const hasItemizedData = itemizedTotal > 0;
   const exportHref = `/api/tax-summary/export?year=${taxYear}`;
 
+  // The CPA CSV export is a Compound Plus feature (the route 402s for base) —
+  // resolve the tier here so a base user sees the upgrade paywall instead of
+  // navigating straight into the 402 error page. The rest of the tax summary
+  // stays free.
+  const isPlus = await isPlusTier(user.id, env);
+
   return (
     <PageShell width="standard" className="space-y-6">
       <PageHeader
@@ -439,22 +447,29 @@ export default async function TaxesPage({
         </Card>
       )}
 
-      {/* CPA-ready export */}
-      <div className="bg-brand-green/5 dark:bg-pine/10 border border-brand-green/20 rounded-2xl p-4 sm:p-5 flex items-center justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-sm font-bold text-brand-black dark:text-ink-50">Export for Your CPA</p>
-          <p className="text-xs text-gray-600 dark:text-ink-50/65 mt-0.5">
-            Itemized totals + every supporting transaction, in CSV.
-          </p>
+      {/* CPA-ready export — Compound Plus feature */}
+      {isPlus ? (
+        <div className="bg-brand-green/5 dark:bg-pine/10 border border-brand-green/20 rounded-2xl p-4 sm:p-5 flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-sm font-bold text-brand-black dark:text-ink-50">Export for Your CPA</p>
+            <p className="text-xs text-gray-600 dark:text-ink-50/65 mt-0.5">
+              Itemized totals + every supporting transaction, in CSV.
+            </p>
+          </div>
+          <Link
+            href={exportHref}
+            className="shrink-0 inline-flex items-center gap-1 bg-brand-green dark:bg-pine-deep text-white text-xs font-bold px-4 py-2 rounded-xl hover:bg-brand-green/90"
+            prefetch={false}
+          >
+            Download CSV
+          </Link>
         </div>
-        <Link
-          href={exportHref}
-          className="shrink-0 inline-flex items-center gap-1 bg-brand-green dark:bg-pine-deep text-white text-xs font-bold px-4 py-2 rounded-xl hover:bg-brand-green/90"
-          prefetch={false}
-        >
-          Download CSV
-        </Link>
-      </div>
+      ) : (
+        <UpgradeToPlus
+          feature="CPA tax export"
+          description="Export your itemized totals and every supporting transaction as a CSV for your accountant with Compound Plus."
+        />
+      )}
 
       <p className="text-xs text-gray-400 text-center px-4">
         Totals reflect {taxYear} spending in tagged categories + manual inputs. <strong>Not tax advice</strong> — confirm with a tax professional before filing.

@@ -21,6 +21,7 @@ import {
 import { fmtCents } from "@/lib/format";
 import Input from "@/components/ui/Input";
 import Button from "@/components/ui/Button";
+import UpgradeToPlus from "@/components/billing/UpgradeToPlus";
 
 export interface HomeValueState {
   provider: string;
@@ -53,13 +54,18 @@ function rangeText(low: number | null, high: number | null): string | null {
 export default function HomeValuePanel({
   accountId,
   homeValue,
+  isPlus = true,
 }: {
   accountId: string;
   homeValue: HomeValueState | null;
+  /** Automatic valuation is a Compound Plus feature — base users see a paywall
+   *  instead of the address form. */
+  isPlus?: boolean;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [showForm, setShowForm] = useState(false);
+  const [showPaywall, setShowPaywall] = useState(false);
   const [addr, setAddr] = useState({ line1: "", city: "", state: "", postalCode: "" });
   const [preview, setPreview] = useState<PreviewEstimate | null>(null);
   const [busy, setBusy] = useState(false);
@@ -148,6 +154,33 @@ export default function HomeValuePanel({
 
   // ── Not linked: offer to start tracking ──────────────────────────────────
   if (!homeValue) {
+    // Base tier — automatic valuation is a Plus feature. Show a badged affordance
+    // that opens the paywall; the property's manual value stays editable on the
+    // account row itself.
+    if (!isPlus) {
+      if (showPaywall) {
+        return (
+          <div className="mt-2">
+            <UpgradeToPlus
+              feature="Automatic home valuation"
+              description="Track this home's value automatically with a monthly estimate (AVM) — included in Compound Plus."
+            />
+          </div>
+        );
+      }
+      return (
+        <div className="mt-2 pl-1">
+          <button
+            type="button"
+            onClick={() => setShowPaywall(true)}
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-brand-green dark:text-mint hover:underline"
+          >
+            Track this home&apos;s value automatically
+            <span className="inline-flex items-center rounded-full bg-gradient-gold px-1.5 py-0.5 text-[10px] font-bold text-white">Plus</span>
+          </button>
+        </div>
+      );
+    }
     if (!showForm) {
       return (
         <div className="mt-2 pl-1">

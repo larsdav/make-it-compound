@@ -43,6 +43,12 @@ jest.mock("@/lib/cf-context", () => ({
 jest.mock("@/lib/household", () => ({
   getHouseholdKey: jest.fn().mockResolvedValue({ householdId: null }),
 }));
+// Holdings sync is Compound Plus-gated. Default to Plus so the sync-behavior
+// tests run the real path; the gate has its own case below.
+const mockIsPlusTier = jest.fn().mockResolvedValue(true);
+jest.mock("@/lib/billing/tier", () => ({
+  isPlusTier: (...a: unknown[]) => mockIsPlusTier(...a),
+}));
 
 import { syncInvestmentHoldings } from "@/lib/plaid/investments";
 
@@ -51,6 +57,7 @@ beforeEach(() => {
   // Default: pretend env has investments enabled. Individual tests
   // override when they want to verify the gate.
   env.PLAID_INVESTMENTS_ENABLED = "true";
+  mockIsPlusTier.mockResolvedValue(true);
 
   // Reset D1 mock chains.
   for (const db of [env.DB_CORE, env.DB_LEDGER]) {
@@ -75,6 +82,19 @@ describe("syncInvestmentHoldings — feature flag gating", () => {
     env.PLAID_INVESTMENTS_ENABLED = "false";
     const stats = await syncInvestmentHoldings("item-1", env as unknown as Parameters<typeof syncInvestmentHoldings>[1]);
     expect(stats).toEqual({ added: 0, updated: 0, skipped: 0 });
+    expect(mockHoldingsGet).not.toHaveBeenCalled();
+  });
+
+  it("no-ops for a base-tier owner (live holdings are a Compound Plus feature)", async () => {
+    // Item loads, but the owner is base tier → no billable Plaid call.
+    env.DB_CORE._stmt.first.mockResolvedValueOnce({
+      id: "row-1", user_id: "user-1", item_id: "item-1",
+      access_token_encrypted: "enc:v1:fake",
+    });
+    mockIsPlusTier.mockResolvedValueOnce(false);
+    const stats = await syncInvestmentHoldings("item-1", env as unknown as Parameters<typeof syncInvestmentHoldings>[1]);
+    expect(stats).toEqual({ added: 0, updated: 0, skipped: 0 });
+    expect(mockIsPlusTier).toHaveBeenCalledWith("user-1", expect.anything());
     expect(mockHoldingsGet).not.toHaveBeenCalled();
   });
 });

@@ -20,7 +20,7 @@ const PLAN_LABEL: Record<string, string> = {
  *  So this screen shows status only and points the user to the website — it
  *  never opens a checkout/portal or changes the plan from inside the app. */
 export default function SubscriptionSettingsScreen() {
-  const { subscription, sponsorship } = useCurrentUser();
+  const { subscription, sponsorship, planTier } = useCurrentUser();
 
   const statusBadge = (status: string): "success" | "warning" | "danger" | "default" => {
     if (status === "active" || status === "trialing") return "success";
@@ -52,9 +52,12 @@ export default function SubscriptionSettingsScreen() {
           {subscription ? (
             <>
               <View className="flex-row items-center justify-between">
-                <Text className="font-sans text-lg font-semibold text-foreground">
-                  {PLAN_LABEL[subscription.plan] ?? subscription.plan}
-                </Text>
+                <View className="flex-row items-center gap-2">
+                  <Text className="font-sans text-lg font-semibold text-foreground">
+                    {PLAN_LABEL[subscription.plan] ?? subscription.plan}
+                  </Text>
+                  <Badge label={planTier === "plus" ? "Plus" : "Base"} variant={planTier === "plus" ? "warning" : "default"} />
+                </View>
                 <Badge label={subscription.status} variant={statusBadge(subscription.status)} />
               </View>
               {subscription.trialEndsAt ? (

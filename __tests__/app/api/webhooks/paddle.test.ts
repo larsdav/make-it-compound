@@ -285,6 +285,55 @@ describe("POST /api/webhooks/paddle", () => {
     expect(sendPaymentFailedEmail).toHaveBeenCalledWith("user@example.com");
   });
 
+  it("marks coach_subscriptions past_due (not the consumer table) when a COACH payment fails", async () => {
+    instrumentAudit();
+    // SQL-aware harness: the ref is owned by a coach sub, not a consumer sub.
+    const log: SqlLog[] = [];
+    const stmt = env.DB_CORE._stmt;
+    let lastSql = "";
+    let lastBinds: unknown[] = [];
+    env.DB_CORE.prepare.mockImplementation((sql: string) => { lastSql = sql; return stmt; });
+    stmt.bind.mockImplementation((...binds: unknown[]) => { lastBinds = binds; return stmt; });
+    stmt.first.mockImplementation(async () => {
+      if (lastSql.includes("FROM subscriptions") && lastSql.includes("billing_subscription_ref")) return null;
+      if (lastSql.includes("FROM coach_subscriptions") && lastSql.includes("billing_subscription_ref")) return { coach_id: "coach-uuid" };
+      return null;
+    });
+    stmt.run.mockImplementation(async () => { log.push({ sql: lastSql, binds: [...lastBinds] }); return { success: true, meta: { changes: 1 } }; });
+
+    parseWebhook.mockResolvedValue({ ...base("transaction.payment_failed"), kind: "payment_failed",
+      subscriptionRef: "sub_coach", invoiceRef: "txn_c" } as CanonicalBillingEvent);
+    const res = await post();
+    expect(res.status).toBe(200);
+
+    const coachPastDue = log.find((r) => r.sql.includes("UPDATE coach_subscriptions") && r.sql.includes("'past_due'"));
+    expect(coachPastDue).toBeDefined();
+    expect(coachPastDue!.binds).toContain("sub_coach");
+    // The consumer table is NOT flipped for a coach decline.
+    expect(log.find((r) => r.sql.includes("UPDATE subscriptions") && r.sql.includes("'past_due'"))).toBeUndefined();
+    // Sponsored clients' coverage may lapse → their gate caches are busted.
+    expect(invalidateSponsoredClientGates).toHaveBeenCalledWith("coach-uuid");
+  });
+
+  it("on subscription_deleted, stamps cancelled_at + access cutoff from the event (immediate cancel ends access now)", async () => {
+    const coreLog = instrumentCore();
+    instrumentAudit();
+    // Immediate cancel: Paddle nulls the billing period → cutoff must fall back
+    // to the cancel time, not a stale future period-end.
+    parseWebhook.mockResolvedValue({ ...base("subscription.canceled"), kind: "subscription_deleted",
+      subscription: sub({ status: "cancelled", subscriptionRef: "sub_gone", cancelledAt: "2026-06-15T00:00:00.000Z", currentPeriodEndsAt: null }) } as CanonicalBillingEvent);
+    const res = await post();
+    expect(res.status).toBe(200);
+
+    const cancelUpdate = coreLog.find((r) =>
+      r.sql.includes("UPDATE subscriptions") && r.sql.includes("'cancelled'") && r.sql.includes("current_period_ends_at"));
+    expect(cancelUpdate).toBeDefined();
+    // binds: cancelled_at, current_period_ends_at(cutoff), entitlement_lost_at, ref
+    expect(cancelUpdate!.binds[0]).toBe("2026-06-15T00:00:00.000Z");       // event time, not processing time
+    expect(cancelUpdate!.binds[1]).toBe("2026-06-15T00:00:00.000Z");       // cutoff = cancel time on immediate cancel
+    expect(cancelUpdate!.binds[3]).toBe("sub_gone");
+  });
+
   it("emails the user on trial_will_end", async () => {
     instrumentCore();
     instrumentAudit();

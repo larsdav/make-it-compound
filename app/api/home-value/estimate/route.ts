@@ -15,7 +15,9 @@
 import { type NextRequest } from "next/server";
 import { z } from "zod";
 import { getApiUser } from "@/lib/auth/api-user";
-import { unauthorized, badRequest, notFound, rateLimited } from "@/lib/api-error";
+import { getEnvAsync } from "@/lib/cf-context";
+import { isPlusTier, PLUS_REQUIRED_CODE } from "@/lib/billing/tier";
+import { unauthorized, badRequest, notFound, rateLimited, apiError } from "@/lib/api-error";
 import { rateLimit } from "@/lib/rate-limit";
 import { logger } from "@/lib/log";
 import { getHomeValueProvider, isHomeValueEnabled } from "@/lib/home-value";
@@ -44,6 +46,13 @@ export async function POST(req: NextRequest) {
 
   const user = await getApiUser();
   if (!user) return unauthorized();
+
+  // Compound Plus gate — automatic home valuation (AVM) is a Plus feature; each
+  // call costs a provider lookup. Manual property values stay free (Base).
+  const env = await getEnvAsync();
+  if (!(await isPlusTier(user.id, env))) {
+    return apiError(402, "Automatic home valuation is a Compound Plus feature.", { code: PLUS_REQUIRED_CODE });
+  }
 
   // 10 previews / 5 min per user, plus a coarser IP guard.
   const userRl = rateLimit(`hv-estimate:user:${user.id}`, 10, 5 * 60_000);

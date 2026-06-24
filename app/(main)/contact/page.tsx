@@ -4,6 +4,7 @@ import Accordion from "@/components/ui/Accordion";
 import Button from "@/components/ui/Button";
 import { SOCIAL_LINKS } from "@/lib/constants";
 import { TRIAL_DAYS } from "@/schemas/domain/subscription";
+import { PRICE_MONTHLY_USD, PRICE_ANNUAL_USD } from "@/app/(main)/_home/pricing-constants";
 import Heading from "@/components/ui/Heading";
 
 export const metadata: Metadata = {
@@ -133,12 +134,12 @@ const faqs = [
   {
     question: "How does client billing work?",
     answer:
-      "Coach plans include sponsored client seats (10–50 depending on tier) that cover your clients' Compound subscriptions — they never see a bill. Extra seats are $10/month each, or clients can subscribe themselves at $12/month (or $120/year). Your coach plan also includes your own Compound app.",
+      `Coach plans include sponsored client seats (10–50 depending on tier) that cover your clients' Compound subscriptions — they never see a bill. Extra seats are $10/month each, or clients can subscribe themselves at $${PRICE_MONTHLY_USD}/month (or $${PRICE_ANNUAL_USD}/year). Your coach plan also includes your own Compound app.`,
   },
   {
     question: "Can I use Compound just for myself?",
     answer:
-      `Yes. Compound is a complete budgeting app on its own — start a ${TRIAL_DAYS}-day free trial at $12/month. The coach features are entirely separate.`,
+      `Yes. Compound is a complete budgeting app on its own — start a ${TRIAL_DAYS}-day free trial at $${PRICE_MONTHLY_USD}/month. The coach features are entirely separate.`,
   },
   {
     question: "Is my financial data secure?",

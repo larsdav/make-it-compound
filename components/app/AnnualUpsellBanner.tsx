@@ -14,13 +14,30 @@
  */
 
 import { useState } from "react";
+import {
+  PRICE_MONTHLY_USD,
+  PRICE_ANNUAL_USD,
+  PRICE_PLUS_MONTHLY_USD,
+  PRICE_PLUS_ANNUAL_USD,
+} from "@/app/(main)/_home/pricing-constants";
 
 interface Props {
   initialDismissed: boolean;
+  /** The subscriber's tier — drives the right monthly/annual figures (a Plus
+   *  monthly user saves more than a base one). */
+  tier?: "base" | "plus";
 }
 
-export function AnnualUpsellBanner({ initialDismissed }: Props) {
+export function AnnualUpsellBanner({ initialDismissed, tier = "base" }: Props) {
   const [dismissed, setDismissed] = useState(initialDismissed);
+
+  // Numbers from the shared pricing source of truth, tier-aware. "Annualized
+  // monthly" = 12× the monthly price (what they'd pay staying monthly), and the
+  // savings is that minus the annual price.
+  const monthlyUsd = tier === "plus" ? PRICE_PLUS_MONTHLY_USD : PRICE_MONTHLY_USD;
+  const annualUsd  = tier === "plus" ? PRICE_PLUS_ANNUAL_USD  : PRICE_ANNUAL_USD;
+  const annualizedMonthly = Math.round(monthlyUsd * 12);
+  const savingsUsd        = Math.round(monthlyUsd * 12 - annualUsd);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   if (dismissed) return null;
@@ -74,9 +91,9 @@ export function AnnualUpsellBanner({ initialDismissed }: Props) {
       <div className="flex items-start gap-4 pr-6">
         <span className="text-3xl shrink-0" aria-hidden="true">💰</span>
         <div className="flex-1 min-w-0">
-          <h3 className="text-base font-bold mb-1">Switch to Annual and Save $24 This Year</h3>
+          <h3 className="text-base font-bold mb-1">Switch to Annual and Save ${savingsUsd} This Year</h3>
           <p className="text-sm text-white/90 leading-relaxed mb-3">
-            Same Compound, billed once a year at $120 instead of $144. Locks in today&apos;s price.
+            Same Compound, billed once a year at ${annualUsd} instead of ${annualizedMonthly}. Locks in today&apos;s price.
           </p>
           <button
             type="button"

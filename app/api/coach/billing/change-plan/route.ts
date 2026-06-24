@@ -49,6 +49,13 @@ export async function POST(req: NextRequest): Promise<Response> {
     if (result.error === "same_plan") {
       return apiError(409, "You're already on that plan.", { code: result.error });
     }
+    if (result.error === "over_client_limit") {
+      return apiError(
+        409,
+        `You have ${result.activeClients} active clients — the ${parsed.data.plan} plan covers ${result.limit}. Disconnect clients to get under the limit before downgrading.`,
+        { code: result.error },
+      );
+    }
     return apiError(503, "Plan changes aren't available right now.", { code: result.error });
   }
 

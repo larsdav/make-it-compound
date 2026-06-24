@@ -7,7 +7,8 @@
  *
  * Source of truth for amounts:
  *   - Coach tiers:     $79 (Starter), $159 (Growth), $299 (Pro)  — from lib/coach/plans.ts
- *   - Individual:      $12/mo, $120/yr  — from pricing-constants.ts
+ *   - Individual Base: $9.99/mo, $99/yr   — from pricing-constants.ts
+ *   - Individual Plus: $16.99/mo, $169/yr — from pricing-constants.ts
  *
  * All tests run against next dev (no CF bindings needed).
  */
@@ -54,9 +55,9 @@ test.describe("Home page — pricing section (#pricing)", () => {
     }
   });
 
-  test("shows individual plan at $12", async ({ page }) => {
+  test("shows individual plan at $9.99", async ({ page }) => {
     const section = page.locator("#pricing");
-    await expect(section.getByText(/\$12/).first()).toBeVisible();
+    await expect(section.getByText(/\$9\.99/).first()).toBeVisible();
   });
 });
 
@@ -78,8 +79,12 @@ test.describe("/pricing page", () => {
     await expect(page.getByText(/most popular/i)).toBeVisible();
   });
 
-  test("individual plan shows $12/month", async ({ page }) => {
-    await expect(page.getByText(/\$12/).first()).toBeVisible();
+  test("individual Base plan shows $9.99/month", async ({ page }) => {
+    await expect(page.getByText(/\$9\.99/).first()).toBeVisible();
+  });
+
+  test("individual Plus plan shows $16.99/month", async ({ page }) => {
+    await expect(page.getByText(/\$16\.99/).first()).toBeVisible();
   });
 
   test("coach CTA links point to /coaches/apply", async ({ page }) => {

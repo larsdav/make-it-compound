@@ -4,7 +4,7 @@ One product, two purchase paths, under one Next.js app:
 
 - **Compound** — the budgeting app. Marketed coach-first at `makeitcompound.com`.
 - **Primary buyer:** financial coaches, advisors, and planners — pay $79 / $159 / $299 per month via `coach_subscriptions`, get the `/coach/*` dashboard + their own Compound app included, plus 10/30/50 sponsored client seats (extra seats $10/mo each).
-- **Secondary buyer:** individuals — pay $12/mo or $120/yr via `subscriptions` to use `/app/*` on their own.
+- **Secondary buyer:** individuals — pay Base $9.99/mo or $99/yr (Plus $16.99/mo or $169/yr) via `subscriptions` to use `/app/*` on their own.
 
 Everything runs on the same codebase at `makeitcompound.com`, uses Supabase for auth identity (data lives in Cloudflare D1), and shares Stripe for billing (with separate product/price IDs per buyer path).
 

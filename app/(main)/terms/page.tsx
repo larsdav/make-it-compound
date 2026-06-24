@@ -99,7 +99,7 @@ export default function Terms() {
             <p>
               The Compound app at <code>/app</code> is available to anyone who
               creates a Compound account and maintains an active subscription —
-              either a consumer subscription (Compound, $12/month or $120/year) or
+              either a consumer subscription (Compound, $9.99/month or $99/year) or
               an active Compound for Coaches subscription (which includes the
               consumer app). You can sign up at{" "}
               <Link href="/signup">makeitcompound.com/signup</Link>. No invitation
@@ -1096,7 +1096,7 @@ export default function Terms() {
               tiers (Starter $79 / Growth $159 / Pro $299) which set the
               maximum number of clients a coach may have actively connected
               at any one time. Each tier includes an allotment of sponsored
-              client seats (Starter 10 / Growth 30 / Pro 60): a sponsored
+              client seats (Starter 10 / Growth 30 / Pro 50): a sponsored
               seat covers a connected client&apos;s consumer subscription so
               that client is not billed the consumer fee while the
               sponsorship is active. Additional sponsored seats beyond the

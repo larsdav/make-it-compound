@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Button from "@/components/ui/Button";
+import { PRICE_ANNUAL_SAVINGS_PCT } from "@/app/(main)/_home/pricing-constants";
 
 /**
  * In-place plan switch (monthly↔annual) for a subscribed consumer — Paddle's
@@ -16,9 +17,12 @@ export default function ChangePlanButton({ currentPlan }: { currentPlan: "monthl
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
+  // Tier-agnostic copy (this component only knows the billing cycle, not
+  // base-vs-Plus) — both tiers save ~17% on annual, so we show the percentage
+  // rather than a tier-specific dollar amount that could be wrong for Plus.
   const label = target === "annual"
-    ? "Switch to annual · $120/yr (save $24)"
-    : "Switch to monthly · $12/mo";
+    ? `Switch to annual billing (save ${PRICE_ANNUAL_SAVINGS_PCT}%)`
+    : "Switch to monthly billing";
 
   async function switchPlan() {
     if (busy) return;
@@ -47,7 +51,7 @@ export default function ChangePlanButton({ currentPlan }: { currentPlan: "monthl
     <div className="mt-4 pt-4 border-t border-stone-100 dark:border-white/8">
       <p className="text-sm text-gray-500 dark:text-ink-50/65 mb-3 leading-relaxed">
         {target === "annual"
-          ? "Prefer to pay once a year? Switch to annual and save $24 — the change is prorated automatically."
+          ? `Prefer to pay once a year? Switch to annual and save ${PRICE_ANNUAL_SAVINGS_PCT}% — the change is prorated automatically.`
           : "Prefer to pay monthly? Switch to monthly billing — the change applies at your next renewal."}
       </p>
       <Button

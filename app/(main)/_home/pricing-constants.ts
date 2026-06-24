@@ -10,16 +10,32 @@
  * Display only — billing math always uses the active provider as the source of truth.
  */
 
-export const PRICE_MONTHLY_USD = 12;
+/** Percent saved by paying annual vs. 12× monthly, for a given pair. */
+const annualSavingsPct = (monthly: number, annual: number) =>
+  Math.round(((monthly * 12 - annual) / (monthly * 12)) * 100);
 
-export const PRICE_ANNUAL_USD  = 120;
+// ── Base plan (the entry tier — everything except the Plus-only surfaces) ──
+export const PRICE_MONTHLY_USD = 9.99;
 
-export const PRICE_ANNUAL_SAVINGS_PCT = Math.round(
-  ((PRICE_MONTHLY_USD * 12 - PRICE_ANNUAL_USD) / (PRICE_MONTHLY_USD * 12)) * 100,
-);
+export const PRICE_ANNUAL_USD  = 99;
+
+export const PRICE_ANNUAL_SAVINGS_PCT = annualSavingsPct(PRICE_MONTHLY_USD, PRICE_ANNUAL_USD);
 
 /** Absolute dollar savings of annual vs. 12× monthly. Drives the badge copy. */
-export const PRICE_ANNUAL_SAVINGS_USD = PRICE_MONTHLY_USD * 12 - PRICE_ANNUAL_USD;
+export const PRICE_ANNUAL_SAVINGS_USD = Math.round(PRICE_MONTHLY_USD * 12 - PRICE_ANNUAL_USD);
+
+// ── Plus plan (upper tier — adds Ask AI, investing projections, tax export;
+//    gated server-side by `plan_tier='plus'`, see lib/billing/tier.ts).
+//    These display amounts MUST match the Paddle products behind
+//    PADDLE_PLUS_MONTHLY_PRICE_ID / PADDLE_PLUS_ANNUAL_PRICE_ID. ──
+export const PRICE_PLUS_MONTHLY_USD = 16.99;
+
+export const PRICE_PLUS_ANNUAL_USD  = 169;
+
+export const PRICE_PLUS_ANNUAL_SAVINGS_PCT = annualSavingsPct(
+  PRICE_PLUS_MONTHLY_USD,
+  PRICE_PLUS_ANNUAL_USD,
+);
 
 // Re-exported from the canonical definition so marketing copy can never
 // drift from the trial the auth callback actually provisions.

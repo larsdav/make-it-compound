@@ -307,46 +307,99 @@ async function handlePaymentFailed(subscriptionRefVal: string | null, invoiceRef
   const env   = await getEnvAsync();
   const admin = createAdminClient();
 
-  const subRow = await env.DB_CORE
+  // The failed payment belongs to EITHER a consumer sub or a coach sub — resolve
+  // which table owns this ref so a COACH decline actually flips
+  // coach_subscriptions to past_due. (Previously only `subscriptions` was
+  // touched, so a coach whose card declined matched 0 rows and kept /coach/*
+  // access + kept sponsoring clients indefinitely.)
+  const consumerRow = await env.DB_CORE
     .prepare("SELECT user_id FROM subscriptions WHERE billing_subscription_ref = ? LIMIT 1")
     .bind(subscriptionRefVal)
     .first<{ user_id: string }>();
 
-  await env.DB_CORE
-    .prepare(
-      `UPDATE subscriptions SET status = 'past_due',
-         entitlement_lost_at = COALESCE(entitlement_lost_at, strftime('%Y-%m-%dT%H:%M:%fZ','now')),
-         updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-       WHERE billing_subscription_ref = ?`,
-    )
-    .bind(subscriptionRefVal)
-    .run();
+  if (consumerRow?.user_id) {
+    await env.DB_CORE
+      .prepare(
+        `UPDATE subscriptions SET status = 'past_due',
+           entitlement_lost_at = COALESCE(entitlement_lost_at, strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+           updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+         WHERE billing_subscription_ref = ?`,
+      )
+      .bind(subscriptionRefVal)
+      .run();
 
-  await invalidateCacheBySubscriptionRef(env, subscriptionRefVal);
-  writeMetric(env, "billing.payment.failed", {});
-  if (subRow?.user_id) track(env, "subscription_payment_failed", { userId: subRow.user_id });
-
-  if (subRow?.user_id) {
-    const { data: userRes } = await admin.auth.admin.getUserById(subRow.user_id);
-    const email = userRes?.user?.email;
-    if (email) void sendPaymentFailedEmail(email).catch((err) => log.error("payment_failed_email_failed", { err }));
-
-    // In-app bell + WebSocket + native push (notify() fans out to all three).
-    // Deduped per invoice so retry deliveries don't re-alert.
-    await notify({
-      userId:   subRow.user_id,
-      type:     "subscription_payment_failed",
-      dedupeId: `payment-failed-${invoiceRef}`,
-      title:    "Payment failed",
-      body:     "We couldn't process your subscription payment. Update your payment method to keep your account active.",
-      actionUrl: "/app/settings/billing",
-    }).catch((err) => log.error("payment_failed_notify_failed", { err }));
+    await invalidateCacheBySubscriptionRef(env, subscriptionRefVal);
+    writeMetric(env, "billing.payment.failed", {});
+    track(env, "subscription_payment_failed", { userId: consumerRow.user_id });
+    await sendPaymentFailedAlerts(admin, consumerRow.user_id, invoiceRef, "/app/settings/billing");
+    return;
   }
+
+  // Coach subscription decline.
+  const coachRow = await env.DB_CORE
+    .prepare("SELECT coach_id FROM coach_subscriptions WHERE billing_subscription_ref = ? LIMIT 1")
+    .bind(subscriptionRefVal)
+    .first<{ coach_id: string }>();
+
+  if (coachRow?.coach_id) {
+    await env.DB_CORE
+      .prepare(
+        `UPDATE coach_subscriptions SET status = 'past_due',
+           updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+         WHERE billing_subscription_ref = ?`,
+      )
+      .bind(subscriptionRefVal)
+      .run();
+
+    // Busts the coach's own gate; the coach going past_due also affects every
+    // sponsored client's coverage, so bust their gate caches too (contract in
+    // lib/coach/sponsorship.ts — a coach-sub status change must bust client gates).
+    await invalidateCacheBySubscriptionRef(env, subscriptionRefVal);
+    const { invalidateSponsoredClientGates } = await import("@/lib/coach/sponsorship");
+    await invalidateSponsoredClientGates(coachRow.coach_id).catch((err) =>
+      log.error("payment_failed_sponsor_invalidate_failed", { coachId: coachRow.coach_id, err }),
+    );
+    writeMetric(env, "billing.payment.failed", {});
+    track(env, "subscription_payment_failed", { userId: coachRow.coach_id, coachId: coachRow.coach_id });
+    await sendPaymentFailedAlerts(admin, coachRow.coach_id, invoiceRef, "/coach/settings/billing");
+    return;
+  }
+
+  // Unknown ref (already-deleted sub, one-off transaction) — nothing to update.
+  writeMetric(env, "billing.payment.failed", {});
+}
+
+/** Email + in-app/push payment-failed alert for a user, deduped per invoice. */
+async function sendPaymentFailedAlerts(
+  admin: ReturnType<typeof createAdminClient>,
+  userId: string,
+  invoiceRef: string | null,
+  actionUrl: string,
+): Promise<void> {
+  const { data: userRes } = await admin.auth.admin.getUserById(userId);
+  const email = userRes?.user?.email;
+  if (email) void sendPaymentFailedEmail(email).catch((err) => log.error("payment_failed_email_failed", { err }));
+
+  // In-app bell + WebSocket + native push (notify() fans out to all three).
+  // Deduped per invoice so retry deliveries don't re-alert.
+  await notify({
+    userId,
+    type:     "subscription_payment_failed",
+    dedupeId: `payment-failed-${invoiceRef}`,
+    title:    "Payment failed",
+    body:     "We couldn't process your subscription payment. Update your payment method to keep your account active.",
+    actionUrl,
+  }).catch((err) => log.error("payment_failed_notify_failed", { err }));
 }
 
 async function handleSubscriptionDeleted(c: CanonicalSubscriptionData) {
   const env   = await getEnvAsync();
   const admin = createAdminClient();
+
+  // Use the PADDLE-authoritative cancellation time (the event's occurred_at,
+  // carried on c.cancelledAt) rather than processing time — otherwise a webhook
+  // replay would rewrite cancelled_at to the replay moment.
+  const cancelledAt = c.cancelledAt ?? new Date().toISOString();
 
   // Coach-side cancellation — coach loses /coach/* access; clients untouched.
   if (c.productKind === "coach") {
@@ -357,7 +410,7 @@ async function handleSubscriptionDeleted(c: CanonicalSubscriptionData) {
              updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
          WHERE billing_subscription_ref = ?`,
       )
-      .bind(new Date().toISOString(), c.subscriptionRef)
+      .bind(cancelledAt, c.subscriptionRef)
       .run();
     await invalidateCacheBySubscriptionRef(env, c.subscriptionRef);
     const coachRow = await env.DB_CORE
@@ -381,15 +434,23 @@ async function handleSubscriptionDeleted(c: CanonicalSubscriptionData) {
     return;
   }
 
+  // Pin current_period_ends_at to the access cutoff. gateForApp grants a
+  // `cancelled` user access until current_period_ends_at; on an IMMEDIATE cancel
+  // Paddle nulls the billing period (c.currentPeriodEndsAt = null), so fall back
+  // to the cancellation time → access ends now instead of lingering at a stale
+  // future period-end. A clean cancel-at-period-end fires at period end, so the
+  // value is ~now either way.
+  const accessCutoff = c.currentPeriodEndsAt ?? cancelledAt;
   await env.DB_CORE
     .prepare(
       `UPDATE subscriptions
        SET status = 'cancelled', cancelled_at = ?,
+           current_period_ends_at = ?,
            entitlement_lost_at = COALESCE(entitlement_lost_at, ?),
            updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
        WHERE billing_subscription_ref = ?`,
     )
-    .bind(new Date().toISOString(), new Date().toISOString(), c.subscriptionRef)
+    .bind(cancelledAt, accessCutoff, cancelledAt, c.subscriptionRef)
     .run();
 
   await invalidateCacheBySubscriptionRef(env, c.subscriptionRef);

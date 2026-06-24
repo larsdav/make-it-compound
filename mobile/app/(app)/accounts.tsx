@@ -25,6 +25,7 @@ import {
 } from "@/components/ui";
 import { AccountsSkeleton } from "@/components/skeletons";
 import { HomeValueSection } from "@/components/accounts/HomeValueSection";
+import { AddHomeSheet } from "@/components/accounts/AddHomeSheet";
 import { colors } from "@/constants/colors";
 import { MIN_TOUCH_TARGET } from "@/constants/spacing";
 
@@ -34,11 +35,13 @@ const POLICY_BLOCKED_INSTITUTIONS = new Set(["ins_12"]);
 
 const MANUAL_GROUP = "Manual accounts";
 
-/** Same pick lists as the web AccountsManager. */
+/** Same pick lists as the web AccountsManager. "property" is intentionally
+ *  omitted — homes are added via the dedicated "Add a home" sheet (address-first,
+ *  auto-tracked), not this generic picker. */
 const TYPES = ["depository", "credit", "loan", "investment", "other"] as const;
 const SUBTYPES = [
   "checking", "savings", "credit card", "auto", "mortgage",
-  "student", "money market", "property", "vehicle", "other",
+  "student", "money market", "vehicle", "other",
 ] as const;
 
 const TYPE_LABEL: Record<string, string> = {
@@ -150,6 +153,9 @@ export default function AccountsScreen() {
 
   // Add / edit sheet state
   const [formOpen, setFormOpen] = useState(false);
+  // "Add" menu (kind chooser) + dedicated home sheet.
+  const [addMenuOpen, setAddMenuOpen] = useState(false);
+  const [homeFormOpen, setHomeFormOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<Account | null>(null);
   const [form, setForm] = useState<AccountFormState>(DEFAULT_FORM);
   const [deleteTarget, setDeleteTarget] = useState<Account | null>(null);
@@ -567,11 +573,30 @@ export default function AccountsScreen() {
           </Button>
         </View>
         <View className="flex-1">
-          <Button variant="secondary" onPress={startAdd}>
-            Add Manually
+          <Button variant="secondary" onPress={() => setAddMenuOpen(true)}>
+            Add account
           </Button>
         </View>
       </View>
+
+      {/* "Add account" kind chooser — surfaces Home as a first-class option
+          (the generic manual form no longer offers a Property subtype). */}
+      <ActionSheet
+        isOpen={addMenuOpen}
+        onClose={() => setAddMenuOpen(false)}
+        title="Add an account"
+        actions={[
+          { label: "🏠  Home or property", onPress: () => { setAddMenuOpen(false); setHomeFormOpen(true); } },
+          { label: "💵  Bank, card, loan or other", onPress: () => { setAddMenuOpen(false); startAdd(); } },
+        ]}
+      />
+
+      {/* Dedicated address-first home flow */}
+      <AddHomeSheet
+        isOpen={homeFormOpen}
+        onClose={() => setHomeFormOpen(false)}
+        onAdded={invalidateAll}
+      />
 
       {/* Add / edit sheet */}
       <BottomSheet

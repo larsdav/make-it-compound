@@ -255,7 +255,7 @@ def pdf_comparison(styles):
         ["Goal + debt-payoff tracking",        "Yes",        "Basic",        "Yes",       "Yes"],
         ["Recurring sub audit + anomaly alerts","Yes",       "No",           "No",        "No"],
         ["Shared household + teen view",       "Yes",        "Limited",      "Limited",   "Limited"],
-        ["Price (consumer)",                   "$12/mo",     "—",            "$109/yr",   "$99/yr"],
+        ["Price (consumer)",                   "$9.99/mo",   "—",            "$109/yr",   "$99/yr"],
         ["Built for coaching",                 "Yes",        "No",           "No",        "No"],
     ]
     table = Table([header] + rows, colWidths=[2.4 * inch, 1.05 * inch, 1.05 * inch, 1.05 * inch, 1.05 * inch])

@@ -20,6 +20,7 @@ import {
   dbApplyHomeValueRefresh,
 } from "@/lib/mutations";
 import { getHomeValueProvider, isHomeValueEnabled } from "@/lib/home-value";
+import { isPlusTier } from "@/lib/billing/tier";
 
 const log = logger.child({ module: "cron.home-value-refresh" });
 
@@ -33,6 +34,7 @@ export interface HomeValueRefreshResult {
   scanned: number;
   updated: number;
   skippedOverride: number;
+  skippedNonPlus: number;
   failed: number;
   enabled: boolean;
 }
@@ -44,7 +46,7 @@ function batchSize(): number {
 }
 
 export async function runHomeValueRefresh(env: HomeValueRefreshEnv): Promise<HomeValueRefreshResult> {
-  const result: HomeValueRefreshResult = { scanned: 0, updated: 0, skippedOverride: 0, failed: 0, enabled: isHomeValueEnabled() };
+  const result: HomeValueRefreshResult = { scanned: 0, updated: 0, skippedOverride: 0, skippedNonPlus: 0, failed: 0, enabled: isHomeValueEnabled() };
   if (!result.enabled) return result;
 
   let candidates: Array<{ id: string; user_id: string }> = [];
@@ -71,9 +73,20 @@ export async function runHomeValueRefresh(env: HomeValueRefreshEnv): Promise<Hom
 
   const provider = getHomeValueProvider();
   const touchedUsers = new Set<string>();
+  // Automatic valuation is a Compound Plus feature — skip any owner who is no
+  // longer Plus (e.g. linked while Plus, then downgraded) so we never pay a
+  // provider lookup for a base-tier user. Cached per user across their rows.
+  const plusByUser = new Map<string, boolean>();
 
   for (const c of candidates) {
     try {
+      let isPlus = plusByUser.get(c.user_id);
+      if (isPlus === undefined) {
+        isPlus = await isPlusTier(c.user_id, env as never);
+        plusByUser.set(c.user_id, isPlus);
+      }
+      if (!isPlus) { result.skippedNonPlus++; continue; }
+
       const address = await dbGetHomeValueAddress(env.DB_CORE, c.user_id, c.id);
       if (!address) continue; // link cleared between query and read — skip
       const estimate = await provider.estimateByAddress({ line1: address });

@@ -34,6 +34,16 @@ permit — is a drop-in `providers/*.ts` file, not a feature rewrite. (Mirrors t
 - **The feature gate is separate from the provider.** `isHomeValueEnabled()`
   (`HOME_VALUE_ENABLED`, off by default) gates every route + the cron; routes
   return **404** when off (anti-enumeration).
+- **Automatic valuation is a Compound Plus feature (2026-06-24).** On TOP of
+  `HOME_VALUE_ENABLED`, every provider-cost path checks `isPlusTier`: the
+  estimate/add/link/refresh Server Actions return a Plus message, the REST routes
+  (`/api/home-value/estimate`, `/api/accounts/[id]/home-value` POST,
+  `…/home-value/sync`) return **402 `plus_required`**, and `runHomeValueRefresh`
+  skips non-Plus owners (`skippedNonPlus`). A base user still creates a property
+  account with a MANUAL value for free; `HomeValuePanel` / `AddHomeForm` show a
+  "Plus"-badged paywall on the auto-track affordance. Settings toggle + detach
+  (no provider cost) are NOT gated, so a downgraded user can still turn auto-sync
+  off. See [subscriptions-and-billing.md](subscriptions-and-billing.md) §Plan tiers.
 - **Only manual property accounts are eligible** — `is_manual = 1 AND
   type = 'other' AND subtype = 'property'`, owner-scoped. Enforced in every
   mutation helper's WHERE clause; a Plaid-linked or non-property account can
@@ -130,15 +140,34 @@ REST surface is the shared contract (shapes in
 
 ## UI
 
+**Adding a home is a first-class entry point** (no buried `Other → Property`
+subtype — `property` was removed from the generic subtype picker on both
+platforms). The dedicated flow is address-first: enter an address → preview the
+estimate → it creates the property account *seeded with that value* and turns on
+auto-tracking in one step (no manual amount). A manual-value fallback covers an
+address that can't be valued or the AVM feature being off.
+- **Web** — the accounts page action bar is **Connect a Bank + an "Add account ▾"
+  menu** of named kinds (Cash/Checking/Savings, Credit card, Loan/Mortgage,
+  Investment, **Home / property**, Vehicle, Other), each routing to a tailored
+  form ([AccountsManager.tsx](../app/(app)/app/accounts/AccountsManager.tsx) +
+  [AddHomeForm.tsx](../app/(app)/app/accounts/AddHomeForm.tsx)). Combined
+  create+link via the `addHomeWithValue` Server Action
+  ([app/(app)/_actions/home-value.ts](../app/(app)/_actions/home-value.ts)).
+- **Mobile** — an **"Add account" ActionSheet** surfaces "🏠 Home or property"
+  ([AddHomeSheet.tsx](../mobile/components/accounts/AddHomeSheet.tsx), create+link
+  via the existing REST endpoints) alongside the generic manual add. The
+  non-home kinds keep mobile's existing visible type/subtype chips (already
+  discoverable — the web "two-dropdown maze" the menu solves doesn't exist on
+  mobile), so the kind-menu itself is a deliberate web-only refinement.
+
+**Per-property tracking controls** (on a linked row):
 - **Web** — `HomeValuePanel` ([app/(app)/app/accounts/HomeValuePanel.tsx](../app/(app)/app/accounts/HomeValuePanel.tsx))
-  rendered inline under manual property rows in `AccountsManager` (owner-only,
-  gated on `homeValueEnabled`): address entry → preview → link, then value/range,
-  refresh, auto-sync + keep-my-manual-value toggles, stop-tracking. Server
-  Actions in [app/(app)/_actions/home-value.ts](../app/(app)/_actions/home-value.ts).
+  inline under property rows (owner-only, gated on `homeValueEnabled`): value/range,
+  refresh, auto-sync + keep-my-manual-value toggles, stop-tracking.
 - **Mobile** — `HomeValueSection` ([mobile/components/accounts/HomeValueSection.tsx](../mobile/components/accounts/HomeValueSection.tsx))
-  under property rows on the accounts screen; self-fetches link state via
-  `api.accounts.homeValue.get` (404s → renders nothing when the feature is off).
-  Error copy in `mobile/lib/errors/messages.ts`.
+  under property rows; self-fetches link state via `api.accounts.homeValue.get`
+  (404s → renders nothing when the feature is off). Error copy in
+  `mobile/lib/errors/messages.ts`.
 
 ## Open items (tracked follow-ups)
 

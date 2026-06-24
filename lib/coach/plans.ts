@@ -33,7 +33,7 @@ export interface CoachPlan {
   /**
    * Sponsored client seats bundled into the base price (2026-06-12 repricing).
    * A sponsored seat covers a connected client's consumer subscription so the
-   * client never sees a $12/mo bill. Seats beyond this count bill at
+   * client never sees a $9.99/mo bill. Seats beyond this count bill at
    * `COACH_SEAT_OVERAGE_USD` each via the seat add-on Paddle price.
    */
   includedSponsoredSeats: number;

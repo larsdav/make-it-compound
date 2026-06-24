@@ -14,6 +14,7 @@ import { fmtCents, fmtCentsShort, fmtDelta } from "@/lib/format";
 import { Sparkline } from "@/components/app/Sparkline";
 import { isAssetAccount, isLiabilityAccount } from "@/schemas/domain/account";
 import { isHomeValueEnabled } from "@/lib/home-value";
+import { isPlusTier } from "@/lib/billing/tier";
 
 export const metadata: Metadata = {
   title: "Accounts",
@@ -165,6 +166,9 @@ export default async function AccountsPage() {
   // home-value panel renders). Only when the integration is on and there are
   // linked properties — a small, bounded set.
   const hvEnabled = isHomeValueEnabled();
+  // Automatic home valuation (AVM) is a Compound Plus feature — base users keep
+  // manual property entry but the auto-estimate affordances show the paywall.
+  const isPlus = await isPlusTier(user.id, env);
   const linkedPropertyIds = hvEnabled
     ? accounts.filter((a) => a.home_value_provider != null).map((a) => a.id)
     : [];
@@ -282,6 +286,7 @@ export default async function AccountsPage() {
         currentUserId={user.id}
         memberNames={memberNames}
         homeValueEnabled={hvEnabled}
+        isPlus={isPlus}
       />
     </PageShell>
   );

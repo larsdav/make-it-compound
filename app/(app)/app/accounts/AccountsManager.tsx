@@ -19,6 +19,7 @@ import Alert from "@/components/ui/Alert";
 import Card from "@/components/ui/Card";
 import EmptyState from "@/components/ui/EmptyState";
 import HomeValuePanel, { type HomeValueState } from "./HomeValuePanel";
+import AddHomeForm from "./AddHomeForm";
 
 // react-plaid-link is ~490 KB minified. Keep it out of the /app/accounts
 // initial bundle so LCP isn't paying for a chunk that only fires when the
@@ -72,7 +73,9 @@ type FieldErrors = {
 type GroupBy = "institution" | "type";
 
 const TYPES = ["depository", "credit", "loan", "investment", "other"];
-const SUBTYPES = ["checking", "savings", "credit card", "auto", "mortgage", "student", "money market", "property", "vehicle", "other"];
+// "property" is intentionally NOT here — homes are added via the dedicated
+// "Add a home" flow (address-first, auto-tracked), not this generic picker.
+const SUBTYPES = ["checking", "savings", "credit card", "auto", "mortgage", "student", "money market", "vehicle", "other"];
 
 // Type-based grouping buckets (the "By type" lens). Order is intentional:
 // liquid cash first, then long-term assets, then liabilities.
@@ -136,6 +139,23 @@ function ClientTimestamp({
   );
 }
 
+/** Per-kind configuration for the locked add forms (the "Add account ▾" menu).
+ *  When `config` is omitted the form is the full generic editor (used by the
+ *  EDIT path), preserving its original behavior exactly. */
+export interface AccountFormConfig {
+  /** Locked account type — rendered as a hidden field, no type picker. */
+  type: string;
+  /** Single locked subtype (hidden), OR a short choice list rendered as a
+   *  compact dropdown (e.g. Checking/Savings, Mortgage/Student/…). */
+  subtype?: string;
+  subtypeChoices?: { value: string; label: string }[];
+  /** Label + hint for the amount field (e.g. "Balance owed", "Current value"). */
+  balanceLabel: string;
+  balanceHint?: string;
+  /** Show institution + last-4 + available-balance (bank-like accounts only). */
+  showBankFields?: boolean;
+}
+
 function AccountForm({
   id: formId,
   initial,
@@ -143,6 +163,7 @@ function AccountForm({
   saving,
   fieldErrors,
   onChange,
+  config,
 }: {
   id: string;
   initial?: Partial<Account>;
@@ -150,7 +171,14 @@ function AccountForm({
   saving: boolean;
   fieldErrors: FieldErrors;
   onChange: (field: keyof FieldErrors) => void;
+  config?: AccountFormConfig;
 }) {
+  const locked = !!config;
+  const showBankFields = locked ? !!config!.showBankFields : true;
+  const balanceLabel = config?.balanceLabel ?? "Current balance";
+  const balanceHint = config
+    ? config.balanceHint
+    : "Use negative for credit/loan balances owed";
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-4 bg-stone-50 dark:bg-ink-750 rounded-xl border border-stone-200 dark:border-white/5">
       <div className="sm:col-span-2">
@@ -160,7 +188,7 @@ function AccountForm({
           name="name"
           type="text"
           defaultValue={initial?.name ?? ""}
-          placeholder="Chase Checking"
+          placeholder={showBankFields ? "Chase Checking" : "e.g. My 2021 Civic"}
           maxLength={100}
           form={formId}
           onChange={() => onChange("name")}
@@ -168,60 +196,80 @@ function AccountForm({
           error={fieldErrors.name ?? undefined}
         />
       </div>
-      <div>
-        <Input
-          id={`${formId}-institution`}
-          label="Institution"
-          name="institution_name"
-          type="text"
-          defaultValue={initial?.institution_name ?? ""}
-          placeholder="Chase"
-          maxLength={100}
-          form={formId}
-        />
-      </div>
-      <div>
-        <Input
-          id={`${formId}-mask`}
-          label="Last 4 digits"
-          name="mask"
-          type="text"
-          inputMode="numeric"
-          pattern="\d{4}"
-          maxLength={4}
-          defaultValue={initial?.mask ?? ""}
-          placeholder="4821"
-          form={formId}
-          onChange={() => onChange("mask")}
-          hint="Optional, 4 digits only"
-          error={fieldErrors.mask ?? undefined}
-        />
-      </div>
-      <div>
-        <Select
-          id={`${formId}-type`}
-          label="Account type"
-          name="type"
-          defaultValue={initial?.type ?? "depository"}
-          form={formId}
-        >
-          {TYPES.map(t => <option key={t} value={t}>{capitalize(t)}</option>)}
-        </Select>
-      </div>
-      <div>
-        <Select
-          id={`${formId}-subtype`}
-          label="Subtype"
-          name="subtype"
-          defaultValue={initial?.subtype ?? "checking"}
-          form={formId}
-        >
-          {SUBTYPES.map(t => <option key={t} value={t}>{capitalize(t)}</option>)}
-        </Select>
-      </div>
-      <div>
+
+      {showBankFields && (
+        <>
+          <div>
+            <Input
+              id={`${formId}-institution`}
+              label="Institution"
+              name="institution_name"
+              type="text"
+              defaultValue={initial?.institution_name ?? ""}
+              placeholder="Chase"
+              maxLength={100}
+              form={formId}
+            />
+          </div>
+          <div>
+            <Input
+              id={`${formId}-mask`}
+              label="Last 4 digits"
+              name="mask"
+              type="text"
+              inputMode="numeric"
+              pattern="\d{4}"
+              maxLength={4}
+              defaultValue={initial?.mask ?? ""}
+              placeholder="4821"
+              form={formId}
+              onChange={() => onChange("mask")}
+              hint="Optional, 4 digits only"
+              error={fieldErrors.mask ?? undefined}
+            />
+          </div>
+        </>
+      )}
+
+      {/* Type / subtype: full pickers in the generic (edit) form; hidden +
+          optional compact choice in the locked add forms. */}
+      {locked ? (
+        <>
+          <input type="hidden" name="type" value={config!.type} form={formId} />
+          {config!.subtypeChoices && config!.subtypeChoices.length > 0 ? (
+            <div className="sm:col-span-2">
+              <Select
+                id={`${formId}-subtype`}
+                label="Kind"
+                name="subtype"
+                defaultValue={initial?.subtype ?? config!.subtypeChoices[0]!.value}
+                form={formId}
+              >
+                {config!.subtypeChoices.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+              </Select>
+            </div>
+          ) : (
+            <input type="hidden" name="subtype" value={initial?.subtype ?? config!.subtype ?? "other"} form={formId} />
+          )}
+        </>
+      ) : (
+        <>
+          <div>
+            <Select id={`${formId}-type`} label="Account type" name="type" defaultValue={initial?.type ?? "depository"} form={formId}>
+              {TYPES.map(t => <option key={t} value={t}>{capitalize(t)}</option>)}
+            </Select>
+          </div>
+          <div>
+            <Select id={`${formId}-subtype`} label="Subtype" name="subtype" defaultValue={initial?.subtype ?? "checking"} form={formId}>
+              {SUBTYPES.map(t => <option key={t} value={t}>{capitalize(t)}</option>)}
+            </Select>
+          </div>
+        </>
+      )}
+
+      <div className={showBankFields ? "" : "sm:col-span-2"}>
         <label htmlFor={`${formId}-current-balance`} className={labelCls}>
-          Current balance <span className="text-rose-500" aria-hidden="true">*</span>
+          {balanceLabel} <span className="text-rose-500" aria-hidden="true">*</span>
         </label>
         <div className="relative">
           <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm" aria-hidden="true">$</span>
@@ -235,34 +283,38 @@ function AccountForm({
             form={formId}
             onChange={() => onChange("current_balance")}
             aria-required="true"
-            aria-describedby={fieldErrors.current_balance ? `${formId}-balance-err` : `${formId}-balance-hint`}
+            aria-describedby={fieldErrors.current_balance ? `${formId}-balance-err` : (balanceHint ? `${formId}-balance-hint` : undefined)}
             aria-invalid={!!fieldErrors.current_balance}
             className={`${fieldErrors.current_balance ? inputErrCls : inputCls} pl-6`}
           />
         </div>
-        <p id={`${formId}-balance-hint`} className="text-xs text-gray-400 mt-1">Use negative for credit/loan balances owed</p>
+        {balanceHint && <p id={`${formId}-balance-hint`} className="text-xs text-gray-400 mt-1">{balanceHint}</p>}
         {fieldErrors.current_balance && <p id={`${formId}-balance-err`} className={errCls} role="alert">{fieldErrors.current_balance}</p>}
       </div>
-      <div>
-        <label htmlFor={`${formId}-available-balance`} className={labelCls}>Available balance</label>
-        <div className="relative">
-          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm" aria-hidden="true">$</span>
-          <input
-            id={`${formId}-available-balance`}
-            name="available_balance"
-            type="text"
-            inputMode="decimal"
-            defaultValue={initial?.available_balance_cents != null ? (initial.available_balance_cents / 100).toFixed(2) : ""}
-            placeholder="Optional"
-            form={formId}
-            onChange={() => onChange("available_balance")}
-            aria-describedby={fieldErrors.available_balance ? `${formId}-avail-err` : undefined}
-            aria-invalid={!!fieldErrors.available_balance}
-            className={`${fieldErrors.available_balance ? inputErrCls : inputCls} pl-6`}
-          />
+
+      {showBankFields && (
+        <div>
+          <label htmlFor={`${formId}-available-balance`} className={labelCls}>Available balance</label>
+          <div className="relative">
+            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm" aria-hidden="true">$</span>
+            <input
+              id={`${formId}-available-balance`}
+              name="available_balance"
+              type="text"
+              inputMode="decimal"
+              defaultValue={initial?.available_balance_cents != null ? (initial.available_balance_cents / 100).toFixed(2) : ""}
+              placeholder="Optional"
+              form={formId}
+              onChange={() => onChange("available_balance")}
+              aria-describedby={fieldErrors.available_balance ? `${formId}-avail-err` : undefined}
+              aria-invalid={!!fieldErrors.available_balance}
+              className={`${fieldErrors.available_balance ? inputErrCls : inputCls} pl-6`}
+            />
+          </div>
+          {fieldErrors.available_balance && <p id={`${formId}-avail-err`} className={errCls} role="alert">{fieldErrors.available_balance}</p>}
         </div>
-        {fieldErrors.available_balance && <p id={`${formId}-avail-err`} className={errCls} role="alert">{fieldErrors.available_balance}</p>}
-      </div>
+      )}
+
       <div className="sm:col-span-2 flex justify-end gap-2 pt-1">
         <button
           type="button"
@@ -285,6 +337,48 @@ function AccountForm({
   );
 }
 
+/** The "Add account ▾" menu items → locked-form config (or special flows). */
+type AddKind = "cash" | "credit" | "loan" | "investment" | "home" | "vehicle" | "other";
+
+const ADD_KINDS: { kind: AddKind; emoji: string; label: string }[] = [
+  { kind: "cash",       emoji: "💵", label: "Cash / Checking / Savings" },
+  { kind: "credit",     emoji: "💳", label: "Credit card" },
+  { kind: "loan",       emoji: "🏦", label: "Loan / Mortgage" },
+  { kind: "investment", emoji: "📈", label: "Investment" },
+  { kind: "home",       emoji: "🏠", label: "Home / property" },
+  { kind: "vehicle",    emoji: "🚗", label: "Vehicle" },
+  { kind: "other",      emoji: "📦", label: "Other asset" },
+];
+
+const ADD_FORM_CONFIG: Record<Exclude<AddKind, "home" | "investment">, AccountFormConfig> = {
+  cash: {
+    type: "depository",
+    subtypeChoices: [{ value: "checking", label: "Checking" }, { value: "savings", label: "Savings" }],
+    balanceLabel: "Current balance",
+    showBankFields: true,
+  },
+  credit: {
+    type: "credit",
+    subtype: "credit card",
+    balanceLabel: "Balance owed",
+    balanceHint: "What you currently owe on the card.",
+    showBankFields: true,
+  },
+  loan: {
+    type: "loan",
+    subtypeChoices: [
+      { value: "mortgage", label: "Mortgage" },
+      { value: "student",  label: "Student loan" },
+      { value: "auto",     label: "Auto loan" },
+      { value: "other",    label: "Other loan" },
+    ],
+    balanceLabel: "Balance owed",
+    balanceHint: "The remaining amount you owe.",
+  },
+  vehicle: { type: "other", subtype: "vehicle", balanceLabel: "Current value" },
+  other:   { type: "other", subtype: "other",   balanceLabel: "Current value" },
+};
+
 interface PlaidItem {
   id:               string;
   user_id:          string;       // ownership gate for the Disconnect button
@@ -299,6 +393,7 @@ export default function AccountsManager({
   currentUserId,
   memberNames = {},
   homeValueEnabled = false,
+  isPlus = true,
 }: {
   accounts:      Account[];
   plaidItems?:   PlaidItem[];
@@ -308,6 +403,9 @@ export default function AccountsManager({
   memberNames?: Record<string, string>;
   /** When true, render the home-value (AVM) panel on manual property rows. */
   homeValueEnabled?: boolean;
+  /** Compound Plus tier — AVM auto-valuation affordances show a paywall when
+   *  false (manual property entry stays free). */
+  isPlus?: boolean;
 }) {
   const router = useRouter();
   // Read accounts straight from props so router.refresh() + Realtime updates
@@ -318,14 +416,27 @@ export default function AccountsManager({
     initialAccounts,
     (current: Account[], idToRemove: string) => current.filter((a) => a.id !== idToRemove),
   );
-  const [showAdd, setShowAdd] = useState(false);
-  // When true, the "Add investment" picker tiles are revealed under the
-  // action bar.
-  const [showInvestPicker, setShowInvestPicker] = useState(false);
-  // Optional pre-fill for the add form — set by the "Add investment"
-  // quick-add tiles so users don't have to manually pick type=investment
-  // every time they add a 401k / IRA / brokerage.
+  // Unified "Add account ▾" menu. `addKind` is the selected kind (null = no
+  // add form open); `addMenuOpen` toggles the dropdown. Replaces the old
+  // separate Add-Manually / Add-Investment / Add-a-Home buttons.
+  const [addMenuOpen, setAddMenuOpen] = useState(false);
+  const [addKind, setAddKind] = useState<AddKind | null>(null);
+  // For the investment kind: the picked tile pre-fills name + type=investment.
+  // Until a tile is chosen (addInitial undefined) the tiles are shown.
   const [addInitial, setAddInitial] = useState<Partial<Account> | undefined>(undefined);
+
+  // Open a kind from the menu. Investment shows tiles first (addInitial unset);
+  // the other form-kinds open their locked form immediately.
+  function openAddKind(kind: AddKind) {
+    setAddMenuOpen(false);
+    setEditId(null);
+    setAddInitial(undefined);
+    setAddKind(kind);
+  }
+  function closeAdd() {
+    setAddKind(null);
+    setAddInitial(undefined);
+  }
   const [editId, setEditId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -403,10 +514,10 @@ export default function AccountsManager({
     if (result.error) { toast.error(result.error); setServerError(result.error); return; }
     toast.success("Account added");
     // Commit the form close + RSC refetch together. Without the transition,
-    // React flushes setShowAdd(false) immediately and router.refresh() runs
+    // React flushes setAddKind(null) immediately and router.refresh() runs
     // after — the page can render once with the stale prop in between.
     startTransition(() => {
-      setShowAdd(false);
+      setAddKind(null);
       setAddInitial(undefined);
       router.refresh();
     });
@@ -551,7 +662,73 @@ export default function AccountsManager({
 
   const hasPlaidAccounts = accounts.some(a => !a.is_manual);
   const needsReauthItems = plaidItems.filter(it => it.status === "needs_reauth" && it.user_id === currentUserId);
-  const formOpen = showAdd || editId !== null;
+  const formOpen = addKind !== null || editId !== null;
+
+  // ── Add-account menu + active-form helpers ────────────────────────────────
+  // Investment quick-add tiles (pre-fill name + type=investment so net worth
+  // stays complete without paying Plaid's per-account Investments fee). Multiple
+  // IRAs/HSAs/401(k)s get a numeric suffix so they're easy to tell apart.
+  const INVESTMENT_TILES: { label: string; name: string; hint?: string }[] = [
+    { label: "401(k)",    name: "401(k)" },
+    { label: "IRA",       name: "IRA" },
+    { label: "Roth IRA",  name: "Roth IRA" },
+    { label: "Brokerage", name: "Brokerage" },
+    { label: "HSA ✦",     name: "HSA", hint: "Triple-tax: pre-tax in, tax-free growth, tax-free medical withdrawals" },
+  ];
+  const investmentNames = accounts.filter((a) => a.type === "investment").map((a) => a.name.toLowerCase().trim());
+  function suffixedName(base: string): string {
+    const baseLower = base.toLowerCase().trim();
+    if (!investmentNames.includes(baseLower)) return base;
+    let n = 2;
+    while (investmentNames.includes(`${baseLower} #${n}`)) n++;
+    return `${base} #${n}`;
+  }
+
+  const investmentConfig: AccountFormConfig = { type: "investment", subtype: "other", balanceLabel: "Current balance", showBankFields: false };
+  // Config for the currently-open locked form (null for the home / investment-
+  // tile-picker states, which render their own UI).
+  const activeConfig: AccountFormConfig | undefined =
+    addKind === "investment" ? investmentConfig
+    : addKind && addKind !== "home" ? ADD_FORM_CONFIG[addKind]
+    : undefined;
+  const activeKindLabel = ADD_KINDS.find((k) => k.kind === addKind)?.label ?? "account";
+
+  // Shared "Add account ▾" dropdown — rendered in both the empty state and the
+  // action bar (mutually exclusive by account count, so one instance is live).
+  const addMenu = (
+    <div className="relative">
+      <button
+        type="button"
+        onClick={() => setAddMenuOpen((o) => !o)}
+        aria-expanded={addMenuOpen}
+        aria-haspopup="menu"
+        className="inline-flex items-center gap-1.5 px-4 py-2 border border-stone-200 dark:border-white/5 text-brand-black dark:text-ink-50 rounded-xl text-sm font-semibold hover:bg-stone-50 dark:hover:bg-ink-750 transition-colors"
+      >
+        <span className="text-lg leading-none" aria-hidden="true">+</span> Add account
+        <span aria-hidden="true" className="text-[10px] opacity-70">▼</span>
+      </button>
+      {addMenuOpen && (
+        <>
+          {/* click-away backdrop */}
+          <button type="button" aria-hidden="true" tabIndex={-1} onClick={() => setAddMenuOpen(false)} className="fixed inset-0 z-10 cursor-default" />
+          <div role="menu" className="absolute left-0 z-20 mt-1 w-64 rounded-xl border border-stone-200 dark:border-white/8 bg-white dark:bg-ink-800 shadow-lg p-1">
+            {ADD_KINDS.map((k) => (
+              <button
+                key={k.kind}
+                type="button"
+                role="menuitem"
+                onClick={() => openAddKind(k.kind)}
+                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm text-brand-black dark:text-ink-50 hover:bg-stone-50 dark:hover:bg-ink-750 transition-colors text-left"
+              >
+                <span aria-hidden="true" className="text-base w-5 text-center">{k.emoji}</span>
+                {k.label}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  );
 
   return (
     <div className="space-y-4">
@@ -584,24 +761,19 @@ export default function AccountsManager({
       )}
 
       {/* Empty state */}
-      {accounts.length === 0 && !showAdd && (
+      {accounts.length === 0 && !formOpen && (
         <Card bordered>
           <EmptyState
             icon={<span className="w-14 h-14 rounded-2xl bg-brand-green/10 text-brand-green flex items-center justify-center text-2xl">🏦</span>}
             title="No accounts yet"
-            description="Connect your bank in seconds with Plaid, or add accounts manually."
+            description="Connect your bank in seconds with Plaid, or add an account manually."
             action={
-              <div className="flex flex-col sm:flex-row gap-2 justify-center">
+              <div className="flex flex-col sm:flex-row gap-2 justify-center items-center">
                 <PlaidLinkButton
                   label="Connect a Bank →"
                   className="inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-brand-green dark:bg-pine-deep text-white rounded-xl text-sm font-semibold hover:bg-brand-green/90 transition-colors disabled:opacity-50"
                 />
-                <button
-                  onClick={() => setShowAdd(true)}
-                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2 border border-stone-200 dark:border-white/5 text-brand-black dark:text-ink-50 rounded-xl text-sm font-semibold hover:bg-stone-50 dark:hover:bg-ink-750 transition-colors"
-                >
-                  <span className="text-lg leading-none" aria-hidden="true">+</span> Add Manually
-                </button>
+                {addMenu}
               </div>
             }
           />
@@ -609,8 +781,8 @@ export default function AccountsManager({
       )}
 
       {/* ── Add action bar (TOP) ──────────────────────────────────────────
-          All three "add" entry points live together, above the account
-          list, so the primary actions are immediately discoverable. */}
+          Connect a Bank + a single "Add account ▾" menu of named kinds, each
+          routing to a purpose-built form (no type/subtype dropdown maze). */}
       {accounts.length > 0 && !formOpen && (
         <Card bordered className="p-4">
           <div className="flex flex-wrap items-center gap-2">
@@ -618,90 +790,59 @@ export default function AccountsManager({
               label="Connect a Bank"
               className="inline-flex items-center gap-1.5 px-4 py-2 bg-brand-green dark:bg-pine-deep text-white rounded-xl text-sm font-semibold hover:bg-brand-green/90 transition-colors disabled:opacity-50"
             />
-            <button
-              onClick={() => { setAddInitial(undefined); setShowInvestPicker(false); setShowAdd(true); }}
-              className="inline-flex items-center gap-1.5 px-4 py-2 border border-stone-200 dark:border-white/5 text-brand-black dark:text-ink-50 rounded-xl text-sm font-semibold hover:bg-stone-50 dark:hover:bg-ink-750 transition-colors"
-            >
-              <span className="text-lg leading-none" aria-hidden="true">+</span> Add Manually
-            </button>
-            <button
-              onClick={() => setShowInvestPicker(v => !v)}
-              aria-expanded={showInvestPicker}
-              className={`inline-flex items-center gap-1.5 px-4 py-2 border rounded-xl text-sm font-semibold transition-colors ${
-                showInvestPicker
-                  ? "border-brand-green text-brand-green bg-brand-green/5"
-                  : "border-stone-200 dark:border-white/5 text-brand-black dark:text-ink-50 hover:bg-stone-50 dark:hover:bg-ink-750"
-              }`}
-            >
-              <span className="text-lg leading-none" aria-hidden="true">+</span> Add Investment
-            </button>
+            {addMenu}
           </div>
-
-          {/* Investment quick-add tiles — revealed by "Add investment".
-              Each tile pre-fills the manual form with type=investment + a
-              sensible name so net worth stays complete without paying
-              Plaid's per-account Investments fee. */}
-          {showInvestPicker && (() => {
-            const TILES = [
-              { label: "401(k)",    name: "401(k)",  hint: undefined as string | undefined },
-              { label: "IRA",       name: "IRA",      hint: undefined },
-              { label: "Roth IRA",  name: "Roth IRA", hint: undefined },
-              { label: "Brokerage", name: "Brokerage", hint: undefined },
-              { label: "HSA ✦",    name: "HSA",      hint: "Triple-tax: pre-tax in, tax-free growth, tax-free medical withdrawals" },
-            ];
-            // Users can hold multiple IRAs, HSAs, 401(k)s — when a name
-            // collision exists, the new account gets a numeric suffix so the
-            // user doesn't have to think about it.
-            const investmentNames = accounts
-              .filter((a) => a.type === "investment")
-              .map((a) => a.name.toLowerCase().trim());
-            function suffixedName(base: string): string {
-              const baseLower = base.toLowerCase().trim();
-              if (!investmentNames.includes(baseLower)) return base;
-              let n = 2;
-              while (investmentNames.includes(`${baseLower} #${n}`)) n++;
-              return `${base} #${n}`;
-            }
-            return (
-              <div className="mt-3 bg-stone-50 dark:bg-ink-750/60 rounded-2xl p-4">
-                <p className="text-xs text-gray-500 dark:text-ink-50/65 mb-3">
-                  Track 401(k), IRA, brokerage, or HSA accounts so net worth stays complete. Multiple IRAs / HSAs are supported — we&apos;ll suffix the name (#2, #3) so they&apos;re easy to tell apart.
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  {TILES.map((tile) => (
-                    <button
-                      key={tile.label}
-                      onClick={() => {
-                        setAddInitial({ type: "investment", subtype: "other", name: suffixedName(tile.name) } as Partial<Account>);
-                        setShowInvestPicker(false);
-                        setShowAdd(true);
-                      }}
-                      title={tile.hint}
-                      className="px-3 py-1.5 text-xs font-medium bg-white dark:bg-ink-800 border border-stone-200 dark:border-white/5 rounded-xl text-brand-black dark:text-ink-50 hover:border-brand-green hover:text-brand-green transition-colors"
-                    >
-                      + {tile.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            );
-          })()}
         </Card>
       )}
 
-      {/* Add form — rendered near the top so the user doesn't scroll. */}
-      {showAdd && (
+      {/* ── Active add form (one per selected kind) ─────────────────────── */}
+      {/* Home — dedicated address-first AVM flow. */}
+      {addKind === "home" && (
+        <Card bordered className="p-4">
+          <AddHomeForm homeValueEnabled={homeValueEnabled} isPlus={isPlus} onDone={closeAdd} />
+        </Card>
+      )}
+
+      {/* Investment — pick the kind of account, then enter its balance. */}
+      {addKind === "investment" && addInitial === undefined && (
+        <Card bordered className="p-4">
+          <p className="text-sm font-semibold text-brand-black dark:text-ink-50 mb-1">Add an investment account</p>
+          <p className="text-xs text-gray-500 dark:text-ink-50/65 mb-3">
+            Track a 401(k), IRA, brokerage, or HSA so net worth stays complete. Multiple IRAs / HSAs are supported — we&apos;ll suffix the name (#2, #3) so they&apos;re easy to tell apart.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {INVESTMENT_TILES.map((tile) => (
+              <button
+                key={tile.label}
+                type="button"
+                onClick={() => setAddInitial({ type: "investment", subtype: "other", name: suffixedName(tile.name) } as Partial<Account>)}
+                title={tile.hint}
+                className="px-3 py-1.5 text-xs font-medium bg-white dark:bg-ink-800 border border-stone-200 dark:border-white/5 rounded-xl text-brand-black dark:text-ink-50 hover:border-brand-green hover:text-brand-green transition-colors"
+              >
+                + {tile.label}
+              </button>
+            ))}
+          </div>
+          <div className="mt-3">
+            <button type="button" onClick={closeAdd} className="text-xs text-gray-500 dark:text-ink-50/65 hover:underline">Cancel</button>
+          </div>
+        </Card>
+      )}
+
+      {/* Locked generic form for every other kind (and investment after a tile
+          is picked). type/subtype are hidden + preset by `activeConfig`. */}
+      {addKind && activeConfig && !(addKind === "investment" && addInitial === undefined) && (
         <Card bordered className="p-4">
           <p className="text-sm font-semibold text-brand-black dark:text-ink-50 mb-3">
-            {addInitial?.type === "investment" ? "Add Investment Account" : "Add Manual Account"}
+            Add {activeKindLabel.toLowerCase()}
           </p>
           <form id="add-acct-form" onSubmit={handleCreate} noValidate aria-label="Add new account" />
           <AccountForm
             id="add-acct-form"
             initial={addInitial}
+            config={activeConfig}
             onCancel={() => {
-              setShowAdd(false);
-              setAddInitial(undefined);
+              closeAdd();
               setAddFieldErrors({ name: null, mask: null, current_balance: null, available_balance: null });
             }}
             saving={saving}
@@ -1003,7 +1144,7 @@ export default function AccountsManager({
                     && a.type === "other" && a.subtype === "property"
                     && a.is_manual && a.user_id === currentUserId
                     && editId !== a.id && (
-                      <HomeValuePanel accountId={a.id} homeValue={a.homeValue ?? null} />
+                      <HomeValuePanel accountId={a.id} homeValue={a.homeValue ?? null} isPlus={isPlus} />
                     )}
                 </div>
               ))}

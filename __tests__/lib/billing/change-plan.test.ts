@@ -16,6 +16,7 @@ import { __resetBillingProviderForTests } from "@/lib/billing";
 // ── cf-context mock (DB_CORE.prepare().bind().first()) ──────────────────────
 interface SubRow {
   plan: string | null;
+  plan_tier: string | null;
   status: string;
   trial_ends_at: string | null;
   billing_subscription_ref: string | null;
@@ -42,6 +43,8 @@ beforeAll(() => {
   process.env.PADDLE_ENV = "sandbox";
   process.env.PADDLE_MONTHLY_PRICE_ID = "pri_monthly";
   process.env.PADDLE_ANNUAL_PRICE_ID = "pri_annual";
+  process.env.PADDLE_PLUS_MONTHLY_PRICE_ID = "pri_plus_monthly";
+  process.env.PADDLE_PLUS_ANNUAL_PRICE_ID = "pri_plus_annual";
   process.env.PADDLE_COACH_STARTER_PRICE_ID = "pri_starter";
   process.env.PADDLE_COACH_GROWTH_PRICE_ID = "pri_growth";
   process.env.PADDLE_COACH_PRO_PRICE_ID = "pri_pro";
@@ -96,7 +99,7 @@ describe("PaddleBillingProvider.changePlan", () => {
     expect(patch!.body!.proration_billing_mode).toBe("prorated_immediately");
   });
 
-  it("defers proration to the next period on a trialing sub", async () => {
+  it("uses do_not_bill on a trialing sub (Paddle rejects prorated modes mid-trial)", async () => {
     mockFetch([{ price: { id: "pri_monthly" }, quantity: 1 }], "trialing");
 
     await provider.changePlan("sub_1", "pri_annual");
@@ -105,7 +108,8 @@ describe("PaddleBillingProvider.changePlan", () => {
     const sentItems = patch!.body!.items as { price_id: string }[];
     expect(sentItems.some((i) => i.price_id === "pri_annual")).toBe(true);
     expect(sentItems.some((i) => i.price_id === "pri_monthly")).toBe(false);
-    expect(patch!.body!.proration_billing_mode).toBe("prorated_next_billing_period");
+    // A prorated/full mode mid-trial → `subscription_trialing_items_update_invalid_options`.
+    expect(patch!.body!.proration_billing_mode).toBe("do_not_bill");
   });
 
   it("adds the new plan item even if the current items are unrecognised", async () => {
@@ -118,39 +122,79 @@ describe("PaddleBillingProvider.changePlan", () => {
 });
 
 describe("changeConsumerPlan", () => {
-  async function run(plan: "monthly" | "annual") {
+  async function run(target: { plan?: "monthly" | "annual"; tier?: "base" | "plus" }) {
     const { changeConsumerPlan } = await import("@/lib/billing/consumer");
-    return changeConsumerPlan("user_1", plan);
+    return changeConsumerPlan("user_1", target);
+  }
+
+  /** The price_id sent on the in-place PATCH (the resolved target price). */
+  function patchedPlanPrice(): string | undefined {
+    const patch = calls.find((c) => c.method === "PATCH");
+    const items = (patch?.body?.items ?? []) as { price_id: string }[];
+    // The target price is whichever item isn't the seat add-on.
+    return items.find((i) => i.price_id !== "pri_seat")?.price_id;
   }
 
   it("returns no_active_subscription when there is no billing subscription ref", async () => {
-    mockHolder.subRow = { plan: "monthly", status: "active", trial_ends_at: null, billing_subscription_ref: null };
+    mockHolder.subRow = { plan: "monthly", plan_tier: "base", status: "active", trial_ends_at: null, billing_subscription_ref: null };
     mockFetch([]);
-    expect(await run("annual")).toEqual({ ok: false, error: "no_active_subscription" });
+    expect(await run({ plan: "annual" })).toEqual({ ok: false, error: "no_active_subscription" });
     // Never called Paddle.
     expect(calls.length).toBe(0);
   });
 
   it("returns no_active_subscription for a cancelled row", async () => {
-    mockHolder.subRow = { plan: "monthly", status: "cancelled", trial_ends_at: null, billing_subscription_ref: "sub_1" };
+    mockHolder.subRow = { plan: "monthly", plan_tier: "base", status: "cancelled", trial_ends_at: null, billing_subscription_ref: "sub_1" };
     mockFetch([]);
-    expect(await run("annual")).toEqual({ ok: false, error: "no_active_subscription" });
+    expect(await run({ plan: "annual" })).toEqual({ ok: false, error: "no_active_subscription" });
     expect(calls.length).toBe(0);
   });
 
-  it("returns same_plan when already on the target plan", async () => {
-    mockHolder.subRow = { plan: "annual", status: "active", trial_ends_at: null, billing_subscription_ref: "sub_1" };
+  it("returns same_plan when already on the target plan + tier", async () => {
+    mockHolder.subRow = { plan: "annual", plan_tier: "base", status: "active", trial_ends_at: null, billing_subscription_ref: "sub_1" };
     mockFetch([]);
-    expect(await run("annual")).toEqual({ ok: false, error: "same_plan" });
+    expect(await run({ plan: "annual" })).toEqual({ ok: false, error: "same_plan" });
+    expect(calls.length).toBe(0);
+  });
+
+  it("returns same_plan when a Plus user 'upgrades' to Plus again", async () => {
+    mockHolder.subRow = { plan: "monthly", plan_tier: "plus", status: "active", trial_ends_at: null, billing_subscription_ref: "sub_1" };
+    mockFetch([]);
+    expect(await run({ tier: "plus" })).toEqual({ ok: false, error: "same_plan" });
     expect(calls.length).toBe(0);
   });
 
   it("drives the provider change and returns ok on a live sub switching plans", async () => {
-    mockHolder.subRow = { plan: "monthly", status: "active", trial_ends_at: null, billing_subscription_ref: "sub_1" };
+    mockHolder.subRow = { plan: "monthly", plan_tier: "base", status: "active", trial_ends_at: null, billing_subscription_ref: "sub_1" };
     mockFetch([{ price: { id: "pri_monthly" }, quantity: 1 }], "active");
-    expect(await run("annual")).toEqual({ ok: true });
+    expect(await run({ plan: "annual" })).toEqual({ ok: true });
     // GET + PATCH happened.
     expect(calls.some((c) => c.method === "GET")).toBe(true);
     expect(calls.some((c) => c.method === "PATCH")).toBe(true);
+  });
+
+  // Regression (Bug 2): a Plus subscriber switching billing cycle must STAY on
+  // Plus — the cycle change preserves the tier instead of silently resolving
+  // the base price and downgrading them.
+  it("keeps a Plus subscriber on Plus when switching monthly→annual", async () => {
+    mockHolder.subRow = { plan: "monthly", plan_tier: "plus", status: "active", trial_ends_at: null, billing_subscription_ref: "sub_1" };
+    mockFetch([{ price: { id: "pri_plus_monthly" }, quantity: 1 }], "active");
+    expect(await run({ plan: "annual" })).toEqual({ ok: true });
+    // Resolved to the PLUS annual price, not the base annual price.
+    expect(patchedPlanPrice()).toBe("pri_plus_annual");
+  });
+
+  // Regression (Bug 1): a base→Plus tier upgrade on a live sub is an in-place
+  // PATCH on the SAME subscription (never a second checkout → no duplicate
+  // subscription), and preserves the existing billing cycle.
+  it("upgrades base→Plus in place on the same subscription, preserving the cycle", async () => {
+    mockHolder.subRow = { plan: "monthly", plan_tier: "base", status: "active", trial_ends_at: null, billing_subscription_ref: "sub_1" };
+    mockFetch([{ price: { id: "pri_monthly" }, quantity: 1 }], "active");
+    expect(await run({ tier: "plus" })).toEqual({ ok: true });
+    // PATCH on the existing sub (not a POST /transactions checkout) to the PLUS
+    // MONTHLY price — cycle preserved.
+    expect(calls.some((c) => c.method === "PATCH" && c.url.includes("/subscriptions/sub_1"))).toBe(true);
+    expect(calls.some((c) => c.url.includes("/transactions"))).toBe(false);
+    expect(patchedPlanPrice()).toBe("pri_plus_monthly");
   });
 });

@@ -16,6 +16,11 @@
  * dates so users see the same version they're being asked to accept.
  */
 
+// 2026-06-24 (same-day correction, no extra version bump): Terms §Access price
+// updated to the live consumer price ($9.99/mo or $99/yr; was a stale $12/$120)
+// and §13.4 Pro sponsored-seat allotment corrected to 50 (was 60, mismatching
+// lib/coach/plans.ts). Both are factual corrections folded into today's already-
+// bumped TERMS_VERSION — TERMS_CONTENT_HASH recomputed.
 // 2026-06-24: household access scope reduced from up-to-6 to owner + one
 // partner (2 members) — a scope change to a documented capability + the set of
 // people who can access shared financial data, so substantive → Terms (§

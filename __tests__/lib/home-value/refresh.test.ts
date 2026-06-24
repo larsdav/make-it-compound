@@ -4,6 +4,13 @@
  *   • happy path: scans candidates, estimates, applies, counts updates
  */
 
+// Automatic valuation is Compound Plus-gated. Default to Plus so the
+// refresh-behavior tests run the real path; the gate has its own case below.
+const mockIsPlusTier = jest.fn().mockResolvedValue(true);
+jest.mock("@/lib/billing/tier", () => ({
+  isPlusTier: (...a: unknown[]) => mockIsPlusTier(...a),
+}));
+
 import { runHomeValueRefresh } from "@/lib/home-value/refresh";
 import { __resetHomeValueProviderForTests } from "@/lib/home-value";
 import { mockD1Database } from "../../../__mocks__/cfEnvMock";
@@ -22,6 +29,7 @@ beforeEach(() => {
   __resetHomeValueProviderForTests();
   delete process.env.HOME_VALUE_ENABLED;
   process.env.RENTCAST_API_KEY = "rc_test_key";
+  mockIsPlusTier.mockReset().mockResolvedValue(true);
 });
 
 it("is a no-op and never queries when the integration is disabled", async () => {
@@ -59,5 +67,21 @@ it("estimates and applies for each auto-sync candidate", async () => {
   expect(res.scanned).toBe(1);
   expect(res.updated).toBe(1);
   expect(res.skippedOverride).toBe(0);
+  expect(res.skippedNonPlus).toBe(0);
   expect(res.failed).toBe(0);
+});
+
+it("skips a candidate whose owner is no longer Plus (no provider call)", async () => {
+  process.env.HOME_VALUE_ENABLED = "true";
+  const db = mockD1Database();
+  db._stmt.all.mockResolvedValueOnce({ results: [{ id: ACCT, user_id: USER }], success: true, meta: {} });
+  mockIsPlusTier.mockResolvedValue(false);
+  const fetchSpy = jest.fn();
+  global.fetch = fetchSpy as unknown as typeof fetch;
+
+  const res = await runHomeValueRefresh(fakeEnv(db));
+  expect(res.scanned).toBe(1);
+  expect(res.skippedNonPlus).toBe(1);
+  expect(res.updated).toBe(0);
+  expect(fetchSpy).not.toHaveBeenCalled();
 });

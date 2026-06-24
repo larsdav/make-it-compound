@@ -43,8 +43,10 @@ test.describe("Marketing pages", () => {
     await expect(page.getByText(/Starter/i).first()).toBeVisible();
     await expect(page.getByText(/Growth/i).first()).toBeVisible();
     await expect(page.getByText(/Pro/i).first()).toBeVisible();
-    // Individual plan is the secondary option
-    await expect(page.getByText(/\$12|individual/i).first()).toBeVisible();
+    // Individual plan is the secondary option — assert the live price is shown
+    // (the old `/$12|individual/` regex passed on the word "individual", so the
+    // price assertion was silently dead after the 2026-06-24 repricing).
+    await expect(page.getByText(/\$9\.99/).first()).toBeVisible();
   });
 
   test("/about loads with an h1", async ({ page }) => {

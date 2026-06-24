@@ -4,6 +4,7 @@ import { requireRequestUser } from "@/lib/auth/request-user";
 import { getRequestProfile, type RequestProfile } from "@/lib/auth/request-profile";
 import PortalSidebar from "@/components/portal/PortalSidebar";
 import { getBrandingForClient } from "@/lib/coach/branding";
+import { isPlusTier } from "@/lib/billing/tier";
 import { r2Url } from "@/lib/r2-public-url";
 import { ThemeProvider, type Theme } from "@/components/portal/ThemeProvider";
 import ReauthBanner from "@/components/portal/ReauthBanner";
@@ -74,6 +75,17 @@ export default async function AppLayout({
   const coachBranding = await getBrandingForClient(user.id).catch(() => null);
   const coachLogoUrl = coachBranding?.logoR2Key ? r2Url(coachBranding.logoR2Key) : null;
 
+  // Compound Plus tier — drives the "Plus" badge on gated nav items (Ask,
+  // Retirement) for base users. Cache-first (gate KV), so a cheap read. Default
+  // to Plus (no badge) on any failure so we never mis-badge a paying user.
+  let isPlus = true;
+  try {
+    const env = await getEnvAsync();
+    isPlus = await isPlusTier(user.id, env);
+  } catch (err) {
+    log.error("plus_tier_lookup_failed", { userId: user.id, err });
+  }
+
   // Paddle Retain on authenticated pages — enables in-app payment-recovery /
   // term-optimization notifications and Retain's cancellation flows. Public
   // client token + environment from runtime wrangler vars (same read as
@@ -118,6 +130,7 @@ export default async function AppLayout({
         <PortalSidebar
           isAdmin={profile?.role === "admin"}
           isCoach={profile?.role === "coach" || profile?.role === "admin"}
+          isPlus={isPlus}
           userEmail={user.email ?? ""}
           userFullName={profile?.fullName ?? null}
           avatarKey={profile?.avatarR2Key ?? null}

@@ -23,14 +23,8 @@ jest.mock("@/lib/auth/server", () => ({
   }),
 }));
 
-// PDF download is Compound Plus-gated. Default to Plus so the PDF-behavior
-// tests exercise the real render/serve path; the gate itself is covered by its
-// own case below.
-const mockIsPlusTier = jest.fn().mockResolvedValue(true);
-jest.mock("@/lib/billing/tier", () => ({
-  isPlusTier: (...a: unknown[]) => mockIsPlusTier(...a),
-  PLUS_REQUIRED_CODE: "plus_required",
-}));
+// Monthly PDF reports are a BASE feature (no Plus gate) — the client-side
+// analytics PDF was already free, so the download route is open to all users.
 
 const importListGET = async () => (await import("@/app/api/reports/monthly/route")).GET;
 const importPdfGET  = async () => (await import("@/app/api/reports/monthly/[month]/pdf/route")).GET;
@@ -126,11 +120,4 @@ describe("GET /api/reports/monthly/[month]/pdf", () => {
     expect(res.headers.get("Content-Disposition")).toContain("make-it-compound-2026-05.pdf");
   });
 
-  it("402 plus_required for a base-tier user (Plus gate)", async () => {
-    mockIsPlusTier.mockResolvedValueOnce(false);
-    env.R2.get.mockResolvedValue({ body: "PDF-BYTES" });
-    const res = await call("2026-05");
-    expect(res.status).toBe(402);
-    expect((await res.json() as { code: string }).code).toBe("plus_required");
-  });
 });
