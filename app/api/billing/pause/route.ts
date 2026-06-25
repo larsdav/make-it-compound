@@ -19,7 +19,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
-import { getBillingProvider } from "@/lib/billing";
+import { getBillingProvider, providerErrorFields } from "@/lib/billing";
 import { apiError, badRequest, unauthorized, serverError } from "@/lib/api-error";
 import { insertAuditRowWithEnv } from "@/lib/audit-core";
 import { track } from "@/lib/analytics/track";
@@ -72,7 +72,7 @@ export async function POST(req: NextRequest) {
   try {
     await provider.pauseCollection(sub.billing_subscription_ref, resumesAt);
   } catch (err) {
-    log.error("billing_pause_failed", { err });
+    log.error("billing_pause_failed", { err, ...providerErrorFields(err) });
     return serverError("Could not pause your subscription. Please try again.");
   }
 

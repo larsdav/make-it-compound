@@ -9,7 +9,7 @@
 import { NextResponse } from "next/server";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
-import { getBillingProvider } from "@/lib/billing";
+import { getBillingProvider, providerErrorFields } from "@/lib/billing";
 import { apiError, unauthorized, serverError } from "@/lib/api-error";
 import { logger } from "@/lib/log";
 
@@ -54,13 +54,29 @@ export async function POST() {
       returnUrl:   `${appUrl()}/app/settings/billing`,
     });
     if ("error" in result) {
-      // Stale/deleted customer — same outcome as before (the provider call threw).
-      log.error("portal_failed", { reason: result.error });
+      // Stale/deleted customer (provider mapped a Paddle 404). Pass an `err` so
+      // this forwards to Sentry as an Issue — a broken customer ref is a real
+      // failure, not just a generic 500 the user sees.
+      log.error("portal_failed", {
+        reason:      result.error,
+        customerRef: sub.billing_customer_ref,
+        err:         new Error(`portal_session: ${result.error}`),
+      });
       return serverError("Could not open billing portal.");
     }
     return NextResponse.json({ url: result.url });
   } catch (err) {
-    log.error("portal_failed", { err });
+    // Surface the Paddle error code + HTTP status at the ROUTE level (the
+    // provider's paddleApi logs them too, but this puts them one grep from the
+    // user-facing failure — e.g. 403 `forbidden` = the API key lacks the
+    // customer-portal-session permission, vs 404 = wrong-env/stale customer).
+    // Passing `err` forwards the Error to Sentry; paddleCode/status ride along
+    // as Sentry `extra`.
+    log.error("portal_failed", {
+      err,
+      ...providerErrorFields(err),
+      customerRef: sub.billing_customer_ref,
+    });
     return serverError("Could not open billing portal.");
   }
 }

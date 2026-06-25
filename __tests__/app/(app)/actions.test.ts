@@ -427,6 +427,22 @@ describe("createAccount", () => {
     const { createAccount } = await import("@/app/(app)/actions");
     expect(await createAccount({ ...validAccount, current_balance: "-500.00" })).not.toHaveProperty("error");
   });
+
+  // Regression: the locked "Add account" forms for non-bank kinds
+  // (loan/vehicle/other/investment) hide the Institution / Last-4 / Available
+  // fields, so Object.fromEntries(formData) omits those keys. The schema must
+  // treat them as optional or these adds fail with "Invalid input".
+  it("accepts a non-bank account that omits institution/mask/available", async () => {
+    setupAuthUser();
+    const { createAccount } = await import("@/app/(app)/actions");
+    const nonBank = {
+      name: "My Car",
+      type: "other",
+      subtype: "vehicle",
+      current_balance: "18000.00",
+    } as Parameters<typeof createAccount>[0];
+    expect(await createAccount(nonBank)).not.toHaveProperty("error");
+  });
 });
 
 // ── createCategory ───────────────────────────────────────────────────────────

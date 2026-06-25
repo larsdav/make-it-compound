@@ -178,6 +178,25 @@ const files = readdirSync(MIGRATIONS_DIR)
   .filter((f) => f.endsWith(".sql"))
   .sort();
 
+// Guard against duplicate numeric prefixes (e.g. two 0018_*.sql). This script
+// tracks by FULL filename so both apply correctly — but any disaster-recovery
+// tooling that keys on the numeric prefix (and stops at the first match) would
+// silently skip the second file. Warn loudly so a new collision is caught at
+// authoring time rather than discovered during a recovery. Non-fatal: the
+// existing historical collisions are already applied.
+{
+  const byPrefix = {};
+  for (const f of files) {
+    const prefix = (f.match(/^(\d+)/)?.[1]) ?? f;
+    (byPrefix[prefix] ??= []).push(f);
+  }
+  const dupes = Object.entries(byPrefix).filter(([, fs]) => fs.length > 1);
+  if (dupes.length > 0) {
+    console.warn("[migrate] ⚠ duplicate numeric migration prefixes (this script is safe; prefix-keyed DR tooling is NOT):");
+    for (const [prefix, fs] of dupes) console.warn(`  ⚠ ${prefix}: ${fs.join(", ")}`);
+  }
+}
+
 const migrations = [];
 const errors = [];
 

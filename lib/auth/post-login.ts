@@ -251,11 +251,12 @@ export async function completePostAuth(
     }
   }
 
-  // Dev env: MFA enforcement disabled so test accounts can iterate without
-  // setting up TOTP. Production keeps the full enroll/challenge gate below.
-  if (process.env.ENVIRONMENT === "development") {
-    return NextResponse.redirect(`${origin}${next}`);
-  }
+  // Dev env: we don't FORCE enrollment so test accounts iterate without setting
+  // up TOTP — but an account that HAS already enrolled a factor is still
+  // challenged below. Dev must not be an MFA-bypass path for an
+  // already-protected account (security review 2026-06-25). This only skips the
+  // no-factor → enroll redirect; it does NOT skip the AAL2 challenge.
+  const skipEnrollPrompt = process.env.ENVIRONMENT === "development";
 
   // Check current assurance level and enrolled factors. If this throws
   // (network drop, Supabase 5xx) we must NOT reject the whole route — the
@@ -272,6 +273,11 @@ export async function completePostAuth(
     nextLevel = aalData?.nextLevel ?? undefined;
   } catch (err) {
     log.error("getAAL_failed", { userId: user?.id, err });
+    // In dev we never force enrollment, so an AAL probe failure should land in
+    // the app, not at /auth/mfa/enroll. In prod, default to enrollment: the
+    // middleware MFA gate re-checks AAL on the next request and routes an
+    // enrolled-but-unverified user to /auth/mfa anyway.
+    if (skipEnrollPrompt) return NextResponse.redirect(`${origin}${next}`);
     const redirectTo = encodeURIComponent(next);
     return NextResponse.redirect(`${origin}/auth/mfa/enroll?next=${redirectTo}`);
   }
@@ -287,7 +293,12 @@ export async function completePostAuth(
     return NextResponse.redirect(`${origin}/auth/mfa?next=${redirectTo}`);
   }
 
-  // No factors enrolled — send to enrollment
+  // No factors enrolled — send to enrollment. Skipped in dev so test accounts
+  // iterate without TOTP; an account that HAS a factor was already challenged
+  // by the nextLevel === "aal2" branch above, in dev and prod alike.
+  if (skipEnrollPrompt) {
+    return NextResponse.redirect(`${origin}${next}`);
+  }
   const redirectTo = encodeURIComponent(next);
   return NextResponse.redirect(`${origin}/auth/mfa/enroll?next=${redirectTo}`);
 }

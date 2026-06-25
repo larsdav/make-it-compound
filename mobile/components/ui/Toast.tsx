@@ -13,16 +13,38 @@ export interface ToastOptions {
 
 interface ToastContextValue {
   show: (options: ToastOptions) => void;
+  /** The toast currently on screen (null when none). Consumed by ToastOutlet. */
+  current: ToastOptions | null;
+  /** Dismiss the current toast and advance to the next queued one. */
+  advance: () => void;
 }
 
 const ToastContext = createContext<ToastContextValue | null>(null);
 
 const AUTO_DISMISS_MS = 3000;
 
-/** Mount once at the root. Children call `useToast().show(...)` from anywhere. */
-export function ToastProvider({ children }: { children: ReactNode }) {
+/**
+ * The visible toast itself. Rendered once at the app root by ToastProvider AND
+ * again inside every native <Modal> (BottomSheet, ActionSheet) via the same
+ * shared context.
+ *
+ * WHY the duplication: a RN <Modal> is a separate native window that paints on
+ * top of the app root, so a toast rendered only at the root is HIDDEN behind
+ * any open sheet — the user sees nothing happen (the home-value "Get Estimate"
+ * bug). Modals preserve React context, so an outlet mounted inside a modal
+ * reads the same `current` state and renders the toast WITHIN that window, on
+ * top of the sheet. When no modal is open, only the root outlet is visible;
+ * when one is, the root copy sits harmlessly behind it. Both share the
+ * provider's single state + auto-dismiss timer, so they never diverge.
+ */
+export function ToastOutlet() {
   const insets = useSafeAreaInsets();
   const colors = useColors();
+  const ctx = useContext(ToastContext);
+  if (!ctx) throw new Error("ToastOutlet must be used inside <ToastProvider>");
+  const { current, advance } = ctx;
+  if (!current) return null;
+
   // Resolved inside render — never snapshot the theme-dynamic tokens into a
   // module-level constant (they would freeze to the light theme).
   const variantBg: Record<ToastVariant, string> = {
@@ -30,6 +52,37 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     error: colors.danger,
     info: colors.foreground,
   };
+
+  return (
+    <Animated.View
+      entering={SlideInDown.duration(250)}
+      exiting={SlideOutDown.duration(200)}
+      style={{
+        position: "absolute",
+        left: 16,
+        right: 16,
+        bottom: insets.bottom + 16,
+        borderRadius: 14,
+        backgroundColor: variantBg[current.variant ?? "info"],
+      }}
+    >
+      <Pressable accessibilityRole="alert" onPress={advance} className="px-4 py-3">
+        <Text
+          className="font-sans text-sm font-medium"
+          // `info` sits on the foreground (inverse) surface, so its label
+          // must be the background color to stay legible in both themes;
+          // success/danger fills always take white.
+          style={{ color: current.variant === "info" ? colors.background : colors.onPrimary }}
+        >
+          {current.message}
+        </Text>
+      </Pressable>
+    </Animated.View>
+  );
+}
+
+/** Mount once at the root. Children call `useToast().show(...)` from anywhere. */
+export function ToastProvider({ children }: { children: ReactNode }) {
   const [current, setCurrent] = useState<ToastOptions | null>(null);
   const queue = useRef<ToastOptions[]>([]);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -61,39 +114,14 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   }, []);
 
   return (
-    <ToastContext.Provider value={{ show }}>
+    <ToastContext.Provider value={{ show, current, advance }}>
       {children}
-      {current ? (
-        <Animated.View
-          entering={SlideInDown.duration(250)}
-          exiting={SlideOutDown.duration(200)}
-          style={{
-            position: "absolute",
-            left: 16,
-            right: 16,
-            bottom: insets.bottom + 16,
-            borderRadius: 14,
-            backgroundColor: variantBg[current.variant ?? "info"],
-          }}
-        >
-          <Pressable accessibilityRole="alert" onPress={advance} className="px-4 py-3">
-            <Text
-              className="font-sans text-sm font-medium"
-              // `info` sits on the foreground (inverse) surface, so its label
-              // must be the background color to stay legible in both themes;
-              // success/danger fills always take white.
-              style={{ color: current.variant === "info" ? colors.background : "#FFFFFF" }}
-            >
-              {current.message}
-            </Text>
-          </Pressable>
-        </Animated.View>
-      ) : null}
+      <ToastOutlet />
     </ToastContext.Provider>
   );
 }
 
-export function useToast(): ToastContextValue {
+export function useToast(): Pick<ToastContextValue, "show"> {
   const ctx = useContext(ToastContext);
   if (!ctx) throw new Error("useToast must be used inside <ToastProvider>");
   return ctx;

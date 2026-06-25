@@ -118,12 +118,21 @@ export async function getCashflowExcludedCategoryIdsForUsers(
   env:     CompoundEnv,
 ): Promise<string[]> {
   if (userIds.length === 0) return [];
-  const ph = userIds.map(() => "?").join(",");
-  const { results } = await env.DB_CORE
-    .prepare(`SELECT id FROM categories WHERE user_id IN (${ph}) AND kind IN ('transfer','reward')`)
-    .bind(...userIds)
-    .all<{ id: string }>();
-  return (results ?? []).map((r) => r.id);
+  // Chunk the IN-list to stay under D1's 100 bound-parameter limit. Coach-roster
+  // callers chunk at 10 today, but this guards a future caller that passes the
+  // full client list (30–50+) — without it the query throws at runtime.
+  const CHUNK = 90;
+  const ids: string[] = [];
+  for (let i = 0; i < userIds.length; i += CHUNK) {
+    const chunk = userIds.slice(i, i + CHUNK);
+    const ph = chunk.map(() => "?").join(",");
+    const { results } = await env.DB_CORE
+      .prepare(`SELECT id FROM categories WHERE user_id IN (${ph}) AND kind IN ('transfer','reward')`)
+      .bind(...chunk)
+      .all<{ id: string }>();
+    for (const r of results ?? []) ids.push(r.id);
+  }
+  return ids;
 }
 
 export async function ensureSystemCategories(

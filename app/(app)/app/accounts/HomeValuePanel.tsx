@@ -103,11 +103,67 @@ export default function HomeValuePanel({
       toast.error(res.error);
       return;
     }
-    toast.success("Home value linked — it'll refresh automatically each month.");
+    // Same endpoint links a new address or re-points an existing one, so the
+    // copy reads for both the first link and a "Change address" re-link.
+    toast.success(
+      homeValue
+        ? "Address updated — value re-estimated."
+        : "Home value linked — it'll refresh automatically each month.",
+    );
     setShowForm(false);
     setPreview(null);
     setAddr({ line1: "", city: "", state: "", postalCode: "" });
     refresh();
+  }
+
+  // Shared address-entry form — used to link an unlinked property AND to change
+  // the address of an already-linked one (re-link re-estimates the value).
+  function addressForm(submitLabel: string) {
+    return (
+      <div className="mt-2 rounded-xl border border-stone-200 dark:border-white/8 bg-stone-50 dark:bg-ink-750 p-3 space-y-2">
+        <p className="text-xs text-gray-600 dark:text-ink-50/70">
+          Enter the property address to get an automated value estimate, refreshed monthly.
+        </p>
+        <Input
+          value={addr.line1}
+          onChange={(e) => { setAddr((a) => ({ ...a, line1: e.target.value })); setPreview(null); }}
+          placeholder="Street address"
+          aria-label="Street address"
+        />
+        <div className="grid grid-cols-3 gap-2">
+          <Input value={addr.city} onChange={(e) => { setAddr((a) => ({ ...a, city: e.target.value })); setPreview(null); }} placeholder="City" aria-label="City" />
+          <Input value={addr.state} onChange={(e) => { setAddr((a) => ({ ...a, state: e.target.value })); setPreview(null); }} placeholder="State" aria-label="State" />
+          <Input value={addr.postalCode} onChange={(e) => { setAddr((a) => ({ ...a, postalCode: e.target.value })); setPreview(null); }} placeholder="ZIP" aria-label="ZIP" />
+        </div>
+
+        {preview && (
+          <div className="rounded-lg bg-white dark:bg-ink-800 border border-stone-200 dark:border-white/8 px-3 py-2">
+            <p className="text-sm font-semibold tabular-nums text-brand-green">{fmtCents(preview.valueCents)}</p>
+            {rangeText(preview.rangeLowCents, preview.rangeHighCents) && (
+              <p className="text-[11px] text-gray-500 dark:text-ink-50/65 tabular-nums">
+                Estimated range {rangeText(preview.rangeLowCents, preview.rangeHighCents)}
+              </p>
+            )}
+          </div>
+        )}
+
+        <div className="flex gap-2 pt-0.5">
+          {!preview ? (
+            <Button size="sm" onClick={handlePreview} loading={busy} disabled={disabled}>Get Estimate</Button>
+          ) : (
+            <Button size="sm" onClick={handleLink} loading={busy} disabled={disabled}>{submitLabel}</Button>
+          )}
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => { setShowForm(false); setPreview(null); setAddr({ line1: "", city: "", state: "", postalCode: "" }); }}
+            disabled={disabled}
+          >
+            Cancel
+          </Button>
+        </div>
+      </div>
+    );
   }
 
   async function handleRefresh() {
@@ -194,54 +250,12 @@ export default function HomeValuePanel({
         </div>
       );
     }
-    return (
-      <div className="mt-2 rounded-xl border border-stone-200 dark:border-white/8 bg-stone-50 dark:bg-ink-750 p-3 space-y-2">
-        <p className="text-xs text-gray-600 dark:text-ink-50/70">
-          Enter the property address to get an automated value estimate, refreshed monthly.
-        </p>
-        <Input
-          value={addr.line1}
-          onChange={(e) => { setAddr((a) => ({ ...a, line1: e.target.value })); setPreview(null); }}
-          placeholder="Street address"
-          aria-label="Street address"
-        />
-        <div className="grid grid-cols-3 gap-2">
-          <Input value={addr.city} onChange={(e) => { setAddr((a) => ({ ...a, city: e.target.value })); setPreview(null); }} placeholder="City" aria-label="City" />
-          <Input value={addr.state} onChange={(e) => { setAddr((a) => ({ ...a, state: e.target.value })); setPreview(null); }} placeholder="State" aria-label="State" />
-          <Input value={addr.postalCode} onChange={(e) => { setAddr((a) => ({ ...a, postalCode: e.target.value })); setPreview(null); }} placeholder="ZIP" aria-label="ZIP" />
-        </div>
-
-        {preview && (
-          <div className="rounded-lg bg-white dark:bg-ink-800 border border-stone-200 dark:border-white/8 px-3 py-2">
-            <p className="text-sm font-semibold tabular-nums text-brand-green">{fmtCents(preview.valueCents)}</p>
-            {rangeText(preview.rangeLowCents, preview.rangeHighCents) && (
-              <p className="text-[11px] text-gray-500 dark:text-ink-50/65 tabular-nums">
-                Estimated range {rangeText(preview.rangeLowCents, preview.rangeHighCents)}
-              </p>
-            )}
-          </div>
-        )}
-
-        <div className="flex gap-2 pt-0.5">
-          {!preview ? (
-            <Button size="sm" onClick={handlePreview} loading={busy} disabled={disabled}>Get Estimate</Button>
-          ) : (
-            <Button size="sm" onClick={handleLink} loading={busy} disabled={disabled}>Use This Value</Button>
-          )}
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() => { setShowForm(false); setPreview(null); }}
-            disabled={disabled}
-          >
-            Cancel
-          </Button>
-        </div>
-      </div>
-    );
+    return addressForm("Use This Value");
   }
 
   // ── Linked: show value + controls ────────────────────────────────────────
+  // "Change address" reuses the address form (re-link re-estimates the value).
+  if (showForm) return addressForm("Update Address");
   const est = homeValue.latestEstimate;
   return (
     <div className="mt-2 rounded-xl border border-stone-200 dark:border-white/8 bg-stone-50 dark:bg-ink-750 p-3 space-y-2">
@@ -276,6 +290,14 @@ export default function HomeValuePanel({
         <Button size="sm" variant="ghost" onClick={handleRefresh} loading={busy} disabled={disabled}>
           Refresh now
         </Button>
+        <button
+          type="button"
+          onClick={() => { setPreview(null); setAddr({ line1: "", city: "", state: "", postalCode: "" }); setShowForm(true); }}
+          disabled={disabled}
+          className="text-xs font-medium text-brand-green dark:text-mint hover:underline disabled:opacity-40"
+        >
+          Change address
+        </button>
         <label className="inline-flex items-center gap-1.5 text-xs text-gray-600 dark:text-ink-50/70 cursor-pointer">
           <input
             type="checkbox"

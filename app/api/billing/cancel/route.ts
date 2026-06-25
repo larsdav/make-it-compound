@@ -22,7 +22,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
-import { getBillingProvider } from "@/lib/billing";
+import { getBillingProvider, providerErrorFields } from "@/lib/billing";
 import { apiError, badRequest, unauthorized, serverError } from "@/lib/api-error";
 import { cancellationInputSchema, recordCancellationReason } from "@/lib/billing/cancellation";
 import { track } from "@/lib/analytics/track";
@@ -99,7 +99,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ ok: true, endsAt });
   } catch (err) {
-    log.error("billing_cancel_failed", { err });
+    log.error("billing_cancel_failed", { err, ...providerErrorFields(err) });
     return serverError("Could not cancel your subscription. Please try again.");
   }
 }

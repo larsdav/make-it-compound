@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { getApiUser } from "@/lib/auth/api-user";
 import { changeConsumerPlan } from "@/lib/billing/consumer";
+import { providerErrorFields } from "@/lib/billing";
 import { apiError, unauthorized, badRequest, serverError } from "@/lib/api-error";
 import { logger } from "@/lib/log";
 
@@ -39,7 +40,7 @@ export async function POST(req: NextRequest): Promise<Response> {
   try {
     result = await changeConsumerPlan(user.id, { plan: parsed.data.plan, tier: parsed.data.tier });
   } catch (err) {
-    log.error("change_plan_failed", { userId: user.id, plan: parsed.data.plan, tier: parsed.data.tier, err });
+    log.error("change_plan_failed", { userId: user.id, plan: parsed.data.plan, tier: parsed.data.tier, err, ...providerErrorFields(err) });
     return serverError("Could not change your plan. Please try again.");
   }
 

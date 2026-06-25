@@ -179,6 +179,20 @@ const optionalSchema = z.object({
   // (not 401/403) so probes can't even confirm the endpoint exists.
   HEALTH_CHECK_SECRET: z.string().min(32, "HEALTH_CHECK_SECRET must be at least 32 chars.").optional(),
 
+  // Session-lifetime + step-up MFA HMAC secrets. Read directly by
+  // lib/session-timeout.ts (idle + 12h absolute session cap) and
+  // lib/mfa/step-up.ts (the "verified MFA recently" gate on destructive
+  // actions — account delete, MFA/recovery changes, session revoke, data
+  // export). BOTH gates FAIL OPEN when their secret is absent: the session cap
+  // is skipped and the step-up gate becomes a no-op. STEP_UP_SECRET falls back
+  // to SESSION_TIMEOUT_SECRET, so requiring SESSION_TIMEOUT_SECRET in
+  // production (superRefine below) closes BOTH holes. Declared here (optional
+  // at field level so dev/CI/jest still parse) only so the prod guard can see
+  // them — Zod strips undeclared keys before refinements run. Same
+  // fail-at-deploy posture as TURNSTILE_SECRET_KEY. (Security review 2026-06-25.)
+  SESSION_TIMEOUT_SECRET: z.string().min(32, "SESSION_TIMEOUT_SECRET must be at least 32 chars.").optional(),
+  STEP_UP_SECRET:         z.string().min(32, "STEP_UP_SECRET must be at least 32 chars.").optional(),
+
   // Cloudflare Turnstile. The server secret gates magic-link sign-in/signup,
   // /coaches/apply, and /api/coach/connect via verifyTurnstileToken, which
   // FAILS CLOSED in production when the secret is absent (login breaks with
@@ -284,6 +298,27 @@ export const envSchema = requiredSchema.merge(optionalSchema).superRefine((env, 
       message:
         "TURNSTILE_SECRET_KEY is required in production (sign-in/signup fail closed without it). " +
         "Verify the wrangler secret name has no trailing whitespace.",
+    });
+  }
+
+  // Session cap + step-up MFA fail OPEN without their HMAC secret: the idle/
+  // absolute session timeout (lib/session-timeout.ts) is skipped and the
+  // step-up gate on destructive actions (lib/mfa/step-up.ts) becomes a no-op.
+  // step-up falls back to SESSION_TIMEOUT_SECRET, so requiring it in production
+  // makes BOTH gates fail closed. Surface a missing secret at deploy + /api/health
+  // instead of silently shipping with the timeout + step-up MFA gate disabled —
+  // same fail-fast posture as TURNSTILE_SECRET_KEY. Unlike Turnstile/Paddle this
+  // is NOT gated on signups being open: it protects existing logged-in sessions,
+  // which exist (admin/coach) even while public signups are closed pre-launch.
+  // (Security review 2026-06-25.)
+  if (isProd && !env.SESSION_TIMEOUT_SECRET) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["SESSION_TIMEOUT_SECRET"],
+      message:
+        "SESSION_TIMEOUT_SECRET is required in production — without it the idle + absolute " +
+        "session cap is skipped AND the step-up MFA gate on destructive actions (which falls " +
+        "back to this secret) becomes a no-op. Set it as a Worker secret on the main worker.",
     });
   }
 

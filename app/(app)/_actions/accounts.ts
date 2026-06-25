@@ -61,31 +61,38 @@ export type AccountInput = {
   available_balance: string;
 };
 
+// The locked "Add account" forms for non-bank kinds (loan/vehicle/other/
+// investment, and the home/property AVM flow) hide the Institution / Last-4 /
+// Available-balance inputs, so `Object.fromEntries(formData)` omits those keys
+// entirely. They must be optional (defaulting to "") or those adds fail Zod
+// with "Invalid input". Mirrors the mobile REST route's createSchema.
 const accountSchema = z.object({
   name: z.string().min(1).max(100),
-  institution_name: z.string().max(100),
-  mask: z.string().max(10),
+  institution_name: z.string().max(100).optional().default(""),
+  mask: z.string().max(10).optional().default(""),
   type: z.string().max(50),
   subtype: z.string().max(50),
   current_balance: z.string().regex(/^-?\d*\.?\d{0,2}$/),
-  available_balance: z.string().regex(/^-?\d*\.?\d{0,2}$/),
+  available_balance: z.string().regex(/^-?\d*\.?\d{0,2}$/).optional().default(""),
 });
 
 export async function createAccount(input: AccountInput) {
-  if (!accountSchema.safeParse(input).success) return { error: "Invalid input" };
+  const parsed = accountSchema.safeParse(input);
+  if (!parsed.success) return { error: "Invalid input" };
+  const data = parsed.data;
   const user = await requireRequestUser();
   const { core, env } = await getDbs();
 
   let id: string;
   try {
     id = await dbCreateAccount(core as unknown as Parameters<typeof dbCreateAccount>[0], user.id, {
-      name:                 input.name,
-      institutionName:      input.institution_name,
-      mask:                 input.mask,
-      type:                 input.type,
-      subtype:              input.subtype,
-      currentBalanceCents:  Math.round(parseFloat(input.current_balance || "0") * 100),
-      availableBalanceCents: input.available_balance ? Math.round(parseFloat(input.available_balance) * 100) : null,
+      name:                 data.name,
+      institutionName:      data.institution_name,
+      mask:                 data.mask,
+      type:                 data.type,
+      subtype:              data.subtype,
+      currentBalanceCents:  Math.round(parseFloat(data.current_balance || "0") * 100),
+      availableBalanceCents: data.available_balance ? Math.round(parseFloat(data.available_balance) * 100) : null,
     });
   } catch (err) {
     return { error: toUserMessage(err) };
@@ -145,20 +152,22 @@ export async function renameAccount(id: string, name: string) {
 
 export async function updateAccount(id: string, input: AccountInput) {
   if (!uuidSchema.safeParse(id).success) return { error: "Invalid id" };
-  if (!accountSchema.safeParse(input).success) return { error: "Invalid input" };
+  const parsed = accountSchema.safeParse(input);
+  if (!parsed.success) return { error: "Invalid input" };
+  const data = parsed.data;
   const user = await requireRequestUser();
   const { core, env } = await getDbs();
 
   let changes: number;
   try {
     changes = await dbUpdateAccount(core as unknown as Parameters<typeof dbUpdateAccount>[0], user.id, id, {
-      name:                 input.name,
-      institutionName:      input.institution_name,
-      mask:                 input.mask,
-      type:                 input.type,
-      subtype:              input.subtype,
-      currentBalanceCents:  Math.round(parseFloat(input.current_balance || "0") * 100),
-      availableBalanceCents: input.available_balance ? Math.round(parseFloat(input.available_balance) * 100) : null,
+      name:                 data.name,
+      institutionName:      data.institution_name,
+      mask:                 data.mask,
+      type:                 data.type,
+      subtype:              data.subtype,
+      currentBalanceCents:  Math.round(parseFloat(data.current_balance || "0") * 100),
+      availableBalanceCents: data.available_balance ? Math.round(parseFloat(data.available_balance) * 100) : null,
     });
   } catch (err) {
     return { error: toUserMessage(err) };

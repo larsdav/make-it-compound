@@ -3,6 +3,7 @@ import { z } from "zod";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { changeCoachPlan } from "@/lib/coach/billing";
+import { providerErrorFields } from "@/lib/billing";
 import { apiError, badRequest, serverError } from "@/lib/api-error";
 import { logger } from "@/lib/log";
 
@@ -38,7 +39,7 @@ export async function POST(req: NextRequest): Promise<Response> {
   try {
     result = await changeCoachPlan(user.id, parsed.data.plan);
   } catch (err) {
-    log.error("change_plan_failed", { coachId: user.id, plan: parsed.data.plan, err });
+    log.error("change_plan_failed", { coachId: user.id, plan: parsed.data.plan, err, ...providerErrorFields(err) });
     return serverError("Could not change your plan. Please try again.");
   }
 

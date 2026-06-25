@@ -378,6 +378,12 @@ export default function AccountsScreen() {
   }
 
   const editingPlaidRow = editTarget !== null && !editTarget.isManual;
+  // A home/property edits as a home-appropriate form (Name + Current value),
+  // not the generic type/subtype chips — mirrors the dedicated "Add a home"
+  // sheet and the web property edit form (2026-06-25 report). Address is edited
+  // in HomeValueSection under the row, not here.
+  const editingProperty =
+    editTarget !== null && editTarget.isManual && editTarget.type === "other" && editTarget.subtype === "property";
 
   return (
     <Screen>
@@ -609,14 +615,20 @@ export default function AccountsScreen() {
       >
         <ScrollView className="flex-1 px-4" keyboardShouldPersistTaps="handled">
           <Text className="mb-3 font-sans text-lg font-semibold text-foreground">
-            {editTarget ? (editingPlaidRow ? "Rename account" : "Edit account") : "Add manual account"}
+            {editTarget
+              ? editingPlaidRow
+                ? "Rename account"
+                : editingProperty
+                  ? "Edit home"
+                  : "Edit account"
+              : "Add manual account"}
           </Text>
 
           <Input
-            label="Account name"
+            label={editingProperty ? "Name" : "Account name"}
             value={form.name}
             onChangeText={(name) => setForm((f) => ({ ...f, name }))}
-            placeholder="Chase Checking"
+            placeholder={editingProperty ? "Primary Residence" : "Chase Checking"}
             maxLength={100}
           />
 
@@ -625,6 +637,17 @@ export default function AccountsScreen() {
               This account syncs from {editTarget?.institutionName ?? "your bank"} — balance and
               type update automatically, so only the display name is editable.
             </Text>
+          ) : editingProperty ? (
+            <>
+              <Text className="mb-1 mt-4 font-sans text-sm font-medium text-foreground">Current value</Text>
+              <CurrencyInput
+                valueCents={form.balanceCents}
+                onChangeCents={(balanceCents) => setForm((f) => ({ ...f, balanceCents }))}
+              />
+              <Text className="mt-1 font-sans text-xs text-muted-foreground">
+                Edit the property address below the home on the accounts list.
+              </Text>
+            </>
           ) : (
             <>
               <View className="mt-3">

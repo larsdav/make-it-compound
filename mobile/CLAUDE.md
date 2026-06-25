@@ -5,6 +5,20 @@ parity). This file adds the mobile-local conventions that are easiest to get
 wrong in place. Read [docs/session-handoff.md](docs/session-handoff.md) before
 any substantial mobile work.
 
+## Toasts & native modals
+
+A RN `<Modal>` paints in a separate native window ON TOP of the app root, so a
+toast rendered only by `ToastProvider` at the root is HIDDEN behind any open
+sheet — the user sees the action silently do nothing (the 2026-06-25 home-value
+"Get Estimate" bug). The fix: `ToastOutlet` (in `components/ui/Toast.tsx`)
+reads the shared toast context and is rendered BOTH at the root AND inside every
+`<Modal>`-based overlay (`BottomSheet`, `ActionSheet`). Modals preserve React
+context, so the in-modal outlet shows the same toast on top of the sheet; the
+root copy sits harmlessly behind it. **Any new component that renders a native
+`<Modal>` must render `<ToastOutlet />` inside it** — guarded by
+`__tests__/components/toastOverModal.test.ts`. For form-style sheets, prefer an
+inline error (e.g. `AddHomeSheet`) over a toast anyway.
+
 ## Dark Mode
 
 The app uses the semantic token system in `constants/colors.ts`, resolved from

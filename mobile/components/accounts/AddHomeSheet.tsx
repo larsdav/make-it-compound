@@ -67,7 +67,9 @@ export function AddHomeSheet({
       rangeLowCents: res.estimate.rangeLowCents,
       rangeHighCents: res.estimate.rangeHighCents,
     }),
-    onError: (err) => toast.show({ message: messageForError(err), variant: "error" }),
+    // No toast here: this sheet is a native Modal and the root Toast renders
+    // BEHIND it (invisible). Errors surface inline below the action instead —
+    // see errorText. Success closes the sheet, so its toast shows fine.
   });
 
   // Create the property account seeded with the estimate, then enable tracking.
@@ -87,7 +89,7 @@ export function AddHomeSheet({
       await onAdded();
       close();
     },
-    onError: (err) => toast.show({ message: messageForError(err), variant: "error" }),
+    // Inline error (sheet is a Modal, see previewMut note).
   });
 
   const addManualMut = useMutation({
@@ -102,10 +104,15 @@ export function AddHomeSheet({
       await onAdded();
       close();
     },
-    onError: (err) => toast.show({ message: messageForError(err), variant: "error" }),
+    // Inline error (sheet is a Modal, see previewMut note).
   });
 
   const busy = previewMut.isPending || addTrackedMut.isPending || addManualMut.isPending;
+
+  // Surface whichever mutation last failed, inline inside the sheet. A toast
+  // would render behind this Modal and read as "nothing happened".
+  const failedMut = previewMut.error ?? addTrackedMut.error ?? addManualMut.error;
+  const errorText = failedMut ? messageForError(failedMut) : null;
 
   return (
     <BottomSheet isOpen={isOpen} onClose={close} snapPoints={[0.7, 0.92]}>
@@ -149,6 +156,10 @@ export function AddHomeSheet({
               </View>
             ) : null}
 
+            {errorText ? (
+              <Text className="mt-3 font-sans text-sm text-danger" style={{ color: colors.danger }}>{errorText}</Text>
+            ) : null}
+
             <View className="mt-4 gap-3 pb-8">
               {preview ? (
                 <Button loading={addTrackedMut.isPending} disabled={busy || name.trim().length === 0} onPress={() => addTrackedMut.mutate()}>
@@ -175,6 +186,9 @@ export function AddHomeSheet({
                   body="Estimate your home's value from its address and refresh it monthly — included in Compound Plus. You can still add it with a manual value for free. Manage your plan on the web."
                 />
               </View>
+            ) : null}
+            {errorText ? (
+              <Text className="mt-3 font-sans text-sm text-danger" style={{ color: colors.danger }}>{errorText}</Text>
             ) : null}
             <View className="mt-4 gap-3 pb-8">
               <Button loading={addManualMut.isPending} disabled={busy || name.trim().length === 0 || manualCents === null} onPress={() => addManualMut.mutate()}>

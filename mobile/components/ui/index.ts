@@ -19,7 +19,7 @@ export {
 export { SkeletonRow } from "./SkeletonRow";
 export { EmptyState, type EmptyStateProps } from "./EmptyState";
 export { ErrorState, type ErrorStateProps } from "./ErrorState";
-export { ToastProvider, useToast, type ToastOptions, type ToastVariant } from "./Toast";
+export { ToastProvider, ToastOutlet, useToast, type ToastOptions, type ToastVariant } from "./Toast";
 export { BottomSheet, type BottomSheetProps } from "./BottomSheet";
 export { ActionSheet, type ActionSheetProps, type ActionSheetAction } from "./ActionSheet";
 export { OfflineBanner } from "./OfflineBanner";

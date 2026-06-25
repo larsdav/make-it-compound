@@ -18,7 +18,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
-import { getBillingProvider } from "@/lib/billing";
+import { getBillingProvider, providerErrorFields } from "@/lib/billing";
 import { validateBody } from "@/lib/validate";
 import { apiError, unauthorized, serverError } from "@/lib/api-error";
 import { logger } from "@/lib/log";
@@ -107,7 +107,7 @@ export async function POST(req: NextRequest) {
     });
     return NextResponse.json({ url });
   } catch (err) {
-    log.error("checkout_session_failed", { userId: user.id, plan, err });
+    log.error("checkout_session_failed", { userId: user.id, plan, err, ...providerErrorFields(err) });
     return serverError("Could not start checkout. Please try again.");
   }
 }

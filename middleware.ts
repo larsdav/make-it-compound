@@ -516,10 +516,16 @@ export async function middleware(request: NextRequest) {
   // MFA gate: if the user has enrolled a TOTP factor but hasn't completed the
   // MFA challenge this session, redirect to the verify page.
   // Skip MFA pages themselves to avoid a redirect loop.
-  // Dev env: MFA enforcement disabled so test accounts can iterate fast.
+  //
+  // This block only acts on accounts that HAVE enrolled a factor (the slow path
+  // fires only when nextLevel === "aal2"). It is NOT dev-gated: a dev account
+  // without MFA is unaffected (the block does nothing), but a dev account that
+  // HAS enrolled a factor is still challenged — dev must not be an MFA-bypass
+  // path for an already-protected account (security review 2026-06-25). The
+  // "don't FORCE enrollment in dev" convenience lives in lib/auth/post-login.ts,
+  // which skips only the no-factor → enroll redirect.
   const isMfaRoute = pathname.startsWith("/auth/mfa");
-  const mfaDisabledInDev = process.env.ENVIRONMENT === "development";
-  if (!isMfaRoute && !mfaDisabledInDev) {
+  if (!isMfaRoute) {
     // Fast path: the JWT carries an `aal` claim. When it says aal2, the
     // user already completed MFA — no Supabase round-trip needed. When it
     // says aal1, we still need the slow path to know whether they have
@@ -895,11 +901,25 @@ export async function middleware(request: NextRequest) {
 
     // ── Coach gate ──────────────────────────────────────────────────────────
     // Customers (and anyone else without role coach|admin) get a 404 — not
-    // 403 — so they can't confirm /coach/* exists. A FAILED profile lookup
-    // (D1 blip) is NOT an authorization decision — skip the gate rather than
-    // 404 a legitimate coach mid-session; the page does its own auth checks.
-    if (isCoachRoute && !profileLookupFailed && profile?.role !== "coach" && profile?.role !== "admin") {
-      return new NextResponse("Not found", { status: 404 });
+    // 403 — so they can't confirm /coach/* exists.
+    //
+    // FAIL CLOSED on a lookup error: a D1 blip used to SKIP this gate, which let
+    // any authenticated consumer reach the coach portal during the error window
+    // (security review 2026-06-25). We now return 503 (transient) instead — a
+    // legitimate coach retries and gets in once D1 recovers, while a non-coach
+    // can never slip through. 503 (not 404) so we don't permanently tell a real
+    // coach the route is gone; it leaks nothing about existence because ANY
+    // portal route 503s on a profile-lookup failure, coach or not.
+    if (isCoachRoute) {
+      if (profileLookupFailed) {
+        return new NextResponse("Service temporarily unavailable", {
+          status: 503,
+          headers: { "Retry-After": "5" },
+        });
+      }
+      if (profile?.role !== "coach" && profile?.role !== "admin") {
+        return new NextResponse("Not found", { status: 404 });
+      }
     }
 
     // ── Admin gate ──────────────────────────────────────────────────────────

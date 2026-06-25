@@ -20,6 +20,14 @@ import Card from "@/components/ui/Card";
 import EmptyState from "@/components/ui/EmptyState";
 import HomeValuePanel, { type HomeValueState } from "./HomeValuePanel";
 import AddHomeForm from "./AddHomeForm";
+import {
+  type AccountFormConfig,
+  type AddKind,
+  capitalize,
+  ADD_FORM_CONFIG,
+  INVESTMENT_CONFIG,
+  editConfigForAccount,
+} from "./account-form-config";
 
 // react-plaid-link is ~490 KB minified. Keep it out of the /app/accounts
 // initial bundle so LCP isn't paying for a chunk that only fires when the
@@ -87,10 +95,6 @@ const TYPE_GROUPS: { label: string; types: string[]; emoji: string }[] = [
   { label: "Other",        types: ["other"],      emoji: "📁" },
 ];
 
-function capitalize(s: string) {
-  return s.replace(/\b\w/g, c => c.toUpperCase());
-}
-
 const inputCls = "w-full px-3 py-2 border border-stone-200 dark:border-white/5 rounded-xl text-sm text-brand-black dark:text-ink-50 placeholder:text-gray-400 dark:placeholder:text-ink-50/50 focus:outline-none focus:ring-2 focus:ring-brand-green bg-white dark:bg-ink-750";
 const inputErrCls = "w-full px-3 py-2 border border-rose-400 rounded-xl text-sm text-brand-black dark:text-ink-50 placeholder:text-gray-400 dark:placeholder:text-ink-50/50 focus:outline-none focus:ring-2 focus:ring-rose-400 bg-white dark:bg-ink-750";
 const labelCls = "block text-xs font-semibold text-gray-500 dark:text-ink-50/65 mb-1";
@@ -137,23 +141,6 @@ function ClientTimestamp({
       {prefix ? `${prefix} ${text}` : text}
     </span>
   );
-}
-
-/** Per-kind configuration for the locked add forms (the "Add account ▾" menu).
- *  When `config` is omitted the form is the full generic editor (used by the
- *  EDIT path), preserving its original behavior exactly. */
-export interface AccountFormConfig {
-  /** Locked account type — rendered as a hidden field, no type picker. */
-  type: string;
-  /** Single locked subtype (hidden), OR a short choice list rendered as a
-   *  compact dropdown (e.g. Checking/Savings, Mortgage/Student/…). */
-  subtype?: string;
-  subtypeChoices?: { value: string; label: string }[];
-  /** Label + hint for the amount field (e.g. "Balance owed", "Current value"). */
-  balanceLabel: string;
-  balanceHint?: string;
-  /** Show institution + last-4 + available-balance (bank-like accounts only). */
-  showBankFields?: boolean;
 }
 
 function AccountForm({
@@ -338,8 +325,6 @@ function AccountForm({
 }
 
 /** The "Add account ▾" menu items → locked-form config (or special flows). */
-type AddKind = "cash" | "credit" | "loan" | "investment" | "home" | "vehicle" | "other";
-
 const ADD_KINDS: { kind: AddKind; emoji: string; label: string }[] = [
   { kind: "cash",       emoji: "💵", label: "Cash / Checking / Savings" },
   { kind: "credit",     emoji: "💳", label: "Credit card" },
@@ -349,35 +334,6 @@ const ADD_KINDS: { kind: AddKind; emoji: string; label: string }[] = [
   { kind: "vehicle",    emoji: "🚗", label: "Vehicle" },
   { kind: "other",      emoji: "📦", label: "Other asset" },
 ];
-
-const ADD_FORM_CONFIG: Record<Exclude<AddKind, "home" | "investment">, AccountFormConfig> = {
-  cash: {
-    type: "depository",
-    subtypeChoices: [{ value: "checking", label: "Checking" }, { value: "savings", label: "Savings" }],
-    balanceLabel: "Current balance",
-    showBankFields: true,
-  },
-  credit: {
-    type: "credit",
-    subtype: "credit card",
-    balanceLabel: "Balance owed",
-    balanceHint: "What you currently owe on the card.",
-    showBankFields: true,
-  },
-  loan: {
-    type: "loan",
-    subtypeChoices: [
-      { value: "mortgage", label: "Mortgage" },
-      { value: "student",  label: "Student loan" },
-      { value: "auto",     label: "Auto loan" },
-      { value: "other",    label: "Other loan" },
-    ],
-    balanceLabel: "Balance owed",
-    balanceHint: "The remaining amount you owe.",
-  },
-  vehicle: { type: "other", subtype: "vehicle", balanceLabel: "Current value" },
-  other:   { type: "other", subtype: "other",   balanceLabel: "Current value" },
-};
 
 interface PlaidItem {
   id:               string;
@@ -684,11 +640,10 @@ export default function AccountsManager({
     return `${base} #${n}`;
   }
 
-  const investmentConfig: AccountFormConfig = { type: "investment", subtype: "other", balanceLabel: "Current balance", showBankFields: false };
   // Config for the currently-open locked form (null for the home / investment-
   // tile-picker states, which render their own UI).
   const activeConfig: AccountFormConfig | undefined =
-    addKind === "investment" ? investmentConfig
+    addKind === "investment" ? INVESTMENT_CONFIG
     : addKind && addKind !== "home" ? ADD_FORM_CONFIG[addKind]
     : undefined;
   const activeKindLabel = ADD_KINDS.find((k) => k.kind === addKind)?.label ?? "account";
@@ -971,6 +926,7 @@ export default function AccountsManager({
                       <AccountForm
                         id={`edit-acct-${a.id}`}
                         initial={a}
+                        config={editConfigForAccount(a)}
                         onCancel={() => { setEditId(null); setEditFieldErrors({ name: null, mask: null, current_balance: null, available_balance: null }); }}
                         saving={saving}
                         fieldErrors={editFieldErrors}

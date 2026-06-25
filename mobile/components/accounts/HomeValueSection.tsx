@@ -72,7 +72,13 @@ export function HomeValueSection({ accountId }: { accountId: string }) {
   const linkMut = useMutation({
     mutationFn: () => api.accounts.homeValue.link(accountId, addr),
     onSuccess: () => {
-      toast.show({ message: "Home value linked — it'll refresh monthly.", variant: "success" });
+      // Same endpoint links a new address or re-points an existing one.
+      toast.show({
+        message: link.data?.linked
+          ? "Address updated — value re-estimated."
+          : "Home value linked — it'll refresh monthly.",
+        variant: "success",
+      });
       setShowForm(false);
       setPreview(null);
       setAddr({ line1: "", city: "", state: "", postalCode: "" });
@@ -117,6 +123,71 @@ export function HomeValueSection({ accountId }: { accountId: string }) {
   const busy = previewMut.isPending || linkMut.isPending || refreshMut.isPending
     || settingsMut.isPending || detachMut.isPending;
 
+  // Shared address-entry form — links an unlinked property AND changes the
+  // address of an already-linked one (re-link re-estimates the value).
+  const addressForm = (submitLabel: string) => (
+    <View className="mt-2 border-t border-border pt-3 gap-2">
+      <Text className="font-sans text-xs text-muted-foreground">
+        Enter the property address for an automated value estimate, refreshed monthly.
+      </Text>
+      <Input
+        label="Street address"
+        value={addr.line1}
+        onChangeText={(line1) => { setAddr((a) => ({ ...a, line1 })); setPreview(null); }}
+        placeholder="123 Main St"
+        maxLength={200}
+      />
+      <View className="flex-row gap-2">
+        <View className="flex-1">
+          <Input label="City" value={addr.city} onChangeText={(city) => { setAddr((a) => ({ ...a, city })); setPreview(null); }} placeholder="City" maxLength={100} />
+        </View>
+        <View style={{ width: 72 }}>
+          <Input label="State" value={addr.state} onChangeText={(s) => { setAddr((a) => ({ ...a, state: s })); setPreview(null); }} placeholder="TX" maxLength={50} />
+        </View>
+        <View style={{ width: 88 }}>
+          <Input label="ZIP" value={addr.postalCode} onChangeText={(postalCode) => { setAddr((a) => ({ ...a, postalCode })); setPreview(null); }} placeholder="78701" inputMode="numeric" maxLength={20} />
+        </View>
+      </View>
+
+      {preview ? (
+        <View className="rounded-xl border border-border bg-surface px-3 py-2">
+          <Text className="font-sans text-sm font-semibold" style={{ color: colors.primary }}>
+            {formatCurrency(preview.valueCents)}
+          </Text>
+          {rangeText(preview.rangeLowCents, preview.rangeHighCents) ? (
+            <Text className="font-sans text-[11px] text-muted-foreground">
+              Estimated range {rangeText(preview.rangeLowCents, preview.rangeHighCents)}
+            </Text>
+          ) : null}
+        </View>
+      ) : null}
+
+      <View className="flex-row gap-2">
+        <View className="flex-1">
+          {preview ? (
+            <Button size="sm" loading={linkMut.isPending} disabled={busy} onPress={() => linkMut.mutate()}>
+              {submitLabel}
+            </Button>
+          ) : (
+            <Button
+              size="sm"
+              loading={previewMut.isPending}
+              disabled={busy || addr.line1.trim().length < 3}
+              onPress={() => previewMut.mutate()}
+            >
+              Get Estimate
+            </Button>
+          )}
+        </View>
+        <View className="flex-1">
+          <Button size="sm" variant="ghost" disabled={busy} onPress={() => { setShowForm(false); setPreview(null); setAddr({ line1: "", city: "", state: "", postalCode: "" }); }}>
+            Cancel
+          </Button>
+        </View>
+      </View>
+    </View>
+  );
+
   // ── Not linked: offer to start tracking ──────────────────────────────────
   if (!state.linked) {
     // Base tier — automatic valuation is a Plus feature. Mobile has no in-app
@@ -160,71 +231,12 @@ export function HomeValueSection({ accountId }: { accountId: string }) {
         </View>
       );
     }
-    return (
-      <View className="mt-2 border-t border-border pt-3 gap-2">
-        <Text className="font-sans text-xs text-muted-foreground">
-          Enter the property address for an automated value estimate, refreshed monthly.
-        </Text>
-        <Input
-          label="Street address"
-          value={addr.line1}
-          onChangeText={(line1) => { setAddr((a) => ({ ...a, line1 })); setPreview(null); }}
-          placeholder="123 Main St"
-          maxLength={200}
-        />
-        <View className="flex-row gap-2">
-          <View className="flex-1">
-            <Input label="City" value={addr.city} onChangeText={(city) => { setAddr((a) => ({ ...a, city })); setPreview(null); }} placeholder="City" maxLength={100} />
-          </View>
-          <View style={{ width: 72 }}>
-            <Input label="State" value={addr.state} onChangeText={(state) => { setAddr((a) => ({ ...a, state })); setPreview(null); }} placeholder="TX" maxLength={50} />
-          </View>
-          <View style={{ width: 88 }}>
-            <Input label="ZIP" value={addr.postalCode} onChangeText={(postalCode) => { setAddr((a) => ({ ...a, postalCode })); setPreview(null); }} placeholder="78701" inputMode="numeric" maxLength={20} />
-          </View>
-        </View>
-
-        {preview ? (
-          <View className="rounded-xl border border-border bg-surface px-3 py-2">
-            <Text className="font-sans text-sm font-semibold" style={{ color: colors.primary }}>
-              {formatCurrency(preview.valueCents)}
-            </Text>
-            {rangeText(preview.rangeLowCents, preview.rangeHighCents) ? (
-              <Text className="font-sans text-[11px] text-muted-foreground">
-                Estimated range {rangeText(preview.rangeLowCents, preview.rangeHighCents)}
-              </Text>
-            ) : null}
-          </View>
-        ) : null}
-
-        <View className="flex-row gap-2">
-          <View className="flex-1">
-            {preview ? (
-              <Button size="sm" loading={linkMut.isPending} disabled={busy} onPress={() => linkMut.mutate()}>
-                Use This Value
-              </Button>
-            ) : (
-              <Button
-                size="sm"
-                loading={previewMut.isPending}
-                disabled={busy || addr.line1.trim().length < 3}
-                onPress={() => previewMut.mutate()}
-              >
-                Get Estimate
-              </Button>
-            )}
-          </View>
-          <View className="flex-1">
-            <Button size="sm" variant="ghost" disabled={busy} onPress={() => { setShowForm(false); setPreview(null); }}>
-              Cancel
-            </Button>
-          </View>
-        </View>
-      </View>
-    );
+    return addressForm("Use This Value");
   }
 
   // ── Linked: value + controls ─────────────────────────────────────────────
+  // "Change address" reuses the address form (re-link re-estimates the value).
+  if (showForm) return addressForm("Update Address");
   const est = state.latestEstimate ?? null;
   return (
     <View className="mt-2 border-t border-border pt-3 gap-2">
@@ -276,6 +288,14 @@ export function HomeValueSection({ accountId }: { accountId: string }) {
         <Button size="sm" variant="secondary" loading={refreshMut.isPending} disabled={busy} onPress={() => refreshMut.mutate()}>
           Refresh now
         </Button>
+        <Text
+          accessibilityRole="button"
+          onPress={() => { setPreview(null); setAddr({ line1: "", city: "", state: "", postalCode: "" }); setShowForm(true); }}
+          className="self-start font-sans text-xs font-medium"
+          style={{ color: colors.primary }}
+        >
+          Change address
+        </Text>
       </View>
     </View>
   );

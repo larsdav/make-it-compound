@@ -89,7 +89,11 @@ limited per user + IP (each call costs a lookup).
 **Link** — `POST /api/accounts/[id]/home-value` `{ address }`: confirms the
 account is an eligible property, fetches an estimate, persists the encrypted
 address + first `initial` estimate row + the balance, enables auto-sync. 201
-with the link status.
+with the link status. **Re-POSTing on an already-linked property re-points it
+to the new address and re-estimates** — this is the "Change address" path (the
+`HomeValuePanel` / `HomeValueSection` linked state surfaces a "Change address"
+affordance that reopens the address form and calls this endpoint again). There
+is no separate edit-address endpoint.
 
 **Status** — `GET /api/accounts/[id]/home-value`: link state + latest estimate.
 
@@ -160,14 +164,27 @@ address that can't be valued or the AVM feature being off.
   discoverable — the web "two-dropdown maze" the menu solves doesn't exist on
   mobile), so the kind-menu itself is a deliberate web-only refinement.
 
+**Editing a property** uses a home-appropriate form (Name + Current value), NOT
+the generic Account type/Subtype editor — editing a home used to open "edit
+options for a regular account" (2026-06-25 report). On **web** the edit path
+resolves EVERY manual account to the same locked, purpose-built form its add
+"kind" uses (`editConfigForAccount` in
+[account-form-config.ts](../app/(app)/app/accounts/account-form-config.ts),
+unit-tested in `__tests__/app/accounts/account-form-config.test.ts`); a home
+gets the property form. On **mobile** the property row edits with a Name +
+Current value form ([accounts.tsx](../mobile/app/(app)/accounts.tsx)), other
+kinds keep the existing generic chip form. The **address** is changed via the
+"Change address" affordance in the tracking controls below — not on this form.
+
 **Per-property tracking controls** (on a linked row):
 - **Web** — `HomeValuePanel` ([app/(app)/app/accounts/HomeValuePanel.tsx](../app/(app)/app/accounts/HomeValuePanel.tsx))
   inline under property rows (owner-only, gated on `homeValueEnabled`): value/range,
-  refresh, auto-sync + keep-my-manual-value toggles, stop-tracking.
+  refresh, **change address** (re-link), auto-sync + keep-my-manual-value
+  toggles, stop-tracking.
 - **Mobile** — `HomeValueSection` ([mobile/components/accounts/HomeValueSection.tsx](../mobile/components/accounts/HomeValueSection.tsx))
   under property rows; self-fetches link state via `api.accounts.homeValue.get`
-  (404s → renders nothing when the feature is off). Error copy in
-  `mobile/lib/errors/messages.ts`.
+  (404s → renders nothing when the feature is off); same controls incl. **change
+  address**. Error copy in `mobile/lib/errors/messages.ts`.
 
 ## Open items (tracked follow-ups)
 

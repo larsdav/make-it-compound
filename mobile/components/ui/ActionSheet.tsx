@@ -1,6 +1,7 @@
 import { Modal, Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { MIN_TOUCH_TARGET } from "../../constants/spacing";
+import { ToastOutlet } from "./Toast";
 
 export interface ActionSheetAction {
   label: string;
@@ -64,6 +65,9 @@ export function ActionSheet({ isOpen, onClose, title, actions }: ActionSheetProp
           </View>
         </Pressable>
       </Pressable>
+      {/* Toasts shown while this sheet is open render here, inside the modal
+          window, so they're visible on top of it (not hidden at the app root). */}
+      <ToastOutlet />
     </Modal>
   );
 }

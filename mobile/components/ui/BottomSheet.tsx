@@ -10,6 +10,7 @@ import Animated, {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { colors } from "../../constants/colors";
 import { bottomSheetSnaps, nearestSnapTarget, visibleSheetHeight } from "./bottomSheetGeometry";
+import { ToastOutlet } from "./Toast";
 
 export interface BottomSheetProps {
   isOpen: boolean;
@@ -149,6 +150,10 @@ export function BottomSheet({ isOpen, onClose, children, snapPoints = [0.5, 0.9]
               <View style={{ flex: 1, paddingBottom: insets.bottom }}>{children}</View>
             </Animated.View>
           </Animated.View>
+          {/* Toasts shown while this sheet is open render here, INSIDE the
+              modal window, so they're visible on top of the sheet instead of
+              hidden behind it at the app root. */}
+          <ToastOutlet />
         </View>
       </GestureHandlerRootView>
     </Modal>

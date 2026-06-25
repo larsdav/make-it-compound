@@ -22,6 +22,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { verifyJobsTrigger } from "@/lib/queue/auth";
 import { syncSeatOverage } from "@/lib/coach/sponsorship";
+import { providerErrorFields } from "@/lib/billing";
 import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized, serverError } from "@/lib/api-error";
 import { logger } from "@/lib/log";
@@ -66,7 +67,7 @@ export async function POST(req: NextRequest) {
         synced++;
       } catch (err) {
         // Log and continue — one provider failure shouldn't abort the sweep.
-        log.error("seat_reconcile_failed", { coachId: coach_id, err });
+        log.error("seat_reconcile_failed", { coachId: coach_id, err, ...providerErrorFields(err) });
         failed++;
       }
     }

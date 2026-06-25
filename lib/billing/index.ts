@@ -38,3 +38,18 @@ export function getBillingProvider(): BillingProvider {
 export function __resetBillingProviderForTests(): void {
   cached = null;
 }
+
+/**
+ * Extract the provider's HTTP status + error code off a thrown billing error
+ * for structured logging. The Paddle `paddleApi` helper stamps `.paddleCode`
+ * (e.g. "forbidden") and `.status` (e.g. 403) onto the Error it throws; the
+ * provider's own log captures them, but surfacing them at the ROUTE level puts
+ * the cause one grep from the user-facing failure (403 forbidden = API key
+ * lacks the scope, 404 = wrong-env/stale customer). Spread into a `log.error`
+ * call alongside `err` so they ride along as Sentry `extra`. Returns nulls for
+ * a non-provider error (no fields stamped).
+ */
+export function providerErrorFields(err: unknown): { paddleCode: string | null; status: number | null } {
+  const e = err as { paddleCode?: string; status?: number } | null | undefined;
+  return { paddleCode: e?.paddleCode ?? null, status: e?.status ?? null };
+}

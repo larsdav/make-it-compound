@@ -1,0 +1,108 @@
+/**
+ * Account add/edit form configuration — pure data + the edit-form resolver,
+ * kept React-free so it's unit-testable without rendering the client
+ * `AccountsManager` (which imports server actions).
+ *
+ * Each manual-account "kind" has a purpose-built, locked add form. Editing an
+ * existing account resolves to that SAME form via `editConfigForAccount`, so a
+ * home, credit card, loan, etc. edits with its own fields instead of dumping
+ * the user into the generic Account type/Subtype dropdown maze (2026-06-25
+ * report: editing any manual account — a home especially — showed "edit options
+ * for a regular account").
+ */
+
+/** Per-kind configuration for the locked forms (the "Add account ▾" menu and
+ *  the matching edit forms). When omitted on `AccountForm` the form is the full
+ *  generic editor with type/subtype pickers. */
+export interface AccountFormConfig {
+  /** Locked account type — rendered as a hidden field, no type picker. */
+  type: string;
+  /** Single locked subtype (hidden), OR a short choice list rendered as a
+   *  compact dropdown (e.g. Checking/Savings, Mortgage/Student/…). */
+  subtype?: string;
+  subtypeChoices?: { value: string; label: string }[];
+  /** Label + hint for the amount field (e.g. "Balance owed", "Current value"). */
+  balanceLabel: string;
+  balanceHint?: string;
+  /** Show institution + last-4 + available-balance (bank-like accounts only). */
+  showBankFields?: boolean;
+}
+
+/** The "Add account ▾" menu kinds. */
+export type AddKind = "cash" | "credit" | "loan" | "investment" | "home" | "vehicle" | "other";
+
+export function capitalize(s: string): string {
+  return s.replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+export const ADD_FORM_CONFIG: Record<Exclude<AddKind, "home" | "investment">, AccountFormConfig> = {
+  cash: {
+    type: "depository",
+    subtypeChoices: [{ value: "checking", label: "Checking" }, { value: "savings", label: "Savings" }],
+    balanceLabel: "Current balance",
+    showBankFields: true,
+  },
+  credit: {
+    type: "credit",
+    subtype: "credit card",
+    balanceLabel: "Balance owed",
+    balanceHint: "What you currently owe on the card.",
+    showBankFields: true,
+  },
+  loan: {
+    type: "loan",
+    subtypeChoices: [
+      { value: "mortgage", label: "Mortgage" },
+      { value: "student",  label: "Student loan" },
+      { value: "auto",     label: "Auto loan" },
+      { value: "other",    label: "Other loan" },
+    ],
+    balanceLabel: "Balance owed",
+    balanceHint: "The remaining amount you owe.",
+  },
+  vehicle: { type: "other", subtype: "vehicle", balanceLabel: "Current value" },
+  other:   { type: "other", subtype: "other",   balanceLabel: "Current value" },
+};
+
+// Editing a home/property uses a locked, home-appropriate form (Name + Current
+// value). The address itself is edited via the AVM HomeValuePanel below the
+// row, not here.
+export const PROPERTY_EDIT_CONFIG: AccountFormConfig = {
+  type: "other",
+  subtype: "property",
+  balanceLabel: "Current value",
+  showBankFields: false,
+};
+
+// Investment quick-add/edit form config (type=investment, balance only).
+export const INVESTMENT_CONFIG: AccountFormConfig = {
+  type: "investment",
+  subtype: "other",
+  balanceLabel: "Current balance",
+  showBankFields: false,
+};
+
+/**
+ * Resolve the EDIT form for an existing account to the same purpose-built,
+ * locked form its "kind" uses on the add menu — so editing lines up with how
+ * the account was added, instead of the generic type/subtype dropdown maze.
+ */
+export function editConfigForAccount(a: { type: string; subtype: string }): AccountFormConfig {
+  if (a.type === "investment") return INVESTMENT_CONFIG;
+  if (a.type === "other" && a.subtype === "property") return PROPERTY_EDIT_CONFIG;
+
+  let base: AccountFormConfig;
+  switch (a.type) {
+    case "depository": base = ADD_FORM_CONFIG.cash;   break;
+    case "credit":     base = ADD_FORM_CONFIG.credit; break;
+    case "loan":       base = ADD_FORM_CONFIG.loan;   break;
+    default:           base = a.subtype === "vehicle" ? ADD_FORM_CONFIG.vehicle : ADD_FORM_CONFIG.other;
+  }
+  // Preserve a subtype that isn't in the kind's standard choice list (e.g. a
+  // depository "money market") by prepending it — otherwise the locked Select
+  // would silently retype the account to its first option on save.
+  if (base.subtypeChoices && a.subtype && !base.subtypeChoices.some((c) => c.value === a.subtype)) {
+    base = { ...base, subtypeChoices: [{ value: a.subtype, label: capitalize(a.subtype) }, ...base.subtypeChoices] };
+  }
+  return base;
+}

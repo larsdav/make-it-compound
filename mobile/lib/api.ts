@@ -245,7 +245,13 @@ async function requestText(path: string): Promise<string> {
     headers: token ? { Authorization: `Bearer ${token}` } : {},
   });
   if (!response.ok) {
-    throw new ApiError(response.status, "unknown", `HTTP ${response.status}`);
+    const error = new ApiError(response.status, "unknown", `HTTP ${response.status}`);
+    // Mirror request(): surface server-side export failures to Sentry. 401s are
+    // routine token expiry (handled by auto-refresh) so they're never reported.
+    if (response.status !== 401) {
+      Sentry.captureException(error, { extra: { path, status: response.status } });
+    }
+    throw error;
   }
   return response.text();
 }

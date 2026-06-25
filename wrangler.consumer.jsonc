@@ -285,6 +285,11 @@
     "PADDLE_PLUS_ANNUAL_PRICE_ID":   "pri_01kvx3k0ebxprhh2vt2cpejqmt",
     "PADDLE_COACH_SEAT_PRICE_ID":    "pri_01kvb11hwbe0583h18b4s3whnh",
     "PADDLE_ENV":                    "production",
+    // Home-value (AVM) — ON in prod (2026-06-25). On the consumer this only
+    // gates the cost-alert tripwire (checkHomeValueCost); the monthly refresh
+    // itself runs on the MAIN worker via service binding. Mirror of the main
+    // worker's flag.
+    "HOME_VALUE_ENABLED": "true",
   },
   // ── Dev environment ────────────────────────────────────────────────────
   // Deploy: `npm run consumer:deploy:dev`. Lives at

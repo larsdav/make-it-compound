@@ -117,9 +117,10 @@ describe("safeParseEnv", () => {
   // prod deploy — signups CLOSED, Paddle not yet configured — must still validate.
   const PROD_SIGNUPS_OPEN_ENV = {
     ...VALID_ENV,
-    ENVIRONMENT:          "production",
-    TURNSTILE_SECRET_KEY: "0x4AAAAAAA_secret",
-    SIGNUPS_ENABLED:      "true",
+    ENVIRONMENT:            "production",
+    TURNSTILE_SECRET_KEY:   "0x4AAAAAAA_secret",
+    SESSION_TIMEOUT_SECRET: "s".repeat(32),
+    SIGNUPS_ENABLED:        "true",
   };
 
   it("requires the core Paddle vars when opening signups in production on Paddle", () => {
@@ -146,11 +147,60 @@ describe("safeParseEnv", () => {
     // Paddle not yet configured. Must validate so the gated deploy can ship.
     const r = safeParseEnv({
       ...VALID_ENV,
-      ENVIRONMENT:          "production",
-      TURNSTILE_SECRET_KEY: "0x4AAAAAAA_secret",
+      ENVIRONMENT:            "production",
+      TURNSTILE_SECRET_KEY:   "0x4AAAAAAA_secret",
+      SESSION_TIMEOUT_SECRET: "s".repeat(32),
     });
     expect(r.ok).toBe(true);
     expect(r.errors.some((e) => e.variable.startsWith("PADDLE_"))).toBe(false);
+  });
+
+  // Security review 2026-06-25: the idle/absolute session cap (lib/session-timeout.ts)
+  // and the step-up MFA gate on destructive actions (lib/mfa/step-up.ts, which
+  // falls back to SESSION_TIMEOUT_SECRET) both FAIL OPEN when the secret is
+  // absent. Production must fail at deploy/health, not silently ship with both
+  // gates disabled — even pre-launch (these protect existing admin/coach sessions).
+  it("requires SESSION_TIMEOUT_SECRET in production (session cap + step-up MFA fail open without it)", () => {
+    const r = safeParseEnv({
+      ...VALID_ENV,
+      ENVIRONMENT:          "production",
+      TURNSTILE_SECRET_KEY: "0x4AAAAAAA_secret",
+    });
+    expect(r.ok).toBe(false);
+    expect(r.errors.some((e) => e.variable === "SESSION_TIMEOUT_SECRET")).toBe(true);
+  });
+
+  it("requires SESSION_TIMEOUT_SECRET in production even while signups are closed (pre-launch)", () => {
+    // Distinct from Paddle/Turnstile: this guard is NOT gated on signups being
+    // open, because logged-in admin/coach sessions exist before public launch.
+    const r = safeParseEnv({
+      ...VALID_ENV,
+      ENVIRONMENT:          "production",
+      TURNSTILE_SECRET_KEY: "0x4AAAAAAA_secret",
+      SIGNUPS_ENABLED:      "false",
+    });
+    expect(r.errors.some((e) => e.variable === "SESSION_TIMEOUT_SECRET")).toBe(true);
+  });
+
+  it("accepts a production env once SESSION_TIMEOUT_SECRET is present", () => {
+    const r = safeParseEnv({
+      ...VALID_ENV,
+      ENVIRONMENT:            "production",
+      TURNSTILE_SECRET_KEY:   "0x4AAAAAAA_secret",
+      SESSION_TIMEOUT_SECRET: "s".repeat(32),
+    });
+    expect(r.errors.some((e) => e.variable === "SESSION_TIMEOUT_SECRET")).toBe(false);
+  });
+
+  it("does not require SESSION_TIMEOUT_SECRET outside production", () => {
+    const r = safeParseEnv({ ...VALID_ENV, ENVIRONMENT: "development" });
+    expect(r.errors.some((e) => e.variable === "SESSION_TIMEOUT_SECRET")).toBe(false);
+  });
+
+  it("rejects a too-short SESSION_TIMEOUT_SECRET", () => {
+    const r = safeParseEnv({ ...VALID_ENV, SESSION_TIMEOUT_SECRET: "short" });
+    expect(r.ok).toBe(false);
+    expect(r.errors.some((e) => e.variable === "SESSION_TIMEOUT_SECRET")).toBe(true);
   });
 
   it("does not require Paddle vars outside production", () => {

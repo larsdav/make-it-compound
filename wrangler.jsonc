@@ -285,6 +285,14 @@
 		// kill it instantly if per-account cost grows. Must match the consumer
 		// worker (wrangler.consumer.jsonc).
 		"PLAID_RECURRING_ENABLED": "true",
+		// Home-value (AVM) — ON in prod (2026-06-25). Gates the home-value
+		// routes (estimate/link/refresh) + the monthly refresh cron, which runs
+		// on THIS main worker. Provider defaults to rentcast; RENTCAST_API_KEY
+		// is a `wrangler secret put` on the main worker (never plaintext) — if
+		// it's missing, estimate calls 503 `provider_unavailable` rather than
+		// 404. Automatic valuation is also a Compound Plus feature (gated in the
+		// routes); base users add a property with a manual value for free.
+		"HOME_VALUE_ENABLED": "true",
 		"NEXT_PUBLIC_R2_PUBLIC_URL": "https://assets.makeitcompound.com",
 		// Paddle price IDs (LIVE). Not secret — price IDs are exposed
 		// client-side at checkout anyway, so they live here as plaintext for

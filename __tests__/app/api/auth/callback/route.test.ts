@@ -94,4 +94,33 @@ describe("GET /auth/callback", () => {
     expect(res.url).toContain("/login");
     expect(res.url).toContain("error=");
   });
+
+  // Security review 2026-06-25: dev used to short-circuit MFA entirely
+  // (ENVIRONMENT=development returned straight to `next`), so an account that
+  // had ENROLLED a factor was logged in on the dev worker with no challenge —
+  // an MFA-bypass path. Dev must now still challenge enrolled factors; it only
+  // skips the no-factor → enroll PROMPT.
+  describe("dev (ENVIRONMENT=development) MFA behavior", () => {
+    const prevEnvironment = process.env.ENVIRONMENT;
+    beforeEach(() => { process.env.ENVIRONMENT = "development"; });
+    afterEach(() => { process.env.ENVIRONMENT = prevEnvironment; });
+
+    it("STILL challenges an enrolled-but-AAL1 account in dev (no MFA bypass)", async () => {
+      mockGetAuthenticatorAssuranceLevel.mockResolvedValue({
+        data: { currentLevel: "aal1", nextLevel: "aal2" },
+      });
+      const res = await callRoute({ code: "valid-code" });
+      expect(res.url).toContain("/auth/mfa");
+      expect(res.url).not.toContain("/enroll");
+    });
+
+    it("does NOT force enrollment in dev when no factor is enrolled", async () => {
+      mockGetAuthenticatorAssuranceLevel.mockResolvedValue({
+        data: { currentLevel: "aal1", nextLevel: "aal1" },
+      });
+      const res = await callRoute({ code: "valid-code" });
+      expect(res.url).toContain("/app");
+      expect(res.url).not.toContain("/auth/mfa");
+    });
+  });
 });

@@ -12,7 +12,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
-import { getBillingProvider } from "@/lib/billing";
+import { getBillingProvider, providerErrorFields } from "@/lib/billing";
 import { apiError, unauthorized, serverError } from "@/lib/api-error";
 import { insertAuditRowWithEnv } from "@/lib/audit-core";
 import { track } from "@/lib/analytics/track";
@@ -47,7 +47,7 @@ export async function POST(req: NextRequest) {
   try {
     await provider.resumeCollection(sub.billing_subscription_ref);
   } catch (err) {
-    log.error("billing_resume_failed", { err });
+    log.error("billing_resume_failed", { err, ...providerErrorFields(err) });
     return serverError("Could not resume your subscription. Please try again.");
   }
 
