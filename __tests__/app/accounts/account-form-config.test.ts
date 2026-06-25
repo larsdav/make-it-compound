@@ -24,6 +24,17 @@ describe("editConfigForAccount", () => {
     expect(cfg.subtypeChoices).toBeUndefined();
   });
 
+  it("offers an editable address on the property form (manual homes can edit their address too)", () => {
+    // Regression: a manually-valued home had NO way to edit its address — the
+    // address was only reachable through the AVM (Plus) "Change address" flow
+    // (2026-06-25 report). The property edit form now owns a plain address field.
+    expect(PROPERTY_EDIT_CONFIG.showAddressFields).toBe(true);
+    expect(editConfigForAccount({ type: "other", subtype: "property" }).showAddressFields).toBe(true);
+    // Address editing is property-only — no other kind shows it.
+    expect(editConfigForAccount({ type: "depository", subtype: "checking" }).showAddressFields).toBeFalsy();
+    expect(editConfigForAccount({ type: "investment", subtype: "other" }).showAddressFields).toBeFalsy();
+  });
+
   it("resolves an investment account to the investment form", () => {
     expect(editConfigForAccount({ type: "investment", subtype: "other" })).toBe(INVESTMENT_CONFIG);
   });

@@ -52,6 +52,22 @@ permit — is a drop-in `providers/*.ts` file, not a feature rewrite. (Mirrors t
   [lib/encryption.ts](../lib/encryption.ts)). Never store the raw address. The
   domain is deliberately NON-sensitive (decrypt failure degrades — hides the
   address — rather than throwing mid net-worth read).
+- **The address is a plain, always-editable property attribute** (2026-06-25
+  report: a manually-valued home had NO way to edit its address). It lives in
+  the same `home_value_address_encrypted` column whether or not the AVM link is
+  active, and is editable on the property **edit form** (web `PROPERTY_EDIT_CONFIG`
+  `showAddressFields` → `address` field; mobile property edit sheet) and the
+  manual **add-a-home** path — independent of the AVM feature flag and Plus tier
+  (no provider call). It flows through `createAccount`/`updateAccount` (+ the
+  REST `POST`/`PATCH /api/accounts`) as `addressEncrypted` in `AccountData`:
+  `undefined` leaves the column untouched (non-property edits never clobber it),
+  a blank clears it (null). The accounts list (web page + `GET /api/accounts`,
+  shared `accountSchema.address`) returns it decrypted so the edit form prefills.
+  The AVM **link/Change-address** flow still overwrites it with the structured
+  address it estimates from (below); that form **prefills `line1` with the
+  stored address** (city/state/zip blank — the provider accepts a full address
+  in `line1`, the same shape the monthly refresh re-sends) so "Change address"
+  and first-time tracking open with what's on file instead of blank.
 - **A manual override is never silently clobbered.** When
   `home_value_is_manual_override = 1`, the refresh records a new estimate row
   for history but **MUST NOT** write the balance. AVMs are frequently disputed;
@@ -92,8 +108,10 @@ address + first `initial` estimate row + the balance, enables auto-sync. 201
 with the link status. **Re-POSTing on an already-linked property re-points it
 to the new address and re-estimates** — this is the "Change address" path (the
 `HomeValuePanel` / `HomeValueSection` linked state surfaces a "Change address"
-affordance that reopens the address form and calls this endpoint again). There
-is no separate edit-address endpoint.
+affordance that reopens the address form and calls this endpoint again). This is
+the AVM re-estimate path; a plain address edit that does NOT re-estimate goes
+through the property edit form / `PATCH /api/accounts/[id]` (`address`), which is
+also the only way to set/edit the address on a home that isn't AVM-tracked.
 
 **Status** — `GET /api/accounts/[id]/home-value`: link state + latest estimate.
 
@@ -171,10 +189,12 @@ resolves EVERY manual account to the same locked, purpose-built form its add
 "kind" uses (`editConfigForAccount` in
 [account-form-config.ts](../app/(app)/app/accounts/account-form-config.ts),
 unit-tested in `__tests__/app/accounts/account-form-config.test.ts`); a home
-gets the property form. On **mobile** the property row edits with a Name +
-Current value form ([accounts.tsx](../mobile/app/(app)/accounts.tsx)), other
-kinds keep the existing generic chip form. The **address** is changed via the
-"Change address" affordance in the tracking controls below — not on this form.
+gets the property form (Name + Current value + **Property address**). On
+**mobile** the property row edits with the same Name + Current value + address
+form ([accounts.tsx](../mobile/app/(app)/accounts.tsx)), other kinds keep the
+existing generic chip form. The **address is editable directly on this form**
+(plain attribute, no Plus / no re-estimate); the "Change address" affordance in
+the tracking controls below is the AVM re-estimate variant for linked rows.
 
 **Per-property tracking controls** (on a linked row):
 - **Web** — `HomeValuePanel` ([app/(app)/app/accounts/HomeValuePanel.tsx](../app/(app)/app/accounts/HomeValuePanel.tsx))

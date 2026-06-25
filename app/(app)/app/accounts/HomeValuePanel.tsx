@@ -54,10 +54,15 @@ function rangeText(low: number | null, high: number | null): string | null {
 export default function HomeValuePanel({
   accountId,
   homeValue,
+  currentAddress = null,
   isPlus = true,
 }: {
   accountId: string;
   homeValue: HomeValueState | null;
+  /** The address already stored on the account (plain attribute, set via the
+   *  edit form or a prior link). Seeds the address form so "Change address"
+   *  and first-time tracking show what's on file instead of opening blank. */
+  currentAddress?: string | null;
   /** Automatic valuation is a Compound Plus feature — base users see a paywall
    *  instead of the address form. */
   isPlus?: boolean;
@@ -69,6 +74,15 @@ export default function HomeValuePanel({
   const [addr, setAddr] = useState({ line1: "", city: "", state: "", postalCode: "" });
   const [preview, setPreview] = useState<PreviewEstimate | null>(null);
   const [busy, setBusy] = useState(false);
+
+  // Open the address form seeded with whatever's on file. The provider accepts
+  // a full address in line1 (the same shape the monthly refresh re-sends), so a
+  // stored single-line address prefills line1 with city/state/zip left blank.
+  function openAddressForm() {
+    setPreview(null);
+    setAddr({ line1: currentAddress ?? "", city: "", state: "", postalCode: "" });
+    setShowForm(true);
+  }
 
   function refresh() {
     startTransition(() => router.refresh());
@@ -242,7 +256,7 @@ export default function HomeValuePanel({
         <div className="mt-2 pl-1">
           <button
             type="button"
-            onClick={() => setShowForm(true)}
+            onClick={openAddressForm}
             className="text-xs font-medium text-brand-green dark:text-mint hover:underline"
           >
             Track this home&apos;s value automatically
@@ -292,7 +306,7 @@ export default function HomeValuePanel({
         </Button>
         <button
           type="button"
-          onClick={() => { setPreview(null); setAddr({ line1: "", city: "", state: "", postalCode: "" }); setShowForm(true); }}
+          onClick={openAddressForm}
           disabled={disabled}
           className="text-xs font-medium text-brand-green dark:text-mint hover:underline disabled:opacity-40"
         >

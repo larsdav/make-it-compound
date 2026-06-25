@@ -18,6 +18,15 @@ export interface AccountData {
   subtype: string;
   currentBalanceCents: number;
   availableBalanceCents: number | null;
+  /**
+   * Already-encrypted property street address (a plain, user-editable
+   * attribute of a manual property account — independent of the AVM link, so a
+   * home tracked manually still stores/edits its address). The provider's AVM
+   * link reuses this column; encryption is `encryptHomeValueAddress` in the
+   * caller. `undefined` = leave the column untouched (non-property edits,
+   * rename); `null` = clear it; string = set the ciphertext.
+   */
+  addressEncrypted?: string | null;
 }
 
 /**
@@ -33,8 +42,9 @@ export async function dbCreateAccount(
     .prepare(
       `INSERT INTO accounts
          (id, user_id, name, institution_name, mask, type, subtype,
-          current_balance_cents, available_balance_cents, is_manual)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+          current_balance_cents, available_balance_cents,
+          home_value_address_encrypted, is_manual)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
     )
     .bind(
       id,
@@ -46,6 +56,7 @@ export async function dbCreateAccount(
       data.subtype,
       data.currentBalanceCents,
       data.availableBalanceCents,
+      data.addressEncrypted ?? null,
     )
     .run();
   return id;
@@ -83,6 +94,9 @@ export async function dbUpdateAccount(
   id: string,
   data: AccountData,
 ): Promise<number> {
+  // Only touch the address column when the caller explicitly provides one
+  // (property edits) — a generic non-property update must not wipe it.
+  const setAddress = data.addressEncrypted !== undefined;
   const res = await db
     .prepare(
       `UPDATE accounts SET
@@ -92,7 +106,8 @@ export async function dbUpdateAccount(
          type                    = ?,
          subtype                 = ?,
          current_balance_cents   = ?,
-         available_balance_cents = ?,
+         available_balance_cents = ?,${setAddress ? `
+         home_value_address_encrypted = ?,` : ""}
          updated_at              = strftime('%Y-%m-%dT%H:%M:%fZ','now')
        WHERE id = ? AND user_id = ?`,
     )
@@ -104,6 +119,7 @@ export async function dbUpdateAccount(
       data.subtype,
       data.currentBalanceCents,
       data.availableBalanceCents,
+      ...(setAddress ? [data.addressEncrypted ?? null] : []),
       id,
       userId,
     )

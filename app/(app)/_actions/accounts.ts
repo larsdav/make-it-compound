@@ -9,6 +9,7 @@ import { toUserMessage } from "@/lib/errors";
 import { requireRequestUser } from "@/lib/auth/request-user";
 import { getHouseholdKey } from "@/lib/household";
 import { invalidateAccountsForUser } from "@/lib/accounts-cache";
+import { encryptHomeValueAddress } from "@/lib/encryption";
 import { uuid as uuidSchema } from "@/schemas/primitives";
 import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
 import { ledgerForUser } from "@/lib/db/ledger";
@@ -59,6 +60,10 @@ export type AccountInput = {
   subtype: string;
   current_balance: string;
   available_balance: string;
+  /** Optional plain street address for a property account (home). Stored
+   *  encrypted; ignored for non-property accounts. Editable independent of the
+   *  AVM auto-valuation link / Plus tier. */
+  address?: string;
 };
 
 // The locked "Add account" forms for non-bank kinds (loan/vehicle/other/
@@ -74,7 +79,24 @@ const accountSchema = z.object({
   subtype: z.string().max(50),
   current_balance: z.string().regex(/^-?\d*\.?\d{0,2}$/),
   available_balance: z.string().regex(/^-?\d*\.?\d{0,2}$/).optional().default(""),
+  address: z.string().max(250).optional().default(""),
 });
+
+/**
+ * Resolve the `addressEncrypted` value to pass to the mutation helpers for a
+ * given account. Only property accounts carry an address; for everything else
+ * we return `undefined` so the column is left untouched. A property with a
+ * blank address clears the column (null).
+ */
+function resolveAddressEncrypted(
+  type: string,
+  subtype: string,
+  address: string,
+): string | null | undefined {
+  if (!(type === "other" && subtype === "property")) return undefined;
+  const trimmed = address.trim();
+  return trimmed ? encryptHomeValueAddress(trimmed) : null;
+}
 
 export async function createAccount(input: AccountInput) {
   const parsed = accountSchema.safeParse(input);
@@ -93,6 +115,7 @@ export async function createAccount(input: AccountInput) {
       subtype:              data.subtype,
       currentBalanceCents:  Math.round(parseFloat(data.current_balance || "0") * 100),
       availableBalanceCents: data.available_balance ? Math.round(parseFloat(data.available_balance) * 100) : null,
+      addressEncrypted:     resolveAddressEncrypted(data.type, data.subtype, data.address),
     });
   } catch (err) {
     return { error: toUserMessage(err) };
@@ -168,6 +191,7 @@ export async function updateAccount(id: string, input: AccountInput) {
       subtype:              data.subtype,
       currentBalanceCents:  Math.round(parseFloat(data.current_balance || "0") * 100),
       availableBalanceCents: data.available_balance ? Math.round(parseFloat(data.available_balance) * 100) : null,
+      addressEncrypted:     resolveAddressEncrypted(data.type, data.subtype, data.address),
     });
   } catch (err) {
     return { error: toUserMessage(err) };

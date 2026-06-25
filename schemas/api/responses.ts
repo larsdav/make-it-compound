@@ -42,6 +42,10 @@ export const accountSchema = z.object({
   plaidItemId:           z.string().nullable(),
   isManual:              z.boolean(),
   createdAt:             z.string(),
+  /** Plain street address for a manual property account (home). Editable
+   *  independent of the AVM auto-valuation link. `.optional()` so an app build
+   *  that predates the server field degrades instead of failing to parse. */
+  address:               z.string().nullable().optional(),
 });
 export const accountsResponseSchema = z.object({ accounts: z.array(accountSchema) });
 

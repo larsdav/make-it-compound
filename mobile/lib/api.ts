@@ -330,6 +330,9 @@ export const api = {
       subtype: string;
       currentBalance: string;
       availableBalance?: string;
+      /** Plain street address for a property/home; persisted only for
+       *  type=other/subtype=property, ignored otherwise. */
+      address?: string;
     }) => request<{ id: string }>("/api/accounts", { method: "POST", body: body as Json }),
     /** PATCH — `{ name }` alone is a rename (works on Plaid rows too);
      *  the full shape edits a manual account. */

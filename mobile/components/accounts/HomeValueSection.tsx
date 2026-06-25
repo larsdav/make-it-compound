@@ -35,7 +35,15 @@ function rangeText(low: number | null | undefined, high: number | null | undefin
   return `${formatCurrency(low)} – ${formatCurrency(high)}`;
 }
 
-export function HomeValueSection({ accountId }: { accountId: string }) {
+export function HomeValueSection({
+  accountId,
+  currentAddress = null,
+}: {
+  accountId: string;
+  /** Address already on file (plain attribute / prior link). Seeds the address
+   *  form so "Change address" + first-time tracking show what's stored. */
+  currentAddress?: string | null;
+}) {
   const toast = useToast();
   const { planTier } = useCurrentUser();
   const isPlus = planTier === "plus";
@@ -43,6 +51,15 @@ export function HomeValueSection({ accountId }: { accountId: string }) {
   const [showPaywall, setShowPaywall] = useState(false);
   const [addr, setAddr] = useState({ line1: "", city: "", state: "", postalCode: "" });
   const [preview, setPreview] = useState<PreviewEstimate | null>(null);
+
+  // Open the address form seeded with whatever's on file. The provider accepts
+  // a full address in line1 (the shape the refresh re-sends), so a stored
+  // single-line address prefills line1 with city/state/zip left blank.
+  function openAddressForm() {
+    setPreview(null);
+    setAddr({ line1: currentAddress ?? "", city: "", state: "", postalCode: "" });
+    setShowForm(true);
+  }
 
   // The integration is gated server-side (404 when off / not an eligible
   // account); don't retry that into a render-blocking error — just hide.
@@ -222,7 +239,7 @@ export function HomeValueSection({ accountId }: { accountId: string }) {
         <View className="mt-2 border-t border-border pt-2">
           <Text
             accessibilityRole="button"
-            onPress={() => setShowForm(true)}
+            onPress={openAddressForm}
             className="font-sans text-xs font-medium"
             style={{ color: colors.primary }}
           >
@@ -290,7 +307,7 @@ export function HomeValueSection({ accountId }: { accountId: string }) {
         </Button>
         <Text
           accessibilityRole="button"
-          onPress={() => { setPreview(null); setAddr({ line1: "", city: "", state: "", postalCode: "" }); setShowForm(true); }}
+          onPress={openAddressForm}
           className="self-start font-sans text-xs font-medium"
           style={{ color: colors.primary }}
         >

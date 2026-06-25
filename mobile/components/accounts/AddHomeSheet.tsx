@@ -49,6 +49,9 @@ export function AddHomeSheet({
   const [manual, setManual] = useState(!isPlus);
   const [showPaywall, setShowPaywall] = useState(false);
   const [manualCents, setManualCents] = useState<number | null>(null);
+  // Optional plain address stored on a manual home (editable later from the
+  // home edit form); independent of AVM auto-valuation.
+  const [manualAddress, setManualAddress] = useState("");
 
   function reset() {
     setName("Home");
@@ -57,6 +60,7 @@ export function AddHomeSheet({
     setManual(!isPlus);
     setShowPaywall(false);
     setManualCents(null);
+    setManualAddress("");
   }
   function close() { reset(); onClose(); }
 
@@ -98,6 +102,7 @@ export function AddHomeSheet({
       type: "other",
       subtype: "property",
       currentBalance: ((manualCents ?? 0) / 100).toFixed(2),
+      address: manualAddress.trim(),
     }),
     onSuccess: async () => {
       toast.show({ message: "Home added.", variant: "success" });
@@ -179,6 +184,15 @@ export function AddHomeSheet({
           <>
             <Text className="mb-1 mt-4 font-sans text-sm font-medium text-foreground">Current value</Text>
             <CurrencyInput valueCents={manualCents} onChangeCents={setManualCents} />
+            <View className="mt-3">
+              <Input
+                label="Property address (optional)"
+                value={manualAddress}
+                onChangeText={setManualAddress}
+                placeholder="123 Main St, Austin, TX 78701"
+                maxLength={250}
+              />
+            </View>
             {showPaywall ? (
               <View className="mt-4">
                 <PlusUpsellCard

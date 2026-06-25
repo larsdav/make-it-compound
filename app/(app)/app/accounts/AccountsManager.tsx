@@ -20,6 +20,7 @@ import Card from "@/components/ui/Card";
 import EmptyState from "@/components/ui/EmptyState";
 import HomeValuePanel, { type HomeValueState } from "./HomeValuePanel";
 import AddHomeForm from "./AddHomeForm";
+import { formatHomeValueAddress } from "@/lib/home-value/provider";
 import {
   type AccountFormConfig,
   type AddKind,
@@ -69,6 +70,10 @@ type Account = {
   /** Home-value (AVM) link state for a manual property account; null when not
    *  linked. Only populated when the integration is enabled. */
   homeValue?: HomeValueState | null;
+  /** Decrypted street address for a manual property account (plain, editable
+   *  attribute — independent of the AVM link). Null/absent for non-property or
+   *  when no address is on file. */
+  address?: string | null;
 };
 
 type FieldErrors = {
@@ -143,6 +148,24 @@ function ClientTimestamp({
   );
 }
 
+/**
+ * Fold the split property-address inputs (street + City/State/ZIP — the layout
+ * mirrored from the AVM "Track this home" form) back into the single `address`
+ * string the server stores. Mutates the FormData in place; a no-op for every
+ * non-property form (which never renders the `address_line1` field).
+ */
+function coalesceAddressFields(fd: FormData) {
+  if (!fd.has("address_line1")) return;
+  const combined = formatHomeValueAddress({
+    line1: ((fd.get("address_line1") as string) ?? "").trim(),
+    city: ((fd.get("address_city") as string) ?? "").trim(),
+    state: ((fd.get("address_state") as string) ?? "").trim(),
+    postalCode: ((fd.get("address_zip") as string) ?? "").trim(),
+  });
+  fd.set("address", combined);
+  for (const k of ["address_line1", "address_city", "address_state", "address_zip"]) fd.delete(k);
+}
+
 function AccountForm({
   id: formId,
   initial,
@@ -162,6 +185,7 @@ function AccountForm({
 }) {
   const locked = !!config;
   const showBankFields = locked ? !!config!.showBankFields : true;
+  const showAddressFields = !!config?.showAddressFields;
   const balanceLabel = config?.balanceLabel ?? "Current balance";
   const balanceHint = config
     ? config.balanceHint
@@ -299,6 +323,34 @@ function AccountForm({
             />
           </div>
           {fieldErrors.available_balance && <p id={`${formId}-avail-err`} className={errCls} role="alert">{fieldErrors.available_balance}</p>}
+        </div>
+      )}
+
+      {/* Property address — same street + City/State/ZIP layout as the AVM
+          "Track this home's value automatically" form (HomeValuePanel), so the
+          two address surfaces match. The parts are recombined into the single
+          stored `address` string in handleCreate/handleEdit (coalesceAddressFields).
+          On edit we seed the street line with the whole stored single-line
+          address and leave City/State/ZIP blank — the same prefill the AVM
+          form's "Change address" uses. */}
+      {showAddressFields && (
+        <div className="sm:col-span-2 space-y-2">
+          <Input
+            id={`${formId}-address`}
+            label="Property address"
+            name="address_line1"
+            type="text"
+            defaultValue={initial?.address ?? ""}
+            placeholder="Street address"
+            maxLength={200}
+            form={formId}
+            hint="Used for automatic valuation when you turn it on; safe to leave blank."
+          />
+          <div className="grid grid-cols-3 gap-2">
+            <Input id={`${formId}-address-city`} label="City" name="address_city" type="text" placeholder="City" maxLength={100} form={formId} />
+            <Input id={`${formId}-address-state`} label="State" name="address_state" type="text" placeholder="TX" maxLength={50} form={formId} />
+            <Input id={`${formId}-address-zip`} label="ZIP" name="address_zip" type="text" placeholder="78701" maxLength={20} form={formId} />
+          </div>
         </div>
       )}
 
@@ -451,6 +503,7 @@ export default function AccountsManager({
   async function handleCreate(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
+    coalesceAddressFields(fd);
     const errors = validateForm(fd);
     setAddFieldErrors(errors);
     if (hasErrors(errors)) return;
@@ -482,6 +535,7 @@ export default function AccountsManager({
   async function handleEdit(e: React.FormEvent<HTMLFormElement>, id: string) {
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
+    coalesceAddressFields(fd);
     const errors = validateForm(fd);
     setEditFieldErrors(errors);
     if (hasErrors(errors)) return;
@@ -1100,7 +1154,7 @@ export default function AccountsManager({
                     && a.type === "other" && a.subtype === "property"
                     && a.is_manual && a.user_id === currentUserId
                     && editId !== a.id && (
-                      <HomeValuePanel accountId={a.id} homeValue={a.homeValue ?? null} isPlus={isPlus} />
+                      <HomeValuePanel accountId={a.id} homeValue={a.homeValue ?? null} currentAddress={a.address ?? null} isPlus={isPlus} />
                     )}
                 </div>
               ))}

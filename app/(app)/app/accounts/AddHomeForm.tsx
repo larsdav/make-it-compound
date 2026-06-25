@@ -50,6 +50,9 @@ export default function AddHomeForm({
   // Manual fallback: shown when the user opts out of (or can't get) an estimate.
   const [manual, setManual] = useState(!canEstimate);
   const [manualValue, setManualValue] = useState("");
+  // Optional plain address stored on the manual home (editable later from the
+  // home edit form); independent of AVM auto-valuation.
+  const [manualAddress, setManualAddress] = useState("");
   const [showPaywall, setShowPaywall] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -97,6 +100,7 @@ export default function AddHomeForm({
       subtype: "property",
       current_balance: manualValue,
       available_balance: "",
+      address: manualAddress,
     });
     setBusy(false);
     if (res?.error) { toast.error(res.error); return; }
@@ -180,6 +184,13 @@ export default function AddHomeForm({
             onChange={(e) => setManualValue(e.target.value.replace(/[^\d.]/g, ""))}
             placeholder="450000"
             inputMode="decimal"
+          />
+          <Input
+            label="Property address (optional)"
+            value={manualAddress}
+            onChange={(e) => setManualAddress(e.target.value)}
+            placeholder="123 Main St, Austin, TX 78701"
+            maxLength={250}
           />
           <div className="flex flex-wrap gap-2">
             <Button size="sm" onClick={handleAddManual} loading={busy} disabled={busy}>Add Home</Button>

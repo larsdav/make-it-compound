@@ -26,6 +26,10 @@ export interface AccountFormConfig {
   balanceHint?: string;
   /** Show institution + last-4 + available-balance (bank-like accounts only). */
   showBankFields?: boolean;
+  /** Show an editable "Property address" field (home/property only). The
+   *  address is a plain account attribute, editable here independent of the AVM
+   *  auto-valuation link or Plus tier. */
+  showAddressFields?: boolean;
 }
 
 /** The "Add account ▾" menu kinds. */
@@ -65,13 +69,16 @@ export const ADD_FORM_CONFIG: Record<Exclude<AddKind, "home" | "investment">, Ac
 };
 
 // Editing a home/property uses a locked, home-appropriate form (Name + Current
-// value). The address itself is edited via the AVM HomeValuePanel below the
-// row, not here.
+// value + street address). The address is a plain, editable attribute here —
+// any home keeps an address whether or not it's AVM auto-valued (2026-06-25
+// report: a manually-valued home had no way to edit its address). The AVM
+// HomeValuePanel below the row reuses the same stored address.
 export const PROPERTY_EDIT_CONFIG: AccountFormConfig = {
   type: "other",
   subtype: "property",
   balanceLabel: "Current value",
   showBankFields: false,
+  showAddressFields: true,
 };
 
 // Investment quick-add/edit form config (type=investment, balance only).

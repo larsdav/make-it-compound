@@ -84,6 +84,8 @@ interface AccountFormState {
   /** Negative balance (amount owed) — the web form's "use negative" hint. */
   owed: boolean;
   availableCents: number | null;
+  /** Plain street address (property/home only; ignored server-side otherwise). */
+  address: string;
 }
 
 const DEFAULT_FORM: AccountFormState = {
@@ -95,6 +97,7 @@ const DEFAULT_FORM: AccountFormState = {
   balanceCents: null,
   owed: false,
   availableCents: null,
+  address: "",
 };
 
 function formFromAccount(a: Account): AccountFormState {
@@ -107,6 +110,7 @@ function formFromAccount(a: Account): AccountFormState {
     balanceCents: Math.abs(a.currentBalanceCents),
     owed: a.currentBalanceCents < 0,
     availableCents: a.availableBalanceCents,
+    address: a.address ?? "",
   };
 }
 
@@ -303,6 +307,9 @@ export default function AccountsScreen() {
         currentBalance: centsToWire(form.balanceCents ?? 0, form.owed),
         availableBalance:
           form.availableCents !== null ? centsToWire(form.availableCents, false) : "",
+        // Only a property carries an address; harmless for other kinds (the
+        // server ignores it unless type=other/subtype=property).
+        address: form.address.trim(),
       };
       if (editTarget) {
         await api.accounts.update(editTarget.id, body);
@@ -543,7 +550,7 @@ export default function AccountsScreen() {
                     </Pressable>
                     {isProperty ? (
                       <View className="px-4 pb-2">
-                        <HomeValueSection accountId={a.id} />
+                        <HomeValueSection accountId={a.id} currentAddress={a.address ?? null} />
                       </View>
                     ) : null}
                     </View>
@@ -644,8 +651,17 @@ export default function AccountsScreen() {
                 valueCents={form.balanceCents}
                 onChangeCents={(balanceCents) => setForm((f) => ({ ...f, balanceCents }))}
               />
+              <View className="mt-3">
+                <Input
+                  label="Property address (optional)"
+                  value={form.address}
+                  onChangeText={(address) => setForm((f) => ({ ...f, address }))}
+                  placeholder="123 Main St, Austin, TX 78701"
+                  maxLength={250}
+                />
+              </View>
               <Text className="mt-1 font-sans text-xs text-muted-foreground">
-                Edit the property address below the home on the accounts list.
+                Used for automatic valuation when you turn it on, below the home on the accounts list.
               </Text>
             </>
           ) : (

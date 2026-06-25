@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { getRequestUser } from "@/lib/auth/request-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { ledgerForUser } from "@/lib/db/ledger";
-import { decryptAccountMask } from "@/lib/encryption";
+import { decryptAccountMask, decryptHomeValueAddress } from "@/lib/encryption";
 import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import AccountsManager from "./AccountsManager";
 import PageShell from "@/components/app/PageShell";
@@ -37,6 +37,7 @@ interface AccountRow {
   home_value_auto_sync: number;
   home_value_is_manual_override: number;
   home_value_last_synced_at: string | null;
+  home_value_address_encrypted: string | null;
 }
 
 interface PlaidItemRow {
@@ -92,7 +93,8 @@ export default async function AccountsPage() {
         `SELECT id, user_id, name, mask, type, subtype, institution_name,
                 current_balance_cents, available_balance_cents, is_manual,
                 plaid_item_id, home_value_provider, home_value_auto_sync,
-                home_value_is_manual_override, home_value_last_synced_at
+                home_value_is_manual_override, home_value_last_synced_at,
+                home_value_address_encrypted
          FROM accounts
          WHERE ${accountsScope.whereClause}
            AND (
@@ -200,10 +202,18 @@ export default async function AccountsPage() {
     }
   }
 
+  // Decrypt a property's stored address; a malformed/foreign-keyed row must
+  // never 500 the whole accounts page, so fall back to null.
+  const safeAddress = (enc: string | null): string | null => {
+    if (!enc) return null;
+    try { return decryptHomeValueAddress(enc); } catch { return null; }
+  };
+
   const list = accounts.map((a) => ({
     ...a,
     is_manual: a.is_manual === 1,
     mask: a.mask ? decryptAccountMask(a.mask) : null,
+    address: safeAddress(a.home_value_address_encrypted),
     sparkline: balanceSeries(a.id, a.current_balance_cents),
     last_synced_at: a.plaid_item_id ? plaidItemMap.get(a.plaid_item_id)?.last_synced_at ?? null : null,
     homeValue: a.home_value_provider

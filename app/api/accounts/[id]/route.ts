@@ -18,13 +18,14 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
-import { encryptAccountMask } from "@/lib/encryption";
+import { encryptHomeValueAddress } from "@/lib/encryption";
 import { invalidateAccountsForUser } from "@/lib/accounts-cache";
 import { auditAction } from "@/lib/audit";
 import { detectUnauthorizedAccess } from "@/lib/anomaly";
 import { unauthorized, badRequest, notFound, serverError } from "@/lib/api-error";
 import { ledgerForUser } from "@/lib/db/ledger";
-import { dbDeleteAccountTransactions } from "@/lib/mutations";
+import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
+import { dbDeleteAccountTransactions, dbUpdateAccount } from "@/lib/mutations";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "api.accounts.id" });
@@ -40,6 +41,7 @@ const fullSchema = z.object({
   subtype:           z.string().max(50),
   currentBalance:    z.string().regex(/^-?\d*\.?\d{0,2}$/),
   availableBalance:  z.string().regex(/^-?\d*\.?\d{0,2}$/).optional().default(""),
+  address:           z.string().max(250).optional().default(""),
 });
 
 // Rename-only shape.
@@ -107,38 +109,32 @@ export async function PATCH(
   if (!parsed.success) return badRequest("Invalid input", parsed.error.issues);
   const input = parsed.data;
 
-  let res;
+  // Property accounts carry an editable address; everything else leaves the
+  // column untouched. Mirrors resolveAddressEncrypted in the Server Action.
+  const addressEncrypted =
+    input.type === "other" && input.subtype === "property"
+      ? (input.address.trim() ? encryptHomeValueAddress(input.address.trim()) : null)
+      : undefined;
+
+  // Shares SQL with the updateAccount Server Action (lib/mutations/accounts).
+  const core = openWriteSession(env.DB_CORE);
+  let changes: number;
   try {
-    res = await env.DB_CORE
-      .prepare(
-        `UPDATE accounts SET
-           name                    = ?,
-           institution_name        = ?,
-           mask                    = ?,
-           type                    = ?,
-           subtype                 = ?,
-           current_balance_cents   = ?,
-           available_balance_cents = ?,
-           updated_at              = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-         WHERE id = ? AND user_id = ?`,
-      )
-      .bind(
-        input.name,
-        input.institutionName || null,
-        input.mask ? encryptAccountMask(input.mask) : null,
-        input.type,
-        input.subtype,
-        Math.round(parseFloat(input.currentBalance || "0") * 100),
-        input.availableBalance ? Math.round(parseFloat(input.availableBalance) * 100) : null,
-        rawId,
-        user.id,
-      )
-      .run();
+    changes = await dbUpdateAccount(core, user.id, rawId, {
+      name:                  input.name,
+      institutionName:       input.institutionName,
+      mask:                  input.mask,
+      type:                  input.type,
+      subtype:               input.subtype,
+      currentBalanceCents:   Math.round(parseFloat(input.currentBalance || "0") * 100),
+      availableBalanceCents: input.availableBalance ? Math.round(parseFloat(input.availableBalance) * 100) : null,
+      addressEncrypted,
+    });
   } catch (err) {
     log.error("patch_failed", { accountId: rawId, err });
     return serverError();
   }
-  if ((res.meta?.changes ?? 0) === 0) {
+  if (changes === 0) {
     void detectUnauthorizedAccess({ requestingUserId: user.id, targetResourceId: rawId, resourceType: "account" });
     return notFound("Account not found");
   }
@@ -150,6 +146,7 @@ export async function PATCH(
     success:      true,
   });
   await invalidateAccountsForUser(user.id, env);
+  await flushBookmark(core);
   return NextResponse.json({ ok: true });
 }
 

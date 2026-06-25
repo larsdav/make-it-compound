@@ -15,7 +15,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
-import { decryptAccountMask } from "@/lib/encryption";
+import { decryptAccountMask, decryptHomeValueAddress, encryptHomeValueAddress } from "@/lib/encryption";
 import { invalidateAccountsForUser } from "@/lib/accounts-cache";
 import { auditAction } from "@/lib/audit";
 import { unauthorized, badRequest, serverError } from "@/lib/api-error";
@@ -26,6 +26,13 @@ import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
 import { dbCreateAccount } from "@/lib/mutations";
 
 const log = logger.child({ module: "api.accounts" });
+
+// Decrypt a property's stored address; a malformed row must never fail the
+// whole list response, so fall back to null.
+function safeAddress(enc: string | null): string | null {
+  if (!enc) return null;
+  try { return decryptHomeValueAddress(enc); } catch { return null; }
+}
 
 interface AccountRow {
   id:                  string;
@@ -42,6 +49,7 @@ interface AccountRow {
   plaid_item_id:       string | null;
   is_manual:           number;
   created_at:          string;
+  home_value_address_encrypted: string | null;
 }
 
 export async function GET() {
@@ -62,6 +70,7 @@ export async function GET() {
         `SELECT a.id, a.name, a.mask, a.type, a.subtype, a.institution_name, a.institution_id,
                 a.current_balance_cents, a.available_balance_cents, a.balance_updated_at,
                 a.plaid_item_id, a.is_manual, a.created_at,
+                a.home_value_address_encrypted,
                 pi.last_synced_at AS item_last_synced_at
          FROM accounts a
          LEFT JOIN plaid_items pi ON pi.id = a.plaid_item_id
@@ -97,6 +106,7 @@ export async function GET() {
       plaidItemId:           a.plaid_item_id,
       isManual:              a.is_manual === 1,
       createdAt:             a.created_at,
+      address:               safeAddress(a.home_value_address_encrypted),
     })),
   } satisfies AccountsResponse;
   return jsonPrivate(body);
@@ -111,7 +121,17 @@ const createSchema = z.object({
   subtype:           z.string().max(50),
   currentBalance:    z.string().regex(/^-?\d*\.?\d{0,2}$/),
   availableBalance:  z.string().regex(/^-?\d*\.?\d{0,2}$/).optional().default(""),
+  address:           z.string().max(250).optional().default(""),
 });
+
+/** Property accounts store an editable address; everything else leaves the
+ *  column untouched (`undefined`). Mirrors resolveAddressEncrypted in the
+ *  createAccount/updateAccount Server Actions. */
+function addressEncryptedFor(type: string, subtype: string, address: string): string | null | undefined {
+  if (!(type === "other" && subtype === "property")) return undefined;
+  const trimmed = address.trim();
+  return trimmed ? encryptHomeValueAddress(trimmed) : null;
+}
 
 export async function POST(req: NextRequest) {
   const user = await getApiUser();
@@ -134,6 +154,7 @@ export async function POST(req: NextRequest) {
       subtype:              input.subtype,
       currentBalanceCents:  Math.round(parseFloat(input.currentBalance || "0") * 100),
       availableBalanceCents: input.availableBalance ? Math.round(parseFloat(input.availableBalance) * 100) : null,
+      addressEncrypted:     addressEncryptedFor(input.type, input.subtype, input.address),
     });
   } catch (err) {
     log.error("insert_failed", { userId: user.id, err });

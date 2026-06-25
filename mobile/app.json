@@ -66,7 +66,7 @@
     },
     "android": {
       "package": "com.makeitcompound.app",
-      "versionCode": 42,
+      "versionCode": 43,
       "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
