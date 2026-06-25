@@ -59,11 +59,9 @@ request lifecycle, full data model, both clients, end-to-end sequence diagrams) 
 
 All colors come from **`lib/brand.ts`** (web) or **`packages/shared/brand.ts`**
 (mobile — identical mirror; mobile can't reach `lib/`). **Never hardcode a hex
-value in a component.** The visual spec is `/public/brand/brand-sheet.html`
-(source assets in `/logo`). Palette: Evergreen `#0E5A41` (primary), Pine
-`#1C8A64`, Gold `#D9952B` (gradient to Gold-Light `#F2BD55`), Mint `#5FC79B`,
-Ink `#11281F` (text), Sage `#5B7567` (muted text), Paper `#FBFAF4` (light bg),
-Off-white `#F4FAF6`.
+value in a component.** The full palette + visual spec is
+`/public/brand/brand-sheet.html` (source assets in `/logo`); primary is
+Evergreen `#0E5A41`, with Pine/Mint/Gold accents.
 
 - **Token definition sites (keep in sync, they can't import each other):**
   `packages/shared/brand.ts` (canonical source of truth) → `lib/brand.ts`
@@ -100,105 +98,28 @@ Off-white `#F4FAF6`.
   variants: `logo-horizontal.svg` on light, `logo-horizontal-reversed.svg` on
   dark — never tint/filter a logo.
 
-## Mobile (`mobile/` — full web parity, rebuilt 2026-06-09/10)
+## Mobile (`mobile/` — full web parity)
 
-Greenfield Expo SDK 54 rebuild at **`mobile/`** + **`packages/shared`**
-(types/schemas/utils shared web↔mobile) — replaced the deleted `apps/mobile/`
-(recoverable from pre-2026-06-09 git history). It has **full web parity**;
-deliberate web-only non-goals live in
-[mobile/docs/web-parity-gaps.md](mobile/docs/web-parity-gaps.md). **Read
-[mobile/docs/session-handoff.md](mobile/docs/session-handoff.md) before any
-mobile work** (build state, API inventory, binding architecture).
+Greenfield Expo SDK 54 rebuild at **`mobile/`** + **`packages/shared`** (shared
+web↔mobile types/schemas/utils; replaced the deleted `apps/mobile/`). **Before
+any mobile work read [docs/architecture/06-mobile-app.md](docs/architecture/06-mobile-app.md)**
+— it owns the stack, navigation, API layer (`mobile/lib/api.ts`), theming, and
+the full load-bearing conventions (FlashList-not-FlatList, `CurrencyInput`,
+`expo-secure-store`, `messageForError`, 44pt targets, named skeletons,
+`trackEvent`, the new-screen checklist). Build state + release gotchas:
+[mobile/docs/session-handoff.md](mobile/docs/session-handoff.md); deliberate
+web-only non-goals: [mobile/docs/web-parity-gaps.md](mobile/docs/web-parity-gaps.md).
 
-**Stack:** Expo SDK 54 (managed/CNG) · expo-router v6 (typed routes) ·
-NativeWind v4 on a **Tailwind-3** config (mirrors `app/globals.css` brand
-tokens) · Reanimated v4 · TanStack Query 5 · Zustand 5 · React Hook Form + Zod
-· @sentry/react-native · supabase-js on expo-secure-store. Auth = magic link
-(`signInWithOtp`) + deep link `compound://auth/verify` + TOTP MFA; every API
-call sends `Authorization: Bearer <token>` (resolved by `lib/auth/api-user.ts`).
-
-**Install/build gotchas (hard-won, do not regress):**
-- `mobile/` is **NOT an npm workspace** — own `node_modules` + lockfile
-  (`cd mobile && npm install`), shared package linked via
-  `file:../packages/shared`. Workspace hoisting resolves NativeWind against
-  the web app's Tailwind v4 and breaks (NativeWind requires v3).
-- `babel-preset-expo` is an explicit devDependency pinned to the SDK line
-  (`~54.0.11`); newer majors drop transforms this Hermes still needs
-  (symptom: `hermesc` "private properties are not supported").
-- Metro config is `metro.config.cjs`; debug config errors with
-  `node -e "require('./metro.config.cjs')"` — Metro's `import()` fallback
-  masks the real error on Windows.
-- Root `tsconfig.json` / `eslint.config.mjs` / `jest.config.ts` exclude
-  `mobile/` + `packages/` — keep it that way. Shared-utils tests run in root
-  jest (`npx jest packages/shared`); mobile verification is
+- **`mobile/` is NOT an npm workspace** (own `node_modules` + lockfile;
+  hoisting breaks NativeWind v3 against the web's Tailwind v4). Verify with
   `cd mobile && npx tsc --noEmit && npx vitest run && npx expo export --platform ios`.
-
-### Mobile Development rules (any work in `mobile/`)
-
-- **Shared types:** wire types live in root `schemas/api/responses.ts` and are
-  re-exported through `packages/shared` — import from `@compound/shared`;
-  never hand-write a response shape in `mobile/`.
-- **Auth tokens:** always `expo-secure-store` (adapter in `mobile/lib/supabase.ts`)
-  — never AsyncStorage for anything sensitive.
-- **API calls:** always through `mobile/lib/api.ts` — never raw `fetch()` in a
-  screen. New endpoints get a method there + a key in `constants/queryKeys.ts`.
-- **Lists:** `FlashList` from `@shopify/flash-list` — never `FlatList`.
-- **Currency:** integer cents end-to-end; inputs use `CurrencyInput`
-  (`inputMode="decimal"`) — never `keyboardType="numeric"` free-text.
-- **Loading states:** the screen's named skeleton from
-  `mobile/components/skeletons` — never full-screen spinners (an
-  `ActivityIndicator` is allowed only as a list-footer pagination affordance or
-  inside a `Button`). Full convention: "Skeleton Loaders" section below.
-- **Touch targets:** ≥ 44pt (`MIN_TOUCH_TARGET`) on every interactive element.
-- **Errors:** user copy via `messageForError()` in `mobile/lib/errors/messages.ts`
-  — never show raw `ApiError.message`/code slugs. Branch on `ApiError.code`.
-- **Analytics:** `trackEvent()` in `mobile/lib/analytics.ts` (fire-and-forget,
-  no PII, event must be in the server's CLIENT_EVENTS allowlist) — never call
-  `/api/analytics/event` directly from a screen.
-- **Sentry:** `@sentry/react-native` only; 401s are never reported (routine
-  expiry — handled in `lib/api.ts`).
-- **Coach zone is read-only on client data.** `(coach)` screens may mutate
-  only coach-owned resources (session notes, invites, messages); there is no
-  client-data write path on the coach REST mirrors — don't add one.
-- **Date inputs:** always `DateField` from `components/ui` — never render
-  `@react-native-community/datetimepicker` inline (on Android it mounts a
-  one-shot dialog: pops on mount, can't reopen, and two stack).
-- **Recurring cadence math:** monthly totals/occurrence counts come from
-  `@compound/shared` `utils/bills.ts` (`billsMonthTotalCents` etc., the web
-  calendar's projection) — never sum `typicalCents` once per merchant.
-- **Budget target editors operate on the RAW target** (`budgetedCents −
-  rolloverCents`) — prefilling the envelope compounds rollover into the
-  target on save (2026-06-11 audit bug).
-- **New aggregate fields mobile consumes are `.optional()`** in
-  `schemas/api/responses.ts` with a UI guard, so an app build that ships
-  before the server deploy degrades instead of rendering NaN.
-- **Colors:** only `constants/colors.ts` tokens (incl. `onPrimary`,
-  `warningSurface`, `dangerSurface`, `backdrop`, `shadow`, `ripple`); the
-  category color presets in `settings/categories.tsx` are the one
-  sanctioned hex list (user-pickable data mirroring the web manager).
-- **Theming (2026-06-11):** mobile has dark mode. The exported `colors`
-  object is theme-DYNAMIC (getter-backed; flipped by
-  `contexts/ThemeContext.tsx`) — never snapshot `colors.x` into a
-  module-level constant; read it inside render. The NativeWind semantic
-  classes (`bg-background`, `text-foreground`, `bg-surface`, `border-border`,
-  …) resolve through CSS variables injected by ThemeProvider and flip
-  automatically; opacity modifiers (`bg-primary/50`) do NOT work on those
-  var()-backed tokens — use a dedicated token (e.g. `warningSurface`).
-  Preference (System/Light/Dark) lives in Settings → Appearance, persisted in
-  secure-store under `mic-theme-mode`; "System" follows the device theme.
-  Dark surfaces are the near-neutral INK scale (`ink900 #0E1512` page,
-  `ink800 #151F1B` cards — see Brand section); pine/mint/gold are accents on
-  them, never the surface. In dark mode `colors.muted` is `ink700 #1F2C27`
-  (lighter than the card) so skeletons/progress tracks stay visible on
-  cards. Status bar, Android nav-bar button style, and `keyboardAppearance`
-  (Input wrapper + the OTP cells and coach note editor) all follow the
-  resolved theme; the splash carries a `dark.backgroundColor #0E1512`
-  variant via the expo-splash-screen plugin.
-
-**New screen checklist:** import types from `@compound/shared` → use
-`queryKeys` + `api.*` → wrap in `<Screen>` → implement loading (skeleton) /
-error (`ErrorState`) / empty (`EmptyState`) / content states → pull-to-refresh
-on data screens → 44pt targets → `trackEvent` at meaningful actions.
+- Footguns to enforce in review (full set in 06-mobile-app.md §7): **`DateField`
+  only** (never an inline Android datetimepicker — it mounts a one-shot dialog);
+  **budget target editors operate on the RAW target** (`budgetedCents −
+  rolloverCents` — prefilling compounds rollover on save); **new aggregate
+  fields mobile reads are `.optional()`** (older app build degrades, not NaN);
+  **coach screens never write client data**; **theme-dynamic `colors` — read
+  inside render, never snapshot into a module-level constant**.
 
 ## Web ↔ Mobile parity (enforce on every change)
 
@@ -232,55 +153,27 @@ new one means adding it there with a rationale (the list is rationale-only;
 
 ## Skeleton Loaders
 
-Every loading state uses a skeleton — never a spinner, never null, never blank.
-(Established 2026-06-11; both platforms.)
+Every loading state uses a skeleton — never a spinner, never null, never blank
+(both platforms, 2026-06-11). The skeleton is a **wireframe of the real screen**:
+same sections/order/approximate dimensions and a realistic number of list rows
+(5 transactions / 4 budget categories / 7 clients) so content "fills in" rather
+than swapping a different-looking UI. **Spinner exceptions (the only ones):**
+inside a button, and a list-footer pagination `ActivityIndicator` on mobile (the
+mobile boot gate uses `BootSkeleton`).
 
-**Rule:** the skeleton is a wireframe of the real screen. Same sections, same
-order, same approximate dimensions, same number of list rows (realistic count —
-5 transactions / 4 budget categories / 7 clients, not 1 or 10). When data lands
-the content should "fill in", not replace a different-looking UI.
-
-**Spinner exceptions (the only ones):** inside a button to show an action in
-progress, and a list-footer pagination `ActivityIndicator` on mobile. The
-mobile auth/boot gate uses `BootSkeleton` (not a spinner).
-
-**Web:**
-- Primitives: `components/ui/skeleton.tsx` (`Skeleton`, `SkeletonText`,
-  `SkeletonHeading`, `SkeletonAmount`, `SkeletonAvatar`, `SkeletonCard`,
-  `SkeletonProgressBar`, `SkeletonBadge`; `tone="subtle"` for secondary lines,
-  `delay` for stagger).
-- Shared row/card skeletons: `components/skeletons/` (transaction row, budget
-  category, account, client, session note, stat card, page header).
-- Screen-level skeletons: `components/skeletons/screens/` — one named component
-  per route, wrapped in `SkeletonScreen` (single `role="status"` +
-  `aria-label`; the shapes themselves are aria-hidden).
-- Every route has a `loading.tsx` that just returns its screen skeleton.
-  Settings detail pages share `SettingsDetailSkeleton`.
-- Shimmer: `animate-pulse`, overridden to 1.8s / 0.4-opacity trough in
-  `app/globals.css`. Colors are the brand neutrals (stone-200 → `#E7E3D6`
-  light, ink-700 → `#1F2C27` dark) — never a generic gray.
-
-**Mobile:**
-- Primitives: `mobile/components/ui/Skeleton.tsx` (Reanimated opacity pulse on
-  the UI thread, 1.8s cycle, theme-dynamic `colors.muted` — in dark mode that
-  is `ink700 #1F2C27`, a step lighter than the card surface so shimmer stays
-  visible on cards; same wrapper names as web).
-- Shared row/card + screen skeletons: `mobile/components/skeletons/` (+
-  `screens/`), exported via its index. `SkeletonRow` is a deprecated alias for
-  `TransactionRowSkeleton`.
-- Row skeleton heights match the real list rows (TransactionRow = 60pt
-  minHeight etc.) so the list doesn't reflow.
-
-**Both:** repeated rows are staggered by 80ms per item via the `delay` prop.
-Skeleton vs. empty state: `isLoading` (no cached data) → screen skeleton;
-loaded-but-empty → `EmptyState`; error → `ErrorState` with retry; refetch with
-data on screen → keep the data (RefreshControl/inline affordance). Never show
-"No X yet" while the first fetch is in flight.
-
-**Adding a new screen:** design the loaded layout first → build its skeleton in
-`skeletons/screens/` mirroring it exactly → return it from the `isLoading`
-branch (mobile) and the route's `loading.tsx` (web). Never render a generic
-`<Skeleton className="h-4 w-full" />` strip at the screen level.
+- **State machine:** `isLoading` (no cached data) → named screen skeleton;
+  loaded-but-empty → `EmptyState`; error → `ErrorState` with retry; refetch with
+  data on screen → keep the data (RefreshControl/inline). Never show "No X yet"
+  while the first fetch is in flight.
+- **Adding a screen:** build its skeleton in `skeletons/screens/` mirroring the
+  loaded layout exactly → return it from the `isLoading` branch (mobile) / the
+  route's `loading.tsx` (web). Never a generic `<Skeleton className="h-4 w-full" />`
+  strip at the screen level.
+- Component inventory + primitives: web `components/ui/skeleton.tsx` +
+  `components/skeletons/screens/` (one per route); mobile
+  `mobile/components/ui/Skeleton.tsx` + `mobile/components/skeletons/`. Detail in
+  [docs/architecture/05-web-app.md](docs/architecture/05-web-app.md) +
+  [docs/architecture/06-mobile-app.md](docs/architecture/06-mobile-app.md) §6.
 
 ---
 

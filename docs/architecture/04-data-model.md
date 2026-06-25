@@ -9,6 +9,11 @@ migration timeline, and maps the logical relationships that the database itself 
 > Incremental changes: `src/db/migrations/NNNN_*.sql` (113 files as of 0109). Each
 > migration routes to a DB via its `-- Apply to: compound-<db>` header. Discipline +
 > rules: [specs/database-and-migrations.md](../../specs/database-and-migrations.md).
+>
+> **Field-level reference:** for every column of every table (types, defaults, FKs,
+> CHECK enums, inline comments) — dumped from the live D1 schema — see the companion
+> **[04a-column-reference.md](04a-column-reference.md)**. This doc is the *why/where*;
+> 04a is the exhaustive *what*.
 
 ---
 
@@ -80,7 +85,7 @@ The big one (`core.sql`, ~73 KB). Grouped by domain.
 | Table | Purpose |
 |---|---|
 | `budgets` | Per-category monthly targets (envelope amount + rollover). |
-| `budget_reallocations` | "Cover" moves between categories. |
+| `budget_reallocations` | "Cover" moves between categories. **Lives in `audit`**, not core (per the live dump). |
 | `budget_health_scores` | Weekly computed budget score. |
 | `budget_setup` | The per-user budget method row: `budget_method`, `method_data` JSON, effective `monthly_income_cents`, `archived_at`/`archived_reason`, `cancelled_at`. One active row per user (partial unique index). |
 | `pay_schedules` | Pay cadence for expected-income math. |

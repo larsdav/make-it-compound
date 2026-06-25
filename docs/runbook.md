@@ -15,8 +15,8 @@ Prerequisites for every procedure below:
 
 - Wrangler CLI authenticated against account `64aa1ee0afc40580ee580b68139fd0ed`.
 - `$JOBS_TRIGGER_SECRET` and `$HEALTH_CHECK_SECRET` from the secrets vault.
-- Dashboard access: Cloudflare, Plaid (dashboard.plaid.com), Stripe
-  (dashboard.stripe.com), Supabase, Better Stack, Sentry.
+- Dashboard access: Cloudflare, Plaid (dashboard.plaid.com), Paddle
+  (vendors.paddle.com), Supabase, Better Stack, Sentry.
 
 ---
 
@@ -30,16 +30,16 @@ Prerequisites for every procedure below:
 | **`make-it-compound-consumer`** (consumer worker) | All async work at `consumer.makeitcompound.com`: 5 queue consumers, 5 cron triggers, the `NotificationHub` Durable Object (realtime bell/invalidation), and 2 Workflows (`AccountDeletionWorkflow`, `PlaidOnboardingWorkflow`). | Transaction sync stalls, emails stop, daily archive/cost-alert/integrity crons skip, realtime UI updates stop, account deletions and Plaid onboarding workflows pause. The web app itself stays up. |
 | **D1 `compound-core`** | profiles, accounts, plaid_items, subscriptions (both surfaces), households, categories, coach_profiles, transactions_sync_queue, coach_access_log. | Auth gating fails once the 300s KV profile cache expires → logged-in app effectively down. Sync can't run. The single most critical database. |
 | **D1 `compound-ledger`** | transactions, transaction_monthly_summary, account_holdings, recurring_streams. | Transactions/budget/dashboard/reports pages error; sync writes fail. Login and settings still work. |
-| **D1 `compound-audit`** | Hash-chained audit_log, **webhook_events** (the Plaid + Stripe idempotency store), email_events, cost_alert_history. | Plaid/Stripe webhooks return 500 (they refuse to ACK what they can't record) → providers retry, nothing is lost, but no new events process until it's back. |
+| **D1 `compound-audit`** | Hash-chained audit_log, **webhook_events** (the Plaid + Paddle idempotency store), email_events, cost_alert_history. | Plaid/Paddle webhooks return 500 (they refuse to ACK what they can't record) → providers retry, nothing is lost, but no new events process until it's back. |
 | **D1 `compound-sessions`** | session_notes, coach_messages, coach_action_items, goal_proposals, invites. | Coach platform + coach-thread surfaces error. Consumer app unaffected. |
 | **D1 `compound-cache`** | merchant_intelligence (shared Plaid Enrich cache), fund_metrics. | Categorization quality degrades (falls back to AI/rules without enrich data); fund cards degrade. Nothing hard-fails for users. |
 | **D1 `compound-notifs`** | In-app notifications (30-day retention). | Bell/notifications error; everything else fine. |
 | **KV `KV_CACHE`** (`e6226dc1…`) | Profile/gate cache, categories cache, dashboard aggregates, coach directory, rate-limit counters (`rl:*`), maintenance flag. | Mostly graceful: profile/gate/category caches **fail open to D1** (slower, more D1 reads). Exception: `rateLimitKv` does **not** catch KV errors — see Scenario 10. |
-| **Queues** (`compound-plaid/stripe/email/fanout/sync-trigger-queue`) | Async hand-off, main → consumer. `max_retries: 3`, **no dead-letter queue configured** — after 3 failed deliveries a message is dropped. | Plaid sync survives drops (authoritative state is the D1 `transactions_sync_queue` row + the */30 reconcile cron). Email/fanout messages do NOT survive — a dropped email is a lost email. |
+| **Queues** (`compound-plaid/billing/email/fanout/sync-trigger-queue`) | Async hand-off, main → consumer. `max_retries: 3`, **no dead-letter queue configured** — after 3 failed deliveries a message is dropped. | Plaid sync survives drops (authoritative state is the D1 `transactions_sync_queue` row + the */30 reconcile cron). Email/fanout messages do NOT survive — a dropped email is a lost email. |
 | **R2 `compound-files`** | User files, exports, and the **cold archives** (`archives/audit|webhooks|email-events|coach-access|transactions/...` as gzipped NDJSON). | Archiving cron fails (data stays in D1 — safe), exports/PDFs fail, avatar/logo serving fails. |
 | **Supabase** (`vhtgxnhchlbucrkonogx`) | **Auth only** (magic link + TOTP). No app data. | New sign-ins fail. Existing sessions survive ~1h (middleware verifies JWTs locally via JWKS, no Supabase round-trip). |
 | **Plaid** | Bank data, webhook-driven. | Sync stalls; read paths unaffected (pages never call Plaid inline). Circuit breaker + dead-letter in `transactions_sync_queue`. |
-| **Stripe** | Billing, both surfaces. Stripe is the system of record. | Checkout/portal fail; existing access continues (gating reads our D1 mirror). Stripe retries webhooks ~3 days. |
+| **Paddle** | Billing (Merchant of Record), both surfaces. Paddle is the system of record. | Checkout/portal fail; existing access continues (gating reads our D1 mirror). Paddle retries webhooks for several days. |
 | **Resend** | All email (main worker sends inline; consumer sends from the email queue). | Magic-link **login emails stop** → effectively an auth outage. Treat Resend down ≈ Supabase down. |
 
 ### Dependency order
@@ -53,7 +53,7 @@ compound-core ───► every authenticated request          ← single point
                    │
 Plaid webhook ───► compound-audit (webhook_events)      ← 500 here = provider retries (safe)
                    └► PLAID_QUEUE ► consumer worker ► compound-core (sync queue) + compound-ledger
-Stripe webhook ──► compound-audit (dedup) ► compound-core (subscriptions mirror)
+Paddle webhook ──► compound-audit (dedup) ► compound-core (subscriptions mirror)
 consumer crons ──► R2 archiving, cost alerts, audit integrity, reconcile backstop
 magic-link auth ─► Resend (email delivery is on the login critical path)
 ```
@@ -73,7 +73,7 @@ Everything else degrades.**
   and https://www.cloudflarestatus.com/ (look for "D1").
 - **Immediate impact:** every authenticated surface fails as KV profile caches
   expire (≤300s). Marketing pages stay up (edge-cached). Webhooks that touch
-  core (Stripe state writes, ITEM error handling) fail.
+  core (Paddle state writes, ITEM error handling) fail.
 - **Recovery steps:**
   1. If it's a Cloudflare-side D1 incident: there is **no failover replica**.
      Enable maintenance mode so users see a banner instead of stack traces:
@@ -91,7 +91,7 @@ Everything else degrades.**
 - **Estimated recovery time:** CF-side outage: theirs to fix (historically
   minutes–hours). Time Travel restore: ~15–30 min.
 - **Data loss window:** outage: none. Restore: everything written between the
-  restore point and now (subscriptions state is re-derivable from Stripe;
+  restore point and now (subscriptions state is re-derivable from Paddle;
   Plaid items are not — users whose links landed in the window must re-link).
 
 ### 2.2 D1 `compound-ledger` unavailable
@@ -109,10 +109,10 @@ Everything else degrades.**
 ### 2.3 D1 `compound-audit` unavailable
 
 - **Detection:** Plaid Dashboard → Developers → Webhooks shows delivery
-  failures; Stripe Dashboard → Developers → Webhooks shows the endpoint erroring.
+  failures; Paddle Dashboard → Notifications shows the endpoint erroring.
 - **Immediate impact:** both webhook handlers deliberately return 500 when they
   can't record the event (`recordWebhookEvent` failure path) — providers queue
-  retries (Plaid ~24h, Stripe ~3 days). `writeAuditLog` calls are
+  retries (Plaid ~24h, Paddle several days). `writeAuditLog` calls are
   fire-and-forget, so the rest of the app keeps working; audit rows for the
   window are silently missing (note this in the incident report — the chain
   has a gap, not a break).
@@ -201,35 +201,37 @@ degrade-only. Cache is rebuildable from Plaid Enrich over time; notifs has a
 - **Recovery time / data loss:** ≤30 min automatic; zero loss (Plaid's cursor
   sync picks up everything missed).
 
-### 2.7 Stripe webhooks stop being processed
+### 2.7 Paddle webhooks stop being processed
 
-- **Detection:** Stripe Dashboard → Developers → Webhooks →
+- **Detection:** Paddle Dashboard (vendors.paddle.com) → Notifications →
   *(makeitcompound.com endpoint)* — error rate and pending retries are on that
   page. Our side:
   ```bash
   npx wrangler d1 execute compound-audit --remote --command \
-    "SELECT COUNT(*) FROM webhook_events WHERE source='stripe' AND received_at > datetime('now','-24 hours')"
+    "SELECT COUNT(*) FROM webhook_events WHERE source='paddle' AND received_at > datetime('now','-24 hours')"
   ```
   Signature failures (after a secret rotation) appear as 400s in the endpoint's
-  Stripe delivery log. During a rotation window set
-  `STRIPE_WEBHOOK_SECRET_PREVIOUS` so either secret verifies (`lib/stripe.ts`).
-- **Immediate impact:** subscription state in D1 drifts from Stripe — new
+  Paddle delivery log. After rotating the secret, re-put it and redeploy:
+  `npx wrangler secret put PADDLE_WEBHOOK_SECRET`.
+- **Immediate impact:** subscription state in D1 drifts from Paddle — new
   subscribers don't get access, cancellations keep access. Payments themselves
-  are unaffected (Stripe processes regardless).
+  are unaffected (Paddle processes regardless as the Merchant of Record).
 - **Recovery:**
   1. Fix the cause (usually rollback per 2.5, or re-put the secret:
-     `npx wrangler secret put STRIPE_WEBHOOK_SECRET`, then redeploy).
-  2. Stripe auto-retries for ~3 days — most events replay themselves.
-  3. For anything older or already marked failed: Stripe Dashboard →
-     Developers → Events → filter the outage window → open each
-     `customer.subscription.*` / `invoice.*` / `checkout.session.completed`
-     event → **Resend** to the endpoint.
-  4. Replays are safe: the handler dedupes by Stripe `event.id` in
+     `npx wrangler secret put PADDLE_WEBHOOK_SECRET`, then redeploy).
+  2. Paddle auto-retries failed notifications for several days — most events
+     replay themselves.
+  3. For anything older or already marked failed: Paddle Dashboard →
+     Notifications → Events → filter the outage window → open each
+     `subscription.created` / `subscription.updated` / `subscription.canceled`
+     / `transaction.completed` event → **Resend** to the endpoint.
+  4. Replays are safe: the handler dedupes by Paddle `event_id` in
      `webhook_events`, and every handler upserts by
      `billing_customer_ref`/`billing_subscription_ref` — idempotent twice over.
 - **Recovery time:** minutes after the fix (retries drain automatically).
-- **Data loss window:** none if fixed within 3 days; beyond that, manual
-  Resend from the Events log (Stripe retains events 30 days).
+- **Data loss window:** none if fixed within Paddle's retry window; beyond
+  that, replay manually from the Paddle Dashboard Events log (Paddle retains
+  events per their data-retention policy).
 
 ### 2.8 KV cache stale or unavailable
 
@@ -325,7 +327,7 @@ degrade-only. Cache is rebuildable from Plaid Enrich over time; notifs has a
      test on dev DBs first: same command with `<db>-dev` + `--env dev`).
   2. **Re-sync from source of truth:** Plaid data → null the item cursor and
      resync (RUNBOOK.md §4B, dedup by `plaid_transaction_id` makes it safe);
-     Stripe data → Resend the window's events (2.7 step 3).
+     Paddle data → replay the window's events from the Paddle Dashboard (2.7 step 3).
   3. **Time Travel restore** (Section 3) — last resort; it rolls back *all*
      writes to that DB, not just the bad ones.
   4. After any repair that touched transactions/categories, bust caches: the
@@ -450,8 +452,9 @@ account-level catastrophe), the gaps are:
   `excluded_from_rate` flags — exists only in D1. **Gone.**
 - **compound-core:** Plaid **access tokens are unrecoverable** (encrypted,
   D1-only) — every user re-links every bank. Profiles partially rebuild from
-  Supabase auth (id + email) and subscriptions rebuild from Stripe, but
-  budgets, categories, rules, goals, debts, households, coach rosters: gone.
+  Supabase auth (id + email) and subscriptions rebuild from Paddle (Merchant
+  of Record retains billing records), but budgets, categories, rules, goals,
+  debts, households, coach rosters: gone.
 - **compound-sessions:** **no R2 archive exists** for coach notes, messages,
   action items, or proposals. Time Travel is the only copy. This is the
   weakest-covered data we hold; treat it as a known risk (or add it to the
@@ -574,8 +577,8 @@ status.makeitcompound.com
    `npx wrangler kv key get --binding=KV_CACHE "metrics:auditChainIntegrity" --remote`
    — `ok:false` is a SEV-1 of its own.
 4. **Drift check:** `npm run migrate:status` + `npm run migrate:status:dev`
-   clean; health endpoint green; Stripe webhook endpoint error rate back to 0;
-   queue backlogs at 0 (Dashboard → Queues).
+   clean; health endpoint green; Paddle webhook endpoint error rate back to 0
+   (vendors.paddle.com → Notifications); queue backlogs at 0 (Dashboard → Queues).
 5. **Known gaps:** if the incident exposed one of the documented gaps
    (no sessions-DB archive, no email-queue DLQ, single auth provider), decide
    explicitly — fix it or re-accept it in the report. Don't let it be

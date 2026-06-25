@@ -125,7 +125,7 @@ unaffected by a Supabase outage. The impact is on sign-in and session refresh.
 - Cloudflare-cached marketing pages stay up (prerendered, edge-cached).
 - Local JWT verification means an in-flight session survives a short Auth blip
   until the token nears expiry (~1h).
-- Stripe retries webhooks ~3 days; Plaid ~24h — billing/sync events aren't lost.
+- Paddle retries webhooks ~3 days; Plaid ~24h — billing/sync events aren't lost.
 
 **What to do:**
 
@@ -143,9 +143,9 @@ npx wrangler kv key delete --binding=KV_CACHE "app:maintenance:active" --remote
 # 3. On recovery:
 curl -X POST https://makeitcompound.com/api/jobs/reconcile \
   -H "Authorization: Bearer $JOBS_TRIGGER_SECRET"
-#    Replay any Stripe events from the outage window if needed:
-#    Stripe Dashboard → Developers → Events → filter window → Resend on
-#    subscription.* / invoice.* events.
+#    Replay any Paddle webhook events from the outage window if needed:
+#    Paddle Dashboard → Notifications → filter the outage window → Resend on
+#    subscription.* events via /api/webhooks/paddle.
 
 # 4. Verify health:
 curl -sH "x-health-token: $HEALTH_CHECK_SECRET" https://makeitcompound.com/api/health
@@ -175,7 +175,7 @@ dashboard); error rate climbs in CF logs / Sentry.
 
 **Caveats:**
 - Rollback reverts worker **code** only; env vars/secrets stay current.
-- If the bad deploy changed Stripe/Plaid webhook handling AND an event fired
+- If the bad deploy changed Paddle/Plaid webhook handling AND an event fired
   during the window, that event is recorded in `webhook_events` (compound-audit);
   you may need to re-run/replay it after rollback.
 
@@ -203,13 +203,13 @@ If a bad deploy depends on a bad migration: roll back the worker code first (UI
 works again), confirm the UI doesn't read the bad migration's columns, then
 apply the schema revert.
 
-### Third-party config (Stripe/Plaid/Resend)
+### Third-party config (Paddle/Plaid/Resend)
 
-These hold state our env vars point at. If a deploy changed which Stripe price
+These hold state our env vars point at. If a deploy changed which Paddle price
 IDs we use: revert the offending secret on both workers
 (`npx wrangler secret put <NAME>` / `--config wrangler.consumer.jsonc`) and
-redeploy, leaving old Stripe products active until no subscription references
-them.
+redeploy, leaving old `PADDLE_*_PRICE_ID` values active until no subscription
+references them.
 
 ---
 
@@ -468,9 +468,9 @@ done
 - **`audit_log` rows** referencing the deleted `user_id` — required for
   compliance + incident investigation. The id becomes a dangling reference by
   design (no PII is joinable once the profile is gone).
-- **Stripe records** — Stripe is the system of record for billing; we delete our
-  mirror but Stripe's records persist per their retention. Coordinate with
-  Stripe if the user wants billing data deleted there too.
+- **Paddle records** — Paddle is the Merchant of Record for billing; we delete our
+  mirror but Paddle's records persist per their retention. Coordinate with
+  Paddle if the user wants billing data deleted there too.
 - **`webhook_events`** that touched the account — retained until the standard
   90-day purge.
 

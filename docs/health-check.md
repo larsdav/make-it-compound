@@ -7,7 +7,7 @@ details (env var names, versions, error messages, stack traces) are ever
 returned in the body.
 
 For implementation, see [app/api/health/route.ts](../app/api/health/route.ts)
-and [migration 0019](../supabase/migrations/0019_health_check.sql).
+and [migration 0019](../src/db/migrations/0019_mobile_push_feature_flag.sql).
 
 ---
 
@@ -155,10 +155,11 @@ curl -i -H "x-health-token: $HEALTH_CHECK_SECRET" \
 # Body: {"status":"ok","timestamp":"…"}
 ```
 
-Simulating a Supabase failure is best done in a staging environment —
-revoke or rotate the service-role key temporarily, then call the endpoint.
-Expect `503 {"status":"degraded","timestamp":"…"}` with **no** mention of
-Supabase, environment variables, or the error message in the body.
+Simulating a storage failure is best done in a staging environment —
+the probe writes/reads a KV key and queries `DB_CORE` (`SELECT 1`); either
+failing returns `503`. Expect `503 {"status":"degraded","timestamp":"…"}` with
+**no** mention of the binding name, environment variables, or the error message
+in the body. (Supabase is auth-only and is not probed by this route.)
 
 ---
 
@@ -167,9 +168,8 @@ Supabase, environment variables, or the error message in the body.
 - **Rate limit**: 10 requests per IP per minute, enforced at the application
   layer. Cloudflare's own rate limiter can be configured for the same path
   as defense in depth (CF Dashboard → Security → Rate Limiting Rules).
-- **Probe table**: `public.health_check` is a single row, one column. RLS
-  is enabled with no policies, so anon/authenticated clients are denied.
-  Only the service-role key can read it.
+- **Probe targets**: the route writes/reads a KV key (`health:meta`) and
+  runs `SELECT 1` against `DB_CORE`. No Supabase table is involved.
 - **What changes when you rotate the secret**: update the env var in
   Cloudflare Pages, the GitHub Actions secret, and the uptime monitor —
   no redeploy needed because the route reads `process.env` at call time.

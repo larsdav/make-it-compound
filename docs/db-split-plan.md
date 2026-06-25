@@ -1,5 +1,11 @@
 # DB split plan
 
+> **Current data-model state lives in [`docs/architecture/04-data-model.md`](architecture/04-data-model.md).**
+> That file is the authoritative reference for the six D1 databases, their bindings, and schema ownership.
+> This file is retained as the migration/cutover log and operating notes — including the key
+> operating distinction that **`compound-cache` is wipeable** (worst case is re-enrichment cost)
+> while **`compound-notifs` carries live data and must be treated like `compound-core`**.
+
 Current D1 inventory + staged moves. Infra setup landed 2026-05-26; the
 staged cutovers below are now **complete** (refreshed 2026-06-10 — the
 previous version of this file still listed the notifications and

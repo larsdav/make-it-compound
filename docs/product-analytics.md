@@ -74,7 +74,7 @@ covers single, bulk and resend-free creation paths), `coach_client_invitation_ac
 `coach_session_note_created` (createSessionNote), `coach_client_dashboard_viewed`
 (coach client page RSC, admin-bypass views excluded).
 
-**Billing** (Stripe webhook, both consumer + coach branches):
+**Billing** (Paddle webhook, both consumer + coach branches):
 `subscription_started` + `trial_started` on `customer.subscription.created`;
 `monthly_plan_selected`/`annual_plan_selected` on consumer creation;
 `subscription_upgraded`/`subscription_downgraded` on plan change (consumer:

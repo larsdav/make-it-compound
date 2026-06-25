@@ -149,10 +149,10 @@ The IC determines notification obligations with the following defaults:
 - **US state laws (e.g. CCPA and state breach-notification statutes):** notify
   affected residents in the timeframe the applicable state law requires
   (generally "without unreasonable delay").
-- **Payment data:** card data is handled by Stripe and never stored by us; a
-  card-data breach on our side should not be possible. Bank data via Plaid is
-  encrypted at rest — assess token exposure specifically.
-- **Partners:** notify Plaid / Stripe / Cloudflare / Supabase per their
+- **Payment data:** card data is handled by Paddle (our Merchant of Record) and
+  never stored by us; a card-data breach on our side should not be possible.
+  Bank data via Plaid is encrypted at rest — assess token exposure specifically.
+- **Partners:** notify Plaid / Paddle / Cloudflare / Supabase per their
   agreements if their surface is implicated.
 
 When in doubt about legal obligations, consult counsel before sending external
@@ -165,7 +165,8 @@ notices. Document the decision either way.
 - All secrets live in Cloudflare Worker secrets / env — never in code. CI runs
   **gitleaks** over full history to catch committed credentials.
 - `DATA_ENCRYPTION_KEY`, `SUPABASE_JWT_SECRET`, `SUPABASE_SERVICE_ROLE_KEY`,
-  `JOBS_TRIGGER_SECRET`, `STRIPE_*`, `PLAID_*`, `RESEND_API_KEY` are the
+  `JOBS_TRIGGER_SECRET`, `PADDLE_API_KEY`, `PADDLE_WEBHOOK_SECRET`,
+  `PADDLE_CLIENT_TOKEN`, `PADDLE_*_PRICE_ID`, `PLAID_*`, `RESEND_API_KEY` are the
   high-value secrets. The app **fails to boot in production** if a required
   secret is missing/malformed (`assertEnv()` in instrumentation; field
   encryption fails closed in `lib/encryption.ts`).

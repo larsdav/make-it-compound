@@ -33,17 +33,19 @@ Traced the static import graph reachable on a cold dashboard request —
   `@supabase/ssr` `createServerClient`; everything expensive is lazy-`import()`ed
   inside the branch that needs it (maintenance KV read, `session-timeout`,
   subscription helpers, `@opennextjs/cloudflare` context).
-- Neither layout imports Stripe/Plaid/Sanity. **Nothing under `app/(app)/**`
+- Neither layout imports Paddle/Plaid/Sanity. **Nothing under `app/(app)/**`
   imports those three libs at all.**
-- The heavy SDK wrappers are correctly lazy: `getStripe()`
-  ([lib/stripe.ts](../lib/stripe.ts)) and `createPlaidClient()`
+- The heavy SDK wrappers are correctly lazy: `getBillingProvider()`
+  ([lib/billing/index.ts](../lib/billing/index.ts)) and `createPlaidClient()`
   ([lib/plaid.ts](../lib/plaid.ts)) are cached factories with no top-level client.
+  The `@paddle/paddle-js` client SDK only loads on the `/checkout` overlay page
+  and is not reachable from `/app/*` dashboard routes.
 - One smell: [lib/sanity.ts](../lib/sanity.ts) instantiates the Sanity client at
   module top-level. It's **not** reachable from `/app/*` (only blog/marketing,
   which are edge-cacheable), so the cost is mostly masked. Low-priority tidy-up:
-  convert to a `getClient()` cached factory like Stripe/Plaid.
+  convert to a `getClient()` cached factory like the billing/Plaid factories.
 
-So the dashboard cold start does **not** pay Stripe/Plaid/Sanity top-level
+So the dashboard cold start does **not** pay Paddle/Plaid/Sanity top-level
 execution cost today. It pays only a share of the *parse* cost of those SDKs,
 and V8 compiles their untouched bodies lazily — second-order versus render CPU
 (see [[perf-worker-cpu-bound]] in memory: wall ≈ cpu at all percentiles).
@@ -61,25 +63,25 @@ the Next app:
 
 | SDK | Webhook route | Also imported by (stays in main worker) |
 |---|---|---|
-| `stripe` | `api/webhooks/stripe` | `api/stripe/checkout`, `api/stripe/portal`, `lib/coach/billing.ts`, `lib/lifecycle/deletion.ts` |
+| `@paddle/paddle-js` / `lib/billing` | `api/webhooks/paddle` | `api/billing/checkout`, `api/billing/portal`, `lib/billing/providers/paddle.ts`, `lib/lifecycle/deletion.ts` |
 | `plaid` | `api/plaid/webhook` | `api/plaid/link-token/create`, `api/plaid/exchange`, `api/plaid/refresh-balance`, `app/(admin)/admin/orphaned-items/actions.ts`, `lib/lifecycle/deletion.ts` |
 
-As long as one route in the Next app imports `stripe`, esbuild keeps it in
-`worker.js`. (Plaid is already duplicated into the consumer worker via
-`lib/plaid/sync.ts`, so it's paid for twice today regardless.)
+As long as one route in the Next app imports `lib/billing`, esbuild keeps the
+Paddle SDK in `worker.js`. (Plaid is already duplicated into the consumer worker
+via `lib/plaid/sync.ts`, so it's paid for twice today regardless.)
 
 ## The two real splits
 
 ### Split A — webhooks only (isolation, NOT cold-start)
 
-Buys: a Stripe/Plaid/Resend webhook storm no longer competes with page renders;
+Buys: a Paddle/Plaid/Resend webhook storm no longer competes with page renders;
 webhook failures can't take down the app worker. Does **not** shrink the bundle
 or improve dashboard cold start.
 
 Shape: `src/workers/webhooks.ts` plain-`fetch` worker handling
-`/api/webhooks/stripe`, `/api/plaid/webhook`, `/api/webhooks/resend` (handlers
+`/api/webhooks/paddle`, `/api/plaid/webhook`, `/api/webhooks/resend` (handlers
 lifted from the route files). Needs queue-producer bindings (`PLAID_QUEUE`,
-`STRIPE_QUEUE` — these handlers only verify + enqueue), `DB_AUDIT` (the
+`PADDLE_QUEUE` — these handlers only verify + enqueue), `DB_AUDIT` (the
 `webhook_events` idempotency table), `KV_CACHE`, and the webhook secrets. Does
 not need Vectorize/AI/R2/Workflows.
 
@@ -90,7 +92,7 @@ allowed on `custom_domain`):
 
 ```jsonc
 "routes": [
-  { "pattern": "makeitcompound.com/api/webhooks/*",   "zone_name": "makeitcompound.com" },
+  { "pattern": "makeitcompound.com/api/webhooks/*",    "zone_name": "makeitcompound.com" },
   { "pattern": "makeitcompound.com/api/plaid/webhook", "zone_name": "makeitcompound.com" }
 ]
 ```
@@ -102,11 +104,11 @@ duplicating the secrets onto a third worker.
 
 ### Split B — full billing/banking worker (the real bundle-shrink)
 
-To actually evict `stripe` + `plaid` (~250 KB SDK + transitive deps) from the
-main worker, move **every** route + lib path in the table above (checkout,
-portal, link-token, exchange, refresh-balance, the admin orphan action) and
-refactor `lib/lifecycle/deletion.ts` + `lib/coach/billing.ts` so the Next worker
-never statically reaches either SDK.
+To actually evict `lib/billing` (Paddle) + `plaid` (~250 KB SDK + transitive
+deps) from the main worker, move **every** route + lib path in the table above
+(checkout, portal, link-token, exchange, refresh-balance, the admin orphan
+action) and refactor `lib/lifecycle/deletion.ts` + `lib/billing/providers/paddle.ts`
+so the Next worker never statically reaches either SDK.
 
 Blocker: those interactive routes authenticate via the Supabase **session
 cookie**, which they get for free inside the Next app (`lib/auth/server.ts` →
@@ -117,7 +119,7 @@ different origin/route. Multi-day refactor with its own security review.
 
 ## Decision
 
-**Defer both splits.** The dashboard cold start doesn't pay the Stripe/Plaid
+**Defer both splits.** The dashboard cold start doesn't pay the Paddle/Plaid
 *execution* cost today, and the parse-cost share is second-order behind render
 CPU. Split A is mis-sold as a cold-start fix (it won't move the bundle); Split B
 is the only real shrink but is a multi-day auth refactor for a second-order win.

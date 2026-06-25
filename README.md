@@ -164,7 +164,8 @@ Generate each with `openssl rand -hex 32`. All optional in dev; required in prod
 | `NEXT_PUBLIC_SANITY_PROJECT_ID`, `NEXT_PUBLIC_SANITY_DATASET`, `SANITY_API_TOKEN` | CMS for `/blog`. |
 | `NEXT_PUBLIC_CF_ANALYTICS_TOKEN`, `NEXT_PUBLIC_GA_ID` | Cloudflare Web Analytics / GA4. |
 | `RESEND_MARKETING_API_KEY`, `RESEND_TOPIC_NEWSLETTER_ID`, `RESEND_TOPIC_PRODUCT_UPDATES_ID` | Newsletter / marketing email via Resend (full-access key + Topic ids). |
-| `SENTRY_DSN`, `SENTRY_AUTH_TOKEN` | Set once you wire Sentry (the shim in `lib/observability.ts` is ready). |
+| `NEXT_PUBLIC_SENTRY_DSN` | Runtime DSN read by `lib/sentry-config.ts` (set on the worker). |
+| `SENTRY_AUTH_TOKEN` | Build-time CI only — used by the Sentry webpack plugin to upload source maps; never set on the worker. |
 
 The full template lives in [`.dev.vars`](.dev.vars).
 

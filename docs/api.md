@@ -10,9 +10,9 @@ Every protected endpoint resolves the caller via `getApiUser()` in this
 priority order:
 
 1. **`Authorization: Bearer <jwt>`** header — Supabase access token.
-   Verified locally (ES256/RS256 via JWKS first; HS256 shared-secret fallback
-   for un-migrated projects). No network round-trip. Use this for mobile /
-   native clients.
+   Verified locally via ES256 + JWKS (both Supabase projects use asymmetric
+   ES256 keys; there is no HS256 fallback and HS256 must not be used). No
+   network round-trip. Use this for mobile / native clients.
 2. **Session cookie** (`sb-<project>-auth-token`) — web app fallback.
 
 Either path returns the same `{ id, email }` shape. If both are absent or

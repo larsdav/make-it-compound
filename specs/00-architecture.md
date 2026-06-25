@@ -97,7 +97,7 @@ app, `(coach)` coach platform, `(admin)` admin. The full route inventory is in
   shared by Server Actions and REST mirrors.
 - `schemas/` — Zod schemas. `schemas/domain/*` domain models, `schemas/api/*`
   shared request/response shapes, `schemas/env.ts` startup env validation.
-- `src/db/schema/{core,ledger,audit,sessions}.sql` — base D1 schema.
+- `src/db/schema/{core,ledger,audit,sessions,cache,notifs}.sql` — base D1 schema (six databases).
 - `src/db/migrations/NNNN_*.sql` — numbered incremental migrations.
 - `src/workers/` — consumer worker entry, crons (`cron/`), Durable Objects,
   workflows.

@@ -3,7 +3,7 @@
 This document defines how long each class of user data is kept, what triggers
 its deletion, and the legal basis for retention.
 
-Last updated: 2026-05-19
+Last updated: 2026-06-25
 
 ---
 
@@ -19,11 +19,11 @@ Last updated: 2026-05-19
 | **Session notes** (coach-private, encrypted) | `session_notes` (D1 / compound-sessions) | Until coach OR client deletes | Hard-deleted on account deletion of either party | Account deletion of coach or client | Coach professional record-keeping (HIPAA-adjacent) — encrypted at rest |
 | **Audit log** | `audit_log` (D1 / compound-audit) | 90 days online, then archived to `audit_log_archive` | Hard-deleted after **7 years** | Nightly retention cron + anonymization on account deletion | Security / fraud prevention (legitimate interest) |
 | **Webhook logs** | `webhook_events`, `failed_webhooks` (D1 / compound-audit) | 90 days for `status='processed'`, indefinite for `failed`/`dead_letter` (flagged for review) | Hard-deleted at 90 days for processed | Nightly retention cron | Debugging |
-| **Notifications** | `notifications` (D1 / compound-core) | 180 days unread, 30 days dismissed | Hard-deleted by daily cron | Cron-driven retention | Operational only |
+| **Notifications** | `notifications` (D1 / compound-notifs) | 180 days unread, 30 days dismissed | Hard-deleted by daily cron | Cron-driven retention | Operational only |
 | **Vectorize embeddings** (transactions) | `compound-embeddings` index | Until transaction is deleted | Deleted on account deletion via `deleteTransactionEmbeddings` | Account deletion | Service operation |
 | **Vectorize embeddings** (Sanity content) | `compound-embeddings` index | Until Sanity content is unpublished | Deleted on Sanity unpublish webhook | Content edit | Service operation |
 | **R2 archives** (audit, exports) | `compound-files` bucket | 7 years (audit), 30 days (exports) | Hard-deleted by lifecycle | R2 lifecycle policy | Compliance |
-| **Stripe customer + subscription** | Stripe (external) | Until account deletion | Customer object deleted via Stripe API | Account deletion | Contractual |
+| **Paddle customer + subscription** | Paddle (external MoR) | Until account deletion | Customer/subscription handled via Paddle API | Account deletion | Contractual |
 | **Supabase auth user** | Supabase auth.users | Until account deletion | Hard-deleted last in the chain | Account deletion | Contractual |
 
 ---
@@ -76,8 +76,9 @@ from active tables. The only data we retain is:
   for fraud / pattern analysis. No PII remains.
 - **Aggregated financial statistics** that never identified the user
   (e.g. "monthly active users" counts).
-- **Stripe invoices** — required by tax law in most jurisdictions. Stripe
-  retains these per their own policy regardless of customer-object deletion.
+- **Paddle invoices** — required by tax law in most jurisdictions. Paddle,
+  as the Merchant of Record, retains these per their own policy regardless of
+  customer-object deletion.
 
 If a deleted user asks specifically for full erasure, contact
 [ADMIN_EMAIL] to manually purge the corresponding `audit_log_archive`
@@ -89,7 +90,7 @@ rows.
 
 Users can request a JSON or CSV export of their data via
 `/app/settings/data-export`. The export covers every owned row across all
-four D1 databases plus their decrypted Plaid account masks and decrypted
+six D1 databases plus their decrypted Plaid account masks and decrypted
 session notes (coach-only). Generated asynchronously by `processNextExport`
 in `lib/lifecycle/data-export.ts`.
 

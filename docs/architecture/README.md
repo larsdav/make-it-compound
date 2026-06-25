@@ -19,6 +19,7 @@ domain flows. Read these to become a subject-matter expert on the whole app.
 | 02 | [02-infrastructure.md](02-infrastructure.md) | The two Cloudflare Workers, all bindings, the six D1 DBs, KV/R2/Vectorize/AI/Queues/DOs/Workflows, crons, deploy procedure. |
 | 03 | [03-request-lifecycle-and-auth.md](03-request-lifecycle-and-auth.md) | What happens on every request: `middleware.ts` ordering, auth (cookie + bearer), session/MFA/step-up, the three mutation paths, caching. |
 | 04 | [04-data-model.md](04-data-model.md) | Every table in every database, why it lives where it does, the migration timeline, and cross-DB relationships. |
+| 04a | [04a-column-reference.md](04a-column-reference.md) | The exhaustive field-level dictionary: **every column of every table** (types, defaults, FKs, CHECK enums, comments), dumped from the live D1 schema. |
 | 05 | [05-web-app.md](05-web-app.md) | The Next.js App Router app: route groups, RSC vs Server Actions vs `/api/*`, components, the render path. |
 | 06 | [06-mobile-app.md](06-mobile-app.md) | The Expo/React Native client: navigation, the API client, state, shared package, theming, push. |
 | 07 | [07-domains-and-flows.md](07-domains-and-flows.md) | Sequence diagrams for the flows that span layers: signup→onboarding, Plaid sync, billing webhook, a transaction edit, account deletion, an AI answer. |
