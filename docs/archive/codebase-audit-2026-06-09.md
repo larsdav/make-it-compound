@@ -1,5 +1,7 @@
 # Codebase & Database Audit — 2026-06-09
 
+> **ARCHIVED — point-in-time audit (2026-06-09).** Kept for provenance. Facts here may be stale: this predates the Paddle migration (Stripe removed 2026-06-16), the 6-DB split (cache + notifs), and ~30 later migrations. For current state see the code, `specs/`, and `docs/architecture/`. The §1.4 apiError-exemption rationale (webhooks/beacons stay bespoke) is still directionally valid but the route counts are frozen at this date.
+
 Point-in-time audit. Four parts: (1) convention-violation report, (2) complete
 ERD across all six D1 databases, (3) migration safety report, (4) missing-index
 report, (5) data-consistency (app-enforced FK) report. **No code was changed as

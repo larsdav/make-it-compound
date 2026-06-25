@@ -1,5 +1,7 @@
 # Tagline Update Report
 
+> **ARCHIVED — one-off task report (2026-06-11).** The tagline change is long since shipped (baked into `lib/copy.ts` + `mobile/constants/copy.ts`). One item is obsolete: it mentions ConvertKit broadcast templates, but ConvertKit was removed 2026-06-23 (consolidated onto Resend). Kept for provenance only.
+
 Date: 2026-06-11
 Old tagline: "Money Made Simple"
 New tagline: "Every dollar, building on the last."

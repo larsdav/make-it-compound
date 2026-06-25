@@ -1,7 +1,9 @@
 # User-Facing Error Inventory — 2026-06-09
 
+> **ARCHIVED — point-in-time inventory (2026-06-09).** This was a snapshot of error-message constants; it predates the Paddle migration and several sprints, so it is no longer complete. The authoritative, current source of user-facing error copy is **`lib/errors/messages.ts`** (web) and `mobile/lib/errors/messages.ts` (mobile). Use those, not this list.
+
 Audit of user-facing error states, performed alongside the introduction of
-[lib/errors/messages.ts](../lib/errors/messages.ts) (central typed constants —
+[lib/errors/messages.ts](../../lib/errors/messages.ts) (central typed constants —
 the rewrite standard is documented in that file's header: *what happened →
 what it means → what to do*).
 
@@ -61,7 +63,7 @@ centralized copy.
 ## Noted for a later pass 📋
 
 - 14 legacy `/api/*` routes still return bespoke shapes (tracked in
-  docs/codebase-audit-2026-06-09.md §1.4) — convert as touched.
+  ../codebase-audit-2026-06-09.md §1.4) — convert as touched.
 - Mobile app (`apps/mobile/`) has its own error copy; aligning it with
   `lib/errors/messages.ts` wording is deferred (noted under web↔mobile parity —
   no contract/code change here, copy only).

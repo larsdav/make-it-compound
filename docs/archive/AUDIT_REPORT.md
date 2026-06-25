@@ -1,5 +1,7 @@
 # Compound Codebase Audit Report
 
+> **ARCHIVED — point-in-time codebase audit (2026-06-12).** Kept for provenance. May be stale on billing (Paddle replaced Stripe 2026-06-16) and infra (6 D1 DBs). For current state see `docs/architecture/` and `specs/`.
+
 **Date:** 2026-06-12
 **Auditor:** Claude Code (Gap 14 — full post-build sweep)
 **Build state:** Sprints 1–7 (incl. Envelope), Gaps 1–13 complete

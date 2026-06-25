@@ -1,6 +1,8 @@
 # Compound Codebase Audit Report
 Generated: 2026-06-09
 
+> **ARCHIVED — point-in-time production audit (2026-06-09).** Remediation was closed 2026-06-10. Some findings are now stale: it references Stripe (removed 2026-06-16; Paddle is the sole provider) and a migration count frozen at that date. Kept for provenance (DLQ design, scrypt memoization reasoning). For current state see `docs/architecture/` and `specs/`.
+
 Read-only audit covering security, performance, caching, perceived performance,
 UI/visual design, API design, observability, infrastructure, code quality,
 Stripe, Plaid, and multi-tenancy. Method: full reads of the security-critical
@@ -35,7 +37,7 @@ None.
 ## High Priority Findings
 
 ### H-1 · Test-mode Stripe secret key committed in plaintext
-- **Files:** [wrangler.consumer.jsonc:384](../wrangler.consumer.jsonc), [wrangler.jsonc:466](../wrangler.jsonc)
+- **Files:** [wrangler.consumer.jsonc:384](../../wrangler.consumer.jsonc), [wrangler.jsonc:466](../../wrangler.jsonc)
 - **Category:** Infrastructure / Security (§9.1, §1.1)
 - **Issue:** The dev environment's `STRIPE_SECRET_KEY` (`sk_test_…`) is committed
   in the `[vars]` block of both wrangler configs. It's test-mode (no live-money
@@ -52,7 +54,7 @@ None.
 ## Medium Priority Findings
 
 ### M-1 · No dead-letter queue on any of the five queues
-- **File:** [wrangler.consumer.jsonc:74–113](../wrangler.consumer.jsonc) (and the mirrored `env.dev` block)
+- **File:** [wrangler.consumer.jsonc:74–113](../../wrangler.consumer.jsonc) (and the mirrored `env.dev` block)
 - **Category:** Infrastructure (§9.3)
 - **Issue:** All five consumers (`plaid`, `stripe`, `email`, `fanout`,
   `sync-trigger`) set `max_retries: 3` but no `dead_letter_queue`. After three
@@ -65,7 +67,7 @@ None.
   row to `compound-audit` for replay.
 
 ### M-2 · scrypt key derivation runs unmemoized on every encrypt/decrypt
-- **File:** [lib/encryption.ts:79–86](../lib/encryption.ts)
+- **File:** [lib/encryption.ts:79–86](../../lib/encryption.ts)
 - **Category:** Performance (§2.3)
 - **Issue:** `deriveKey()` calls `scryptSync(raw, salt, 32, { N: 16384 })` on
   every `encrypt()`/`decrypt()` call. Profiling (memory: the worker is
@@ -78,7 +80,7 @@ None.
   cache is sound. One-line change, no format impact.
 
 ### M-3 · Email queue loss has no user-visible or admin-visible trace
-- **Files:** [wrangler.consumer.jsonc:88–92](../wrangler.consumer.jsonc), `src/workers/queue-consumer.ts` (email batch handler)
+- **Files:** [wrangler.consumer.jsonc:88–92](../../wrangler.consumer.jsonc), `src/workers/queue-consumer.ts` (email batch handler)
 - **Category:** Observability (§8.3)
 - **Issue:** Compounding M-1: transactional email (billing receipts, payment-
   failed dunning, trial reminders) flows through `compound-email-queue` with
@@ -92,7 +94,7 @@ None.
 ## Low / Informational Findings
 
 ### Security
-- **L-1 (INFO)** [middleware.ts:872](../middleware.ts) — `/api/*` is excluded
+- **L-1 (INFO)** [middleware.ts:872](../../middleware.ts) — `/api/*` is excluded
   from middleware by design ("they enforce their own auth"). Verified: all 115
   routes either call `getApiUser()`/`requireAdmin`, verify a webhook signature,
   check a shared secret (`JOBS_TRIGGER_SECRET`/`HEALTH_CHECK_SECRET`/Sanity
@@ -102,21 +104,21 @@ None.
   state-mutating route found. The contract is one missed import away from a
   hole, though — a lint rule (or test) asserting every `app/api/**/route.ts`
   references an auth mechanism would freeze this in place.
-- **L-2 (INFO)** [next.config.ts:23](../next.config.ts) — `X-XSS-Protection: 1;
+- **L-2 (INFO)** [next.config.ts:23](../../next.config.ts) — `X-XSS-Protection: 1;
   mode=block` is deprecated; current guidance is `0` (or omit) since the legacy
   auditor itself enabled exfiltration bugs in old browsers. Harmless on modern
   browsers; change at leisure.
-- **L-3 (INFO)** [lib/csp.ts:55](../lib/csp.ts) — `'unsafe-eval'` retained in
+- **L-3 (INFO)** [lib/csp.ts:55](../../lib/csp.ts) — `'unsafe-eval'` retained in
   script-src for Recharts/Sanity/dev, already flagged in-file as "remove
   post-GA if audit shows it unused". Re-test after GA; it's the one soft spot in
   an otherwise strict CSP (nonce + strict-dynamic + SRI, frame-ancestors none).
-- **L-4 (INFO)** [lib/rate-limit.ts:38](../lib/rate-limit.ts) — the in-process
+- **L-4 (INFO)** [lib/rate-limit.ts:38](../../lib/rate-limit.ts) — the in-process
   limiter is per-isolate and the KV limiter is non-atomic; both are documented
   as defense-in-depth with the Cloudflare WAF rule
   (`scripts/deploy-cf-security.mjs`) as the hard ceiling. Acceptable as
   designed; do not let a future endpoint use `rateLimit()` alone as its only
   abuse control.
-- **L-5 (LOW)** [app/api/dev/seed/route.ts:178,206](../app/api/dev/seed/route.ts)
+- **L-5 (LOW)** [app/api/dev/seed/route.ts:178,206](../../app/api/dev/seed/route.ts)
   — `insert(txns as any)` ×2 in the dev seed route. Confirm the route is
   unreachable in prod (it greps as gated, but it's the kind of route worth a
   hard `ENVIRONMENT === "development"` assert at the top if not already).
@@ -124,7 +126,7 @@ None.
 ### Performance & Caching
 - **L-6 (INFO)** — No `SELECT *`, no OFFSET pagination anywhere in `app/`,
   `lib/`, `src/`; transactions use opaque base64 (date,id) cursors
-  ([app/(app)/app/transactions/page.tsx:53–66](../app/(app)/app/transactions/page.tsx)).
+  ([app/(app)/app/transactions/page.tsx:53–66](../../app/(app)/app/transactions/page.tsx)).
   KV cache inventory all carries TTLs (profile 30s, gate rows 60s,
   dashboard-agg 6h, wealth 1h, coach directory ~10min) with documented bust
   hooks. Middleware collapses profile+gate reads into one `Promise.all` and
@@ -135,7 +137,7 @@ None.
 - **L-8 (INFO)** — Known constraint, not a bug: the per-request CSP nonce keeps
   all of `/app/*` dynamically rendered (no ISR/PPR). Marketing pages are
   correctly carved out with `s-maxage=300` + edge-cache short-circuit before
-  the Supabase slow path ([middleware.ts:299–321](../middleware.ts)).
+  the Supabase slow path ([middleware.ts:299–321](../../middleware.ts)).
 
 ### Perceived Performance & Optimistic UI
 - **L-9 (LOW)** — `useOptimistic` is used on 4 surfaces (accounts, goals/debts,
@@ -151,7 +153,7 @@ None.
   segment skeleton mirroring the snapshot/notes layout.
 - **L-11 (INFO)** — Skeleton quality is high where present: content-shaped,
   `animate-pulse`, dark-mode aware (e.g.
-  [transactions/loading.tsx](../app/(app)/app/transactions/loading.tsx)).
+  [transactions/loading.tsx](../../app/(app)/app/transactions/loading.tsx)).
   19 `loading.tsx` files under `(app)` + group-level fallbacks mean every
   portal segment has *a* boundary. `window.location.href` uses are all
   legitimate external/full-reload targets (Stripe portal/checkout, step-up
@@ -162,26 +164,26 @@ None.
   `file.stream()` cast for `@cloudflare/workers-types` in the avatar/logo
   upload routes — fine; consider a typed `toWebStream()` helper to kill all
   three). Zero `@ts-ignore`. Two empty catches, both guarding `localStorage`
-  in [components/coach/SessionBriefCard.tsx:60–62](../components/coach/SessionBriefCard.tsx) — benign.
+  in [components/coach/SessionBriefCard.tsx:60–62](../../components/coach/SessionBriefCard.tsx) — benign.
 - **L-13 (LOW)** — Raw `<img>` ×3: `MerchantAvatar` (Plaid logo CDN —
   intentional, domain isn't in `next/image` remotePatterns), `UserAvatar`, and
   the MFA QR (data URI — `next/image` not applicable). If avatar bytes start
   mattering, add `assets.makeitcompound.com` paths through `next/image`
-  (pattern already allowed in [next.config.ts:96–109](../next.config.ts)).
+  (pattern already allowed in [next.config.ts:96–109](../../next.config.ts)).
 
 ### Visual Design & UX Quality
-- **L-14 (MEDIUM-leaning-LOW)** [app/globals.css:9–13](../app/globals.css) —
+- **L-14 (MEDIUM-leaning-LOW)** [app/globals.css:9–13](../../app/globals.css) —
   only 5 brand tokens are defined (`brand-green/gold/cream/black/green-light`);
   there are **no semantic status tokens** (success/warning/danger). Status
   colors are raw palette classes scattered through components (e.g.
-  [BudgetEditor.tsx:184,412](../app/(app)/app/budget/BudgetEditor.tsx) uses
+  [BudgetEditor.tsx:184,412](../../app/(app)/app/budget/BudgetEditor.tsx) uses
   `emerald-50/700`, `rose-400` directly). Convention is consistent today
   (emerald=positive, rose=negative, amber=warn) but only by discipline.
   **Fix:** add `--color-success`, `--color-warning`, `--color-danger` (+
   `-soft` background variants) to the `@theme` block and migrate by grep
   (`emerald-`, `rose-`, `amber-` in status contexts) over time.
 - **L-15 (INFO)** — `tabular-nums` is applied in 20 files for dollar columns;
-  currency formatting is centralized in [lib/format.ts](../lib/format.ts)
+  currency formatting is centralized in [lib/format.ts](../../lib/format.ts)
   (`fmtCents`/`fmtDelta`/`fmtCentsShort`) — no raw unformatted number output
   found in the sampled financial surfaces.
 - **L-16 (NEEDS_VISUAL_REVIEW)** — Code-level signals are good (PageShell/
@@ -205,25 +207,25 @@ None.
   than return JSON. The "~22 legacy routes" backlog from CLAUDE.md is
   effectively done; update that line.
 - **L-19 (INFO)** — Webhook idempotency verified both providers: Stripe dedupes
-  on `event.id` in `webhook_events` ([app/api/webhooks/stripe/route.ts:8–14](../app/api/webhooks/stripe/route.ts)),
+  on `event.id` in `webhook_events` ([app/api/webhooks/stripe/route.ts:8–14](../../app/api/webhooks/stripe/route.ts)),
   Plaid dedupes on the signature-verified body SHA-256 reused as the
-  idempotency key ([app/api/plaid/webhook/route.ts:40–51](../app/api/plaid/webhook/route.ts)) — a nice touch.
+  idempotency key ([app/api/plaid/webhook/route.ts:40–51](../../app/api/plaid/webhook/route.ts)) — a nice touch.
 
 ### Observability
 - **L-20 (INFO)** — Sentry architecture is intentional and documented: consumer
   worker wrapped with `@sentry/cloudflare` `withSentry`
-  ([src/workers/queue-consumer.ts:41](../src/workers/queue-consumer.ts)); main
+  ([src/workers/queue-consumer.ts:41](../../src/workers/queue-consumer.ts)); main
   worker can't bundle `@sentry/nextjs` (Node-only transitive imports under
   esbuild) so it forwards via `logger.error → consumer /__sentry-forward` plus
   Workers Observability OTLP destinations (`sentry-logs`/`sentry-traces` in
   both wrangler configs; traces `persist: false` on the consumer to control
   cost). Browser uses `instrumentation-client.ts`. The deadlock comment at
-  [queue-consumer.ts:178–185](../src/workers/queue-consumer.ts) (never `await
+  [queue-consumer.ts:178–185](../../src/workers/queue-consumer.ts) (never `await
   Sentry.flush()` in scheduled handlers) shows the §2.3 concern is already
   handled.
 - **L-21 (INFO)** — `/api/health` requires `x-health-token`/Bearer
   `HEALTH_CHECK_SECRET` read at call time. 90-day audit archive to R2 is wired
-  in [src/workers/cron/daily.ts](../src/workers/cron/daily.ts) with gzip NDJSON.
+  in [src/workers/cron/daily.ts](../../src/workers/cron/daily.ts) with gzip NDJSON.
 
 ### Infrastructure & Code Quality
 - **L-22 (INFO)** — `schemas/env.ts` Zod-validates ~47 vars with prod-required
@@ -250,10 +252,10 @@ None.
   runs on **every** portal request via middleware (`gateForApp` on the
   60s-cached gate rows), incl. coach-bundled and household-member bundling.
   Cancellation revokes Plaid items
-  ([stripe/route.ts:354–357](../app/api/webhooks/stripe/route.ts) →
+  ([stripe/route.ts:354–357](../../app/api/webhooks/stripe/route.ts) →
   `revokeAllUserPlaidItems(…, "subscription_cancelled")`), and account deletion
   revokes via the durable workflow step
-  ([src/workers/workflows/account-deletion.ts:79–82](../src/workers/workflows/account-deletion.ts)).
+  ([src/workers/workflows/account-deletion.ts:79–82](../../src/workers/workflows/account-deletion.ts)).
 - **L-26 (INFO)** — Plaid webhook: JWT signature verification (jose, key by
   `kid`, 5-min max age, body-hash match) failing **closed** in production;
   event coverage includes `SYNC_UPDATES_AVAILABLE`, legacy
@@ -262,19 +264,19 @@ None.
   `USER_PERMISSION_REVOKED`, plus HOLDINGS/RECURRING streams. Re-auth surfaces
   via `components/portal/ReauthBanner.tsx` + update-mode Link in
   `PlaidLinkButton`. Cost tracking per connected account with tripwire alerts
-  in [src/workers/cron/cost-alerts.ts](../src/workers/cron/cost-alerts.ts).
+  in [src/workers/cron/cost-alerts.ts](../../src/workers/cron/cost-alerts.ts).
   Tokens AES-256-GCM at rest with the legacy-hex compatibility shim
-  ([lib/encryption.ts:180–202](../lib/encryption.ts)).
+  ([lib/encryption.ts:180–202](../../lib/encryption.ts)).
 
 ### Multi-Tenancy
-- **L-27 (INFO)** — `assertCoachAccess()` ([lib/coach/access.ts:23–54](../lib/coach/access.ts))
+- **L-27 (INFO)** — `assertCoachAccess()` ([lib/coach/access.ts:23–54](../../lib/coach/access.ts))
   requires an **active** `coach_connections` row (pending invites grant
   nothing) and is called in all 13 coach data surfaces (33 call sites), each
   paired with `logCoachAccess` writes. `lib/mutations/*` helpers take `userId`
   as a required parameter and scope every WHERE. Admin gate = role **and**
   `ADMIN_EMAIL` match, failing closed on profile-lookup errors, 404 (not 403)
   for non-enumeration; spoofable `x-mic-*` identity headers are stripped at
-  middleware entry ([middleware.ts:62–64,107–109](../middleware.ts)). No
+  middleware entry ([middleware.ts:62–64,107–109](../../middleware.ts)). No
   cross-tenant query found.
 
 ## Section Scores

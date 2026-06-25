@@ -1,5 +1,7 @@
 # Production Audit — Compound
 
+> **ARCHIVED — point-in-time production audit (2026-05-19).** Superseded by the more thorough `production-audit-2026-06-09.md` (also archived), and stale on multiple fronts: it describes a Stripe-based billing stack (Stripe was removed 2026-06-16; Paddle is the sole provider) and a 4-DB layout (now 6). Kept only as the root-cause record for the cross-DB deletion bug. For current state see `docs/architecture/` and `specs/security.md`.
+
 Date: 2026-05-19
 Auditor: Claude Code session
 
@@ -191,7 +193,7 @@ reachable URL. Re-run on staging before GA.
 1. **`public/og-image.png` (1200×630)** — referenced by layout metadata but file is missing. Social shares will 404 the OG image.
 2. **`apple-icon.png` (180×180) + `icon.svg`** — iOS home-screen installs and modern browser tabs will fall back to the .ico.
 3. ~~**CI `npm audit --audit-level=high` job**~~ — ✅ done; the `audit` job runs `npm audit --omit=dev --audit-level=high` and gates deploy.
-4. **Resend template ID verification** — open the Resend dashboard and confirm all 13 IDs in [lib/email.ts](lib/email.ts) exist.
+4. **Resend template ID verification** — open the Resend dashboard and confirm all 13 IDs in [lib/email.ts](../../lib/email.ts) exist.
 
 ### Standing decisions (record in CLAUDE.md)
 

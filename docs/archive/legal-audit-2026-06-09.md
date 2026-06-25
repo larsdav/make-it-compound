@@ -1,5 +1,7 @@
 # Legal Pages ↔ Codebase Audit — 2026-06-09
 
+> **ARCHIVED — point-in-time legal audit (2026-06-09).** Kept for provenance. Note: it verified Stripe as a billing subprocessor, but Stripe was removed 2026-06-16 — Paddle (Merchant of Record) is now the processor, so the live legal pages need to reflect Paddle. Current legal behavior/contract: `specs/marketing-content-legal.md` and the live `/privacy` + `/terms` pages.
+
 Audit of the live `/privacy`, `/terms`, and `/cookies` pages against actual
 codebase data practices. Every factual claim about data collection, storage,
 sharing, retention, and billing behavior was checked against the implementing

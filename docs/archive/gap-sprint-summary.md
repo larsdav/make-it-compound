@@ -1,5 +1,7 @@
 # Gap Implementation Sprint — Decision Record (2026-06-09)
 
+> **ARCHIVED — historical decision record (2026-06-09/10).** A completed sprint's gap analysis; its own addendum notes it was superseded by founder directive. Kept for provenance only.
+
 > **Addendum 2026-06-10 — superseded by founder directive.** The sprint rule
 > below (impact ≥ 4 AND effort S/M AND risk ≤ medium) was overridden by an
 > explicit instruction to implement the matrix gaps (mobile excluded). Outcome:
@@ -18,14 +20,14 @@
 >   partner API — still post-launch.
 > - **Gap 5 (firm accounts)** — NOT implemented (still fails the risk bar and
 >   blocks on pricing/product calls). Design + decision list:
->   [firm-accounts-design.md](firm-accounts-design.md).
+>   [firm-accounts-design.md](../firm-accounts-design.md).
 > - **Gap 1 (mobile stores)** — excluded by the directive; remains owned by the
 >   CLAUDE.md mobile pre-launch checklist.
 >
 > The matrix rows were refreshed the same day (follow-up #1 below: done).
 
 Working from the **Critical Gaps (Pre-Launch Blockers)** section of
-[competitive-matrix.md](competitive-matrix.md), per the sprint rule: implement
+[competitive-matrix.md](../competitive-matrix.md), per the sprint rule: implement
 only gaps scoring **user impact ≥ 4 AND effort S/M AND risk ≤ medium**, and
 build nothing that isn't in that section.
 

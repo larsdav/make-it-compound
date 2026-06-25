@@ -1,5 +1,7 @@
 # Accessibility Remediation — WCAG 2.1 AA Pass (2026-06-09, follow-ups closed 2026-06-10)
 
+> **ARCHIVED — completed remediation log (2026-06-09/10, closed 2026-06-10).** All items resolved. Kept for provenance only; for current accessibility conventions see `docs/design-system.md`.
+
 Audit + remediation pass over the component and page tree against the WCAG
 2.1 AA checklist. The codebase had clearly received earlier accessibility
 attention — most checklist items were already satisfied — so this pass
@@ -93,7 +95,7 @@ submit handler already NaN-guards (`!cents`).
 
 **Focus traps implemented across all modals** (the rendered-browser caveat
 below is now only contrast + touch targets). New shared hook
-[lib/hooks/useFocusTrap.ts](../lib/hooks/useFocusTrap.ts) — Tab/Shift+Tab
+[lib/hooks/useFocusTrap.ts](../../lib/hooks/useFocusTrap.ts) — Tab/Shift+Tab
 wrap inside the dialog, Escape closes (when wired), focus moves in on open
 (without overriding dialogs that set their own initial focus) and restores
 to the opener on close. Wired into: `CoverFromCategoryModal`,

@@ -1,14 +1,6 @@
 # Test Coverage Analysis — 2026-05-23
 
-> **STALE — point-in-time snapshot.** The suite has since grown from 577 to
-> 2,400+ tests (2026-06-10), and the headline gaps this doc calls out have
-> largely been closed: Stripe + Plaid webhook handler tests
-> (`__tests__/app/api/webhooks/stripe.test.ts`, `__tests__/app/api/plaid/webhook.test.ts`),
-> Plaid sync (`plaid-sync-pagination`, `plaid-trigger-initial-sync`,
-> `lib/queue/sync-queue`), MFA actions (`__tests__/app/settings/mfa-actions.test.ts`),
-> and an every-route-authenticates invariant test
-> (`__tests__/security/api-route-auth.test.ts`). Re-run
-> `npm test -- --coverage` for current numbers before acting on anything below.
+> **ARCHIVED — point-in-time snapshot (2026-05-23).** The suite has grown enormously since (the headline gaps here are largely closed). Numbers are stale. For current coverage run `npm run test:coverage`. Kept for provenance only.
 
 Snapshot from `npm test -- --coverage` on branch `claude/test-coverage-analysis-pJh8r`.
 
