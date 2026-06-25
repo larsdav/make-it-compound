@@ -61,7 +61,8 @@ export interface CostAlertEnv {
   PLAID_RECURRING_ENABLED?:  string; // "true" → +0.15/account
   PLAID_INVESTMENTS_ENABLED?: string; // "true" → +0.18/investment account
   /** Net monthly revenue per consumer sub (after processor fees) used as the
-   *  margin denominator. Override per-pricing; default 10.90 (~$12 − Paddle). */
+   *  margin denominator. Override per-pricing; default 10.90 — recalibrate to the
+   *  current Base price ($9.99/mo as of the 2026-06-24 repricing) net of Paddle. */
   NET_REVENUE_PER_SUB_USD?:  string;
   // Home-value (AVM) integration cost model — used by checkHomeValueCost.
   HOME_VALUE_ENABLED?:        string; // "true" → integration live
@@ -87,7 +88,7 @@ const PLAID_ITEMS_PER_USER    = 5;
  * on the owner's one subscription but links their own Plaid accounts, so cost
  * scales per-member while revenue is flat — the per-user item check above
  * (keyed on user_id) misses this entirely. At $0.30/account, 20 accounts ≈
- * $6/mo of Plaid against a single $12 sub (~50% of revenue). A legit maxed
+ * $6/mo of Plaid against a single $9.99 sub (~60% of revenue). A legit maxed
  * 6-person household sits near here; anything well past it is worth a look.
  */
 const HOUSEHOLD_ACCOUNTS_THRESHOLD = 20;
@@ -222,7 +223,7 @@ async function checkHouseholdPlaidCost(env: CostAlertEnv, alerts: Alert[]): Prom
     threshold: HOUSEHOLD_ACCOUNTS_THRESHOLD,
     observed:  outliers.length,
     subject:   `${outliers.length} household(s) over ${HOUSEHOLD_ACCOUNTS_THRESHOLD} connected accounts`,
-    body:      `<p>These households have more than ${HOUSEHOLD_ACCOUNTS_THRESHOLD} connected Plaid accounts riding on a single subscription — their Plaid cost may be eating the $12/mo margin. Review for sub-sharing or unusually large households:</p><ul>${list}</ul>`,
+    body:      `<p>These households have more than ${HOUSEHOLD_ACCOUNTS_THRESHOLD} connected Plaid accounts riding on a single subscription — their Plaid cost may be eating the subscription margin. Review for sub-sharing or unusually large households:</p><ul>${list}</ul>`,
   });
 }
 

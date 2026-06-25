@@ -10,8 +10,9 @@ Every protected endpoint resolves the caller via `getApiUser()` in this
 priority order:
 
 1. **`Authorization: Bearer <jwt>`** header — Supabase access token.
-   Verified locally (HS256, project JWT secret). No network round-trip.
-   Use this for mobile / native clients.
+   Verified locally (ES256/RS256 via JWKS first; HS256 shared-secret fallback
+   for un-migrated projects). No network round-trip. Use this for mobile /
+   native clients.
 2. **Session cookie** (`sb-<project>-auth-token`) — web app fallback.
 
 Either path returns the same `{ id, email }` shape. If both are absent or
@@ -84,7 +85,7 @@ All `/api/*` errors share this body:
 | GET    | `/api/transactions` | Cursor-paginated list. Query: `limit`, `cursor`, `from`, `to`, `account_id`, `category_id`, `q` |
 | GET    | `/api/transactions/[id]` | Single transaction |
 | PATCH  | `/api/transactions/[id]` | Update `categoryId` and/or `notes` |
-| POST   | `/api/app/transactions/search` | FTS5 semantic search (legacy path) |
+| POST   | `/api/app/transactions/search` | Vectorize semantic (similarity) search |
 | GET    | `/api/transactions/export` | CSV/JSON export of full history |
 
 ### Budget
@@ -127,9 +128,9 @@ All `/api/*` errors share this body:
 
 | Method | Path | Purpose |
 |---|---|---|
-| POST   | `/api/stripe/checkout` | Start a Checkout session for monthly/annual |
-| POST   | `/api/stripe/portal` | Open the Stripe Customer Portal |
-| ~~POST~~ | ~~`/api/subscribe`~~ | **DISABLED (2026-06-05)** — newsletter capture endpoint with no caller; handler commented out in `app/api/subscribe/route.ts`. (The old "activate a subscription" description was stale/incorrect.) |
+| POST   | `/api/billing/checkout` | Start a billing-provider (Paddle) checkout session for monthly/annual (or Plus tier) |
+| POST   | `/api/billing/portal` | Open the billing Customer Portal |
+| POST   | `/api/subscribe` | Public newsletter capture (re-enabled 2026-06-23; Turnstile + rate-limited) |
 | POST   | `/api/account/delete` | Schedule account deletion (7-day grace) |
 | POST   | `/api/account/cancel-deletion` | Cancel during grace |
 

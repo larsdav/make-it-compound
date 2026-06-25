@@ -6,7 +6,7 @@ One product, two purchase paths, under one Next.js app:
 - **Primary buyer:** financial coaches, advisors, and planners — pay $79 / $159 / $299 per month via `coach_subscriptions`, get the `/coach/*` dashboard + their own Compound app included, plus 10/30/50 sponsored client seats (extra seats $10/mo each).
 - **Secondary buyer:** individuals — pay Base $9.99/mo or $99/yr (Plus $16.99/mo or $169/yr) via `subscriptions` to use `/app/*` on their own.
 
-Everything runs on the same codebase at `makeitcompound.com`, uses Supabase for auth identity (data lives in Cloudflare D1), and shares Stripe for billing (with separate product/price IDs per buyer path).
+Everything runs on the same codebase at `makeitcompound.com`, uses Supabase for auth identity (data lives in Cloudflare D1), and shares Paddle for billing (with separate product/price IDs per buyer path). Paddle is the sole billing provider — Stripe was removed 2026-06-16; all processor interaction goes through `getBillingProvider()` ([lib/billing](lib/billing)).
 
 > **New here? Start with [docs/app-overview.md](docs/app-overview.md)** — the whole-app front door: zones, every UI surface, flows, and the golden rules, all linking into the per-domain specs.
 
@@ -25,7 +25,7 @@ See [specs/00-architecture.md](specs/00-architecture.md) for the full topology, 
 | Auth | Supabase — **auth identity only** (magic link, ES256 JWTs verified via JWKS) |
 | App data | Cloudflare **D1** — six SQLite databases, no RLS (every query filters by `user_id`) |
 | Financial data | Plaid (`/transactions/sync`, transactions product only) |
-| Payments | Stripe (consumer + coach product lines) |
+| Payments | Paddle Billing (Merchant of Record; consumer + coach product lines) |
 | Email | Resend (HTML + plain-text, Svix-signed webhooks for delivery/open tracking) |
 | Tests | Jest + React Testing Library |
 
@@ -42,7 +42,7 @@ See [specs/00-architecture.md](specs/00-architecture.md) for the full topology, 
 - A **Supabase project** — create one at supabase.com (used for **auth identity only**; app data lives in Cloudflare D1)
 - A **Cloudflare account** with Wrangler authed (`npx wrangler login`) for the D1/KV/Workers bindings
 - A **Plaid sandbox** account (free) for the Plaid integration
-- A **Stripe test account** with two consumer prices + three coach prices created
+- A **Paddle sandbox account** with the consumer prices (Base + Plus, monthly + annual) and three coach prices created
 - A **Resend** account with `makeitcompound.com` (or a stand-in dev domain) verified
 
 ### Setup
@@ -107,25 +107,29 @@ Every variable the app reads is validated by Zod at startup ([schemas/env.ts](sc
 | `PLAID_COST_PER_ACCOUNT` | USD per connected ACCOUNT per month — drives admin cost dashboard. Default `0.30` (Plaid 2026 model). Legacy `PLAID_COST_PER_ITEM` is still read as fallback. |
 | `PLAID_COST_REFRESH_PER_CALL` | USD per `/api/plaid/refresh-balance` call. Default `0.12` |
 
-### Stripe — consumer
+### Paddle — consumer
+
+Paddle is the sole billing provider (Stripe removed 2026-06-16). Full env reference + behavior lives in [CLAUDE.md](CLAUDE.md) "Environment Variables".
 
 | Variable | Description |
 |---|---|
-| `STRIPE_SECRET_KEY` | `sk_live_…` or `sk_test_…` |
-| `STRIPE_PUBLISHABLE_KEY` | `pk_live_…` or `pk_test_…` |
-| `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` | Only if loading Stripe.js client-side directly |
-| `STRIPE_WEBHOOK_SECRET` | `whsec_…` — verifies `/api/webhooks/stripe` |
-| `STRIPE_MONTHLY_PRICE_ID` | `price_…` for the $12/mo consumer plan |
-| `STRIPE_ANNUAL_PRICE_ID` | `price_…` for the $120/yr consumer plan |
+| `PADDLE_API_KEY` | Bearer token for the Paddle Billing REST API |
+| `PADDLE_ENV` | `sandbox` (default) or `production` |
+| `PADDLE_WEBHOOK_SECRET` | Notification-destination secret — verifies the `Paddle-Signature` HMAC on `/api/webhooks/paddle` |
+| `PADDLE_CLIENT_TOKEN` | Public client-side token for Paddle.js (checkout overlay + Retain) |
+| `PADDLE_MONTHLY_PRICE_ID` | `pri_…` consumer Base monthly ($9.99/mo) |
+| `PADDLE_ANNUAL_PRICE_ID` | `pri_…` consumer Base annual ($99/yr) |
+| `PADDLE_PLUS_MONTHLY_PRICE_ID` | `pri_…` Compound Plus monthly ($16.99/mo) |
+| `PADDLE_PLUS_ANNUAL_PRICE_ID` | `pri_…` Compound Plus annual ($169/yr) |
 
-### Stripe — coach platform
+### Paddle — coach platform
 
 | Variable | Description |
 |---|---|
-| `STRIPE_COACH_STARTER_PRICE_ID` | `price_…` for $79/mo, 10-client plan (10 sponsored seats included) |
-| `STRIPE_COACH_GROWTH_PRICE_ID` | `price_…` for $159/mo, 30-client plan (30 sponsored seats included) |
-| `STRIPE_COACH_PRO_PRICE_ID` | `price_…` for $299/mo, unlimited (50 sponsored seats included) |
-| `STRIPE_COACH_SEAT_PRICE_ID` | `price_…` for the $10/seat/mo sponsored-seat overage add-on |
+| `PADDLE_COACH_STARTER_PRICE_ID` | `pri_…` for $79/mo, 10-client plan (10 sponsored seats included) |
+| `PADDLE_COACH_GROWTH_PRICE_ID` | `pri_…` for $159/mo, 30-client plan (30 sponsored seats included) |
+| `PADDLE_COACH_PRO_PRICE_ID` | `pri_…` for $299/mo, unlimited (50 sponsored seats included) |
+| `PADDLE_COACH_SEAT_PRICE_ID` | `pri_…` for the $10/seat/mo sponsored-seat overage add-on |
 
 ### Email + tracking
 
@@ -134,16 +138,15 @@ Every variable the app reads is validated by Zod at startup ([schemas/env.ts](sc
 | `RESEND_FROM_EMAIL` | Sender domain. Defaults to `noreply@makeitcompound.com`. |
 | `RESEND_WEBHOOK_SECRET` | `whsec_…` from Resend webhook config. Required for `/api/webhooks/resend` to accept events — without it the route returns 404. |
 
-### Shared secrets — cron + edge function triggers
+### Shared secrets — cron + job triggers
 
 Generate each with `openssl rand -hex 32`. All optional in dev; required in production for the corresponding feature.
 
 | Variable | Used by |
 |---|---|
 | `HEALTH_CHECK_SECRET` | Bearer for `/api/health`. Mirror to GitHub Actions repo secret of the same name. |
-| `JOBS_TRIGGER_SECRET` | Bearer for `/api/jobs/*` cron triggers. |
-| `RETENTION_TRIGGER_SECRET` | Bearer for `nightly-retention` edge function. |
-| `COST_MONITOR_TRIGGER_SECRET` | Bearer for `daily-cost-monitor` edge function. |
+| `JOBS_TRIGGER_SECRET` | Bearer for `/api/jobs/*` reconciliation triggers (set on both workers). |
+| `COST_MONITOR_TRIGGER_SECRET` | Bearer for the daily cost-monitor cron path. |
 
 ### Admin + alerting
 
@@ -215,8 +218,6 @@ Jest config splits between Node and jsdom by file pattern (see `jest.config.ts`)
 
 CI runs `tsc + lint + test + build` on every PR via [`.github/workflows/ci.yml`](.github/workflows/ci.yml). The build placeholder env vars in that file satisfy the Zod schema's required group so the build can complete without a real Supabase project.
 
-**Current count:** 40 test suites, 479+ tests.
-
 ---
 
 ## Deployment
@@ -255,11 +256,14 @@ nullable) so old reads don't break mid-deploy. Detail:
   breaks something, add a new forward migration that undoes only the broken part.
 
 See [RUNBOOK.md](RUNBOOK.md) for the full rollback procedure including correlated
-config in Stripe + Resend.
+config in Paddle + Resend.
 
 ### Go-live checklist
 
-A separate document — [`GO_LIVE.md`](GO_LIVE.md) — covers the one-time tasks that have to happen **before** the first real user signs up: creating the 5 Stripe products, generating the trigger secrets, scheduling the edge functions, DNS for Resend deliverability, etc. Run through it once.
+The one-time tasks that have to happen **before** the first real user signs up —
+creating the Paddle products + price IDs, generating the trigger secrets, setting
+secrets on both workers, DNS for Resend deliverability, flipping `SIGNUPS_ENABLED`
+— live in the **Pre-Deployment Checklist** in [CLAUDE.md](CLAUDE.md). Run through it once.
 
 ---
 
@@ -287,15 +291,12 @@ lib/
 ├── notifications.ts          In-app notifications + bell
 ├── encryption.ts             AES-256-GCM field-level
 ├── audit.ts                  Audit log writer
-├── stripe.ts                 Stripe SDK + price-id classification
+├── billing/                  Provider abstraction (getBillingProvider) + Paddle impl + webhook parsing
 └── …
 
-supabase/
-├── migrations/               0000 … 0032
-├── functions/
-│   ├── nightly-retention/    Edge function (Deno)
-│   └── daily-cost-monitor/   Edge function (Deno)
-└── types.ts                  Hand-maintained schema types
+src/
+├── db/migrations/            Cloudflare D1 migrations (0001_… upward, one per file)
+└── workers/                  Consumer worker: queue consumers (queue-consumer.ts) + cron/ (daily, cost-alerts, monthly-report, …)
 
 components/                   Shared React components
 schemas/                      Zod validators (env + domain)
@@ -318,11 +319,11 @@ __tests__/                    Jest test suites
 
 ## Documentation
 
-- **[ARCHITECTURE.md](ARCHITECTURE.md)** — system topology, data flow, auth flow, webhook flow.
+- **[docs/app-overview.md](docs/app-overview.md)** — the whole-app front door: zones, every UI surface, flows.
+- **[specs/](specs/)** — per-domain behavioral contracts (invariants, data model, flows). [specs/00-architecture.md](specs/00-architecture.md) covers system topology, data flow, auth flow, webhook flow.
 - **[SECURITY.md](SECURITY.md)** — security posture, encryption, explicit `user_id` scoping (D1 has no RLS), incident response, key rotation.
 - **[RUNBOOK.md](RUNBOOK.md)** — ops procedures (outages, rollbacks, manual triggers, user deletion).
-- **[GO_LIVE.md](GO_LIVE.md)** — one-time production go-live checklist.
-- **[CLAUDE.md](CLAUDE.md)** — long-form context for AI-assisted coding sessions.
+- **[CLAUDE.md](CLAUDE.md)** — operational playbook (deploy procedure, env vars, active contracts, pre-deployment checklist).
 
 ---
 

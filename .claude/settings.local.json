@@ -1,28 +1,8 @@
 {
   "env": {
-    "MAX_THINKING_TOKENS": "10000",
-    "CLAUDE_CODE_EFFORT_LEVEL": "medium"
+    "MAX_THINKING_TOKENS": "10000"
   },
   "permissions": {
-    "defaultMode": "bypassPermissions",
-    "allow": [
-      "Bash",
-      "PowerShell",
-      "Edit",
-      "Write",
-      "Bash(npm run *)",
-      "Bash(curl -s -o /dev/null -w \"%{http_code}\" http://localhost:3000)",
-      "PowerShell(Start-Process msedge \"http://localhost:3000\" ; Start-Sleep -Seconds 3)",
-      "PowerShell(Get-ChildItem \"C:\\\\make-it-compound\\\\node_modules\\\\next-sanity\" -Name \"package.json\" | ForEach-Object { Get-Content \"C:\\\\make-it-compound\\\\node_modules\\\\next-sanity\\\\package.json\" | ConvertFrom-Json | Select-Object -ExpandProperty dependencies })",
-      "Bash(npx tsc *)",
-      "Bash(npm list *)",
-      "Bash(npm outdated *)",
-      "Bash(npm install *)",
-      "Bash(Get-ChildItem -Path c:\\\\make-it-compound -Recurse -Directory -Depth 2)",
-      "Bash(Select-Object -ExpandProperty FullName)",
-      "Bash(Sort-Object)",
-      "Bash(xargs grep -l \"blur\")",
-      "Bash(xargs grep -l \"Image\")"
-    ]
+    "defaultMode": "bypassPermissions"
   }
 }

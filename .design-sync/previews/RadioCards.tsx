@@ -29,8 +29,8 @@ export function TwoColumn() {
         columns={2}
         onChange={noop}
         options={[
-          { value: "monthly", title: "Monthly", description: "$12 / mo" },
-          { value: "annual", title: "Annual", description: "$120 / yr — 2 months free" },
+          { value: "monthly", title: "Monthly", description: "$9.99 / mo" },
+          { value: "annual", title: "Annual", description: "$99 / yr — save ~17%" },
         ]}
       />
     </div>

@@ -244,7 +244,7 @@ export async function POST(req: NextRequest) {
         const n = raw ? Number(raw) : NaN;
         // Default 20 ≈ the per-household Plaid breakeven. At ~$0.49/account/mo
         // (0.30 base + 0.15 recurring, ~0.20 blended for the investment slice)
-        // against ~$10.90 net per $12 sub, ~20 accounts is where a household
+        // against the net revenue of a single sub ($9.99/mo Base), ~20 accounts is where a household
         // stops being profitable. The cap is an ABUSE/runaway backstop set at
         // breakeven, so the worst case is ~break-even, never a loss — the real
         // fix for large legitimate households is per-seat household pricing.

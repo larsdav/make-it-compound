@@ -70,8 +70,8 @@ deletion fully erases a user; bank disconnection erases that bank's data.
   `__tests__/lib/lifecycle/deletion.test.ts` pin both lists.
 - **Bank disconnection erases that bank's data.** Revoke the Plaid token, delete
   associated transactions + account records, audit-log it.
-- **Transactions hot window is 24 months in D1; older rows live in R2** as NDJSON
-  at `archives/transactions/<userId>/<YYYY-MM>.ndjson`, with permanent
+- **Transactions hot window is 24 months in D1; older rows live in R2** as gzipped
+  NDJSON at `archives/transactions/<userId>/<YYYY-MM>.ndjson.gz`, with permanent
   `transaction_monthly_summary` aggregates kept in D1 forever.
 - **R2 objects are never auto-deleted by the app.** If 7-year compliance retention
   is needed, configure an R2 bucket lifecycle policy in the Cloudflare dashboard —

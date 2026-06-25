@@ -13,17 +13,18 @@ are the secondary self-serve path.
   for the other. Forbidden: "Make It Compound App", "The Compound App",
   "MIC Compound".
 - **The home page section order is fixed** (coach-first, as of 2026-05-25):
-  1. Hero — "Your clients' real numbers — live, in one dashboard." CTA `Apply to
-     Join` (→ `/coaches/apply`), secondary `See How It Works`
+  1. Hero — "Your Clients' Real Numbers — Live, in One Dashboard." CTA `Apply
+     as a Coach` (→ `/coaches/apply`), secondary `See a Live Client Dashboard →`
+     (→ `/coaches/demo`)
   2. Social proof bar
   3. Problem (coach POV)
   4. How It Works (`#how-it-works`)
   5. Feature split (coach green card primary + client white card secondary)
   6. Security
   7. Pricing — three coach tiers (`#pricing`)
-  8. Individuals (secondary) — Base vs Plus two-card trial CTA
-  9. FAQ (9 Q, accordion, collapsed)
-  10. Final CTA
+  8. FAQ (9 Q, accordion, collapsed)
+  9. Final CTA
+  10. Individuals (secondary) — Base vs Plus two-card trial CTA
 - **Pricing has one source of truth per audience.** Coach tiers + caps:
   `lib/coach/plans.ts` (`COACH_PLANS`, re-exported as `COACH_TIERS`). Consumer
   display: `app/(main)/_home/pricing-constants.ts` (`PRICE_MONTHLY_USD`,

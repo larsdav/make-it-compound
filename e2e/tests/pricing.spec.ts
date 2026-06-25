@@ -3,7 +3,7 @@
  *
  * Coach prices appear on three separate pages (home, /pricing, /for-coaches).
  * These tests pin the exact dollar amounts so a copy-edit divergence from the
- * Stripe price IDs is caught before it reaches production.
+ * Paddle price IDs is caught before it reaches production.
  *
  * Source of truth for amounts:
  *   - Coach tiers:     $79 (Starter), $159 (Growth), $299 (Pro)  — from lib/coach/plans.ts

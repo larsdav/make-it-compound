@@ -49,7 +49,9 @@ production-audit, runbook (disaster recovery — root `RUNBOOK.md` is routine op
 scale-roadmap, test-coverage-analysis, workflows), plus `README.md`, `RUNBOOK.md`,
 `SECURITY.md`. **New devs start with [docs/app-overview.md](docs/app-overview.md)**
 — the whole-app front door (zones, every UI surface, flows) that links into the
-specs.
+specs. For the engineering deep-dive (system diagram, infrastructure/bindings/crons,
+request lifecycle, full data model, both clients, end-to-end sequence diagrams) see
+**[docs/architecture/](docs/architecture/)**.
 
 ---
 
@@ -98,32 +100,22 @@ Off-white `#F4FAF6`.
   variants: `logo-horizontal.svg` on light, `logo-horizontal-reversed.svg` on
   dark — never tint/filter a logo.
 
-## Mobile app (rebuilt 2026-06-09/10 — Sessions 1–5 COMPLETE, full web parity)
+## Mobile (`mobile/` — full web parity, rebuilt 2026-06-09/10)
 
-The previous client at `apps/mobile/` was **deleted and replaced** by a
-greenfield rebuild at **`mobile/`** (Expo SDK 54) plus **`packages/shared`**
-(types/schemas/utils shared web↔mobile). The old app is recoverable from git
-history before the 2026-06-09 working tree if ever needed. Build state, API
-inventory, and binding architecture decisions:
-[mobile/docs/session-handoff.md](mobile/docs/session-handoff.md) — read it
-before any mobile work. Five build sessions are done: Session 1 =
-foundation/auth, Session 2 = consumer screens + push, Session 3 = coach zone
-+ vitest suite + App Store docs, Sessions 4–5 (2026-06-10 evening) = **full
-web parity** (goals/debts CRUD + cover sheet + rollover callouts, bills/
-forecast/analytics/taxes/ask/calculator/reports/net-worth/subscriptions/
-notifications screens, bearer step-up auth + MFA enrollment + recovery codes
-+ session management, avatar upload, household management, coach action
-items/goal proposals/cadence/session brief/PDF exports, realtime
-invalidation socket).
-[mobile/docs/web-parity-gaps.md](mobile/docs/web-parity-gaps.md) now lists
-only deliberate web-only non-goals with rationale.
+Greenfield Expo SDK 54 rebuild at **`mobile/`** + **`packages/shared`**
+(types/schemas/utils shared web↔mobile) — replaced the deleted `apps/mobile/`
+(recoverable from pre-2026-06-09 git history). It has **full web parity**;
+deliberate web-only non-goals live in
+[mobile/docs/web-parity-gaps.md](mobile/docs/web-parity-gaps.md). **Read
+[mobile/docs/session-handoff.md](mobile/docs/session-handoff.md) before any
+mobile work** (build state, API inventory, binding architecture).
 
-**Stack:** Expo SDK 54 · expo-router v6 (typed routes) · NativeWind v4
-(Tailwind **3** config mirroring the `app/globals.css` brand tokens) ·
-Reanimated v4 · TanStack Query 5 · Zustand 5 · supabase-js on
-expo-secure-store. Auth = magic link via `signInWithOtp` + deep link
-`compound://auth/verify` + TOTP MFA; every API call sends
-`Authorization: Bearer <access token>` (resolved by `lib/auth/api-user.ts`).
+**Stack:** Expo SDK 54 (managed/CNG) · expo-router v6 (typed routes) ·
+NativeWind v4 on a **Tailwind-3** config (mirrors `app/globals.css` brand
+tokens) · Reanimated v4 · TanStack Query 5 · Zustand 5 · React Hook Form + Zod
+· @sentry/react-native · supabase-js on expo-secure-store. Auth = magic link
+(`signInWithOtp`) + deep link `compound://auth/verify` + TOTP MFA; every API
+call sends `Authorization: Bearer <token>` (resolved by `lib/auth/api-user.ts`).
 
 **Install/build gotchas (hard-won, do not regress):**
 - `mobile/` is **NOT an npm workspace** — own `node_modules` + lockfile
@@ -141,14 +133,7 @@ expo-secure-store. Auth = magic link via `signInWithOtp` + deep link
   jest (`npx jest packages/shared`); mobile verification is
   `cd mobile && npx tsc --noEmit && npx vitest run && npx expo export --platform ios`.
 
-## Mobile Development (rules for any work in `mobile/`)
-
-**Stack:** Expo SDK 54 (managed/CNG workflow) · expo-router v6 (typed routes)
-· NativeWind v4 on a Tailwind-3 config · Reanimated v4 · TanStack Query 5 ·
-Zustand 5 · React Hook Form + Zod · @sentry/react-native.
-
-**Location:** `mobile/` — sibling to the Next.js `app/` and `packages/shared`.
-NOT an npm workspace (own `node_modules` + lockfile; see gotchas above).
+### Mobile Development rules (any work in `mobile/`)
 
 - **Shared types:** wire types live in root `schemas/api/responses.ts` and are
   re-exported through `packages/shared` — import from `@compound/shared`;
@@ -393,487 +378,159 @@ with an error — add the comment before running. Files already recorded in
 Live, must-follow rules. The full behavioral context for each is in the linked
 spec; these are the short enforce-in-review versions kept in always-on context.
 
-**Active contracts (enforce in review):**
-- **Billing-provider abstraction.** All processor interaction goes through
-  `getBillingProvider()` ([lib/billing](lib/billing)) — the outbound SDK surface
-  (checkout, portal, cancel, pause/resume, seat-overage) AND inbound webhook
-  parsing (`provider.parseWebhook` → `CanonicalBillingEvent`). New billing code
-  MUST call the provider, never reach for a processor SDK directly.
-  **Paddle is the SOLE provider (Stripe was removed 2026-06-16** — `lib/stripe.ts`
-  is gone, the `stripe` npm dep is gone, and `getBillingProvider()` THROWS on a
-  stale `BILLING_PROVIDER=stripe` rather than silently mis-billing). The
-  `BillingProvider` interface is retained so a future second processor is a
-  drop-in implementation, not a codebase-wide rewrite. The Paddle provider
-  ([lib/billing/providers/paddle.ts](lib/billing/providers/paddle.ts)) is built to
-  documented Paddle Billing shapes but UNVERIFIED against a live account — the
-  prod cutover (live secrets + Default Payment Link config + sandbox end-to-end
-  verification) is a gated follow-up; see
-  [docs/billing-provider-paddle-findings.md](docs/billing-provider-paddle-findings.md).
-  The single-writer invariant is unchanged: the webhook (`/api/webhooks/paddle`)
-  is still the only thing that writes `subscriptions`/`coach_subscriptions` (ref
-  columns stay named `billing_*_ref` — opaque provider ids, deliberately not
-  renamed). (Detail: [specs/subscriptions-and-billing.md](specs/subscriptions-and-billing.md).)
-- **Profile-cache invalidation.** The middleware serves the per-request profile
-  row from KV (`profile:<userId>`, 300s, in [lib/subscription.ts](lib/subscription.ts)).
-  Any new code path that writes a cached profile column — `role`,
-  `onboarding_completed_at`, `deletion_scheduled_at`, `full_name`,
-  `preferred_timezone`, `avatar_r2_key`, `household_id` — MUST call
-  `invalidateProfileCache(env.KV_CACHE, userId)`. Gate columns (`role`,
-  onboarding/deletion) are correctness-critical; cosmetic columns tolerate the
-  5-min TTL but should still bust. (Detail: [specs/auth-and-sessions.md](specs/auth-and-sessions.md).)
-- **Category-cache invalidation.** After any create/update/delete/archive of a
-  category, call `invalidateCategoriesForUser(userId, env)` (KV `categories:<userId>:v4`,
-  in [lib/categories-cache.ts](lib/categories-cache.ts)).
-- **Archived categories resolve, never offer (2026-06-12).** The categories
-  cache (v4) INCLUDES archived rows: id→name/icon resolution for historical
-  transactions must keep working after an archive, or every old transaction
-  in that category renders "Uncategorized" (the 2026-06-12 incident). Surfaces
-  that OFFER categories (pickers, budget add, AI prompt lists, NEW-transaction
-  AI/rule candidate queries) filter to active via `pickerCategories()` /
-  `getActiveCategoriesForScope()` (web) or `!c.archivedAt` (mobile). Never
-  build an id-lookup map from an active-only list.
-- **Dashboard-aggregate cache invalidation.** The dashboard's 6-month cash-flow
-  trend + prior-3-month category spend are KV-cached (household-scoped,
-  month-keyed, 6h TTL, in [lib/dashboard-agg-cache.ts](lib/dashboard-agg-cache.ts))
-  and read by [app/(app)/app/page.tsx](app/(app)/app/page.tsx). Any path that
-  adds/edits/deletes/recategorizes/splits a transaction (incl. a Plaid sync that
-  lands new/changed rows) MUST bust them. They're folded into
-  `invalidateRecurringCaches(userId, env)` ([lib/recurring.ts](lib/recurring.ts)),
-  so that one call busts both — every transaction-write web Server Action + the
-  Plaid sync/backfill paths already do. Convention (matches the recurring
-  caches): web actions bust eagerly; the mobile `/api/*` mutation path relies on
-  the 6h TTL.
-- **Wealth-building cache invalidation.** The "money moved toward your future"
-  rollup (saving + investing `flow_role` transfers) is KV-cached (household-
-  scoped, 1h TTL, in [lib/wealth-building.ts](lib/wealth-building.ts)), read by
-  the dashboard + `/api/wealth-building`. A transaction write busts it via
-  `invalidateRecurringCaches` (folded in); a category `flow_role` change busts it
-  via `invalidateCategoriesForUser` (folded in) — so the same two helpers you
-  already call for those mutations cover it.
-- **Sponsored-seat coverage (2026-06-12).** Coach plans include sponsored
-  client seats (10/30/50; overage $10/seat via `PADDLE_COACH_SEAT_PRICE_ID`).
-  `sponsored_seats` (compound-core, migration 0100) is a THIRD gate source in
-  `gateForApp` (after coach + household bundles) with a 14-day grace after
-  revoke/lapse. Every sponsorship status change MUST call
-  `invalidateGateCache(env.KV_CACHE, clientUserId)`; coach-sub status changes
-  must also call `invalidateSponsoredClientGates(coachId)` (the billing webhook
-  does). Rows are never deleted (revoke/lapse stamp `ended_at`); within the
-  included allotment the billing provider is never touched — only overage syncs a seat-item
-  quantity (`syncSeatOverage`). Stable codes in `SPONSORSHIP_ERROR_CODES` —
-  never rename. Detail: [specs/subscriptions-and-billing.md](specs/subscriptions-and-billing.md)
-  §Sponsored seats.
-- **Coach-directory cache invalidation.** GET `/api/coaches/directory` results are
-  KV-cached shared across users (non-personalized payload, ~10min, keyed by
-  specialty/cursor/limit, in [lib/coach/directory-cache.ts](lib/coach/directory-cache.ts)).
-  Call `invalidateCoachDirectoryCache(env)` after any change to directory
-  eligibility — application approval + `is_accepting_clients` toggle already do.
-- **AI opt-out flag.** `profiles.ai_opt_out` (migration 0090) backs the Privacy
-  Policy's "opt out of AI processing" right. Any NEW AI surface that puts a
-  user's transaction/budget data into a prompt or embedding MUST check
-  `isAiOptedOut` ([lib/ai/opt-out.ts](lib/ai/opt-out.ts)) and serve its
-  deterministic fallback. Gate map + rationale: [specs/ai-features.md](specs/ai-features.md).
-  Admin toggles it from `/admin/users` (audited).
-- **API error shape.** All NEW `/api/*` routes MUST return `{ error, code?, issues? }`
-  via the `apiError()` helper in `lib/api-error.ts`. The wire shape is pinned
-  by `apiErrorResponseSchema` in [lib/api/errors.ts](lib/api/errors.ts) (Gap 7),
-  which also holds the stable method-system + household-invite code constants —
-  codes are part of the mobile contract, never rename one. Migration of the legacy
-  routes is incremental — convert as you touch them (14 remain as of 2026-06-09;
-  see docs/codebase-audit-2026-06-09.md §1.4 — webhooks/beacons stay bespoke).
-- **Method-system error states (Gap 7).** Shared error UI lives in
-  `components/errors/` (MethodNotSetError, AIUnavailableCard,
-  SetupIncompleteSection, HouseholdInviteError, CoachManagedMethod,
-  TemplateUnavailable, SetupExpired) — plain-English headline, clear next
-  action, never a stack trace or code slug. Sentry grouping for AI/method
-  failures is per-METHOD via the `fingerprint: string[]` log field
-  (`['ai_summary_failure', method]`, `['method_not_implemented', method]`,
-  `['ai_confidence_degradation', method]`). Full state→UI→Sentry table:
-  [specs/budget-methods.md](specs/budget-methods.md) §Error states.
-- **User-facing error copy lives in [lib/errors/messages.ts](lib/errors/messages.ts).**
-  Never return a raw provider/D1 error (`err.message`) or a code slug
-  (`insert_failed`) to a user — log the detail, return a constant. Messages
-  follow *what happened → what it means → what to do*. Inventory:
-  docs/error-inventory-2026-06-09.md. (Plaid-code-specific copy stays in the
-  `USER_MESSAGES` map in `lib/plaid.ts`.)
-- **Product analytics via `track()` ([lib/analytics/track.ts](lib/analytics/track.ts)).**
-  New meaningful user actions get a `CompoundEvent` + a `track()` call at the
-  shared seam (lib helper where both web action + REST mirror pass through).
-  Never await it; never include PII (email/name/IP/merchant). Blob slots
-  blob1–blob4 are position-frozen (dashboards query them); new dimensions are
-  APPENDED (planTier = blob5). Event→call-site map: docs/product-analytics.md.
-  **Method-aware events** (dotted names, e.g. `onboarding.method_selected`) go
-  through `trackEvent()` in [lib/analytics/events.ts](lib/analytics/events.ts)
-  (Zod-validated payloads) — never through `track()` directly; free-text user
-  content (fund/group names) is allowlisted against the presets in
-  `lib/budget-methods/defaults.ts` or sent as `"custom"`. Dashboard SQL
-  builders: `lib/analytics/queries.ts`.
-- **`category.kind` vs `flow_role`.** `kind` ('expense'|'income'|'transfer'|'reward'|'interest')
-  is the cash-flow axis every savings-rate / safe-to-spend / cash-flow aggregate
-  keys off via `transferExclusionClause`. `flow_role` ('saving'|'investing'|'debt_paydown'|null)
-  is an orthogonal reporting tag NO aggregate reads. A category that moves money
-  toward saving/investing MUST be `kind='transfer'` AND may carry a `flow_role` —
-  setting `flow_role` without `kind='transfer'` makes savings-rate double-count it
-  as spending (the migration-0060 bug). (Detail: [specs/transactions-and-categorization.md](specs/transactions-and-categorization.md).)
-- **Budget methods are first-class.** Never assume the three-bucket method.
-  Method-specific fields go in the `method_data` JSON column on
-  `budget_setup`; queryable shared concepts (sinking funds, fixed bills,
-  zero-based categories) get their own tables. Client-facing copy is
-  methodology-neutral by default (method-internal terms are fine inside that
-  method's own flows), and the trademarked name "Plan Ahead Method"
-  (Financial Coach Academy) NEVER appears in client-facing UI or email —
-  coach outreach materials only. The three-bucket palette (teal = fixed,
-  amber = day-to-day, coral = sinking funds) is that method's own — don't
-  reuse it elsewhere. Sprint 2 rules (detail: [specs/budget-methods.md](specs/budget-methods.md)):
-  - **Method resolution is centralized.** Always use
-    `resolveClientBudgetMethod` ([lib/budget-methods/resolve.ts](lib/budget-methods/resolve.ts)).
-    Never query `budget_setup.budget_method` directly from feature code —
-    the resolved method considers coach overrides
-    (`coach_connections.budget_method` → own setup row → coach default).
-  - **Income resolution is centralized (2026-06-12).** Every method's
-    effective monthly income resolves at READ time
-    ([lib/budget-methods/income.ts](lib/budget-methods/income.ts)): the
-    declared profile take-home (`profiles.monthly_income_cents`,
-    household-SUMMED across members) wins over
-    `budget_setup.monthly_income_cents`. `dbGetBudgetSetup` (and the coach
-    roster batch read) apply the overlay — `BudgetSetupRow.monthlyIncomeCents`
-    is always the EFFECTIVE income, `incomeSource` says which won, and the
-    income-derived method_data views (PYF target/available-to-spend,
-    envelope unfunded) are recomputed in it. Never read
-    `budget_setup.monthly_income_cents` raw from feature code, and never
-    write an overlaid value back. When `incomeSource === 'profile'` the
-    budget income editors render read-only (PATCH
-    /api/settings/budget/income → 409 `income_synced`) — income is edited
-    on the profile. Detail: [specs/budget-methods.md](specs/budget-methods.md)
-    §Invariants → Income resolution.
-  - **Pages frame around the method via `getMethodPageContext` / `framedMethod`**
-    ([lib/budget-methods/page-context.ts](lib/budget-methods/page-context.ts))
-    — budget, transactions, ask, reports, analytics, forecast, goals, bills,
-    settings all render method-aware (2026-06-12; full surface table:
-    [specs/budget-methods.md](specs/budget-methods.md) §Method-aware page
-    surfaces). Framing applies to COMPLETED setups only and is best-effort
-    (failure → generic page). The PYF budget page REPLACES the envelope UI;
-    envelope math itself never changes (threshold-alert mirror). New
-    method-framing wire fields are always `.optional()`.
-  - **A household shares ONE budget (Gap 2).** Budget-method surfaces resolve
-    WHOSE budget the viewer sees via `getBudgetView` / `getBudgetOwnerId`
-    ([lib/budget-methods/household.ts](lib/budget-methods/household.ts))
-    BEFORE reading `budget_setup` or method tables — a household member
-    without their own active setup follows the owner's budget ("partner
-    view"). Partner view is read-plus-categorize: mapping writes persist
-    under the OWNER's user_id; method-defining writes (method change,
-    onboarding, targets) are owner-only — guard new write routes with
-    `requireBudgetOwner` (403, stable code `owner_only`). Coaches see one
-    client card per household; `household_partner_of_client` blocks
-    duplicate invites. Detail: [specs/budget-methods.md](specs/budget-methods.md).
-  - **Coach default method change does NOT cascade.** Existing clients keep
-    their assigned method; only new invites (which snapshot
-    `coach_settings` into `client_invitations`) and new direct signups
-    inherit the change.
-  - **Method-aware dashboard components live in
-    `components/dashboard/[method]/`.** New methods add a folder and
-    register where the dashboard branches — no method-specific logic in
-    shared components.
-  - **Workers AI prompts are versioned per method** (zero-based:
-    `lib/budget-methods/zero-based/prompts.ts`). One template file per
-    method — never a mega-prompt that branches inside.
-  - **AI mapping confidence threshold is 0.7** (zero-based categories AND
-    50/30/20 buckets) — below it transactions stay uncategorized for manual
-    review; at/above it they're written as `source='ai'` so coaches can
-    spot model-assigned rows. Manual always wins.
-  - **Manual mapping assigns learn a merchant rule** (migration 0097,
-    `method_mapping_rules`, all four mapping-based methods): the
-    `/api/<method>/mappings` POST upserts a rule (last-write-wins) and
-    back-applies it CURRENT-MONTH only; every `mapUnmapped*` replays rules
-    BEFORE the AI batch as `source='rule'` (no model — runs even for
-    AI-opted-out users). A rule whose target is soft-deleted/archived is a
-    non-match that falls through to AI — never auto-deleted, never
-    auto-healed. Detail: [specs/budget-methods.md](specs/budget-methods.md)
-    §Mapping rules.
-  - **"Everything-store" merchants never auto-map (migration 0105,
-    2026-06-18).** Amazon/eBay/Etsy/Walmart/Target (default
-    `isMultiCategoryRetailer` in [lib/merchants/variable-spend.ts](lib/merchants/variable-spend.ts))
-    sell across too many categories for any single target to be right, so
-    they're EXCLUDED from auto-mapping: every `mapUnmapped*` filters them via
-    `partitionAbstained` before rules/links/AI, AND
-    `dbLearnMappingRuleAndBackApply` refuses to learn/back-apply for them — a
-    manual assign stays put but teaches nothing. Users override the list
-    per-merchant via `merchant_automap_overrides` (owner-scoped), resolved in
-    [lib/budget-methods/merchant-automap.ts](lib/budget-methods/merchant-automap.ts)
-    (`(defaults ∪ abstain) − auto`); managed at Settings → Auto-Categorization
-    (web + mobile). The LEDGER-category learner
-    [dbLearnCategoryRuleAndBackApply](lib/mutations/category-rule-learn.ts)
-    also refuses a blanket `category_rule` for the hardcoded everything-store
-    list (returns `false`; web hides the "Apply to all" offer, mobile copy says
-    variety stores are skipped) — but that path keys off the DEFAULT list only,
-    not the per-user override table (which governs the budget-bucket layer).
-    Detail: [specs/budget-methods.md](specs/budget-methods.md)
-    §Merchant auto-map overrides.
-  - **Category links are the single-dropdown unification** (migration 0098,
-    `method_category_links`): an EXPLICIT ledger-category→bucket link
-    (created only via the chip/card's post-assign "Always put <category> in
-    <bucket>" offer — never learned silently; a category is broader than a
-    merchant) makes a category pick also assign the bucket on BOTH
-    category-change write paths, and replays in `mapUnmapped*` after
-    merchant rules, before AI (`source='rule'`). Back-apply is
-    current-month, UNMAPPED-only. Detail:
-    [specs/budget-methods.md](specs/budget-methods.md) §Category links.
-  - **Feature flags for budget methods are GONE** (Sprint 5): the
-    `flag:budget_methodology_*` KV kill-switches were removed and all six
-    methods ship live. Do not add new feature flags for budget-method
-    features — use `coach_settings.allow_client_choice` and
-    `coach_connections.budget_method` for access control where needed.
+**Active contracts (enforce in review).** One line each; full behavioral context
+in the linked spec.
 
-  Sprint 3 rules (detail: [specs/budget-methods.md](specs/budget-methods.md) +
-  [specs/ai-features.md](specs/ai-features.md)):
-  - **AI summaries live in `lib/ai/summaries/[method]/`.** Adding a method
-    means adding a folder with the four standard generators (session-prep,
-    spending-summary, anomaly-narration, re-engagement) and registering it
-    in `router.ts`. The router handles dispatch — feature code calls the
-    public API (`generateSessionPrep` / `generateSpendingSummary` /
-    `generateAnomalyNarration` / `generateReengagement` in
-    `lib/ai/summaries/index.ts`) only, never a method folder directly.
-  - **Output shapes are method-agnostic.** All session preps return
-    `SessionPrepOutput`, etc. Method-specific styling lives in the prompt,
-    not the type system.
-  - **Percentages are stored as integers.** Use `Math.round()` before
-    persisting; the 50/30/20 split must sum to exactly 100 (stable code
-    `percentages_invalid`). Float arithmetic at the API boundary is
-    forbidden.
-  - **$ amounts are derived from percentages at read time.** Don't cache
-    computed amounts in the database — recompute from
-    `monthly_income_cents` and the stored percentages
-    (`fiftyThirtyTwentyTargetCents`).
-  - **Method badge in AI-generated UI.** Any UI that displays AI-generated
-    summaries must show which method the summary is using (e.g. the
-    session-prep slide-over badge) — prevents coach confusion when
-    reviewing clients across methodologies.
-
-  Sprint 4 rules (custom coach-defined method — detail:
-  [specs/budget-methods.md](specs/budget-methods.md)):
-  - **Custom clients run on `template_snapshot`, never the live template.**
-    `custom_method_client_setup.template_snapshot` is a JSON copy taken at
-    setup time; coach template edits do NOT cascade to existing clients.
-    Per-client overrides (`POST .../custom-template-override`) rewrite that
-    client's snapshot only — the global template stays unchanged.
-  - **Color ramp changes DO cascade** — the one exception to the snapshot
-    rule. Color is purely visual, read live by bucket id
-    (`bucketsWithLiveColors`), and can't break categorization.
-  - **Custom buckets are archived, never deleted, once mapped or targeted
-    (Gap 11).** Soft-delete only; historical transaction mappings and client
-    targets must stay valid ("Archived bucket" label). Removing a bucket
-    clients actively use is a two-step confirm (409 `buckets_in_use` →
-    re-POST with `acknowledge_removals: true`).
-  - **Snapshot divergence is surfaced, never auto-healed (Gap 11).** Stale =
-    a template-origin snapshot bucket no longer active on the live template
-    (`lib/budget-methods/custom/snapshot-validation.ts`; override-added
-    buckets are never stale). Custom dashboard shows an informational banner
-    (`staleBucketCount`, never blocks); a custom restore needs `force: true`
-    after a 409 `stale_buckets`. No auto-remap, no auto-resnapshot.
-  - **Custom AI categorization is fully dynamic per client.** Prompts
-    include the snapshot buckets' names + descriptions + examples
-    (`lib/budget-methods/custom/prompts.ts`). Test with edge cases:
-    abstract names ("Joy fund"), no examples, non-English names.
-  - **Custom confidence threshold is 0.7 default, 0.8 when the bucket has
-    no example transactions** — compensates for the harder categorization
-    with less context. Near-misses are logged for threshold tuning.
-  - **Custom availability gates on the coach template:** an active coach
-    connection whose coach has an active template
-    (`coachHasActiveCustomTemplate` / `customAvailableForClient`) — the only
-    remaining availability gate now that the KV flags are gone.
-
-  Sprint 5 rules (customer-initiated method change — detail:
-  [specs/budget-methods.md](specs/budget-methods.md)):
-  - **Active setup = `budget_setup WHERE archived_at IS NULL AND
-    cancelled_at IS NULL`.** Every user-visible `budget_setup` read requires
-    BOTH filters (`cancelled_at` is the Gap-5 subscription-cancellation
-    stamp, migration 0092). One current row per user is enforced by a
-    partial unique index on `archived_at IS NULL` only — a cancelled row
-    deliberately keeps the slot, so SLOT-management writes (the upsert's
-    `ON CONFLICT(user_id) WHERE archived_at IS NULL`, method-change's
-    active-row lookup) filter on `archived_at` alone.
-  - **Method changes archive, never delete.** The `archived_at` +
-    `archived_reason` ('method_change' | 'coach_reset' | 'user_request' |
-    'abandoned') pattern is the only acceptable way to retire a setup. Hard
-    deletes on `budget_setup` are forbidden; the method's raw-data tables
-    (fixed_bills, sinking_funds, zero_based_categories, 50/30/20 categories,
-    custom snapshots, envelope_buckets + envelope_ledger, mappings) are never
-    touched by a change. Shared
-    orchestration: [lib/budget-methods/method-change.ts](lib/budget-methods/method-change.ts).
-  - **Returning to a method must keep transactions stuck to the structure
-    (2026-06-22).** A *fresh re-onboard* (user re-runs the onboarding screen
-    instead of restoring) hits the id-keyed clean-replaces
-    ([dbReplaceEnvelopes](lib/budget-methods/envelope/setup.ts) /
-    [dbReplaceZeroBasedCategories](lib/budget-methods/zero-based/setup.ts)),
-    which now **RECONCILE BY NAME** — a same-named bucket/category reuses its
-    existing id (soft-deleted rows revived) so mappings, envelope carries,
-    `method_mapping_rules`, and `method_category_links` stay bound; dropped
-    names are deleted and their dangling rules/links pruned in the same batch
-    (`pruneOrphanMappingTargetsStmts`). A blind delete+re-insert here was the
-    incident cause: regenerated ids orphaned every learned rule/link (target
-    pointed at the dead bucket → "dead target → AI fallthrough" → AI re-guessed
-    gas/electric → Entertainment). Pure planner + contract:
-    [lib/budget-methods/structure-reconcile.ts](lib/budget-methods/structure-reconcile.ts);
-    detail [specs/budget-methods.md](specs/budget-methods.md) §Returning to a
-    method. `fifty_thirty_twenty` (literal targets) + `custom` (template-stable
-    snapshot ids) are immune by construction — don't add reconcile to them.
-  - **Restore is an un-archive operation.** It clears `archived_at` on the
-    target row and soft-archives the current incomplete row as 'abandoned'.
-    No data migration, no re-onboarding. Only `archived_reason =
-    'method_change'` + completed setups are client-restorable — restoring a
-    'coach_reset' would bypass the coach's decision (403 `not_restorable`).
-    Setups archived **more than 12 months ago are expired** (Gap 7): no
-    restore offer, direct POST → 403 `setup_expired`, "start fresh" only.
-  - **`budget_method_history` is append-only.** Never update or delete its
-    rows — it is the complete record of every method change (and restore:
-    `from_method` NULL) for support and analytics.
-  - **Gap-period transactions need review after a restore.** Transactions
-    dated between the archive and the restore are mapped (if at all) under
-    the abandoned method's categories. They're flagged for review via the
-    `gap_review_from/to` marker in method_data (dismissible dashboard hint)
-    — never remapped automatically.
-
-  Sprint 6 rules (Pay Yourself First — detail:
-  [specs/budget-methods.md](specs/budget-methods.md)):
-  - **PYF has no transaction categories.** Never try to assign category
-    metadata to transactions for PYF users — the simplicity is intentional.
-    Vectorize metadata for PYF transactions has `bucketOrCategory: null`
-    (explicit case in [lib/budget-methods/mapping.ts](lib/budget-methods/mapping.ts)).
-    Corollary: any per-CATEGORY system surface must method-gate PYF out, or
-    it names a category the user can't see. The post-sync spending-anomaly
-    detector ([lib/anomaly-spending.ts](lib/anomaly-spending.ts)) skips PYF
-    entirely (same `framedMethod` gate as threshold-alerts; PYF's spending
-    heads-up is its available-to-spend pace alert) — was a method-blind gap
-    that emailed PYF users "Gym is up 268%" until 2026-06-22.
-  - **Savings transfer detection is best-effort.** Never treat a
-    non-detected transfer as confirmed missing. The copy is "not yet
-    recorded", not "not done" — the client may save to an unconnected
-    account; no connected savings account is the distinct 'untrackable'
-    state ("status unknown").
-  - **PYF is the on-ramp method.** The 60-day upgrade prompt (KV
-    `pyf_upgrade_prompt_dismissed:<userId>`, dismiss is forever) and the
-    `pyf.method_upgraded` event are the key signals for validating the
-    graduation thesis. Don't remove them without discussion.
-  - **Available-to-spend is always `income − savings_target_cents`.** Never
-    subtract anything else from it — no bills, no fixed expenses; that would
-    change the method's character. If a client asks why their fixed bills
-    aren't subtracted: that's the method — savings come out first, bills
-    come out of the "available" amount, and that's fine. Both derived
-    `method_data` values (`savings_target_cents`,
-    `available_to_spend_cents`) are RECOMPUTED on every save — never trust
-    a stale derived value.
-
-  Sprint 7 rules (Envelope — detail:
-  [specs/budget-methods.md](specs/budget-methods.md) §Envelope):
-  - **Negative carry rolls forward — strict semantics.** An overspent
-    envelope starts the next month in the hole (`carry_in_cents` may be
-    negative). No floor-at-zero softening, ever — it would destroy the
-    method's disciplinary signal.
-  - **`carry_out` is never stored.** Always derived: `funded + carry_in −
-    netSpend(month)` from live mapped transactions (refunds netted,
-    transfer-excluded). Never persist a computed envelope balance anywhere.
-  - **The month roll is lazy — there is NO cron.** `ensureEnvelopeMonth`
-    ([lib/budget-methods/envelope/setup.ts](lib/budget-methods/envelope/setup.ts))
-    materializes `envelope_ledger` rows on first read of a month
-    (INSERT OR IGNORE, race-safe), walking back ≤12 months; `carry_in` is a
-    snapshot NEVER recomputed after roll (back-dated edits don't ripple —
-    surfaced, never auto-healed). Funding edits affect FUTURE months only.
-  - **Envelopes are soft-deleted post-setup** (`deleted_at`); the onboarding
-    clean-replace (which drops ledger + mappings) is rejected with 409
-    `already_complete` once the setup is complete.
-  - **Adding a method to `BUDGET_METHODS` now requires a CHECK rebuild
-    migration** — migration 0095 rebuilt budget_setup / coach_settings /
-    coach_profiles to widen the budget_method CHECKs (and retroactively fixed
-    the Sprint-6 gap where 'pay_yourself_first' was never added to any CHECK,
-    making PYF setup INSERTs fail at the DB level).
-
-  Gap 13 rules (post-setup target edits — inline ON the method dashboards on
-  /app/budget via their `canEdit` prop: per-line edit/delete + an add
-  affordance at the top of each list; owner-only, and only on /app/budget —
-  the home-page renders stay read-only. The income card + partner/custom
-  notices remain in `components/budget/targets/BudgetTargetsSection`; the
-  standalone `*TargetsEditor` components were folded into the dashboards and
-  deleted 2026-06-12. The old /app/settings/budget route redirects there.
-  Detail: [specs/budget-methods.md](specs/budget-methods.md) §Budget targets
-  editor):
-  - **Zero-based categories are soft-deleted post-setup** (migration 0094
-    `deleted_at`) — never hard-delete one outside the onboarding
-    clean-replace; mappings stay in place and the spend aggregation reads
-    transactions mapped to a deleted category as unmapped (needs review).
-    Every `zero_based_categories` read filters `deleted_at IS NULL`.
-  - **"Move money" is not built.** `zero_based_categories.monthly_budget_cents`
-    is the standing monthly target. There is no per-month override layer yet.
-    When users request mid-month reallocation, build
-    `zero_based_monthly_allocations` as a separate table — never overwrite
-    the standing budget to handle a one-month adjustment.
-  - Post-setup edits allow an UNBALANCED zero-based budget (advisory "left
-    to assign" only) — the assigned-equals-income invariant is
-    onboarding-only.
-
-  Gap 5 rules (cancellation/churn/reactivation — detail:
-  [specs/subscriptions-and-billing.md](specs/subscriptions-and-billing.md)):
-  - **Cancellation stamps, never deletes.** `customer.subscription.deleted`
-    runs `applyCancellationLifecycle`
-    ([lib/billing/cancellation-lifecycle.ts](lib/billing/cancellation-lifecycle.ts)):
-    `budget_setup.cancelled_at` stamped, method snapshotted to
-    `profiles.last_active_method`, coach connection soft-paused
-    (`coach_connections.inactive_at`), coach + household members emailed. NO
-    method-data rows are ever deleted on cancellation.
-  - **Reactivation restores within 12 months** (`RESTORE_WINDOW_DAYS`):
-    cancelled→active/trialing transition clears `cancelled_at`, bumps
-    `profiles.reactivated_at`/`reactivation_count` (24h dashboard
-    welcome-back banner + Plaid-reconnect prompt), un-pauses the coach
-    connection. Past 12 months the setup archives as `'expired'` and the
-    user re-onboards fresh.
-  - **Gated cancelled users land on `/app/reactivate`** (always-allowed),
-    not the billing wall; the pre-cancellation screen is
-    `/app/settings/cancel` (what's lost / what's kept — no dark patterns).
-  - **Re-engagement emails are cron-driven** (winback day 1/7/30; day 7 is
-    AI-personalized from stored method_data, gated on `ai_opt_out`) — never
-    enqueue scheduled emails from the webhook; the cron's candidate scan is
-    what suppresses resubscribed/unsubscribed users.
-- **Budget-threshold alerts must match the budget page's envelope math.** The
-  proactive alert detector ([lib/budget/threshold-alerts.ts](lib/budget/threshold-alerts.ts),
-  called from `incrementalSync`) MUST compute the envelope as `amount_cents +
-  rollover_cents` with the same exclusions + refund-netting as
-  [app/(app)/app/budget/page.tsx](app/(app)/app/budget/page.tsx), or the push
-  contradicts the on-screen row.
-  **One-off exclusion (2026-06-12):** every budget-JUDGMENT spend aggregation
-  (all six method `compute*SpendForUsers` helpers + envelope carry math, the
-  budget page + GET /api/budget, threshold alerts, wins detector, AI summary
-  spend lines) uses `budgetSpendExclusionClause`
-  ([lib/categories/system.ts](lib/categories/system.ts)) — transfers AND
-  user-flagged one-offs (`excluded_from_rate = 1`) — never bare
-  `transferExclusionClause`. Charts/analytics/cash-flow/income keep counting
-  one-offs. **Envelope exception — "explicit mapping wins" (2026-06-16):**
-  the envelope method's spend helpers (`computeEnvelopeSpendForUsers` +
-  `netSpendByMonthEnvelope`, [lib/budget-methods/envelope/setup.ts](lib/budget-methods/envelope/setup.ts))
-  apply the exclusion ONLY to the UNmapped review queue — a transaction the
-  user EXPLICITLY maps to an envelope counts toward it regardless of category
-  `kind` or the one-off flag, so saving/investing envelopes (which are by
-  definition `kind='transfer'`) actually show their spend. The exclusion still
-  governs which unmapped rows auto-surface for assignment (never transfers/
-  one-offs — that was the 2026-06-12 AI mis-mapping incident).
-  (Detail: [specs/transactions-and-categorization.md](specs/transactions-and-categorization.md)
-  + [specs/budget-methods.md](specs/budget-methods.md) §Invariants + §Envelope.) Gating + the configurable warning % live in
-  `notification_preferences` (`inapp_budget_alerts_enabled`,
-  `budget_alert_threshold_pct`); dedup is `budget-<tier>-<categoryId>-<YYYY-MM>`.
-  **PYF exception (2026-06-12):** a completed Pay Yourself First setup gets
-  ONE available-to-spend pace alert per tier per month instead (dedup
-  `budget-<tier>-pyf-<YYYY-MM>`, same prefs, same PYF-dashboard spend
-  helper) — envelope alerts would contradict the envelope-less PYF budget
-  page. (Detail: [specs/budgets-goals-debts.md](specs/budgets-goals-debts.md)
-  + [specs/budget-methods.md](specs/budget-methods.md) §Method-aware system
-  surfaces.)
-- **`audit_log` is append-only — never delete or edit interior rows.** The log is
-  hash-chained and a break is a SEV-1 tamper signal. The product deletion flow
-  intentionally retains `audit_log` (it is NOT erased per-user); never run a manual
-  `DELETE FROM audit_log` to scrub a user, and never "fix" a broken chain by
-  recomputing hashes (that launders evidence). A legally-compelled erasure that
-  removes a parent is documented by registering the exact (orphanId,
-  deletedParentHash) pair in [lib/audit-known-breaks.ts](lib/audit-known-breaks.ts)
-  — the verifier forgives that pair for the missing-parent case ONLY. (Cause of the
-  2026-06-04 GDPR-purge chain break; detail: [specs/security.md](specs/security.md)
-  + [specs/data-lifecycle-and-retention.md](specs/data-lifecycle-and-retention.md).)
+- **Billing-provider abstraction.** All processor interaction via `getBillingProvider()`
+  ([lib/billing](lib/billing)) — outbound SDK + inbound `parseWebhook → CanonicalBillingEvent`;
+  never reach a processor SDK directly. **Paddle is the SOLE provider** (Stripe removed
+  2026-06-16; `getBillingProvider()` THROWS on `BILLING_PROVIDER=stripe`). Paddle provider
+  ([lib/billing/providers/paddle.ts](lib/billing/providers/paddle.ts)) built but UNVERIFIED
+  live — prod cutover gated ([docs/billing-provider-paddle-findings.md](docs/billing-provider-paddle-findings.md)).
+  Single-writer: `/api/webhooks/paddle` is the only writer of `subscriptions`/`coach_subscriptions`;
+  ref cols stay `billing_*_ref`. ([specs/subscriptions-and-billing.md](specs/subscriptions-and-billing.md))
+- **Profile-cache invalidation.** Writing a cached profile column (`role`,
+  `onboarding_completed_at`, `deletion_scheduled_at`, `full_name`, `preferred_timezone`,
+  `avatar_r2_key`, `household_id`) MUST call `invalidateProfileCache(env.KV_CACHE, userId)`
+  (KV `profile:<userId>`, 300s). ([specs/auth-and-sessions.md](specs/auth-and-sessions.md))
+- **Category-cache invalidation.** After any category create/update/delete/archive call
+  `invalidateCategoriesForUser(userId, env)` (KV `categories:<userId>:v4`,
+  [lib/categories-cache.ts](lib/categories-cache.ts)).
+- **Archived categories resolve, never offer (2026-06-12).** v4 cache INCLUDES archived rows
+  for id→name resolution; surfaces that OFFER categories filter to active via
+  `pickerCategories()`/`getActiveCategoriesForScope()` (web) or `!c.archivedAt` (mobile).
+  Never build an id-lookup map from an active-only list.
+- **Dashboard-aggregate cache invalidation.** 6-mo cash-flow + prior-3-mo category spend
+  KV-cached (household, 6h, [lib/dashboard-agg-cache.ts](lib/dashboard-agg-cache.ts)). Any
+  transaction write (incl. Plaid sync) MUST bust — folded into `invalidateRecurringCaches(userId, env)`.
+  Web busts eagerly; mobile `/api/*` relies on TTL.
+- **Wealth-building cache invalidation.** Saving+investing rollup KV-cached (household, 1h,
+  [lib/wealth-building.ts](lib/wealth-building.ts)); busted by `invalidateRecurringCaches`
+  (txn write) + `invalidateCategoriesForUser` (flow_role change) — already folded in.
+- **Sponsored-seat coverage (2026-06-12).** `sponsored_seats` (core, 0100) is the THIRD
+  `gateForApp` source (14-day grace). Status changes MUST call
+  `invalidateGateCache(env.KV_CACHE, clientUserId)`; coach-sub changes also
+  `invalidateSponsoredClientGates(coachId)`. Rows stamp `ended_at`, never deleted; only
+  overage touches billing (`syncSeatOverage`). Stable `SPONSORSHIP_ERROR_CODES` — never
+  rename. ([specs/subscriptions-and-billing.md](specs/subscriptions-and-billing.md) §Sponsored seats)
+- **Coach-directory cache invalidation.** `/api/coaches/directory` KV-cached shared (~10min,
+  [lib/coach/directory-cache.ts](lib/coach/directory-cache.ts)); call
+  `invalidateCoachDirectoryCache(env)` on any directory-eligibility change.
+- **AI opt-out flag.** New AI surface putting user txn/budget data in a prompt/embedding MUST
+  check `isAiOptedOut` ([lib/ai/opt-out.ts](lib/ai/opt-out.ts)) and serve a deterministic
+  fallback (`profiles.ai_opt_out`, 0090). ([specs/ai-features.md](specs/ai-features.md))
+- **API error shape.** New `/api/*` routes return `{ error, code?, issues? }` via `apiError()`;
+  shape pinned by `apiErrorResponseSchema` ([lib/api/errors.ts](lib/api/errors.ts)). Codes are
+  the mobile contract — never rename. Webhooks/beacons stay bespoke.
+- **Method-system error states (Gap 7).** Shared UI in `components/errors/` — plain-English,
+  never a stack trace/slug. Sentry grouping per-method via `fingerprint: string[]`.
+  ([specs/budget-methods.md](specs/budget-methods.md) §Error states)
+- **User-facing error copy in [lib/errors/messages.ts](lib/errors/messages.ts).** Never return
+  raw `err.message` or a code slug to a user — log detail, return a constant (*what happened →
+  what it means → what to do*). Plaid copy stays in `USER_MESSAGES` (`lib/plaid.ts`).
+- **Product analytics via `track()`.** New actions get a `CompoundEvent` + `track()` at the
+  shared seam; never await, never PII, blob1–blob4 position-frozen (append new, planTier=blob5).
+  Method-aware dotted events (`onboarding.method_selected`) go through `trackEvent()`
+  ([lib/analytics/events.ts](lib/analytics/events.ts), Zod-validated), never `track()` directly.
+- **`category.kind` vs `flow_role`.** `kind` is the cash-flow axis every aggregate keys off
+  (`transferExclusionClause`); `flow_role` is an orthogonal reporting tag no aggregate reads.
+  Saving/investing categories MUST be `kind='transfer'` (+ optional `flow_role`); `flow_role`
+  without `kind='transfer'` double-counts as spending (0060 bug).
+  ([specs/transactions-and-categorization.md](specs/transactions-and-categorization.md))
+- **Budget methods are first-class (full detail: [specs/budget-methods.md](specs/budget-methods.md)).**
+  Never assume three-bucket. Method-specific fields go in the `method_data` JSON column on
+  `budget_setup`; queryable shared concepts (sinking funds, fixed bills, zero-based categories)
+  get their own tables. Client copy is methodology-neutral; the trademarked "Plan Ahead Method"
+  NEVER appears in client UI/email (coach outreach only). Key invariants:
+  - **Resolve method** only via `resolveClientBudgetMethod`
+    ([lib/budget-methods/resolve.ts](lib/budget-methods/resolve.ts)) — never read
+    `budget_setup.budget_method` raw (considers coach overrides).
+  - **Resolve income** only via the read-time overlay ([lib/budget-methods/income.ts](lib/budget-methods/income.ts)):
+    profile take-home (household-summed) wins over `budget_setup.monthly_income_cents`;
+    `BudgetSetupRow.monthlyIncomeCents` is always EFFECTIVE, `incomeSource` says which won.
+    `incomeSource==='profile'` → income editors read-only (409 `income_synced`). Never read the
+    raw column or write an overlaid value back.
+  - **Pages frame** via `getMethodPageContext`/`framedMethod`
+    ([lib/budget-methods/page-context.ts](lib/budget-methods/page-context.ts)) — completed setups
+    only, best-effort (failure → generic page). New framing wire fields always `.optional()`.
+  - **Household shares ONE budget (Gap 2).** Resolve viewer via `getBudgetView`/`getBudgetOwnerId`
+    ([lib/budget-methods/household.ts](lib/budget-methods/household.ts)) BEFORE reading setup;
+    partner view = read+categorize (writes under OWNER's user_id); method-defining writes owner-only
+    via `requireBudgetOwner` (403 `owner_only`). Coaches see one card per household.
+  - **Coach default method change does NOT cascade** — only new invites/signups inherit.
+  - Method dashboards in `components/dashboard/[method]/`; Workers AI prompts versioned per method
+    (one file, never a branching mega-prompt).
+  - **AI mapping confidence 0.7** (custom: 0.8 when the bucket has no examples); below → stays
+    uncategorized; at/above → `source='ai'`; manual always wins.
+  - **Manual mapping learns a `method_mapping_rules` merchant rule** (0097, last-write-wins,
+    current-month back-apply), replayed `source='rule'` before the AI batch (runs even AI-opted-out);
+    soft-deleted target falls through to AI, never auto-healed.
+  - **"Everything-store" merchants** (Amazon/eBay/Etsy/Walmart/Target,
+    [lib/merchants/variable-spend.ts](lib/merchants/variable-spend.ts)) never auto-map (0105) and
+    teach nothing; per-user override via `merchant_automap_overrides`
+    ([lib/budget-methods/merchant-automap.ts](lib/budget-methods/merchant-automap.ts)). The
+    ledger-category learner refuses a blanket `category_rule` for the DEFAULT list only.
+  - **Category links** (`method_category_links`, 0098) — explicit category→bucket, never silently
+    learned; replays after merchant rules, before AI; current-month unmapped-only back-apply.
+  - **AI summaries** in `lib/ai/summaries/[method]/` (4 generators, register in `router.ts`); call
+    the public API only, never a method folder. Output shapes method-agnostic. Percentages stored as
+    ints (50/30/20 sums to exactly 100, `percentages_invalid`); $ derived from % at read time
+    (`fiftyThirtyTwentyTargetCents`, never cached). AI-summary UI shows the method badge.
+  - **Custom method:** clients run on `template_snapshot` (coach edits don't cascade — EXCEPT the
+    color ramp, read live); buckets archived not deleted once used (409 `buckets_in_use` →
+    `acknowledge_removals:true`); snapshot divergence surfaced not auto-healed (`staleBucketCount`;
+    409 `stale_buckets` → `force:true`); prompts fully dynamic per client; availability gates on the
+    coach's active template.
+  - **Active setup = `archived_at IS NULL AND cancelled_at IS NULL`** (0092); one current row via
+    partial unique index on `archived_at IS NULL` (slot writes filter `archived_at` alone).
+  - **Method changes archive, never delete** (`archived_reason`
+    method_change|coach_reset|user_request|abandoned); raw-data tables untouched
+    ([lib/budget-methods/method-change.ts](lib/budget-methods/method-change.ts)). **Fresh re-onboard
+    RECONCILES BY NAME** ([structure-reconcile.ts](lib/budget-methods/structure-reconcile.ts)) so
+    same-named buckets reuse ids and mappings/rules/links stay bound — never blind delete+re-insert
+    (orphans learned rules → AI mis-guess; the 2026-06-22 incident). `fifty_thirty_twenty` + `custom`
+    immune by construction. Restore = un-archive (only completed `method_change`, <12mo else
+    `setup_expired`; `coach_reset` → `not_restorable`). `budget_method_history` append-only.
+    Gap-period txns flagged (`gap_review_from/to`), never auto-remapped.
+  - **PYF:** no transaction categories (Vectorize `bucketOrCategory: null`); per-category surfaces
+    must method-gate PYF out (anomaly detector skips it). Available-to-spend is always
+    `income − savings_target_cents` (nothing else subtracted); derived values recomputed every save.
+    Savings-transfer detection best-effort ("not yet recorded"). On-ramp: 60-day upgrade prompt +
+    `pyf.method_upgraded` event — don't remove without discussion.
+  - **Envelope:** negative carry rolls forward (no floor); `carry_out` never stored (always
+    `funded + carry_in − netSpend`); month roll is lazy (`ensureEnvelopeMonth`, no cron, `carry_in`
+    never recomputed); envelopes soft-deleted post-setup (409 `already_complete`). Adding a method to
+    `BUDGET_METHODS` needs a CHECK-rebuild migration (0095).
+  - **Post-setup target edits** inline on `/app/budget` (owner-only; home renders read-only).
+    Zero-based categories soft-deleted (0094, reads filter `deleted_at IS NULL`); "move money" not
+    built — build `zero_based_monthly_allocations`, never overwrite the standing budget; post-setup
+    unbalanced budgets allowed (advisory only).
+  - **No new feature flags** for budget methods (Sprint-5 KV kill-switches removed) — use
+    `coach_settings.allow_client_choice` / `coach_connections.budget_method`.
+  - **Cancellation stamps, never deletes** (`applyCancellationLifecycle`
+    [lib/billing/cancellation-lifecycle.ts](lib/billing/cancellation-lifecycle.ts):
+    `cancelled_at`, method → `profiles.last_active_method`, coach soft-paused, emails). Reactivation
+    restores <12mo (clears `cancelled_at`, bumps `reactivated_at`); gated cancelled users →
+    `/app/reactivate`; winback emails cron-driven (day 1/7/30, never from the webhook).
+    ([specs/subscriptions-and-billing.md](specs/subscriptions-and-billing.md))
+- **Budget-threshold alerts must match the budget page's envelope math**
+  (`amount_cents + rollover_cents`, same exclusions + refund-netting;
+  [lib/budget/threshold-alerts.ts](lib/budget/threshold-alerts.ts) from `incrementalSync` vs
+  [app/(app)/app/budget/page.tsx](app/(app)/app/budget/page.tsx)). Every budget-JUDGMENT spend
+  aggregation uses `budgetSpendExclusionClause` ([lib/categories/system.ts](lib/categories/system.ts))
+  — transfers + one-off `excluded_from_rate` — never bare `transferExclusionClause`
+  (charts/analytics keep counting one-offs). **Envelope exception (2026-06-16):** mapped txns count
+  regardless of kind/one-off; the exclusion governs only the unmapped review queue. **PYF exception:**
+  one available-to-spend pace alert per tier/month instead (dedup `budget-<tier>-pyf-<YYYY-MM>`).
+  Gating + warning % in `notification_preferences`; dedup `budget-<tier>-<categoryId>-<YYYY-MM>`.
+  ([specs/transactions-and-categorization.md](specs/transactions-and-categorization.md) +
+  [specs/budget-methods.md](specs/budget-methods.md) §Envelope)
+- **`audit_log` is append-only — never delete or edit interior rows.** Hash-chained; a break is a
+  SEV-1 tamper signal. The deletion flow RETAINS `audit_log` (not erased per-user); never hand-`DELETE`,
+  never recompute hashes to "fix" a chain (launders evidence). Compelled erasure registers the exact
+  (orphanId, deletedParentHash) pair in [lib/audit-known-breaks.ts](lib/audit-known-breaks.ts)
+  (forgiven for the missing-parent case ONLY). ([specs/security.md](specs/security.md) +
+  [specs/data-lifecycle-and-retention.md](specs/data-lifecycle-and-retention.md))
 - **Web ↔ Mobile parity.** See the top-of-file rule — every web change is mirrored
   to the mobile REST surface + app, or explicitly deferred with a note.
 - **Docs & specs never lag code.** See Development Guidelines below.
@@ -912,9 +569,9 @@ PLAID_COST_PER_ACCOUNT=             # USD per active CONNECTED ACCOUNT per month
 PLAID_COST_REFRESH_PER_CALL=        # USD per /api/plaid/refresh-balance call. Default 0.12.
 PLAID_INVESTMENTS_ENABLED=          # "true" enables the Investments Holdings product (~$0.18/connected investment account/mo). Gated in lib/plaid/investments.ts. Prod=true, dev=false (set in wrangler.jsonc + wrangler.consumer.jsonc). DOUBLE-GATED by Compound Plus (2026-06-24): `syncInvestmentHoldings` no-ops for a base-tier owner even when the flag is on, so live holdings only bill for Plus subscribers (base keeps balances + manual holdings).
 PLAID_RECURRING_ENABLED=            # "true" enables the Recurring Transactions stream product (~$0.15/connected account/mo, ON TOP of transactions). The SINGLE choke point is syncRecurringStreams (lib/plaid/recurring.ts) — every caller (initial-link queue, RECURRING_* webhook, onboarding workflow, manual /api/plaid/recurring/sync) routes through it, so the flag covers them all. PROD=true (the streams enrich bill detection: early new-subscription detection, exact next-charge dates/amounts, cross-bank patterns, "looks cancelled" signals — the heuristic in lib/recurring.ts is the graceful fallback), dev=false (sandbox). NOTE: prior to 2026-06-24 the gate was documented but never actually CHECKED, so the product billed unconditionally with no off-switch; the gate is now real, so this is the kill switch if per-account cost grows — flip BOTH workers' values together.
-PLAID_MAX_HOUSEHOLD_ACCOUNTS=       # Hard cap on connected accounts per HOUSEHOLD, enforced at /api/plaid/exchange (403, stable code `account_cap_reached`). Default 20 (≈ per-household Plaid breakeven: ~$0.49/account/mo × 20 ≈ the ~$10.90 net per $12 sub). A household shares ONE sub but bills per connected account, so this is an abuse/runaway backstop set AT breakeven — worst case ~break-even, never a loss. The durable fix for large legit households is per-seat household pricing (not built yet). The cost-alert cron EMAILS at >20/household (early warning) and on negative margin (checkHouseholdMargin); this is the hard stop. Related: `/api/plaid/exchange` also soft-blocks a link that FULLY duplicates a household member's existing account (same institution + mask, non-disconnected) with `409 household_duplicate` + a "Connect anyway" (`confirmDuplicate:true`) override — stops redundant Plaid cost AND transaction double-counting; pre-existing dupes surfaced by `detectHouseholdDuplicateAccounts` (cost-alerts cron → `plaid_orphaned_items` `household_duplicate`), never auto-revoked. Detail: specs/plaid-integration.md.
+PLAID_MAX_HOUSEHOLD_ACCOUNTS=       # Hard cap on connected accounts per HOUSEHOLD, enforced at /api/plaid/exchange (403, stable code `account_cap_reached`). Default 20 (≈ per-household Plaid breakeven: ~$0.49/account/mo × 20 ≈ the net revenue of one $9.99/mo Base sub). A household shares ONE sub but bills per connected account, so this is an abuse/runaway backstop set AT breakeven — worst case ~break-even, never a loss. The durable fix for large legit households is per-seat household pricing (not built yet). The cost-alert cron EMAILS at >20/household (early warning) and on negative margin (checkHouseholdMargin); this is the hard stop. Related: `/api/plaid/exchange` also soft-blocks a link that FULLY duplicates a household member's existing account (same institution + mask, non-disconnected) with `409 household_duplicate` + a "Connect anyway" (`confirmDuplicate:true`) override — stops redundant Plaid cost AND transaction double-counting; pre-existing dupes surfaced by `detectHouseholdDuplicateAccounts` (cost-alerts cron → `plaid_orphaned_items` `household_duplicate`), never auto-revoked. Detail: specs/plaid-integration.md.
 PLAID_DORMANT_PRUNE_ENABLED=        # Consumer worker. Weekly dormant-account sweep (src/workers/cron/dormant-accounts.ts) targets connections stuck in `needs_reauth` >90d on ACTIVE subs — billed but yielding no fresh data. DETECT-ONLY by default (surfaces to /admin/orphaned-items as status `dormant_reauth`, no email/no disconnect). Set "true" to ALSO send the user a one-time reconnect-warning email (14d grace) before admin-confirmed revoke. Distinct from the entitlement reaper (churned users) + stale-items (inactive users). Default off.
-NET_REVENUE_PER_SUB_USD=            # Consumer worker (optional). Net monthly revenue per consumer sub after processor fees, used as the margin denominator by cost-alerts.ts checkHouseholdMargin (estimated Plaid $/household ÷ this → flags margin-negative households). Default 10.90 (~$12 − Paddle).
+NET_REVENUE_PER_SUB_USD=            # Consumer worker (optional). Net monthly revenue per consumer sub after processor fees, used as the margin denominator by cost-alerts.ts checkHouseholdMargin (estimated Plaid $/household ÷ this → flags margin-negative households). Default 10.90 — recalibrate to the current Base price ($9.99/mo since the 2026-06-24 repricing) net of Paddle.
 
 # Encryption
 DATA_ENCRYPTION_KEY=                # AES-256 key (64 hex chars) — generate with: openssl rand -hex 32. Code reads DATA_ENCRYPTION_KEY (see lib/encryption.ts); optional DATA_ENCRYPTION_KEY_V<N> + ENCRYPTION_KEY_VERSION support key rotation.
@@ -925,7 +582,7 @@ NEXT_PUBLIC_SANITY_DATASET=
 SANITY_API_TOKEN=
 
 # App
-NEXT_PUBLIC_APP_URL=
+NEXT_PUBLIC_SITE_URL=               # Origin URL (lib/constants.ts). Defaults to https://makeitcompound.com.
 ADMIN_ALERT_EMAIL=
 HEALTH_CHECK_SECRET=                # Random 32+ char token — uptime monitor and CI send this as x-health-token. Generate with: openssl rand -hex 32. Must also be set as a GitHub Actions repository secret of the same name.
 JOBS_TRIGGER_SECRET=                # Bearer token for /api/jobs/reconcile + /api/jobs/process. Set as a wrangler secret on BOTH the main worker and the consumer worker (consumer uses it to call the main worker's reconcile route via MAIN_APP service binding). `openssl rand -hex 32`.
@@ -992,15 +649,27 @@ HOME_VALUE_REFRESH_BATCH=            # Max property accounts re-estimated per mo
 # HOME_VALUE_RETRY_MAX, HOME_VALUE_RETRY_BASE_DELAY_MS, HOME_VALUE_RETRY_MAX_DELAY_MS.
 
 # Cloudflare platform
-CLOUDFLARE_API_TOKEN=                # Token with "Browser Rendering: Edit". Drives all HTML→PDF rendering via the Browser Rendering REST API (lib/pdf/render.ts) — coach snapshot/compliance exports + transactions export on the MAIN worker, AND the monthly-report PDF in the cron on the CONSUMER worker. Set on BOTH workers. PDF generation is best-effort (fails closed to "no PDF"), but the monthly-report PDF + coach/transactions exports won't work without it. CLOUDFLARE_ACCOUNT_ID (already a var) is the other half.
+CLOUDFLARE_API_TOKEN=                # Token with "Browser Rendering: Edit". Drives all HTML→PDF rendering via the Browser Rendering REST API (lib/pdf/render.ts) — coach snapshot/compliance + transactions exports. MAIN worker only: the consumer's monthly-report cron renders its PDF by calling the main worker over the MAIN_APP service binding, so it doesn't read this token itself. PDF generation is best-effort (fails closed to "no PDF"). CLOUDFLARE_ACCOUNT_ID (a wrangler var) is the other half.
 
 # Native push
 FCM_SERVICE_ACCOUNT_JSON=            # Service-account JSON (base64 or raw) for FCM HTTP v1. Main worker (notify() pushes) AND consumer worker (Gap-12 winback day-1/day-7 push complement — no-ops without it). Powers native push (Android + iOS via FCM→APNs proxy).
 
+# Native push — Web Push (VAPID). Powers browser push (the FCM var above is native/mobile).
+VAPID_PUBLIC_KEY=                    # Public VAPID key (wrangler var, both workers). Read by lib/push/web-push.ts.
+VAPID_PRIVATE_KEY=                   # Secret VAPID key (both workers: push-delivery + fanout).
+VAPID_SUBJECT=                       # mailto: or URL subject for VAPID JWTs.
+
 # Monitoring
-SENTRY_DSN=
-SENTRY_AUTH_TOKEN=
+NEXT_PUBLIC_SENTRY_DSN=              # Runtime Sentry DSN — the var the code actually reads (lib/sentry-config.ts, queue-consumer.ts). (The old name `SENTRY_DSN` is NOT read.)
+SENTRY_AUTH_TOKEN=                   # BUILD-TIME ONLY — @sentry/nextjs source-map upload in CI. Not a runtime worker var.
 ```
+
+> Infrastructure/binding vars (`CLOUDFLARE_ACCOUNT_ID`, the four `DB_*_ID`s,
+> `NEXT_PUBLIC_R2_PUBLIC_URL`, `AI_GATEWAY_URL`, `CONSUMER_WORKER_URL`,
+> `NEXT_PUBLIC_SANITY_API_VERSION`, `RESEND_MARKETING_FROM`,
+> `COST_MONITOR_TRIGGER_SECRET`) are declared in `wrangler.jsonc` /
+> `wrangler.consumer.jsonc`, not set by hand — see those files for the
+> authoritative list.
 
 **Rules:**
 - Env validated on startup via Zod (`schemas/env.ts`). Hard-required: the Supabase trio, `DATA_ENCRYPTION_KEY`, `RESEND_API_KEY` (plus `TURNSTILE_SECRET_KEY` when `ENVIRONMENT=production`) — the app will not start without them. **Conditionally hard-required in production:** when `ENVIRONMENT=production` AND signups are OPEN (`SIGNUPS_ENABLED=true`) AND the billing provider resolves to Paddle (the default), the superRefine also requires `PADDLE_API_KEY`, `PADDLE_WEBHOOK_SECRET`, `PADDLE_MONTHLY_PRICE_ID`, and `PADDLE_ANNUAL_PRICE_ID` — these fail at deploy/boot rather than silently at the first checkout/webhook (mirrors the Turnstile fail-fast). The requirement is gated on signups being open so the **pre-launch** prod state (signups closed, Paddle/MoR not yet configured) still validates — and so you can't open prod signups without billing wired (the correct launch order). The dev worker (`ENVIRONMENT=development`) is unaffected. **Also hard-required in production (NOT gated on signups — protects existing admin/coach sessions even pre-launch):** `SESSION_TIMEOUT_SECRET`. Without it the idle/absolute session cap is skipped AND the step-up MFA gate on destructive actions (which falls back to this secret) becomes a no-op — both fail OPEN, so the superRefine fails the deploy/boot instead (security review 2026-06-25). Everything else in the schema is optional/feature-gated, and some secrets (`STEP_UP_SECRET`, `MAINTENANCE_BYPASS_TOKEN`, `FCM_SERVICE_ACCOUNT_JSON`, `CLOUDFLARE_API_TOKEN`, `FMP_API_KEY`) are read directly and NOT schema-validated — a typo there fails silently at the feature, not at boot. (`STEP_UP_SECRET` is optional because it falls back to the now-required `SESSION_TIMEOUT_SECRET`.)

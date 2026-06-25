@@ -57,11 +57,13 @@ isolation is enforced at the routing layer by a Durable Object keyed on user id.
   `waitUntil`; any caller that triggers `notify()` and returns immediately
   afterward (e.g. webhook handlers like `/api/webhooks/resend`) must `await` it
   or wrap it in `waitUntil` so the DB insert + push actually run.
-- **Realtime scope is intentionally narrow.** Enabled tables (migration 0022):
-  `transactions`, `accounts`, `plaid_items`, `transactions_sync_queue`,
-  `subscriptions`, `coach_access_log`, plus the logical `coach_messages`
-  invalidation key (coach↔client chat — invalidate+refetch, NOT a streamed
-  message body). Explicitly NOT enabled: `audit_log`, `webhook_events`
+- **Realtime scope is intentionally narrow.** Valid `InvalidateTable` keys
+  (`lib/realtime.ts`):
+  `transactions`, `accounts`, `plaid_items`, `subscriptions`,
+  `coach_access_log`, `categories`, `budgets`, `goals`, `debts`,
+  `notifications`, plus the logical `coach_messages` invalidation key
+  (coach↔client chat — invalidate+refetch, NOT a streamed message body).
+  Explicitly NOT enabled: `audit_log`, `webhook_events`
   (high-volume write paths the user never needs live).
 - **Coach↔client chat uses invalidate+refetch, not socket streaming.** A sent
   message calls `notify()` (in-app row + push to the recipient) AND
@@ -234,7 +236,7 @@ messages.
 - `src/workers/notification-hub.ts` — the DO; `src/workers/push-delivery.ts`
 - `lib/realtime.ts` — `pushInvalidate`
 - `components/portal/RealtimeMount.tsx`, `components/portal/NotificationsBell/`
-  (`useNotificationStream`)
+- `lib/hooks/useNotificationStream.ts` — `useNotificationStream`
 - `lib/notifications.ts` — `notify()`; `lib/notifications/push.ts` —
   `dispatchPushIfTokens`
 - `lib/email/` + `lib/email/templates/` — Resend send paths

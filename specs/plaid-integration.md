@@ -99,8 +99,9 @@ broken items are surfaced for manual re-auth rather than auto-revoked.
   `status='needs_reauth'`, stamp `requires_reauth_at` + `last_error_at`. The
   `<ReauthBanner>` in `app/(app)/layout.tsx` surfaces a re-auth prompt.
 - Other codes → record `last_error`/`last_error_at`, let next sync retry.
-- Nightly: `find_stale_error_items('30 days')` surfaces long-broken items for
-  manual follow-up (never auto-revoke).
+- Weekly (Mondays): `runStaleItemDetector` (`src/workers/cron/stale-items.ts`)
+  surfaces items belonging to inactive users (>60 days since `last_active_at`)
+  into `plaid_orphaned_items` for manual follow-up (never auto-revoke).
 
 ### Disconnect (whole Item, user-initiated)
 - `POST /api/plaid/items/[itemId]/disconnect` calls `/item/remove`, flips the
@@ -227,7 +228,7 @@ entitlement-lapsed users.
     `wrangler.consumer.jsonc` together.
 - **Per-household connected-account cap (2026-06-24).** `/api/plaid/exchange`
   hard-caps total connected accounts per household at `PLAID_MAX_HOUSEHOLD_ACCOUNTS`
-  (default 30) BEFORE persisting a new Item — net-new (non-repointed) accounts
+  (default 20) BEFORE persisting a new Item — net-new (non-repointed) accounts
   past the cap return 403 `account_cap_reached` and the live Item is released at
   Plaid (no orphan). A household bundles ≤6 people on one sub but bills per
   connected account, so this is the hard stop the cost-alert email (>20/household)

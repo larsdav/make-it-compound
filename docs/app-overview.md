@@ -31,7 +31,7 @@ invariants, edge cases), this doc points you at the spec rather than restating i
                    ▼                                                             ▼
    ┌──────────── CONSUMER WORKER (wrangler.consumer.jsonc) ────────────┐   ┌──── external ────┐
    │  queues · crons (daily 02:00 UTC…) · Durable Objects ·            │   │ Supabase (auth)  │
-   │  Workflows (Plaid onboarding, account deletion)                   │   │ Plaid · Stripe   │
+   │  Workflows (Plaid onboarding, account deletion)                   │   │ Plaid · Paddle   │
    │  → lib/plaid/sync, notifications, retention, AI narratives        │   │ Resend · Sanity  │
    └───────────────────────────────────┬──────────────────────────────┘   └──────────────────┘
                                         ▼
@@ -60,7 +60,7 @@ paths**, deployed to Cloudflare Workers via OpenNext:
 | **Voice** | Motivational, energetic, approachable — not corporate. |
 
 Two billing surfaces, **one product**: consumer billing and coach billing are
-separate tables / Stripe prices / gating, but share auth, Plaid, DB, and email.
+separate tables / Paddle prices / gating, but share auth, Plaid, DB, and email.
 
 ---
 
@@ -103,7 +103,7 @@ contract list in [CLAUDE.md](../CLAUDE.md). Deep dive:
 | Auth | Supabase magic link (ES256 JWTs — verify via JWKS, not HS256) |
 | App data | Cloudflare **D1** (six databases; no RLS) |
 | Financial data | **Plaid** (transactions product only) |
-| Payments | **Stripe** |
+| Payments | **Paddle** |
 | Email | **Resend** |
 | CMS / blog | **Sanity** (Studio at `/studio`, dev-only) |
 | AI | Cloudflare Workers AI via AI Gateway + Vectorize |
@@ -126,15 +126,20 @@ runs in the consumer. Deep dive:
 
 ### The six D1 databases
 
-`compound-core`, `compound-ledger`, `compound-audit`, `compound-sessions` (+ the
-two halves of any shard). Rough split: **core** = profiles/accounts/categories/
-subscriptions; **ledger** = transactions + recurring streams (shardable);
-**audit** = hash-chained `audit_log` + webhook/cost ledgers; **sessions** =
-coach↔client interaction tables (notes, messages, invites, action items,
-proposals). There is **no cross-DB cascade** — deletes outside core must be
-explicit. Migration discipline + the `-- Apply to: compound-<db>` routing comment
-are in [database-and-migrations.md](../specs/database-and-migrations.md) and the
-[CLAUDE.md](../CLAUDE.md) deploy procedure.
+`compound-core`, `compound-ledger`, `compound-audit`, `compound-sessions`,
+`compound-cache`, `compound-notifs` (bindings `DB_CORE`/`DB_LEDGER`/`DB_AUDIT`/
+`DB_SESSIONS`/`DB_CACHE`/`DB_NOTIFS`; ledger is additionally shardable). Rough
+split: **core** = profiles/accounts/categories/subscriptions/budget-method tables;
+**ledger** = transactions + monthly summaries + transfer pairs + holdings
+(shardable); **audit** = hash-chained `audit_log` + webhook/cost/email ledgers;
+**sessions** = coach↔client interaction tables (notes, messages, invites, action
+items, proposals); **cache** = rebuildable merchant + fund intelligence;
+**notifs** = the notification feed. There is **no cross-DB cascade** — deletes
+outside core must be explicit. Migration discipline + the `-- Apply to:
+compound-<db>` routing comment are in
+[database-and-migrations.md](../specs/database-and-migrations.md), the full table
+inventory is in [docs/architecture/04-data-model.md](architecture/04-data-model.md),
+and the deploy procedure is in [CLAUDE.md](../CLAUDE.md).
 
 ### Request lifecycle (mental model)
 
@@ -166,8 +171,8 @@ consumer worker drains queues + runs crons/workflows out of band
 - `components/` — `components/app/*` (consumer cards/widgets),
   `components/portal/*` (sidebar, nav, bell, banners), `components/coach/*`,
   `components/layout/*` (marketing header/footer).
-- `apps/mobile/` — Expo / React Native client (own package, excluded from web
-  tsconfig + jest).
+- `mobile/` — Expo / React Native client (own package, excluded from web
+  tsconfig + jest; rebuilt greenfield 2026-06-09 at this location).
 - `docs/` — operational refs (this file). `specs/` — behavioral contracts.
 - `middleware.ts`, `wrangler*.jsonc`, `next.config.ts`, `open-next.config.ts`.
 
@@ -315,7 +320,7 @@ The canonical connection code is **`profiles.coach_connection_code`**
 |---|---|---|
 | Account | `/app/settings/account` | Profile (name, avatar via `AvatarUpload`, timezone). Writes cached profile columns → must bust the profile cache. |
 | Security | `/app/settings/security` | MFA enroll/disable, recovery codes, active sessions + revoke (step-up gated). |
-| Billing | `/app/settings/billing` | Consumer Stripe sub — upgrade/downgrade/cancel, portal link. |
+| Billing | `/app/settings/billing` | Consumer Paddle sub — upgrade/downgrade/cancel, portal link. |
 | Household | `/app/settings/household` | Household bundle invites (one sub covers the household). `household-coverage-ended` page handles loss of coverage. |
 | Categories | `/app/settings/categories` | Manage categories; any change must call `invalidateCategoriesForUser`. |
 | Rules | `/app/settings/rules` | Auto-categorization rules. **Defaults re-seed every login**, not first-login — deleting a default re-appears unless tombstoned ([default rules re-seed memory], migration 0075). |
@@ -342,7 +347,7 @@ Spec: [coach-platform.md](../specs/coach-platform.md). Coach tables live in
 | **Insights** | `/coach/insights` | Cross-client signals (inactive, needs attention) with deep links into the filtered roster. |
 | **Outreach** | `/coach/outreach` | Client outreach / messaging at scale. |
 | **Invite Clients** | `/coach/invite` | Generate invite links / connection code (consumes a client seat against the plan limit: Starter 10 / Growth 30 / Pro unlimited). |
-| **Coach Settings** | `/coach/settings` (`?tab=billing`) | Profile + **directory photo** (separate from personal avatar — [coach avatar memory]), `is_accepting_clients` toggle (busts the directory cache), and coach Stripe billing. |
+| **Coach Settings** | `/coach/settings` (`?tab=billing`) | Profile + **directory photo** (separate from personal avatar — [coach avatar memory]), `is_accepting_clients` toggle (busts the directory cache), and coach Paddle billing. |
 
 Coaches reach all of this via the **Coaching** context tab in the shared sidebar.
 Approval to become a coach starts at marketing `/coaches/apply` → admin review.
@@ -390,7 +395,7 @@ terminal pages: `/thank-you`, `/account-deleted`, `/unsubscribed`,
 | **Plaid sync** | Webhooks enqueue to `PLAID_QUEUE`; consumer syncs via `lib/plaid/sync`. Onboarding uses the durable **PlaidOnboardingWorkflow**. Cost model is per connected account/month. | [plaid-integration.md](../specs/plaid-integration.md), [workflows.md](workflows.md) |
 | **Transactions & categorization** | `kind` is the cash-flow axis every aggregate keys off; `flow_role` is an orthogonal reporting tag. Splits, rules, transfer pairing. | [transactions-and-categorization.md](../specs/transactions-and-categorization.md) |
 | **Budgets/goals/debts** | Envelope math, expected income, cover moves, net worth. | [budgets-goals-debts.md](../specs/budgets-goals-debts.md) |
-| **Subscriptions & billing** | Two Stripe surfaces; gating; household bundle; coach seat limits. Webhook `/api/webhooks/stripe`. | [subscriptions-and-billing.md](../specs/subscriptions-and-billing.md) |
+| **Subscriptions & billing** | Two Paddle surfaces (consumer Base/Plus + coach); gating; household bundle; sponsored coach seats. All processor calls via `getBillingProvider()`; webhook `/api/webhooks/paddle` (Stripe removed 2026-06-16). | [subscriptions-and-billing.md](../specs/subscriptions-and-billing.md) |
 | **Notifications & realtime** | In-app + email + push; **NotificationHub** Durable Object (one per user) drives realtime invalidation + the bell. | [notifications-and-realtime.md](../specs/notifications-and-realtime.md) |
 | **AI features** | The CLAUDE.md AI table is the authoritative list of wired calls; Vectorize isolation, caching, fallbacks. | [ai-features.md](../specs/ai-features.md) |
 | **Security** | Supabase identity only; explicit `user_id` filtering; encryption (`DATA_ENCRYPTION_KEY`); hash-chained audit; anomaly detection; rate limits; headers. | [security.md](../specs/security.md) |
@@ -402,13 +407,13 @@ terminal pages: `/thank-you`, `/account-deleted`, `/unsubscribed`,
 
 ## 11. Web ↔ Mobile parity (a hard rule)
 
-The web app and `apps/mobile/` must stay in sync. Web uses **Server Actions**;
+The web app and `mobile/` must stay in sync. Web uses **Server Actions**;
 mobile can't call those, so **every consumer-facing Server Action has a parallel
 `/api/*` route, and both call the same shared helper in `lib/mutations/`**.
 Response shapes live in `schemas/api/responses.ts` (server `satisfies`, mobile
 `import type`). Stable error codes are part of the contract — never rename them.
 A web change isn't "done" until the mobile impact is mirrored or explicitly
-deferred with a note in `apps/mobile/README.md`. Spec:
+deferred with a note in `mobile/docs/session-handoff.md`. Spec:
 [mobile-and-api.md](../specs/mobile-and-api.md). Memories:
 [mobile shared schemas], [REST mirror parity], [shared mutation helpers].
 
@@ -424,7 +429,7 @@ npm run preview            # production-style build (use this to test auth flows
 npm test                   # jest (NOT vitest) — web unit/integration in __tests__/
 npm run lint
 npx tsc --noEmit           # typecheck
-# e2e/ is Playwright; mobile tests run from inside apps/mobile/
+# e2e/ is Playwright; mobile tests run from inside mobile/ (npx vitest run)
 ```
 
 **Before reporting any task done, run tests + lint + typecheck + build**
@@ -467,6 +472,12 @@ and "deploy the consumer AFTER the main worker" — is in
 ---
 
 ## 15. Where to go deeper
+
+**Engineering deep-dive (the full architecture):**
+[docs/architecture/](architecture/) — system diagram, infrastructure (every binding,
+queue, cron, Durable Object, Workflow), the request lifecycle + auth, the complete data
+model, both clients, and end-to-end sequence diagrams. This overview is the surface
+inventory; that set is how the system is wired.
 
 Spec index + governance: [specs/README.md](../specs/README.md). Topic→spec map is
 in [CLAUDE.md](../CLAUDE.md) "Where each topic lives". Operational runbook:

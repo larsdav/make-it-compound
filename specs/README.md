@@ -90,6 +90,7 @@ Each domain spec uses this skeleton:
 | [coach-platform.md](coach-platform.md) | Apply→approve, invitations, session notes, client limits, coach RLS/gating |
 | [transactions-and-categorization.md](transactions-and-categorization.md) | Transactions, splits, category rules, kind vs flow_role, auto-categorization |
 | [budgets-goals-debts.md](budgets-goals-debts.md) | Budgets, expected income, cover/reallocate, goals, debts, net worth |
+| [home-value-integration.md](home-value-integration.md) | Home-value (AVM) property valuation, provider abstraction, refresh cron, Plus gating |
 | [budget-methods.md](budget-methods.md) | First-class budget methods, Plan Ahead setup flow, coach three-bucket surfaces |
 | [ai-features.md](ai-features.md) | The wired AI surfaces, models, caching, fallbacks, Vectorize isolation |
 | [notifications-and-realtime.md](notifications-and-realtime.md) | In-app + email + push, NotificationHub DO, WebSocket invalidation |
@@ -99,6 +100,12 @@ Each domain spec uses this skeleton:
 | [background-jobs-and-workers.md](background-jobs-and-workers.md) | Consumer worker, crons, queues, workflows, fanout |
 | [mobile-and-api.md](mobile-and-api.md) | REST mirror surface, bearer auth, mobile-only routes, native push, shared schemas |
 | [marketing-content-legal.md](marketing-content-legal.md) | Home/pricing/blog/resources, Sanity, legal acceptance, naming conventions |
+
+### Proposed (not yet implemented)
+
+| Spec | Domain |
+|---|---|
+| [proposed-crisp-chat.md](proposed-crisp-chat.md) | PLANNED — Crisp live-chat integration; promote into the index above when it ships |
 
 ---
 

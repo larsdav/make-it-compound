@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The native iOS/Android apps (Expo / React Native, `apps/mobile/`) consume the
+The native iOS/Android apps (Expo / React Native, `mobile/`) consume the
 same REST `/api/*` routes the web app uses, authenticated by bearer JWT. The web
 app uses Server Actions (which mobile cannot call), so every mobile-relevant
 action has a parallel REST mirror backed by the same shared SQL helper.
@@ -10,13 +10,13 @@ action has a parallel REST mirror backed by the same shared SQL helper.
 ## Invariants
 
 - **Web and mobile MUST stay in sync — parity is a hard rule.** Any change to web
-  behavior MUST be made mobile-friendly and mirrored to `apps/mobile/` so the two
+  behavior MUST be made mobile-friendly and mirrored to `mobile/` so the two
   clients never diverge. Concretely, in the SAME change:
   - A new/changed consumer Server Action gets its REST mirror created/updated (both
     call the same `lib/mutations/` helper).
   - A changed response shape updates `schemas/api/responses.ts` (both sides).
   - A new screen/field/flow on web gets a corresponding mobile implementation, OR an
-    explicit deferral noted in `apps/mobile/README.md` — never a silent gap.
+    explicit deferral noted in `mobile/docs/web-parity-gaps.md` — never a silent gap.
   - A web change is not "done" until its mobile impact is handled (mirrored or
     explicitly deferred). Same change, not later. This mirrors the docs/spec rule.
 - **Mobile authenticates via `Authorization: Bearer <supabase-jwt>`**, verified
@@ -37,8 +37,8 @@ action has a parallel REST mirror backed by the same shared SQL helper.
 - **Stable error codes are part of the contract.** e.g. budget cover returns
   `same_category | missing_from | missing_to | insufficient`; goal roundup returns
   `{ completed, newTotal }`. Mobile depends on these — never rename.
-- **`apps/mobile/` is its own package** — excluded from the web tsconfig + jest
-  scopes. Run its tests from inside the directory (`cd apps/mobile && npm test`).
+- **`mobile/` is its own package** — excluded from the web tsconfig + jest
+  scopes. Run its tests from inside the directory (`cd mobile && npx vitest run`).
 
 ## Mobile-only routes
 
@@ -87,7 +87,7 @@ action has a parallel REST mirror backed by the same shared SQL helper.
 | `getPaySchedule` / `savePaySchedule` / `deletePaySchedule` | `GET` / `PUT` / `DELETE /api/pay-schedule` (shape `payScheduleResponseSchema`) |
 | profile edit (settings) | `GET` / `PATCH /api/profile` — PATCH accepts `fullName`, household/income fields, the "Complete your paycheck" pre-tax fields (`pretax401kCents`, `pretaxMatchCents`, `pretaxHsaCents`, `grossIncomeCents` — feed the real savings rate / FI date; mobile profile screen renders them since 2026-06-22), `notificationPrefs`, and `preferredTimezone` (Intl-validated IANA zone; drives month boundaries + push quiet hours; busts the middleware profile cache). GET returns these + `preferredTimezone`. Also backs the mobile onboarding profile step (`mobile/app/onboarding/profile.tsx`) for name/household/income. |
 | `saveOnboardingAnswers` (web wizard profile step survey) | `POST /api/onboarding/answers` — BOTH call shared `dbSaveOnboardingAnswers` (`lib/mutations/onboarding.ts`): UPSERTs `onboarding_answers` (biggest stress + emergency-fund status) and mirrors `monthlyTakeHome` onto `profiles.monthly_income_cents`. Body `OnboardingAnswersBody` (`@compound/shared` `onboarding.ts`; option labels mirror the web wizard verbatim). Mobile screen: `mobile/app/onboarding/profile.tsx` (name/household/income via PATCH /api/profile; survey here). |
-| `sendClientMessage` / `markClientThreadRead` (client→coach chat) | `GET` / `POST` / `PATCH /api/coach/messages` — coach id resolved server-side from the active connection; shapes `coachMessagesResponseSchema` / `coachMessageSendResponseSchema`. Mobile screen: `apps/mobile/app/(app)/coach-messages.tsx`. |
+| `sendClientMessage` / `markClientThreadRead` (client→coach chat) | `GET` / `POST` / `PATCH /api/coach/messages` — coach id resolved server-side from the active connection; shapes `coachMessagesResponseSchema` / `coachMessageSendResponseSchema`. Mobile screen: messaging bottom sheet in `mobile/app/(app)/coach.tsx`. |
 | `sendCoachMessage` / `markCoachThreadRead` (coach→client chat) | `GET` / `POST` / `PATCH /api/coach/clients/[clientId]/messages` — `assertCoachAccess` gate; admin bypass can read but not send. Mobile screen: `mobile/app/(coach)/clients/[id]/index.tsx` (message sheet). |
 | web coach dashboard roster (`app/(coach)/coach/page.tsx`) | `GET /api/coach/clients` — roster + health enrichment via `lib/coach/roster.ts` (same plaid/budget-health math as the web page; keep in lockstep). Coach/admin role gate; includes coach-private `lastSessionAt` + `sessionsThisWeek`. Shape `coachClientsResponseSchema`. |
 | web client view header (`/coach/clients/[id]`) | `GET /api/coach/clients/[clientId]` — roster row + latest-note preview. REAL connection required (admin bypass → 404; bypass viewers must not receive note fields). Shape `coachClientDetailResponseSchema`. |
@@ -142,7 +142,7 @@ mobile dashboard, no Server Action behind them):
 | net-worth milestone banner | `GET /api/milestones/net-worth` (+ `DELETE ?key=` to dismiss) — mobile surfaces it on the net-worth screen. Shape `netWorthMilestoneResponseSchema`. |
 | notifications bell (`NotificationsBell` actions) | `GET /api/notifications` (list) · `PATCH /api/notifications` `{id}`/`{}` (web bell mark-read) · per-row `PATCH /api/notifications/[id]` (mark read — mobile) and `DELETE /api/notifications/[id]` (dismiss); all reach `lib/notifications.markRead`/`dismiss`, user-scoped. Mobile uses the item-route PATCH (the web bell uses the collection-route PATCH); both must stay live or the mobile mark-read 405s (the 2026-06-21 incident). |
 | coach session brief (web client page card) | `GET /api/coach/clients/[clientId]/session-brief` (`?refresh=1` regenerates; 4h KV cache; 10/min rate limit per pair). Shape `sessionBriefResponseSchema`. Mobile card: `mobile/components/SessionBriefCard.tsx` on the client dashboard. |
-| `/app/reports` + `ReportsList` (monthly reports list/detail) | `GET /api/reports/monthly?limit=` (list, shape `monthlyReportsListResponseSchema`, each item carries `hasPdf`) · `GET /api/reports/monthly/[month]` (full report) · `GET /api/reports/monthly/[month]/pdf` (streams the cron-rendered PDF from R2; 404 if none). Mobile screen: `apps/mobile/app/(app)/reports.tsx`. |
+| `/app/reports` + `ReportsList` (monthly reports list/detail) | `GET /api/reports/monthly?limit=` (list, shape `monthlyReportsListResponseSchema`, each item carries `hasPdf`) · `GET /api/reports/monthly/[month]` (full report) · `GET /api/reports/monthly/[month]/pdf` (streams the cron-rendered PDF from R2; 404 if none). Mobile screen: `mobile/app/(app)/reports/index.tsx`. |
 | restore-offer interstitial (`/app/onboarding/[method]/restore-offer`, server-rendered) | `GET /api/budget-method/restorable` — the active (incomplete) setup's method + its restorable archived predecessor (`{ archivedSetupId, archivedAt, summaryLine, templateWarning } \| null`); recap built by the shared `lib/budget-methods/restore-summary.ts`. Shape `budgetMethodRestorableResponseSchema`. Mobile screen: `mobile/app/onboarding/restore-offer.tsx`. |
 | `/app/analytics` method-lens card (2026-06-12) | `GET /api/analytics/method-lens` — current-month spend in the method's own terms via the shared `lib/budget-methods/analytics-lens.ts` (`lens: null` for zero-based/custom by design). Shape `methodLensResponseSchema`. Mobile card: `mobile/components/method-dashboard/MethodLensCard.tsx` on the analytics screen. |
 
@@ -187,11 +187,11 @@ See [notifications-and-realtime.md](notifications-and-realtime.md). Tokens →
 - `next.config.ts` pins both to `Content-Type: application/json` + 1h cache (Apple
   silently drops the association on wrong MIME).
 
-## Native client (`apps/mobile`)
+## Native client (`mobile/`)
 
-Expo SDK 52 + RN 0.76 + `expo-router` + Supabase JS + `expo-notifications` +
+Expo SDK 54 + RN 0.81.5 + `expo-router` + Supabase JS + `expo-notifications` +
 `expo-secure-store` (refresh-token storage). EAS Build/Update/Submit preconfigured
-in `apps/mobile/eas.json`. Uses the bundled design system (Inter font, theme
+in `mobile/eas.json`. Uses the bundled design system (Inter font, theme
 tokens, Card/Button/ListRow/StatStrip/ScreenHeader primitives — `TextInput`s need
 explicit `fontFamily`). See memory `mobile-design-system`.
 
@@ -211,9 +211,9 @@ explicit `fontFamily`). See memory `mobile-design-system`.
 - `lib/mutations/*` — shared SQL (one file per domain)
 - `schemas/api/responses.ts` — shared response shapes
 - `app/api/mobile/*`, `app/api/devices/*`, `app/api/**` — REST surface
-- `apps/mobile/**` — RN client; `apps/mobile/README.md` — implemented vs deferred
+- `mobile/**` — RN client; `mobile/docs/web-parity-gaps.md` — deliberate web-only deferrals with rationale
 
 ## Tests
 
 - Web: `__tests__/` route + mutation suites (jest)
-- Mobile: `apps/mobile/__tests__` (jest-expo, run from inside the dir)
+- Mobile: `mobile/__tests__` (vitest, run from inside the dir: `cd mobile && npx vitest run`)

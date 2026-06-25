@@ -101,8 +101,8 @@ app, `(coach)` coach platform, `(admin)` admin. The full route inventory is in
 - `src/db/migrations/NNNN_*.sql` — numbered incremental migrations.
 - `src/workers/` — consumer worker entry, crons (`cron/`), Durable Objects,
   workflows.
-- `apps/mobile/` — Expo / React Native client (own package, excluded from web
-  tsconfig + jest).
+- `mobile/` — Expo / React Native client (own package, excluded from web
+  tsconfig + jest). Shared wire types live in `packages/shared/`.
 - `docs/` — operational/architectural references. `specs/` — behavioral contracts.
 - `middleware.ts` — session enforcement + gating for all protected routes.
 - `wrangler.jsonc` (main worker) + `wrangler.consumer.jsonc` (consumer worker).
@@ -130,4 +130,4 @@ app, `(coach)` coach platform, `(admin)` admin. The full route inventory is in
 
 - `__tests__/` — web unit/integration (jest, not vitest)
 - `e2e/` — Playwright
-- `apps/mobile/__tests__` — run from inside `apps/mobile` (jest-expo)
+- `mobile/__tests__` — run from inside `mobile/` (`npx vitest run`)

@@ -35,7 +35,7 @@ const log = logger.child({ module: "lib.household" });
  * the owner's single subscription (see gateForApp household bundling) but can
  * link their own Plaid Items, so cost scales per-member while revenue does
  * not. An uncapped household inverts the margin (a 20-person "household" at
- * ~4 accounts each ≈ $24/mo Plaid against one $12 sub). Enforce at BOTH the
+ * ~4 accounts each ≈ $24/mo Plaid against one $9.99 sub). Enforce at BOTH the
  * invite path AND the redemption path — invite-time alone is bypassable by
  * interleaving invites and redemptions.
  *

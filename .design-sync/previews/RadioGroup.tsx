@@ -11,8 +11,8 @@ export function Default() {
         value="annual"
         onChange={noop}
         options={[
-          { value: "monthly", label: "Monthly", description: "$12/mo, cancel anytime." },
-          { value: "annual", label: "Annual", description: "$120/yr — two months free." },
+          { value: "monthly", label: "Monthly", description: "$9.99/mo, cancel anytime." },
+          { value: "annual", label: "Annual", description: "$99/yr — save ~17%." },
           { value: "household", label: "Household", description: "Add a partner at no extra cost." },
         ]}
       />

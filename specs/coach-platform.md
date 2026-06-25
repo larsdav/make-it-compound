@@ -289,7 +289,7 @@ so web and mobile can't drift).
    (409 `acknowledge_required`), stores the reason in compound-audit **before**
    the processor call, then schedules cancel-at-period-end.
 2. Coach keeps full access until period end (gate honors `active` status).
-3. On `customer.subscription.deleted`, the webhook ends all pending/active
+3. On `subscription_deleted` (Paddle webhook event), the webhook ends all pending/active
    `coach_connections` (`removed`), revokes pending `client_invitations`, and
    queues one notification email per active client via EMAIL_QUEUE
    (`coach_cancelled_client_notice`) — clients are told their own data is
@@ -363,7 +363,7 @@ so web and mobile can't drift).
   `app/(coach)/coach/clients/[id]/messages.actions.ts` +
   `app/(app)/app/coach-messages.actions.ts` — Server Actions;
   `app/api/coach/clients/[clientId]/messages` + `app/api/coach/messages` —
-  REST mirrors; `apps/mobile/app/(app)/coach-messages.tsx` — mobile screen
+  REST mirrors; `mobile/app/(app)/coach.tsx` — mobile screen (messaging is a bottom sheet within the coach tab, not a separate route)
 - `app/(coach)/*` — coach pages; `app/(coach)/layout.tsx` — gating
 - `app/api/coach/*` — connect, disconnect, billing, avatar, client briefs/exports
 - `app/api/coaches/directory/route.ts` — public directory (avatar fallback).

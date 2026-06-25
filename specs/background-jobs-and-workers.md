@@ -22,7 +22,7 @@ runs off the request path so user requests never block.
   duplicates process once (`webhook_events` dedup). Failed webhooks retry 3× then
   move to `failed_webhooks` (compound-audit) with an admin alert.
 - **Every queue dead-letters to `compound-dlq` — a message is never silently
-  dropped.** All five primary consumers (`plaid`, `stripe`, `email`, `fanout`,
+  dropped.** All five primary consumers (`plaid`, `billing`, `email`, `fanout`,
   `sync-trigger`) set `max_retries: 3` + `dead_letter_queue: "compound-dlq"`
   (`compound-dlq-dev` in dev). The DLQ consumer (`handleDeadLetterBatch` in
   `src/workers/queue-consumer.ts`) logs to Sentry, emits a `queue.dead_letter`
