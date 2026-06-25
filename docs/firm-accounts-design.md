@@ -31,7 +31,7 @@ matches how coaching firms actually work (each client has *their* coach).
 
 ### Billing
 
-One Stripe subscription on the firm with a per-seat price (quantity = active
+One Paddle subscription on the firm with a per-seat price (quantity = active
 members). Member coaches' individual `coach_subscriptions` are superseded by a
 `coach_has_active_subscription()` extension: active personal sub OR active firm
 membership. Client limits become firm-pooled (seat_count × per-seat allowance)
@@ -55,8 +55,8 @@ enforced in `enforceClientLimit` by summing across `firm_members`.
 2. `lib/coach/firm.ts` — membership lookups, seat counting (KV-cached like
    limits).
 3. Extend `enforceClientLimit` + subscription gating helper.
-4. Stripe: new per-seat product + webhook handling (quantity changes on
-   member add/remove).
+4. Paddle: new per-seat price + webhook handling (quantity changes on
+   member add/remove) via `getBillingProvider()`.
 5. `/coach/firm` settings surface (invite coach by email → existing apply/
    approve pipeline; firms cannot bypass admin credential review).
 6. Admin oversight: `/admin/firms`.

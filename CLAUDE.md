@@ -43,12 +43,13 @@ reverted/deleted/regressed.
 | Home/pricing/blog/resources, Sanity, legal acceptance, naming | [specs/marketing-content-legal.md](specs/marketing-content-legal.md) |
 
 Operational/architectural references also live under `docs/` (ai-usage, api,
-background-jobs, cold-start-and-worker-split, competitive-matrix, data-retention,
-db-split-plan, health-check, infrastructure, ledger-sharding-runbook,
-production-audit, runbook (disaster recovery — root `RUNBOOK.md` is routine ops),
-scale-roadmap, test-coverage-analysis, workflows), plus `README.md`, `RUNBOOK.md`,
-`SECURITY.md`. **New devs start with [docs/app-overview.md](docs/app-overview.md)**
-— the whole-app front door (zones, every UI surface, flows) that links into the
+cold-start-and-worker-split, competitive-matrix, data-retention, db-split-plan,
+health-check, ledger-sharding-runbook, product-analytics, runbook (disaster
+recovery — root `RUNBOOK.md` is routine ops), scale-roadmap, workflows), plus
+`README.md`, `RUNBOOK.md`, `SECURITY.md`. (`docs/infrastructure.md` and
+`docs/background-jobs.md` are now redirect stubs → `docs/architecture/`.)
+**New devs start with [docs/app-overview.md](docs/app-overview.md)** — the
+whole-app front door (zones, every UI surface, flows) that links into the
 specs. For the engineering deep-dive (system diagram, infrastructure/bindings/crons,
 request lifecycle, full data model, both clients, end-to-end sequence diagrams) see
 **[docs/architecture/](docs/architecture/)**.

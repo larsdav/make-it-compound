@@ -6,7 +6,7 @@ Features were inventoried by reading the actual codebase — not from marketing 
 Status reflects what is implemented and functional, not what is planned. Sources:
 every route under `app/(app)/app/*`, `app/(coach)/coach/*`, `app/(admin)/admin/*`,
 the `/api/*` REST surface, `components/`, the six D1 schemas + 80 migrations,
-`lib/plaid/*`, `lib/stripe.ts` + both webhook handlers, and `specs/`.
+`lib/plaid/*`, `lib/billing/*` (Paddle provider) + both webhook handlers, and `specs/`.
 
 Competitor columns (YNAB, Monarch Money, Monarch for Professionals, eMoney/MGP)
 are from training knowledge — uncertain items are marked **[verify]**.

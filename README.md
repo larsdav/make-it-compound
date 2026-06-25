@@ -10,7 +10,7 @@ Everything runs on the same codebase at `makeitcompound.com`, uses Supabase for 
 
 > **New here? Start with [docs/app-overview.md](docs/app-overview.md)** — the whole-app front door: zones, every UI surface, flows, and the golden rules, all linking into the per-domain specs.
 
-See [specs/00-architecture.md](specs/00-architecture.md) for the full topology, [SECURITY.md](SECURITY.md) for the security posture, and [RUNBOOK.md](RUNBOOK.md) for incident response.
+See [docs/architecture/](docs/architecture/) for the engineering deep-dive (system diagram, infrastructure/bindings, request lifecycle, full data model, both clients, end-to-end flows), [specs/](specs/) for the per-domain behavioral contracts, [SECURITY.md](SECURITY.md) for the security posture, and [RUNBOOK.md](RUNBOOK.md) for incident response.
 
 ---
 
@@ -321,7 +321,8 @@ __tests__/                    Jest test suites
 ## Documentation
 
 - **[docs/app-overview.md](docs/app-overview.md)** — the whole-app front door: zones, every UI surface, flows.
-- **[specs/](specs/)** — per-domain behavioral contracts (invariants, data model, flows). [specs/00-architecture.md](specs/00-architecture.md) covers system topology, data flow, auth flow, webhook flow.
+- **[docs/architecture/](docs/architecture/)** — engineering deep-dive: system diagram, infrastructure/bindings/crons, request lifecycle & auth, full data model, web + mobile clients, end-to-end sequence diagrams.
+- **[specs/](specs/)** — per-domain behavioral contracts (invariants, data model, flows). [specs/00-architecture.md](specs/00-architecture.md) is the architecture behavioral-contract anchor.
 - **[SECURITY.md](SECURITY.md)** — security posture, encryption, explicit `user_id` scoping (D1 has no RLS), incident response, key rotation.
 - **[RUNBOOK.md](RUNBOOK.md)** — ops procedures (outages, rollbacks, manual triggers, user deletion).
 - **[CLAUDE.md](CLAUDE.md)** — operational playbook (deploy procedure, env vars, active contracts, pre-deployment checklist).
