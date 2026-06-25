@@ -15,8 +15,7 @@
  *   email.sent, email.delivered, email.delivery_delayed,
  *   email.opened, email.clicked, email.bounced, email.complained
  *
- * Bounce + complaint events also trigger an admin notification so the
- * platform admin sees deliverability problems without grepping logs.
+ * Bounce + complaint events are logged as warnings (no in-app notification).
  */
 
 import { NextResponse, type NextRequest } from "next/server";
@@ -24,7 +23,6 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { Resend } from "resend";
 import { createAdminClient } from "@/lib/auth/admin";
 import { getEnvAsync } from "@/lib/cf-context";
-import { notify } from "@/lib/notifications";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "api.webhooks.resend" });
@@ -267,7 +265,7 @@ export async function POST(req: NextRequest): Promise<Response> {
     }
   }
 
-  // Bounce / complaint → in-app admin alert.
+  // Bounce / complaint → log only (no in-app notification).
   if (event.type === "email.bounced" || event.type === "email.complained") {
     log.warn("email_deliverability_event", {
       eventType:  event.type,
@@ -275,23 +273,6 @@ export async function POST(req: NextRequest): Promise<Response> {
       recipient,
       subject:    event.data?.subject,
     });
-    const adminEmail = env.ADMIN_EMAIL?.toLowerCase();
-    if (adminEmail && env.DB_CORE) {
-      const adminUserId = await resolveUserIdByEmail(env.DB_CORE, adminEmail);
-      if (adminUserId) {
-        // Await — a bare `void notify(...)` here is killed at response
-        // teardown on Workers (notify() does its own DB write + push), so
-        // the admin deliverability alert was being dropped after the 200.
-        await notify({
-          userId:    adminUserId,
-          type:      "system",
-          title:     `Email ${event.type === "email.bounced" ? "bounced" : "complaint"} — ${recipient ?? "?"}`,
-          body:      event.data?.subject ?? "Open the admin email log for full details.",
-          actionUrl: "/admin/audit",
-          metadata:  { resend_event: event.type, recipient },
-        }).catch((err) => log.error("admin_alert_notify_failed", { err }));
-      }
-    }
   }
 
   // Contact change (e.g. hosted topic-unsubscribe) → reconcile the in-app

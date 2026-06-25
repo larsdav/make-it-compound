@@ -123,8 +123,17 @@ function instrumentAudit(opts: { alreadySeen?: boolean } = {}): void {
   const stmt = env.DB_AUDIT._stmt;
   env.DB_AUDIT.prepare.mockImplementation(() => stmt);
   stmt.bind.mockReturnValue(stmt);
-  stmt.first.mockResolvedValue(opts.alreadySeen ? { id: "existing" } : null);
-  stmt.run.mockResolvedValue({ success: true, meta: { changes: 1 } });
+  if (opts.alreadySeen) {
+    // recordWebhookEvent: INSERT returns changes=0 (row already exists),
+    // then SELECT fetches the existing row for the duplicate return.
+    stmt.run.mockResolvedValue({ success: true, meta: { changes: 0 } });
+    stmt.first.mockResolvedValue({ id: "existing-audit-id", status: "received" });
+  } else {
+    // New event: INSERT succeeds, subsequent UPDATEs (markEventProcessed /
+    // markEventFailed) also run against the same stmt mock.
+    stmt.run.mockResolvedValue({ success: true, meta: { changes: 1 } });
+    stmt.first.mockResolvedValue(null);
+  }
 }
 
 async function post() {
@@ -346,7 +355,7 @@ describe("POST /api/webhooks/paddle", () => {
     expect(sendTrialEndingEmail).toHaveBeenCalledWith("user@example.com", expect.any(String), expect.any(String));
   });
 
-  it("returns 500 and does NOT mark processed when a handler throws", async () => {
+  it("returns 500 and marks the event as failed (not lost) when a handler throws", async () => {
     instrumentCore();
     instrumentAudit();
     const auditStmt = env.DB_AUDIT._stmt;
@@ -354,11 +363,13 @@ describe("POST /api/webhooks/paddle", () => {
     parseWebhook.mockResolvedValue({ ...base("subscription.created"), kind: "subscription_upsert", created: true, subscription: sub() } as CanonicalBillingEvent);
     const res = await post();
     expect(res.status).toBe(500);
-    expect(auditStmt.run).not.toHaveBeenCalled();
+    // The audit row IS inserted (early recording) even when the handler throws —
+    // previously the event would be silently lost; now it lands as 'failed'.
+    expect(auditStmt.run).toHaveBeenCalled();
     expect(env.BILLING_QUEUE.send).not.toHaveBeenCalled();
   });
 
-  it("returns 500 when recordProcessed itself fails", async () => {
+  it("returns 500 when the initial webhook record insert fails", async () => {
     instrumentCore();
     const auditStmt = env.DB_AUDIT._stmt;
     env.DB_AUDIT.prepare.mockImplementation(() => auditStmt);

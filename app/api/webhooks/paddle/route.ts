@@ -42,6 +42,11 @@ import { notify } from "@/lib/notifications";
 import { logger } from "@/lib/log";
 import { writeMetric } from "@/lib/analytics/metric";
 import { track } from "@/lib/analytics/track";
+import {
+  recordWebhookEvent,
+  markEventProcessed,
+  markEventFailed,
+} from "@/lib/queue/webhook-events";
 
 const log = logger.child({ module: "api.webhooks.paddle" });
 
@@ -702,45 +707,14 @@ async function upsertCoachSubscription(c: CanonicalSubscriptionData, isCreated: 
     .run();
 }
 
-// ── Dedupe via webhook_events (compound-audit) ──────────────────────────────
-
-async function alreadyProcessed(source: string, eventId: string): Promise<boolean> {
-  const env = await getEnvAsync();
-  const row = await env.DB_AUDIT
-    .prepare(
-      `SELECT id FROM webhook_events
-       WHERE source = ? AND payload_hash = ? LIMIT 1`,
-    )
-    .bind(source, eventId)
-    .first<{ id: string }>();
-  return !!row;
-}
-
-async function recordProcessed(source: string, evt: CanonicalBillingEvent): Promise<void> {
-  const env = await getEnvAsync();
-  // Throws on D1 failure. Side effects with their own dedup keys (subscription
-  // upserts, gate-cache invalidation) are idempotent and already committed by
-  // the time we get here — but emails like sendSubscriptionRenewedEmail have
-  // no per-event idempotency, so a dropped recordProcessed must surface as a
-  // 500 and let the processor retry the whole envelope rather than silently
-  // allow the next replay to send a duplicate renewal email.
-  await env.DB_AUDIT
-    .prepare(
-      `INSERT INTO webhook_events
-         (id, source, payload_hash, webhook_type, raw_payload, status, processed_at)
-       VALUES (?, ?, ?, ?, ?, 'processed', ?)
-       ON CONFLICT (source, payload_hash) DO NOTHING`,
-    )
-    .bind(
-      crypto.randomUUID(),
-      source,
-      evt.eventId,
-      evt.eventType,
-      evt.rawBody,
-      new Date().toISOString(),
-    )
-    .run();
-}
+// ── Dedupe + audit via webhook_events (compound-audit) ──────────────────────
+// Record on receipt (status='received') so every inbound event is visible in
+// the audit table regardless of whether the handler succeeds or fails. This
+// mirrors the Plaid webhook pattern — the Plaid handler calls recordWebhookEvent
+// immediately after signature verification, then markEventProcessed on success
+// or markEventFailed in the catch block. Previously, recordProcessed was only
+// called after successful handling, so any thrown handler error left the event
+// with no trace in the table.
 
 // ── Route handler ───────────────────────────────────────────────────────────
 
@@ -756,18 +730,35 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Invalid signature" }, { status: 400 });
   }
 
-  if (await alreadyProcessed(provider.id, evt.eventId)) {
-    const env = await getEnvAsync().catch(() => null);
-    if (env) writeMetric(env, "billing.webhook.duplicate", { label1: evt.eventType });
-    return NextResponse.json({ received: true, duplicate: true });
+  // Record immediately on receipt — every inbound event gets a row in
+  // webhook_events regardless of whether the handler succeeds or fails.
+  // This is the same pattern as the Plaid webhook handler. The eventId
+  // is the Paddle event_id, which is the natural idempotency key.
+  let webhookRowId: string;
+  try {
+    const record = await recordWebhookEvent({
+      source:      provider.id,
+      payloadHash: evt.eventId,
+      webhookType: evt.eventType,
+      rawPayload:  rawBody,
+    });
+    if (record.isDuplicate) {
+      const env = await getEnvAsync().catch(() => null);
+      if (env) writeMetric(env, "billing.webhook.duplicate", { label1: evt.eventType });
+      return NextResponse.json({ received: true, duplicate: true });
+    }
+    webhookRowId = record.eventId;
+  } catch (err) {
+    // The audit insert failed — surface as 500 so Paddle retries.
+    log.error("webhook_record_insert_failed", { eventId: evt.eventId, err });
+    return NextResponse.json({ error: "Processing failed" }, { status: 500 });
   }
 
-  // Order is deliberately: HANDLE → RECORD → MIRROR.
-  //   • Handle first so any thrown error short-circuits BEFORE we mark the
-  //     event processed (marking it processed without state actually being
-  //     applied would mean a replay wouldn't catch it).
-  //   • Mirror last so the Cloudflare Queue is a downstream observer, not a
-  //     precondition for canonical state.
+  // Order: HANDLE → MARK_PROCESSED → MIRROR.
+  //   • markEventProcessed is called only after the handler completes so that
+  //     a replayed event (same eventId → duplicate row → early return) doesn't
+  //     re-apply state that was never committed.
+  //   • Mirror last — purely an observer; its failure must not undo state.
   try {
     switch (evt.kind) {
       case "subscription_upsert":
@@ -803,7 +794,7 @@ export async function POST(req: NextRequest) {
         break;
     }
 
-    await recordProcessed(provider.id, evt);
+    await markEventProcessed(webhookRowId);
 
     // Metric: one data point per processed event type.
     {
@@ -838,6 +829,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ received: true });
   } catch (err) {
     log.error("handler_error", { eventId: evt.eventId, eventType: evt.eventType, err });
+    void markEventFailed(webhookRowId, err instanceof Error ? err.message : String(err)).catch(() => {});
     return NextResponse.json({ error: "Processing failed" }, { status: 500 });
   }
 }
