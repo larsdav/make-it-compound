@@ -121,6 +121,8 @@ describe("AccountsManager — no-refresh + optimistic UI", () => {
     render(<AccountsManager accounts={[makeAccount({ id: "a", name: "Checking" }), makeAccount({ id: "b", name: "Savings" })]} currentUserId={TEST_USER_ID} />);
 
     fireEvent.click(screen.getByLabelText("Delete Checking"));
+    // Delete now opens a styled confirmation dialog — confirm it to proceed.
+    fireEvent.click(screen.getByRole("button", { name: "Delete account" }));
 
     // While the server call is still pending, optimistic state hides Checking.
     await waitFor(() => {
@@ -138,6 +140,8 @@ describe("AccountsManager — no-refresh + optimistic UI", () => {
     const { rerender } = render(<AccountsManager accounts={initial} currentUserId={TEST_USER_ID} />);
 
     fireEvent.click(screen.getByLabelText("Delete Checking"));
+    // Delete now opens a styled confirmation dialog — confirm it to proceed.
+    fireEvent.click(screen.getByRole("button", { name: "Delete account" }));
 
     // The action completed and the page would have called router.refresh().
     // Simulate the parent re-rendering with the new server-side array.
@@ -153,6 +157,8 @@ describe("AccountsManager — no-refresh + optimistic UI", () => {
     render(<AccountsManager accounts={[makeAccount({ id: "a", name: "Checking" })]} currentUserId={TEST_USER_ID} />);
 
     fireEvent.click(screen.getByLabelText("Delete Checking"));
+    // Delete now opens a styled confirmation dialog — confirm it to proceed.
+    fireEvent.click(screen.getByRole("button", { name: "Delete account" }));
 
     // After the rejection, the parent does NOT refresh — so useOptimistic
     // discards the optimistic state and the row reappears.
@@ -174,6 +180,8 @@ describe("AccountsManager — no-refresh + optimistic UI", () => {
     render(<AccountsManager accounts={[makeAccount({ id: "a", name: "Checking" })]} currentUserId={TEST_USER_ID} />);
 
     fireEvent.click(screen.getByLabelText("Delete Checking"));
+    // Delete now opens a styled confirmation dialog — confirm it to proceed.
+    fireEvent.click(screen.getByRole("button", { name: "Delete account" }));
 
     await waitFor(() => expect(toast.error).toHaveBeenCalled());
     // The handler calls router.refresh() in the catch so the parent re-ships

@@ -275,6 +275,7 @@ export default function TransactionDetailScreen() {
             placeholder="Add a note..."
             value={noteDraft ?? t.notes ?? ""}
             maxLength={NOTE_LIMIT}
+            autoCapitalize="sentences"
             onChangeText={setNoteDraft}
             onBlur={() => {
               if (noteDraft !== null && noteDraft !== (t.notes ?? "")) {

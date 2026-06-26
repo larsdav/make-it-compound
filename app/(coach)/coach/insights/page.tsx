@@ -40,6 +40,8 @@ export default async function CoachInsightsPage() {
     <PageShell width="full">
       <PageHeader
         eyebrow="Coach"
+        backHref="/coach"
+        backLabel="Coach home"
         title={
           <>
             Book of Business

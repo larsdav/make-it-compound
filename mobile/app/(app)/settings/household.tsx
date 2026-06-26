@@ -186,8 +186,15 @@ export default function HouseholdSettingsScreen() {
             onChangeText={setInviteEmail}
             placeholder="partner@example.com"
             inputMode="email"
+            keyboardType="email-address"
+            textContentType="emailAddress"
+            autoComplete="email"
             autoCapitalize="none"
             autoCorrect={false}
+            returnKeyType="send"
+            onSubmitEditing={() => {
+              if (emailValid) invite.mutate(inviteEmail.trim());
+            }}
           />
           <View className="mt-5 pb-6">
             <Button

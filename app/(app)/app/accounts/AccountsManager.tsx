@@ -14,10 +14,12 @@ import type { ManagedRemovedAccount } from "@/components/plaid/PlaidLinkButton";
 import { useFocusTrap } from "@/lib/hooks/useFocusTrap";
 import Input from "@/components/ui/Input";
 import Select from "@/components/ui/Select";
+import StateSelect from "@/components/ui/StateSelect";
 import Button from "@/components/ui/Button";
 import Alert from "@/components/ui/Alert";
 import Card from "@/components/ui/Card";
 import EmptyState from "@/components/ui/EmptyState";
+import Dialog from "@/components/ui/Dialog";
 import HomeValuePanel, { type HomeValueState } from "./HomeValuePanel";
 import AddHomeForm from "./AddHomeForm";
 import { formatHomeValueAddress } from "@/lib/home-value/provider";
@@ -345,6 +347,7 @@ function AccountForm({
             label="Property address"
             name="address_line1"
             type="text"
+            autoComplete="address-line1"
             defaultValue={addr?.line1 ?? ""}
             placeholder="Street address"
             maxLength={200}
@@ -352,9 +355,9 @@ function AccountForm({
             hint="Used for automatic valuation when you turn it on; safe to leave blank."
           />
           <div className="grid grid-cols-3 gap-2">
-            <Input id={`${formId}-address-city`} label="City" name="address_city" type="text" defaultValue={addr?.city ?? ""} placeholder="City" maxLength={100} form={formId} />
-            <Input id={`${formId}-address-state`} label="State" name="address_state" type="text" defaultValue={addr?.state ?? ""} placeholder="TX" maxLength={50} form={formId} />
-            <Input id={`${formId}-address-zip`} label="ZIP" name="address_zip" type="text" defaultValue={addr?.postalCode ?? ""} placeholder="78701" maxLength={20} form={formId} />
+            <Input id={`${formId}-address-city`} label="City" name="address_city" type="text" autoComplete="address-level2" defaultValue={addr?.city ?? ""} placeholder="City" maxLength={100} form={formId} />
+            <StateSelect id={`${formId}-address-state`} label="State" name="address_state" defaultValue={addr?.state ?? ""} form={formId} />
+            <Input id={`${formId}-address-zip`} label="ZIP" name="address_zip" type="text" autoComplete="postal-code" inputMode="numeric" defaultValue={addr?.postalCode ?? ""} placeholder="78701" maxLength={20} form={formId} />
           </div>
         </div>
       )}
@@ -469,6 +472,8 @@ export default function AccountsManager({
   const [renameId, setRenameId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const [renaming, setRenaming] = useState(false);
+  // Styled delete confirmation — replaces browser confirm().
+  const [deleteConfirm, setDeleteConfirm] = useState<{ id: string; name: string } | null>(null);
 
   async function handleRename(id: string) {
     const trimmed = renameValue.trim();
@@ -565,8 +570,8 @@ export default function AccountsManager({
     });
   }
 
-  async function handleDelete(id: string, name: string) {
-    if (!confirm(`Delete "${name}"? This will also remove all linked transactions.`)) return;
+  async function confirmDelete(id: string) {
+    setDeleteConfirm(null);
     setDeletingId(id);
     // useOptimistic only applies its update INSIDE a transition — without
     // startTransition() the row never disappears. The transition body must
@@ -1140,7 +1145,7 @@ export default function AccountsManager({
                             <EditIcon />
                           </button>
                           <button
-                            onClick={() => handleDelete(a.id, a.name)}
+                            onClick={() => setDeleteConfirm({ id: a.id, name: a.name })}
                             disabled={deletingId === a.id}
                             className="p-2 text-gray-500 dark:text-ink-50/65 hover:text-rose-500 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors disabled:opacity-30 min-w-[44px] min-h-[44px] flex items-center justify-center"
                             aria-label={`Delete ${a.name}`}
@@ -1232,6 +1237,39 @@ export default function AccountsManager({
           </div>
         </div>
       )}
+
+      {/* Account delete confirmation dialog */}
+      <Dialog
+        open={deleteConfirm !== null}
+        onClose={() => setDeleteConfirm(null)}
+        title={`Delete "${deleteConfirm?.name}"?`}
+        footer={
+          <>
+            <Button
+              type="button"
+              variant="neutral"
+              size="sm"
+              onClick={() => setDeleteConfirm(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              size="sm"
+              onClick={() => deleteConfirm && confirmDelete(deleteConfirm.id)}
+            >
+              Delete account
+            </Button>
+          </>
+        }
+      >
+        <p className="text-sm text-sage leading-relaxed">
+          This will permanently delete the account and all its linked transactions.
+          Plaid-synced transactions for this account will also be removed.
+          This cannot be undone.
+        </p>
+      </Dialog>
     </div>
   );
 }

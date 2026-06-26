@@ -24,8 +24,6 @@ import Card from "@/components/ui/Card";
 import Heading from "@/components/ui/Heading";
 import type { CustomColorRampWire, CustomSetupStateResponse, CustomTemplateBucketWire } from "@/schemas/api/responses";
 
-const STEPS = ["Accounts", "Income", "Your plan", "Buckets", "Summary"] as const;
-
 const cardCls   = "w-full max-w-2xl p-6 sm:p-8";
 const inputCls  = "w-full px-3 py-2.5 border border-stone-200 dark:border-white/5 rounded-xl text-sm text-brand-black dark:text-ink-50 dark:bg-ink-750 focus:outline-none focus:ring-2 focus:ring-brand-green";
 const labelCls  = "block text-xs font-semibold text-gray-500 dark:text-ink-50/65 uppercase tracking-wider mb-1.5";
@@ -90,6 +88,7 @@ export default function CustomFlow({
   const [step, setStep] = useState(1);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const incomeAutoAdvanced = useRef(false);
 
   // ── Template (screens 3–5 data) ──
   const [state, setState] = useState<CustomSetupStateResponse | null>(null);
@@ -104,6 +103,16 @@ export default function CustomFlow({
 
   // ── Screen 4 state: per-bucket $ target drafts (dollars strings) ──
   const [targetStrs, setTargetStrs] = useState<Record<string, string>>({});
+
+  // Auto-advance past the income step when income is synced from the profile.
+  useEffect(() => {
+    if (incomeAutoAdvanced.current) return;
+    if (incomeSyncedFromProfile && initialIncomeCents !== null && initialIncomeCents > 0) {
+      incomeAutoAdvanced.current = true;
+      setStep(2);
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     if (requested.current) return;
@@ -214,21 +223,6 @@ export default function CustomFlow({
 
   return (
     <Card bordered className={cardCls}>
-      {/* Step indicator */}
-      <ol className="flex items-center gap-1.5 mb-8" aria-label="Setup progress">
-        {STEPS.map((label, i) => (
-          <li key={label} className="flex-1">
-            <div
-              className={`h-1.5 rounded-full ${i <= step ? "bg-brand-green dark:bg-emerald-400" : "bg-stone-200 dark:bg-ink-700"}`}
-              aria-hidden
-            />
-            <span className={`mt-1.5 hidden sm:block text-[11px] font-semibold ${i === step ? "text-brand-green dark:text-emerald-400" : "text-gray-400 dark:text-ink-50/45"}`}>
-              {label}
-            </span>
-          </li>
-        ))}
-      </ol>
-
       {error && (
         <p className="mb-4 text-sm text-rose-600 dark:text-rose-400" role="alert">{error}</p>
       )}

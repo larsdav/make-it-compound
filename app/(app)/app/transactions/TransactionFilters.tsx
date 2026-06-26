@@ -79,7 +79,7 @@ export default function TransactionFilters({
   }
 
   function navigate(overrides: { month?: string; account?: string; category?: string; q?: string; all?: string; from?: string; to?: string }) {
-    startTransition(() => router.push(buildUrl(overrides)));
+    startTransition(() => router.replace(buildUrl(overrides)));
   }
 
   function applyDateRange() {

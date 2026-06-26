@@ -10,6 +10,7 @@ import { queryClient } from "@/lib/queryClient";
 import { trackEvent } from "@/lib/analytics";
 import { messageForError } from "@/lib/errors/messages";
 import { Screen } from "@/components/layout/Screen";
+import { Header } from "@/components/layout/Header";
 import {
   ActionSheet,
   Badge,
@@ -104,7 +105,7 @@ export default function CoachScreen() {
   if (mine.isLoading) {
     return (
       <Screen>
-        <Text className="px-4 py-2 font-sans text-xl font-bold text-foreground">Coach</Text>
+        <Header title="Coach" />
         <CoachTabSkeleton />
       </Screen>
     );
@@ -112,7 +113,7 @@ export default function CoachScreen() {
   if (mine.isError) {
     return (
       <Screen>
-        <Text className="px-4 py-2 font-sans text-xl font-bold text-foreground">Coach</Text>
+        <Header title="Coach" />
         <ErrorState onRetry={() => void mine.refetch()} />
       </Screen>
     );
@@ -124,7 +125,7 @@ export default function CoachScreen() {
 
   return (
     <Screen>
-      <Text className="px-4 py-2 font-sans text-xl font-bold text-foreground">Coach</Text>
+      <Header title="Coach" />
       <ScrollView
         contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 32 }}
         refreshControl={

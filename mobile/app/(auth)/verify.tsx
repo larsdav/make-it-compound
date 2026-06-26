@@ -229,6 +229,9 @@ export default function VerifyScreen() {
                   maxLength={CODE_LENGTH} // allow paste; setDigit trims to 1
                   keyboardType="number-pad"
                   keyboardAppearance={resolved}
+                  textContentType="oneTimeCode"
+                  autoComplete="one-time-code"
+                  autoFocus={index === 0}
                   onChangeText={(value) => setDigit(index, value)}
                   onKeyPress={({ nativeEvent }) => onKeyPress(index, nativeEvent.key)}
                   className="h-14 w-12 rounded-xl bg-surface text-center font-sans text-2xl font-semibold text-foreground"

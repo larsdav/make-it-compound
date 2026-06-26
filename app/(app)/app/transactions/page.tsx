@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+﻿import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getRequestUser } from "@/lib/auth/request-user";
@@ -11,6 +11,7 @@ import PageShell from "@/components/app/PageShell";
 import PageHeader from "@/components/app/PageHeader";
 import Card from "@/components/ui/Card";
 import EmptyState from "@/components/ui/EmptyState";
+import Button from "@/components/ui/Button";
 import TransactionFilters from "./TransactionFilters";
 import TransactionList from "./TransactionList";
 import SmartSearchResults from "./SmartSearchResults";
@@ -554,13 +555,28 @@ export default async function TransactionsPage({
           <Card bordered className="mt-4">
             <EmptyState
               icon={<span className="w-12 h-12 rounded-2xl bg-stone-100 dark:bg-ink-750 flex items-center justify-center text-2xl">📋</span>}
-              title="No transactions yet"
-              description={q || account ? "No results match your filters — try adjusting the month or search." : "Add your first transaction or change the month above."}
-              action={!q && !account ? (
-                <p className="inline-flex items-center gap-1.5 text-sm font-medium text-brand-green dark:text-emerald-400">
-                  ↑ Use the “Add Transaction” button above
-                </p>
-              ) : undefined}
+              title={q || account || category || from || to || all ? "No results match your filters" : "No transactions yet"}
+              description={q || account || category || from || to || all ? "Try adjusting the month, search, or account filter." : "Add your first transaction or change the month above."}
+              action={
+                q || account || category || from || to || all ? (
+                  <Button
+                    href={`/app/transactions${month ? `?month=${month}` : ""}`}
+                    variant="secondary"
+                    size="sm"
+                  >
+                    Clear filters
+                  </Button>
+                ) : (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled
+                    className="pointer-events-none"
+                  >
+                    ↑ Use the &quot;Add Transaction&quot; button above
+                  </Button>
+                )
+              }
             />
           </Card>
         </div>

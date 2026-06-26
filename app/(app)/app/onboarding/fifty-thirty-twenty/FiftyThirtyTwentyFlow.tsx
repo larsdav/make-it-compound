@@ -24,7 +24,6 @@ import Card from "@/components/ui/Card";
 import Heading from "@/components/ui/Heading";
 import type { FiftyThirtyTwentyBucketWire, FiftyThirtyTwentySetupStateResponse } from "@/schemas/api/responses";
 
-const STEPS = ["Accounts", "Income", "Split", "Categories", "Summary"] as const;
 const BUCKETS = ["needs", "wants", "savings"] as const;
 type Bucket = FiftyThirtyTwentyBucketWire;
 
@@ -161,6 +160,7 @@ export default function FiftyThirtyTwentyFlow({
   const [step, setStep] = useState(1);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const incomeAutoAdvanced = useRef(false);
 
   // ── Screen 2 state ──
   const [incomeStr, setIncomeStr] = useState(
@@ -175,6 +175,16 @@ export default function FiftyThirtyTwentyFlow({
   const [drafts, setDrafts] = useState<CategoryDraft[]>(defaultCategoryDrafts);
   const [newCat, setNewCat] = useState<{ name: string; bucket: Bucket }>({ name: "", bucket: "needs" });
   const resumeRequested = useRef(false);
+
+  // Auto-advance past the income step when income is synced from the profile.
+  useEffect(() => {
+    if (incomeAutoAdvanced.current) return;
+    if (incomeSyncedFromProfile && initialIncomeCents !== null && initialIncomeCents > 0) {
+      incomeAutoAdvanced.current = true;
+      setStep(2);
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Resume: restore saved percentages + categories over the defaults.
   useEffect(() => {
@@ -293,21 +303,6 @@ export default function FiftyThirtyTwentyFlow({
 
   return (
     <Card bordered className={cardCls}>
-      {/* Step indicator */}
-      <ol className="flex items-center gap-1.5 mb-8" aria-label="Setup progress">
-        {STEPS.map((label, i) => (
-          <li key={label} className="flex-1">
-            <div
-              className={`h-1.5 rounded-full ${i <= step ? "bg-brand-green dark:bg-emerald-400" : "bg-stone-200 dark:bg-ink-700"}`}
-              aria-hidden
-            />
-            <span className={`mt-1.5 hidden sm:block text-[11px] font-semibold ${i === step ? "text-brand-green dark:text-emerald-400" : "text-gray-400 dark:text-ink-50/45"}`}>
-              {label}
-            </span>
-          </li>
-        ))}
-      </ol>
-
       {error && (
         <p className="mb-4 text-sm text-rose-600 dark:text-rose-400" role="alert">{error}</p>
       )}

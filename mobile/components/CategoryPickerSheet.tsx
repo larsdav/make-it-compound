@@ -39,13 +39,29 @@ export function CategoryPickerSheet({ isOpen, onClose, onSelect, selectedId }: C
     <BottomSheet isOpen={isOpen} onClose={onClose} snapPoints={[0.6, 0.9]}>
       <View className="flex-1 px-4">
         <Text className="mb-2 font-sans text-lg font-semibold text-foreground">Pick a category</Text>
-        <Input
-          value={search}
-          onChangeText={setSearch}
-          placeholder="Search categories"
-          inputMode="search"
-          autoCorrect={false}
-        />
+        <View className="relative">
+          <Input
+            value={search}
+            onChangeText={setSearch}
+            placeholder="Search categories"
+            inputMode="search"
+            autoCorrect={false}
+            autoCapitalize="none"
+            returnKeyType="search"
+            style={search.length > 0 ? { paddingRight: 40 } : undefined}
+          />
+          {search.length > 0 ? (
+            <Pressable
+              accessibilityLabel="Clear search"
+              accessibilityRole="button"
+              onPress={() => setSearch("")}
+              className="absolute right-3 top-0 bottom-0 items-center justify-center"
+              hitSlop={8}
+            >
+              <Text className="text-base text-muted-foreground">✕</Text>
+            </Pressable>
+          ) : null}
+        </View>
         <View className="mt-2 flex-1">
           <FlashList
             data={categories}

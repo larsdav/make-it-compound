@@ -18,6 +18,7 @@ import MethodBucketChip from "./MethodBucketChip";
 import Input from "@/components/ui/Input";
 import Select from "@/components/ui/Select";
 import Button from "@/components/ui/Button";
+import Dialog from "@/components/ui/Dialog";
 import { normalizeMerchant } from "@/lib/merchants/normalize";
 import { isPaymentNetwork, isMultiCategoryRetailer } from "@/lib/merchants/variable-spend";
 import { recordRecentCategory } from "@/lib/ui/category-sort";
@@ -137,6 +138,7 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
   const [splitMode, setSplitMode] = useState(false);
   const [splits, setSplits] = useState<SplitInput[]>(() => makeSplitRows(t.amount_cents));
   const [splitSaving, setSplitSaving] = useState(false);
+  const [unsplitConfirmOpen, setUnsplitConfirmOpen] = useState(false);
 
   const cat = allCategories.find(c => c.id === categoryId) ?? (t.categories as Category | null);
   const acct = t.accounts as { name: string; mask: string | null } | null;
@@ -372,7 +374,7 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
   }
 
   async function handleUnsplit() {
-    if (!confirm("Remove this split? The transaction goes back to a single category.")) return;
+    setUnsplitConfirmOpen(false);
     setSplitSaving(true);
     let result: Awaited<ReturnType<typeof unsplitTransaction>>;
     try {
@@ -651,7 +653,7 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
                 {!readOnly && isSplit && (
                   <button
                     type="button"
-                    onClick={handleUnsplit}
+                    onClick={() => setUnsplitConfirmOpen(true)}
                     disabled={splitSaving}
                     className="flex items-center gap-1.5 text-xs text-gray-500 dark:text-ink-50/65 hover:text-rose-500 transition-colors disabled:opacity-50"
                   >
@@ -782,6 +784,37 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
           )}
         </div>
       )}
+
+      {/* Unsplit confirmation dialog */}
+      <Dialog
+        open={unsplitConfirmOpen}
+        onClose={() => setUnsplitConfirmOpen(false)}
+        title="Remove this split?"
+        footer={
+          <>
+            <Button
+              type="button"
+              variant="neutral"
+              size="sm"
+              onClick={() => setUnsplitConfirmOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              size="sm"
+              onClick={handleUnsplit}
+            >
+              Remove split
+            </Button>
+          </>
+        }
+      >
+        <p className="text-sm text-sage leading-relaxed">
+          The transaction will go back to a single category. This cannot be undone.
+        </p>
+      </Dialog>
     </div>
   );
 }

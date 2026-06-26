@@ -26,6 +26,8 @@ export default async function CoachOutreachPage() {
       <PageHeader
         eyebrow="Coach"
         title="Outreach"
+        backHref="/coach"
+        backLabel="Coach home"
         description="Send one personalized check-in to a cohort of clients. AI rewrites your draft using each client's context so 30 clients don't get an obvious form letter. One bulk send per day — use individual nudges for follow-ups."
       />
       <OutreachClient cohorts={cohorts} />

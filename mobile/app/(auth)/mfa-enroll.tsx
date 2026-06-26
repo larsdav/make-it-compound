@@ -292,6 +292,7 @@ export default function MfaEnrollScreen() {
                   maxLength={CODE_LENGTH}
                   keyboardType="number-pad"
                   keyboardAppearance={resolved}
+                  autoFocus={index === 0}
                   onChangeText={(value) => setDigit(index, value)}
                   onKeyPress={({ nativeEvent }) => onKeyPress(index, nativeEvent.key)}
                   className="h-14 w-12 rounded-xl bg-surface text-center font-sans text-2xl font-semibold text-foreground"

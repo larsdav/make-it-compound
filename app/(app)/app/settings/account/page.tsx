@@ -21,7 +21,7 @@ export default async function AccountSettingsPage() {
     .prepare(
       `SELECT full_name, household_size, monthly_income_cents,
               pretax_401k_cents, pretax_match_cents, pretax_hsa_cents, gross_income_cents,
-              avatar_r2_key, role
+              avatar_r2_key, role, preferred_timezone
        FROM profiles WHERE id = ? LIMIT 1`,
     )
     .bind(user.id)
@@ -35,10 +35,18 @@ export default async function AccountSettingsPage() {
       gross_income_cents:    number | null;
       avatar_r2_key:         string | null;
       role:                  string | null;
+      preferred_timezone:    string | null;
     }>();
 
   return (
     <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-0 space-y-6">
+      <Link
+        href="/app/settings"
+        className="inline-flex items-center gap-1 text-sm text-gray-500 dark:text-ink-50/60 hover:text-brand-black dark:hover:text-ink-50 transition-colors"
+      >
+        <span aria-hidden="true">←</span>
+        All settings
+      </Link>
       <Card bordered className="p-6">
         <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-5">Profile</h2>
         <div className="mb-5 pb-5 border-b border-stone-100 dark:border-white/8">
@@ -62,6 +70,7 @@ export default async function AccountSettingsPage() {
           pretaxHsaCents={profile?.pretax_hsa_cents ?? null}
           grossIncomeCents={profile?.gross_income_cents ?? null}
           email={user.email ?? ""}
+          preferredTimezone={profile?.preferred_timezone ?? null}
         />
       </Card>
 

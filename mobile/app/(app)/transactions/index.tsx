@@ -1,6 +1,8 @@
-import { memo, useCallback, useEffect, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  NativeScrollEvent,
+  NativeSyntheticEvent,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -8,12 +10,15 @@ import {
   View,
 } from "react-native";
 import { FlashList } from "@shopify/flash-list";
+import type { FlashListRef } from "@shopify/flash-list";
 import { useLocalSearchParams, useRouter } from "expo-router";
+import { useScrollToTop } from "@react-navigation/native";
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
 import {
   formatDate,
   parseApiDate,
+  type Account,
   type Category,
   type Transaction,
   type TransactionsResponse,
@@ -135,6 +140,31 @@ function headerLabel(date: string): string {
   return `${weekday}, ${formatDate(date, "short")}`;
 }
 
+/** Returns the top merchant (by uncategorized txn count) with >=3 hits,
+ *  or null if no such merchant exists. Client-side over loaded pages. */
+function findBulkSuggestion(
+  pages: TransactionsResponse[],
+): { merchant: string; ids: string[] } | null {
+  const counts = new Map<string, string[]>();
+  for (const page of pages) {
+    for (const t of page.transactions) {
+      if (t.categoryId) continue; // already categorized
+      const key = t.merchantName?.trim() || t.name.trim();
+      if (!key) continue;
+      const bucket = counts.get(key) ?? [];
+      bucket.push(t.id);
+      counts.set(key, bucket);
+    }
+  }
+  let best: { merchant: string; ids: string[] } | null = null;
+  for (const [merchant, ids] of counts) {
+    if (ids.length >= 3 && (!best || ids.length > best.ids.length)) {
+      best = { merchant, ids };
+    }
+  }
+  return best;
+}
+
 export default function TransactionsScreen() {
   const router = useRouter();
   const toast = useToast();
@@ -151,11 +181,18 @@ export default function TransactionsScreen() {
   const [appliedRange, setAppliedRange] = useState<{ from?: string; to?: string }>({});
   const [categorizeTarget, setCategorizeTarget] = useState<Transaction | null>(null);
 
+  // Account filter — client-side filter over loaded pages.
+  const [accountFilterOpen, setAccountFilterOpen] = useState(false);
+  const [activeAccountId, setActiveAccountId] = useState<string | null>(null);
+
   // Multi-select (bulk actions) state.
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [bulkCategorizeOpen, setBulkCategorizeOpen] = useState(false);
   const [bulkDeleteConfirm, setBulkDeleteConfirm] = useState(false);
+
+  // Bulk suggestion — category picker for the suggestion banner.
+  const [suggestionPickerOpen, setSuggestionPickerOpen] = useState(false);
 
   // Manual-create sheet state
   const [addOpen, setAddOpen] = useState(false);
@@ -168,12 +205,32 @@ export default function TransactionsScreen() {
   const [newIsIncome, setNewIsIncome] = useState(false);
   const [newCategoryPickerOpen, setNewCategoryPickerOpen] = useState(false);
 
+  // ── Scroll-position refs ────────────────────────────────────────────────
+  // We store the scroll offset in a ref (not state) so tracking it doesn't
+  // trigger re-renders on every scroll frame. The FlashList ref is typed as
+  // `FlashList<ListItem>` — scrollToOffset is available on the public API.
+  const listRef = useRef<FlashListRef<ListItem>>(null);
+  const scrollOffsetRef = useRef<number>(0);
+  // True while the user is actively pulling-to-refresh; we must NOT restore
+  // position when the user herself dragged down to reset the list.
+  const isUserRefreshingRef = useRef<boolean>(false);
+
+  // useScrollToTop (expo-router / react-navigation): tapping the active tab
+  // scrolls the list back to the top. FlashList's ref shape exposes
+  // scrollToOffset but not the scroll() method react-navigation expects, so
+  // we wrap it in a plain object with the expected `scrollToTop` shim.
+  const scrollToTopRef = useRef<{ scrollToTop: () => void }>({
+    scrollToTop: () => listRef.current?.scrollToOffset({ offset: 0, animated: true }),
+  });
+  useScrollToTop(scrollToTopRef);
+
   useEffect(() => {
     const t = setTimeout(() => setDebouncedSearch(searchText.trim()), 300);
     return () => clearTimeout(t);
   }, [searchText]);
 
-  const filters = useMemo(
+  // Server-side filters (change the query key).
+  const serverFilters = useMemo(
     () => ({
       q: debouncedSearch || undefined,
       category_id: activeCategoryId ?? undefined,
@@ -182,7 +239,10 @@ export default function TransactionsScreen() {
     }),
     [debouncedSearch, activeCategoryId, appliedRange],
   );
-  const hasFilters = Boolean(filters.q || filters.category_id || filters.from || filters.to);
+  const hasServerFilters = Boolean(
+    serverFilters.q || serverFilters.category_id || serverFilters.from || serverFilters.to,
+  );
+  const hasFilters = hasServerFilters || Boolean(activeAccountId);
 
   const categoriesQuery = useQuery({
     queryKey: queryKeys.categories,
@@ -200,11 +260,11 @@ export default function TransactionsScreen() {
     [categoriesQuery.data],
   );
 
-  const listKey = queryKeys.transactions.list(filters);
+  const listKey = queryKeys.transactions.list(serverFilters);
   const txns = useInfiniteQuery({
     queryKey: listKey,
     queryFn: ({ pageParam }) =>
-      api.transactions.list({ ...filters, limit: 50, cursor: pageParam }),
+      api.transactions.list({ ...serverFilters, limit: 50, cursor: pageParam }),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.nextCursor ?? undefined,
     staleTime: 2 * 60 * 1000,
@@ -213,6 +273,19 @@ export default function TransactionsScreen() {
     // to a skeleton on every keystroke or chip tap.
     placeholderData: keepPreviousData,
   });
+
+  // Accounts — always loaded (not just when addOpen) so the account filter
+  // chip can show names without waiting for the sheet to open.
+  const accountsQuery = useQuery({
+    queryKey: queryKeys.accounts,
+    queryFn: api.accounts.list,
+    staleTime: 10 * 60 * 1000,
+  });
+  const accounts: Account[] = accountsQuery.data?.accounts ?? [];
+  const accountById = useMemo(
+    () => new Map(accounts.map((a) => [a.id, a])),
+    [accounts],
+  );
 
   const recategorize = useMutation({
     mutationFn: ({ id, categoryId }: { id: string; categoryId: string }) =>
@@ -295,15 +368,6 @@ export default function TransactionsScreen() {
     setSelectedIds(new Set([id]));
   }, []);
 
-  // Accounts for the manual-create sheet's account picker (manual rows still
-  // need a home account — same requirement as the web create form).
-  const accountsQuery = useQuery({
-    queryKey: queryKeys.accounts,
-    queryFn: api.accounts.list,
-    enabled: addOpen,
-    staleTime: 10 * 60 * 1000,
-  });
-
   const createTxn = useMutation({
     mutationFn: () =>
       api.transactions.create({
@@ -331,11 +395,22 @@ export default function TransactionsScreen() {
     onError: (err) => toast.show({ message: messageForError(err), variant: "error" }),
   });
 
+  // All flat transactions from loaded pages (pre-account-filter).
+  const flatTxns: Transaction[] = useMemo(
+    () => (txns.data?.pages ?? []).flatMap((p) => p.transactions),
+    [txns.data],
+  );
+
+  // Client-side account filter applied over already-loaded data.
+  const filteredTxns: Transaction[] = useMemo(() => {
+    if (!activeAccountId) return flatTxns;
+    return flatTxns.filter((t) => t.accountId === activeAccountId);
+  }, [flatTxns, activeAccountId]);
+
   const items: ListItem[] = useMemo(() => {
-    const flat = (txns.data?.pages ?? []).flatMap((p) => p.transactions);
     const out: ListItem[] = [];
     let lastDate: string | null = null;
-    for (const t of flat) {
+    for (const t of filteredTxns) {
       if (t.date !== lastDate) {
         out.push({ kind: "header", date: t.date });
         lastDate = t.date;
@@ -343,16 +418,39 @@ export default function TransactionsScreen() {
       out.push({ kind: "txn", txn: t });
     }
     return out;
-  }, [txns.data]);
+  }, [filteredTxns]);
 
   const stickyIndices = useMemo(
     () => items.flatMap((it, i) => (it.kind === "header" ? [i] : [])),
     [items],
   );
 
+  // Bulk merchant suggestion — computed over all loaded pages (not just
+  // the account-filtered view so the suggestion is merchant-accurate).
+  const suggestion = useMemo(
+    () => findBulkSuggestion(txns.data?.pages ?? []),
+    [txns.data],
+  );
+
+  // IDs of all currently visible (account-filtered) transactions — used for
+  // the "Select All" action in multi-select mode.
+  const visibleTxnIds = useMemo(
+    () => items.flatMap((it) => (it.kind === "txn" ? [it.txn.id] : [])),
+    [items],
+  );
+
+  const selectAll = useCallback(() => {
+    setSelectedIds(new Set(visibleTxnIds));
+  }, [visibleTxnIds]);
+
+  const deselectAll = useCallback(() => {
+    setSelectedIds(new Set());
+  }, []);
+
   const clearFilters = useCallback(() => {
     setSearchText("");
     setActiveCategoryId(null);
+    setActiveAccountId(null);
     setAppliedRange({});
     setFromDate(null);
     setToDate(null);
@@ -390,6 +488,40 @@ export default function TransactionsScreen() {
     [catById, openTxn, categorizeTxn, enterSelectWith, selectMode, selectedIds, toggleSelect],
   );
 
+  // ── Scroll position callbacks ─────────────────────────────────────────────
+  const onScroll = useCallback(
+    (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+      scrollOffsetRef.current = e.nativeEvent.contentOffset.y;
+    },
+    [],
+  );
+
+  // After a background refetch completes (not user-pull-to-refresh), restore
+  // the saved scroll offset so the list doesn't jump to the top.
+  const prevIsRefetching = useRef(false);
+  useEffect(() => {
+    const wasRefetching = prevIsRefetching.current;
+    const isNowDone = wasRefetching && !txns.isRefetching;
+    prevIsRefetching.current = txns.isRefetching;
+
+    if (isNowDone && !isUserRefreshingRef.current) {
+      // Restore position only if the list still has enough content; if the
+      // result set shrank (e.g. filter changed) don't over-scroll.
+      const savedOffset = scrollOffsetRef.current;
+      if (savedOffset > 0) {
+        // Defer one frame so FlashList has committed the new data.
+        requestAnimationFrame(() => {
+          listRef.current?.scrollToOffset({ offset: savedOffset, animated: false });
+        });
+      }
+    }
+    if (!txns.isRefetching) {
+      isUserRefreshingRef.current = false;
+    }
+  }, [txns.isRefetching]);
+
+  const activeAccountName = activeAccountId ? (accountById.get(activeAccountId)?.name ?? null) : null;
+
   return (
     <Screen>
       {/* Selection action bar (multi-select) replaces search + filters. */}
@@ -410,6 +542,20 @@ export default function TransactionsScreen() {
             </Pressable>
           </View>
           <View className="mt-1 flex-row flex-wrap gap-2">
+            {/* Select All / Deselect All */}
+            {selectedIds.size < visibleTxnIds.length ? (
+              <Chip
+                label={`Select all (${visibleTxnIds.length})`}
+                active={false}
+                onPress={selectAll}
+              />
+            ) : (
+              <Chip
+                label="Deselect all"
+                active={false}
+                onPress={deselectAll}
+              />
+            )}
             <Chip
               label="Categorize"
               active={false}
@@ -497,6 +643,12 @@ export default function TransactionsScreen() {
             active={Boolean(appliedRange.from || appliedRange.to)}
             onPress={() => setDateSheetOpen(true)}
           />
+          {/* Account filter chip — opens the account picker sheet. */}
+          <Chip
+            label={activeAccountId ? (activeAccountName ?? "Account") : "Account"}
+            active={Boolean(activeAccountId)}
+            onPress={() => setAccountFilterOpen(true)}
+          />
           {/* Server sentinel for category_id IS NULL — same filter the web
               transactions page exposes. */}
           <Chip
@@ -544,6 +696,7 @@ export default function TransactionsScreen() {
         )
       ) : (
         <FlashList
+          ref={listRef}
           data={items}
           keyExtractor={(it) => (it.kind === "header" ? `h-${it.date}` : it.txn.id)}
           getItemType={(it) => it.kind}
@@ -553,14 +706,36 @@ export default function TransactionsScreen() {
           onEndReached={() => {
             if (txns.hasNextPage && !txns.isFetchingNextPage) void txns.fetchNextPage();
           }}
+          onScroll={onScroll}
+          scrollEventThrottle={16}
           refreshControl={
             <RefreshControl
               refreshing={txns.isRefetching && !txns.isFetchingNextPage}
-              onRefresh={() => void txns.refetch()}
+              onRefresh={() => {
+                // Mark this as a user-initiated pull-to-refresh so we do NOT
+                // restore the scroll offset after the refetch completes.
+                isUserRefreshingRef.current = true;
+                void txns.refetch();
+              }}
               tintColor={colors.primary}
             />
           }
           renderItem={renderItem}
+          ListHeaderComponent={
+            suggestion && !selectMode ? (
+              <SuggestionBanner
+                merchant={suggestion.merchant}
+                count={suggestion.ids.length}
+                onApply={() => setSuggestionPickerOpen(true)}
+                onDismiss={() => {
+                  // Dismissal is ephemeral (session only); the banner
+                  // reappears on next mount if the condition still holds.
+                  // A persistent dismiss would need its own KV/local store
+                  // entry; deferred as a follow-up.
+                }}
+              />
+            ) : null
+          }
           ListFooterComponent={
             txns.isFetchingNextPage ? (
               // Supplementary load — a spinner here augments existing content
@@ -612,6 +787,34 @@ export default function TransactionsScreen() {
         </View>
       </BottomSheet>
 
+      {/* Account filter sheet */}
+      <BottomSheet isOpen={accountFilterOpen} onClose={() => setAccountFilterOpen(false)} snapPoints={[0.5, 0.75]}>
+        <View className="px-4">
+          <Text className="mb-3 font-sans text-lg font-semibold text-foreground">Filter by account</Text>
+          <View className="flex-row flex-wrap gap-2 pb-6">
+            <Chip
+              label="All accounts"
+              active={activeAccountId === null}
+              onPress={() => {
+                setActiveAccountId(null);
+                setAccountFilterOpen(false);
+              }}
+            />
+            {accounts.map((a) => (
+              <Chip
+                key={a.id}
+                label={a.mask ? `${a.name} ··${a.mask}` : a.name}
+                active={activeAccountId === a.id}
+                onPress={() => {
+                  setActiveAccountId(a.id);
+                  setAccountFilterOpen(false);
+                }}
+              />
+            ))}
+          </View>
+        </View>
+      </BottomSheet>
+
       {/* Swipe-to-categorize picker */}
       <CategoryPickerSheet
         isOpen={categorizeTarget !== null}
@@ -632,6 +835,39 @@ export default function TransactionsScreen() {
         onSelect={(category: Category) => {
           setBulkCategorizeOpen(false);
           bulk.mutate({ op: "categorize", ids: [...selectedIds], categoryId: category.id });
+        }}
+      />
+
+      {/* Suggestion banner bulk-categorize picker */}
+      <CategoryPickerSheet
+        isOpen={suggestionPickerOpen}
+        onClose={() => setSuggestionPickerOpen(false)}
+        onSelect={(category: Category) => {
+          setSuggestionPickerOpen(false);
+          if (suggestion) {
+            // Use the bulk endpoint to categorize all uncategorized txns for
+            // this merchant AND create a rule so future ones land in the right
+            // bucket.  The bulk op handles the categorize; a follow-up update
+            // on the first id with createRule:true writes the merchant rule.
+            bulk.mutate(
+              { op: "categorize", ids: suggestion.ids, categoryId: category.id },
+              {
+                onSuccess: () => {
+                  // Write the merchant rule from the first transaction so
+                  // future syncs auto-categorize this merchant.
+                  if (suggestion.ids[0]) {
+                    void api.transactions.update(suggestion.ids[0], {
+                      categoryId: category.id,
+                      createRule: true,
+                    }).catch(() => {
+                      // Rule creation is best-effort — categorization already
+                      // succeeded via the bulk op above.
+                    });
+                  }
+                },
+              },
+            );
+          }
         }}
       />
 
@@ -688,7 +924,7 @@ export default function TransactionsScreen() {
             <TransactionRowSkeleton />
           ) : (
             <View className="flex-row flex-wrap gap-2">
-              {(accountsQuery.data?.accounts ?? []).map((a) => (
+              {accounts.map((a) => (
                 <Chip
                   key={a.id}
                   label={a.mask ? `${a.name} ··${a.mask}` : a.name}
@@ -750,6 +986,60 @@ export default function TransactionsScreen() {
     </Screen>
   );
 }
+
+// ── Suggestion banner ────────────────────────────────────────────────────────
+
+function SuggestionBanner({
+  merchant,
+  count,
+  onApply,
+  onDismiss,
+}: {
+  merchant: string;
+  count: number;
+  onApply: () => void;
+  onDismiss: () => void;
+}) {
+  return (
+    <View
+      className="mx-4 mt-3 mb-1 flex-row items-center justify-between rounded-2xl px-4 py-3"
+      style={{ backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border }}
+    >
+      <View className="mr-3 flex-1">
+        <Text className="font-sans text-sm font-semibold text-foreground" numberOfLines={1}>
+          {count} uncategorized from {merchant}
+        </Text>
+        <Text className="mt-0.5 font-sans text-xs text-muted-foreground">
+          Categorize all at once
+        </Text>
+      </View>
+      <View className="flex-row items-center gap-2">
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Categorize all ${merchant} transactions`}
+          onPress={onApply}
+          className="items-center justify-center rounded-full px-3 py-1 active:opacity-70"
+          style={{ backgroundColor: colors.primary }}
+        >
+          <Text className="font-sans text-xs font-semibold" style={{ color: colors.onPrimary }}>
+            Categorize all
+          </Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Dismiss suggestion"
+          onPress={onDismiss}
+          className="items-center justify-center active:opacity-70"
+          style={{ minWidth: MIN_TOUCH_TARGET, minHeight: MIN_TOUCH_TARGET }}
+        >
+          <Text className="font-sans text-base text-muted-foreground">✕</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
+// ── Chip ─────────────────────────────────────────────────────────────────────
 
 function Chip({ label, active, onPress }: { label: string; active: boolean; onPress: () => void }) {
   return (

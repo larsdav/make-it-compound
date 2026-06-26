@@ -84,7 +84,7 @@ export function DebtFormSheet({ isOpen, onClose, debt }: DebtFormSheetProps) {
         <Text className="mb-3 font-sans text-lg font-semibold text-foreground">
           {debt ? "Edit debt" : "New debt"}
         </Text>
-        <Input label="Name" value={name} onChangeText={setName} placeholder="e.g. Chase Sapphire" maxLength={100} />
+        <Input label="Name" value={name} onChangeText={setName} placeholder="e.g. Chase Sapphire" maxLength={100} autoCapitalize="sentences" />
         <Text className="mb-1 mt-4 font-sans text-sm font-medium text-foreground">Type</Text>
         <View className="flex-row flex-wrap gap-2">
           {DEBT_TYPES.map((t) => (
@@ -128,6 +128,7 @@ export function DebtFormSheet({ isOpen, onClose, debt }: DebtFormSheetProps) {
             value={aprText}
             onChangeText={setAprText}
             inputMode="decimal"
+            keyboardType="decimal-pad"
             placeholder="e.g. 21.99"
             error={aprText !== "" && !aprValid ? "APR must be between 0 and 100" : undefined}
           />

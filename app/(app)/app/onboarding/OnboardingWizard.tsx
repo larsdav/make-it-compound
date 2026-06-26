@@ -1,6 +1,6 @@
 ﻿"use client";
 
-import { useState, useTransition } from "react";
+import { useState, useEffect, useRef, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { updateProfile } from "@/app/(app)/actions";
 import { setOnboardingStep, completeOnboarding, saveOnboardingAnswers, acceptOnboardingTerms, skipOnboardingPlaid } from "./actions";
@@ -33,6 +33,16 @@ interface Props {
 
 type FieldErrors = { full_name: string | null; household_size: string | null; monthly_income: string | null };
 
+/** sessionStorage key for wizard draft persistence. */
+const DRAFT_KEY = "mic-onboarding-draft";
+
+interface WizardDraft {
+  step: number;
+  fullName: string;
+  householdSize: string;
+  monthlyIncome: string;
+}
+
 const inputCls    = "w-full px-3 py-2.5 border border-stone-200 dark:border-white/5 rounded-xl text-sm text-brand-black dark:text-ink-50 dark:bg-ink-750 focus:outline-none focus:ring-2 focus:ring-brand-green";
 const inputErrCls = "w-full px-3 py-2.5 border border-rose-400 rounded-xl text-sm text-brand-black dark:text-ink-50 dark:bg-ink-750 focus:outline-none focus:ring-2 focus:ring-rose-400";
 const labelCls    = "block text-xs font-semibold text-gray-500 dark:text-ink-50/65 uppercase tracking-wider mb-1.5";
@@ -57,6 +67,56 @@ export default function OnboardingWizard({ email, profile, hasAccounts, initialS
   );
   const [biggestStress, setBiggestStress] = useState<BiggestStress | "">("");
   const [emergencyFund, setEmergencyFund] = useState<EmergencyFund | "">("");
+
+  // Guard so draft hydration only fires once on mount (not on every render).
+  const draftHydrated = useRef(false);
+
+  // Rehydrate draft from sessionStorage on mount — only if it holds a step
+  // that is strictly ahead of the server-supplied initialStep, so we never
+  // regress a user who already advanced server-side and refreshed.
+  useEffect(() => {
+    if (draftHydrated.current) return;
+    draftHydrated.current = true;
+    try {
+      const raw = typeof window !== "undefined" ? sessionStorage.getItem(DRAFT_KEY) : null;
+      if (!raw) return;
+      const draft = JSON.parse(raw) as WizardDraft;
+      // Only rehydrate step-1 field values (step 0 is ToS — no draft needed;
+      // step 2+ has no editable fields to restore).
+      if (draft.step === 1 && draft.step >= initialStep) {
+        if (draft.fullName) setFullName(draft.fullName);
+        if (draft.householdSize) setHouseholdSize(draft.householdSize);
+        if (draft.monthlyIncome) setMonthlyIncome(draft.monthlyIncome);
+        // Restore step if ahead of server state (but cap at 1 — only step 1
+        // has draft fields worth restoring; step 2 is always re-computed).
+        if (draft.step > initialStep) setStep(draft.step);
+      }
+    } catch {
+      // Malformed draft — silently ignore.
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Debounce-save draft whenever step-1 fields change.
+  const draftSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    // Only persist draft while on step 1 (the only step with editable fields).
+    if (step !== 1) return;
+    if (draftSaveTimer.current) clearTimeout(draftSaveTimer.current);
+    draftSaveTimer.current = setTimeout(() => {
+      try {
+        if (typeof window !== "undefined") {
+          const draft: WizardDraft = { step, fullName, householdSize, monthlyIncome };
+          sessionStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+        }
+      } catch {
+        // sessionStorage unavailable (e.g. private-browsing quota) — ignore.
+      }
+    }, 400);
+    return () => {
+      if (draftSaveTimer.current) clearTimeout(draftSaveTimer.current);
+    };
+  }, [step, fullName, householdSize, monthlyIncome]);
 
   /**
    * Move to a new step AND persist it server-side. The local optimistic
@@ -110,6 +170,8 @@ export default function OnboardingWizard({ email, profile, hasAccounts, initialS
       });
     }
 
+    // Clear the draft — the user has moved past the profile step.
+    try { if (typeof window !== "undefined") sessionStorage.removeItem(DRAFT_KEY); } catch { /* ignore */ }
     goToStep(2);
   }
 
@@ -226,7 +288,10 @@ export default function OnboardingWizard({ email, profile, hasAccounts, initialS
 
         {/* Step 1: Profile */}
         {step === 1 && (
-          <div className="space-y-5">
+          <form
+            className="space-y-5"
+            onSubmit={e => { e.preventDefault(); saveProfile(); }}
+          >
             <div>
               <Heading level={3} as="h2" className="mb-1">Tell Us About Yourself</Heading>
               <p className="text-sm text-gray-500 dark:text-ink-50/65">This helps personalize your financial picture.</p>
@@ -242,6 +307,8 @@ export default function OnboardingWizard({ email, profile, hasAccounts, initialS
                 placeholder="Jane Smith"
                 maxLength={100}
                 autoComplete="name"
+                autoFocus
+                enterKeyHint="next"
                 aria-required="true"
                 aria-describedby={fieldErrors.full_name ? "ob-name-err" : undefined}
                 aria-invalid={!!fieldErrors.full_name}
@@ -279,6 +346,8 @@ export default function OnboardingWizard({ email, profile, hasAccounts, initialS
                   value={monthlyIncome}
                   onChange={e => { setMonthlyIncome(e.target.value); setFieldErrors(f => ({ ...f, monthly_income: null })); }}
                   placeholder="5000"
+                  autoComplete="off"
+                  enterKeyHint="done"
                   aria-describedby={fieldErrors.monthly_income ? "ob-income-err" : "ob-income-hint"}
                   aria-invalid={!!fieldErrors.monthly_income}
                   className={`${fieldErrors.monthly_income ? inputErrCls : inputCls} pl-7`}
@@ -341,10 +410,9 @@ export default function OnboardingWizard({ email, profile, hasAccounts, initialS
                 Back
               </Button>
               <Button
-                type="button"
+                type="submit"
                 variant="primary"
                 size="sm"
-                onClick={saveProfile}
                 disabled={saving}
                 aria-disabled={saving}
                 className="flex-1"
@@ -352,7 +420,7 @@ export default function OnboardingWizard({ email, profile, hasAccounts, initialS
                 {saving ? "Saving…" : "Continue →"}
               </Button>
             </div>
-          </div>
+          </form>
         )}
 
         {/* Step 2: Accounts */}

@@ -202,6 +202,10 @@ export default function ProfileSettingsScreen() {
           onChangeText={setName}
           placeholder="Your name"
           maxLength={100}
+          textContentType="name"
+          autoComplete="name"
+          autoCapitalize="words"
+          returnKeyType="done"
         />
         <View className="mt-4">
           <Input label="Email" value={profile.data.email} editable={false} style={{ opacity: 0.6 }} />

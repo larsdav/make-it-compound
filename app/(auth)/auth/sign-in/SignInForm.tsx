@@ -184,6 +184,8 @@ export default function SignInForm({
         autoComplete="email"
         required
         disabled={status === "loading"}
+        autoFocus
+        enterKeyHint="go"
       />
 
       {status === "error" && errorMsg && (

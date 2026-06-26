@@ -1,11 +1,11 @@
-import { useState } from "react";
-import { View, Text, ScrollView } from "react-native";
+import { useRef, useState } from "react";
+import { Pressable, Text, TextInput, View, ScrollView } from "react-native";
 import { useMutation } from "@tanstack/react-query";
 import { formatCurrency } from "@compound/shared";
 import { api } from "@/lib/api";
 import { messageForError } from "@/lib/errors/messages";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
-import { BottomSheet, Button, Input, CurrencyInput, useToast } from "@/components/ui";
+import { BottomSheet, Button, Input, CurrencyInput, useToast, StatePickerSheet } from "@/components/ui";
 import { PlusBadge, PlusUpsellCard } from "@/components/billing/PlusUpsell";
 import { colors } from "@/constants/colors";
 
@@ -52,6 +52,13 @@ export function AddHomeSheet({
   // Optional plain address stored on a manual home (editable later from the
   // home edit form); independent of AVM auto-valuation.
   const [manualAddress, setManualAddress] = useState("");
+  // State picker sheet (AVM path: shows the 2-letter code selector instead of
+  // free text, which RentCast silently rejects).
+  const [statePickerOpen, setStatePickerOpen] = useState(false);
+
+  // Refs for returnKeyType chaining: Street → City → ZIP
+  const cityRef = useRef<TextInput>(null);
+  const zipRef = useRef<TextInput>(null);
 
   function reset() {
     setName("Home");
@@ -61,6 +68,7 @@ export function AddHomeSheet({
     setShowPaywall(false);
     setManualCents(null);
     setManualAddress("");
+    setStatePickerOpen(false);
   }
   function close() { reset(); onClose(); }
 
@@ -135,19 +143,69 @@ export function AddHomeSheet({
                 onChangeText={(line1) => { setAddr((a) => ({ ...a, line1 })); setPreview(null); }}
                 placeholder="123 Main St"
                 maxLength={200}
+                autoComplete="address-line1"
+                textContentType="streetAddressLine1"
+                returnKeyType="next"
+                onSubmitEditing={() => cityRef.current?.focus()}
+                blurOnSubmit={false}
               />
             </View>
             <View className="mt-3 flex-row gap-2">
               <View className="flex-1">
-                <Input label="City" value={addr.city} onChangeText={(city) => { setAddr((a) => ({ ...a, city })); setPreview(null); }} placeholder="City" maxLength={100} />
+                <Input
+                  ref={cityRef}
+                  label="City"
+                  value={addr.city}
+                  onChangeText={(city) => { setAddr((a) => ({ ...a, city })); setPreview(null); }}
+                  placeholder="City"
+                  maxLength={100}
+                  autoComplete="postal-address-locality"
+                  textContentType="addressCity"
+                  returnKeyType="next"
+                  onSubmitEditing={() => zipRef.current?.focus()}
+                  blurOnSubmit={false}
+                />
               </View>
+              {/* State: tap-to-open picker — free text like "California" silently
+                  fails RentCast; only 2-letter codes are accepted by the AVM API. */}
               <View style={{ width: 80 }}>
-                <Input label="State" value={addr.state} onChangeText={(state) => { setAddr((a) => ({ ...a, state })); setPreview(null); }} placeholder="TX" maxLength={50} />
+                <Text className="mb-1 font-sans text-sm font-medium text-foreground">State</Text>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={addr.state ? `State: ${addr.state}` : "Select state"}
+                  onPress={() => setStatePickerOpen(true)}
+                  className="w-full rounded-xl bg-surface px-4 justify-center"
+                  style={{ minHeight: 44, borderWidth: 1, borderColor: colors.border }}
+                >
+                  <Text
+                    className="font-sans text-base"
+                    style={{ color: addr.state ? colors.foreground : colors.mutedForeground }}
+                  >
+                    {addr.state || "ST"}
+                  </Text>
+                </Pressable>
               </View>
               <View style={{ width: 96 }}>
-                <Input label="ZIP" value={addr.postalCode} onChangeText={(postalCode) => { setAddr((a) => ({ ...a, postalCode })); setPreview(null); }} placeholder="78701" inputMode="numeric" maxLength={20} />
+                <Input
+                  ref={zipRef}
+                  label="ZIP"
+                  value={addr.postalCode}
+                  onChangeText={(postalCode) => { setAddr((a) => ({ ...a, postalCode })); setPreview(null); }}
+                  placeholder="78701"
+                  inputMode="numeric"
+                  maxLength={20}
+                  autoComplete="postal-code"
+                  textContentType="postalCode"
+                  returnKeyType="done"
+                />
               </View>
             </View>
+            <StatePickerSheet
+              isOpen={statePickerOpen}
+              onClose={() => setStatePickerOpen(false)}
+              selectedCode={addr.state || null}
+              onSelect={(code) => { setAddr((a) => ({ ...a, state: code })); setPreview(null); }}
+            />
 
             {preview ? (
               <View className="mt-3 rounded-xl border border-border bg-surface px-3 py-2">
@@ -191,6 +249,8 @@ export function AddHomeSheet({
                 onChangeText={setManualAddress}
                 placeholder="123 Main St, Austin, TX 78701"
                 maxLength={250}
+                autoComplete="street-address"
+                textContentType="fullStreetAddress"
               />
             </View>
             {showPaywall ? (

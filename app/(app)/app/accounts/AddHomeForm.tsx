@@ -15,6 +15,7 @@ import { toast } from "sonner";
 import { addHomeWithValue, previewHomeValue, createAccount } from "@/app/(app)/actions";
 import { fmtCents } from "@/lib/format";
 import Input from "@/components/ui/Input";
+import StateSelect from "@/components/ui/StateSelect";
 import Button from "@/components/ui/Button";
 import UpgradeToPlus from "@/components/billing/UpgradeToPlus";
 
@@ -138,11 +139,12 @@ export default function AddHomeForm({
             onChange={(e) => { setAddr((a) => ({ ...a, line1: e.target.value })); setPreview(null); }}
             placeholder="123 Main St"
             maxLength={200}
+            autoComplete="address-line1"
           />
           <div className="grid grid-cols-3 gap-2">
-            <Input label="City" value={addr.city} onChange={(e) => { setAddr((a) => ({ ...a, city: e.target.value })); setPreview(null); }} placeholder="City" maxLength={100} />
-            <Input label="State" value={addr.state} onChange={(e) => { setAddr((a) => ({ ...a, state: e.target.value })); setPreview(null); }} placeholder="TX" maxLength={50} />
-            <Input label="ZIP" value={addr.postalCode} onChange={(e) => { setAddr((a) => ({ ...a, postalCode: e.target.value })); setPreview(null); }} placeholder="78701" maxLength={20} />
+            <Input label="City" value={addr.city} onChange={(e) => { setAddr((a) => ({ ...a, city: e.target.value })); setPreview(null); }} placeholder="City" maxLength={100} autoComplete="address-level2" />
+            <StateSelect label="State" value={addr.state} onChange={(e) => { setAddr((a) => ({ ...a, state: e.target.value })); setPreview(null); }} />
+            <Input label="ZIP" value={addr.postalCode} onChange={(e) => { setAddr((a) => ({ ...a, postalCode: e.target.value })); setPreview(null); }} placeholder="78701" maxLength={20} autoComplete="postal-code" inputMode="numeric" />
           </div>
 
           {preview && (
@@ -191,6 +193,7 @@ export default function AddHomeForm({
             onChange={(e) => setManualAddress(e.target.value)}
             placeholder="123 Main St, Austin, TX 78701"
             maxLength={250}
+            autoComplete="street-address"
           />
           <div className="flex flex-wrap gap-2">
             <Button size="sm" onClick={handleAddManual} loading={busy} disabled={busy}>Add Home</Button>

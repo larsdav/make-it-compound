@@ -25,8 +25,6 @@ import type {
   OnboardingSummaryResponse,
 } from "@/schemas/api/responses";
 
-const STEPS = ["Accounts", "Fixed bills", "Day-to-day", "Sinking funds", "Summary"] as const;
-
 const cardCls   = "w-full max-w-2xl p-6 sm:p-8";
 const inputCls  = "w-full px-3 py-2.5 border border-stone-200 dark:border-white/5 rounded-xl text-sm text-brand-black dark:text-ink-50 dark:bg-ink-750 focus:outline-none focus:ring-2 focus:ring-brand-green";
 const labelCls  = "block text-xs font-semibold text-gray-500 dark:text-ink-50/65 uppercase tracking-wider mb-1.5";
@@ -289,21 +287,6 @@ export default function PlanAheadFlow({
 
   return (
     <Card bordered className={cardCls}>
-      {/* Step indicator */}
-      <ol className="flex items-center gap-1.5 mb-8" aria-label="Setup progress">
-        {STEPS.map((label, i) => (
-          <li key={label} className="flex-1">
-            <div
-              className={`h-1.5 rounded-full ${i <= step ? "bg-brand-green dark:bg-emerald-400" : "bg-stone-200 dark:bg-ink-700"}`}
-              aria-hidden
-            />
-            <span className={`mt-1.5 hidden sm:block text-[11px] font-semibold ${i === step ? "text-brand-green dark:text-emerald-400" : "text-gray-400 dark:text-ink-50/45"}`}>
-              {label}
-            </span>
-          </li>
-        ))}
-      </ol>
-
       {error && (
         <p className="mb-4 text-sm text-rose-600 dark:text-rose-400" role="alert">{error}</p>
       )}

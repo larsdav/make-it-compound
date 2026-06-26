@@ -17,6 +17,7 @@ import Button from "@/components/ui/Button";
 import Alert from "@/components/ui/Alert";
 import Card from "@/components/ui/Card";
 import EmptyState from "@/components/ui/EmptyState";
+import Dialog from "@/components/ui/Dialog";
 
 type Category = { id: string; name: string; icon: string | null; color: string | null; is_income: boolean };
 
@@ -49,6 +50,8 @@ export default function RulesManager({
   const [amount, setAmount] = useState("");
   const [saving, setSaving] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
+  // Styled delete confirmation — guards against accidental rule removal.
+  const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
 
   const catById = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
 
@@ -91,6 +94,7 @@ export default function RulesManager({
   }
 
   async function handleDelete(id: string) {
+    setDeleteConfirmId(null);
     let result: Awaited<ReturnType<typeof deleteCategoryRule>>;
     try {
       result = await deleteCategoryRule(id);
@@ -258,7 +262,7 @@ export default function RulesManager({
                       key={rule.id}
                       rule={rule}
                       category={catById.get(rule.categoryId)}
-                      onDelete={() => handleDelete(rule.id)}
+                      onDelete={() => setDeleteConfirmId(rule.id)}
                     />
                   ))}
                 </div>
@@ -282,12 +286,44 @@ export default function RulesManager({
           <div className="divide-y divide-stone-100 dark:divide-white/8">
             {analysis.smartRules.map(rule => (
               <div key={rule.id} className="px-6 py-3.5">
-                <RuleRow rule={rule} category={catById.get(rule.categoryId)} onDelete={() => handleDelete(rule.id)} smart />
+                <RuleRow rule={rule} category={catById.get(rule.categoryId)} onDelete={() => setDeleteConfirmId(rule.id)} smart />
               </div>
             ))}
           </div>
         </Card>
       )}
+
+      {/* Rule delete confirmation dialog */}
+      <Dialog
+        open={deleteConfirmId !== null}
+        onClose={() => setDeleteConfirmId(null)}
+        title="Delete this rule?"
+        footer={
+          <>
+            <Button
+              type="button"
+              variant="neutral"
+              size="sm"
+              onClick={() => setDeleteConfirmId(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              size="sm"
+              onClick={() => deleteConfirmId && handleDelete(deleteConfirmId)}
+            >
+              Delete rule
+            </Button>
+          </>
+        }
+      >
+        <p className="text-sm text-sage leading-relaxed">
+          Deleting this rule will undo any back-applied categorization it made — affected
+          transactions will need to be re-categorized manually. This cannot be undone.
+        </p>
+      </Dialog>
     </div>
   );
 }

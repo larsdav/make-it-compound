@@ -318,7 +318,18 @@ export default function CategoriesManager({ categories }: { categories: Category
       return;
     }
     setSaving(false);
-    toast.success(archive ? "Category archived" : "Category restored");
+    if (archive) {
+      // Offer a one-click undo — archiving is reversible and the action fires
+      // instantly with no prior confirmation prompt.
+      toast.success("Category archived", {
+        action: {
+          label: "Undo",
+          onClick: () => { void handleArchive(id, false); },
+        },
+      });
+    } else {
+      toast.success("Category restored");
+    }
     router.refresh();
   }
 

@@ -113,6 +113,8 @@ export default function SignupForm() {
         required
         disabled={status === "loading"}
         placeholder="you@example.com"
+        autoFocus
+        enterKeyHint="next"
       />
 
       {mode === "password" && (
@@ -148,7 +150,7 @@ export default function SignupForm() {
         </>
       )}
 
-      {status === "error" && errorMsg && (
+      {status === "error" && errorMsg && !(mode === "password" && password.length > 0 && confirm.length > 0 && password === confirm) && (
         <Alert variant="danger">{errorMsg}</Alert>
       )}
 

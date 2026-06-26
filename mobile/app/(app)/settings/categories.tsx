@@ -342,6 +342,8 @@ export default function CategoriesSettingsScreen() {
             onChangeText={(name) => setForm((f) => ({ ...f, name }))}
             placeholder="e.g. Groceries"
             maxLength={50}
+            autoCapitalize="sentences"
+            returnKeyType="done"
           />
 
           <Text className="mb-1 mt-4 font-sans text-sm font-medium text-foreground">Type</Text>

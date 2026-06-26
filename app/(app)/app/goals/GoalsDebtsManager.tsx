@@ -15,6 +15,7 @@ import { resolveGoalCurrentCents } from "@/lib/goals";
 import { resolveDebtBalanceCents, calcDebtPayoff } from "@/lib/debts";
 import LedgerHistory from "@/components/app/LedgerHistory";
 import AutoLinkPanel from "@/components/app/AutoLinkPanel";
+import CurrencyInput from "@/components/ui/CurrencyInput";
 import Button from "@/components/ui/Button";
 import Card from "@/components/ui/Card";
 import ProgressBar from "@/components/ui/ProgressBar";
@@ -383,10 +384,9 @@ function DebtFormCard({
             id={`${formId}-apr`}
             name="apr"
             form={formId}
-            type="number"
-            min="0"
-            max="100"
-            step="0.01"
+            type="text"
+            inputMode="decimal"
+            autoComplete="off"
             defaultValue={initial?.apr_basis_points != null ? (initial.apr_basis_points / 100).toFixed(2) : ""}
             placeholder="21.99"
             aria-describedby={fieldErrors.apr ? `${formId}-apr-err` : `${formId}-apr-hint`}
@@ -485,9 +485,10 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
   const [editDebtId, setEditDebtId] = useState<string | null>(null);
   const [deletingGoalId, setDeletingGoalId] = useState<string | null>(null);
   const [deletingDebtId, setDeletingDebtId] = useState<string | null>(null);
-  const [extraPayments, setExtraPayments] = useState<Record<string, string>>({});
-  const [contribAmounts, setContribAmounts] = useState<Record<string, string>>({});
-  const [payAmounts, setPayAmounts] = useState<Record<string, string>>({});
+  // Inline quick-action amounts stored as integer cents (null = empty).
+  const [extraPayments, setExtraPayments] = useState<Record<string, number | null>>({});
+  const [contribAmounts, setContribAmounts] = useState<Record<string, number | null>>({});
+  const [payAmounts, setPayAmounts] = useState<Record<string, number | null>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
   const [addGoalErrors, setAddGoalErrors] = useState<GoalFieldErrors>(BLANK_GOAL_ERRORS);
   const [editGoalErrors, setEditGoalErrors] = useState<GoalFieldErrors>(BLANK_GOAL_ERRORS);
@@ -675,13 +676,11 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
   }
 
   async function handleAddContribution(goalId: string, goalName: string) {
-    const raw = contribAmounts[goalId] ?? "";
-    const dollars = parseFloat(raw);
-    if (!raw.trim() || isNaN(dollars) || dollars <= 0) {
+    const amount = contribAmounts[goalId] ?? null;
+    if (!amount || amount <= 0) {
       toast.error("Enter an amount greater than $0");
       return;
     }
-    const amount = Math.round(dollars * 100);
     setBusyId(goalId); setServerError("");
     try {
       const res = await fetch(`/api/goals/${goalId}/contribute`, {
@@ -694,7 +693,7 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
         throw new Error(data.error ?? "Could not add money");
       }
       const data = await res.json() as { completed?: boolean };
-      setContribAmounts(prev => ({ ...prev, [goalId]: "" }));
+      setContribAmounts(prev => ({ ...prev, [goalId]: null }));
       if (data.completed) celebrate(goalName);
       else toast.success(`Added ${fmt(amount)} to ${goalName}`);
       startTransition(() => router.refresh());
@@ -707,13 +706,11 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
   }
 
   async function handleLogPayment(debtId: string, debtName: string) {
-    const raw = payAmounts[debtId] ?? "";
-    const dollars = parseFloat(raw);
-    if (!raw.trim() || isNaN(dollars) || dollars <= 0) {
+    const amount = payAmounts[debtId] ?? null;
+    if (!amount || amount <= 0) {
       toast.error("Enter an amount greater than $0");
       return;
     }
-    const amount = Math.round(dollars * 100);
     setBusyId(debtId); setServerError("");
     try {
       const res = await fetch(`/api/debts/${debtId}/pay`, {
@@ -726,7 +723,7 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
         throw new Error(data.error ?? "Could not log payment");
       }
       const data = await res.json() as { paidOff?: boolean };
-      setPayAmounts(prev => ({ ...prev, [debtId]: "" }));
+      setPayAmounts(prev => ({ ...prev, [debtId]: null }));
       if (data.paidOff) celebrate(debtName + " paid off");
       else toast.success(`Logged ${fmt(amount)} payment to ${debtName}`);
       startTransition(() => router.refresh());
@@ -885,25 +882,23 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
                     </p>
                   ) : (
                     <div className="flex items-center gap-2">
-                      <div className="relative flex-1">
-                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm" aria-hidden="true">$</span>
-                        <input
-                          type="text"
-                          inputMode="decimal"
+                      <div className="flex-1"
+                        onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); handleAddContribution(g.id, g.name); } }}
+                      >
+                        <CurrencyInput
+                          valueCents={contribAmounts[g.id] ?? null}
+                          onChangeCents={(c) => setContribAmounts(prev => ({ ...prev, [g.id]: c }))}
                           placeholder="Add money"
-                          value={contribAmounts[g.id] ?? ""}
-                          onChange={e => setContribAmounts(prev => ({ ...prev, [g.id]: e.target.value }))}
-                          onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); handleAddContribution(g.id, g.name); } }}
                           aria-label={`Add money to ${g.name}`}
                           disabled={busyId === g.id}
-                          className={`${inputCls} pl-7 py-1.5`}
+                          className="py-1.5"
                         />
                       </div>
                       <button
                         type="button"
                         onClick={() => handleAddContribution(g.id, g.name)}
                         disabled={busyId === g.id}
-                        className="px-4 py-1.5 text-sm font-semibold bg-brand-green dark:bg-pine-deep text-white rounded-xl hover:bg-emerald-800 dark:hover:bg-evergreen transition-colors disabled:opacity-50 whitespace-nowrap"
+                        className="px-4 py-1.5 text-sm font-semibold bg-brand-green dark:bg-pine-deep text-white rounded-xl hover:bg-emerald-800 dark:hover:bg-evergreen transition-colors disabled:opacity-50 whitespace-nowrap self-end mb-0.5"
                       >
                         {busyId === g.id ? "Adding…" : "Add"}
                       </button>
@@ -1026,8 +1021,7 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
               }
 
               const projection = calcPayoff(displayBalance, d.apr_basis_points, d.min_payment_cents);
-              const extraDollars = parseFloat(extraPayments[d.id] ?? "") || 0;
-              const extraCents = Math.round(extraDollars * 100);
+              const extraCents = extraPayments[d.id] ?? 0;
               const projectionExtra = extraCents > 0
                 ? calcPayoff(displayBalance, d.apr_basis_points, d.min_payment_cents + extraCents)
                 : null;
@@ -1094,25 +1088,23 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
                     </p>
                   ) : (
                     <div className="mt-3 flex items-center gap-2">
-                      <div className="relative flex-1">
-                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm" aria-hidden="true">$</span>
-                        <input
-                          type="text"
-                          inputMode="decimal"
+                      <div className="flex-1"
+                        onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); handleLogPayment(d.id, d.name); } }}
+                      >
+                        <CurrencyInput
+                          valueCents={payAmounts[d.id] ?? null}
+                          onChangeCents={(c) => setPayAmounts(prev => ({ ...prev, [d.id]: c }))}
                           placeholder="Log a payment"
-                          value={payAmounts[d.id] ?? ""}
-                          onChange={e => setPayAmounts(prev => ({ ...prev, [d.id]: e.target.value }))}
-                          onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); handleLogPayment(d.id, d.name); } }}
                           aria-label={`Log a payment for ${d.name}`}
                           disabled={busyId === d.id}
-                          className={`${inputCls} pl-7 py-1.5`}
+                          className="py-1.5"
                         />
                       </div>
                       <button
                         type="button"
                         onClick={() => handleLogPayment(d.id, d.name)}
                         disabled={busyId === d.id}
-                        className="px-4 py-1.5 text-sm font-semibold bg-brand-green dark:bg-pine-deep text-white rounded-xl hover:bg-emerald-800 dark:hover:bg-evergreen transition-colors disabled:opacity-50 whitespace-nowrap"
+                        className="px-4 py-1.5 text-sm font-semibold bg-brand-green dark:bg-pine-deep text-white rounded-xl hover:bg-emerald-800 dark:hover:bg-evergreen transition-colors disabled:opacity-50 whitespace-nowrap self-end mb-0.5"
                       >
                         {busyId === d.id ? "Saving…" : "Pay"}
                       </button>
@@ -1164,19 +1156,15 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
                   <div className="mt-3 border border-stone-200 dark:border-white/5 rounded-xl px-4 py-3">
                     <p className="text-xs font-semibold text-gray-500 dark:text-ink-50/65 mb-2" id={`extra-label-${d.id}`}>Extra payment simulator</p>
                     <div className="flex items-center gap-2">
-                      <span className="text-xs text-gray-500 dark:text-ink-50/65" aria-hidden="true">+$</span>
-                      <input
-                        type="number"
-                        min="0"
-                        max="999999999"
-                        step="10"
-                        placeholder="0"
-                        value={extraPayments[d.id] ?? ""}
-                        onChange={e => setExtraPayments(prev => ({ ...prev, [d.id]: e.target.value }))}
-                        aria-labelledby={`extra-label-${d.id}`}
-                        aria-label={`Extra monthly payment for ${d.name}`}
-                        className="w-24 px-2 py-1 border border-stone-200 dark:border-white/5 rounded-lg text-xs text-brand-black dark:text-ink-50 focus:outline-none focus:ring-2 focus:ring-brand-green bg-white dark:bg-ink-750"
-                      />
+                      <div className="w-36">
+                        <CurrencyInput
+                          valueCents={extraPayments[d.id] ?? null}
+                          onChangeCents={(c) => setExtraPayments(prev => ({ ...prev, [d.id]: c ?? 0 }))}
+                          placeholder="0.00"
+                          aria-label={`Extra monthly payment for ${d.name}`}
+                          className="py-1 text-xs"
+                        />
+                      </div>
                       <span className="text-xs text-gray-500 dark:text-ink-50/65">extra/mo</span>
                     </div>
                     {projectionExtra && monthsSaved !== null && interestSaved !== null && (

@@ -78,6 +78,8 @@ export default async function CoachInvitePage() {
       <PageHeader
         eyebrow="Coach"
         title="Invite a Client"
+        backHref="/coach"
+        backLabel="Coach home"
         description={
           <>
             You&apos;re using {limit.active} of {limit.limit} slots on your current plan.

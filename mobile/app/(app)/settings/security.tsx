@@ -1,4 +1,5 @@
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
+import { type TextInput } from "react-native";
 import { Pressable, RefreshControl, ScrollView, Switch, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -72,6 +73,8 @@ export default function SecuritySettingsScreen() {
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const newPasswordRef = useRef<TextInput>(null);
+  const confirmPasswordRef = useRef<TextInput>(null);
 
   // Whether a password already exists (user_metadata.has_password, stamped
   // on every set) — changing one requires the current password, mirroring
@@ -229,10 +232,13 @@ export default function SecuritySettingsScreen() {
                     autoComplete="current-password"
                     value={currentPassword}
                     onChangeText={setCurrentPassword}
+                    returnKeyType="next"
+                    onSubmitEditing={() => newPasswordRef.current?.focus()}
                   />
                 </View>
               ) : null}
               <Input
+                ref={newPasswordRef}
                 label="New Password"
                 secureTextEntry
                 autoCapitalize="none"
@@ -240,10 +246,13 @@ export default function SecuritySettingsScreen() {
                 autoComplete="new-password"
                 value={newPassword}
                 onChangeText={setNewPassword}
+                returnKeyType="next"
+                onSubmitEditing={() => confirmPasswordRef.current?.focus()}
               />
               <PasswordRequirements password={newPassword} />
               <View className="mt-3">
                 <Input
+                  ref={confirmPasswordRef}
                   label="Repeat New Password"
                   secureTextEntry
                   autoCapitalize="none"
@@ -251,6 +260,14 @@ export default function SecuritySettingsScreen() {
                   autoComplete="new-password"
                   value={confirmPassword}
                   onChangeText={setConfirmPassword}
+                  returnKeyType="done"
+                  onSubmitEditing={() => {
+                    if (!passwordSaveDisabled) {
+                      void runGated(() =>
+                        savePassword.mutate({ current: currentPassword, next: newPassword }),
+                      );
+                    }
+                  }}
                 />
               </View>
               {confirmPassword.length > 0 && confirmPassword !== newPassword ? (

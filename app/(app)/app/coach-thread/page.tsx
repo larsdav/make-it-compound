@@ -49,6 +49,13 @@ export default async function ClientCoachThreadPage() {
   return (
     <div className="max-w-2xl mx-auto px-4 sm:px-6 py-6 sm:py-10">
       <header className="mb-4">
+        <Link
+          href="/app/settings/coach"
+          className="inline-flex items-center gap-1 text-sm text-gray-500 dark:text-ink-50/60 hover:text-brand-black dark:hover:text-ink-50 mb-3 transition-colors"
+        >
+          <span aria-hidden="true">←</span>
+          Back to coach settings
+        </Link>
         <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Coach</p>
         <Heading level={2}>Messages</Heading>
       </header>

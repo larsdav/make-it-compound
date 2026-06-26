@@ -65,8 +65,12 @@ export function StepUpSheet({ isOpen, onClose, onVerified, actionLabel }: StepUp
             setError(false);
           }}
           keyboardType="number-pad"
+          textContentType="oneTimeCode"
+          autoComplete="one-time-code"
           maxLength={6}
           autoFocus
+          returnKeyType="done"
+          onSubmitEditing={() => void submit()}
           placeholder="123456"
           error={error ? "Incorrect code" : undefined}
           style={{ textAlign: "center", fontSize: 24, letterSpacing: 8 }}

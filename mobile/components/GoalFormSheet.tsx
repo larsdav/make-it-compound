@@ -88,7 +88,7 @@ export function GoalFormSheet({ isOpen, onClose, goal }: GoalFormSheetProps) {
         <Text className="mb-3 font-sans text-lg font-semibold text-foreground">
           {goal ? "Edit goal" : "New goal"}
         </Text>
-        <Input label="Name" value={title} onChangeText={setTitle} placeholder="e.g. Emergency fund" maxLength={100} />
+        <Input label="Name" value={title} onChangeText={setTitle} placeholder="e.g. Emergency fund" maxLength={100} autoCapitalize="sentences" returnKeyType="next" />
         <Text className="mb-1 mt-4 font-sans text-sm font-medium text-foreground">Type</Text>
         <View className="flex-row flex-wrap gap-2">
           {GOAL_TYPES.map((t) => (

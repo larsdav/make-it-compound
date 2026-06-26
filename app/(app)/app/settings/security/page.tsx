@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/auth/server";
@@ -21,6 +22,13 @@ export default async function SecuritySettingsPage() {
 
   return (
     <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-0 space-y-6">
+      <Link
+        href="/app/settings"
+        className="inline-flex items-center gap-1 text-sm text-gray-500 dark:text-ink-50/60 hover:text-brand-black dark:hover:text-ink-50 transition-colors"
+      >
+        <span aria-hidden="true">←</span>
+        All settings
+      </Link>
       <Card bordered className="p-6 space-y-6">
         <h2 className="text-sm font-bold text-brand-black dark:text-ink-50">Security</h2>
         <Suspense fallback={<Skeleton />}>

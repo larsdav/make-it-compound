@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getRequestUser } from "@/lib/auth/request-user";
 import { getEnvAsync } from "@/lib/cf-context";
@@ -44,6 +45,13 @@ export default async function NotificationsSettingsPage() {
 
   return (
     <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-0 space-y-6">
+      <Link
+        href="/app/settings"
+        className="inline-flex items-center gap-1 text-sm text-gray-500 dark:text-ink-50/60 hover:text-brand-black dark:hover:text-ink-50 transition-colors"
+      >
+        <span aria-hidden="true">←</span>
+        All settings
+      </Link>
       <Card bordered className="p-6">
         <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-2">Notifications</h2>
         <p className="text-xs text-gray-500 dark:text-ink-50/65 mb-5">

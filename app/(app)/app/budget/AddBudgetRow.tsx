@@ -1,9 +1,9 @@
 "use client";
 
-import { useState } from "react";
-import { validateAmount } from "@/lib/form-validation";
+import { useId, useState } from "react";
 import CategoryOptions from "@/components/app/CategoryOptions";
 import { recordRecentCategory } from "@/lib/ui/category-sort";
+import CurrencyInput from "@/components/ui/CurrencyInput";
 import Button from "@/components/ui/Button";
 
 type Cat = { id: string; name: string; icon: string | null; color: string | null; is_income: boolean };
@@ -32,6 +32,9 @@ interface Props {
  * sections so the two add-row forms can't drift apart. Owns its own field +
  * error + busy state; the parent only supplies the category list and an
  * `onAdd` persister.
+ *
+ * Uses `<CurrencyInput>` (cents-internal, formatted display) for the amount
+ * field so the user sees "1,200.00" not a bare string.
  */
 export default function AddBudgetRow({
   categories,
@@ -42,24 +45,25 @@ export default function AddBudgetRow({
   disabled,
   onAdd,
 }: Props) {
+  const reactId = useId();
   const [catId, setCatId] = useState("");
-  const [amount, setAmount] = useState("");
+  // Amount stored as integer cents (null = empty).
+  const [amountCents, setAmountCents] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const selectId = `${idPrefix}-select`;
-  const amountId = `${idPrefix}-amount`;
+  const amountId = `${reactId}-amount`;
   const errId = `${idPrefix}-err`;
 
   async function handle() {
     if (!catId) { setError("Please select a category"); return; }
-    const amtErr = validateAmount(amount, "Amount", { allowZero: false });
-    if (amtErr) { setError(amtErr); return; }
+    if (!amountCents || amountCents <= 0) { setError("Please enter an amount greater than $0"); return; }
     setError(null);
     setBusy(true);
     let result: string | null | void;
     try {
-      result = await onAdd(catId, Math.round(parseFloat(amount) * 100));
+      result = await onAdd(catId, amountCents);
     } catch {
       // onAdd threw (server action / fetch rejected) — reset busy so the Add
       // button doesn't stay stuck disabled.
@@ -69,7 +73,8 @@ export default function AddBudgetRow({
     }
     setBusy(false);
     if (result) { setError(result); return; }
-    setCatId(""); setAmount("");
+    setCatId("");
+    setAmountCents(null);
   }
 
   return (
@@ -85,16 +90,21 @@ export default function AddBudgetRow({
             <CategoryOptions categories={categories} />
           </select>
         </div>
-        <div className="flex gap-2">
-          <div className="flex-1 sm:w-32 relative">
-            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm" aria-hidden="true">$</span>
+        <div className="flex gap-2 sm:items-end">
+          <div className="flex-1 sm:w-36">
             <label htmlFor={amountId} className="sr-only">{amountLabel}</label>
-            <input id={amountId} type="text" inputMode="decimal" placeholder="0" value={amount}
-              onChange={e => { setAmount(e.target.value); setError(null); }}
+            <CurrencyInput
+              id={amountId}
+              valueCents={amountCents}
+              onChangeCents={(c) => { setAmountCents(c); setError(null); }}
+              placeholder="0.00"
               aria-describedby={error ? errId : undefined}
-              className="w-full pl-7 pr-3 py-2 border border-stone-200 dark:border-white/5 rounded-xl text-sm text-brand-black dark:text-ink-50 dark:bg-ink-750 focus:outline-none focus:ring-2 focus:ring-brand-green" />
+              disabled={busy || disabled}
+            />
           </div>
-          <Button variant="primary" size="sm" onClick={handle} disabled={busy || disabled}>Add</Button>
+          <div className="pb-0.5">
+            <Button variant="primary" size="sm" onClick={handle} disabled={busy || disabled}>Add</Button>
+          </div>
         </div>
       </div>
       {error && <p id={errId} className="text-xs text-rose-600 mt-1.5" role="alert">{error}</p>}

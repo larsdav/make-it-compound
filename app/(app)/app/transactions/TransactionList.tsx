@@ -12,6 +12,7 @@ import Select from "@/components/ui/Select";
 import Button from "@/components/ui/Button";
 import Alert from "@/components/ui/Alert";
 import Card from "@/components/ui/Card";
+import Dialog from "@/components/ui/Dialog";
 import {
   createTransaction,
   bulkUpdateTransactionCategory,
@@ -157,6 +158,9 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
   const [bulkSaving, setBulkSaving] = useState(false);
   const [bulkDeleting, setBulkDeleting] = useState(false);
   const [bulkExcluding, setBulkExcluding] = useState(false);
+  // Styled confirmation dialogs — replace browser confirm().
+  const [bulkDeleteConfirmOpen, setBulkDeleteConfirmOpen] = useState(false);
+  const [singleDeleteConfirm, setSingleDeleteConfirm] = useState<string | null>(null);
   const [addSaving, setAddSaving] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
 
@@ -211,8 +215,8 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
   }
 
   async function handleBulkDelete() {
+    setBulkDeleteConfirmOpen(false);
     const ids = Array.from(selectedIds);
-    if (!confirm(`Delete ${ids.length} selected transaction${ids.length === 1 ? "" : "s"}? Only manually-added transactions will be removed.`)) return;
     setBulkDeleting(true);
     const result = await bulkDeleteTransactions(ids);
     setBulkDeleting(false);
@@ -272,7 +276,7 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
   }
 
   async function handleDeleteTransaction(id: string) {
-    if (!confirm("Delete this transaction?")) return;
+    setSingleDeleteConfirm(null);
     const result = await deleteTransaction(id);
     if (result?.error) {
       toast.error(result.error);
@@ -484,7 +488,7 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
             type="button"
             variant="destructive"
             size="sm"
-            onClick={handleBulkDelete}
+            onClick={() => setBulkDeleteConfirmOpen(true)}
             disabled={bulkDeleting}
           >
             {bulkDeleting ? "Deleting…" : "Delete"}
@@ -556,7 +560,7 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
                       // delete on a sibling's transaction.
                       onDelete={
                         t.is_manual && t.user_id === currentUserId
-                          ? handleDeleteTransaction
+                          ? (id) => setSingleDeleteConfirm(id)
                           : undefined
                       }
                       ownerLabel={
@@ -573,6 +577,69 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
           );
         })}
       </div>
+
+      {/* Single transaction delete confirmation */}
+      <Dialog
+        open={singleDeleteConfirm !== null}
+        onClose={() => setSingleDeleteConfirm(null)}
+        title="Delete this transaction?"
+        footer={
+          <>
+            <Button
+              type="button"
+              variant="neutral"
+              size="sm"
+              onClick={() => setSingleDeleteConfirm(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              size="sm"
+              onClick={() => singleDeleteConfirm && handleDeleteTransaction(singleDeleteConfirm)}
+            >
+              Delete
+            </Button>
+          </>
+        }
+      >
+        <p className="text-sm text-sage leading-relaxed">
+          This will permanently remove the transaction. This cannot be undone.
+        </p>
+      </Dialog>
+
+      {/* Bulk delete confirmation */}
+      <Dialog
+        open={bulkDeleteConfirmOpen}
+        onClose={() => setBulkDeleteConfirmOpen(false)}
+        title={`Delete ${selectedIds.size} transaction${selectedIds.size === 1 ? "" : "s"}?`}
+        footer={
+          <>
+            <Button
+              type="button"
+              variant="neutral"
+              size="sm"
+              onClick={() => setBulkDeleteConfirmOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              size="sm"
+              onClick={handleBulkDelete}
+            >
+              Delete
+            </Button>
+          </>
+        }
+      >
+        <p className="text-sm text-sage leading-relaxed">
+          Only manually-added transactions will be removed — Plaid-synced transactions are skipped.
+          This cannot be undone.
+        </p>
+      </Dialog>
     </div>
   );
 }
