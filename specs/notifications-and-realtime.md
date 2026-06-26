@@ -180,6 +180,15 @@ isolation is enforced at the routing layer by a Durable Object keyed on user id.
   is FOREGROUNDED — the OS only auto-displays the FCM `notification` block when
   the app is backgrounded/killed. Symptom if removed: in-app notifications work
   but nothing pops up as a system notification while the app is open.
+- **Consumer-side cron notifications also reach native (2026-06-25):**
+  `deliverNotification` (`src/workers/push-delivery.ts`) — the path every
+  fanout cron uses (bill reminders, weekly digest, daily Safe-to-Spend, …) —
+  now fans out to the live DO, Web Push, AND native push (`maybeNativePush` →
+  `dispatchPushIfTokens`), each independently best-effort + quiet-hours-gated.
+  Before this, cron-originated notifications reached open tabs + web push but
+  never a registered device (only the main worker's `notify()` did FCM). No
+  double-send risk: no path runs both `notify()` and `deliverNotification`.
+  Requires `FCM_SERVICE_ACCOUNT_JSON` on the CONSUMER worker (no-op without it).
 - **Winback push complement (Gap 12):** the day-1 and day-7 winback stages
   also send a native push directly via `dispatchPushIfTokens` from the
   consumer cron (day 7 reuses the AI observation as the body; day 30 is
@@ -222,6 +231,36 @@ messages.
   double-sends.
 - The prefs wire field `weeklyDigestEnabled` is `.optional()` in the shared
   schema (older app builds parse old responses; mobile renders `?? true`).
+
+## Daily Safe-to-Spend summary (2026-06-25)
+
+The daily-return engagement hook —
+[src/workers/cron/daily-safe-to-spend.ts](../src/workers/cron/daily-safe-to-spend.ts),
+fired by the 09:00 UTC dispatcher **every day** (per the dispatcher's rule it
+is NOT a new wrangler cron entry), fanned out as `daily_safe_to_spend` messages.
+
+- **One canonical number.** The figure comes from
+  [lib/budget/safe-to-spend.ts](../lib/budget/safe-to-spend.ts)
+  (`computeSafeToSpend`), the SAME helper the mobile dashboard hero
+  (`/api/mobile/dashboard`) calls — so the push can never disagree with the
+  app. Adding a third copy of this math is forbidden; both surfaces read the
+  helper.
+- **No-activity days are skipped** (zero income AND zero spend this month → no
+  push). A Safe-to-Spend figure built from no data is noise — same
+  hollow-is-worse-than-silence principle as the digest/wins crons.
+- **Delivery follows the weekly-digest pattern:** direct `daily_summary_enabled`
+  pref check (migration 0110, opt-out default ON, toggle on both platforms'
+  notification settings), a `system`-type notification row with
+  `metadata.subtype = "daily_safe_to_spend"`, deterministic id
+  `daily_sts_<sha(user|day)>` + INSERT OR IGNORE, push (`deliverNotification`)
+  only on first insert. The push is quiet-hours-gated (22:00–07:00 local) so the
+  "morning" summary never lands overnight.
+- The prefs wire field `dailySummaryEnabled` is `.optional()` in the shared
+  schema (same forward-compat reason as `weeklyDigestEnabled`).
+- **Frequency note:** default ON to match the opt-out model, but a daily push is
+  the most frequent channel — the per-day dedup, the no-activity skip, and quiet
+  hours are the guards that keep it from feeling spammy. If it ever proves too
+  aggressive, flip the column default OFF rather than removing the feature.
 
 ## Edge cases & rationale
 

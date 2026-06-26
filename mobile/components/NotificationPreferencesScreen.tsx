@@ -34,6 +34,7 @@ const GROUPS: { title: string; items: { key: BoolPref; label: string; hint?: str
     title: "Push & In-App",
     items: [
       { key: "inappBudgetAlertsEnabled", label: "Budget Alerts", hint: "When a category nears or passes its envelope" },
+      { key: "dailySummaryEnabled", label: "Daily Safe-to-Spend", hint: "Morning heads-up with what's safe to spend today" },
       { key: "weeklyDigestEnabled", label: "Weekly Digest", hint: "Sunday recap of your week with money" },
       { key: "inappPlaidEnabled", label: "Bank Connection Issues", hint: "Reconnect needed / sync problems" },
       { key: "inappAnomalyEnabled", label: "Unusual Spending" },

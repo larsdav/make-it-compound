@@ -27,8 +27,7 @@ import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
 import { getCategoriesForScope } from "@/lib/categories-cache";
 import { getMonthBoundaries } from "@/lib/month-boundaries";
-import { getRecurringForUser } from "@/lib/recurring";
-import { computeEarmarked } from "@/lib/budget/earmarked";
+import { computeSafeToSpend } from "@/lib/budget/safe-to-spend";
 import { decryptAccountMask } from "@/lib/encryption";
 import { trackEvent } from "@/lib/analytics/events";
 import { BUDGET_METHODS } from "@/lib/budget-methods/types";
@@ -101,8 +100,7 @@ export async function GET() {
     const acctSc = householdScopeSql(scope, "user_id");
     const ledger = ledgerForUser(user.id, env);
 
-    const goalSc = householdScopeSql(scope, "user_id");
-    const [monthTxns, recentTxns, budgetsRes, accountsRes, categories, coachRow, upcomingRecurring, goalsRes] =
+    const [monthTxns, recentTxns, budgetsRes, accountsRes, categories, coachRow] =
       await Promise.all([
         ledger
           .prepare(
@@ -147,30 +145,6 @@ export async function GET() {
           )
           .bind(user.id)
           .first<{ id: string }>(),
-        // Safe-to-Spend inputs — same sources as the web dashboard hero.
-        getRecurringForUser(user.id, env, profileRow?.preferred_timezone),
-        env.DB_CORE
-          .prepare(
-            `SELECT g.id, g.name, g.type, g.target_amount_cents, g.current_amount_cents,
-                    g.target_date, g.account_id, g.starting_balance_cents,
-                    a.current_balance_cents AS account_balance_cents
-             FROM goals g
-             LEFT JOIN accounts a ON a.id = g.account_id
-             WHERE ${goalSc.whereClause.replace(/\buser_id\b/g, "g.user_id").replace(/\bhousehold_id\b/g, "g.household_id")}
-               AND g.status = 'active' AND g.archived_at IS NULL`,
-          )
-          .bind(...goalSc.binds)
-          .all<{
-            id: string;
-            name: string;
-            type: string;
-            target_amount_cents: number;
-            current_amount_cents: number;
-            target_date: string | null;
-            account_id: string | null;
-            starting_balance_cents: number | null;
-            account_balance_cents: number | null;
-          }>(),
       ]);
 
     const catById = new Map(categories.map((c) => [c.id, c]));
@@ -218,55 +192,18 @@ export async function GET() {
       }];
     });
 
-    // Days left including today, in the profile timezone's month.
-    const lastDay = Number(monthEnd.slice(8, 10));
-    const today = new Intl.DateTimeFormat("en-CA", {
-      timeZone: profileRow?.preferred_timezone ?? "UTC",
-      day: "2-digit",
-    }).format(new Date());
-    const daysLeft = Math.max(1, lastDay - Number(today) + 1);
-
-    // Safe-to-Spend — identical formula to the web dashboard hero
-    // (app/(app)/app/page.tsx): this month's income minus spend, upcoming
-    // unseen bills, and required monthly goal earmarks.
-    const upcomingBillsTotal = upcomingRecurring.reduce((s, r) => s + (r.typicalCents ?? 0), 0);
-    const earmarked = computeEarmarked(
-      (goalsRes.results ?? []).map((g) => ({
-        id: g.id,
-        name: g.name,
-        type: g.type,
-        targetAmountCents: g.target_amount_cents,
-        currentAmountCents:
-          g.account_id && g.account_balance_cents !== null
-            ? Math.max(0, g.account_balance_cents - (g.starting_balance_cents ?? 0))
-            : g.current_amount_cents,
-        targetDate: g.target_date,
-      })),
-    );
-    let safeToSpend = totalIncome - totalSpent - upcomingBillsTotal - earmarked.totalMonthlyCents;
-
-    // Pay Yourself First substitution (web hero parity): the method defines
-    // the one spendable number — available-to-spend minus month spend — so
-    // the home screen never shows a second, conflicting estimate. The setup
-    // row is the budget OWNER's (Gap 2); read also feeds the engagement
-    // event below.
-    const setupRow = await env.DB_CORE
-      .prepare(
-        "SELECT budget_method, completed_at, method_data FROM budget_setup WHERE user_id = ? AND archived_at IS NULL AND cancelled_at IS NULL LIMIT 1",
-      )
-      .bind(scope.ownerId ?? user.id)
-      .first<{ budget_method: string; completed_at: string | null; method_data: string | null }>()
-      .catch(() => null);
-    let safeToSpendSource: "default" | "pay_yourself_first" = "default";
-    if (setupRow?.budget_method === "pay_yourself_first" && setupRow.completed_at) {
-      const { parsePayYourselfFirstMethodData } = await import("@/lib/budget-methods/setup");
-      const pyf = parsePayYourselfFirstMethodData(setupRow.method_data);
-      if (pyf.available_to_spend_cents > 0) {
-        safeToSpend = pyf.available_to_spend_cents - totalSpent;
-        safeToSpendSource = "pay_yourself_first";
-      }
-    }
-    const safePerDay = Math.round(safeToSpend / daysLeft);
+    // Safe-to-Spend — the canonical computation (lib/budget/safe-to-spend.ts),
+    // shared with the web hero and the daily push so the three never drift. We
+    // pass the scope, timezone, and the month totals already scanned above so
+    // the helper skips re-reading them; it still resolves upcoming bills,
+    // earmarked goals, and the PYF override (which also yields budgetMethod for
+    // the engagement event below, sparing a second budget_setup read).
+    const sts = await computeSafeToSpend(user.id, env, {
+      scope,
+      timezone: profileRow?.preferred_timezone ?? null,
+      totals: { totalIncomeCents: totalIncome, totalSpentCents: totalSpent },
+    });
+    const daysLeft = sts.daysLeft;
 
     const body = {
       month:              monthStart,
@@ -276,9 +213,9 @@ export async function GET() {
       totalIncomeCents:   totalIncome,
       totalBudgetedCents: totalBudgeted,
       savedCents:         totalIncome - totalSpent,
-      safeToSpendCents:   safeToSpend,
-      safePerDayCents:    safePerDay,
-      safeToSpendSource,
+      safeToSpendCents:   sts.safeToSpendCents,
+      safePerDayCents:    sts.safePerDayCents,
+      safeToSpendSource:  sts.safeToSpendSource,
       topCategories,
       recentTransactions: (recentTxns.results ?? []).map((r) => ({
         id:           r.id,
@@ -309,13 +246,14 @@ export async function GET() {
       hasCoach: Boolean(coachRow),
     } satisfies MobileDashboardResponse;
 
-    // Same engagement event the web dashboard RSC fires — reuses the setup
-    // row read above; is_partner = household member who isn't the owner.
+    // Same engagement event the web dashboard RSC fires — reuses the budget
+    // method the safe-to-spend helper already resolved; is_partner = household
+    // member who isn't the owner.
     trackEvent(env, "dashboard.viewed", {
       user_id: user.id,
       method:
-        setupRow && (BUDGET_METHODS as readonly string[]).includes(setupRow.budget_method)
-          ? (setupRow.budget_method as (typeof BUDGET_METHODS)[number])
+        sts.budgetMethod && (BUDGET_METHODS as readonly string[]).includes(sts.budgetMethod)
+          ? (sts.budgetMethod as (typeof BUDGET_METHODS)[number])
           : null,
       is_partner: scope.isShared && scope.ownerId !== null && scope.ownerId !== user.id,
     });

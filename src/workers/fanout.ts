@@ -113,6 +113,14 @@ async function dispatchFanout(msg: FanoutQueueMessage, env: FanoutEnv): Promise<
         env as unknown as Parameters<typeof digestOneUser>[2],
       );
     }
+    case "daily_safe_to_spend": {
+      const { dailySafeToSpendOneUser } = await import("./cron/daily-safe-to-spend");
+      return dailySafeToSpendOneUser(
+        msg.userId,
+        msg.runDate,
+        env as unknown as Parameters<typeof dailySafeToSpendOneUser>[2],
+      );
+    }
   }
 }
 

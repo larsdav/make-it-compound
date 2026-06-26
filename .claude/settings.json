@@ -1,8 +1,23 @@
 {
-  "effortLevel": "medium",
   "permissions": {
+    "allow": [
+      "Bash(npx tsc *)",
+      "Bash(npx jest *)",
+      "Bash(node -e \"const p=require\\('./package.json'\\); const s=p.scripts; ['migrate','migrate:dev','deploy','deploy:dev','consumer:deploy','consumer:deploy:dev'].forEach\\(k=>console.log\\(k,'=>',s[k]||'\\(missing\\)'\\)\\)\")",
+      "PowerShell(npm run migrate:status:dev)",
+      "PowerShell(npm run migrate:dev)",
+      "PowerShell(npm run consumer:deploy:dev)",
+      "PowerShell(npm run migrate)",
+      "PowerShell(npm run consumer:deploy)",
+      "Bash(node -e \"const a=require\\('./app.json'\\).expo; console.log\\('version',a.version\\); console.log\\('android.versionCode',a.android&&a.android.versionCode\\); console.log\\('ios.buildNumber',a.ios&&a.ios.buildNumber\\)\")",
+      "Bash(node -e \"const e=require\\('./eas.json'\\); console.log\\('cli',JSON.stringify\\(e.cli\\)\\)\")",
+      "Bash(node -e \"try{const c=require\\('./credentials.json'\\);console.log\\(JSON.stringify\\(Object.keys\\(c\\)\\)\\);console.log\\('android keys',c.android?JSON.stringify\\(Object.keys\\(c.android\\)\\):'n/a'\\)}catch\\(e\\){console.log\\('no credentials.json',e.message\\)}\")",
+      "Bash(node -e \"const c=require\\('./credentials.json'\\);console.log\\(JSON.stringify\\(c.android.keystore,null,2\\)\\)\")",
+      "Bash(npx eas-cli *)"
+    ],
     "additionalDirectories": [
       "\\tmp"
     ]
-  }
+  },
+  "effortLevel": "medium"
 }

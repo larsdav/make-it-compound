@@ -27,6 +27,11 @@ export interface DeliverEnv {
   VAPID_PRIVATE_KEY?: string;
   VAPID_SUBJECT?:     string;
   ADMIN_ALERT_EMAIL?: string;
+  // Native push (FCM HTTP v1) — present on the consumer worker. When unset,
+  // maybeNativePush is a no-op (dispatchPushIfTokens self-gates on it).
+  FCM_SERVICE_ACCOUNT_JSON?: string;
+  /** Wrangler `ENVIRONMENT` var — gates dev-worker push suppression. */
+  ENVIRONMENT?: string;
 }
 
 export interface DeliverNotification {
@@ -64,6 +69,40 @@ export async function maybeWebPush(
   });
 }
 
+/** Native push (FCM) only — FCM-gated + quiet-hours-gated. The consumer-side
+ *  twin of the FCM dispatch the main worker's notify() does; without it,
+ *  cron-originated notifications (digests, bill reminders, the daily summary)
+ *  reach open tabs + web push but never a native device. Best-effort. */
+export async function maybeNativePush(
+  env: DeliverEnv,
+  userId: string,
+  n: DeliverNotification,
+): Promise<void> {
+  if (!env.FCM_SERVICE_ACCOUNT_JSON) return;
+
+  if (!isUrgentPushType(n.type)) {
+    const prof = await env.DB_CORE
+      .prepare("SELECT preferred_timezone FROM profiles WHERE id = ? LIMIT 1")
+      .bind(userId)
+      .first<{ preferred_timezone: string | null }>()
+      .catch(() => null);
+    if (!shouldPushNow(n.type, prof?.preferred_timezone ?? null)) return;
+  }
+
+  const { dispatchPushIfTokens, androidChannelForType } = await import("@/lib/notifications/push");
+  await dispatchPushIfTokens(
+    userId,
+    {
+      title:       n.title,
+      body:        n.body ?? "",
+      url:         n.actionUrl ?? "/app",
+      channelId:   androidChannelForType(n.type),
+      collapseKey: n.id,
+    },
+    env,
+  );
+}
+
 /** Live DO broadcast (open tabs) + Web Push (closed tabs). For consumer-side
  *  callers that already wrote the notification row to DB_NOTIFS. */
 export async function deliverNotification(
@@ -88,6 +127,11 @@ export async function deliverNotification(
     /* DO unavailable — push below still reaches closed tabs */
   }
 
-  // 2. Web Push to closed tabs.
-  await maybeWebPush(env, userId, n).catch(() => undefined);
+  // 2. Web Push to closed tabs, and native push to registered devices. Both
+  //    are independently best-effort + quiet-hours-gated; a failure in one must
+  //    not block the other.
+  await Promise.all([
+    maybeWebPush(env, userId, n).catch(() => undefined),
+    maybeNativePush(env, userId, n).catch(() => undefined),
+  ]);
 }

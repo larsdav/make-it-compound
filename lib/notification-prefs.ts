@@ -40,6 +40,8 @@ export interface NotificationPrefsRow {
   budgetAlertThresholdPct:     number;
   /** Sunday money-story digest, bell + push (migration 0101). */
   weeklyDigestEnabled:         boolean;
+  /** Daily Safe-to-Spend summary, bell + push (migration 0110). */
+  dailySummaryEnabled:         boolean;
 }
 
 /** All channels enabled — used as the fallback for a missing row or a read error. */
@@ -60,6 +62,7 @@ export const DEFAULT_NOTIFICATION_PREFS: NotificationPrefsRow = {
   inappBudgetAlertsEnabled:  true,
   budgetAlertThresholdPct:   90,
   weeklyDigestEnabled:       true,
+  dailySummaryEnabled:       true,
 };
 
 interface RawPrefsRow {
@@ -79,6 +82,7 @@ interface RawPrefsRow {
   inapp_budget_alerts_enabled:  number;
   budget_alert_threshold_pct:   number;
   weekly_digest_enabled:        number;
+  daily_summary_enabled:        number;
 }
 
 const SELECT_COLS =
@@ -89,7 +93,7 @@ const SELECT_COLS =
    inapp_monthly_report_enabled,
    newsletter_enabled, product_updates_enabled,
    inapp_budget_alerts_enabled, budget_alert_threshold_pct,
-   weekly_digest_enabled`;
+   weekly_digest_enabled, daily_summary_enabled`;
 
 function hydrate(r: RawPrefsRow): NotificationPrefsRow {
   return {
@@ -111,6 +115,7 @@ function hydrate(r: RawPrefsRow): NotificationPrefsRow {
     // null/garbage value so the detector never divides by a nonsense threshold.
     budgetAlertThresholdPct:   clampThresholdPct(r.budget_alert_threshold_pct),
     weeklyDigestEnabled:       !!r.weekly_digest_enabled,
+    dailySummaryEnabled:       !!r.daily_summary_enabled,
   };
 }
 

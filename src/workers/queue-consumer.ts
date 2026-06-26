@@ -36,6 +36,7 @@ import { runWeeklyScoreCron } from "./cron/weekly-score";
 import { runNudgeCron } from "./cron/nudge";
 import { runWinsCron } from "./cron/wins";
 import { runWeeklyDigestCron } from "./cron/weekly-digest";
+import { runDailySafeToSpendCron } from "./cron/daily-safe-to-spend";
 import { runMonthlyReportCron } from "./cron/monthly-report";
 import { runTrialEmailSequence } from "./cron/trial-emails";
 import { runWinbackCron } from "./cron/winback";
@@ -334,6 +335,7 @@ const consumerWorker = {
           runTrialEmailSequence(env),                  // every day
           runWinbackCron(env),                         // every day — 7d/30d post-cancel
           runRenewalReminderCron(env),                 // every day — annual renewal T-30d (Terms §10b)
+          runDailySafeToSpendCron(env),                // every day — Safe-to-Spend engagement push
         ];
         if (dayOfMonth === 1) {
           jobs.push(runMonthlyReportCron(env));

@@ -74,6 +74,13 @@ export type FanoutQueueMessage =
       // Run timestamp — the digest window is the 7 days before this date;
       // frozen at producer time so a retry composes the same week.
       runDate: string;
+    }
+  | {
+      kind:    "daily_safe_to_spend";
+      userId:  string;
+      // Run timestamp — the dedup id keys on this calendar day so a retry
+      // crossing midnight still collapses onto the intended day.
+      runDate: string;
     };
 
 export const FANOUT_QUEUE_NAME = "compound-fanout-queue";
