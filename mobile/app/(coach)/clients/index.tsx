@@ -90,7 +90,7 @@ export default function ClientsScreen() {
                 icon="👥"
                 title="You haven't connected with any clients yet"
                 body="Send an invitation from the dashboard and your clients appear here."
-                action={{ label: "Invite a Client", onPress: () => router.push("/(coach)") }}
+                action={{ label: "Invite a Client", onPress: () => router.navigate("/(coach)") }}
               />
             )
           }

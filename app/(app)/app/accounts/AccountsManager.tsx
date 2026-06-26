@@ -28,6 +28,7 @@ import {
   ADD_FORM_CONFIG,
   INVESTMENT_CONFIG,
   editConfigForAccount,
+  parseStoredAddress,
 } from "./account-form-config";
 
 // react-plaid-link is ~490 KB minified. Keep it out of the /app/accounts
@@ -190,6 +191,10 @@ function AccountForm({
   const balanceHint = config
     ? config.balanceHint
     : "Use negative for credit/loan balances owed";
+  // Seed the split address inputs from the single stored line so City/State/ZIP
+  // land in their own boxes on edit instead of the whole address in the street
+  // field (2026-06-26 report). Re-joined on save by coalesceAddressFields.
+  const addr = showAddressFields ? parseStoredAddress(initial?.address ?? "") : null;
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-4 bg-stone-50 dark:bg-ink-750 rounded-xl border border-stone-200 dark:border-white/5">
       <div className="sm:col-span-2">
@@ -330,9 +335,9 @@ function AccountForm({
           "Track this home's value automatically" form (HomeValuePanel), so the
           two address surfaces match. The parts are recombined into the single
           stored `address` string in handleCreate/handleEdit (coalesceAddressFields).
-          On edit we seed the street line with the whole stored single-line
-          address and leave City/State/ZIP blank — the same prefill the AVM
-          form's "Change address" uses. */}
+          On edit we split the stored single-line address (parseStoredAddress)
+          so City/State/ZIP seed their own fields instead of all landing in the
+          street box. */}
       {showAddressFields && (
         <div className="sm:col-span-2 space-y-2">
           <Input
@@ -340,16 +345,16 @@ function AccountForm({
             label="Property address"
             name="address_line1"
             type="text"
-            defaultValue={initial?.address ?? ""}
+            defaultValue={addr?.line1 ?? ""}
             placeholder="Street address"
             maxLength={200}
             form={formId}
             hint="Used for automatic valuation when you turn it on; safe to leave blank."
           />
           <div className="grid grid-cols-3 gap-2">
-            <Input id={`${formId}-address-city`} label="City" name="address_city" type="text" placeholder="City" maxLength={100} form={formId} />
-            <Input id={`${formId}-address-state`} label="State" name="address_state" type="text" placeholder="TX" maxLength={50} form={formId} />
-            <Input id={`${formId}-address-zip`} label="ZIP" name="address_zip" type="text" placeholder="78701" maxLength={20} form={formId} />
+            <Input id={`${formId}-address-city`} label="City" name="address_city" type="text" defaultValue={addr?.city ?? ""} placeholder="City" maxLength={100} form={formId} />
+            <Input id={`${formId}-address-state`} label="State" name="address_state" type="text" defaultValue={addr?.state ?? ""} placeholder="TX" maxLength={50} form={formId} />
+            <Input id={`${formId}-address-zip`} label="ZIP" name="address_zip" type="text" defaultValue={addr?.postalCode ?? ""} placeholder="78701" maxLength={20} form={formId} />
           </div>
         </div>
       )}

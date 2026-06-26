@@ -6,7 +6,7 @@ import Constants from "expo-constants";
 import * as NavigationBar from "expo-navigation-bar";
 import * as Notifications from "expo-notifications";
 import * as SplashScreen from "expo-splash-screen";
-import { presentForegroundPush, pushNotificationType, routeForPushData } from "../lib/push";
+import { performPushTap, presentForegroundPush, pushNotificationType } from "../lib/push";
 import { trackEvent } from "../lib/analytics";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { PersistQueryClientProvider, type Persister } from "@tanstack/react-query-persist-client";
@@ -67,12 +67,13 @@ function RootLayout() {
   useEffect(() => {
     const handleTap = (response: Notifications.NotificationResponse) => {
       const data = response.notification.request.content.data;
-      const target = routeForPushData(data);
+      const target = performPushTap(data, (href) =>
+        router.navigate(href as Parameters<typeof router.navigate>[0]),
+      );
       trackEvent("push_notification_tapped", {
         notification_type: pushNotificationType(data),
         screen_navigated_to: target ?? "none",
       });
-      if (target) router.push(target as Parameters<typeof router.push>[0]);
     };
     const sub = Notifications.addNotificationResponseReceivedListener(handleTap);
     // A tap that COLD-started the app is delivered here, not to the listener.

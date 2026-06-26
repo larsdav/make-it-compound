@@ -7,7 +7,7 @@ import type { AppNotification, NotificationsResponse } from "@compound/shared";
 import { api } from "@/lib/api";
 import { queryKeys } from "@/constants/queryKeys";
 import { queryClient } from "@/lib/queryClient";
-import { routeForPushData } from "@/lib/push";
+import { performPushTap } from "@/lib/push";
 import { Screen } from "@/components/layout/Screen";
 import { Header } from "@/components/layout/Header";
 import { EmptyState, ErrorState } from "@/components/ui";
@@ -93,10 +93,13 @@ export default function NotificationsScreen() {
 
   const open = (n: AppNotification) => {
     if (!n.readAt) markRead.mutate(n.id);
-    const target = routeForPushData({ url: n.actionUrl ?? undefined, type: n.type });
-    if (target && target !== "/(app)") {
-      router.push(target as Parameters<typeof router.push>[0]);
-    }
+    // navigate (not push) so a bare-group target like "/(app)" (e.g. the daily
+    // safe-to-spend notification) switches to the dashboard tab instead of
+    // pushing an unselected Tabs navigator (blank screen) — same fix as the
+    // push-tap handler in app/_layout.tsx.
+    performPushTap({ url: n.actionUrl ?? undefined, type: n.type }, (href) =>
+      router.navigate(href as Parameters<typeof router.navigate>[0]),
+    );
   };
 
   if (notifications.isLoading) {

@@ -25,8 +25,13 @@ import { Button, Skeleton } from "../../components/ui";
  *  `no_subscription` reason is a brand-new user who hasn't started the
  *  card-required trial on the web yet; past_due/cancelled point at web account
  *  management the same way. (If we later take Apple's External Link Account
- *  entitlement / Google's external-offers program, this is where a single
- *  disclosed link would go.) */
+ *  entitlement / Google's External Content Links Program, this is where a
+ *  single disclosed link would go — but NOT yet: post Epic-v.-Google the US
+ *  external-link route is currently fee-free, but that waiver + the whole
+ *  freedom ride on an injunction expiring 2027-11-01 with a March-2026
+ *  settlement still unapproved, and our consumption-only login-only setup is
+ *  the durable, fee-free, no-enrollment baseline regardless. Full context +
+ *  re-evaluation trigger: mobile/docs/web-parity-gaps.md billing row.) */
 function Paywall({ reason, isCoach = false }: { reason: string | null; isCoach?: boolean }) {
   const signOut = useAuthStore((s) => s.signOut);
 

@@ -266,3 +266,22 @@ export function routeForPushData(data: Record<string, unknown> | null | undefine
       return null;
   }
 }
+
+/** Perform navigation for a notification tap. Returns the resolved target (for
+ *  analytics) or null to stay put.
+ *
+ *  Uses `navigate`, NOT `push`: the daily safe-to-spend notification targets the
+ *  dashboard root ("/app" → "/(app)"). `router.push` to a BARE GROUP layout
+ *  mounts a second copy of the `(app)` Tabs navigator with no child screen
+ *  selected, which renders a blank screen (2026-06-26 fix — the rest of the app
+ *  reaches the dashboard via `router.replace("/(app)")`, never push). `navigate`
+ *  resolves to the existing home tab instead, and for the concrete leaf routes
+ *  it behaves like push (or pops back if already in history). */
+export function performPushTap(
+  data: Record<string, unknown> | null | undefined,
+  navigate: (href: string) => void,
+): string | null {
+  const target = routeForPushData(data);
+  if (target) navigate(target);
+  return target;
+}

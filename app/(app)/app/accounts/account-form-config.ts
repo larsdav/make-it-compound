@@ -39,6 +39,50 @@ export function capitalize(s: string): string {
   return s.replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
+/** Structured parts of a property address, the inverse of
+ *  `formatHomeValueAddress` (lib/home-value/provider). */
+export interface ParsedAddress {
+  line1: string;
+  city: string;
+  state: string;
+  postalCode: string;
+}
+
+/**
+ * Best-effort split of a stored single-line US address back into its parts so
+ * the property edit form can seed City/State/ZIP separately instead of dumping
+ * the whole string into the street box (2026-06-26 report: "the property
+ * address is all in one box"). Handles both shapes we store: our own split
+ * inputs join as `line1, city, state, postalCode` (4 comma parts), while a
+ * manually-typed single line is usually `123 Main St, Austin, TX 78701` (state
+ * + ZIP fused). Parsing is purely cosmetic — the parts are re-joined by
+ * `formatHomeValueAddress` on save, so a mis-split only reshuffles the same
+ * stored string. Anything it can't confidently place stays in `line1`.
+ */
+export function parseStoredAddress(stored: string | null | undefined): ParsedAddress {
+  const rest = (stored ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+  let city = "", state = "", postalCode = "";
+
+  // 1. Trailing ZIP (5 or 5-4) — may be fused with the state in the last part.
+  if (rest.length) {
+    const m = rest[rest.length - 1]!.match(/^(.*?)\s*(\d{5}(?:-\d{4})?)$/);
+    if (m) {
+      postalCode = m[2]!;
+      if (m[1]!.trim()) rest[rest.length - 1] = m[1]!.trim();
+      else rest.pop();
+    }
+  }
+  // 2. Trailing 2-letter state abbreviation.
+  if (rest.length) {
+    const m = rest[rest.length - 1]!.match(/^([A-Za-z]{2})$/);
+    if (m) { state = m[1]!.toUpperCase(); rest.pop(); }
+  }
+  // 3. City is the next part from the end, but only when a street line remains.
+  if (rest.length > 1) city = rest.pop()!;
+
+  return { line1: rest.join(", "), city, state, postalCode };
+}
+
 export const ADD_FORM_CONFIG: Record<Exclude<AddKind, "home" | "investment">, AccountFormConfig> = {
   cash: {
     type: "depository",

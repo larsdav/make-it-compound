@@ -1,9 +1,11 @@
 import {
   editConfigForAccount,
+  parseStoredAddress,
   PROPERTY_EDIT_CONFIG,
   INVESTMENT_CONFIG,
   ADD_FORM_CONFIG,
 } from "@/app/(app)/app/accounts/account-form-config";
+import { formatHomeValueAddress } from "@/lib/home-value/provider";
 
 /**
  * Regression: editing a manual account used to fall into the generic
@@ -69,5 +71,73 @@ describe("editConfigForAccount", () => {
     const cfg = editConfigForAccount({ type: "depository", subtype: "money market" });
     expect(cfg.subtypeChoices?.[0]).toEqual({ value: "money market", label: "Money Market" });
     expect(cfg.subtypeChoices?.some((c) => c.value === "checking")).toBe(true);
+  });
+});
+
+/**
+ * Regression: editing a home dumped the whole stored single-line address into
+ * the street box, leaving City/State/ZIP empty (2026-06-26 "the property
+ * address is all in one box"). parseStoredAddress splits it back into the four
+ * fields so each seeds its own input.
+ */
+describe("parseStoredAddress", () => {
+  it("splits our own 4-part stored form (line1, city, state, zip)", () => {
+    // formatHomeValueAddress joins split inputs with ", " — state and ZIP are
+    // separate comma parts.
+    expect(parseStoredAddress("123 Main St, Austin, TX, 78701")).toEqual({
+      line1: "123 Main St",
+      city: "Austin",
+      state: "TX",
+      postalCode: "78701",
+    });
+  });
+
+  it("splits a manually-typed line with a fused 'STATE ZIP' tail", () => {
+    expect(parseStoredAddress("123 Main St, Austin, TX 78701")).toEqual({
+      line1: "123 Main St",
+      city: "Austin",
+      state: "TX",
+      postalCode: "78701",
+    });
+  });
+
+  it("keeps a multi-comma street line intact and handles ZIP+4", () => {
+    expect(parseStoredAddress("123 Main St, Apt 4, Austin, TX 78701-1234")).toEqual({
+      line1: "123 Main St, Apt 4",
+      city: "Austin",
+      state: "TX",
+      postalCode: "78701-1234",
+    });
+  });
+
+  it("leaves an un-splittable street-only address entirely in line1", () => {
+    // No state/ZIP to confidently pull → don't fabricate a city out of a
+    // single segment.
+    expect(parseStoredAddress("123 Main St")).toEqual({
+      line1: "123 Main St",
+      city: "",
+      state: "",
+      postalCode: "",
+    });
+  });
+
+  it("returns all-empty for null/empty input", () => {
+    expect(parseStoredAddress(null)).toEqual({ line1: "", city: "", state: "", postalCode: "" });
+    expect(parseStoredAddress("")).toEqual({ line1: "", city: "", state: "", postalCode: "" });
+  });
+
+  it("round-trips through formatHomeValueAddress (parse → format is stable)", () => {
+    for (const stored of [
+      "123 Main St, Austin, TX, 78701",
+      "500 Oak Ave, Apt 2B, Denver, CO 80014",
+      "742 Evergreen Terrace, Springfield, IL 62704",
+    ]) {
+      const parsed = parseStoredAddress(stored);
+      // The form re-joins parts via formatHomeValueAddress on save; it must yield
+      // a clean single line (comma-separated, no doubled separators).
+      expect(formatHomeValueAddress(parsed)).toBe(
+        [parsed.line1, parsed.city, parsed.state, parsed.postalCode].filter(Boolean).join(", "),
+      );
+    }
   });
 });

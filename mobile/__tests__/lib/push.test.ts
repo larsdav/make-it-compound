@@ -8,7 +8,7 @@
 
 import { describe, expect, it, vi } from "vitest";
 
-import { pushNotificationType, routeForPushData } from "../../lib/push";
+import { performPushTap, pushNotificationType, routeForPushData } from "../../lib/push";
 
 vi.mock("react-native", () => ({ Platform: { OS: "ios" } }));
 // setNotificationHandler runs at module load (foreground presentation);
@@ -70,5 +70,31 @@ describe("routeForPushData", () => {
     expect(routeForPushData({})).toBeNull();
     expect(routeForPushData(null)).toBeNull();
     expect(routeForPushData(undefined)).toBeNull();
+  });
+});
+
+describe("performPushTap", () => {
+  // Regression: the daily safe-to-spend notification (actionUrl "/app", type
+  // "system") landed on a BLANK screen because the tap handler used
+  // router.push("/(app)") — pushing the bare (app) group layout mounts a
+  // second Tabs navigator with no child screen selected. It must navigate to
+  // the dashboard root instead.
+  it("navigates to the dashboard for the daily safe-to-spend notification", () => {
+    const navigate = vi.fn();
+    const target = performPushTap({ url: "/app", type: "system" }, navigate);
+    expect(target).toBe("/(app)");
+    expect(navigate).toHaveBeenCalledWith("/(app)");
+  });
+
+  it("navigates to the resolved leaf route for a deep-linked notification", () => {
+    const navigate = vi.fn();
+    expect(performPushTap({ url: "/app/budget" }, navigate)).toBe("/(app)/budget");
+    expect(navigate).toHaveBeenCalledWith("/(app)/budget");
+  });
+
+  it("stays put (no navigation) for an unrecognized payload", () => {
+    const navigate = vi.fn();
+    expect(performPushTap({}, navigate)).toBeNull();
+    expect(navigate).not.toHaveBeenCalled();
   });
 });
