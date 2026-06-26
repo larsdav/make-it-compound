@@ -67,12 +67,14 @@ export default function PayYourselfFirstFlow({
   firstSetup?: boolean;
 }) {
   const router = useRouter();
-  const [step, setStep] = useState(1);
+  // Skip the income step entirely when income is synced from the profile
+  // (read-only) and non-zero — start directly on the target screen. Keyed on
+  // server-supplied props, so identical on server + client (no hydration gap).
+  const [step, setStep] = useState(
+    incomeSyncedFromProfile && initialIncomeCents !== null && initialIncomeCents > 0 ? 2 : 1,
+  );
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  // Track whether the auto-advance for synced income has already fired so
-  // it only runs once on mount, never on subsequent re-renders.
-  const incomeAutoAdvanced = useRef(false);
 
   // ── Screen 2 state ──
   const [incomeStr, setIncomeStr] = useState(
@@ -85,17 +87,6 @@ export default function PayYourselfFirstFlow({
   const [pct, setPct] = useState(15);
   const [fixedStr, setFixedStr] = useState("");
   const resumeRequested = useRef(false);
-
-  // Auto-advance past the income step when income is synced from the profile
-  // (read-only — nothing to enter) and the value is non-zero.
-  useEffect(() => {
-    if (incomeAutoAdvanced.current) return;
-    if (incomeSyncedFromProfile && initialIncomeCents !== null && initialIncomeCents > 0) {
-      incomeAutoAdvanced.current = true;
-      setStep(2);
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   // Resume: restore a previously saved target over the defaults.
   useEffect(() => {

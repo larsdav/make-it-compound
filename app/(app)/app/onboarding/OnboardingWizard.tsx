@@ -84,12 +84,19 @@ export default function OnboardingWizard({ email, profile, hasAccounts, initialS
       // Only rehydrate step-1 field values (step 0 is ToS — no draft needed;
       // step 2+ has no editable fields to restore).
       if (draft.step === 1 && draft.step >= initialStep) {
+        // These setstates intentionally run post-hydration inside the effect
+        // (not as lazy useState initializers): reading sessionStorage during
+        // render would diverge from the server-rendered HTML and cause a React
+        // hydration mismatch. This is the canonical "rehydrate from browser
+        // storage after mount" exception to set-state-in-effect.
+        /* eslint-disable react-hooks/set-state-in-effect */
         if (draft.fullName) setFullName(draft.fullName);
         if (draft.householdSize) setHouseholdSize(draft.householdSize);
         if (draft.monthlyIncome) setMonthlyIncome(draft.monthlyIncome);
         // Restore step if ahead of server state (but cap at 1 — only step 1
         // has draft fields worth restoring; step 2 is always re-computed).
         if (draft.step > initialStep) setStep(draft.step);
+        /* eslint-enable react-hooks/set-state-in-effect */
       }
     } catch {
       // Malformed draft — silently ignore.

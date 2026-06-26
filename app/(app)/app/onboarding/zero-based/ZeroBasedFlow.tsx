@@ -90,10 +90,14 @@ export default function ZeroBasedFlow({
   firstSetup?: boolean;
 }) {
   const router = useRouter();
-  const [step, setStep] = useState(1);
+  // Skip the income step entirely when income is synced from the profile
+  // (read-only) and non-zero — start directly on the next screen. Keyed on
+  // server-supplied props, so identical on server + client (no hydration gap).
+  const [step, setStep] = useState(
+    incomeSyncedFromProfile && initialIncomeCents !== null && initialIncomeCents > 0 ? 2 : 1,
+  );
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const incomeAutoAdvanced = useRef(false);
 
   // ── Screen 2 state ──
   const [incomeStr, setIncomeStr] = useState(
@@ -106,16 +110,6 @@ export default function ZeroBasedFlow({
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [newCat, setNewCat] = useState({ name: "", group: DEFAULT_GROUPS[0]!.group });
   const resumeRequested = useRef(false);
-
-  // Auto-advance past the income step when income is synced from the profile.
-  useEffect(() => {
-    if (incomeAutoAdvanced.current) return;
-    if (incomeSyncedFromProfile && initialIncomeCents !== null && initialIncomeCents > 0) {
-      incomeAutoAdvanced.current = true;
-      setStep(2);
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   // Resume: merge any previously-saved categories over the defaults.
   useEffect(() => {

@@ -85,10 +85,14 @@ export default function CustomFlow({
   firstSetup?: boolean;
 }) {
   const router = useRouter();
-  const [step, setStep] = useState(1);
+  // Skip the income step entirely when income is synced from the profile
+  // (read-only) and non-zero — start directly on the next screen. Keyed on
+  // server-supplied props, so identical on server + client (no hydration gap).
+  const [step, setStep] = useState(
+    incomeSyncedFromProfile && initialIncomeCents !== null && initialIncomeCents > 0 ? 2 : 1,
+  );
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const incomeAutoAdvanced = useRef(false);
 
   // ── Template (screens 3–5 data) ──
   const [state, setState] = useState<CustomSetupStateResponse | null>(null);
@@ -104,15 +108,6 @@ export default function CustomFlow({
   // ── Screen 4 state: per-bucket $ target drafts (dollars strings) ──
   const [targetStrs, setTargetStrs] = useState<Record<string, string>>({});
 
-  // Auto-advance past the income step when income is synced from the profile.
-  useEffect(() => {
-    if (incomeAutoAdvanced.current) return;
-    if (incomeSyncedFromProfile && initialIncomeCents !== null && initialIncomeCents > 0) {
-      incomeAutoAdvanced.current = true;
-      setStep(2);
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   useEffect(() => {
     if (requested.current) return;
