@@ -82,9 +82,11 @@ export async function resolveProfileTakeHomeForUsers(
 
 /**
  * Overlay the resolved profile take-home onto a setup row, recomputing the
- * derived method_data VIEWS that depend on income (PYF savings target +
- * available-to-spend, envelope unfunded rollup). Pure — never writes; the
+ * derived method_data VIEWS that depend on income. Pure — never writes; the
  * stored row keeps whatever income the user entered at setup time.
+ *
+ * All income-derived fields are recomputed unconditionally — every setup row
+ * carries all method fields, and each method surface only reads its own fields.
  */
 export function applyProfileTakeHome(
   setup: BudgetSetupRow,

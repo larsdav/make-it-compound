@@ -45,7 +45,7 @@ export interface CoachInsights {
   clientsNeedingReauth:        number;
   clientsActiveLast7Days:      number;
   topMerchantsAcrossClients: Array<{ merchant: string; count: number; totalCents: number }>;
-  budgetHealthHistogram: { onTrack: number; needsAttention: number; noData: number };
+  budgetHealthHistogram: { onTrack: number; needsAttention: number; overBudget: number; noData: number };
 }
 
 function cacheKey(coachId: string): string {
@@ -157,7 +157,7 @@ async function computeCoachInsights(coachId: string): Promise<CoachInsights> {
       clientsNeedingReauth:        0,
       clientsActiveLast7Days:      0,
       topMerchantsAcrossClients:   [],
-      budgetHealthHistogram:       { onTrack: 0, needsAttention: 0, noData: 0 },
+      budgetHealthHistogram:       { onTrack: 0, needsAttention: 0, overBudget: 0, noData: 0 },
     };
   }
 
@@ -180,7 +180,8 @@ async function computeCoachInsights(coachId: string): Promise<CoachInsights> {
   const [
     accountsAgg,
     cashFlowAgg,
-    budgetClients,
+    budgetAmounts,
+    clientSpend,
     plaidStatus,
     activeRecent,
     topMerchants,
@@ -208,9 +209,20 @@ async function computeCoachInsights(coachId: string): Promise<CoachInsights> {
        WHERE user_id IN (${placeholders}) AND date >= ?${cashFlowExcl.sql}`,
     ).bind(...clientIds, monthStart, ...cashFlowExcl.binds).first<{ income: number; expense: number }>(),
 
+    // Per-client budget totals for the current month — used by both the
+    // histogram (has-budget gate) and the over-budget classification.
     env.DB_CORE.prepare(
-      `SELECT DISTINCT user_id FROM budgets WHERE user_id IN (${placeholders}) AND month = ?`,
-    ).bind(...clientIds, monthStart).all<{ user_id: string }>(),
+      `SELECT user_id, COALESCE(SUM(amount_cents),0) AS budgeted FROM budgets
+       WHERE user_id IN (${placeholders}) AND month = ? GROUP BY user_id`,
+    ).bind(...clientIds, monthStart).all<{ user_id: string; budgeted: number }>(),
+
+    // Per-client current-month spend (positive = expense direction, matching
+    // roster.ts). Uses the same cash-flow ledger and exclusion clause.
+    ledgerForUser(clientIds[0]!, env).prepare(
+      `SELECT user_id, COALESCE(SUM(amount_cents),0) AS spent FROM transactions
+       WHERE user_id IN (${placeholders}) AND date >= ? AND amount_cents > 0${cashFlowExcl.sql}
+       GROUP BY user_id`,
+    ).bind(...clientIds, monthStart, ...cashFlowExcl.binds).all<{ user_id: string; spent: number }>(),
 
     env.DB_CORE.prepare(
       `SELECT user_id, status FROM plaid_items WHERE user_id IN (${placeholders})`,
@@ -261,7 +273,13 @@ async function computeCoachInsights(coachId: string): Promise<CoachInsights> {
   const expense = cashFlowAgg?.expense ?? 0;
   const savingsRate = income > 0 ? Math.max(0, (income - expense) / income) : null;
 
-  const budgetClientIds = new Set((budgetClients.results ?? []).map((r) => r.user_id));
+  const budgetByUser = new Map(
+    (budgetAmounts.results ?? []).map((r) => [r.user_id, r.budgeted]),
+  );
+  const spendByUser = new Map(
+    (clientSpend.results ?? []).map((r) => [r.user_id, r.spent]),
+  );
+  const budgetClientIds = new Set(budgetByUser.keys());
   const reauthIds = new Set(
     (plaidStatus.results ?? []).filter((r) => r.status === "needs_reauth").map((r) => r.user_id),
   );
@@ -270,16 +288,23 @@ async function computeCoachInsights(coachId: string): Promise<CoachInsights> {
   );
 
   // Budget health histogram — derived, no new schema. Mirrors the
-  // /coach dashboard derivation so the rollup and the per-client view
-  // tell the same story.
-  let onTrack = 0, needsAttention = 0, noData = 0;
+  // /coach dashboard derivation (roster.ts: over_budget at spent > budgeted * 1.1)
+  // so the rollup and the per-client view tell the same story.
+  let onTrack = 0, needsAttention = 0, overBudget = 0, noData = 0;
   for (const id of clientIds) {
     const hasBudget   = budgetClientIds.has(id);
     const plaidActive = healthyPlaidIds.has(id);
     const reauth      = reauthIds.has(id);
-    if (reauth || (!hasBudget && plaidActive))      needsAttention++;
-    else if (hasBudget && plaidActive)              onTrack++;
-    else                                            noData++;
+    if (reauth || (!hasBudget && plaidActive)) {
+      needsAttention++;
+    } else if (hasBudget && plaidActive) {
+      const budgeted = budgetByUser.get(id) ?? 0;
+      const spent    = spendByUser.get(id)  ?? 0;
+      if (budgeted > 0 && spent > budgeted * 1.1) overBudget++;
+      else                                         onTrack++;
+    } else {
+      noData++;
+    }
   }
 
   return {
@@ -300,6 +325,6 @@ async function computeCoachInsights(coachId: string): Promise<CoachInsights> {
     topMerchantsAcrossClients: (topMerchants.results ?? []).map((r) => ({
       merchant: r.merchant, count: r.n, totalCents: r.total,
     })),
-    budgetHealthHistogram: { onTrack, needsAttention, noData },
+    budgetHealthHistogram: { onTrack, needsAttention, overBudget, noData },
   };
 }

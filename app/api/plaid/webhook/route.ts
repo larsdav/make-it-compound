@@ -258,6 +258,10 @@ export async function POST(req: NextRequest) {
         } else if (webhookCode === "PENDING_EXPIRATION" || webhookCode === "USER_PERMISSION_REVOKED") {
           // User-side revocation — the connection is dead. Flag as needs_reauth.
           await flagItemNeedsReauth(item_id, "User revoked access at Plaid.");
+        } else if (webhookCode === "LOGIN_REPAIRED") {
+          // User successfully re-authenticated via Plaid Link — clear the
+          // needs_reauth state so the reconnect banner disappears.
+          await handleLoginRepaired(item_id);
         }
         // NEW_ACCOUNTS_AVAILABLE / WEBHOOK_UPDATE_ACKNOWLEDGED: nothing to do.
         break;
@@ -328,4 +332,59 @@ async function flagItemNeedsReauth(plaidItemId: string, reason: string): Promise
     )
     .bind(now, now, reason, plaidItemId)
     .run();
+}
+
+/**
+ * Handle Plaid ITEM:LOGIN_REPAIRED webhook. The user successfully
+ * re-authenticated via Plaid Link — restore the item to 'active' and
+ * clear the requires_reauth_at timestamp so the reconnect banner disappears.
+ */
+async function handleLoginRepaired(plaidItemId: string): Promise<void> {
+  log.info("item_login_repaired", { plaidItemId });
+  const { getEnvAsync } = await import("@/lib/cf-context");
+  const env = await getEnvAsync();
+
+  // Look up the item owner so we can bust recurring caches.
+  const item = await env.DB_CORE
+    .prepare("SELECT user_id FROM plaid_items WHERE item_id = ? LIMIT 1")
+    .bind(plaidItemId)
+    .first<{ user_id: string }>();
+
+  await env.DB_CORE
+    .prepare(
+      `UPDATE plaid_items SET
+         status = 'active',
+         requires_reauth_at = NULL,
+         last_error = NULL,
+         updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+       WHERE item_id = ? AND status != 'disconnected'`,
+    )
+    .bind(plaidItemId)
+    .run();
+
+  if (item) {
+    // Notify the user that their connection has been repaired.
+    try {
+      const { notify } = await import("@/lib/notifications");
+      void notify({
+        userId:    item.user_id,
+        type:      "plaid_connected",
+        title:     "Bank connection restored",
+        body:      "Your bank connection was successfully repaired. Your transactions will sync automatically.",
+        actionUrl: "/app/accounts",
+        dedupeId:  `login_repaired:${plaidItemId}`,
+      }, env);
+    } catch {
+      // Non-fatal — item state is already fixed.
+    }
+
+    // Bust recurring/dashboard caches so the next load reflects the
+    // restored connection.
+    try {
+      const { invalidateRecurringCaches } = await import("@/lib/recurring");
+      await invalidateRecurringCaches(item.user_id, env);
+    } catch {
+      // Non-fatal — TTL will expire naturally.
+    }
+  }
 }

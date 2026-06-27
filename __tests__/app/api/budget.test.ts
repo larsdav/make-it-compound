@@ -70,6 +70,17 @@ beforeEach(() => {
     return stmt;
   });
   stmt.all.mockResolvedValue({ success: true, meta: {}, results: [] });
+  // Category ownership check in PUT uses .first() — return a count that matches
+  // the unique category IDs so the ownership check passes.
+  stmt.first.mockImplementation(() => {
+    const sql = lastCall.sql ?? "";
+    if (sql.includes("COUNT(*) AS cnt") && sql.includes("FROM categories")) {
+      // count = number of unique ids in the IN(...) clause = items before the 2 trailing binds
+      const idCount = (lastCall.bindings.length ?? 2) - 2;
+      return Promise.resolve({ cnt: Math.max(1, idCount) });
+    }
+    return Promise.resolve(null);
+  });
   env.DB_CORE.batch.mockResolvedValue([{ success: true }]);
 });
 

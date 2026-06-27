@@ -40,7 +40,7 @@ export async function GET(
 
   const debt = await env.DB_CORE
     .prepare(
-      `SELECT d.id, d.name, d.type, d.balance_cents, d.original_balance_cents, d.account_id,
+      `SELECT d.id, d.user_id, d.household_id, d.name, d.type, d.balance_cents, d.original_balance_cents, d.account_id,
               a.current_balance_cents AS account_balance_cents
        FROM debts d
        LEFT JOIN accounts a ON a.id = d.account_id
@@ -48,7 +48,8 @@ export async function GET(
     )
     .bind(id, ...scope.binds)
     .first<{
-      id: string; name: string; type: string;
+      id: string; user_id: string; household_id: string | null;
+      name: string; type: string;
       balance_cents: number; original_balance_cents: number;
       account_id: string | null;
       account_balance_cents: number | null;
@@ -64,15 +65,18 @@ export async function GET(
     balanceCents:        debt.balance_cents,
   });
 
+  // Defense-in-depth: scope payments to the caller's user/household even
+  // though debt ownership was already verified above.
   const { results: payments } = await env.DB_CORE
     .prepare(
       `SELECT id, amount_cents, note, paid_at
        FROM debt_payments
        WHERE debt_id = ?
+         AND (user_id = ? OR household_id = ?)
        ORDER BY paid_at DESC
        LIMIT 100`,
     )
-    .bind(id)
+    .bind(id, debt.user_id, debt.household_id ?? null)
     .all<{ id: string; amount_cents: number; note: string | null; paid_at: string }>();
 
   const body = {

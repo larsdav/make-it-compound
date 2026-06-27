@@ -164,6 +164,10 @@ export function isMultiCategoryRetailer(normalizedMerchant: string): boolean {
  *
  * Returns true when the merchant looks variable (caller skips it).
  * Trivial samples (1-2 charges, or all charges < $5) are NOT flagged.
+ *
+ * @param amounts Transaction amounts in **cents** (integer). The noise-floor
+ *   threshold of 500 means $5.00. Passing dollar amounts will misclassify
+ *   virtually every transaction as sub-threshold noise and return false.
  */
 export function hasUnstableAmounts(amounts: number[]): boolean {
   if (amounts.length < 2) return false;

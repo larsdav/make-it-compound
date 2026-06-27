@@ -1,11 +1,13 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Text, View } from "react-native";
-import { Redirect, Tabs } from "expo-router";
+import { Redirect, Tabs, router } from "expo-router";
 import { useSession } from "../../hooks/useSession";
 import { useCurrentUser } from "../../hooks/useCurrentUser";
 import { useRealtime } from "../../hooks/useRealtime";
 import { useAuthStore } from "../../stores/auth";
-import { registerForPushNotifications } from "../../lib/push";
+import { performPushTap, pushNotificationType, registerForPushNotifications } from "../../lib/push";
+import { trackEvent } from "../../lib/analytics";
+import { pendingColdStartTap } from "../_layout";
 import { TabBar } from "../../components/layout/TabBar";
 import { Screen } from "../../components/layout/Screen";
 import { LegalReacceptScreen } from "../../components/LegalReacceptScreen";
@@ -83,6 +85,8 @@ export default function AppLayout() {
   const { session, isInitialized, isCoach, mfaRequired, mfaEnrollRequired } = useSession();
   const { profile, gate, gateReason, staleLegalDocs, isLoading, isBootError, refetch } = useCurrentUser();
   const [pushRegistered, setPushRegistered] = useState(false);
+  // Guard so we only consume the cold-start tap once per mount.
+  const coldStartHandled = useRef(false);
 
   // Register the native push token once per signed-in launch.
   useEffect(() => {
@@ -91,6 +95,37 @@ export default function AppLayout() {
       void registerForPushNotifications();
     }
   }, [session, pushRegistered]);
+
+  // Consume a cold-start notification tap (parked in the root layout before
+  // the navigator tree was ready). We wait until the app is fully in the
+  // authenticated, gate-passed state — i.e. session exists, boot has loaded,
+  // and gate is "allow" — before navigating, so auth/sub checks complete first.
+  const appReady =
+    isInitialized &&
+    Boolean(session) &&
+    !mfaEnrollRequired &&
+    !mfaRequired &&
+    !isLoading &&
+    !isBootError &&
+    staleLegalDocs.length === 0 &&
+    (gate === null || gate === "allow") &&
+    !(profile && profile.onboardingCompletedAt === null && !isCoach);
+
+  useEffect(() => {
+    if (!appReady || coldStartHandled.current) return;
+    const response = pendingColdStartTap.current;
+    if (!response) return;
+    coldStartHandled.current = true;
+    pendingColdStartTap.current = null;
+    const data = response.notification.request.content.data;
+    const target = performPushTap(data, (href) =>
+      router.navigate(href as Parameters<typeof router.navigate>[0]),
+    );
+    trackEvent("push_notification_tapped", {
+      notification_type: pushNotificationType(data),
+      screen_navigated_to: target ?? "none",
+    });
+  }, [appReady]);
 
   // Live invalidation socket (NotificationHub DO) — foreground only.
   useRealtime(Boolean(session) && gate === "allow");

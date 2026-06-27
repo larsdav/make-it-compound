@@ -460,10 +460,27 @@ async function handleSubscriptionDeleted(c: CanonicalSubscriptionData) {
 
   await invalidateCacheBySubscriptionRef(env, c.subscriptionRef);
 
-  const subRow = await env.DB_CORE
+  let subRow = await env.DB_CORE
     .prepare("SELECT user_id FROM subscriptions WHERE billing_subscription_ref = ? LIMIT 1")
     .bind(c.subscriptionRef)
     .first<{ user_id: string }>();
+
+  // Fallback: if the event arrived before subscription.created was processed
+  // (out-of-order delivery), the ref lookup above returns null. Try resolving
+  // by customer ref instead so the cancellation lifecycle still fires.
+  if (!subRow?.user_id && c.customerRef) {
+    subRow = await env.DB_CORE
+      .prepare("SELECT user_id FROM subscriptions WHERE billing_customer_ref = ? LIMIT 1")
+      .bind(c.customerRef)
+      .first<{ user_id: string }>();
+    if (!subRow?.user_id) {
+      log.warn("subscription_deleted_row_not_found", {
+        subscriptionRef: c.subscriptionRef,
+        customerRef: c.customerRef,
+      });
+      return;
+    }
+  }
 
   if (subRow?.user_id) {
     track(env, "subscription_cancelled", { userId: subRow.user_id });
@@ -665,7 +682,9 @@ async function upsertCoachSubscription(c: CanonicalSubscriptionData, isCreated: 
   // A coach-sub status flip also flips their sponsored clients' coverage —
   // bust those clients' gate caches so the change lands within one request.
   const { invalidateSponsoredClientGates } = await import("@/lib/coach/sponsorship");
-  await invalidateSponsoredClientGates(coachId).catch(() => {});
+  await invalidateSponsoredClientGates(coachId).catch((err) =>
+    log.error("[paddle-webhook] invalidateSponsoredClientGates failed", { coachId, err }),
+  );
 
   if (isCreated) {
     track(env, "subscription_started", { userId: coachId, coachId, planTier: coachPlan });
@@ -772,6 +791,7 @@ export async function POST(req: NextRequest) {
         if (evt.isRenewalCycle && evt.subscriptionRef) {
           const env   = await getEnvAsync();
           const admin = createAdminClient();
+          // Try consumer sub first; if null, fall back to coach_subscriptions.
           const subRow = await env.DB_CORE
             .prepare("SELECT user_id FROM subscriptions WHERE billing_subscription_ref = ? LIMIT 1")
             .bind(evt.subscriptionRef)
@@ -780,6 +800,17 @@ export async function POST(req: NextRequest) {
             const { data: u } = await admin.auth.admin.getUserById(subRow.user_id);
             const email = u?.user?.email;
             if (email) void sendSubscriptionRenewedEmail(email).catch((err) => log.error("renewed_email_failed", { err }));
+          } else {
+            // Coach renewal — record is in coach_subscriptions, not subscriptions.
+            const coachSubRow = await env.DB_CORE
+              .prepare("SELECT coach_id FROM coach_subscriptions WHERE billing_subscription_ref = ? LIMIT 1")
+              .bind(evt.subscriptionRef)
+              .first<{ coach_id: string }>();
+            if (coachSubRow?.coach_id) {
+              const { data: u } = await admin.auth.admin.getUserById(coachSubRow.coach_id);
+              const email = u?.user?.email;
+              if (email) void sendSubscriptionRenewedEmail(email).catch((err) => log.error("coach_renewed_email_failed", { err }));
+            }
           }
         }
         break;

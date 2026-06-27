@@ -239,9 +239,12 @@ export async function getFreedomSnapshot(userId: string, env: CompoundEnv): Prom
   // Deliberately NOT isAssetAccount: property/vehicle subtypes count toward
   // net worth, but FI math needs return-generating, withdrawable balances —
   // you can't draw 4% from a house you live in.
+  // Clamp each balance to 0 — an overdrawn checking account returns a negative
+  // current_balance_cents from Plaid, which would make investable net worth
+  // negative and break the logarithm in years-to-FI.
   const investableNetWorthCents = (accountRows.results ?? [])
     .filter((a) => a.type === "depository" || a.type === "investment")
-    .reduce((s, a) => s + a.bal, 0);
+    .reduce((s, a) => s + Math.max(0, a.bal), 0);
 
   // The monthly money flowing toward net worth — sourced from the SAME gross-
   // savings breakdown that powers the savings-rate badge ([[lib/savings/rate]]),
@@ -264,7 +267,12 @@ export async function getFreedomSnapshot(userId: string, env: CompoundEnv): Prom
   };
   const freedom = computeFreedom(recompute);
 
-  const insufficientData = income.monthlyIncomeCents <= 0 || spendCents <= 0;
+  // A user with investable net worth already at or above their FI number is
+  // already financially independent — show the result even if their spend
+  // history is zero (they may be retired with no tracked spending).
+  const fiNumberCents = freedom.financialIndependence?.fiNumberCents ?? Infinity;
+  const alreadyFi = investableNetWorthCents >= fiNumberCents;
+  const insufficientData = !alreadyFi && (income.monthlyIncomeCents <= 0 || spendCents <= 0);
 
   return {
     freedom,

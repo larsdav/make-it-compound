@@ -27,7 +27,7 @@ function formatDate(iso: string): string {
 
 function InviteStatusBadge({ status }: { status: string }) {
   const config: Record<string, { label: string; cls: string }> = {
-    redeemed: { label: "Accepted",  cls: "bg-emerald-100 text-emerald-700" },
+    accepted: { label: "Accepted",  cls: "bg-emerald-100 text-emerald-700" },
     expired:  { label: "Expired",   cls: "bg-stone-100 text-gray-600 dark:bg-ink-750 dark:text-ink-50/80" },
     cancelled:{ label: "Cancelled", cls: "bg-stone-100 text-gray-600 dark:bg-ink-750 dark:text-ink-50/80" },
     bounced:  { label: "Bounced",   cls: "bg-rose-100 text-rose-700" },

@@ -34,7 +34,7 @@ const log = logger.child({ module: "plaid.investments" });
 import type { CompoundEnv } from "@/lib/db/env";
 import { ledgerForUser } from "@/lib/db/ledger";
 import { createPlaidClient, callPlaid, classifyPlaidError } from "@/lib/plaid";
-import { decryptPlaidAccessToken } from "@/lib/encryption";
+import { decryptStoredPlaidAccessToken } from "@/lib/encryption";
 
 interface PlaidItemRow {
   id:                     string;
@@ -90,11 +90,7 @@ export async function syncInvestmentHoldings(
     log.info("holdings_sync_skipped_base_tier", { plaidItemId, userId: item.user_id });
     return stats;
   }
-  const raw = item.access_token_encrypted;
-  const encrypted = raw.startsWith("enc:v1:")
-    ? raw
-    : Buffer.from(raw, "hex").toString("utf8");
-  const accessToken = decryptPlaidAccessToken(encrypted);
+  const accessToken = decryptStoredPlaidAccessToken(item.access_token_encrypted);
 
   // 2. Call Plaid.
   const plaid = createPlaidClient();

@@ -147,9 +147,15 @@ export default function SignInForm({
             // submit button stays disabled until the human check passes.
             onSuccess={(token) => setCaptchaToken(token)}
             onExpire={() => setCaptchaToken(null)}
+            // Without onError a failed-to-load / errored challenge leaves the
+            // token null and the submit button permanently disabled with no
+            // message — a silent dead-end. Surface a retry message and clear
+            // any stale token so the widget can re-issue one. Also set status
+            // to "error" so the UI state is consistent with the link-mode widget.
             onError={() => {
               setCaptchaToken(null);
-              setErrorMsg("Couldn't load the verification challenge. Refresh the page and try again.");
+              setErrorMsg("Verification failed. Please refresh and try again.");
+              setStatus("error");
             }}
             options={{ theme: "light" }}
           />

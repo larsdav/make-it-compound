@@ -118,6 +118,12 @@ export default function ZeroBasedFlow({
     fetch("/api/onboarding/zero-based/categories")
       .then((r) => (r.ok ? (r.json() as Promise<ZeroBasedSetupStateResponse>) : Promise.reject(new Error(String(r.status)))))
       .then((data) => {
+        // Restore income so a browser refresh mid-flow doesn't reset it to
+        // null/0, which would break the zero-based balance invariant.
+        if (data.monthlyIncomeCents !== null) {
+          setIncomeCents(data.monthlyIncomeCents);
+          setIncomeStr((data.monthlyIncomeCents / 100).toFixed(2));
+        }
         if (data.categories.length === 0) return;
         setDrafts(() => {
           const saved = [...data.categories].sort((a, b) => a.sortOrder - b.sortOrder);

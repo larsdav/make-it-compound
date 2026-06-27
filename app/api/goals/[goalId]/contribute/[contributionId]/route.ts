@@ -25,6 +25,7 @@ import { getHouseholdKey, sharedResourceWhere } from "@/lib/household";
 
 type GoalRow = {
   id:                   string;
+  user_id:              string;
   household_id:         string | null;
   target_amount_cents:  number;
   account_id:           string | null;
@@ -42,7 +43,7 @@ async function loadGoalAndEntry(
 
   const goal = await env.DB_CORE
     .prepare(
-      `SELECT id, household_id, target_amount_cents, account_id, archived_at
+      `SELECT id, user_id, household_id, target_amount_cents, account_id, archived_at
        FROM goals WHERE id = ? AND ${scope.sql} LIMIT 1`,
     )
     .bind(goalId, ...scope.binds)
@@ -81,15 +82,18 @@ async function recomputeGoalTotal(
   const newTotal  = Math.min(Math.max(rawTotal, 0), goal.target_amount_cents);
   const completed = newTotal >= goal.target_amount_cents;
 
+  // Defense-in-depth ownership guard on the write — goal ownership was already
+  // verified by loadGoalAndEntry, but the UPDATE should be self-contained.
   await env.DB_CORE
     .prepare(
       `UPDATE goals SET
          current_amount_cents = ?,
          status = ?,
          updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-       WHERE id = ?`,
+       WHERE id = ?
+         AND (user_id = ? OR (household_id IS NOT NULL AND household_id = ?))`,
     )
-    .bind(newTotal, completed ? "completed" : "active", goal.id)
+    .bind(newTotal, completed ? "completed" : "active", goal.id, goal.user_id, goal.household_id ?? null)
     .run();
 
   return { newTotal, completed };

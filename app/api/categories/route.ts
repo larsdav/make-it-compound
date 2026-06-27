@@ -65,15 +65,19 @@ export async function GET(req: NextRequest) {
   const includeArchived = url.searchParams.get("includeArchived") === "1";
 
   const env = await getEnvAsync();
+  // Fetch household_id so we can return household-shared categories, matching
+  // the scope used by the web Server Action and the POST handler below.
+  const { householdId } = await getHouseholdKey(user.id, env);
   const archivedFilter = includeArchived ? "" : " AND is_archived = 0";
   try {
     const res = await env.DB_CORE
       .prepare(
         `SELECT id, name, icon, color, is_income, kind, flow_role, tax_line, is_archived, created_at
-         FROM categories WHERE user_id = ?${archivedFilter}
+         FROM categories
+         WHERE (user_id = ? OR (household_id IS NOT NULL AND household_id = ?))${archivedFilter}
          ORDER BY name COLLATE NOCASE`,
       )
-      .bind(user.id)
+      .bind(user.id, householdId ?? null)
       .all<CategoryRow>();
     return jsonPrivate({ categories: (res.results ?? []).map(serialize) });
   } catch (err) {

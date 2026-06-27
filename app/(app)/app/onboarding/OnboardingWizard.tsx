@@ -544,8 +544,7 @@ export default function OnboardingWizard({ email, profile, hasAccounts, initialS
                     size="sm"
                     fullWidth
                     onClick={() => {
-                      void skipOnboardingPlaid();
-                      void finishOnboarding();
+                      void skipOnboardingPlaid().then(() => finishOnboarding());
                     }}
                     disabled={saving}
                     aria-disabled={saving}

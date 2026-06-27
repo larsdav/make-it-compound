@@ -115,6 +115,9 @@ export async function updateCoachProfile(
     return { ok: false, formError: "Save failed. Please try again." };
   }
 
+  // Invalidate the shared directory cache — display_name, bio, specialties,
+  // and booking_url all affect directory cards and must be visible immediately.
+  await invalidateCoachDirectoryCache(env);
   revalidatePath("/coach/settings");
   return { ok: true };
 }

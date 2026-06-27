@@ -19,6 +19,7 @@ import type { GoalDetailResponse } from "@/schemas/api/responses";
 interface GoalRow {
   id:                      string;
   user_id:                 string;
+  household_id:            string | null;
   name:                    string;
   type:                    string;
   emoji:                   string | null;
@@ -49,7 +50,7 @@ async function loadAccessible(goalId: string, userId: string, env: Awaited<Retur
   const qualifiedScope = scope.sql.replace(/\buser_id\b/g, "g.user_id").replace(/\bhousehold_id\b/g, "g.household_id");
   const row = await env.DB_CORE
     .prepare(
-      `SELECT g.id, g.user_id, g.name, g.type, g.emoji, g.color, g.target_amount_cents,
+      `SELECT g.id, g.user_id, g.household_id, g.name, g.type, g.emoji, g.color, g.target_amount_cents,
               g.current_amount_cents, g.target_date, g.is_family_visible, g.status,
               g.archived_at, g.account_id, g.starting_balance_cents,
               a.current_balance_cents AS account_balance_cents
@@ -75,15 +76,18 @@ export async function GET(
   const goal = await loadAccessible(goalId, user.id, env);
   if (!goal) return notFound();
 
+  // Defense-in-depth: scope contributions to the caller's user/household even
+  // though goal ownership was already verified above.
   const { results: contribs } = await env.DB_CORE
     .prepare(
       `SELECT id, amount_cents, note, contributed_at
        FROM savings_goal_contributions
        WHERE goal_id = ?
+         AND (user_id = ? OR household_id = ?)
        ORDER BY contributed_at DESC
        LIMIT 100`,
     )
-    .bind(goalId)
+    .bind(goalId, goal.user_id, goal.household_id ?? null)
     .all<{ id: string; amount_cents: number; note: string | null; contributed_at: string }>();
 
   const body = {
@@ -194,13 +198,16 @@ export async function DELETE(
   const goal = await loadAccessible(goalId, user.id, env);
   if (!goal) return notFound();
 
+  // Defense-in-depth ownership guard on the write — the pre-check above already
+  // verified access, but the UPDATE should be self-contained.
   await env.DB_CORE
     .prepare(
       `UPDATE goals SET archived_at = strftime('%Y-%m-%dT%H:%M:%fZ','now'),
                         updated_at  = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-       WHERE id = ?`,
+       WHERE id = ?
+         AND (user_id = ? OR (household_id IS NOT NULL AND household_id = ?))`,
     )
-    .bind(goalId)
+    .bind(goalId, goal.user_id, goal.household_id ?? null)
     .run();
 
   void auditAction({

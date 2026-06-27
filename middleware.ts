@@ -497,7 +497,35 @@ export async function middleware(request: NextRequest) {
       return res;
     }
     if (!activityResult.valid && activityResult.reason === "bad_signature") {
+      // Tampered or migrated cookie — treat as an expired session and force
+      // re-auth. Falling through without redirecting would leave timeout
+      // permanently disabled for this user (no valid cookie, no new cookie).
       log.warn("session_cookie_tampered", { userId: user?.id, pathname });
+      const redirectUrl = request.nextUrl.clone();
+      redirectUrl.pathname = "/login";
+      redirectUrl.searchParams.set("next", pathname);
+      redirectUrl.searchParams.set("reason", "session_timeout");
+      const res = NextResponse.redirect(redirectUrl);
+      res.cookies.delete(ACTIVITY_COOKIE_NAME);
+      return res;
+    }
+    if (!activityResult.valid && activityResult.reason === "malformed") {
+      // Cookie exists but can't be parsed (e.g. legacy 2-part format or
+      // corruption). Issue a fresh cookie so timeout tracking resumes
+      // immediately — don't redirect, this isn't a security signal.
+      const { buildCookie } = await import("@/lib/session-timeout");
+      const freshCookie = process.env.SESSION_TIMEOUT_SECRET
+        ? await buildCookie(process.env.SESSION_TIMEOUT_SECRET)
+        : undefined;
+      if (freshCookie) {
+        response.cookies.set(ACTIVITY_COOKIE_NAME, freshCookie, {
+          httpOnly: true,
+          secure:   true,
+          sameSite: "lax",
+          path:     "/",
+          maxAge:   COOKIE_MAX_AGE_S,
+        });
+      }
     }
     // On valid (or first request) — set/refresh the cookie on the outgoing
     // response. Skipped silently when activityResult.newCookie is undefined

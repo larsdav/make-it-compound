@@ -22,6 +22,7 @@ import { auditAction } from "@/lib/audit";
 import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized, badRequest } from "@/lib/api-error";
 import { setMarketingSubscription } from "@/lib/marketing/audience";
+import { clampThresholdPct } from "@/lib/notification-prefs";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "api.notification-preferences" });
@@ -92,7 +93,7 @@ function shape(row: PrefsRow) {
     newsletterEnabled:         !!row.newsletter_enabled,
     productUpdatesEnabled:     !!row.product_updates_enabled,
     inappBudgetAlertsEnabled:  !!row.inapp_budget_alerts_enabled,
-    budgetAlertThresholdPct:   row.budget_alert_threshold_pct ?? 90,
+    budgetAlertThresholdPct:   clampThresholdPct(row.budget_alert_threshold_pct ?? 90),
     weeklyDigestEnabled:       !!row.weekly_digest_enabled,
     dailySummaryEnabled:       !!row.daily_summary_enabled,
   };

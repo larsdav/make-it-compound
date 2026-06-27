@@ -34,7 +34,8 @@ jest.mock("@/lib/plaid", () => ({
   },
 }));
 jest.mock("@/lib/encryption", () => ({
-  decryptPlaidAccessToken: (s: string) => `decrypted:${s}`,
+  decryptPlaidAccessToken:       (s: string) => `decrypted:${s}`,
+  decryptStoredPlaidAccessToken: (s: string) => `decrypted:${s}`,
 }));
 jest.mock("@/lib/cf-context", () => ({
   getEnv:      () => env,

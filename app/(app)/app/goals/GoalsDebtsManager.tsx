@@ -522,7 +522,7 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
       balance: validateAmount(fd.get("balance") as string ?? "", "Current balance", { allowZero: true }),
       original_balance: origBalance.trim() ? validateAmount(origBalance, "Original balance", { allowZero: true }) : null,
       apr: validateApr(fd.get("apr") as string ?? ""),
-      min_payment: validateAmount(minPayment, "Min payment"),
+      min_payment: minPayment.trim() ? validateAmount(minPayment, "Min payment", { required: false, allowZero: true }) : null,
     };
   }
 
@@ -999,7 +999,7 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
                 balanceCents: d.balance_cents,
               });
               const paid = d.original_balance_cents - displayBalance;
-              const progress = pct(paid, d.original_balance_cents);
+              const progress = pct(Math.max(0, paid), d.original_balance_cents);
               const apr = (d.apr_basis_points / 100).toFixed(2);
 
               if (editDebtId === d.id) {

@@ -122,8 +122,7 @@ function hydrate(r: RawPrefsRow): NotificationPrefsRow {
 /** Clamp a raw threshold % into [50,100], defaulting to 90 when out of range. */
 export function clampThresholdPct(raw: number | null | undefined): number {
   if (raw == null || !Number.isFinite(raw)) return 90;
-  if (raw < 50) return 50;
-  if (raw > 100) return 100;
+  if (raw < 50 || raw > 100) return 90;
   return Math.round(raw);
 }
 

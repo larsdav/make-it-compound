@@ -25,7 +25,7 @@ import { logger } from "@/lib/log";
 import type { CompoundEnv } from "@/lib/db/env";
 import { ledgerForUser } from "@/lib/db/ledger";
 import { createPlaidClient, callPlaid, classifyPlaidError } from "@/lib/plaid";
-import { decryptPlaidAccessToken } from "@/lib/encryption";
+import { decryptStoredPlaidAccessToken } from "@/lib/encryption";
 import { resolvePfc } from "@/lib/categories/pfc-mapping";
 
 const log = logger.child({ module: "plaid.recurring" });
@@ -264,7 +264,7 @@ export async function syncRecurringStreams(
     return stats;
   }
 
-  const accessToken = decryptPlaidAccessToken(item.access_token_encrypted);
+  const accessToken = decryptStoredPlaidAccessToken(item.access_token_encrypted);
   const plaid = createPlaidClient();
 
   // 2. Call /transactions/recurring/get

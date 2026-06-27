@@ -102,17 +102,33 @@ export async function revokeSessionAction(
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return { ok: false, error: "Not signed in." };
 
+  // Step-up — revoking another session is a destructive auth action.
+  const stepUp = await requireRecentMfa({ returnTo: "/app/settings", userId: user.id });
+  if (!stepUp.ok) {
+    return {
+      ok: false,
+      error: "Confirm with your authenticator app to continue.",
+    };
+  }
+
   const env = await getEnvAsync();
   const currentSid = await currentSupabaseSid();
+
+  // Guard BEFORE revoking: if the caller is targeting their own current
+  // session, bail out now. Checking after revokeSessionById would
+  // permanently delete the row even when we return the error.
+  if (currentSid) {
+    const peekRow = await env.DB_CORE
+      .prepare("SELECT supabase_sid FROM active_sessions WHERE id = ? AND user_id = ? LIMIT 1")
+      .bind(sessionId, user.id)
+      .first<{ supabase_sid: string | null }>();
+    if (peekRow?.supabase_sid && peekRow.supabase_sid === currentSid) {
+      return { ok: false, error: "Use Sign out to end your current session." };
+    }
+  }
+
   const row = await revokeSessionById(env.DB_CORE, { sessionId, userId: user.id });
   if (!row) return { ok: false, error: "Session not found." };
-
-  // Refuse to revoke yourself via this endpoint — sign-out is the right
-  // path for that, and revoking your own current session mid-render
-  // produces a bad UX.
-  if (row.supabase_sid && currentSid && row.supabase_sid === currentSid) {
-    return { ok: false, error: "Use Sign out to end your current session." };
-  }
 
   // Invalidate the refresh token in Supabase. The admin signOut accepts
   // a userId + scope; without a way to target a specific session id from
@@ -148,7 +164,7 @@ export async function revokeAllOtherSessionsAction(): Promise<
   // Step-up — global sign-out is destructive across devices. Skip the
   // gate gracefully when no MFA is enrolled (the helper no-ops without
   // a secret configured).
-  const stepUp = await requireRecentMfa({ returnTo: "/app/settings" });
+  const stepUp = await requireRecentMfa({ returnTo: "/app/settings", userId: user.id });
   if (!stepUp.ok) {
     return {
       ok: false,

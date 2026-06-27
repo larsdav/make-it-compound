@@ -249,7 +249,7 @@ export async function listCoachInvitations(coachId: string): Promise<ClientInvit
 export async function resendInvitation(
   coachId: string,
   invitationId: string,
-): Promise<{ ok: boolean; token?: string; expiresAt?: string; reason?: string }> {
+): Promise<{ ok: boolean; token?: string; expiresAt?: string; reason?: string; limit?: number; active?: number }> {
   const env = await getEnvAsync();
   const existing = await env.DB_SESSIONS
     .prepare(
@@ -259,6 +259,14 @@ export async function resendInvitation(
     .bind(invitationId, coachId)
     .first<{ id: string; invited_email: string; status: string }>();
   if (!existing) return { ok: false, reason: "not_found" };
+
+  // Re-check client limit before reactivating the invite. The coach may have
+  // hit their cap (or lost their subscription) between the original send and
+  // the resend — enforce identically to createCoachInvitation.
+  const limitState = await enforceClientLimit(coachId);
+  if (!limitState.ok) {
+    return { ok: false, reason: limitState.reason, limit: limitState.limit, active: limitState.active };
+  }
 
   const newToken = randomBytes(32).toString("hex");
   const newTokenHash = await sha256Hex(newToken);

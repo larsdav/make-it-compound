@@ -89,6 +89,10 @@ function insertHistoryStmt(
  * still a history row with from_method NULL). An incomplete setup is archived
  * like any other — it simply never qualifies for the restore offer
  * (restorable = completed setups only).
+ *
+ * Pass `coachCustomerId` when the user is a coached client so that the
+ * coach-facing "method changed — review recommended" flag is stamped atomically
+ * in the same batch. Omit (or pass null) for direct customers.
  */
 export async function changeBudgetMethod(
   db: D1Queryable,
@@ -96,6 +100,7 @@ export async function changeBudgetMethod(
   newMethod: BudgetMethod,
   changedBy: MethodChangedBy,
   reason: Extract<ArchiveReason, "method_change" | "coach_reset"> = "method_change",
+  coachCustomerId: string | null = null,
 ): Promise<MethodChangeResult> {
   const active = await getActiveSetupLite(db, userId);
   const newSetupId = crypto.randomUUID();
@@ -129,6 +134,9 @@ export async function changeBudgetMethod(
       )
       .bind(newSetupId, userId, newMethod),
   );
+  if (coachCustomerId !== null) {
+    stmts.push(flagMethodChangeForCoachStmt(db, coachCustomerId));
+  }
   await db.batch(stmts);
 
   const prior = await findRestorableSetup(db, userId, newMethod);
@@ -149,7 +157,8 @@ export const RESTORE_MAX_AGE_DAYS = 365;
 
 function isRestoreExpired(archivedAt: string, now = Date.now()): boolean {
   const archivedMs = Date.parse(archivedAt);
-  return Number.isFinite(archivedMs) && now - archivedMs > RESTORE_MAX_AGE_DAYS * 86_400_000;
+  if (!Number.isFinite(archivedMs)) return true; // treat unparseable timestamp as expired
+  return now - archivedMs > RESTORE_MAX_AGE_DAYS * 86_400_000;
 }
 
 export interface RestorableSetup {

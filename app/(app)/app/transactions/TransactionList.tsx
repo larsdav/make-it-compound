@@ -124,10 +124,10 @@ function formatDateHeader(iso: string) {
   return d.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
 }
 
-const today = new Date().toISOString().split("T")[0]!;
-
 export default function TransactionList({ grouped, dates, allCategories, recurringSet, accounts, activeMonth: _activeMonth, duplicateIds, currentUserId, memberNames = {}, suggestedTransferIds, methodBuckets = {}, methodBucketIds = {}, methodBucketOptions = [], methodKey = null, methodLabel, categoryLinks = {} }: Props) {
   const router = useRouter();
+  // Evaluated on each render so "today" is never stale past midnight.
+  const today = new Date().toISOString().split("T")[0]!;
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [selectMode, setSelectMode] = useState(false);
   const [showAddForm, setShowAddForm] = useState(false);
@@ -197,7 +197,7 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
   }
 
   async function handleBulkCategorize() {
-    if (!bulkCategoryId && bulkCategoryId !== "") return;
+    if (!bulkCategoryId) return;
     setBulkSaving(true);
     const result = await bulkUpdateTransactionCategory(
       Array.from(selectedIds),

@@ -114,6 +114,28 @@ export async function POST(req: NextRequest) {
     return apiError(409, "You already have a coach connected. Disconnect them first.", { code: "conflict" });
   }
 
+  // Household-partner check (Gap 2): mirrors createCoachInvitation. If the
+  // connecting user's household already has an active client of this coach,
+  // they are covered through that partner — block the duplicate connection.
+  const connectingProfile = await env.DB_CORE
+    .prepare("SELECT household_id FROM profiles WHERE id = ? LIMIT 1")
+    .bind(user.id)
+    .first<{ household_id: string | null }>();
+  if (connectingProfile?.household_id) {
+    const householdClient = await env.DB_CORE
+      .prepare(
+        `SELECT p.id FROM profiles p
+         JOIN coach_connections cc ON cc.customer_id = p.id AND cc.status = 'active'
+         WHERE p.household_id = ? AND p.id != ? AND cc.coach_id = ?
+         LIMIT 1`,
+      )
+      .bind(connectingProfile.household_id, user.id, coach.id)
+      .first<{ id: string }>();
+    if (householdClient) {
+      return apiError(400, "Your household partner is already connected to this coach.", { code: "household_partner_of_client" });
+    }
+  }
+
   const connectionId = crypto.randomUUID();
   const now = new Date().toISOString();
   try {

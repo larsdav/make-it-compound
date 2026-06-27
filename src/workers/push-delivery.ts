@@ -96,8 +96,9 @@ export async function maybeNativePush(
       title:       n.title,
       body:        n.body ?? "",
       url:         n.actionUrl ?? "/app",
+      data:        { type: n.type },
       channelId:   androidChannelForType(n.type),
-      collapseKey: n.id,
+      collapseKey: n.type,
     },
     env,
   );

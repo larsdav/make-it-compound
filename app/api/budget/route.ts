@@ -28,13 +28,14 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
-import { unauthorized, badRequest, serverError } from "@/lib/api-error";
+import { unauthorized, badRequest, serverError, forbidden } from "@/lib/api-error";
 import { jsonPrivate } from "@/lib/http-cache";
 import { auditAction } from "@/lib/audit";
 import { logger } from "@/lib/log";
 import type { BudgetsResponse } from "@/schemas/api/responses";
 import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
 import { getBudgetEnvelopes } from "@/lib/budget/envelopes";
+import { getHouseholdKey } from "@/lib/household";
 
 const log = logger.child({ module: "api.budget" });
 
@@ -91,6 +92,31 @@ export async function PUT(req: NextRequest) {
   }
 
   const env  = await getEnvAsync();
+
+  // Verify every categoryId belongs to the caller (or their household) before
+  // writing. D1 bound-param limit is ~90, so chunk if needed (putBodySchema
+  // already caps at 200 items, so at most 3 chunks).
+  const { householdId } = await getHouseholdKey(user.id, env);
+  const categoryIds = [...new Set(items.map((i) => i.categoryId))];
+  const CHUNK = 40; // (2 ownership params + ids per chunk) stays well under 90
+  let accessibleCount = 0;
+  for (let offset = 0; offset < categoryIds.length; offset += CHUNK) {
+    const chunk = categoryIds.slice(offset, offset + CHUNK);
+    const placeholders = chunk.map(() => "?").join(", ");
+    const row = await env.DB_CORE
+      .prepare(
+        `SELECT COUNT(*) AS cnt FROM categories
+         WHERE id IN (${placeholders})
+           AND (user_id = ? OR (household_id IS NOT NULL AND household_id = ?))`,
+      )
+      .bind(...chunk, user.id, householdId ?? null)
+      .first<{ cnt: number }>();
+    accessibleCount += row?.cnt ?? 0;
+  }
+  if (accessibleCount !== categoryIds.length) {
+    return forbidden("Category not accessible");
+  }
+
   const core = openWriteSession(env.DB_CORE);
   try {
     await core.batch(

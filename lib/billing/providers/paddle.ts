@@ -229,7 +229,10 @@ function paddleStatus(s: string): string {
     case "past_due": return "past_due";
     case "paused":   return "paused";
     case "canceled": return "cancelled";
-    default:         return "past_due";
+    // Unknown/inactive Paddle statuses (e.g. "archived") must not trigger
+    // dunning — default to "cancelled" so access is revoked cleanly rather
+    // than spuriously sending payment-failure alerts.
+    default:         return "cancelled";
   }
 }
 
@@ -360,9 +363,12 @@ export class PaddleBillingProvider implements BillingProvider {
   // `custom_data.return_url` as a same-origin PATH (the /checkout page reads it
   // from the completion event; stored as a path so the open-redirect guard
   // accepts it). Trial can't be granted per-checkout (Paddle trials live on the
-  // Price) → grantTrialDays is intentionally ignored; model the coach trial as a
-  // trial Price instead. See findings.
+  // Price) → grantTrialDays is ignored and warned below; model the coach trial as
+  // a trial Price instead. See findings.
   async createCheckout(input: CreateCheckoutInput): Promise<{ url: string }> {
+    if (input.grantTrialDays != null) {
+      log.warn("grantTrialDays ignored — configure trial on the Paddle Price object instead");
+    }
     const su = new URL(input.successUrl);
     const txn = await paddleApi<{ checkout?: { url?: string } }>("/transactions", {
       method: "POST",
@@ -566,6 +572,7 @@ export class PaddleBillingProvider implements BillingProvider {
     switch (eventType) {
       case "subscription.created":
       case "subscription.updated":
+      case "subscription.activated":
         return {
           ...base,
           kind: "subscription_upsert",

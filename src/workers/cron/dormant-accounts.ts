@@ -84,7 +84,7 @@ export async function runDormantAccountSweep(env: DormantAccountsEnv): Promise<D
     // demo-% items are seed fixtures, never real Plaid connections.
     const res = await env.DB_CORE
       .prepare(
-        `SELECT pi.item_id AS plaid_item_id, pi.id AS internal_id,
+        `SELECT DISTINCT pi.item_id AS plaid_item_id, pi.id AS internal_id,
                 pi.user_id AS user_id, pi.requires_reauth_at AS requires_reauth_at
          FROM plaid_items pi
          JOIN subscriptions s ON s.user_id = pi.user_id

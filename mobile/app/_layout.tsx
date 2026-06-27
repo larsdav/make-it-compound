@@ -26,6 +26,19 @@ import { AppLock } from "../components/AppLock";
 
 initSentry();
 
+/**
+ * Cold-start notification tap — a tap that launched the app from a killed
+ * state is delivered via getLastNotificationResponseAsync(), which runs
+ * before the (app) navigator tree is mounted. Navigating immediately would
+ * race against the auth/gate checks in (app)/_layout.tsx.
+ *
+ * Instead, we park the response here. (app)/_layout.tsx reads and clears it
+ * once it has confirmed the authenticated state, then calls performPushTap.
+ */
+export const pendingColdStartTap = {
+  current: null as Notifications.NotificationResponse | null,
+};
+
 const APP_VERSION = Constants.expoConfig?.version ?? "1.0.0";
 // 24h on disk — older blobs are discarded on restore. Matches the queryClient
 // gcTime so a hydrated query isn't immediately collected.
@@ -76,9 +89,13 @@ function RootLayout() {
       });
     };
     const sub = Notifications.addNotificationResponseReceivedListener(handleTap);
-    // A tap that COLD-started the app is delivered here, not to the listener.
+    // A tap that COLD-started the app is delivered via getLastNotificationResponseAsync,
+    // not the listener above. At this point in the mount lifecycle the (app) navigator
+    // tree (auth/gate checks) hasn't completed yet, so navigating immediately would
+    // race against it. We park the response and let (app)/_layout.tsx pick it up once
+    // the authenticated state is confirmed.
     void Notifications.getLastNotificationResponseAsync().then((response) => {
-      if (response) handleTap(response);
+      if (response) pendingColdStartTap.current = response;
     });
     // Foreground receipt (OS handlers don't run JS for background receipts —
     // those are only countable when tapped).

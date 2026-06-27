@@ -88,7 +88,10 @@ export async function partitionAbstained<T extends { merchant: string }>(
   const autoMappable: T[] = [];
   const abstained: T[] = [];
   for (const t of txns) {
-    if (abstainForKey(normalizeMerchant(t.merchant), overrides)) abstained.push(t);
+    const normalized = normalizeMerchant(t.merchant);
+    // Empty merchant after normalization → no reliable signal for the AI mapper;
+    // route to manual review rather than producing a garbage guess.
+    if (!normalized || abstainForKey(normalized, overrides)) abstained.push(t);
     else autoMappable.push(t);
   }
   return { autoMappable, abstained };
