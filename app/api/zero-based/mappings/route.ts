@@ -19,6 +19,7 @@ import { dbUpsertMapping, dbInsertAiMappings } from "@/lib/budget-methods/zero-b
 import { dbLearnMappingRuleAndBackApply } from "@/lib/budget-methods/mapping-rules";
 import { handleBucketMappingChange, applyBucketLinksForNewMappings } from "@/lib/budget-methods/target-links";
 import { getBudgetOwnerId } from "@/lib/budget-methods/household";
+import { resolveHouseholdTxnOwner } from "@/lib/budget-methods/txn-owner";
 
 const log = logger.child({ module: "api.zero-based.mappings" });
 
@@ -37,11 +38,22 @@ export async function POST(req: NextRequest) {
   if (!parsed.success) return badRequest("Invalid body", parsed.error.flatten());
 
   const env  = await getEnvAsync();
-  // Household partner view (Gap 2): partners MAY categorize — the mapping is
-  // written under the budget owner's user_id so the shared dashboard sees it.
+  // Household partner view (Gap 2): partners MAY categorize. Buckets, learned
+  // rules and goal/debt links live under the BUDGET OWNER; the mapping ROW is
+  // stamped with the TRANSACTION's owner (writerId) so the household spend read
+  // (keyed on (user_id, transaction_id)) finds it.
   const budgetOwnerId = await getBudgetOwnerId(env, user.id);
   const core = openWriteSession(env.DB_CORE);
   try {
+    // Resolve the transaction's owner within the viewer's household — both a
+    // visibility check (404 when not in the household) and the user_id the
+    // mapping row must carry (a partner when they/the owner categorize the
+    // partner's own-account spend).
+    const writerId = await resolveHouseholdTxnOwner(env, user.id, parsed.data.transactionId);
+    if (!writerId) {
+      return apiError(404, "Transaction not found", { code: "transaction_not_found" });
+    }
+
     // The category must belong to this budget (user_id filtered first) and
     // be active — soft-deleted categories (Gap 13) can't receive new mappings.
     const category = await core
@@ -54,16 +66,19 @@ export async function POST(req: NextRequest) {
 
     // Bucket→target links (migration 0099): a reassign away from a linked
     // category must reverse its auto-applied debt/goal ledger row, so capture
-    // the prior assignment before the upsert replaces it.
+    // the prior assignment before the upsert replaces it. The mapping row is
+    // keyed by the transaction owner (writerId).
     const prior = await core
       .prepare(`SELECT category_id FROM zero_based_transaction_mappings WHERE user_id = ? AND transaction_id = ?`)
-      .bind(budgetOwnerId, parsed.data.transactionId)
+      .bind(writerId, parsed.data.transactionId)
       .first<{ category_id: string }>();
 
-    await dbUpsertMapping(core, budgetOwnerId, parsed.data.transactionId, parsed.data.categoryId, "manual");
+    await dbUpsertMapping(core, writerId, parsed.data.transactionId, parsed.data.categoryId, "manual");
 
     // Auto-apply/reverse against any linked goal/debt — best-effort by
     // contract (never fails the mapping save), awaited for read-your-writes.
+    // Stays owner-scoped (targets are the owner's; it reads the txn under the
+    // owner) → no-op for a partner's own transaction in v1.
     await handleBucketMappingChange(env, core, budgetOwnerId, {
       method:        "zero_based",
       transactionId: parsed.data.transactionId,
@@ -71,16 +86,18 @@ export async function POST(req: NextRequest) {
       newBucketId:   parsed.data.categoryId,
     });
     // Learn a merchant rule from this manual assign (migration 0097) and
-    // back-apply it to the rest of the month. Best-effort by contract —
-    // never fails the user's assignment.
+    // back-apply it to the assigner's rest-of-month charges. The rule is
+    // learned under the OWNER (shared household learning); the source-txn read
+    // + back-apply scan + the written rows use writerId. Best-effort by
+    // contract — never fails the user's assignment.
     const ruleMapped: string[] = [];
     try {
       const backApplied = await dbLearnMappingRuleAndBackApply(core, env, budgetOwnerId, "zero_based", {
         transactionId: parsed.data.transactionId,
         targetId:      parsed.data.categoryId,
-      });
+      }, writerId);
       await dbInsertAiMappings(
-        core, budgetOwnerId,
+        core, writerId,
         backApplied.map((m) => ({ transactionId: m.transactionId, categoryId: m.targetId })),
         "rule",
       );
@@ -90,7 +107,8 @@ export async function POST(req: NextRequest) {
           user_id: user.id, source: "rule", confidence: null,
         });
       }
-      // Back-apply only touches previously-UNMAPPED txns → apply-only.
+      // Back-apply only touches previously-UNMAPPED txns → apply-only. Stays
+      // owner-scoped (no-op for partner txns; the bucket spend still counts).
       await applyBucketLinksForNewMappings(
         env, core, budgetOwnerId, "zero_based",
         backApplied.map((m) => ({ transactionId: m.transactionId, bucketId: m.targetId })),
@@ -99,8 +117,9 @@ export async function POST(req: NextRequest) {
       log.warn("rule_learn_failed", { userId: user.id, err: String(err) });
     }
     // Re-stamp the semantic-search metadata with the new bucket (best-effort).
+    // Embeddings are per-user namespaced → use the transaction owner.
     void import("@/lib/budget-methods/mapping")
-      .then(({ refreshTransactionEmbeddings }) => refreshTransactionEmbeddings(env, budgetOwnerId, [parsed.data.transactionId, ...ruleMapped]))
+      .then(({ refreshTransactionEmbeddings }) => refreshTransactionEmbeddings(env, writerId, [parsed.data.transactionId, ...ruleMapped]))
       .catch((err) => log.warn("embedding_refresh_failed", { userId: user.id, err: String(err) }));
     void auditAction({
       userId:       user.id,

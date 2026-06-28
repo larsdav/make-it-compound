@@ -19,6 +19,7 @@ import { trackEvent } from "@/lib/analytics/events";
 import { logger } from "@/lib/log";
 import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
 import { ledgerForUser } from "@/lib/db/ledger";
+import { getHouseholdReadScope } from "@/lib/household";
 import { dbGetBudgetSetup } from "@/lib/budget-methods/setup";
 import { getBudgetOwnerId } from "@/lib/budget-methods/household";
 import { dbSetTransactionFlag } from "@/lib/budget-methods/pay-yourself-first/setup";
@@ -48,16 +49,21 @@ export async function POST(req: NextRequest) {
       return notFound("No Pay Yourself First setup");
     }
 
-    // Ownership check before the write — the transaction must exist in the
-    // budget owner's ledger.
-    const txn = await ledgerForUser(budgetOwnerId, env)
-      .prepare("SELECT id, amount_cents FROM transactions WHERE user_id = ? AND id = ? LIMIT 1")
-      .bind(budgetOwnerId, transactionId)
-      .first<{ id: string; amount_cents: number }>();
+    // Ownership check before the write — the transaction must exist somewhere
+    // in the viewer's HOUSEHOLD ledger (a partner may flag their own-account
+    // spend). The flag row is keyed by the transaction's owner (writerId) so
+    // the per-member household flag count finds it.
+    const scope = await getHouseholdReadScope(user.id, env);
+    const ph = scope.userIds.map(() => "?").join(",");
+    const txn = await ledgerForUser(user.id, env)
+      .prepare(`SELECT user_id, amount_cents FROM transactions WHERE id = ? AND user_id IN (${ph}) LIMIT 1`)
+      .bind(transactionId, ...scope.userIds)
+      .first<{ user_id: string; amount_cents: number }>();
     if (!txn) return notFound("Transaction not found");
+    const writerId = txn.user_id;
 
     const core = openWriteSession(env.DB_CORE);
-    await dbSetTransactionFlag(core, budgetOwnerId, transactionId, flagged);
+    await dbSetTransactionFlag(core, writerId, transactionId, flagged);
 
     void auditAction({
       userId:       user.id,
@@ -65,11 +71,11 @@ export async function POST(req: NextRequest) {
       resourceType: "transaction",
       resourceId:   transactionId,
       success:      true,
-      metadata:     { budgetOwnerId },
+      metadata:     { budgetOwnerId, writerId },
     });
     if (flagged) {
       trackEvent(env, "pyf.transaction_flagged", {
-        user_id:      budgetOwnerId,
+        user_id:      writerId,
         amount_cents: Math.max(0, txn.amount_cents),
       });
     }

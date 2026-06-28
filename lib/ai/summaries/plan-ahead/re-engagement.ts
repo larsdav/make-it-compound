@@ -5,7 +5,7 @@
  */
 
 import type { CompoundEnv } from "@/lib/db/env";
-import { dbGetBudgetSetup, dbListFixedBills, dbListSinkingFunds, computeMonthActualsForUsers } from "@/lib/budget-methods/setup";
+import { dbGetBudgetSetup, dbListSinkingFunds, householdMonthActuals } from "@/lib/budget-methods/setup";
 import { extractJsonObject, fmtUsd, monthStartUtc, runFastModel } from "@/lib/ai/summaries/shared/prompt-helpers";
 import type { ReengagementCopy } from "@/lib/ai/summaries/shared/types";
 
@@ -20,23 +20,17 @@ export async function generate(
   userId: string,
 ): Promise<ReengagementCopy> {
   const monthStart = monthStartUtc();
-  const [setup, sinkingFunds, fixedBills] = await Promise.all([
+  const [setup, sinkingFunds] = await Promise.all([
     dbGetBudgetSetup(env.DB_CORE, userId),
     dbListSinkingFunds(env.DB_CORE, userId),
-    dbListFixedBills(env.DB_CORE, userId),
   ]);
   if (!setup) return FALLBACK;
-  const actuals = await computeMonthActualsForUsers(
-    [userId],
-    new Map([[userId, fixedBills.map((b) => b.merchantName)]]),
-    env,
-    monthStart,
-  );
-  const act = actuals.get(userId);
+  // Household-aware: day-to-day actuals span both spouses.
+  const act = await householdMonthActuals(env, userId, monthStart);
 
   const md = setup.methodData;
   const lines = [
-    `Day-to-day spending this month: ${fmtUsd(act?.daytodayActualCents ?? 0)} of a ${fmtUsd(md.daytoday_budget_cents)} target`,
+    `Day-to-day spending this month: ${fmtUsd(act.daytodayActualCents)} of a ${fmtUsd(md.daytoday_budget_cents)} target`,
     ...sinkingFunds.slice(0, 3).map((f) =>
       `Savings fund "${f.name}": ${fmtUsd(f.savedToDateCents)} of ${fmtUsd(f.annualTargetCents)} target`,
     ),

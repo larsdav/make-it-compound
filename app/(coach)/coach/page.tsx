@@ -8,6 +8,7 @@ import { listConnectedCustomers } from "@/lib/coach/access";
 import { getCoachSubscriptionState } from "@/lib/coach/billing";
 import { getClientLimitState } from "@/lib/coach/limits";
 import { getCashflowExcludedCategoryIdsForUsers, transferExclusionClause } from "@/lib/categories/system";
+import { getHouseholdMembersForUsers } from "@/lib/household";
 import { buildClientBudgetSummaries } from "@/lib/budget-methods/coach-summary";
 import { getCoachOnboardingChecklistState } from "@/lib/coach/onboarding";
 import ClientsTable, { type ClientRow } from "./ClientsTable";
@@ -86,12 +87,7 @@ export default async function CoachDashboardPage() {
   if (customerIds.length > 0) {
     const placeholders = customerIds.map(() => "?").join(",");
 
-    // Transfer/reward exclusion across all clients so spending totals match
-    // what clients see in their own app.
-    const excludedCatIds = await getCashflowExcludedCategoryIdsForUsers(customerIds, env);
-    const cashExcl = transferExclusionClause(excludedCatIds);
-
-    const [p, b, sp, pa, cad] = await Promise.all([
+    const [p, b, pa, cad] = await Promise.all([
       env.DB_CORE
         .prepare(`SELECT user_id, status FROM plaid_items WHERE user_id IN (${placeholders})`)
         .bind(...customerIds)
@@ -100,15 +96,6 @@ export default async function CoachDashboardPage() {
         .prepare(`SELECT user_id, COALESCE(SUM(amount_cents),0) AS budgeted FROM budgets WHERE user_id IN (${placeholders}) AND month = ? GROUP BY user_id`)
         .bind(...customerIds, monthStart)
         .all<BudgetSumRow>(),
-      // CROSS-TENANT roster read (user_id IN customerIds). Route via the first
-      // client's store — correct under Postgres (all co-locate); a per-user
-      // D1-shard fallback would need per-client fan-out.
-      ledgerForUser(customerIds[0]!, env)
-        .prepare(
-          `SELECT user_id, COALESCE(SUM(amount_cents),0) AS spent FROM transactions WHERE user_id IN (${placeholders}) AND date >= ? AND amount_cents > 0${cashExcl.sql} GROUP BY user_id`,
-        )
-        .bind(...customerIds, monthStart, ...cashExcl.binds)
-        .all<SpendRow>(),
       env.DB_CORE
         .prepare(`SELECT id, last_active_at, household_id FROM profiles WHERE id IN (${placeholders})`)
         .bind(...customerIds)
@@ -121,9 +108,36 @@ export default async function CoachDashboardPage() {
     ]);
     plaidItems       = p.results   ?? [];
     budgetSums       = b.results   ?? [];
-    spendRows        = sp.results  ?? [];
     profilesActivity = pa.results  ?? [];
     cadenceRows      = cad.results ?? [];
+
+    // Household-aware "spent this month" per client (Gap 2): expand each client
+    // to their household and attribute member spend back to the client, so the
+    // figure matches the client's own household-scoped dashboard. Chunked over
+    // the expanded member set (transfer/reward exclusion binds per member) to
+    // stay under D1's 100-bound-param ceiling — mirrors lib/coach/roster.ts.
+    const SPEND_CHUNK = 12;
+    const membersByClient = await getHouseholdMembersForUsers(customerIds, env);
+    const householdOf = (uid: string): string[] => membersByClient.get(uid) ?? [uid];
+    const expandedAll = [...new Set(customerIds.flatMap(householdOf))];
+    const memberSpend = new Map<string, number>();
+    for (let i = 0; i < expandedAll.length; i += SPEND_CHUNK) {
+      const slice = expandedAll.slice(i, i + SPEND_CHUNK);
+      const sph = slice.map(() => "?").join(",");
+      const exCats = await getCashflowExcludedCategoryIdsForUsers(slice, env);
+      const exCl = transferExclusionClause(exCats);
+      const { results } = await ledgerForUser(slice[0]!, env)
+        .prepare(
+          `SELECT user_id, COALESCE(SUM(amount_cents),0) AS spent FROM transactions WHERE user_id IN (${sph}) AND date >= ? AND amount_cents > 0${exCl.sql} GROUP BY user_id`,
+        )
+        .bind(...slice, monthStart, ...exCl.binds)
+        .all<SpendRow>();
+      for (const r of results ?? []) memberSpend.set(r.user_id, r.spent);
+    }
+    spendRows = customerIds.map((cid) => ({
+      user_id: cid,
+      spent:   householdOf(cid).reduce((s, m) => s + (memberSpend.get(m) ?? 0), 0),
+    }));
   }
 
   const plaidByUser    = new Map<string, "active" | "needs_reauth" | "disconnected" | null>();

@@ -19,10 +19,11 @@
  */
 
 import type { CompoundEnv } from "@/lib/db/env";
+import { getHouseholdReadScope } from "@/lib/household";
 import { getMethodPageContext, framedMethod } from "@/lib/budget-methods/page-context";
-import { computeFiftyThirtyTwentySpendForUsers, emptyBucketSpend } from "@/lib/budget-methods/fifty-thirty-twenty/setup";
+import { computeFiftyThirtyTwentySpendForUsers, mergeFiftyThirtyTwentySpend } from "@/lib/budget-methods/fifty-thirty-twenty/setup";
 import { computeMonthActualsForUsers } from "@/lib/budget-methods/setup";
-import { computePayYourselfFirstActivityForUsers } from "@/lib/budget-methods/pay-yourself-first/setup";
+import { computePayYourselfFirstActivityForUsers, mergePayYourselfFirstActivity } from "@/lib/budget-methods/pay-yourself-first/setup";
 import {
   BUDGET_METHOD_INFO,
   FIFTY_THIRTY_TWENTY_BUCKETS,
@@ -72,14 +73,17 @@ export async function computeMethodLens(
 
   const now = new Date();
   const monthStart = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}-01`;
-  const ownerId = ctx.budgetOwnerId;
+  // Household partner view (Gap 2): the method structure/targets are the budget
+  // owner's, but the spend lens sums the whole household (both spouses' own-
+  // account transactions). Solo users/owners resolve to a single-member scope.
+  const scope = await getHouseholdReadScope(userId, env);
   const base = { method, methodName: BUDGET_METHOD_INFO[method].name };
 
   switch (method) {
     case "fifty_thirty_twenty": {
-      const spend =
-        (await computeFiftyThirtyTwentySpendForUsers([ownerId], env, monthStart)).get(ownerId)
-        ?? { spentByBucket: emptyBucketSpend(), transactions: [], unmapped: [] };
+      const spend = mergeFiftyThirtyTwentySpend([
+        ...(await computeFiftyThirtyTwentySpendForUsers(scope.userIds, env, monthStart)).values(),
+      ]);
       const income = ctx.setup.monthlyIncomeCents;
       const md = ctx.setup.fiftyThirtyTwentyData;
       const pctByBucket = {
@@ -106,18 +110,22 @@ export async function computeMethodLens(
     }
 
     case "plan_ahead": {
+      // Fixed-bill merchants are per-user — gather both spouses' so each
+      // member's actuals subtract their own fixed bills, then sum the household.
+      const ph = scope.userIds.map(() => "?").join(",");
       const { results: bills } = await env.DB_CORE
-        .prepare("SELECT merchant_name FROM fixed_bills WHERE user_id = ?")
-        .bind(ownerId)
-        .all<{ merchant_name: string }>();
-      const actuals =
-        (await computeMonthActualsForUsers(
-          [ownerId],
-          new Map([[ownerId, (bills ?? []).map((b) => b.merchant_name)]]),
-          env,
-          monthStart,
-        )).get(ownerId)
-        ?? { totalSpendCents: 0, daytodayActualCents: 0, lastTransactionAt: null };
+        .prepare(`SELECT user_id, merchant_name FROM fixed_bills WHERE user_id IN (${ph})`)
+        .bind(...scope.userIds)
+        .all<{ user_id: string; merchant_name: string }>();
+      const fixedByUser = new Map<string, string[]>(scope.userIds.map((uid) => [uid, []]));
+      for (const b of bills ?? []) fixedByUser.get(b.user_id)?.push(b.merchant_name);
+      const actualsMap = await computeMonthActualsForUsers(scope.userIds, fixedByUser, env, monthStart);
+      let totalSpendCents = 0;
+      let daytodayActualCents = 0;
+      for (const a of actualsMap.values()) {
+        totalSpendCents += a.totalSpendCents;
+        daytodayActualCents += a.daytodayActualCents;
+      }
       const d = ctx.setup.methodData;
       return {
         ...base,
@@ -125,16 +133,16 @@ export async function computeMethodLens(
           fixedBudgetCents:    d.fixed_total_cents,
           daytodayBudgetCents: d.daytoday_budget_cents,
           sinkingBudgetCents:  d.sinking_total_cents,
-          fixedActualCents:    Math.max(0, actuals.totalSpendCents - actuals.daytodayActualCents),
-          daytodayActualCents: actuals.daytodayActualCents,
+          fixedActualCents:    Math.max(0, totalSpendCents - daytodayActualCents),
+          daytodayActualCents,
         },
       };
     }
 
     case "pay_yourself_first": {
-      const activity =
-        (await computePayYourselfFirstActivityForUsers([ownerId], env, monthStart)).get(ownerId)
-        ?? { spentCents: 0, transactions: [], flaggedCount: 0 };
+      const activity = mergePayYourselfFirstActivity([
+        ...(await computePayYourselfFirstActivityForUsers(scope.userIds, env, monthStart)).values(),
+      ]);
       const d = ctx.setup.payYourselfFirstData;
       return {
         ...base,

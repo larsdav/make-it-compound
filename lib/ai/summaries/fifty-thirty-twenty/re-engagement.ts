@@ -5,7 +5,7 @@
 
 import type { CompoundEnv } from "@/lib/db/env";
 import { dbGetBudgetSetup } from "@/lib/budget-methods/setup";
-import { computeFiftyThirtyTwentySpendForUsers } from "@/lib/budget-methods/fifty-thirty-twenty/setup";
+import { householdFiftyThirtyTwentySpend } from "@/lib/budget-methods/fifty-thirty-twenty/setup";
 import { extractJsonObject, monthStartUtc, runFastModel } from "@/lib/ai/summaries/shared/prompt-helpers";
 import type { ReengagementCopy } from "@/lib/ai/summaries/shared/types";
 
@@ -20,21 +20,20 @@ export async function generate(
   userId: string,
 ): Promise<ReengagementCopy> {
   const monthStart = monthStartUtc();
-  const [setup, spendMap] = await Promise.all([
+  const [setup, spend] = await Promise.all([
     dbGetBudgetSetup(env.DB_CORE, userId),
-    computeFiftyThirtyTwentySpendForUsers([userId], env, monthStart),
+    householdFiftyThirtyTwentySpend(env, userId, monthStart),
   ]);
   if (!setup) return FALLBACK;
-  const spend = spendMap.get(userId);
   const income = setup.monthlyIncomeCents;
   const md = setup.fiftyThirtyTwentyData;
 
   const pctOf = (cents: number) =>
     income !== null && income > 0 ? `${Math.round((cents / income) * 100)}%` : `$${Math.round(cents / 100)}`;
   const lines = [
-    `Needs: ${pctOf(spend?.spentByBucket.needs ?? 0)} of income vs a ${md.needs_target_pct}% target`,
-    `Wants: ${pctOf(spend?.spentByBucket.wants ?? 0)} of income vs a ${md.wants_target_pct}% target`,
-    `Savings & debt: ${pctOf(spend?.spentByBucket.savings ?? 0)} of income vs a ${md.savings_target_pct}% target`,
+    `Needs: ${pctOf(spend.spentByBucket.needs)} of income vs a ${md.needs_target_pct}% target`,
+    `Wants: ${pctOf(spend.spentByBucket.wants)} of income vs a ${md.wants_target_pct}% target`,
+    `Savings & debt: ${pctOf(spend.spentByBucket.savings)} of income vs a ${md.savings_target_pct}% target`,
   ];
 
   const prompt =

@@ -12,6 +12,7 @@
 import type { D1Queryable } from "@/lib/db/server-session";
 import type { CompoundEnv } from "@/lib/db/env";
 import { ledgerForUser } from "@/lib/db/ledger";
+import { getHouseholdReadScope } from "@/lib/household";
 import { getCashflowExcludedCategoryIdsForUsers, budgetSpendExclusionClause } from "@/lib/categories/system";
 import { normalizeMerchant } from "@/lib/merchants/normalize";
 import { applyProfileTakeHome, resolveProfileTakeHomeCents } from "@/lib/budget-methods/income";
@@ -442,6 +443,39 @@ export async function computeMonthActualsForUsers(
     if (!isFixed) entry.daytodayActualCents += r.spent;
   }
   return out;
+}
+
+/**
+ * Household-merged Plan Ahead actuals for one budget OWNER — resolves the
+ * owner's household, gathers BOTH spouses' fixed-bill merchants (so each
+ * member's day-to-day subtracts their own fixed bills), and sums the household.
+ * Convenience for single-subject callers (coach client detail, AI summaries).
+ */
+export async function householdMonthActuals(
+  env: CompoundEnv,
+  ownerId: string,
+  monthStart: string,
+): Promise<MonthActuals> {
+  const scope = await getHouseholdReadScope(ownerId, env);
+  const ph = scope.userIds.map(() => "?").join(",");
+  const { results } = await env.DB_CORE
+    .prepare(`SELECT user_id, merchant_name FROM fixed_bills WHERE user_id IN (${ph})`)
+    .bind(...scope.userIds)
+    .all<{ user_id: string; merchant_name: string }>();
+  const fixedByUser = new Map<string, string[]>(scope.userIds.map((u) => [u, []]));
+  for (const r of results ?? []) fixedByUser.get(r.user_id)?.push(r.merchant_name);
+  const map = await computeMonthActualsForUsers(scope.userIds, fixedByUser, env, monthStart);
+  let totalSpendCents = 0;
+  let daytodayActualCents = 0;
+  let lastTransactionAt: string | null = null;
+  for (const a of map.values()) {
+    totalSpendCents += a.totalSpendCents;
+    daytodayActualCents += a.daytodayActualCents;
+    if (a.lastTransactionAt && (!lastTransactionAt || a.lastTransactionAt > lastTransactionAt)) {
+      lastTransactionAt = a.lastTransactionAt;
+    }
+  }
+  return { totalSpendCents, daytodayActualCents, lastTransactionAt };
 }
 
 // ── Status derivation ────────────────────────────────────────────────────────

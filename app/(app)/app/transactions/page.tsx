@@ -7,6 +7,7 @@ import { ledgerForUser } from "@/lib/db/ledger";
 import { getAccountsLiteForScope } from "@/lib/accounts-cache";
 import { getCategoriesForScope, pickerCategories } from "@/lib/categories-cache";
 import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
+import { r2Url } from "@/lib/r2-public-url";
 import PageShell from "@/components/app/PageShell";
 import PageHeader from "@/components/app/PageHeader";
 import Card from "@/components/ui/Card";
@@ -146,10 +147,10 @@ export default async function TransactionsPage({
   const otherIds = scope.isShared ? scope.userIds.filter((id) => id !== userId) : [];
   const profilesPromise = otherIds.length > 0
     ? env.DB_CORE
-        .prepare(`SELECT id, full_name FROM profiles WHERE id IN (${otherIds.map(() => "?").join(",")})`)
+        .prepare(`SELECT id, full_name, avatar_r2_key FROM profiles WHERE id IN (${otherIds.map(() => "?").join(",")})`)
         .bind(...otherIds)
-        .all<{ id: string; full_name: string | null }>()
-    : Promise.resolve({ results: [] as { id: string; full_name: string | null }[] });
+        .all<{ id: string; full_name: string | null; avatar_r2_key: string | null }>()
+    : Promise.resolve({ results: [] as { id: string; full_name: string | null; avatar_r2_key: string | null }[] });
 
   const transferPairsPromise = scope.userIds.length > 0
     ? ledgerForUser(userId, env)
@@ -243,11 +244,16 @@ export default async function TransactionsPage({
   const allCategories = cachedCategories;
   const activeCats = pickerCategories(allCategories);
 
-  // Display-name lookup for household-shared transaction rows. Members
-  // other than the caller get a "Shared from X" badge in the UI.
-  const memberNames: Record<string, string> = {};
+  // Display name + avatar lookup for household-shared transaction rows.
+  // Members other than the caller get an attribution avatar chip in the UI
+  // (and the row renders read-only). Avatar key → absolute R2 URL; null when
+  // the member hasn't uploaded one (the chip falls back to initials).
+  const memberInfo: Record<string, { name: string; avatarUrl: string | null }> = {};
   for (const p of profilesRes.results ?? []) {
-    if (p.full_name) memberNames[p.id] = p.full_name;
+    memberInfo[p.id] = {
+      name:      p.full_name ?? "Household member",
+      avatarUrl: p.avatar_r2_key ? r2Url(p.avatar_r2_key) : null,
+    };
   }
 
   // Suggested-transfer hint: every txn id that's part of a pending
@@ -549,7 +555,7 @@ export default async function TransactionsPage({
             activeMonth={activeMonth}
             duplicateIds={new Set()}
             currentUserId={userId}
-            memberNames={memberNames}
+            memberInfo={memberInfo}
             suggestedTransferIds={new Set()}
           />
           <Card bordered className="mt-4">
@@ -591,7 +597,7 @@ export default async function TransactionsPage({
             activeMonth={activeMonth}
             duplicateIds={duplicateIds}
             currentUserId={userId}
-            memberNames={memberNames}
+            memberInfo={memberInfo}
             suggestedTransferIds={suggestedTransferIds}
             methodBuckets={methodBuckets}
             methodBucketIds={methodBucketIds}

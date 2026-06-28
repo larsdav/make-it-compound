@@ -4,7 +4,7 @@
  */
 
 import type { CompoundEnv } from "@/lib/db/env";
-import { computeZeroBasedSpendForUsers, dbListZeroBasedCategories } from "@/lib/budget-methods/zero-based/setup";
+import { householdZeroBasedSpend, dbListZeroBasedCategories } from "@/lib/budget-methods/zero-based/setup";
 import type { InsightInput } from "@/lib/ai/insights";
 import { fmtUsd, monthStartUtc, runFastModel } from "@/lib/ai/summaries/shared/prompt-helpers";
 import type { SpendingSummaryData } from "@/lib/ai/summaries/shared/types";
@@ -15,15 +15,14 @@ export async function generate(
   input: InsightInput,
 ): Promise<SpendingSummaryData | null> {
   const monthStart = monthStartUtc();
-  const [categories, spendMap] = await Promise.all([
+  const [categories, spend] = await Promise.all([
     dbListZeroBasedCategories(env.DB_CORE, userId),
-    computeZeroBasedSpendForUsers([userId], env, monthStart),
+    householdZeroBasedSpend(env, userId, monthStart),
   ]);
   if (categories.length === 0) return null;
-  const spend = spendMap.get(userId);
 
   const over = categories
-    .map((c) => ({ name: c.name, delta: (spend?.spentByCategory.get(c.id) ?? 0) - c.monthlyBudgetCents }))
+    .map((c) => ({ name: c.name, delta: (spend.spentByCategory.get(c.id) ?? 0) - c.monthlyBudgetCents }))
     .filter((c) => c.delta > 0)
     .sort((a, b) => b.delta - a.delta);
   const overLine = over.length > 0

@@ -6,7 +6,7 @@
 
 import type { CompoundEnv } from "@/lib/db/env";
 import {
-  computeEnvelopeSpendForUsers,
+  householdEnvelopeSpend,
   dbListEnvelopes,
   ensureEnvelopeMonth,
 } from "@/lib/budget-methods/envelope/setup";
@@ -20,20 +20,19 @@ export async function generate(
   input: InsightInput,
 ): Promise<SpendingSummaryData | null> {
   const monthStart = monthStartUtc();
-  const [envelopes, spendMap] = await Promise.all([
+  const [envelopes, spend] = await Promise.all([
     dbListEnvelopes(env.DB_CORE, userId),
-    computeEnvelopeSpendForUsers([userId], env, monthStart),
+    householdEnvelopeSpend(env, userId, monthStart),
   ]);
   if (envelopes.length === 0) return null;
   const { rows: ledger } = await ensureEnvelopeMonth(env.DB_CORE, env, userId, monthStart);
   const carryByEnvelope = new Map(ledger.map((r) => [r.envelopeId, r]));
-  const spend = spendMap.get(userId);
 
   const overdrawn = envelopes
     .map((e) => {
       const l = carryByEnvelope.get(e.id);
       const available = (l?.fundedCents ?? e.monthlyFundingCents) + (l?.carryInCents ?? 0);
-      return { name: e.name, delta: (spend?.spentByEnvelope.get(e.id) ?? 0) - available };
+      return { name: e.name, delta: (spend.spentByEnvelope.get(e.id) ?? 0) - available };
     })
     .filter((e) => e.delta > 0)
     .sort((a, b) => b.delta - a.delta);

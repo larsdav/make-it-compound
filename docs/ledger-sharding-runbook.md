@@ -163,6 +163,20 @@ npx wrangler kv key delete "alert:db_shard_needed:compound-ledger" --namespace-i
 - **Per-user reads never fan out.** A user (or a coach reading that client)
   always resolves to exactly one shard via `ledgerForUser`. Cross-user
   surfaces (admin tooling, archival, size checks) iterate `allLedgerShards`.
+- **⚠️ HOUSEHOLD MEMBERS MUST CO-LOCATE ON ONE SHARD.** Many surfaces read a
+  household's transactions with `WHERE user_id IN (scope.userIds)` routed
+  through `ledgerForUser(scope.userIds[0])` — the household-aware dashboards,
+  every budget-method spend helper (`compute*SpendForUsers`), the bucket
+  drill-down, the coach roster, and the dashboard-agg cache all rely on this.
+  If `ledgerBucket()` ever hashes two members of one household to different
+  shards, that single-shard read silently MISSES the other member's spend
+  (under-counts, no error). `ledgerBucket` hashes the raw `user_id`, so this is
+  NOT guaranteed today. **Any future split MUST shard by `household_id`, not
+  `user_id`** (hash the household id, fall back to the user id for solo users),
+  OR back the ledger with Postgres (the preferred path, which has no shard
+  boundary). Treat co-location as a hard precondition of the split, not an
+  optimization. (Constraint added 2026-06-28 with household-aware budget
+  methods; see specs/budget-methods.md §Method SPEND.)
 - **Archival keeps running per shard.** `archiveOldTransactions` iterates
   `allLedgerShards`, so the 24-month window holds on every shard independently.
 - **The size cron alerts per database.** After a split both shards keep

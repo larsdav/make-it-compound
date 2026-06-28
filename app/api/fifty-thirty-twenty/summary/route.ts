@@ -19,8 +19,9 @@ import { jsonPrivate } from "@/lib/http-cache";
 import { logger } from "@/lib/log";
 import { dbGetBudgetSetup } from "@/lib/budget-methods/setup";
 import { getBudgetOwnerId } from "@/lib/budget-methods/household";
+import { getHouseholdReadScope } from "@/lib/household";
 import { fiftyThirtyTwentyTargetCents, FIFTY_THIRTY_TWENTY_BUCKETS } from "@/lib/budget-methods/types";
-import { computeFiftyThirtyTwentySpendForUsers, emptyBucketSpend } from "@/lib/budget-methods/fifty-thirty-twenty/setup";
+import { computeFiftyThirtyTwentySpendForUsers, mergeFiftyThirtyTwentySpend } from "@/lib/budget-methods/fifty-thirty-twenty/setup";
 import { mapUnmappedToBuckets } from "@/lib/budget-methods/fifty-thirty-twenty/categorize";
 import type { FiftyThirtyTwentySummaryResponse } from "@/schemas/api/responses";
 
@@ -34,9 +35,14 @@ export async function GET(req: NextRequest) {
 
   try {
     const env = await getEnvAsync();
-    // Household partner view (Gap 2): the whole summary is the BUDGET
-    // OWNER's. Solo users/owners resolve to themselves.
-    const budgetOwnerId = await getBudgetOwnerId(env, user.id);
+    // Household partner view (Gap 2): setup/targets are the BUDGET OWNER's, but
+    // SPEND spans the whole household — both spouses' own-account transactions
+    // count toward the shared buckets. Solo users/owners resolve to a
+    // single-member scope (byte-identical to before).
+    const [budgetOwnerId, scope] = await Promise.all([
+      getBudgetOwnerId(env, user.id),
+      getHouseholdReadScope(user.id, env),
+    ]);
 
     const now = new Date();
     const monthStart = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}-01`;
@@ -45,26 +51,32 @@ export async function GET(req: NextRequest) {
     // no-setup 404 just wastes the spend read.
     const [setup, spendMap] = await Promise.all([
       dbGetBudgetSetup(env.DB_CORE, budgetOwnerId),
-      computeFiftyThirtyTwentySpendForUsers([budgetOwnerId], env, monthStart),
+      computeFiftyThirtyTwentySpendForUsers(scope.userIds, env, monthStart),
     ]);
     if (!setup || setup.budgetMethod !== "fifty_thirty_twenty") {
       return notFound("No 50/30/20 setup");
     }
 
-    let spend = spendMap.get(budgetOwnerId)
-      ?? { spentByBucket: emptyBucketSpend(), transactions: [], unmapped: [] };
-
-    // Lazy AI pass over whatever is still unmapped, then re-aggregate.
+    // Lazy AI pass over each member's still-unmapped spend (into the OWNER's
+    // buckets, stamped under the member), then re-aggregate + merge.
     const skipMapping = req.nextUrl.searchParams.get("map") === "0";
-    if (!skipMapping && spend.unmapped.length > 0) {
-      const written = await mapUnmappedToBuckets(env, budgetOwnerId, spend.unmapped).catch((err) => {
-        log.error("ai_mapping_failed", { userId: user.id, err });
-        return 0;
-      });
-      if (written > 0) {
-        spend = (await computeFiftyThirtyTwentySpendForUsers([budgetOwnerId], env, monthStart)).get(budgetOwnerId) ?? spend;
+    let finalSpendMap = spendMap;
+    if (!skipMapping) {
+      const writes = await Promise.all(
+        [...spendMap.entries()].map(([uid, s]) =>
+          s.unmapped.length === 0
+            ? Promise.resolve(0)
+            : mapUnmappedToBuckets(env, budgetOwnerId, s.unmapped, uid).catch((err) => {
+                log.error("ai_mapping_failed", { userId: user.id, writerId: uid, err });
+                return 0;
+              }),
+        ),
+      );
+      if (writes.some((n) => n > 0)) {
+        finalSpendMap = await computeFiftyThirtyTwentySpendForUsers(scope.userIds, env, monthStart);
       }
     }
+    const spend = mergeFiftyThirtyTwentySpend([...finalSpendMap.values()]);
 
     const income = setup.monthlyIncomeCents;
     const md = setup.fiftyThirtyTwentyData;

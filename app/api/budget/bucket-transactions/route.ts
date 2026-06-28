@@ -111,6 +111,7 @@ export async function GET(req: NextRequest) {
       excludedFromRate: t.excludedFromRate,
       isManual:         t.isManual,
       mappingSource:    t.source,
+      ownerId:          t.ownerId,
     }));
 
     const body: BucketTransactionsResponse = {

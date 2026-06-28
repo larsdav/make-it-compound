@@ -26,23 +26,44 @@ import {
   parsePayYourselfFirstMethodData,
   parseZeroBasedMethodData,
   type BudgetSetupRow,
+  type MonthActuals,
 } from "@/lib/budget-methods/setup";
-import { computeZeroBasedSpendForUsers } from "@/lib/budget-methods/zero-based/setup";
-import { computeFiftyThirtyTwentySpendForUsers, emptyBucketSpend } from "@/lib/budget-methods/fifty-thirty-twenty/setup";
+import { computeZeroBasedSpendForUsers, mergeZeroBasedSpend } from "@/lib/budget-methods/zero-based/setup";
+import { computeFiftyThirtyTwentySpendForUsers, mergeFiftyThirtyTwentySpend } from "@/lib/budget-methods/fifty-thirty-twenty/setup";
 import { buildCustomMonthSummary } from "@/lib/budget-methods/custom/summary";
 import {
   computePayYourselfFirstActivityForUsers,
+  mergePayYourselfFirstActivity,
   detectSavingsTransferForUsers,
 } from "@/lib/budget-methods/pay-yourself-first/setup";
 import { buildEnvelopeMonthOverview } from "@/lib/budget-methods/envelope/setup";
 import { applyProfileTakeHome, resolveProfileTakeHomeForUsers } from "@/lib/budget-methods/income";
+import { getHouseholdMembersForUsers } from "@/lib/household";
 import { FIFTY_THIRTY_TWENTY_BUCKETS, type FiftyThirtyTwentyBucket } from "@/lib/budget-methods/types";
 
 const CHUNK = 10;
+// Household expansion can ~2× the user set per chunk; the per-method spend
+// queries bind userIds + monthStart + the household exclusion-category ids
+// (~4 per member), so cap each spend read at 12 members to stay under D1's
+// 100-bound-param limit.
+const SPEND_CHUNK = 12;
 
 function chunk<T>(items: T[], size: number): T[][] {
   const out: T[][] = [];
   for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
+  return out;
+}
+
+/** Run a per-method spend helper over a household-expanded member set, chunked
+ *  to respect the D1 bound-param limit, and flatten the per-member maps. */
+async function computeSpendChunked<T>(
+  memberIds: string[],
+  fn: (chunkIds: string[]) => Promise<Map<string, T>>,
+): Promise<Map<string, T>> {
+  const out = new Map<string, T>();
+  for (const c of chunk(memberIds, SPEND_CHUNK)) {
+    for (const [k, v] of await fn(c)) out.set(k, v);
+  }
   return out;
 }
 
@@ -63,6 +84,15 @@ export async function buildClientBudgetSummaries(
 
   for (const ids of chunk(clientIds, CHUNK)) {
     const ph = ids.map(() => "?").join(",");
+
+    // Household expansion (Gap 2): each client's spend spans their household, so
+    // a partner's own-account transactions count toward the client's shared
+    // budget. Setups/sinking/income stay client-keyed (the owner's); fixed
+    // bills + every spend read expand to the household member set.
+    const membersByClient = await getHouseholdMembersForUsers(ids, env);
+    const householdOf = (uid: string): string[] => membersByClient.get(uid) ?? [uid];
+    const allExpanded = [...new Set(ids.flatMap(householdOf))];
+    const expandedPh = allExpanded.map(() => "?").join(",");
 
     // NOTE: active = archived_at IS NULL AND cancelled_at IS NULL — archived
     // rows are method-change history; cancelled rows belong to a lapsed
@@ -87,8 +117,8 @@ export async function buildClientBudgetSummaries(
           updated_at: string;
         }>(),
       env.DB_CORE
-        .prepare(`SELECT user_id, merchant_name FROM fixed_bills WHERE user_id IN (${ph})`)
-        .bind(...ids)
+        .prepare(`SELECT user_id, merchant_name FROM fixed_bills WHERE user_id IN (${expandedPh})`)
+        .bind(...allExpanded)
         .all<{ user_id: string; merchant_name: string }>(),
       env.DB_CORE
         .prepare(`SELECT user_id, updated_at FROM sinking_funds WHERE user_id IN (${ph})`)
@@ -140,7 +170,9 @@ export async function buildClientBudgetSummaries(
     const zbByUser = new Map<string, ClientZeroBasedSummaryResponse>();
     if (zbUserIds.length > 0) {
       const zbPh = zbUserIds.map(() => "?").join(",");
-      const [zbCategories, zbSpend] = await Promise.all([
+      // Categories belong to the client (owner); spend spans their household.
+      const zbExpanded = [...new Set(zbUserIds.flatMap(householdOf))];
+      const [zbCategories, zbSpendByMember] = await Promise.all([
         env.DB_CORE
           .prepare(
             `SELECT user_id, id, name, category_group, monthly_budget_cents
@@ -148,7 +180,7 @@ export async function buildClientBudgetSummaries(
           )
           .bind(...zbUserIds)
           .all<{ user_id: string; id: string; name: string; category_group: string; monthly_budget_cents: number }>(),
-        computeZeroBasedSpendForUsers(zbUserIds, env, monthStart),
+        computeSpendChunked(zbExpanded, (c) => computeZeroBasedSpendForUsers(c, env, monthStart)),
       ]);
       const catsByUser = new Map<string, Array<{ id: string; name: string; group: string; budgetCents: number }>>();
       for (const c of zbCategories.results ?? []) {
@@ -158,7 +190,10 @@ export async function buildClientBudgetSummaries(
       }
       for (const uid of zbUserIds) {
         const cats = catsByUser.get(uid) ?? [];
-        const spent = zbSpend.get(uid)?.spentByCategory ?? new Map<string, number>();
+        // Merge the client's household members' spend into the owner's buckets.
+        const spent = mergeZeroBasedSpend(
+          householdOf(uid).map((m) => zbSpendByMember.get(m)).filter((s): s is NonNullable<typeof s> => !!s),
+        ).spentByCategory;
         let overCount = 0;
         let largestOverrun: { name: string; overCents: number } | null = null;
         const groupTotals = new Map<string, { budgetCents: number; spentCents: number }>();
@@ -195,12 +230,18 @@ export async function buildClientBudgetSummaries(
     const fttByUser = new Map<string, ClientFiftyThirtyTwentySummaryResponse>();
     const fttSpendByUser = new Map<string, Record<FiftyThirtyTwentyBucket, number>>();
     if (fttUserIds.length > 0) {
-      const fttSpend = await computeFiftyThirtyTwentySpendForUsers(fttUserIds, env, monthStart);
+      const fttExpanded = [...new Set(fttUserIds.flatMap(householdOf))];
+      const fttSpendByMember = await computeSpendChunked(
+        fttExpanded, (c) => computeFiftyThirtyTwentySpendForUsers(c, env, monthStart),
+      );
       for (const uid of fttUserIds) {
         const setup = setupByUser.get(uid)!;
         const md = setup.fiftyThirtyTwentyData;
         const income = setup.monthlyIncomeCents;
-        const spent = fttSpend.get(uid)?.spentByBucket ?? emptyBucketSpend();
+        // Merge the client's household members' per-bucket spend.
+        const spent = mergeFiftyThirtyTwentySpend(
+          householdOf(uid).map((m) => fttSpendByMember.get(m)).filter((s): s is NonNullable<typeof s> => !!s),
+        ).spentByBucket;
         fttSpendByUser.set(uid, spent);
         const targetPct = { needs: md.needs_target_pct, wants: md.wants_target_pct, savings: md.savings_target_pct };
         const actualPct = (bucket: FiftyThirtyTwentyBucket): number | null =>
@@ -280,20 +321,30 @@ export async function buildClientBudgetSummaries(
     const pyfSpendByUser = new Map<string, number>();
     const pyfFlaggedByUser = new Map<string, number>();
     if (pyfUserIds.length > 0) {
-      const targetMap = new Map(
-        pyfUserIds.map((uid) => [uid, setupByUser.get(uid)!.payYourselfFirstData.savings_target_cents]),
-      );
-      const [activityMap, transferMap] = await Promise.all([
-        computePayYourselfFirstActivityForUsers(pyfUserIds, env, monthStart),
-        detectSavingsTransferForUsers(pyfUserIds, env, monthStart, targetMap),
+      const pyfExpanded = [...new Set(pyfUserIds.flatMap(householdOf))];
+      // Each member checks against THEIR client's (shared) savings target.
+      const targetMap = new Map<string, number>();
+      for (const uid of pyfUserIds) {
+        const target = setupByUser.get(uid)!.payYourselfFirstData.savings_target_cents;
+        for (const m of householdOf(uid)) targetMap.set(m, target);
+      }
+      const [activityByMember, transferByMember] = await Promise.all([
+        computeSpendChunked(pyfExpanded, (c) => computePayYourselfFirstActivityForUsers(c, env, monthStart)),
+        computeSpendChunked(pyfExpanded, (c) => detectSavingsTransferForUsers(c, env, monthStart, targetMap)),
       ]);
       for (const uid of pyfUserIds) {
         const setup = setupByUser.get(uid)!;
         const md = setup.payYourselfFirstData;
         const income = setup.monthlyIncomeCents;
-        const activity = activityMap.get(uid);
-        pyfSpendByUser.set(uid, activity?.spentCents ?? 0);
-        pyfFlaggedByUser.set(uid, activity?.flaggedCount ?? 0);
+        const members = householdOf(uid);
+        // Merge the household: spend + flags summed, transfer detected if ANY
+        // member made it.
+        const activity = mergePayYourselfFirstActivity(
+          members.map((m) => activityByMember.get(m)).filter((a): a is NonNullable<typeof a> => !!a),
+        );
+        const transferDetected = members.some((m) => transferByMember.get(m)?.status === "detected");
+        pyfSpendByUser.set(uid, activity.spentCents);
+        pyfFlaggedByUser.set(uid, activity.flaggedCount);
         pyfByUser.set(uid, {
           monthlyIncomeCents:    income,
           savingsTargetCents:    md.savings_target_cents,
@@ -301,9 +352,9 @@ export async function buildClientBudgetSummaries(
             ? Math.round((md.savings_target_cents / income) * 100)
             : null,
           availableToSpendCents:    md.available_to_spend_cents,
-          spentThisMonthCents:      activity?.spentCents ?? 0,
-          savingsTransferDetected:  transferMap.get(uid)?.status === "detected",
-          flaggedTransactionsCount: activity?.flaggedCount ?? 0,
+          spentThisMonthCents:      activity.spentCents,
+          savingsTransferDetected:  transferDetected,
+          flaggedTransactionsCount: activity.flaggedCount,
         });
       }
     }
@@ -333,11 +384,31 @@ export async function buildClientBudgetSummaries(
       });
     }
 
-    const actuals = await computeMonthActualsForUsers(ids, fixedByUser, env, monthStart);
+    // Plan-ahead actuals (also the day-to-day signal for every method's status)
+    // span the household — fixedByUser already carries both spouses' fixed
+    // bills, so each member's day-to-day subtracts their own fixed merchants.
+    const actualsByMember = await computeSpendChunked(
+      allExpanded, (c) => computeMonthActualsForUsers(c, fixedByUser, env, monthStart),
+    );
+    const mergeActuals = (members: string[]): MonthActuals => {
+      let totalSpendCents = 0;
+      let daytodayActualCents = 0;
+      let lastTransactionAt: string | null = null;
+      for (const m of members) {
+        const a = actualsByMember.get(m);
+        if (!a) continue;
+        totalSpendCents += a.totalSpendCents;
+        daytodayActualCents += a.daytodayActualCents;
+        if (a.lastTransactionAt && (!lastTransactionAt || a.lastTransactionAt > lastTransactionAt)) {
+          lastTransactionAt = a.lastTransactionAt;
+        }
+      }
+      return { totalSpendCents, daytodayActualCents, lastTransactionAt };
+    };
 
     for (const uid of ids) {
       const setup = setupByUser.get(uid) ?? null;
-      const act = actuals.get(uid) ?? { totalSpendCents: 0, daytodayActualCents: 0, lastTransactionAt: null };
+      const act = mergeActuals(householdOf(uid));
       const status = computeBudgetSetupStatus({
         setup,
         daytodayActualCents:   act.daytodayActualCents,

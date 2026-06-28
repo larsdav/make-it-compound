@@ -434,7 +434,9 @@ export default function TransactionsScreen() {
   );
 
   // IDs of all currently visible (account-filtered) transactions — used for
-  // the "Select All" action in multi-select mode.
+  // the "Select All" action in multi-select mode. A sibling member's rows are
+  // included: bulk categorize / one-off are household-wide; bulk delete stays
+  // owner-only server-side and silently skips them.
   const visibleTxnIds = useMemo(
     () => items.flatMap((it) => (it.kind === "txn" ? [it.txn.id] : [])),
     [items],

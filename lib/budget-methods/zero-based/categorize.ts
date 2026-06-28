@@ -130,17 +130,24 @@ export async function mapTransactionsToCategories(
  */
 export async function mapUnmappedTransactions(
   env: CompoundEnv,
-  userId: string,
+  ownerId: string,
   unmapped: ZeroBasedTxnLite[],
+  /** The user the transactions belong to — a household partner when their
+   *  own-account spend is mapped into the OWNER's buckets. Buckets, learned
+   *  rules/links, the abstain list and goal/debt auto-apply stay owner-keyed;
+   *  the mapping ROW, the AI opt-out check (the partner's consent governs their
+   *  own transactions) and the embedding namespace use writerId. Defaults to
+   *  the owner, so solo users / owners are unchanged. */
+  writerId: string = ownerId,
 ): Promise<number> {
   if (unmapped.length === 0) return 0;
-  const categories = await dbListZeroBasedCategories(env.DB_CORE, userId);
+  const categories = await dbListZeroBasedCategories(env.DB_CORE, ownerId);
   if (categories.length === 0) return 0;
 
   // Everything-stores (Amazon, eBay, …) and any merchant the user marked
   // "never auto-categorize" (migration 0105) are left for manual per-order
   // assignment — never sent to rules/links/AI. They stay in the review queue.
-  const { autoMappable } = await partitionAbstained(env, userId, unmapped);
+  const { autoMappable } = await partitionAbstained(env, ownerId, unmapped);
   if (autoMappable.length === 0) return 0;
   unmapped = autoMappable;
 
@@ -148,22 +155,22 @@ export async function mapUnmappedTransactions(
   // user's own past assignments. No model involved, so this runs even for
   // AI-opted-out users; only the remainder goes to the AI batch.
   const validTargets = new Set(categories.map((c) => c.id));
-  const ruleMatches = await applyMappingRules(env, userId, "zero_based", unmapped, validTargets);
+  const ruleMatches = await applyMappingRules(env, ownerId, "zero_based", unmapped, validTargets, writerId);
   // Category links (migration 0098) — general where merchant rules are
   // specific, so they only claim what rules left over.
   const ruleMappedIds = new Set(ruleMatches.map((m) => m.transactionId));
   const linkMatches = await applyCategoryLinks(
-    env, userId, "zero_based", unmapped.filter((t) => !ruleMappedIds.has(t.id)), validTargets,
+    env, ownerId, "zero_based", unmapped.filter((t) => !ruleMappedIds.has(t.id)), validTargets, writerId,
   );
   const deterministic = [...ruleMatches, ...linkMatches];
   await dbInsertAiMappings(
-    env.DB_CORE, userId,
+    env.DB_CORE, writerId,
     deterministic.map((m) => ({ transactionId: m.transactionId, categoryId: m.targetId })),
     "rule",
   );
   for (const _m of deterministic) {
     trackEvent(env, "zero_based.transaction_categorized", {
-      user_id: userId, source: "rule", confidence: null,
+      user_id: writerId, source: "rule", confidence: null,
     });
   }
   for (const m of linkMatches) ruleMappedIds.add(m.transactionId);
@@ -171,7 +178,7 @@ export async function mapUnmappedTransactions(
 
   // AI opt-out (Privacy Policy §9) — transactions stay unmapped for manual review.
   const inserts: Array<{ transactionId: string; categoryId: string }> = [];
-  if (remaining.length > 0 && !(await isAiOptedOut(userId, env))) {
+  if (remaining.length > 0 && !(await isAiOptedOut(writerId, env))) {
     const { results: mapped, aiRan } = await mapTransactionsToCategories(
       env,
       remaining.map((t) => ({ id: t.id, merchant: t.merchant, amountCents: t.amountCents })),
@@ -189,16 +196,16 @@ export async function mapUnmappedTransactions(
     // Grouped per method in Sentry so a per-method prompt regression is visible.
     if (aiRan && remaining.length >= 10 && inserts.length === 0) {
       log.error("ai_confidence_degradation", {
-        userId, attempted: remaining.length,
+        userId: writerId, attempted: remaining.length,
         err: new Error("zero-based mapping pass wrote 0 mappings"),
         fingerprint: ["ai_confidence_degradation", "zero_based"],
       });
     }
-    await dbInsertAiMappings(env.DB_CORE, userId, inserts);
+    await dbInsertAiMappings(env.DB_CORE, writerId, inserts);
     for (const [, r] of mapped) {
       if (!r.categoryId) continue;
       trackEvent(env, "zero_based.transaction_categorized", {
-        user_id: userId, source: "ai", confidence: r.confidence,
+        user_id: writerId, source: "ai", confidence: r.confidence,
       });
     }
   }
@@ -206,7 +213,10 @@ export async function mapUnmappedTransactions(
   // Bucket→target links (migration 0099): every mapping written above was
   // for a previously-UNMAPPED transaction → apply-only, no reversals.
   // Best-effort inside the helper; zero overhead when the user has no links.
-  await applyBucketLinksForNewMappings(env, env.DB_CORE, userId, "zero_based", [
+  // Stays owner-keyed: the goal/debt targets are the owner's and applyBucketLink
+  // reads the txn under the owner, so this no-ops for a partner's own
+  // transactions in v1 (the bucket spend still counts).
+  await applyBucketLinksForNewMappings(env, env.DB_CORE, ownerId, "zero_based", [
     ...deterministic.map((m) => ({ transactionId: m.transactionId, bucketId: m.targetId })),
     ...inserts.map((i) => ({ transactionId: i.transactionId, bucketId: i.categoryId })),
   ]);
@@ -214,10 +224,11 @@ export async function mapUnmappedTransactions(
   const writtenIds = [...ruleMappedIds, ...inserts.map((i) => i.transactionId)];
   if (writtenIds.length > 0) {
     // Re-stamp semantic-search metadata for the newly mapped rows
-    // (best-effort — never blocks the mapping pass).
+    // (best-effort — never blocks the mapping pass). Embeddings are per-user
+    // namespaced → use the transaction owner.
     void import("@/lib/budget-methods/mapping")
       .then(({ refreshTransactionEmbeddings }) =>
-        refreshTransactionEmbeddings(env, userId, writtenIds))
+        refreshTransactionEmbeddings(env, writerId, writtenIds))
       .catch(() => { /* covered by the nightly backfill */ });
   }
   return writtenIds.length;

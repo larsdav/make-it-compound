@@ -24,7 +24,7 @@ import { unauthorized, serverError } from "@/lib/api-error";
 import { jsonPrivate } from "@/lib/http-cache";
 import { ledgerForUser } from "@/lib/db/ledger";
 import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
-import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
+import { getCashflowExcludedCategoryIdsForUsers, transferExclusionClause } from "@/lib/categories/system";
 import { getCategoriesForScope } from "@/lib/categories-cache";
 import { getMonthBoundaries } from "@/lib/month-boundaries";
 import { computeSafeToSpend } from "@/lib/budget/safe-to-spend";
@@ -82,14 +82,14 @@ export async function GET() {
 
   const env = await getEnvAsync();
   try {
-    const [scope, transferIds, profileRow] = await Promise.all([
+    const [scope, profileRow] = await Promise.all([
       getHouseholdReadScope(user.id, env),
-      getTransferCategoryIds(user.id, env),
       env.DB_CORE
         .prepare("SELECT preferred_timezone FROM profiles WHERE id = ? LIMIT 1")
         .bind(user.id)
         .first<{ preferred_timezone: string | null }>(),
     ]);
+    const transferIds = await getCashflowExcludedCategoryIdsForUsers(scope.userIds, env);
 
     const { monthStart, monthEnd, monthLabel } = getMonthBoundaries(profileRow?.preferred_timezone);
 

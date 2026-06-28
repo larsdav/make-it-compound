@@ -6,7 +6,7 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { ledgerForUser } from "@/lib/db/ledger";
 import { getCategoriesForScope } from "@/lib/categories-cache";
 import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
-import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
+import { getCashflowExcludedCategoryIdsForUsers, transferExclusionClause } from "@/lib/categories/system";
 import { loadSplitsInRange } from "@/lib/transactions/splits";
 import { normalizeMerchant } from "@/lib/merchants/normalize";
 import { isAssetAccount, isLiabilityAccount } from "@/schemas/domain/account";
@@ -84,7 +84,7 @@ export default async function AnalyticsPage({
   type TrendRaw = { date: string; amount_cents: number; category_id: string | null };
 
   const scope = await getHouseholdReadScope(userId, env);
-  const transferIds = await getTransferCategoryIds(userId, env);
+  const transferIds = await getCashflowExcludedCategoryIdsForUsers(scope.userIds, env);
   const xSc = transferExclusionClause(transferIds);
   const sc1 = householdScopeSql(scope, "user_id");
   const sc2 = householdScopeSql(scope, "user_id");

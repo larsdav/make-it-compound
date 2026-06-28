@@ -52,6 +52,7 @@ import { dbUpsertEnvelopeMapping, dbInsertAiEnvelopeMappings } from "@/lib/budge
 import type { FiftyThirtyTwentyBucket } from "@/lib/budget-methods/types";
 import type { MappingRuleMethod, MappingRuleMatch } from "@/lib/budget-methods/mapping-rules";
 import { handleBucketMappingChange, applyBucketLinksForNewMappings } from "@/lib/budget-methods/target-links";
+import { resolveHouseholdTxnOwner } from "@/lib/budget-methods/txn-owner";
 import { trackEvent } from "@/lib/analytics/events";
 import { logger } from "@/lib/log";
 
@@ -135,37 +136,42 @@ const MAPPING_TABLES: Record<CategoryLinkMethod, { table: string; targetCol: str
   custom:              { table: "custom_method_mappings",          targetCol: "bucket_id" },
 };
 
-/** One mapping write through the right method table, source='rule'. */
+/** One mapping write through the right method table, source='rule'. The row is
+ *  stamped with `writerId` — the transaction's OWNER (a household partner when
+ *  their own-account spend is mapped into the owner's buckets), so the spend
+ *  read (keyed on (user_id, transaction_id)) finds it. The target id is always
+ *  the owner's bucket; only the row's user_id varies. */
 async function writeLinkedMapping(
   core: D1Queryable,
-  ownerId: string,
+  writerId: string,
   method: CategoryLinkMethod,
   transactionId: string,
   targetId: string,
 ): Promise<void> {
   switch (method) {
     case "zero_based":
-      await dbUpsertMapping(core, ownerId, transactionId, targetId, "rule");
+      await dbUpsertMapping(core, writerId, transactionId, targetId, "rule");
       break;
     case "fifty_thirty_twenty":
       // The optional categoryId here is a fifty_thirty_twenty_categories id
       // (the method's own example table), NOT the ledger category — null.
-      await dbUpsertBucketMapping(core, ownerId, transactionId, targetId as FiftyThirtyTwentyBucket, null, "rule");
+      await dbUpsertBucketMapping(core, writerId, transactionId, targetId as FiftyThirtyTwentyBucket, null, "rule");
       break;
     case "custom":
-      await dbUpsertCustomMapping(core, ownerId, transactionId, targetId, "rule", null);
+      await dbUpsertCustomMapping(core, writerId, transactionId, targetId, "rule", null);
       break;
     case "envelope":
-      await dbUpsertEnvelopeMapping(core, ownerId, transactionId, targetId, "rule");
+      await dbUpsertEnvelopeMapping(core, writerId, transactionId, targetId, "rule");
       break;
   }
 }
 
 /** Batch INSERT OR IGNORE through the right method table, source='rule' —
- *  existing manual/AI rows are never clobbered. */
+ *  existing manual/AI rows are never clobbered. Rows are stamped `writerId`
+ *  (the transaction owner); see writeLinkedMapping. */
 async function insertLinkedMappings(
   core: D1Queryable,
-  ownerId: string,
+  writerId: string,
   method: CategoryLinkMethod,
   matches: MappingRuleMatch[],
 ): Promise<void> {
@@ -173,21 +179,21 @@ async function insertLinkedMappings(
   switch (method) {
     case "zero_based":
       await dbInsertAiMappings(
-        core, ownerId,
+        core, writerId,
         matches.map((m) => ({ transactionId: m.transactionId, categoryId: m.targetId })),
         "rule",
       );
       break;
     case "fifty_thirty_twenty":
       await dbInsertAiBucketMappings(
-        core, ownerId,
+        core, writerId,
         matches.map((m) => ({ transactionId: m.transactionId, bucket: m.targetId as FiftyThirtyTwentyBucket, categoryId: null })),
         "rule",
       );
       break;
     case "custom":
       await dbInsertAiCustomMappings(
-        core, ownerId,
+        core, writerId,
         matches.map((m) => ({
           transactionId: m.transactionId,
           bucketId:      m.targetId,
@@ -198,7 +204,7 @@ async function insertLinkedMappings(
       break;
     case "envelope":
       await dbInsertAiEnvelopeMappings(
-        core, ownerId,
+        core, writerId,
         matches.map((m) => ({ transactionId: m.transactionId, envelopeId: m.targetId })),
         "rule",
       );
@@ -262,30 +268,42 @@ export async function applyCategoryLinkForTransaction(
   const target = live.find((b) => b.id === link.targetId);
   if (!target) return null;
 
+  // The mapping ROW is keyed by the transaction's OWNER (a household partner
+  // when the partner — or the owner — categorizes the partner's own-account
+  // spend), so the household spend read finds it. Falls back to the acting
+  // user (solo/owner case, where they're the same).
+  const writerId = (await resolveHouseholdTxnOwner(env, actingUserId, transactionId)) ?? actingUserId;
+
   // Bucket→goal/debt links (migration 0099): a replaced assignment must
   // reverse the old bucket's auto-applied ledger row and apply the new one —
-  // capture the prior assignment before the upsert overwrites it.
+  // capture the prior assignment before the upsert overwrites it. The mapping
+  // row is keyed by the transaction owner (writerId), so read the prior under it.
   let priorBucketId: string | null = null;
   if (method === "envelope" || method === "zero_based") {
     const { table, targetCol } = MAPPING_TABLES[method];
     const prior = await core
       .prepare(`SELECT ${targetCol} AS target FROM ${table} WHERE user_id = ? AND transaction_id = ? LIMIT 1`)
-      .bind(ctx.budgetOwnerId, transactionId)
+      .bind(writerId, transactionId)
       .first<{ target: string }>();
     priorBucketId = prior?.target ?? null;
   }
 
-  await writeLinkedMapping(core, ctx.budgetOwnerId, method, transactionId, link.targetId);
+  await writeLinkedMapping(core, writerId, method, transactionId, link.targetId);
   if (method === "envelope" || method === "zero_based") {
+    // Goal/debt auto-apply stays owner-scoped (targets are the owner's); it
+    // reads the txn under the owner and so is a no-op for a partner's own
+    // transactions in v1 — the bucket spend still counts, the linked
+    // goal/debt just isn't auto-credited from the partner's charge.
     await handleBucketMappingChange(env, core, ctx.budgetOwnerId, {
       method, transactionId, priorBucketId, newBucketId: link.targetId,
     });
   }
   trackLinkedCategorized(env, actingUserId, method, 1);
   // Re-stamp the semantic-search metadata with the new bucket (best-effort).
+  // Embeddings are per-user namespaced → use the transaction owner.
   void import("@/lib/budget-methods/mapping")
     .then(({ refreshTransactionEmbeddings }) =>
-      refreshTransactionEmbeddings(env, ctx.budgetOwnerId, [transactionId]))
+      refreshTransactionEmbeddings(env, writerId, [transactionId]))
     .catch((err) => log.warn("embedding_refresh_failed", { userId: actingUserId, err: String(err) }));
 
   return { method, targetId: link.targetId, targetName: target.name };
@@ -304,6 +322,10 @@ export async function applyCategoryLinks(
   method: CategoryLinkMethod,
   unmapped: Array<{ id: string }>,
   validTargetIds: ReadonlySet<string>,
+  /** The user the transactions belong to — the partner when their own-account
+   *  spend is mapped into the owner's buckets. Links stay owner-keyed; only the
+   *  ledger read uses this. Defaults to the owner. */
+  txnOwnerId: string = ownerId,
 ): Promise<MappingRuleMatch[]> {
   if (unmapped.length === 0 || validTargetIds.size === 0) return [];
   try {
@@ -313,7 +335,7 @@ export async function applyCategoryLinks(
     );
     if (byCategory.size === 0) return [];
 
-    const ledger = ledgerForUser(ownerId, env);
+    const ledger = ledgerForUser(txnOwnerId, env);
     const matches: MappingRuleMatch[] = [];
     for (const ids of chunk(unmapped.map((t) => t.id), IN_CHUNK)) {
       const ph = ids.map(() => "?").join(",");
@@ -322,7 +344,7 @@ export async function applyCategoryLinks(
           `SELECT id, category_id FROM transactions
            WHERE user_id = ? AND id IN (${ph}) AND category_id IS NOT NULL`,
         )
-        .bind(ownerId, ...ids)
+        .bind(txnOwnerId, ...ids)
         .all<{ id: string; category_id: string }>();
       for (const r of results ?? []) {
         const targetId = byCategory.get(r.category_id);

@@ -1,7 +1,8 @@
 /**
  * /api/transactions/[id]
  *
- *   GET    — fetch a single transaction (user-scoped)
+ *   GET    — fetch a single transaction (household-scoped read; a sibling
+ *            member's row carries `owner` for the attribution chip)
  *   PATCH  — update category and/or note. Body: { categoryId?, notes?,
  *            excludedFromRate?, createRule? }. `createRule: true` with a
  *            real categoryId additionally learns a household category_rule
@@ -20,6 +21,8 @@ import { z } from "zod";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { ledgerForUser } from "@/lib/db/ledger";
+import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
+import { r2Url } from "@/lib/r2-public-url";
 import { unauthorized, badRequest, notFound, serverError } from "@/lib/api-error";
 import { auditAction } from "@/lib/audit";
 import { dbLearnCategoryRuleAndBackApply } from "@/lib/mutations";
@@ -43,6 +46,7 @@ const patchSchema = z.object({
 
 interface TransactionRow {
   id:           string;
+  user_id:      string;
   date:         string;
   merchant_name: string | null;
   name:         string;
@@ -58,8 +62,30 @@ interface TransactionRow {
 }
 
 const TXN_COLUMNS =
-  `id, date, merchant_name, name, amount_cents, category_id,
+  `id, user_id, date, merchant_name, name, amount_cents, category_id,
    account_id, notes, pending, merchant_logo_url, created_at, excluded_from_rate, is_manual`;
+
+/** Build the `owner` attribution object for a sibling member's row — name +
+ *  absolute avatar URL (or null → initials). Best-effort: a profile-lookup
+ *  miss falls back to a generic label rather than failing the request. */
+async function resolveOwner(
+  ownerId: string,
+  env: Awaited<ReturnType<typeof getEnvAsync>>,
+): Promise<NonNullable<TransactionResponse["owner"]>> {
+  try {
+    const p = await env.DB_CORE
+      .prepare(`SELECT full_name, avatar_r2_key FROM profiles WHERE id = ? LIMIT 1`)
+      .bind(ownerId)
+      .first<{ full_name: string | null; avatar_r2_key: string | null }>();
+    return {
+      id:        ownerId,
+      name:      p?.full_name ?? "Household member",
+      avatarUrl: p?.avatar_r2_key ? r2Url(p.avatar_r2_key) : null,
+    };
+  } catch {
+    return { id: ownerId, name: "Household member", avatarUrl: null };
+  }
+}
 
 function serialize(r: TransactionRow): TransactionResponse {
   return {
@@ -90,13 +116,19 @@ export async function GET(
   if (!idSchema.safeParse(id).success) return badRequest("Invalid id");
 
   const env = await getEnvAsync();
+
+  // Household-scoped read: a member can open a sibling's transaction detail
+  // (the list shows it). The write paths below gate per-field (metadata edits
+  // allowed household-wide; delete owner-only via the client `owner` check).
+  const scope = await getHouseholdReadScope(user.id, env);
+  const sc = householdScopeSql(scope, "user_id");
   const row = await ledgerForUser(user.id, env)
     .prepare(
       `SELECT ${TXN_COLUMNS}
        FROM transactions
-       WHERE id = ? AND user_id = ? LIMIT 1`,
+       WHERE id = ? AND ${sc.whereClause} LIMIT 1`,
     )
-    .bind(id, user.id)
+    .bind(id, ...sc.binds)
     .first<TransactionRow>();
 
   if (!row) return notFound("Transaction not found");
@@ -105,6 +137,12 @@ export async function GET(
   // bucket picker needs the current assignment. Mapping rows persist under
   // the budget OWNER's user_id (Gap 2). Best-effort — never fails the GET.
   const body = serialize(row);
+
+  // Household attribution (parity with the list route): a sibling member's row
+  // carries `owner` so the client renders the chip + gates the delete button.
+  if (row.user_id !== user.id) {
+    body.owner = await resolveOwner(row.user_id, env);
+  }
   try {
     const { getMethodPageContext, framedMethod } = await import("@/lib/budget-methods/page-context");
     const methodCtx = await getMethodPageContext(env, user.id);
@@ -146,7 +184,15 @@ export async function PATCH(
 
   const env = await getEnvAsync();
 
-  // Build the partial UPDATE. user_id filter is enforced regardless of
+  // Household edit scope: category / note / one-off are shared budget metadata
+  // — any household member may set them on a sibling's row (matches the web
+  // Server Action + the bulk route). Solo users collapse to `user_id = self`,
+  // so this is byte-identical to the old owner-only behavior for them. DELETE
+  // (below) is NOT household-expanded — it stays owner-only.
+  const scope = await getHouseholdReadScope(user.id, env);
+  const sc = householdScopeSql(scope, "user_id");
+
+  // Build the partial UPDATE. The household scope is enforced regardless of
   // which columns the client wants to change.
   const sets: string[] = [];
   const args: unknown[] = [];
@@ -165,17 +211,17 @@ export async function PATCH(
   if (notes !== undefined)      { sets.push("notes = ?");       args.push(notes); }
   if (excludedFromRate !== undefined) { sets.push("excluded_from_rate = ?"); args.push(excludedFromRate ? 1 : 0); }
   sets.push("updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')");
-  args.push(id, user.id);
+  args.push(id, ...sc.binds);
 
   try {
     const res = await ledgerForUser(user.id, env)
-      .prepare(`UPDATE transactions SET ${sets.join(", ")} WHERE id = ? AND user_id = ?`)
+      .prepare(`UPDATE transactions SET ${sets.join(", ")} WHERE id = ? AND ${sc.whereClause}`)
       .bind(...args)
       .run();
 
     if ((res.meta?.changes ?? 0) === 0) {
-      // Either the row doesn't exist OR it belongs to another user — same
-      // 404 for both so we don't leak existence.
+      // Either the row doesn't exist OR it belongs to someone outside the
+      // caller's household — same 404 for both so we don't leak existence.
       return notFound("Transaction not found");
     }
   } catch (err) {
@@ -201,9 +247,9 @@ export async function PATCH(
         .prepare(
           `SELECT merchant_name, name, amount_cents,
                   merchant_entity_id, counterparty_entity_id
-           FROM transactions WHERE id = ? AND user_id = ? LIMIT 1`,
+           FROM transactions WHERE id = ? AND ${sc.whereClause} LIMIT 1`,
         )
-        .bind(id, user.id)
+        .bind(id, ...sc.binds)
         .first<{
           merchant_name: string | null; name: string; amount_cents: number;
           merchant_entity_id: string | null; counterparty_entity_id: string | null;
@@ -253,13 +299,15 @@ export async function PATCH(
   const fresh = await ledgerForUser(user.id, env)
     .prepare(
       `SELECT ${TXN_COLUMNS}
-       FROM transactions WHERE id = ? AND user_id = ? LIMIT 1`,
+       FROM transactions WHERE id = ? AND ${sc.whereClause} LIMIT 1`,
     )
-    .bind(id, user.id)
+    .bind(id, ...sc.binds)
     .first<TransactionRow>();
 
   if (!fresh) return notFound("Transaction not found");
-  return NextResponse.json(serialize(fresh));
+  const freshBody = serialize(fresh);
+  if (fresh.user_id !== user.id) freshBody.owner = await resolveOwner(fresh.user_id, env);
+  return NextResponse.json(freshBody);
 }
 
 // DELETE — manual-only. Mirrors the `deleteTransaction` Server Action;

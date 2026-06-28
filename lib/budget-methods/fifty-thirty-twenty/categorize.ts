@@ -136,15 +136,20 @@ export async function mapTransactionsToBuckets(
  */
 export async function mapUnmappedToBuckets(
   env: CompoundEnv,
-  userId: string,
+  ownerId: string,
   unmapped: Array<{ id: string; merchant: string; amountCents: number }>,
+  /** The user the transactions belong to — a household partner when their
+   *  own-account spend is mapped into the OWNER's buckets. Rules/links/abstain
+   *  and the AI example categories stay owner-keyed; the mapping ROW, the AI
+   *  opt-out check and the embedding namespace use writerId. Defaults to owner. */
+  writerId: string = ownerId,
 ): Promise<number> {
   if (unmapped.length === 0) return 0;
 
   // Everything-stores (Amazon, eBay, …) and any merchant the user marked
   // "never auto-categorize" (migration 0105) are left for manual per-order
   // assignment — never sent to rules/links/AI. They stay in the review queue.
-  const { autoMappable } = await partitionAbstained(env, userId, unmapped);
+  const { autoMappable } = await partitionAbstained(env, ownerId, unmapped);
   if (autoMappable.length === 0) return 0;
   unmapped = autoMappable;
 
@@ -153,15 +158,15 @@ export async function mapUnmappedToBuckets(
   // AI-opted-out users; only the remainder goes to the AI batch. Targets are
   // the static bucket keys.
   const validTargets = new Set<string>(["needs", "wants", "savings"]);
-  const ruleMatches = await applyMappingRules(env, userId, "fifty_thirty_twenty", unmapped, validTargets);
+  const ruleMatches = await applyMappingRules(env, ownerId, "fifty_thirty_twenty", unmapped, validTargets, writerId);
   // Category links (migration 0098) — general where merchant rules are
   // specific, so they only claim what rules left over.
   const ruleMappedIds = new Set(ruleMatches.map((m) => m.transactionId));
   const linkMatches = await applyCategoryLinks(
-    env, userId, "fifty_thirty_twenty", unmapped.filter((t) => !ruleMappedIds.has(t.id)), validTargets,
+    env, ownerId, "fifty_thirty_twenty", unmapped.filter((t) => !ruleMappedIds.has(t.id)), validTargets, writerId,
   );
   await dbInsertAiBucketMappings(
-    env.DB_CORE, userId,
+    env.DB_CORE, writerId,
     [...ruleMatches, ...linkMatches].map((m) => ({
       transactionId: m.transactionId,
       bucket:        m.targetId as FiftyThirtyTwentyBucket,
@@ -174,8 +179,8 @@ export async function mapUnmappedToBuckets(
 
   // AI opt-out (Privacy Policy §9) — transactions stay unmapped for manual review.
   const inserts: Array<{ transactionId: string; bucket: FiftyThirtyTwentyBucket; categoryId: string | null }> = [];
-  if (remaining.length > 0 && !(await isAiOptedOut(userId, env))) {
-    const categories = await dbListFiftyThirtyTwentyCategories(env.DB_CORE, userId);
+  if (remaining.length > 0 && !(await isAiOptedOut(writerId, env))) {
+    const categories = await dbListFiftyThirtyTwentyCategories(env.DB_CORE, ownerId);
 
     const { results: mapped, aiRan } = await mapTransactionsToBuckets(
       env,
@@ -193,21 +198,22 @@ export async function mapUnmappedToBuckets(
     // Grouped per method in Sentry. (No merchants.)
     if (aiRan && remaining.length >= 10 && inserts.length === 0) {
       log.error("ai_confidence_degradation", {
-        userId, attempted: remaining.length,
+        userId: writerId, attempted: remaining.length,
         err: new Error("50/30/20 mapping pass wrote 0 mappings"),
         fingerprint: ["ai_confidence_degradation", "fifty_thirty_twenty"],
       });
     }
-    await dbInsertAiBucketMappings(env.DB_CORE, userId, inserts);
+    await dbInsertAiBucketMappings(env.DB_CORE, writerId, inserts);
   }
 
   const writtenIds = [...ruleMappedIds, ...inserts.map((i) => i.transactionId)];
   if (writtenIds.length > 0) {
     // Re-stamp semantic-search metadata for the newly mapped rows
-    // (best-effort — never blocks the mapping pass).
+    // (best-effort — never blocks the mapping pass). Embeddings are per-user
+    // namespaced → use the transaction owner.
     void import("@/lib/budget-methods/mapping")
       .then(({ refreshTransactionEmbeddings }) =>
-        refreshTransactionEmbeddings(env, userId, writtenIds))
+        refreshTransactionEmbeddings(env, writerId, writtenIds))
       .catch(() => { /* covered by the nightly backfill */ });
   }
   return writtenIds.length;

@@ -243,6 +243,29 @@ export interface CustomMonthSpend {
 }
 
 /**
+ * Merge per-user CustomMonthSpend results (over a household's userIds) into one
+ * household total: per-bucket cents + counts summed, transactions + unmapped
+ * concatenated newest-first. Partner mappings are written with the OWNER's
+ * snapshot bucket ids, so they sum into the owner's buckets directly.
+ */
+export function mergeCustomMonthSpend(spends: CustomMonthSpend[]): CustomMonthSpend {
+  const spentByBucket = new Map<string, number>();
+  const countByBucket = new Map<string, number>();
+  const transactions: CustomTxn[] = [];
+  const unmapped: CustomTxn[] = [];
+  for (const s of spends) {
+    for (const [id, cents] of s.spentByBucket) spentByBucket.set(id, (spentByBucket.get(id) ?? 0) + cents);
+    for (const [id, n] of s.countByBucket) countByBucket.set(id, (countByBucket.get(id) ?? 0) + n);
+    transactions.push(...s.transactions);
+    unmapped.push(...s.unmapped);
+  }
+  const byDateDesc = (a: CustomTxn, b: CustomTxn) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0);
+  transactions.sort(byDateDesc);
+  unmapped.sort(byDateDesc);
+  return { spentByBucket, countByBucket, transactions, unmapped };
+}
+
+/**
  * Current-month per-bucket spend for a set of custom-method users. Spend rows
  * are cash-flow charges (amount_cents > 0, standard transfer exclusion).
  * Roster reads are cross-tenant: routed via the first user's ledger store,

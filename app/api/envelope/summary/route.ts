@@ -23,8 +23,10 @@ import { trackEvent } from "@/lib/analytics/events";
 import { logger } from "@/lib/log";
 import { dbGetBudgetSetup } from "@/lib/budget-methods/setup";
 import { getBudgetOwnerId } from "@/lib/budget-methods/household";
+import { getHouseholdReadScope } from "@/lib/household";
 import {
   computeEnvelopeSpendForUsers,
+  mergeEnvelopeSpend,
   dbListEnvelopes,
   ensureEnvelopeMonth,
 } from "@/lib/budget-methods/envelope/setup";
@@ -40,24 +42,29 @@ export async function GET(req: NextRequest) {
 
   try {
     const env = await getEnvAsync();
-    // Household partner view (Gap 2): the whole summary — setup, envelopes,
-    // ledger rows, spend, mappings — is the BUDGET OWNER's. The lazy roll
-    // also persists under the owner, like mapping writes.
-    const budgetOwnerId = await getBudgetOwnerId(env, user.id);
+    // Household partner view (Gap 2): setup, envelopes and the ledger/carry roll
+    // are the BUDGET OWNER's (funding is one shared budget). SPEND spans the
+    // whole household — both spouses' own-account transactions count toward the
+    // shared envelopes. Solo users/owners resolve to a single-member scope
+    // (byte-identical to before).
+    const [budgetOwnerId, scope] = await Promise.all([
+      getBudgetOwnerId(env, user.id),
+      getHouseholdReadScope(user.id, env),
+    ]);
 
     const now = new Date();
     const monthStart = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}-01`;
 
-    // Everything after the owner id is independent — fan out in one round
-    // trip instead of five serialized awaits. ensureEnvelopeMonth is the
-    // lazy month roll (idempotent, INSERT OR IGNORE) and is a no-op for a
-    // user with no envelopes, so racing it with the setup read is safe; the
-    // no-setup 404 just wastes the others.
+    // Everything after the ids is independent — fan out in one round trip
+    // instead of serialized awaits. ensureEnvelopeMonth is the lazy month roll
+    // (idempotent, INSERT OR IGNORE) and is a no-op for a user with no
+    // envelopes, so racing it with the setup read is safe; the no-setup 404
+    // just wastes the others.
     const [setup, envelopes, monthRoll, spendMap, linkedTargets] = await Promise.all([
       dbGetBudgetSetup(env.DB_CORE, budgetOwnerId),
       dbListEnvelopes(env.DB_CORE, budgetOwnerId),
       ensureEnvelopeMonth(env.DB_CORE, env, budgetOwnerId, monthStart),
-      computeEnvelopeSpendForUsers([budgetOwnerId], env, monthStart),
+      computeEnvelopeSpendForUsers(scope.userIds, env, monthStart),
       // Goal/debt links (migration 0099) — name-joined for the linked chip.
       dbListActiveLinksWithTargetNames(env.DB_CORE, budgetOwnerId, "envelope"),
     ]);
@@ -66,20 +73,26 @@ export async function GET(req: NextRequest) {
     }
     const { rows: ledgerRows, rolled } = monthRoll;
 
-    let spend = spendMap.get(budgetOwnerId)
-      ?? { spentByEnvelope: new Map<string, number>(), unmapped: [], sourceByTxn: new Map() };
-
-    // Lazy AI pass over whatever is still unmapped, then re-aggregate.
+    // Lazy AI pass over each member's still-unmapped spend (into the OWNER's
+    // envelopes, stamped under the member), then re-aggregate + merge.
     const skipMapping = req.nextUrl.searchParams.get("map") === "0";
-    if (!skipMapping && spend.unmapped.length > 0) {
-      const written = await mapUnmappedTransactions(env, budgetOwnerId, spend.unmapped).catch((err) => {
-        log.error("ai_mapping_failed", { userId: user.id, err });
-        return 0;
-      });
-      if (written > 0) {
-        spend = (await computeEnvelopeSpendForUsers([budgetOwnerId], env, monthStart)).get(budgetOwnerId) ?? spend;
+    let finalSpendMap = spendMap;
+    if (!skipMapping) {
+      const writes = await Promise.all(
+        [...spendMap.entries()].map(([uid, s]) =>
+          s.unmapped.length === 0
+            ? Promise.resolve(0)
+            : mapUnmappedTransactions(env, budgetOwnerId, s.unmapped, uid).catch((err) => {
+                log.error("ai_mapping_failed", { userId: user.id, writerId: uid, err });
+                return 0;
+              }),
+        ),
+      );
+      if (writes.some((n) => n > 0)) {
+        finalSpendMap = await computeEnvelopeSpendForUsers(scope.userIds, env, monthStart);
       }
     }
+    const spend = mergeEnvelopeSpend([...finalSpendMap.values()]);
 
     const carryByEnvelope = new Map(ledgerRows.map((r) => [r.envelopeId, r]));
     const body: EnvelopeSummaryResponse = {

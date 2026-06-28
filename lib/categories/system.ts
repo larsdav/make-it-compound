@@ -208,3 +208,33 @@ export async function getRewardCategoryIds(
     .all<{ id: string }>();
   return (results ?? []).map((r) => r.id);
 }
+
+/**
+ * Household variant of `getRewardCategoryIds`: the union of every listed
+ * user's `reward` category IDs. A household partner viewing the shared budget
+ * sums INCOME across all members (`user_id IN (...)`), so the reward-exclusion
+ * set must span all members too — a viewer-only list lets the OTHER member's
+ * cashback / statement credits read as household income (the 2026-06-28
+ * budget-page bug, the income-side parallel of the transfer-exclusion bug that
+ * `getCashflowExcludedCategoryIdsForUsers` fixes). IDs are globally unique per
+ * category row, so a single set over the union is correct. Chunked under D1's
+ * 100-bound-parameter limit, mirroring the cashflow-exclusion helper.
+ */
+export async function getRewardCategoryIdsForUsers(
+  userIds: string[],
+  env:     CompoundEnv,
+): Promise<string[]> {
+  if (userIds.length === 0) return [];
+  const CHUNK = 90;
+  const ids: string[] = [];
+  for (let i = 0; i < userIds.length; i += CHUNK) {
+    const chunk = userIds.slice(i, i + CHUNK);
+    const ph = chunk.map(() => "?").join(",");
+    const { results } = await env.DB_CORE
+      .prepare(`SELECT id FROM categories WHERE user_id IN (${ph}) AND kind = 'reward'`)
+      .bind(...chunk)
+      .all<{ id: string }>();
+    for (const r of results ?? []) ids.push(r.id);
+  }
+  return ids;
+}

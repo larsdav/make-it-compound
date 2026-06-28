@@ -165,6 +165,24 @@ documented in [budget-methods.md](budget-methods.md) and consumed verbatim
 by the mobile flows under `mobile/app/onboarding/` + the dashboard sections
 in `mobile/components/method-dashboard/` (Gap 3, 2026-06-11).
 
+**Household transaction sharing + attribution (2026-06-28).** `GET
+/api/transactions` AND `GET /api/transactions/[id]` are now **household-scoped**
+(`getHouseholdReadScope` + `householdScopeSql` → `user_id IN (...)`), matching the
+web pages and the shared budget — previously the mirror returned the caller's
+rows only, so the mobile list couldn't reconcile with the household budget
+aggregates. Each sibling member's row carries the OPTIONAL `transactionSchema.owner`
+field (`{id,name,avatarUrl}`, non-null only for a NON-caller row; `avatarUrl` is
+an absolute R2 URL or null → initials) → the "Shared from X" avatar chip on the
+web row and the mobile row (`OwnerChip` in `mobile/components/ui/TransactionRow.tsx`).
+**Metadata is editable household-wide:** `PATCH /api/transactions/[id]`
+(category / note / one-off) and `POST /api/transactions/bulk` (categorize /
+exclude) scope their UPDATE to `user_id IN (<household>)`, so either member may
+edit the other's rows (splits too, on web). **Delete stays owner-only** —
+`DELETE /api/transactions/[id]` + the bulk `delete` op keep `user_id = <caller>`
+(mobile hides the detail-screen delete button when `owner` is set; web shows it
+only on the caller's own manual rows). Solo users collapse to `user_id = self`
+with no `owner`. Edits are audited under the actor (caller).
+
 ## API conventions (all `/api/*`)
 
 - Bearer or cookie auth → verified `user_id`. Zod-validated input. `{ error, code?,

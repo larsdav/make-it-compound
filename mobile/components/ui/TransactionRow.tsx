@@ -1,5 +1,5 @@
 import { memo } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Image, Pressable, Text, View } from "react-native";
 import ReanimatedSwipeable from "react-native-gesture-handler/ReanimatedSwipeable";
 import type { Transaction } from "@compound/shared";
 import { formatDate } from "@compound/shared";
@@ -23,6 +23,44 @@ export interface TransactionRowProps {
   showCategory?: boolean;
   /** When set, swiping left reveals a "Categorize" action. */
   onCategorize?: () => void;
+}
+
+/** Up-to-two-letter initials for the attribution chip fallback (first + last
+ *  word). "Household member" → "HM". */
+function ownerInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "?";
+  if (parts.length === 1) return parts[0]!.slice(0, 2).toUpperCase();
+  return (parts[0]![0]! + parts[parts.length - 1]![0]!).toUpperCase();
+}
+
+/** Household attribution chip (web parity): a small avatar + name shown on a
+ *  sibling member's transaction so it's clear whose spend it is. Avatar falls
+ *  back to brand-green initials when the member has no uploaded photo. */
+function OwnerChip({ owner }: { owner: { name: string; avatarUrl: string | null } }) {
+  return (
+    <View className="flex-row items-center gap-1">
+      {owner.avatarUrl ? (
+        <Image
+          source={{ uri: owner.avatarUrl }}
+          style={{ width: 16, height: 16, borderRadius: 8, backgroundColor: colors.muted }}
+        />
+      ) : (
+        // Initials fallback mirrors the household-settings member avatar:
+        // muted circle + primary-tinted initials (avoids white-on-pine, which
+        // fails dark-mode contrast).
+        <View
+          className="items-center justify-center rounded-full"
+          style={{ width: 16, height: 16, backgroundColor: colors.muted }}
+        >
+          <Text className="font-sans text-[8px] font-bold text-primary">{ownerInitials(owner.name)}</Text>
+        </View>
+      )}
+      <Text className="font-sans text-xs text-muted-foreground" numberOfLines={1}>
+        {owner.name}
+      </Text>
+    </View>
+  );
 }
 
 function CategorizeAction({ onPress }: { onPress: () => void }) {
@@ -81,6 +119,9 @@ function TransactionRowInner({
               for mapping-table methods. Absent for plan-ahead / PYF / older
               servers (wire field is optional). */}
           {t.methodBucket ? <Badge label={t.methodBucket} variant="success" /> : null}
+          {/* Household attribution (web parity): non-null only for a sibling
+              member's row, where the row is also read-only. */}
+          {t.owner ? <OwnerChip owner={t.owner} /> : null}
           <Text className="font-sans text-xs text-muted-foreground">
             {formatDate(t.date, "short")}
             {t.pending ? " · Pending" : ""}

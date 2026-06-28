@@ -90,6 +90,21 @@ export const transactionSchema = z.object({
    *  ('needs'|'wants'|'savings'). Preselects the manual bucket picker.
    *  Optional for the same wire-compat reasons as methodBucket. */
   methodBucketId: z.string().nullable().optional(),
+  /** Household attribution (2026-06-28). Present + non-null ONLY when this row
+   *  belongs to a DIFFERENT household member than the caller — drives the
+   *  "whose transaction is this" avatar chip and the read-only treatment on
+   *  the list (a member may not edit a sibling's rows; the server gates the
+   *  write too). Null/absent for the caller's own rows, solo users, or an
+   *  older server. `avatarUrl` is an absolute R2 URL, or null → render
+   *  initials. Optional so existing stored fixtures and older servers parse. */
+  owner: z
+    .object({
+      id:        z.string(),
+      name:      z.string(),
+      avatarUrl: z.string().nullable(),
+    })
+    .nullable()
+    .optional(),
 });
 export const transactionsResponseSchema = z.object({
   transactions: z.array(transactionSchema),
@@ -110,6 +125,10 @@ export const bucketTransactionRowSchema = transactionSchema.extend({
    *  (confident model pass), or 'rule' (merchant/category rule replay). Drives
    *  the "AI-categorized" affordance. */
   mappingSource: z.enum(["manual", "ai", "rule"]).optional(),
+  /** The household member who owns this transaction — for "you vs partner"
+   *  attribution in a shared budget. Optional (older clients ignore it; absent
+   *  for solo budgets where it would always be the viewer). */
+  ownerId: z.string().optional(),
 });
 export const bucketTransactionsResponseSchema = z.object({
   /** Resolved budget method the drill-down ran under. */

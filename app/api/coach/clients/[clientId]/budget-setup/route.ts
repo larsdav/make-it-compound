@@ -22,22 +22,22 @@ import { jsonPrivate } from "@/lib/http-cache";
 import { assertCoachAccess, logCoachAccess } from "@/lib/coach/access";
 import { listSessionNotes } from "@/lib/coach/session-notes";
 import {
-  computeMonthActualsForUsers,
+  householdMonthActuals,
   dbGetBudgetSetup,
   dbListFixedBills,
   dbListSinkingFunds,
 } from "@/lib/budget-methods/setup";
 import {
-  computeZeroBasedSpendForUsers,
+  householdZeroBasedSpend,
   dbListZeroBasedCategories,
 } from "@/lib/budget-methods/zero-based/setup";
-import { computeFiftyThirtyTwentySpendForUsers, emptyBucketSpend } from "@/lib/budget-methods/fifty-thirty-twenty/setup";
+import { householdFiftyThirtyTwentySpend } from "@/lib/budget-methods/fifty-thirty-twenty/setup";
 import { buildCustomMonthSummary } from "@/lib/budget-methods/custom/summary";
 import { buildEnvelopeMonthOverview } from "@/lib/budget-methods/envelope/setup";
 import {
-  computePayYourselfFirstActivityForUsers,
+  householdPayYourselfFirstActivity,
+  householdSavingsTransfer,
   dbListOpenFlaggedTransactions,
-  detectSavingsTransferForUsers,
 } from "@/lib/budget-methods/pay-yourself-first/setup";
 import {
   BUDGET_METHODS,
@@ -82,13 +82,12 @@ export async function GET(
         .first<{ budget_method: string | null }>(),
     ]);
 
-    const actuals = await computeMonthActualsForUsers(
-      [clientId],
-      new Map([[clientId, fixedBills.map((b) => b.merchantName)]]),
-      env,
-      monthStart,
-    );
-    const act = actuals.get(clientId) ?? { totalSpendCents: 0, daytodayActualCents: 0, lastTransactionAt: null };
+    // Household-aware (Gap 2): the client's actuals span their household, so a
+    // partner's own-account spend is reflected in what the coach sees — matching
+    // the client's own dashboard. (householdMonthActuals gathers both spouses'
+    // fixed bills internally, so the locally-read fixedBills is for the plan
+    // display below only.)
+    const act = await householdMonthActuals(env, clientId, monthStart);
 
     const rawOverride = connection?.budget_method ?? null;
     const methodOverride: BudgetMethod | null =
@@ -128,17 +127,16 @@ export async function GET(
       };
     }
     if (setup.budgetMethod === "zero_based") {
-      const [categories, spendMap] = await Promise.all([
+      const [categories, spend] = await Promise.all([
         dbListZeroBasedCategories(env.DB_CORE, clientId),
-        computeZeroBasedSpendForUsers([clientId], env, monthStart),
+        householdZeroBasedSpend(env, clientId, monthStart),
       ]);
-      const spend = spendMap.get(clientId);
       const rows = categories.map((c) => ({
         id:          c.id,
         name:        c.name,
         group:       c.categoryGroup,
         budgetCents: c.monthlyBudgetCents,
-        spentCents:  spend?.spentByCategory.get(c.id) ?? 0,
+        spentCents:  spend.spentByCategory.get(c.id) ?? 0,
       }));
       body.zeroBased = {
         incomeAssignedCents:  categories.reduce((sum, c) => sum + c.monthlyBudgetCents, 0),
@@ -147,8 +145,8 @@ export async function GET(
       };
     }
     if (setup.budgetMethod === "fifty_thirty_twenty") {
-      const spend = (await computeFiftyThirtyTwentySpendForUsers([clientId], env, monthStart)).get(clientId);
-      const spent = spend?.spentByBucket ?? emptyBucketSpend();
+      const spend = await householdFiftyThirtyTwentySpend(env, clientId, monthStart);
+      const spent = spend.spentByBucket;
       const md = setup.fiftyThirtyTwentyData;
       const income = setup.monthlyIncomeCents;
       const targetPct = { needs: md.needs_target_pct, wants: md.wants_target_pct, savings: md.savings_target_pct };
@@ -162,7 +160,7 @@ export async function GET(
             ? Math.round((spent[bucket] / income) * 100)
             : null,
         })),
-        unmappedCount: spend?.unmapped.length ?? 0,
+        unmappedCount: spend.unmapped.length,
       };
     }
     if (setup.budgetMethod === "pay_yourself_first") {
@@ -170,15 +168,14 @@ export async function GET(
       const income = setup.monthlyIncomeCents;
       const prevMonthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1))
         .toISOString().slice(0, 10);
-      const targetMap = new Map([[clientId, md.savings_target_cents]]);
-      const [activityMap, transferMap, prevTransferMap, flagged] = await Promise.all([
-        computePayYourselfFirstActivityForUsers([clientId], env, monthStart),
-        detectSavingsTransferForUsers([clientId], env, monthStart, targetMap),
-        detectSavingsTransferForUsers([clientId], env, prevMonthStart, targetMap),
+      // Household-aware: both spouses' spend counts against the shared
+      // available-to-spend, and either may have made the savings transfer.
+      const [activity, transfer, prevTransfer, flagged] = await Promise.all([
+        householdPayYourselfFirstActivity(env, clientId, monthStart),
+        householdSavingsTransfer(env, clientId, monthStart, md.savings_target_cents),
+        householdSavingsTransfer(env, clientId, prevMonthStart, md.savings_target_cents),
         dbListOpenFlaggedTransactions(env, clientId),
       ]);
-      const activity = activityMap.get(clientId);
-      const transfer = transferMap.get(clientId) ?? { status: "untrackable" as const, detectedDate: null, detectedAmountCents: null };
 
       // Coaching cue (Sprint 6): 60+ days on PYF AND the savings transfer
       // detected 2 months in a row — a good moment to graduate the client
@@ -189,7 +186,7 @@ export async function GET(
         Number.isFinite(setupAgeMs) &&
         setupAgeMs >= 60 * 86_400_000 &&
         transfer.status === "detected" &&
-        prevTransferMap.get(clientId)?.status === "detected";
+        prevTransfer.status === "detected";
 
       body.payYourselfFirst = {
         savingsTargetType:     md.savings_target_type,
@@ -199,7 +196,7 @@ export async function GET(
           ? Math.round((md.savings_target_cents / income) * 100)
           : null,
         availableToSpendCents: md.available_to_spend_cents,
-        spentThisMonthCents:   activity?.spentCents ?? 0,
+        spentThisMonthCents:   activity.spentCents,
         transferStatus:        transfer.status,
         transferDetectedDate:  transfer.detectedDate,
         flaggedTransactions: flagged.map((f) => ({

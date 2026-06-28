@@ -365,8 +365,14 @@ in the linked spec.
     only, best-effort (failure → generic page). New framing wire fields always `.optional()`.
   - **Household shares ONE budget (Gap 2).** Resolve viewer via `getBudgetView`/`getBudgetOwnerId`
     ([lib/budget-methods/household.ts](lib/budget-methods/household.ts)) BEFORE reading setup;
-    partner view = read+categorize (writes under OWNER's user_id); method-defining writes owner-only
-    via `requireBudgetOwner` (403 `owner_only`). Coaches see one card per household.
+    partner view = read+categorize; method-defining writes owner-only via `requireBudgetOwner`
+    (403 `owner_only`). Coaches see one card per household. **Method SPEND is HOUSEHOLD-scoped
+    (2026-06-28):** buckets/rules/setup are the owner's, but spend sums BOTH spouses
+    (`compute*SpendForUsers(scope.userIds)` + a `merge*` helper) so the method dashboards reconcile
+    with the household hero. A mapping ROW is stamped under the TRANSACTION owner's user_id (NOT the
+    owner's) — the lazy mappers + rule/link helpers take a `writerId`/`txnOwnerId` (read rules under
+    owner, ledger under txn owner); manual writes resolve it via `resolveHouseholdTxnOwner`. Goal/debt
+    auto-apply stays owner-scoped (v1). Full detail + invariants: [specs/budget-methods.md](specs/budget-methods.md) §Method SPEND.
   - **Coach default method change does NOT cascade** — only new invites/signups inherit.
   - Method dashboards in `components/dashboard/[method]/`; Workers AI prompts versioned per method
     (one file, never a branching mega-prompt).

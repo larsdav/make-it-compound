@@ -153,8 +153,26 @@ be confused.
   AI sync treats the row as un-confirmed and silently re-categorizes it — the
   exact bug both REST mirrors had (PATCH set only `category_id`; bulk set only
   `ai_confidence`). Clearing a category to null leaves both columns untouched.
-  Note the bulk mirror is **owner-scoped** (`user_id`); household-expanded bulk
-  select is web-only for now.
+  The bulk categorize + exclude mirrors are now **household-scoped** (either
+  member may bulk-edit the other's rows — see the household-sharing invariant
+  below); only the bulk **delete** op stays owner-scoped (`user_id`,
+  `is_manual = 1`).
+- **Household-shared transactions: reads union, METADATA edits shared, delete
+  owner-only — on BOTH platforms (2026-06-28).** The list + single-txn reads
+  expand to `user_id IN (<all household members>)` (`getHouseholdReadScope` +
+  `householdScopeSql`) so the list reconciles with the shared budget; solo users
+  collapse to a single id. A SIBLING member's row carries the optional wire
+  field `transactionSchema.owner` (`{id,name,avatarUrl}`, non-null only for a
+  non-caller row) → a "Shared from X" attribution avatar chip (web row chip +
+  mobile `OwnerChip`). **Category, note, split, and one-off
+  (`excluded_from_rate`) are shared budget metadata: any member may edit them on
+  any member's row** — every single-row + bulk categorize/exclude write scopes
+  its UPDATE to the household (not the caller), and split rows + the nulled
+  parent re-key to the txn OWNER's `user_id` (who the row belongs to), not the
+  editor. **Delete (single + bulk) and manual-row creation stay owner-only**
+  (`user_id = caller`, `is_manual = 1`); the clients hide the delete affordance
+  on a sibling's row. A truly cross-household write matches 0 rows → 404 +
+  `detectUnauthorizedAccess`. Edits are audited under the actor (caller).
 
 ### Search
 - Text search via FTS5; **semantic** search via `bge-base-en-v1.5` + Vectorize

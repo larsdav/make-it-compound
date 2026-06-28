@@ -26,6 +26,7 @@ import { z } from "zod";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { ledgerForUser } from "@/lib/db/ledger";
+import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import { invalidateRecurringCaches } from "@/lib/recurring";
 import { auditAction } from "@/lib/audit";
 import { unauthorized, badRequest, serverError } from "@/lib/api-error";
@@ -68,13 +69,19 @@ export async function POST(req: NextRequest) {
   const env    = await getEnvAsync();
   const ledger = openWriteSession(ledgerForUser(user.id, env));
 
+  // Household edit scope: category + one-off are shared budget metadata, so
+  // either member may set them on the other's rows (matches the web bulk
+  // action + the single-row PATCH). Solo users collapse to `user_id = self`.
+  // Delete stays owner-only (built into dbBulkDelete) and ignores this scope.
+  const scope = await getHouseholdReadScope(user.id, env);
+  const sc = householdScopeSql(scope, "user_id");
+
   try {
     if (data.op === "categorize") {
       // Same shared helper as the `bulkUpdateTransactionCategory` Server Action
       // — it stamps category_source='user' (so a later AI sync won't silently
       // overwrite an explicit user choice) and bumps ai_confidence to 'high'.
-      // Owner-scoped here (user_id) — household-expanded bulk is web-only for now.
-      await dbBulkCategorize(ledger, user.id, data.ids, data.categoryId, "user_id = ?", [user.id]);
+      await dbBulkCategorize(ledger, user.id, data.ids, data.categoryId, sc.whereClause, sc.binds);
       void auditAction({
         userId:       user.id,
         action:       "transaction.bulk_update",
@@ -104,7 +111,7 @@ export async function POST(req: NextRequest) {
       // exclude — same shared helper as the bulkSetExcludedFromRate Server
       // Action (spend rows only). Changes the savings rate + budget judgment,
       // so bust the transaction-derived caches like every other write path.
-      await dbBulkSetExcludedFromRate(ledger, user.id, data.ids, data.excluded);
+      await dbBulkSetExcludedFromRate(ledger, user.id, data.ids, data.excluded, sc.whereClause, sc.binds);
       void auditAction({
         userId:       user.id,
         action:       "transaction.bulk_exclude_from_rate",

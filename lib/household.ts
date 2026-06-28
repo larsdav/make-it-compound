@@ -650,6 +650,66 @@ export async function invalidateHouseholdScopeCache(
   log.info("household_scope_cache_invalidated", { userIds: userIds.length });
 }
 
+/**
+ * Batch "household members for many users" — returns a Map from each input
+ * userId to the full list of user_ids in that user's household (self always
+ * included). Solo users map to `[userId]`. Two D1 reads total (one to resolve
+ * each input user's household_id, one to fan those out to members), chunked
+ * under D1's ~100 bound-param limit — vs N× getHouseholdReadScope calls.
+ *
+ * Use when a cross-user surface must expand a SET of users to their
+ * households at once (e.g. the coach roster aggregating each client's
+ * household spend). For a single user prefer getHouseholdReadScope (KV-cached).
+ */
+export async function getHouseholdMembersForUsers(
+  userIds: string[],
+  env:     CompoundEnv,
+): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>();
+  if (userIds.length === 0) return out;
+
+  const CHUNK = 90;
+  const ids = [...new Set(userIds)];
+
+  // 1) Resolve each input user's household_id.
+  const householdByUser = new Map<string, string | null>();
+  for (let i = 0; i < ids.length; i += CHUNK) {
+    const slice = ids.slice(i, i + CHUNK);
+    const ph = slice.map(() => "?").join(",");
+    const { results } = await env.DB_CORE
+      .prepare(`SELECT id, household_id FROM profiles WHERE id IN (${ph})`)
+      .bind(...slice)
+      .all<{ id: string; household_id: string | null }>();
+    for (const r of results ?? []) householdByUser.set(r.id, r.household_id);
+  }
+
+  // 2) Fan the distinct household_ids out to their members.
+  const membersByHousehold = new Map<string, string[]>();
+  const householdIds = [...new Set([...householdByUser.values()].filter((h): h is string => !!h))];
+  for (let i = 0; i < householdIds.length; i += CHUNK) {
+    const slice = householdIds.slice(i, i + CHUNK);
+    const ph = slice.map(() => "?").join(",");
+    const { results } = await env.DB_CORE
+      .prepare(`SELECT id, household_id FROM profiles WHERE household_id IN (${ph})`)
+      .bind(...slice)
+      .all<{ id: string; household_id: string }>();
+    for (const r of results ?? []) {
+      const list = membersByHousehold.get(r.household_id) ?? [];
+      list.push(r.id);
+      membersByHousehold.set(r.household_id, list);
+    }
+  }
+
+  // 3) Map each requested user → their household members (self always in).
+  for (const uid of ids) {
+    const hid = householdByUser.get(uid) ?? null;
+    const members = hid ? (membersByHousehold.get(hid) ?? []) : [];
+    const list = members.includes(uid) ? [...members] : [...members, uid];
+    out.set(uid, list.length > 0 ? list : [uid]);
+  }
+  return out;
+}
+
 /** Build a `WHERE … IN (?, ?, ?)` clause + bind list from a scope. */
 export function householdScopeSql(
   scope:  HouseholdReadScope,

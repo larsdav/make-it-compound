@@ -85,9 +85,9 @@ interface Props {
    *  inline-edit) only render on transactions owned by this id; the
    *  server gates with the same check. */
   currentUserId: string;
-  /** Display names for other household members. Missing entries fall
-   *  back to "Family member" in the row label. */
-  memberNames?: Record<string, string>;
+  /** Display name + avatar for other household members. Missing entries
+   *  fall back to a generic "Household member" label in the row chip. */
+  memberInfo?: Record<string, { name: string; avatarUrl: string | null }>;
   /** Transaction ids that appear in a status='suggested' transfer_pair.
    *  Surface an inline "Looks like a transfer" hint so the user can
    *  confirm/reject the pair from the suggested-transfers card. */
@@ -124,7 +124,7 @@ function formatDateHeader(iso: string) {
   return d.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
 }
 
-export default function TransactionList({ grouped, dates, allCategories, recurringSet, accounts, activeMonth: _activeMonth, duplicateIds, currentUserId, memberNames = {}, suggestedTransferIds, methodBuckets = {}, methodBucketIds = {}, methodBucketOptions = [], methodKey = null, methodLabel, categoryLinks = {} }: Props) {
+export default function TransactionList({ grouped, dates, allCategories, recurringSet, accounts, activeMonth: _activeMonth, duplicateIds, currentUserId, memberInfo = {}, suggestedTransferIds, methodBuckets = {}, methodBucketIds = {}, methodBucketOptions = [], methodKey = null, methodLabel, categoryLinks = {} }: Props) {
   const router = useRouter();
   // Evaluated on each render so "today" is never stale past midnight.
   const today = new Date().toISOString().split("T")[0]!;
@@ -563,9 +563,9 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
                           ? (id) => setSingleDeleteConfirm(id)
                           : undefined
                       }
-                      ownerLabel={
+                      owner={
                         t.user_id !== currentUserId
-                          ? (memberNames[t.user_id] ?? "Family member")
+                          ? (memberInfo[t.user_id] ?? { name: "Household member", avatarUrl: null })
                           : undefined
                       }
                     />
