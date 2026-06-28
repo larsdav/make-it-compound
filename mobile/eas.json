@@ -9,7 +9,8 @@
       "distribution": "internal",
       "env": {
         "EXPO_PUBLIC_ENV": "development",
-        "EXPO_PUBLIC_API_URL": "https://dev.makeitcompound.com"
+        "EXPO_PUBLIC_API_URL": "https://dev.makeitcompound.com",
+        "EXPO_PUBLIC_TURNSTILE_SITE_KEY": "0x4AAAAAADP_eYkQBV_NnLWY"
       }
     },
     "preview": {
@@ -18,7 +19,8 @@
       "environment": "preview",
       "env": {
         "EXPO_PUBLIC_ENV": "development",
-        "EXPO_PUBLIC_API_URL": "https://dev.makeitcompound.com"
+        "EXPO_PUBLIC_API_URL": "https://dev.makeitcompound.com",
+        "EXPO_PUBLIC_TURNSTILE_SITE_KEY": "0x4AAAAAADP_eYkQBV_NnLWY"
       }
     },
     "production": {

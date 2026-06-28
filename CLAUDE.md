@@ -121,6 +121,22 @@ web-only non-goals: [mobile/docs/web-parity-gaps.md](mobile/docs/web-parity-gaps
   fields mobile reads are `.optional()`** (older app build degrades, not NaN);
   **coach screens never write client data**; **theme-dynamic `colors` — read
   inside render, never snapshot into a module-level constant**.
+- **Mobile auth Turnstile (the 2026-06-28 "iOS couldn't log in" gotcha).** The
+  Supabase project has native CAPTCHA **enabled**, so EVERY `supabase.auth.*`
+  call from mobile MUST carry a real token. Two silent login-breakers, both
+  enforce-in-review: **(1)** `EXPO_PUBLIC_TURNSTILE_SITE_KEY` must be set in
+  **every** EAS build profile in [mobile/eas.json](mobile/eas.json)
+  (`development`/`preview`/`production` — not production-only). A profile missing
+  it renders no widget, sends the `"dev"` sentinel → `captchaToken: undefined` →
+  Supabase rejects `captcha_failed` — now surfaced distinctly on the login
+  screen via `isSupabaseCaptchaError`, NOT the old masked "email and password
+  don't match." **(2)** The WebView widget `baseUrl` is pinned to the
+  **production** origin in `mobile/components/auth/Turnstile.tsx`, NOT
+  `EXPO_PUBLIC_API_URL` — the dev value (`dev.makeitcompound.com`) is behind
+  Cloudflare Access and isn't a Turnstile hostname, so dev/preview builds host
+  the widget on prod and use the prod Supabase project + prod site key.
+  `EXPO_PUBLIC_*` inlines at BUILD time → any key/profile change needs a rebuild
+  (or EAS Update), never just a JS reload.
 
 ## Web ↔ Mobile parity (enforce on every change)
 
@@ -631,7 +647,7 @@ SENTRY_AUTH_TOKEN=                   # BUILD-TIME ONLY — @sentry/nextjs source
 - [x] `wrangler secret put FCM_SERVICE_ACCOUNT_JSON` on the main worker (and on the consumer worker for the winback push complement) — set on all 4 targets (main + consumer, prod + dev) 2026-06-18, from Firebase project `make-it-compound`. Android client wired via `mobile/google-services.json` + `app.json` `android.googleServicesFile` (same project — required for token/sender to match; takes effect only in a fresh native build). iOS still needs the APNs auth key uploaded into the project's Cloud Messaging settings.
 - [ ] Fill in iOS team ID + Android SHA-256 in `public/.well-known/*`
 - [ ] Set `mobile:version:ios` + `mobile:version:android` in KV with real values (the in-app `UpdateGate` kill switch reads these; unset = fail-open, nobody is ever blocked)
-- [ ] Set EAS project env vars (`EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_ANON_KEY`, `EXPO_PUBLIC_SENTRY_DSN`) — `mobile/eas.json` carries only API URL + ENV per profile
+- [ ] Set EAS project env vars (`EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_ANON_KEY`, `EXPO_PUBLIC_SENTRY_DSN`) — `mobile/eas.json` carries API URL + ENV + the `EXPO_PUBLIC_TURNSTILE_SITE_KEY` per build profile (the site key MUST be in **every** profile, not just production — see the Mobile-section Turnstile gotcha)
 - [ ] Verify Universal Links via Apple's CDN validator
 - [ ] Send a test push to a real device to confirm the FCM path
 - [x] Billing is store-safe / login-only (2026-06-24) — the app sells/manages NO subscription in-app and shows no purchase or portal CTA (the subscription-gate Paywall and settings/subscription screen are read-only, pointing users to makeitcompound.com as plain text). No native IAP and no billing API surface on mobile. At review time, confirm no screen links out to checkout/portal; to ever sell in-app, ship native IAP or take Apple's External-Link-Account entitlement / Google's external-offers program first

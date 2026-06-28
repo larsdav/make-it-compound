@@ -6,7 +6,13 @@ import { emailSchema } from "@compound/shared";
 import { supabase } from "../../lib/supabase";
 import { Button, Input, useToast } from "../../components/ui";
 import { Screen, Header } from "../../components/layout";
-import { Turnstile, turnstileEnabled, TURNSTILE_DEV_TOKEN } from "../../components/auth/Turnstile";
+import {
+  Turnstile,
+  turnstileEnabled,
+  TURNSTILE_DEV_TOKEN,
+  CAPTCHA_RETRY_MESSAGE,
+  isSupabaseCaptchaError,
+} from "../../components/auth/Turnstile";
 
 /** Where Supabase sends the magic link back to (deep link → verify screen). */
 const REDIRECT_TO = "compound://auth/verify";
@@ -28,6 +34,8 @@ export default function LoginScreen() {
   const [captchaToken, setCaptchaToken] = useState<string | null>(
     turnstileEnabled ? null : TURNSTILE_DEV_TOKEN,
   );
+  // Bumped to force the widget to re-issue a token after Supabase rejects one.
+  const [captchaReset, setCaptchaReset] = useState(0);
 
   const emailValid = emailSchema.safeParse(email).success;
   // Only forward a REAL token to Supabase — never the "dev" sentinel.
@@ -54,13 +62,26 @@ export default function LoginScreen() {
       } else {
         router.replace("/(app)");
       }
-    } catch {
-      // Same message for wrong-password and unknown-email (anti-enumeration);
-      // not reported to Sentry — failed credentials are routine.
-      toast.show({
-        message: "That email and password don't match. Try again, or use an email link.",
-        variant: "error",
-      });
+    } catch (err) {
+      if (isSupabaseCaptchaError(err)) {
+        // A captcha rejection is NOT a routine credential failure — a token was
+        // sent but Supabase refused it (spent/expired token, or a misconfigured
+        // site key/hostname). Surface it distinctly, report it, and reset the
+        // widget so a fresh token replaces the spent one.
+        Sentry.captureException(err);
+        if (turnstileEnabled) {
+          setCaptchaToken(null);
+          setCaptchaReset((n) => n + 1);
+        }
+        toast.show({ message: CAPTCHA_RETRY_MESSAGE, variant: "error" });
+      } else {
+        // Same message for wrong-password and unknown-email (anti-enumeration);
+        // not reported to Sentry — failed credentials are routine.
+        toast.show({
+          message: "That email and password don't match. Try again, or use an email link.",
+          variant: "error",
+        });
+      }
     } finally {
       setSending(false);
     }
@@ -83,10 +104,20 @@ export default function LoginScreen() {
       router.replace({ pathname: "/(auth)/verify", params: { email } });
     } catch (err) {
       Sentry.captureException(err);
-      toast.show({
-        message: "We couldn't send your sign-in link. Check the address and try again.",
-        variant: "error",
-      });
+      if (isSupabaseCaptchaError(err)) {
+        // Don't mask a captcha rejection as a bad address — surface it and
+        // reset the widget so the next attempt gets a fresh token.
+        if (turnstileEnabled) {
+          setCaptchaToken(null);
+          setCaptchaReset((n) => n + 1);
+        }
+        toast.show({ message: CAPTCHA_RETRY_MESSAGE, variant: "error" });
+      } else {
+        toast.show({
+          message: "We couldn't send your sign-in link. Check the address and try again.",
+          variant: "error",
+        });
+      }
     } finally {
       setSending(false);
     }
@@ -138,6 +169,7 @@ export default function LoginScreen() {
         {turnstileEnabled && (
           <View className="mt-6">
             <Turnstile
+              resetSignal={captchaReset}
               onToken={setCaptchaToken}
               onExpire={() => setCaptchaToken(null)}
               onError={() => {
