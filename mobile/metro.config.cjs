@@ -14,7 +14,7 @@ const { withNativeWind } = require("nativewind/metro");
 // `expo start` is unaffected; EAS injects these in CI, local archives must
 // export them first.
 if (process.env.NODE_ENV === "production") {
-  const REQUIRED = ["EXPO_PUBLIC_SUPABASE_URL", "EXPO_PUBLIC_SUPABASE_ANON_KEY"];
+  const REQUIRED = ["EXPO_PUBLIC_SUPABASE_URL", "EXPO_PUBLIC_SUPABASE_ANON_KEY", "EXPO_PUBLIC_TURNSTILE_SITE_KEY"];
   const missing = REQUIRED.filter((k) => !process.env[k]);
   if (missing.length > 0) {
     throw new Error(
