@@ -5,6 +5,53 @@ parity). This file adds the mobile-local conventions that are easiest to get
 wrong in place. Read [docs/session-handoff.md](docs/session-handoff.md) before
 any substantial mobile work.
 
+## Local production build (when EAS cloud quota is exhausted)
+
+Use a local Xcode archive + `eas submit`. All four `EXPO_PUBLIC_*` vars **must** be exported in the shell before running xcodebuild — they are inlined by Metro at bundle time, not at runtime. Missing vars either crash the app on launch (Supabase throws at module load before Sentry inits — the 2026-06-26 build-45 incident) or silently break auth (Turnstile never renders → `captcha_failed`).
+
+```sh
+# 1. Bump buildNumber in app.json (ios.buildNumber + android.versionCode)
+
+# 2. Export all four required vars
+export EXPO_PUBLIC_SUPABASE_URL="https://vhtgxnhchlbucrkonogx.supabase.co"
+export EXPO_PUBLIC_SUPABASE_ANON_KEY="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZodGd4bmhjaGxidWNya29ub2d4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzg4NTU5NTYsImV4cCI6MjA5NDQzMTk1Nn0.q1jBG273pVngtDXjtbkRLy4T1mlST5x5QL3z4Qc0gGQ"
+export EXPO_PUBLIC_SENTRY_DSN="https://bf927ebe80a9fde25483b56b98f66358@o4511429637767168.ingest.us.sentry.io/4511429641830400"
+export EXPO_PUBLIC_TURNSTILE_SITE_KEY="0x4AAAAAADP_eYkQBV_NnLWY"
+
+# 3. Archive (~15 min first run, ~5 min with warm cache)
+xcodebuild archive \
+  -workspace ios/Compound.xcworkspace \
+  -scheme Compound \
+  -configuration Release \
+  -destination "generic/platform=iOS" \
+  -archivePath ios/build/Compound-<N>.xcarchive \
+  DEVELOPMENT_TEAM=JQNRD4PU7B \
+  CODE_SIGN_STYLE=Automatic \
+  NODE_ENV=production \
+  SENTRY_ALLOW_FAILURE=true
+
+# 4. Patch build number (Xcode caches old value from DerivedData — app.json change alone is not enough)
+/usr/libexec/PlistBuddy -c "Set :CFBundleVersion <N>" \
+  ios/build/Compound-<N>.xcarchive/Products/Applications/Compound.app/Info.plist
+
+# 5. Export IPA
+xcodebuild -exportArchive \
+  -archivePath ios/build/Compound-<N>.xcarchive \
+  -exportPath ios/build/Compound-<N>-export \
+  -exportOptionsPlist ios/build/output/ExportOptions.plist
+
+# 6. Submit to TestFlight (must be logged in: npx eas-cli login)
+npx eas-cli submit --profile production --platform ios \
+  --path ./ios/build/Compound-<N>-export/Compound.ipa --non-interactive
+```
+
+**Required xcodebuild flags — all four are non-negotiable:**
+- `DEVELOPMENT_TEAM=JQNRD4PU7B CODE_SIGN_STYLE=Automatic` — signing fails without these even when Xcode GUI has the team set
+- `SENTRY_ALLOW_FAILURE=true` — sentry-cli wraps the Metro bundle phase and exits non-zero (failing the archive) if `SENTRY_AUTH_TOKEN` is missing, which it always is in local shells
+- `NODE_ENV=production` — required for the metro.config.cjs guard to fire and validate the four required vars
+
+**Metro guard** (`metro.config.cjs`) blocks any production bundle missing `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_ANON_KEY`, or `EXPO_PUBLIC_TURNSTILE_SITE_KEY` — fails at bundle time with a clear error instead of crashing on launch.
+
 ## Toasts & native modals
 
 A RN `<Modal>` paints in a separate native window ON TOP of the app root, so a

@@ -8,6 +8,7 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { rateLimitKv } from "@/lib/rate-limit";
 import { AUTH_RATE_LIMIT_WINDOW_MS } from "@/lib/constants";
 import { accountPasswordSchema } from "@/lib/auth/password-schema";
+import { isPasswordPwned, BREACHED_PASSWORD_MESSAGE } from "@/lib/auth/pwned-password";
 
 /**
  * Set or change the account password (Settings → Security).
@@ -39,6 +40,11 @@ export async function setPasswordAction(input: {
   const parsed = accountPasswordSchema.safeParse(input.password);
   if (!parsed.success) {
     return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid password." };
+  }
+
+  // Reject known-breached passwords (HIBP k-anonymity, fail-open).
+  if (await isPasswordPwned(parsed.data)) {
+    return { ok: false, error: BREACHED_PASSWORD_MESSAGE };
   }
 
   const supabase = await createClient();

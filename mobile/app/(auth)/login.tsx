@@ -204,12 +204,14 @@ export default function LoginScreen() {
             {mode === "link" ? "Use a password instead" : "Email me a link instead"}
           </Button>
         </View>
-        {mode === "password" && (
-          <Text className="mt-3 font-sans text-xs text-muted-foreground text-center">
-            Forgot it? Sign in with an email link, then set a new password in
-            Settings → Security.
-          </Text>
-        )}
+        {/* Passwords are opt-in and only exist AFTER a first magic-link sign-in
+            (set in Settings → Security) — spell that out so a new user doesn't
+            try to sign in with a password they were never able to create. */}
+        <Text className="mt-3 font-sans text-xs text-muted-foreground text-center">
+          {mode === "link"
+            ? "New here? Sign in with an email link first — you can add a password later in Settings → Security."
+            : "No password yet, or forgot it? Sign in with an email link, then set one in Settings → Security."}
+        </Text>
       </View>
     </Screen>
   );
