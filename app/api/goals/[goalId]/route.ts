@@ -170,9 +170,16 @@ export async function PATCH(
   if (sets.length === 0) return NextResponse.json({ ok: true });
   sets.push("updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')");
 
+  // Defense-in-depth ownership guard on the write — the loadAccessible
+  // pre-check above already verified access, but the UPDATE should be
+  // self-contained (matches the DELETE handler below).
   await env.DB_CORE
-    .prepare(`UPDATE goals SET ${sets.join(", ")} WHERE id = ?`)
-    .bind(...vals, goalId)
+    .prepare(
+      `UPDATE goals SET ${sets.join(", ")}
+       WHERE id = ?
+         AND (user_id = ? OR (household_id IS NOT NULL AND household_id = ?))`,
+    )
+    .bind(...vals, goalId, goal.user_id, goal.household_id ?? null)
     .run();
 
   void auditAction({

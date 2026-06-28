@@ -19,6 +19,7 @@ import { Badge, Button, Card, Input, SkeletonRow, useToast } from "@/components/
 import { PasswordRequirements } from "@/components/PasswordRequirements";
 import { passwordMeetsPolicy } from "@compound/shared";
 import { supabase, verifyCurrentPassword } from "@/lib/supabase";
+import { isPasswordPwned, BREACHED_PASSWORD_MESSAGE } from "@/lib/pwned-password";
 import { colors } from "@/constants/colors";
 import { MIN_TOUCH_TARGET } from "@/constants/spacing";
 
@@ -102,6 +103,10 @@ export default function SecuritySettingsScreen() {
           throw new Error("wrong_current_password");
         }
       }
+      // Reject known-breached passwords (HIBP k-anonymity, fail-open).
+      if (await isPasswordPwned(next)) {
+        throw new Error("pwned_password");
+      }
       const { error } = await supabase.auth.updateUser({
         password: next,
         // Stamp that a password now exists — future changes require it.
@@ -116,13 +121,13 @@ export default function SecuritySettingsScreen() {
       void queryClient.invalidateQueries({ queryKey: queryKeys.hasPassword });
     },
     onError: (err) => {
-      toast.show({
-        message:
-          err instanceof Error && err.message === "wrong_current_password"
-            ? "Current password is incorrect."
-            : "Couldn't set the password. Pick a different one and try again.",
-        variant: "error",
-      });
+      const message =
+        err instanceof Error && err.message === "wrong_current_password"
+          ? "Current password is incorrect."
+          : err instanceof Error && err.message === "pwned_password"
+            ? BREACHED_PASSWORD_MESSAGE
+            : "Couldn't set the password. Pick a different one and try again.";
+      toast.show({ message, variant: "error" });
     },
   });
 

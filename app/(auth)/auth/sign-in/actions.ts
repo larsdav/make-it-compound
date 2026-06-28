@@ -9,6 +9,7 @@ import { detectFailedLoginBurst } from "@/lib/anomaly";
 import { AUTH_RATE_LIMIT_WINDOW_MS } from "@/lib/constants";
 import { requestMagicLinkSchema } from "@/schemas/api";
 import { accountPasswordSchema } from "@/lib/auth/password-schema";
+import { isPasswordPwned, BREACHED_PASSWORD_MESSAGE } from "@/lib/auth/pwned-password";
 import { isSupabaseCaptchaError, CAPTCHA_RETRY_MESSAGE } from "@/lib/turnstile";
 import { track } from "@/lib/analytics/track";
 import { subscribeToNewsletter } from "@/lib/marketing/audience";
@@ -176,6 +177,12 @@ export async function signupWithPassword(input: {
   const emailLimit = await rateLimitKv(env.KV_CACHE, `signup:email:${email.toLowerCase()}`, 5, AUTH_RATE_LIMIT_WINDOW_MS);
   if (!emailLimit.allowed) {
     return { error: "Too many requests. Please wait a few minutes and try again." };
+  }
+
+  // Reject known-breached passwords (HIBP k-anonymity, fail-open). After the
+  // rate-limit gates so spam can't make us hammer the range API.
+  if (await isPasswordPwned(parsedPassword.data)) {
+    return { error: BREACHED_PASSWORD_MESSAGE };
   }
 
   // Captcha verified by Supabase native CAPTCHA via options.captchaToken — see

@@ -173,8 +173,8 @@ export default function SignInForm({
           Email me a sign-in link instead
         </button>
         <p className="text-[11px] text-gray-400 text-center leading-relaxed">
-          Forgot your password? Sign in with an email link, then set a new one
-          in Settings → Security.
+          No password yet, or forgot it? Sign in with an email link, then set
+          one in Settings → Security.
         </p>
       </form>
     );
@@ -234,6 +234,13 @@ export default function SignInForm({
       >
         Use a password instead
       </button>
+      {/* Passwords are opt-in and only exist AFTER a first magic-link sign-in
+          (set in Settings → Security) — say so, so a new user doesn't try to
+          sign in with a password they were never able to create. */}
+      <p className="text-[11px] text-gray-400 text-center leading-relaxed">
+        New here? Sign in with an email link first — you can add a password
+        later in Settings → Security.
+      </p>
     </form>
   );
 }

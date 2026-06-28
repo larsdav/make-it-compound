@@ -84,7 +84,11 @@ export default function VerifyScreen() {
       const tokenHash = typeof parsed.queryParams?.["token_hash"] === "string"
         ? parsed.queryParams["token_hash"]
         : null;
-      if (!tokenHash) return;
+      // Defense-in-depth: Supabase is the real validator, but drop an
+      // obviously-malformed token_hash from a crafted deep link before calling
+      // verifyOtp — magic-link hashes are opaque, URL-safe, bounded-length
+      // tokens, so reject anything with whitespace/control chars/markup.
+      if (!tokenHash || !/^[A-Za-z0-9._~+/=-]{20,512}$/.test(tokenHash)) return;
       handled.current = true;
       setVerifying(true);
       try {
