@@ -6,7 +6,7 @@
 
 import type { CompoundEnv } from "@/lib/db/env";
 import { dbGetBudgetSetup } from "@/lib/budget-methods/setup";
-import { computeFiftyThirtyTwentySpendForUsers } from "@/lib/budget-methods/fifty-thirty-twenty/setup";
+import { householdFiftyThirtyTwentySpend } from "@/lib/budget-methods/fifty-thirty-twenty/setup";
 import { fiftyThirtyTwentyTargetCents } from "@/lib/budget-methods/types";
 import { runSessionPrep } from "@/lib/ai/summaries/shared/session-prep-core";
 import { fmtUsd, monthStartUtc } from "@/lib/ai/summaries/shared/prompt-helpers";
@@ -19,11 +19,10 @@ export async function generate(
   args: SessionPrepArgs,
 ): Promise<SessionPrepData | null> {
   const monthStart = monthStartUtc();
-  const [setup, spendMap] = await Promise.all([
+  const [setup, spend] = await Promise.all([
     dbGetBudgetSetup(env.DB_CORE, args.clientId),
-    computeFiftyThirtyTwentySpendForUsers([args.clientId], env, monthStart),
+    householdFiftyThirtyTwentySpend(env, args.clientId, monthStart),
   ]);
-  const spend = spendMap.get(args.clientId);
 
   let setupLines = "  - no budget setup on file";
   if (setup) {
@@ -35,7 +34,7 @@ export async function generate(
       ["savings", md.savings_target_pct],
     ] as const;
     const rows = targets.map(([bucket, pct]) => {
-      const actual = spend?.spentByBucket[bucket] ?? 0;
+      const actual = spend.spentByBucket[bucket];
       const target = fiftyThirtyTwentyTargetCents(income, pct);
       const actualPct = income !== null && income > 0 ? Math.round((actual / income) * 100) : null;
       return `  - ${BUCKET_LABEL[bucket]}: ${fmtUsd(actual)} spent${actualPct !== null ? ` (${actualPct}% of income)` : ""} against a ${pct}% target${target !== null ? ` (${fmtUsd(target)})` : ""}`;

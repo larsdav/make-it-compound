@@ -13,8 +13,8 @@
 import type { CompoundEnv } from "@/lib/db/env";
 import { dbGetBudgetSetup, type BudgetSetupRow } from "@/lib/budget-methods/setup";
 import {
-  computePayYourselfFirstActivityForUsers,
-  detectSavingsTransferForUsers,
+  householdPayYourselfFirstActivity,
+  householdSavingsTransfer,
   dbListOpenFlaggedTransactions,
   type OpenFlaggedTransaction,
   type PayYourselfFirstMonthActivity,
@@ -37,20 +37,14 @@ export async function loadPyfContext(
   const setup = await dbGetBudgetSetup(env.DB_CORE, userId);
   if (!setup || setup.budgetMethod !== "pay_yourself_first") return null;
 
-  const [activityMap, transferMap, flagged] = await Promise.all([
-    computePayYourselfFirstActivityForUsers([userId], env, monthStart),
-    detectSavingsTransferForUsers(
-      [userId], env, monthStart,
-      new Map([[userId, setup.payYourselfFirstData.savings_target_cents]]),
-    ),
+  // Household-aware: both spouses' spend + flags, and either may have made the
+  // savings transfer against the shared target.
+  const [activity, transfer, flagged] = await Promise.all([
+    householdPayYourselfFirstActivity(env, userId, monthStart),
+    householdSavingsTransfer(env, userId, monthStart, setup.payYourselfFirstData.savings_target_cents),
     dbListOpenFlaggedTransactions(env, userId),
   ]);
-  return {
-    setup,
-    activity: activityMap.get(userId) ?? { spentCents: 0, transactions: [], flaggedCount: 0 },
-    transfer: transferMap.get(userId) ?? { status: "untrackable", detectedDate: null, detectedAmountCents: null },
-    flagged,
-  };
+  return { setup, activity, transfer, flagged };
 }
 
 export function transferLine(transfer: SavingsTransferDetection, targetUsd: string): string {

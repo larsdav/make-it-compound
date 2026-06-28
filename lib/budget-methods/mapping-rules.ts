@@ -106,16 +106,18 @@ interface TxnKeyRow {
   counterparty_entity_id: string | null;
 }
 
-/** Entity ids for a set of the owner's transactions — the *TxnLite shapes the
- *  mapUnmapped* callers hold only carry merchant/amount. */
+/** Entity ids for a set of transactions — the *TxnLite shapes the mapUnmapped*
+ *  callers hold only carry merchant/amount. `txnOwnerId` is the user the
+ *  transactions belong to (a household partner when their own-account spend is
+ *  being mapped into the owner's buckets), NOT the rule owner. */
 async function fetchTxnKeyFields(
   env: CompoundEnv,
-  ownerId: string,
+  txnOwnerId: string,
   txnIds: string[],
 ): Promise<Map<string, TxnKeyRow>> {
   const out = new Map<string, TxnKeyRow>();
   if (txnIds.length === 0) return out;
-  const ledger = ledgerForUser(ownerId, env);
+  const ledger = ledgerForUser(txnOwnerId, env);
   for (const ids of chunk(txnIds, IN_CHUNK)) {
     const ph = ids.map(() => "?").join(",");
     const { results } = await ledger
@@ -124,7 +126,7 @@ async function fetchTxnKeyFields(
                 merchant_entity_id, counterparty_entity_id
          FROM transactions WHERE user_id = ? AND id IN (${ph})`,
       )
-      .bind(ownerId, ...ids)
+      .bind(txnOwnerId, ...ids)
       .all<TxnKeyRow>();
     for (const r of results ?? []) out.set(r.id, r);
   }
@@ -149,12 +151,16 @@ export async function applyMappingRules(
   method: MappingRuleMethod,
   unmapped: Array<{ id: string; merchant: string; amountCents: number }>,
   validTargetIds: ReadonlySet<string>,
+  /** The user the transactions belong to — defaults to the rule owner, but is
+   *  the partner's id when their own-account spend is mapped into the owner's
+   *  buckets. Rules stay owner-keyed; only the ledger read uses this. */
+  txnOwnerId: string = ownerId,
 ): Promise<MappingRuleMatch[]> {
   if (unmapped.length === 0 || validTargetIds.size === 0) return [];
   try {
     const rules = await dbLoadMappingRules(env.DB_CORE, ownerId, method);
     if (rules.length === 0) return [];
-    const keyFields = await fetchTxnKeyFields(env, ownerId, unmapped.map((t) => t.id));
+    const keyFields = await fetchTxnKeyFields(env, txnOwnerId, unmapped.map((t) => t.id));
 
     const matches: MappingRuleMatch[] = [];
     for (const t of unmapped) {
@@ -201,15 +207,21 @@ export async function dbLearnMappingRuleAndBackApply(
   ownerId: string,
   method: MappingRuleMethod,
   src: MappingRuleLearnSource,
+  /** The user the assigned transaction belongs to — the partner when they
+   *  categorize their own-account spend. The learned rule stays owner-keyed
+   *  (shared household learning); the source-txn read + back-apply scan use
+   *  this so the back-apply hits the assigner's OWN current-month charges, and
+   *  the caller writes those rows under this same id. Defaults to the owner. */
+  txnOwnerId: string = ownerId,
 ): Promise<MappingRuleMatch[]> {
-  const ledger = ledgerForUser(ownerId, env);
+  const ledger = ledgerForUser(txnOwnerId, env);
   const txn = await ledger
     .prepare(
       `SELECT id, COALESCE(merchant_name, name) AS merchant, amount_cents,
               merchant_entity_id, counterparty_entity_id
        FROM transactions WHERE user_id = ? AND id = ? LIMIT 1`,
     )
-    .bind(ownerId, src.transactionId)
+    .bind(txnOwnerId, src.transactionId)
     .first<TxnKeyRow>();
   if (!txn) return [];
 
@@ -289,8 +301,8 @@ export async function dbLearnMappingRuleAndBackApply(
   if (useEntityKey) {
     const cpClause = txn.counterparty_entity_id ? "AND counterparty_entity_id = ?" : "";
     const binds = txn.counterparty_entity_id
-      ? [ownerId, src.transactionId, monthStart, entityId, txn.counterparty_entity_id]
-      : [ownerId, src.transactionId, monthStart, entityId];
+      ? [txnOwnerId, src.transactionId, monthStart, entityId, txn.counterparty_entity_id]
+      : [txnOwnerId, src.transactionId, monthStart, entityId];
     const { results } = await ledger
       .prepare(
         `SELECT id FROM transactions
@@ -304,8 +316,8 @@ export async function dbLearnMappingRuleAndBackApply(
     const likePattern = `%${normalizedKey}%`;
     const amountClause = ruleAmount !== null ? "AND amount_cents = ?" : "";
     const binds = ruleAmount !== null
-      ? [ownerId, src.transactionId, monthStart, ruleAmount, likePattern, likePattern]
-      : [ownerId, src.transactionId, monthStart, likePattern, likePattern];
+      ? [txnOwnerId, src.transactionId, monthStart, ruleAmount, likePattern, likePattern]
+      : [txnOwnerId, src.transactionId, monthStart, likePattern, likePattern];
     const { results } = await ledger
       .prepare(
         `SELECT id FROM transactions

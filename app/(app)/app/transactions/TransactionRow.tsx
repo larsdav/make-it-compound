@@ -81,10 +81,10 @@ interface Props {
   isSuggestedTransfer?: boolean;
   onDelete?: (id: string) => void;
   /** When present, this row belongs to another household member —
-   *  show a "shared from X" badge AND disable inline edits. The
+   *  show an attribution avatar chip AND disable inline edits. The
    *  caller (TransactionList) already gates onDelete; this prop
    *  also gates the category dropdown and notes input. */
-  ownerLabel?: string;
+  owner?: { name: string; avatarUrl: string | null };
   /** Method-aware bucket chip: the bucket/category this row is assigned to
    *  under the viewer's budget method (zero-based category, 50/30/20
    *  bucket, custom bucket). Null = unmapped or method without mappings. */
@@ -123,9 +123,22 @@ export function makeSplitRows(amountCents: number): SplitInput[] {
   ];
 }
 
-export default function TransactionRow({ transaction: t, allCategories, isRecurring, isDuplicate, isSuggestedTransfer, onDelete, ownerLabel, methodBucket, methodBucketId, methodBucketOptions = [], methodKey = null, methodLabel, categoryLinks = {} }: Props) {
-  // Read-only mode for rows shared from another household member.
-  const readOnly = ownerLabel != null;
+/** Up-to-two-letter initials for the household-member attribution chip's
+ *  avatar fallback (first + last word). "Household member" → "HM". */
+function ownerInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "?";
+  if (parts.length === 1) return parts[0]!.slice(0, 2).toUpperCase();
+  return (parts[0]![0]! + parts[parts.length - 1]![0]!).toUpperCase();
+}
+
+export default function TransactionRow({ transaction: t, allCategories, isRecurring, isDuplicate, isSuggestedTransfer, onDelete, owner, methodBucket, methodBucketId, methodBucketOptions = [], methodKey = null, methodLabel, categoryLinks = {} }: Props) {
+  // Household members may now edit each other's transaction METADATA (category,
+  // note, split, one-off) — the server authorizes household-wide. The `owner`
+  // chip still shows whose row it is; it no longer locks editing. Only delete
+  // stays owner-only, gated separately via `onDelete` (passed by the list only
+  // for the caller's own manual rows).
+  const readOnly = false;
   const router = useRouter();
   const [expanded, setExpanded] = useState(false);
   const [categoryId, setCategoryId] = useState(t.category_id ?? "");
@@ -145,9 +158,8 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
 
   // Low-confidence affordance: AI was unsure about this row's category.
   // Surface a subtle prompt so the user can confirm or fix in one tap.
-  // Suppressed for read-only rows (household member's transaction) and
-  // for rows the user has already touched (saving === true means they
-  // just confirmed, and ai_confidence is bumped to 'high' server-side
+  // Suppressed for rows the user has already touched (saving === true means
+  // they just confirmed, and ai_confidence is bumped to 'high' server-side
   // on any manual update so this re-evaluates correctly on refresh).
   const showLowConfidence = !readOnly
     && t.ai_confidence === "low"
@@ -157,7 +169,6 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
   // Medium-confidence AI guesses surface as a "confirm this rule?" pill.
   // One tap promotes the silent AI categorization into an explicit
   // user-confirmed rule that future syncs lock in. Doesn't fire when:
-  //   - the row is read-only (shared from another household member)
   //   - the user already explicitly set the category (ai_confidence='high')
   //   - the row was rule-matched (also 'high')
   //   - no category is assigned (nothing to confirm)
@@ -475,12 +486,31 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
                 merchant={displayName(t)}
               />
             )}
-            {ownerLabel && (
+            {owner && (
               <span
-                className="text-xs font-medium px-1.5 py-0.5 rounded-md bg-stone-100 dark:bg-ink-750 text-gray-600 dark:text-ink-50/80"
-                title="Shared from another household member — read-only for you"
+                className="inline-flex items-center gap-1 text-xs font-medium pl-0.5 pr-1.5 py-0.5 rounded-full bg-stone-100 dark:bg-ink-750 text-gray-600 dark:text-ink-50/80"
+                title={`Shared from ${owner.name} — read-only for you`}
               >
-                {ownerLabel}
+                {owner.avatarUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={owner.avatarUrl}
+                    alt=""
+                    width={16}
+                    height={16}
+                    className="w-4 h-4 rounded-full object-cover bg-stone-200 dark:bg-ink-700"
+                    loading="lazy"
+                    decoding="async"
+                  />
+                ) : (
+                  <span
+                    aria-hidden="true"
+                    className="w-4 h-4 rounded-full bg-brand-green dark:bg-pine-deep text-white text-[8px] font-bold flex items-center justify-center"
+                  >
+                    {ownerInitials(owner.name)}
+                  </span>
+                )}
+                <span>{owner.name}</span>
               </span>
             )}
             {/* One consolidated "needs review" pill instead of up to four
@@ -615,7 +645,7 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
               onBlur={handleNotesSave}
               onKeyDown={e => { if (e.key === "Enter") { e.currentTarget.blur(); } }}
               disabled={saving || readOnly}
-              placeholder={readOnly ? "Read-only — owned by another household member" : "Add a note…"}
+              placeholder="Add a note…"
             />
           </div>
           {saving && <p className="text-xs text-gray-500 dark:text-ink-50/65">Saving…</p>}

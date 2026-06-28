@@ -17,6 +17,7 @@ import {
   transferExclusionClause,
 } from "@/lib/categories/system";
 import { buildClientBudgetSummaries } from "@/lib/budget-methods/coach-summary";
+import { getHouseholdMembersForUsers } from "@/lib/household";
 import type { CoachClientResponse } from "@/schemas/api/responses";
 
 /** D1 caps bound params at 100 — keep each IN(...) chunk small enough that
@@ -66,7 +67,15 @@ export async function buildCoachRoster(coachId: string): Promise<CoachRoster> {
 
   await Promise.all(chunk(customerIds, CHUNK).map(async (ids) => {
     const ph = ids.map(() => "?").join(",");
-    const excludedCatIds = await getCashflowExcludedCategoryIdsForUsers(ids, env);
+    // Household expansion (Gap 2): the "spent this month" figure spans each
+    // client's household so it matches what the client sees on their own
+    // dashboard. Households cap at 2 members, so ≤2× the chunk → ids + month +
+    // ~3 system-category ids per member stays under D1's 100-param ceiling.
+    const membersByClient = await getHouseholdMembersForUsers(ids, env);
+    const householdOf = (uid: string): string[] => membersByClient.get(uid) ?? [uid];
+    const expandedIds = [...new Set(ids.flatMap(householdOf))];
+    const expandedPh = expandedIds.map(() => "?").join(",");
+    const excludedCatIds = await getCashflowExcludedCategoryIdsForUsers(expandedIds, env);
     const cashExcl = transferExclusionClause(excludedCatIds);
 
     const [plaid, budgets, spend, activity, plans, notes] = await Promise.all([
@@ -84,13 +93,13 @@ export async function buildCoachRoster(coachId: string): Promise<CoachRoster> {
       // Cross-tenant roster read routed via the chunk's first client's store —
       // same routing the web coach dashboard uses (correct under Postgres
       // co-location; per-user D1 sharding would need per-client fan-out).
-      ledgerForUser(ids[0]!, env)
+      ledgerForUser(expandedIds[0]!, env)
         .prepare(
           `SELECT user_id, COALESCE(SUM(amount_cents),0) AS spent FROM transactions
-           WHERE user_id IN (${ph}) AND date >= ? AND amount_cents > 0${cashExcl.sql}
+           WHERE user_id IN (${expandedPh}) AND date >= ? AND amount_cents > 0${cashExcl.sql}
            GROUP BY user_id`,
         )
-        .bind(...ids, monthStart, ...cashExcl.binds)
+        .bind(...expandedIds, monthStart, ...cashExcl.binds)
         .all<{ user_id: string; spent: number }>(),
       env.DB_CORE
         .prepare(`SELECT id, last_active_at, household_id FROM profiles WHERE id IN (${ph})`)
@@ -112,7 +121,13 @@ export async function buildCoachRoster(coachId: string): Promise<CoachRoster> {
 
     for (const r of plaid.results ?? []) plaidByUser.set(r.user_id, r.status);
     for (const r of budgets.results ?? []) budgetedByUser.set(r.user_id, r.budgeted);
-    for (const r of spend.results ?? []) spentByUser.set(r.user_id, r.spent);
+    // Attribute each household member's spend back to the client (owner) card so
+    // the roster's "spent" matches the client's household-scoped dashboard.
+    const memberSpend = new Map<string, number>();
+    for (const r of spend.results ?? []) memberSpend.set(r.user_id, r.spent);
+    for (const cid of ids) {
+      spentByUser.set(cid, householdOf(cid).reduce((s, m) => s + (memberSpend.get(m) ?? 0), 0));
+    }
     for (const r of activity.results ?? []) {
       activityByUser.set(r.id, r.last_active_at);
       if (r.household_id) householdByUser.set(r.id, r.household_id);

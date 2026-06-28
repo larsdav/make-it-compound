@@ -180,17 +180,23 @@ export async function mapTransactionsToEnvelopes(
  */
 export async function mapUnmappedTransactions(
   env: CompoundEnv,
-  userId: string,
+  ownerId: string,
   unmapped: EnvelopeTxnLite[],
+  /** The user the transactions belong to — a household partner when their
+   *  own-account spend is mapped into the OWNER's envelopes. Envelopes,
+   *  rules/links, abstain list and goal/debt auto-apply stay owner-keyed; the
+   *  mapping ROW, the AI opt-out check and the embedding namespace use writerId.
+   *  Defaults to the owner. */
+  writerId: string = ownerId,
 ): Promise<number> {
   if (unmapped.length === 0) return 0;
-  const envelopes = await dbListEnvelopes(env.DB_CORE, userId);
+  const envelopes = await dbListEnvelopes(env.DB_CORE, ownerId);
   if (envelopes.length === 0) return 0;
 
   // Everything-stores (Amazon, eBay, …) and any merchant the user marked
   // "never auto-categorize" (migration 0105) are left for manual per-order
   // assignment — never sent to rules/links/AI. They stay in the review queue.
-  const { autoMappable } = await partitionAbstained(env, userId, unmapped);
+  const { autoMappable } = await partitionAbstained(env, ownerId, unmapped);
   if (autoMappable.length === 0) return 0;
   unmapped = autoMappable;
 
@@ -198,23 +204,23 @@ export async function mapUnmappedTransactions(
   // user's own past assignments. No model involved, so this runs even for
   // AI-opted-out users; only the remainder goes to the AI batch.
   const validTargets = new Set(envelopes.map((e) => e.id));
-  const ruleMatches = await applyMappingRules(env, userId, "envelope", unmapped, validTargets);
+  const ruleMatches = await applyMappingRules(env, ownerId, "envelope", unmapped, validTargets, writerId);
   // Category links (migration 0098) — general where merchant rules are
   // specific, so they only claim what rules left over. Still deterministic,
   // still no model involved.
   const ruleMappedIds = new Set(ruleMatches.map((m) => m.transactionId));
   const linkMatches = await applyCategoryLinks(
-    env, userId, "envelope", unmapped.filter((t) => !ruleMappedIds.has(t.id)), validTargets,
+    env, ownerId, "envelope", unmapped.filter((t) => !ruleMappedIds.has(t.id)), validTargets, writerId,
   );
   const deterministic = [...ruleMatches, ...linkMatches];
   await dbInsertAiEnvelopeMappings(
-    env.DB_CORE, userId,
+    env.DB_CORE, writerId,
     deterministic.map((m) => ({ transactionId: m.transactionId, envelopeId: m.targetId })),
     "rule",
   );
   for (const _m of deterministic) {
     trackEvent(env, "envelope.transaction_categorized", {
-      user_id: userId, source: "rule", confidence: null,
+      user_id: writerId, source: "rule", confidence: null,
     });
   }
   for (const m of linkMatches) ruleMappedIds.add(m.transactionId);
@@ -222,7 +228,7 @@ export async function mapUnmappedTransactions(
 
   // AI opt-out (Privacy Policy §9) — transactions stay unmapped for manual review.
   const inserts: Array<{ transactionId: string; envelopeId: string }> = [];
-  if (remaining.length > 0 && !(await isAiOptedOut(userId, env))) {
+  if (remaining.length > 0 && !(await isAiOptedOut(writerId, env))) {
     const { results: mapped, aiRan, stats } = await mapTransactionsToEnvelopes(
       env,
       remaining.map((t) => ({ id: t.id, merchant: t.merchant, amountCents: t.amountCents })),
@@ -248,7 +254,7 @@ export async function mapUnmappedTransactions(
       rejected >= Math.ceil(stats.attempted / 2)
     ) {
       log.error("ai_confidence_degradation", {
-        userId,
+        userId: writerId,
         attempted: stats.attempted,
         rejected,
         none: stats.none,
@@ -259,11 +265,11 @@ export async function mapUnmappedTransactions(
         fingerprint: ["ai_confidence_degradation", "envelope"],
       });
     }
-    await dbInsertAiEnvelopeMappings(env.DB_CORE, userId, inserts);
+    await dbInsertAiEnvelopeMappings(env.DB_CORE, writerId, inserts);
     for (const [, r] of mapped) {
       if (!r.envelopeId) continue;
       trackEvent(env, "envelope.transaction_categorized", {
-        user_id: userId, source: "ai", confidence: r.confidence,
+        user_id: writerId, source: "ai", confidence: r.confidence,
       });
     }
   }
@@ -271,7 +277,9 @@ export async function mapUnmappedTransactions(
   // Bucket→target links (migration 0099): every mapping written above was
   // for a previously-UNMAPPED transaction → apply-only, no reversals.
   // Best-effort inside the helper; zero overhead when the user has no links.
-  await applyBucketLinksForNewMappings(env, env.DB_CORE, userId, "envelope", [
+  // Stays owner-keyed (targets are the owner's; applyBucketLink reads the txn
+  // under the owner) → no-ops for a partner's own transactions in v1.
+  await applyBucketLinksForNewMappings(env, env.DB_CORE, ownerId, "envelope", [
     ...deterministic.map((m) => ({ transactionId: m.transactionId, bucketId: m.targetId })),
     ...inserts.map((i) => ({ transactionId: i.transactionId, bucketId: i.envelopeId })),
   ]);
@@ -279,10 +287,11 @@ export async function mapUnmappedTransactions(
   const writtenIds = [...ruleMappedIds, ...inserts.map((i) => i.transactionId)];
   if (writtenIds.length > 0) {
     // Re-stamp semantic-search metadata for the newly mapped rows
-    // (best-effort — never blocks the mapping pass).
+    // (best-effort — never blocks the mapping pass). Embeddings are per-user
+    // namespaced → use the transaction owner.
     void import("@/lib/budget-methods/mapping")
       .then(({ refreshTransactionEmbeddings }) =>
-        refreshTransactionEmbeddings(env, userId, writtenIds))
+        refreshTransactionEmbeddings(env, writerId, writtenIds))
       .catch(() => { /* covered by the nightly backfill */ });
   }
   return writtenIds.length;

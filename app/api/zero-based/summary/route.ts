@@ -19,9 +19,11 @@ import { jsonPrivate } from "@/lib/http-cache";
 import { logger } from "@/lib/log";
 import { dbGetBudgetSetup } from "@/lib/budget-methods/setup";
 import { getBudgetOwnerId } from "@/lib/budget-methods/household";
+import { getHouseholdReadScope } from "@/lib/household";
 import {
-  computeIncomeReceivedForUser,
+  computeIncomeReceivedForUsers,
   computeZeroBasedSpendForUsers,
+  mergeZeroBasedSpend,
   dbListZeroBasedCategories,
 } from "@/lib/budget-methods/zero-based/setup";
 import { mapUnmappedTransactions } from "@/lib/budget-methods/zero-based/categorize";
@@ -36,23 +38,29 @@ export async function GET(req: NextRequest) {
 
   try {
     const env = await getEnvAsync();
-    // Household partner view (Gap 2): the whole summary — setup, categories,
-    // spend, mappings, income — is the BUDGET OWNER's. Solo users/owners
-    // resolve to themselves.
-    const budgetOwnerId = await getBudgetOwnerId(env, user.id);
+    // Household partner view (Gap 2): setup, categories, goal/debt links and the
+    // bucket structure are the BUDGET OWNER's. SPEND + income, however, span the
+    // whole household — both spouses' own-account transactions count toward the
+    // shared buckets (each member's transactions are mapped into the owner's
+    // buckets, stamped under that member). Solo users/owners resolve to a
+    // single-member scope, so this is byte-identical to before for them.
+    const [budgetOwnerId, scope] = await Promise.all([
+      getBudgetOwnerId(env, user.id),
+      getHouseholdReadScope(user.id, env),
+    ]);
 
     const now = new Date();
     const monthStart = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}-01`;
 
-    // Everything after the owner id is independent — fan out in one round
-    // trip instead of five serialized awaits (this route backs the
-    // self-fetching dashboard component, so its latency IS the dashboard's
-    // perceived completion time). The no-setup 404 just wastes the others.
+    // Everything after the ids is independent — fan out in one round trip
+    // instead of serialized awaits (this route backs the self-fetching
+    // dashboard component, so its latency IS the dashboard's perceived
+    // completion time). The no-setup 404 just wastes the others.
     const [setup, categories, spendMap, incomeReceivedCents, linkedTargets] = await Promise.all([
       dbGetBudgetSetup(env.DB_CORE, budgetOwnerId),
       dbListZeroBasedCategories(env.DB_CORE, budgetOwnerId),
-      computeZeroBasedSpendForUsers([budgetOwnerId], env, monthStart),
-      computeIncomeReceivedForUser(budgetOwnerId, env, monthStart),
+      computeZeroBasedSpendForUsers(scope.userIds, env, monthStart),
+      computeIncomeReceivedForUsers(scope.userIds, env, monthStart),
       // Goal/debt links (migration 0099) — name-joined for the linked chip.
       dbListActiveLinksWithTargetNames(env.DB_CORE, budgetOwnerId, "zero_based"),
     ]);
@@ -69,20 +77,27 @@ export async function GET(req: NextRequest) {
         userId: budgetOwnerId,
       });
     }
-    let spend = spendMap.get(budgetOwnerId)
-      ?? { spentByCategory: new Map<string, number>(), unmapped: [], sourceByTxn: new Map() };
 
-    // Lazy AI pass over whatever is still unmapped, then re-aggregate.
+    // Lazy AI pass over each member's still-unmapped spend (mapped into the
+    // OWNER's buckets, stamped under the member), then re-aggregate + merge.
     const skipMapping = req.nextUrl.searchParams.get("map") === "0";
-    if (!skipMapping && spend.unmapped.length > 0) {
-      const written = await mapUnmappedTransactions(env, budgetOwnerId, spend.unmapped).catch((err) => {
-        log.error("ai_mapping_failed", { userId: user.id, err });
-        return 0;
-      });
-      if (written > 0) {
-        spend = (await computeZeroBasedSpendForUsers([budgetOwnerId], env, monthStart)).get(budgetOwnerId) ?? spend;
+    let finalSpendMap = spendMap;
+    if (!skipMapping) {
+      const writes = await Promise.all(
+        [...spendMap.entries()].map(([uid, s]) =>
+          s.unmapped.length === 0
+            ? Promise.resolve(0)
+            : mapUnmappedTransactions(env, budgetOwnerId, s.unmapped, uid).catch((err) => {
+                log.error("ai_mapping_failed", { userId: user.id, writerId: uid, err });
+                return 0;
+              }),
+        ),
+      );
+      if (writes.some((n) => n > 0)) {
+        finalSpendMap = await computeZeroBasedSpendForUsers(scope.userIds, env, monthStart);
       }
     }
+    const spend = mergeZeroBasedSpend([...finalSpendMap.values()]);
 
     const incomeAssignedCents = categories.reduce((sum, c) => sum + c.monthlyBudgetCents, 0);
 

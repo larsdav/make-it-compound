@@ -11,11 +11,13 @@
  */
 
 import type { CompoundEnv } from "@/lib/db/env";
+import { getHouseholdReadScope } from "@/lib/household";
 import { dbGetBudgetSetup, type BudgetSetupRow } from "@/lib/budget-methods/setup";
 import { dbListBuckets } from "@/lib/budget-methods/custom/templates";
 import {
   bucketsWithLiveColors,
   computeCustomSpendForUsers,
+  mergeCustomMonthSpend,
   dbGetBucketTargets,
   dbGetCustomClientSetup,
   effectiveTargetCents,
@@ -50,29 +52,57 @@ export interface CustomMonthSummary {
   staleBucketCount: number;
 }
 
-/** Null when the user isn't on a (started) custom setup. */
+/**
+ * Null when the user isn't on a (started) custom setup.
+ *
+ * Household partner view (Gap 2): `userId` is the BUDGET OWNER — the setup,
+ * snapshot, targets and live template are theirs. SPEND, however, spans the
+ * whole household: both spouses' own-account transactions are summed into the
+ * owner's shared buckets (each member's transactions are mapped under that
+ * member, referencing the owner's snapshot bucket ids). Solo users/owners
+ * resolve to a single-member scope, so this is unchanged for them.
+ *
+ * `opts.mapUnmapped` runs the lazy Workers-AI pass over each member's still-
+ * unmapped current-month spend (into the owner's snapshot buckets, stamped
+ * under the member) before aggregating — the consumer dashboard route passes
+ * it; coach/AI callers omit it (read-only).
+ */
 export async function buildCustomMonthSummary(
   env: CompoundEnv,
   userId: string,
   monthStart: string,
+  opts?: { mapUnmapped?: boolean },
 ): Promise<CustomMonthSummary | null> {
-  // Spend + targets only need the userId — fan them out with the setup reads
-  // so the only second-stage read is the live-bucket list (needs templateId).
+  const scope = await getHouseholdReadScope(userId, env);
+  // Spend + targets — fan them out with the setup reads so the only
+  // second-stage read is the live-bucket list (needs templateId).
   const [setup, clientSetup, targets, spendMap] = await Promise.all([
     dbGetBudgetSetup(env.DB_CORE, userId),
     dbGetCustomClientSetup(env.DB_CORE, userId),
     dbGetBucketTargets(env.DB_CORE, userId),
-    computeCustomSpendForUsers([userId], env, monthStart),
+    computeCustomSpendForUsers(scope.userIds, env, monthStart),
   ]);
   if (!setup || setup.budgetMethod !== "custom" || !clientSetup) return null;
 
+  // Optional lazy AI pass: map each member's still-unmapped spend into the
+  // owner's snapshot buckets (stamped under that member), then re-aggregate.
+  let finalSpendMap = spendMap;
+  if (opts?.mapUnmapped) {
+    const { mapUnmappedToCustomBuckets } = await import("@/lib/budget-methods/custom/categorize");
+    const writes = await Promise.all(
+      [...spendMap.entries()].map(([uid, s]) =>
+        s.unmapped.length === 0
+          ? Promise.resolve(0)
+          : mapUnmappedToCustomBuckets(env, userId, s.unmapped, "ai", uid).catch(() => 0),
+      ),
+    );
+    if (writes.some((n) => n > 0)) {
+      finalSpendMap = await computeCustomSpendForUsers(scope.userIds, env, monthStart);
+    }
+  }
+  const spend = mergeCustomMonthSpend([...finalSpendMap.values()]);
+
   const liveBuckets = await dbListBuckets(env.DB_CORE, clientSetup.templateId);
-  const spend = spendMap.get(userId) ?? {
-    spentByBucket: new Map<string, number>(),
-    countByBucket: new Map<string, number>(),
-    transactions:  [],
-    unmapped:      [],
-  };
 
   const snapshotBuckets = bucketsWithLiveColors(clientSetup.snapshot, liveBuckets)
     .sort((a, b) => Number(a.archived) - Number(b.archived) || a.sort_order - b.sort_order);

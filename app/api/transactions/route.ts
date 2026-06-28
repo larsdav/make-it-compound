@@ -32,6 +32,8 @@ import { logger } from "@/lib/log";
 import type { TransactionsResponse } from "@/schemas/api/responses";
 import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
 import { ledgerForUser } from "@/lib/db/ledger";
+import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
+import { r2Url } from "@/lib/r2-public-url";
 import { invalidateRecurringCaches } from "@/lib/recurring";
 import { getMethodPageContext, framedMethod } from "@/lib/budget-methods/page-context";
 import { resolveTransactionMappings, type TransactionMapping } from "@/lib/budget-methods/mapping";
@@ -70,6 +72,7 @@ const querySchema = z.object({
 
 interface TransactionRow {
   id:           string;
+  user_id:      string;
   date:         string;
   merchant_name: string | null;
   name:         string;
@@ -94,10 +97,21 @@ export async function GET(req: NextRequest) {
 
   const { limit, cursor, from, to, account_id, category_id, q } = parsed.data;
 
-  // Build WHERE clauses dynamically. user_id ALWAYS first (composite index
-  // is leading on it). All other filters are AND-combined.
-  const wheres: string[] = ["user_id = ?"];
-  const params: unknown[] = [user.id];
+  const env = await getEnvAsync();
+
+  // Household read scope: a member sees the WHOLE household's transactions
+  // (web parity — the shared budget aggregates across members, so the list
+  // must too). Solo users get `userIds = [self]`, which collapses to the old
+  // single-user query. Reads union across member ids; mutations stay per-user
+  // (gated below + server-side).
+  const scope = await getHouseholdReadScope(user.id, env);
+  const txnScope = householdScopeSql(scope, "user_id");
+
+  // Build WHERE clauses dynamically. The household scope (user_id IN (...))
+  // leads — the composite index (user_id, date DESC, id DESC) still drives
+  // it. All other filters are AND-combined.
+  const wheres: string[] = [txnScope.whereClause];
+  const params: unknown[] = [...txnScope.binds];
 
   if (from) { wheres.push("date >= ?"); params.push(from); }
   if (to)   { wheres.push("date <= ?"); params.push(to); }
@@ -113,13 +127,15 @@ export async function GET(req: NextRequest) {
     // category filters — SQLite can only use one index per table, so the
     // composite (user_id, date DESC, id DESC) was previously beating any
     // hope of LIKE acceleration. Subquery returns the matching ids; the
-    // outer composite index still drives ordering + pagination.
+    // outer composite index still drives ordering + pagination. Scoped to
+    // the same household member set as the main query.
     const ftsQuery = toFtsPrefixQuery(q);
     if (ftsQuery) {
+      const ftsScope = householdScopeSql(scope, "user_id");
       wheres.push(
-        "id IN (SELECT transaction_id FROM transactions_fts WHERE user_id = ? AND transactions_fts MATCH ?)",
+        `id IN (SELECT transaction_id FROM transactions_fts WHERE transactions_fts MATCH ? AND ${ftsScope.whereClause})`,
       );
-      params.push(user.id, ftsQuery);
+      params.push(ftsQuery, ...ftsScope.binds);
     }
   }
 
@@ -135,12 +151,11 @@ export async function GET(req: NextRequest) {
   // limit + 1 to detect whether there's a next page without a separate count query
   params.push(limit + 1);
 
-  const env = await getEnvAsync();
   let rows: TransactionRow[];
   try {
     const res = await ledgerForUser(user.id, env)
       .prepare(
-        `SELECT id, date, merchant_name, name, amount_cents, category_id,
+        `SELECT id, user_id, date, merchant_name, name, amount_cents, category_id,
                 account_id, notes, pending, merchant_logo_url, created_at, excluded_from_rate, is_manual
          FROM transactions
          WHERE ${wheres.join(" AND ")}
@@ -183,6 +198,35 @@ export async function GET(req: NextRequest) {
     log.warn("method_bucket_resolve_failed", { userId: user.id, err });
   }
 
+  // Household attribution (web parity — the "Shared from X" badge): resolve
+  // display name + avatar for every OTHER member so each of their rows can
+  // carry an `owner` chip and render read-only. Best-effort — a profile
+  // lookup failure just falls back to a generic "Household member" label and
+  // never fails the list. Solo users skip the query entirely.
+  const memberInfo = new Map<string, { id: string; name: string; avatarUrl: string | null }>();
+  if (scope.isShared) {
+    const otherIds = scope.userIds.filter((id) => id !== user.id);
+    if (otherIds.length > 0) {
+      try {
+        const profs = await env.DB_CORE
+          .prepare(
+            `SELECT id, full_name, avatar_r2_key FROM profiles WHERE id IN (${otherIds.map(() => "?").join(",")})`,
+          )
+          .bind(...otherIds)
+          .all<{ id: string; full_name: string | null; avatar_r2_key: string | null }>();
+        for (const p of profs.results ?? []) {
+          memberInfo.set(p.id, {
+            id:        p.id,
+            name:      p.full_name ?? "Household member",
+            avatarUrl: p.avatar_r2_key ? r2Url(p.avatar_r2_key) : null,
+          });
+        }
+      } catch (err) {
+        log.warn("member_profiles_resolve_failed", { userId: user.id, err });
+      }
+    }
+  }
+
   const body = {
     transactions: rows.map((r) => ({
       id:           r.id,
@@ -200,6 +244,11 @@ export async function GET(req: NextRequest) {
       isManual:     r.is_manual === 1,
       methodBucket: methodBuckets.get(r.id)?.bucketOrCategory ?? null,
       methodBucketId: methodBuckets.get(r.id)?.bucketOrCategoryId ?? null,
+      // Non-null only for a sibling member's row — drives the attribution
+      // chip + read-only treatment on the client.
+      owner: r.user_id !== user.id
+        ? (memberInfo.get(r.user_id) ?? { id: r.user_id, name: "Household member", avatarUrl: null })
+        : null,
     })),
     nextCursor,
   } satisfies TransactionsResponse;

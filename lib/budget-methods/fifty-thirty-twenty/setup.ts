@@ -19,6 +19,7 @@
 import type { D1Queryable } from "@/lib/db/server-session";
 import type { CompoundEnv } from "@/lib/db/env";
 import { ledgerForUser } from "@/lib/db/ledger";
+import { getHouseholdReadScope } from "@/lib/household";
 import { getCashflowExcludedCategoryIdsForUsers, budgetSpendExclusionClause } from "@/lib/categories/system";
 import {
   FIFTY_THIRTY_TWENTY_BUCKETS,
@@ -160,6 +161,45 @@ export interface FiftyThirtyTwentyMonthSpend {
 
 export function emptyBucketSpend(): Record<FiftyThirtyTwentyBucket, number> {
   return { needs: 0, wants: 0, savings: 0 };
+}
+
+/**
+ * Merge per-user FiftyThirtyTwentyMonthSpend results (over a household's
+ * userIds) into one household total: per-bucket cents summed, transactions +
+ * unmapped concatenated and re-sorted newest-first.
+ */
+export function mergeFiftyThirtyTwentySpend(
+  spends: FiftyThirtyTwentyMonthSpend[],
+): FiftyThirtyTwentyMonthSpend {
+  const spentByBucket = emptyBucketSpend();
+  const transactions: FiftyThirtyTwentyTxn[] = [];
+  const unmapped: FiftyThirtyTwentyTxn[] = [];
+  for (const s of spends) {
+    for (const b of FIFTY_THIRTY_TWENTY_BUCKETS) spentByBucket[b] += s.spentByBucket[b];
+    transactions.push(...s.transactions);
+    unmapped.push(...s.unmapped);
+  }
+  const byDateDesc = (a: FiftyThirtyTwentyTxn, b: FiftyThirtyTwentyTxn) =>
+    a.date < b.date ? 1 : a.date > b.date ? -1 : 0;
+  transactions.sort(byDateDesc);
+  unmapped.sort(byDateDesc);
+  return { spentByBucket, transactions, unmapped };
+}
+
+/**
+ * Household-merged 50/30/20 spend for one budget OWNER — resolves the owner's
+ * household and sums both spouses' per-bucket spend. Convenience for
+ * single-subject callers (coach client detail, AI summaries).
+ */
+export async function householdFiftyThirtyTwentySpend(
+  env: CompoundEnv,
+  ownerId: string,
+  monthStart: string,
+): Promise<FiftyThirtyTwentyMonthSpend> {
+  const scope = await getHouseholdReadScope(ownerId, env);
+  return mergeFiftyThirtyTwentySpend([
+    ...(await computeFiftyThirtyTwentySpendForUsers(scope.userIds, env, monthStart)).values(),
+  ]);
 }
 
 /**

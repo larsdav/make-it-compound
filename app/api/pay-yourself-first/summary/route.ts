@@ -18,8 +18,10 @@ import { jsonPrivate } from "@/lib/http-cache";
 import { logger } from "@/lib/log";
 import { dbGetBudgetSetup } from "@/lib/budget-methods/setup";
 import { getBudgetOwnerId } from "@/lib/budget-methods/household";
+import { getHouseholdReadScope } from "@/lib/household";
 import {
   computePayYourselfFirstActivityForUsers,
+  mergePayYourselfFirstActivity,
   detectSavingsTransferForUsers,
 } from "@/lib/budget-methods/pay-yourself-first/setup";
 import { trackEvent } from "@/lib/analytics/events";
@@ -36,9 +38,15 @@ export async function GET() {
 
   try {
     const env = await getEnvAsync();
-    // Household partner view (Gap 2): the whole summary is the BUDGET
-    // OWNER's. Solo users/owners resolve to themselves.
-    const budgetOwnerId = await getBudgetOwnerId(env, user.id);
+    // Household partner view (Gap 2): setup + the savings target are the BUDGET
+    // OWNER's (one shared household target). SPEND spans the whole household —
+    // both spouses' own-account spend counts against the shared available-to-
+    // spend, and either spouse may make the savings transfer. Solo users/owners
+    // resolve to a single-member scope (byte-identical to before).
+    const [budgetOwnerId, scope] = await Promise.all([
+      getBudgetOwnerId(env, user.id),
+      getHouseholdReadScope(user.id, env),
+    ]);
 
     const now = new Date();
     const monthStart = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}-01`;
@@ -50,7 +58,7 @@ export async function GET() {
     // wastes the others.
     const [setup, activityMap, connection, dismissed] = await Promise.all([
       dbGetBudgetSetup(env.DB_CORE, budgetOwnerId),
-      computePayYourselfFirstActivityForUsers([budgetOwnerId], env, monthStart),
+      computePayYourselfFirstActivityForUsers(scope.userIds, env, monthStart),
       env.DB_CORE
         .prepare("SELECT id FROM coach_connections WHERE customer_id = ? AND status = 'active' LIMIT 1")
         .bind(budgetOwnerId)
@@ -63,12 +71,30 @@ export async function GET() {
     }
     const md = setup.payYourselfFirstData;
 
+    // Detect the savings transfer for EACH member against the shared household
+    // target — either spouse may have made it. Merge: detected if ANY member
+    // detected (earliest date, summed amounts).
     const transferMap = await detectSavingsTransferForUsers(
-      [budgetOwnerId], env, monthStart,
-      new Map([[budgetOwnerId, md.savings_target_cents]]),
+      scope.userIds, env, monthStart,
+      new Map(scope.userIds.map((uid) => [uid, md.savings_target_cents])),
     );
-    const activity = activityMap.get(budgetOwnerId) ?? { spentCents: 0, transactions: [], flaggedCount: 0 };
-    const transfer = transferMap.get(budgetOwnerId) ?? { status: "untrackable" as const, detectedDate: null, detectedAmountCents: null };
+    const activity = mergePayYourselfFirstActivity([...activityMap.values()]);
+    const memberTransfers = scope.userIds
+      .map((uid) => transferMap.get(uid))
+      .filter((t): t is NonNullable<typeof t> => !!t);
+    const detectedTransfers = memberTransfers.filter((t) => t.status === "detected");
+    const transfer = detectedTransfers.length > 0
+      ? {
+          status: "detected" as const,
+          detectedDate: detectedTransfers
+            .map((t) => t.detectedDate)
+            .filter((d): d is string => !!d)
+            .sort()[0] ?? null,
+          detectedAmountCents: detectedTransfers.reduce((s, t) => s + (t.detectedAmountCents ?? 0), 0),
+        }
+      : memberTransfers.some((t) => t.status === "not_detected")
+        ? { status: "not_detected" as const, detectedDate: null, detectedAmountCents: null }
+        : { status: "untrackable" as const, detectedDate: null, detectedAmountCents: null };
 
     // Month-deduped analytics (KV markers; fire-and-forget — a KV failure
     // never blocks the payload).

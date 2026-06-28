@@ -174,10 +174,38 @@ drains.
   - **Partner view is read-plus-categorize.** Method summaries
     (`/api/zero-based/summary`, `/api/fifty-thirty-twenty/summary`,
     `/api/custom/summary`), the `/app` method dashboards, `GET
-    /api/budget-method`, and the settings card are all served from the
-    budget OWNER's rows. Mapping writes (`POST /api/*/mappings`) are allowed
-    and persist under the OWNER's `user_id` so the shared dashboard sees
-    them; the AI mapping pass in the summaries runs as the owner.
+    /api/budget-method`, and the settings card resolve the budget OWNER for
+    the structure (setup, buckets, targets, learned rules/links). The picker,
+    method-defining writes, and goal/debt auto-apply are owner-scoped.
+  - **Method SPEND is HOUSEHOLD-scoped (2026-06-28).** The buckets are the
+    owner's, but every method's *spend* sums the WHOLE household — both
+    spouses' own-account transactions — so the method dashboard reconciles
+    with the household-scoped hero/analytics (the prior owner-only spend made
+    a partner's own-linked-account spend invisible in the buckets). Mechanics:
+    `compute*SpendForUsers(scope.userIds)` + a per-method `merge*` helper
+    (sum by bucket/category id, concat unmapped, union sources, sum counts);
+    `scope = getHouseholdReadScope`. **Invariant — partner mappings reference
+    the OWNER's bucket ids, stamped under the TRANSACTION owner's `user_id`:**
+    the lazy AI pass maps each member's unmapped spend against the owner's
+    buckets using the owner's rules/links, but writes the mapping row under
+    that member (the spend read keys on `(user_id, transaction_id)`, so an
+    owner-stamped row would orphan a partner's transaction). The lazy mapper
+    (`mapUnmapped*`) and the rule/link helpers (`applyMappingRules`,
+    `applyCategoryLinks`, `dbLearnMappingRuleAndBackApply`) take a
+    `writerId`/`txnOwnerId` (defaults to the owner — solo/owner unchanged);
+    they read the rules table under the owner but the LEDGER under the
+    transaction owner. Manual mapping writes (`POST /api/*/mappings`, the
+    transactions-page recategorize, the PYF flag) resolve the transaction's
+    owner within the household (`resolveHouseholdTxnOwner`) and stamp the row
+    under it; bucket validation stays owner-scoped. Income is already
+    household-summed via the take-home overlay — never re-sum it. **v1
+    limitation:** bucket→goal/debt auto-apply (`target-links.ts`) stays
+    owner-scoped, so a partner's own transaction counts in the bucket but does
+    not auto-credit a linked goal/debt. Single-subject callers (coach detail,
+    AI summaries) use the `household*` convenience wrappers
+    (`householdZeroBasedSpend`, `householdMonthActuals`, etc.). The coach
+    roster/web dashboard expand each client to their household and attribute
+    member spend back to the client card.
   - **Method-DEFINING writes are owner-only** — method change/restore/
     initialize, the method picker POST, and every onboarding write route
     return 403 with the stable code `owner_only` (`requireBudgetOwner` /
@@ -1073,10 +1101,14 @@ Plan Ahead and zero-based (complexity low → high).
   `netSpend(m) > (funded_cents + carry_in_cents) × 1.05` (carry-inclusive —
   a carried surplus legitimately absorbs an over-funding month); otherwise
   the shared staleness ladder applies.
-- **Partner view follows Gap 2 exactly:** the lazy roll and all mapping
-  writes persist under the budget OWNER's user_id; envelope-defining writes
-  (create/edit/archive, funding changes) are owner-only (`requireBudgetOwner`,
-  403 `owner_only`).
+- **Partner view follows Gap 2 exactly:** the lazy roll + envelope structure
+  (buckets, funding, carry ledger) are the budget OWNER's; envelope-defining
+  writes (create/edit/archive, funding changes) are owner-only
+  (`requireBudgetOwner`, 403 `owner_only`). **Spend is HOUSEHOLD-scoped**
+  (2026-06-28, see the Gap 2 §Method SPEND invariant): both spouses' spend
+  sums into the owner's envelopes; a mapping row is stamped under the
+  TRANSACTION owner's user_id (not the owner's) so the per-member spend read
+  finds it. The bucket→goal/debt auto-apply stays owner-scoped.
 - **Method change/restore never touches envelope data:** `envelope_buckets` +
   `envelope_ledger` join the raw-data-tables list in
   `lib/budget-methods/method-change.ts` — a switch away and back restores

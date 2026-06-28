@@ -26,6 +26,7 @@
 import type { D1Queryable } from "@/lib/db/server-session";
 import type { CompoundEnv } from "@/lib/db/env";
 import { ledgerForUser } from "@/lib/db/ledger";
+import { getHouseholdReadScope } from "@/lib/household";
 import { getCashflowExcludedCategoryIdsForUsers } from "@/lib/categories/system";
 import { dbUpsertBudgetSetup } from "@/lib/budget-methods/setup";
 import { resolveProfileTakeHomeCents } from "@/lib/budget-methods/income";
@@ -572,6 +573,41 @@ export interface EnvelopeMonthSpend {
 }
 
 /**
+ * Merge per-user EnvelopeMonthSpend results (over a household's userIds) into
+ * one household total: net spend summed per envelope_id, unmapped concatenated
+ * (newest first), sources unioned. Envelopes are owner-owned, so partner
+ * mappings reference the owner's envelope ids and sum into the same envelope.
+ */
+export function mergeEnvelopeSpend(spends: EnvelopeMonthSpend[]): EnvelopeMonthSpend {
+  const spentByEnvelope = new Map<string, number>();
+  const unmapped: EnvelopeTxnLite[] = [];
+  const sourceByTxn = new Map<string, EnvelopeMappingSource>();
+  for (const s of spends) {
+    for (const [id, cents] of s.spentByEnvelope) spentByEnvelope.set(id, (spentByEnvelope.get(id) ?? 0) + cents);
+    unmapped.push(...s.unmapped);
+    for (const [txnId, src] of s.sourceByTxn) sourceByTxn.set(txnId, src);
+  }
+  unmapped.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+  return { spentByEnvelope, unmapped, sourceByTxn };
+}
+
+/**
+ * Household-merged envelope spend for one budget OWNER — both spouses' spend
+ * summed per envelope. Convenience for single-subject callers (AI summaries)
+ * that need the raw spend map alongside their own ledger reads.
+ */
+export async function householdEnvelopeSpend(
+  env: CompoundEnv,
+  ownerId: string,
+  monthStart: string,
+): Promise<EnvelopeMonthSpend> {
+  const scope = await getHouseholdReadScope(ownerId, env);
+  return mergeEnvelopeSpend([
+    ...(await computeEnvelopeSpendForUsers(scope.userIds, env, monthStart)).values(),
+  ]);
+}
+
+/**
  * Current-month per-envelope net spend for a set of envelope users. Mapped
  * rows of ANY sign net together (a mapped refund reduces the envelope's
  * spend); the unmapped review list carries charges only (amount > 0),
@@ -677,6 +713,9 @@ export interface EnvelopeBucketTxnRow {
   excludedFromRate: boolean;
   isManual: boolean;
   source: EnvelopeMappingSource;
+  /** The household member who owns this transaction — "you vs partner"
+   *  attribution. Equals the budget owner for solo users. */
+  ownerId: string;
 }
 
 export interface EnvelopeMonthTransactions {
@@ -690,12 +729,14 @@ export interface EnvelopeMonthTransactions {
 
 /**
  * The transactions mapped to ONE envelope this month — the drill-down behind
- * "tap an envelope to see what's inside it". Owner-scoped (Gap 2) and reads
+ * "tap an envelope to see what's inside it". HOUSEHOLD-scoped (Gap 2): the
+ * caller passes the budget OWNER's id and this expands to the owner's household
+ * so both spouses' transactions mapped into the shared envelope appear. Reads
  * with the SAME filter as computeEnvelopeSpendForUsers (`date >= monthStart`,
  * mappings JOIN-ed to ACTIVE envelopes, explicit mapping wins → no exclusion
  * clause, all signs summed) so `spentCents` reconciles EXACTLY to the
  * envelope's spend bar. Includes refunds (negative rows) so the list sums to
- * spentCents. `ownerId` is the budget owner.
+ * spentCents. Each row carries its `ownerId` for per-member attribution.
  */
 export async function listEnvelopeMonthTransactions(
   env: CompoundEnv,
@@ -703,6 +744,8 @@ export async function listEnvelopeMonthTransactions(
   monthStart: string,
   envelopeId: string,
 ): Promise<EnvelopeMonthTransactions> {
+  const scope = await getHouseholdReadScope(ownerId, env);
+  const ph = scope.userIds.map(() => "?").join(",");
   const [nameRow, mappingRes] = await Promise.all([
     env.DB_CORE
       .prepare(`SELECT name FROM envelope_buckets WHERE user_id = ? AND id = ? AND deleted_at IS NULL`)
@@ -712,13 +755,14 @@ export async function listEnvelopeMonthTransactions(
       .prepare(
         // ACTIVE envelope only — matches the summary aggregation; a mapping to
         // a soft-deleted envelope reads as unmapped there, so it must not
-        // appear here either.
+        // appear here either. Household-wide: a partner's mapping references the
+        // owner's envelope id, stamped under the partner's user_id.
         `SELECT m.transaction_id, m.source
          FROM envelope_transaction_mappings m
          JOIN envelope_buckets b ON b.id = m.envelope_id AND b.deleted_at IS NULL
-         WHERE m.user_id = ? AND m.envelope_id = ?`,
+         WHERE m.user_id IN (${ph}) AND m.envelope_id = ?`,
       )
-      .bind(ownerId, envelopeId)
+      .bind(...scope.userIds, envelopeId)
       .all<{ transaction_id: string; source: EnvelopeMappingSource }>(),
   ]);
 
@@ -727,18 +771,18 @@ export async function listEnvelopeMonthTransactions(
     return { envelopeName: nameRow?.name ?? null, spentCents: 0, transactions: [] };
   }
 
-  const { results } = await ledgerForUser(ownerId, env)
+  const { results } = await ledgerForUser(scope.userIds[0]!, env)
     .prepare(
-      `SELECT id, date, merchant_name, name, amount_cents, category_id,
+      `SELECT id, user_id, date, merchant_name, name, amount_cents, category_id,
               account_id, notes, pending, merchant_logo_url, created_at,
               excluded_from_rate, is_manual
        FROM transactions
-       WHERE user_id = ? AND date >= ?
+       WHERE user_id IN (${ph}) AND date >= ?
        ORDER BY date DESC, id DESC`,
     )
-    .bind(ownerId, monthStart)
+    .bind(...scope.userIds, monthStart)
     .all<{
-      id: string; date: string; merchant_name: string | null; name: string;
+      id: string; user_id: string; date: string; merchant_name: string | null; name: string;
       amount_cents: number; category_id: string | null; account_id: string;
       notes: string | null; pending: number; merchant_logo_url: string | null;
       created_at: string; excluded_from_rate: number; is_manual: number;
@@ -765,6 +809,7 @@ export async function listEnvelopeMonthTransactions(
       excludedFromRate: t.excluded_from_rate === 1,
       isManual:         t.is_manual === 1,
       source,
+      ownerId:          t.user_id,
     });
   }
   return { envelopeName: nameRow?.name ?? null, spentCents, transactions };
@@ -803,16 +848,23 @@ const OVER_BUDGET_TOLERANCE = 1.05;
  * coach can't see a different number than the client's dashboard. Triggers
  * the lazy roll like any envelope-balance read; no AI mapping pass (coach
  * reads are passive).
+ *
+ * Household-aware (Gap 2): `userId` is the budget OWNER; envelopes + the ledger
+ * roll are theirs, but SPEND sums the whole household (both spouses' own-account
+ * transactions mapped into the shared envelopes). Solo users/owners resolve to
+ * a single-member scope (unchanged).
  */
 export async function buildEnvelopeMonthOverview(
   env: CompoundEnv,
   userId: string,
   monthStart: string,
 ): Promise<EnvelopeMonthOverview> {
+  const scope = await getHouseholdReadScope(userId, env);
   const envelopes = await dbListEnvelopes(env.DB_CORE, userId);
   const { rows: ledgerRows } = await ensureEnvelopeMonth(env.DB_CORE, env, userId, monthStart);
-  const spend = (await computeEnvelopeSpendForUsers([userId], env, monthStart)).get(userId)
-    ?? { spentByEnvelope: new Map<string, number>(), unmapped: [], sourceByTxn: new Map<string, EnvelopeMappingSource>() };
+  const spend = mergeEnvelopeSpend([
+    ...(await computeEnvelopeSpendForUsers(scope.userIds, env, monthStart)).values(),
+  ]);
 
   const carryByEnvelope = new Map(ledgerRows.map((r) => [r.envelopeId, r]));
   const rows: EnvelopeMonthOverviewRow[] = envelopes.map((e) => {

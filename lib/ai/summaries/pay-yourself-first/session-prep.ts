@@ -8,7 +8,7 @@
  */
 
 import type { CompoundEnv } from "@/lib/db/env";
-import { detectSavingsTransferForUsers } from "@/lib/budget-methods/pay-yourself-first/setup";
+import { householdSavingsTransfer } from "@/lib/budget-methods/pay-yourself-first/setup";
 import { runSessionPrep } from "@/lib/ai/summaries/shared/session-prep-core";
 import { fmtUsd } from "@/lib/ai/summaries/shared/prompt-helpers";
 import type { SessionPrepArgs, SessionPrepData } from "@/lib/ai/summaries/shared/types";
@@ -52,11 +52,8 @@ export async function generate(
         const now = new Date();
         return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1)).toISOString().slice(0, 10);
       })();
-      const prev = await detectSavingsTransferForUsers(
-        [args.clientId], env, prevMonthStart,
-        new Map([[args.clientId, md.savings_target_cents]]),
-      );
-      if (prev.get(args.clientId)?.status === "detected") {
+      const prev = await householdSavingsTransfer(env, args.clientId, prevMonthStart, md.savings_target_cents);
+      if (prev.status === "detected") {
         cueBlock = `
 COACHING CUE: this client has saved consistently for 2+ months on Pay Yourself First. Include one talking point suggesting this may be a good time to introduce a more structured budgeting method.`;
       }

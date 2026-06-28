@@ -20,7 +20,7 @@ import {
   sharedResourceWhere,
 } from "@/lib/household";
 import { ledgerForUser } from "@/lib/db/ledger";
-import { getTransferCategoryIds, budgetSpendExclusionClause } from "@/lib/categories/system";
+import { getCashflowExcludedCategoryIdsForUsers, budgetSpendExclusionClause } from "@/lib/categories/system";
 import { getCategoriesForScope } from "@/lib/categories-cache";
 import type { BudgetsResponse } from "@/schemas/api/responses";
 
@@ -67,16 +67,22 @@ export async function getBudgetEnvelopes(
 ): Promise<BudgetsResponse> {
   const env = await getEnvAsync();
 
-  const { householdId } = await getHouseholdKey(userId, env);
+  const [{ householdId }, readScope] = await Promise.all([
+    getHouseholdKey(userId, env),
+    getHouseholdReadScope(userId, env),
+  ]);
   const scope = sharedResourceWhere(householdId, userId);
 
   const current = monthWindow(monthStart);
   const previous = monthWindow(previousMonthStart(monthStart));
 
-  const [readScope, transferIds] = await Promise.all([
-    getHouseholdReadScope(userId, env),
-    getTransferCategoryIds(userId, env),
-  ]);
+  // Household-scoped exclusion: the spend sum below spans every member
+  // (tSc = user_id IN (...)), so the transfer/reward exclusion must span the
+  // whole household too — a viewer-only list lets the OTHER member's
+  // credit-card payments and transfers read as this member's category spend
+  // (the 2026-06-28 household budget-spend bug; mirrors the dashboard fix and
+  // the web budget page).
+  const transferIds = await getCashflowExcludedCategoryIdsForUsers(readScope.userIds, env);
   const tSc = householdScopeSql(readScope, "user_id");
   const xSc = budgetSpendExclusionClause(transferIds);
   const ledger = ledgerForUser(userId, env);

@@ -188,16 +188,23 @@ export async function dbSetTransactionExcludedFromRate(
 
 /**
  * Bulk set/clear `excluded_from_rate` (the "mark as one-off" flag) across many
- * transactions. Owner-scoped, and only touches spend rows (`amount_cents > 0`)
- * — income rows are never a budget one-off. Shared by the
- * `bulkSetExcludedFromRate` Server Action and the /api/transactions/bulk
- * `exclude` op. Returns rows changed.
+ * transactions. Scoped via a WHERE clause so a household member can mark a
+ * sibling's rows (one-off is shared budget metadata) — pass `"user_id = ?"`
+ * for owner-only or `householdScopeSql(...)` for household-wide. Only touches
+ * spend rows (`amount_cents > 0`) — income rows are never a budget one-off.
+ * Shared by the `bulkSetExcludedFromRate` Server Action and the
+ * /api/transactions/bulk `exclude` op. Returns rows changed.
+ *
+ * @param whereClause  SQL fragment for the user/household scope (e.g. "user_id = ?")
+ * @param scopeBinds   Bind values for whereClause
  */
 export async function dbBulkSetExcludedFromRate(
   db: D1Queryable,
   userId: string,
   ids: string[],
   excluded: boolean,
+  whereClause: string,
+  scopeBinds: unknown[],
 ): Promise<number> {
   if (ids.length === 0) return 0;
   const placeholders = ids.map(() => "?").join(",");
@@ -205,9 +212,9 @@ export async function dbBulkSetExcludedFromRate(
     .prepare(
       `UPDATE transactions SET excluded_from_rate = ?,
          updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-       WHERE id IN (${placeholders}) AND user_id = ? AND amount_cents > 0`,
+       WHERE id IN (${placeholders}) AND ${whereClause} AND amount_cents > 0`,
     )
-    .bind(excluded ? 1 : 0, ...ids, userId)
+    .bind(excluded ? 1 : 0, ...ids, ...scopeBinds)
     .run();
   return res.meta?.changes ?? 0;
 }

@@ -30,6 +30,12 @@ export async function updateTransactionCategory(
   const { core, env } = await getDbs();
   const ledger = openWriteSession(ledgerForUser(user.id, env));
 
+  // Household edit scope: category is shared budget metadata, so a member may
+  // categorize a sibling's row (matches bulkUpdateTransactionCategory + the
+  // REST PATCH). Solo users collapse to `user_id = self`.
+  const scope = await getHouseholdReadScope(user.id, env);
+  const sc = householdScopeSql(scope, "user_id");
+
   let rawMerchant = "";
   let amountCents = 0;
   let entityId:             string | null = null;
@@ -39,9 +45,9 @@ export async function updateTransactionCategory(
       .prepare(
         `SELECT merchant_name, name, amount_cents,
                 merchant_entity_id, counterparty_entity_id
-         FROM transactions WHERE id = ? AND user_id = ? LIMIT 1`,
+         FROM transactions WHERE id = ? AND ${sc.whereClause} LIMIT 1`,
       )
-      .bind(id, user.id)
+      .bind(id, ...sc.binds)
       .first<{
         merchant_name: string | null; name: string; amount_cents: number;
         merchant_entity_id: string | null; counterparty_entity_id: string | null;
@@ -60,9 +66,9 @@ export async function updateTransactionCategory(
            ai_confidence   = CASE WHEN ? IS NOT NULL THEN 'high' ELSE ai_confidence END,
            category_source = CASE WHEN ? IS NOT NULL THEN 'user' ELSE category_source END,
            updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-         WHERE id = ? AND user_id = ?`,
+         WHERE id = ? AND ${sc.whereClause}`,
       )
-      .bind(category_id, category_id, category_id, id, user.id)
+      .bind(category_id, category_id, category_id, id, ...sc.binds)
       .run();
   } catch (err) {
     return { error: toUserMessage(err) };
@@ -122,14 +128,18 @@ export async function updateTransactionNote(id: string, notes: string) {
   const { env } = await getDbs();
   const ledger = openWriteSession(ledgerForUser(user.id, env));
 
+  // Notes are shared budget metadata — a household member may edit a sibling's.
+  const scope = await getHouseholdReadScope(user.id, env);
+  const sc = householdScopeSql(scope, "user_id");
+
   try {
     await ledger
       .prepare(
         `UPDATE transactions SET notes = ?,
            updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-         WHERE id = ? AND user_id = ?`,
+         WHERE id = ? AND ${sc.whereClause}`,
       )
-      .bind(notes || null, id, user.id)
+      .bind(notes || null, id, ...sc.binds)
       .run();
   } catch (err) {
     return { error: toUserMessage(err) };
@@ -157,20 +167,27 @@ export async function setTransactionExcludedFromRate(id: string, excluded: boole
   const { env } = await getDbs();
   const ledger = openWriteSession(ledgerForUser(user.id, env));
 
+  // The one-off flag feeds the shared budget + savings rate — a household
+  // member may set it on a sibling's row.
+  const scope = await getHouseholdReadScope(user.id, env);
+  const sc = householdScopeSql(scope, "user_id");
+
   let res;
   try {
     res = await ledger
       .prepare(
         `UPDATE transactions SET excluded_from_rate = ?,
            updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-         WHERE id = ? AND user_id = ?`,
+         WHERE id = ? AND ${sc.whereClause}`,
       )
-      .bind(excluded ? 1 : 0, id, user.id)
+      .bind(excluded ? 1 : 0, id, ...sc.binds)
       .run();
   } catch (err) {
     return { error: toUserMessage(err) };
   }
   if ((res.meta?.changes ?? 0) === 0) {
+    // 0 rows ⇒ not the caller's and not a household sibling's — a real
+    // cross-household probe, so keep the anomaly signal.
     void detectUnauthorizedAccess({ requestingUserId: user.id, targetResourceId: id, resourceType: "transaction" });
     return { error: "Transaction not found." };
   }
@@ -327,9 +344,13 @@ export async function confirmAiCategoryAsRule(id: string): Promise<{ ok: true } 
   const user = await requireRequestUser();
   const { env } = await getDbs();
   const ledger = openWriteSession(ledgerForUser(user.id, env));
+  // Household-scoped: the approve pill shows on a sibling's row too, and
+  // confirming is a categorization edit (allowed household-wide).
+  const scope = await getHouseholdReadScope(user.id, env);
+  const sc = householdScopeSql(scope, "user_id");
   const txn = await ledger
-    .prepare("SELECT category_id, merchant_name, name FROM transactions WHERE id = ? AND user_id = ? LIMIT 1")
-    .bind(id, user.id)
+    .prepare(`SELECT category_id, merchant_name, name FROM transactions WHERE id = ? AND ${sc.whereClause} LIMIT 1`)
+    .bind(id, ...sc.binds)
     .first<{ category_id: string | null; merchant_name: string | null; name: string }>();
   if (!txn?.category_id) return { error: "No category to confirm" };
   // Defer to the canonical path — same rule writes, same back-apply,
@@ -483,11 +504,10 @@ export async function bulkDeleteTransactions(ids: string[]) {
 
 /**
  * Bulk "mark as one-off" — flip `excluded_from_rate` for a selection.
- * Owner-only (matches the single-row toggle, which the user already knows)
- * and expense-only: excluding income from the savings rate would distort it
- * the wrong way. Income rows + rows owned by another household member are
- * silently skipped, so the returned `changed` count tells the UI how many
- * actually applied.
+ * Household-scoped (matches the single-row toggle + bulk categorize — one-off
+ * is shared budget metadata) and expense-only: excluding income from the
+ * savings rate would distort it the wrong way. Income rows are silently
+ * skipped, so the returned `changed` count tells the UI how many applied.
  */
 export async function bulkSetExcludedFromRate(ids: string[], excluded: boolean) {
   if (!z.array(z.string().uuid()).min(1).safeParse(ids).success) return { error: "Invalid ids" };
@@ -495,10 +515,13 @@ export async function bulkSetExcludedFromRate(ids: string[], excluded: boolean) 
   const { env } = await getDbs();
   const ledger = openWriteSession(ledgerForUser(user.id, env));
 
+  const scope = await getHouseholdReadScope(user.id, env);
+  const sc = householdScopeSql(scope, "user_id");
+
   let changed: number;
   try {
     // Shared helper — same SQL the /api/transactions/bulk `exclude` op runs.
-    changed = await dbBulkSetExcludedFromRate(ledger, user.id, ids, excluded);
+    changed = await dbBulkSetExcludedFromRate(ledger, user.id, ids, excluded, sc.whereClause, sc.binds);
   } catch (err) {
     return { error: toUserMessage(err) };
   }
@@ -536,17 +559,24 @@ export async function splitTransaction(transactionId: string, splits: SplitInput
   const { core, env } = await getDbs();
   const ledger = openWriteSession(ledgerForUser(user.id, env));
 
+  // Splitting is shared budget metadata, so a household member may split a
+  // sibling's transaction. Authorize via the household read scope, then resolve
+  // the OWNER's user_id — the split rows + the parent update must stay keyed to
+  // the owner (who the row belongs to), not the caller who's editing it.
+  const scope = await getHouseholdReadScope(user.id, env);
+  const sc = householdScopeSql(scope, "user_id");
   const txn = await ledger
-    .prepare("SELECT amount_cents FROM transactions WHERE id = ? AND user_id = ? LIMIT 1")
-    .bind(transactionId, user.id)
-    .first<{ amount_cents: number }>();
+    .prepare(`SELECT amount_cents, user_id FROM transactions WHERE id = ? AND ${sc.whereClause} LIMIT 1`)
+    .bind(transactionId, ...sc.binds)
+    .first<{ amount_cents: number; user_id: string }>();
   if (!txn) return { error: "Transaction not found" };
+  const ownerId = txn.user_id;
 
   try {
-    // transaction_splits lives in compound-core
+    // transaction_splits lives in compound-core, keyed to the txn owner.
     await core
       .prepare("DELETE FROM transaction_splits WHERE transaction_id = ? AND user_id = ?")
-      .bind(transactionId, user.id)
+      .bind(transactionId, ownerId)
       .run();
 
     const sign = txn.amount_cents < 0 ? -1 : 1;
@@ -561,7 +591,7 @@ export async function splitTransaction(transactionId: string, splits: SplitInput
           .bind(
             crypto.randomUUID(),
             transactionId,
-            user.id,
+            ownerId,
             s.category_id || null,
             Math.round(parseFloat(s.amount || "0") * 100) * sign,
             s.note || null,
@@ -572,7 +602,7 @@ export async function splitTransaction(transactionId: string, splits: SplitInput
     // Mark the transaction as split by nulling its category.
     await ledger
       .prepare("UPDATE transactions SET category_id = NULL WHERE id = ? AND user_id = ?")
-      .bind(transactionId, user.id)
+      .bind(transactionId, ownerId)
       .run();
   } catch (err) {
     return { error: toUserMessage(err) };
@@ -593,10 +623,15 @@ export async function unsplitTransaction(transactionId: string) {
   const user = await requireRequestUser();
   const { core, env } = await getDbs();
 
+  // Household-scoped so a member can unsplit a sibling's transaction (the split
+  // rows are keyed to the owner; the IN clause matches any household member).
+  const scope = await getHouseholdReadScope(user.id, env);
+  const sc = householdScopeSql(scope, "user_id");
+
   try {
     await core
-      .prepare("DELETE FROM transaction_splits WHERE transaction_id = ? AND user_id = ?")
-      .bind(transactionId, user.id)
+      .prepare(`DELETE FROM transaction_splits WHERE transaction_id = ? AND ${sc.whereClause}`)
+      .bind(transactionId, ...sc.binds)
       .run();
   } catch (err) {
     return { error: toUserMessage(err) };

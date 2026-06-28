@@ -131,7 +131,7 @@ describe("GET /api/transactions — cursor pagination", () => {
     expect(res.status).toBe(400);
   });
 
-  it("always scopes the query to the session user_id, even with every filter set", async () => {
+  it("scopes the query to the household read scope (solo user = self only), even with every filter set", async () => {
     env.DB_LEDGER._stmt.all.mockResolvedValue({ success: true, meta: {}, results: [] });
     const { GET } = await import("@/app/api/transactions/route");
     const ACC = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
@@ -139,7 +139,10 @@ describe("GET /api/transactions — cursor pagination", () => {
       `http://localhost/api/transactions?from=2026-01-01&to=2026-06-01&account_id=${ACC}&category_id=uncategorized`,
     ));
     const sql = env.DB_LEDGER.prepare.mock.calls.at(-1)![0] as string;
-    expect(sql).toContain("user_id = ?");
+    // Reads now expand to the household (user_id IN (...)); a solo user (no
+    // household in the mock DB_CORE) collapses to a single-id IN clause whose
+    // only bind is the session user — so cross-user leakage is still impossible.
+    expect(sql).toContain("user_id IN (?)");
     const binds = env.DB_LEDGER._stmt.bind.mock.calls.at(-1)!;
     expect(binds[0]).toBe(USER_A);
   });

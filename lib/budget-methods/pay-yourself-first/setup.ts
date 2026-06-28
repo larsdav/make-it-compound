@@ -24,6 +24,7 @@
 import type { D1Queryable } from "@/lib/db/server-session";
 import type { CompoundEnv } from "@/lib/db/env";
 import { ledgerForUser } from "@/lib/db/ledger";
+import { getHouseholdReadScope } from "@/lib/household";
 import { getCashflowExcludedCategoryIdsForUsers, budgetSpendExclusionClause } from "@/lib/categories/system";
 
 export interface PayYourselfFirstTxn {
@@ -44,6 +45,74 @@ export interface PayYourselfFirstMonthActivity {
   /** OPEN flags (reviewed_at IS NULL), not bounded to the month — these are
    *  the coach's agenda items until reviewed. */
   flaggedCount: number;
+}
+
+/**
+ * Merge per-user PayYourselfFirstMonthActivity results (over a household's
+ * userIds) into one household total: spend + flag counts summed, transactions
+ * concatenated newest-first. PYF has no buckets, so this is a plain sum.
+ */
+export function mergePayYourselfFirstActivity(
+  acts: PayYourselfFirstMonthActivity[],
+): PayYourselfFirstMonthActivity {
+  let spentCents = 0;
+  let flaggedCount = 0;
+  const transactions: PayYourselfFirstTxn[] = [];
+  for (const a of acts) {
+    spentCents += a.spentCents;
+    flaggedCount += a.flaggedCount;
+    transactions.push(...a.transactions);
+  }
+  transactions.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+  return { spentCents, transactions, flaggedCount };
+}
+
+/**
+ * Household-merged PYF activity for one budget OWNER — both spouses' spend +
+ * flags count against the shared available-to-spend. Convenience for
+ * single-subject callers (coach client detail, AI summaries).
+ */
+export async function householdPayYourselfFirstActivity(
+  env: CompoundEnv,
+  ownerId: string,
+  monthStart: string,
+): Promise<PayYourselfFirstMonthActivity> {
+  const scope = await getHouseholdReadScope(ownerId, env);
+  return mergePayYourselfFirstActivity([
+    ...(await computePayYourselfFirstActivityForUsers(scope.userIds, env, monthStart)).values(),
+  ]);
+}
+
+/**
+ * Household savings-transfer detection for one budget OWNER: either spouse may
+ * have made the transfer against the shared target. Detected if ANY member's
+ * account shows it (earliest date, summed amounts). Convenience for
+ * single-subject callers (PYF summary route, coach detail, AI summaries).
+ */
+export async function householdSavingsTransfer(
+  env: CompoundEnv,
+  ownerId: string,
+  monthStart: string,
+  targetCents: number,
+): Promise<SavingsTransferDetection> {
+  const scope = await getHouseholdReadScope(ownerId, env);
+  const map = await detectSavingsTransferForUsers(
+    scope.userIds, env, monthStart,
+    new Map(scope.userIds.map((uid) => [uid, targetCents])),
+  );
+  const all = scope.userIds.map((uid) => map.get(uid)).filter((t): t is SavingsTransferDetection => !!t);
+  const detected = all.filter((t) => t.status === "detected");
+  if (detected.length > 0) {
+    return {
+      status: "detected",
+      detectedDate: detected.map((t) => t.detectedDate).filter((d): d is string => !!d).sort()[0] ?? null,
+      detectedAmountCents: detected.reduce((s, t) => s + (t.detectedAmountCents ?? 0), 0),
+    };
+  }
+  if (all.some((t) => t.status === "not_detected")) {
+    return { status: "not_detected", detectedDate: null, detectedAmountCents: null };
+  }
+  return { status: "untrackable", detectedDate: null, detectedAmountCents: null };
 }
 
 /**

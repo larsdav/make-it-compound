@@ -20,7 +20,6 @@ import { jsonPrivate } from "@/lib/http-cache";
 import { logger } from "@/lib/log";
 import { buildCustomMonthSummary } from "@/lib/budget-methods/custom/summary";
 import { getBudgetOwnerId } from "@/lib/budget-methods/household";
-import { mapUnmappedToCustomBuckets } from "@/lib/budget-methods/custom/categorize";
 import type { CustomSummaryResponse } from "@/schemas/api/responses";
 
 const log = logger.child({ module: "api.custom.summary" });
@@ -39,7 +38,11 @@ export async function GET(req: NextRequest) {
     const now = new Date();
     const monthStart = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}-01`;
 
-    let summary = await buildCustomMonthSummary(env, budgetOwnerId, monthStart);
+    // The builder is household-aware (spend spans both spouses) and runs the
+    // lazy per-member AI mapping pass when asked. `?map=0` skips it (used right
+    // after a manual assign).
+    const skipMapping = req.nextUrl.searchParams.get("map") === "0";
+    const summary = await buildCustomMonthSummary(env, budgetOwnerId, monthStart, { mapUnmapped: !skipMapping });
     if (!summary) {
       // The dashboard only requests this for clients whose method is custom
       // with a COMPLETED setup — no summary means the snapshot/template is
@@ -69,18 +72,6 @@ export async function GET(req: NextRequest) {
         });
       }
       return notFound("No custom budget setup");
-    }
-
-    // Lazy AI pass over whatever is still unmapped, then re-aggregate.
-    const skipMapping = req.nextUrl.searchParams.get("map") === "0";
-    if (!skipMapping && summary.spend.unmapped.length > 0) {
-      const written = await mapUnmappedToCustomBuckets(env, budgetOwnerId, summary.spend.unmapped).catch((err) => {
-        log.error("ai_mapping_failed", { userId: user.id, err });
-        return 0;
-      });
-      if (written > 0) {
-        summary = (await buildCustomMonthSummary(env, budgetOwnerId, monthStart)) ?? summary;
-      }
     }
 
     const body: CustomSummaryResponse = {

@@ -11,7 +11,7 @@ import { ledgerForUser } from "@/lib/db/ledger";
 import { getRecurringForUser } from "@/lib/recurring";
 import { getCategoriesForScope } from "@/lib/categories-cache";
 import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
-import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
+import { getCashflowExcludedCategoryIdsForUsers, transferExclusionClause } from "@/lib/categories/system";
 import { getWealthBuildingTotals } from "@/lib/wealth-building";
 import { getDashboardCashflowAgg, getDashboardPrevAgg } from "@/lib/dashboard-agg-cache";
 import { computeEarmarked } from "@/lib/budget/earmarked";
@@ -83,12 +83,12 @@ export default async function AppDashboard({
         .first<{ preferred_timezone: string | null }>()
         .then((r) => r?.preferred_timezone ?? null);
 
-  const [scope, transferIds, timezone, budgetView] = await Promise.all([
+  const [scope, timezone, budgetView] = await Promise.all([
     getHouseholdReadScope(userId, env),
-    getTransferCategoryIds(userId, env),
     tzPromise,
     getBudgetView(env, userId),
   ]);
+  const transferIds = await getCashflowExcludedCategoryIdsForUsers(scope.userIds, env);
 
   const { monthStart, monthEnd, monthLabel } = getMonthBoundaries(timezone);
 

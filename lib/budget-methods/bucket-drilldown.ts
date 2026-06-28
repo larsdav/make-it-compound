@@ -10,12 +10,17 @@
  * Envelope is the ONE exception ("explicit mapping wins" — all signs, no
  * exclusion) and lives in lib/budget-methods/envelope/setup.ts instead.
  *
- * All reads are owner-scoped (Gap 2 partner view): the caller passes the
- * budget OWNER's id, the same id the summary endpoints aggregate under.
+ * Reads are HOUSEHOLD-scoped (Gap 2 partner view): the caller passes the budget
+ * OWNER's id, and the drill-down expands to the owner's household so both
+ * spouses' transactions mapped into the shared bucket appear — reconciling with
+ * the household-aware bucket spend bar. Bucket NAMES still resolve under the
+ * owner (the buckets are owner-defined); each transaction carries its `ownerId`
+ * for per-member attribution.
  */
 
 import type { CompoundEnv } from "@/lib/db/env";
 import { ledgerForUser } from "@/lib/db/ledger";
+import { getHouseholdReadScope } from "@/lib/household";
 import {
   getCashflowExcludedCategoryIdsForUsers,
   budgetSpendExclusionClause,
@@ -43,6 +48,9 @@ export interface BucketDrilldownTxn {
   excludedFromRate: boolean;
   isManual: boolean;
   source: BucketMappingSource;
+  /** The household member who owns this transaction — for "you vs partner"
+   *  attribution in the drill-down. Equals the budget owner for solo users. */
+  ownerId: string;
 }
 
 export interface BucketDrilldownResult {
@@ -56,6 +64,7 @@ export interface BucketDrilldownResult {
 
 interface StandardTxnRow {
   id: string;
+  user_id: string;
   date: string;
   merchant_name: string | null;
   name: string;
@@ -71,28 +80,29 @@ interface StandardTxnRow {
 }
 
 /**
- * Month spend transactions for the owner under the SHARED standard filter
- * (`amount_cents > 0` + budgetSpendExclusionClause, `date >= monthStart`) —
- * identical to the three compute*SpendForUsers helpers. Intersect the result
- * with a bucket's mapping set to get the drill-down.
+ * Month spend transactions for the whole household under the SHARED standard
+ * filter (`amount_cents > 0` + budgetSpendExclusionClause, `date >= monthStart`)
+ * — identical to the three compute*SpendForUsers helpers. Intersect the result
+ * with a bucket's (household-wide) mapping set to get the drill-down.
  */
 async function readStandardMonthSpendTxns(
   env: CompoundEnv,
-  ownerId: string,
+  userIds: string[],
   monthStart: string,
 ): Promise<StandardTxnRow[]> {
-  const excludedCatIds = await getCashflowExcludedCategoryIdsForUsers([ownerId], env);
+  const excludedCatIds = await getCashflowExcludedCategoryIdsForUsers(userIds, env);
   const cashExcl = budgetSpendExclusionClause(excludedCatIds);
-  const { results } = await ledgerForUser(ownerId, env)
+  const ph = userIds.map(() => "?").join(",");
+  const { results } = await ledgerForUser(userIds[0]!, env)
     .prepare(
-      `SELECT id, date, merchant_name, name, amount_cents, category_id,
+      `SELECT id, user_id, date, merchant_name, name, amount_cents, category_id,
               account_id, notes, pending, merchant_logo_url, created_at,
               excluded_from_rate, is_manual
        FROM transactions
-       WHERE user_id = ? AND date >= ? AND amount_cents > 0${cashExcl.sql}
+       WHERE user_id IN (${ph}) AND date >= ? AND amount_cents > 0${cashExcl.sql}
        ORDER BY date DESC, id DESC`,
     )
-    .bind(ownerId, monthStart, ...cashExcl.binds)
+    .bind(...userIds, monthStart, ...cashExcl.binds)
     .all<StandardTxnRow>();
   return results ?? [];
 }
@@ -123,6 +133,7 @@ function assemble(
       excludedFromRate: t.excluded_from_rate === 1,
       isManual:         t.is_manual === 1,
       source,
+      ownerId:          t.user_id,
     });
   }
   return { bucketName, spentCents, transactions };
@@ -137,6 +148,8 @@ export async function listZeroBasedMonthTransactions(
   monthStart: string,
   categoryId: string,
 ): Promise<BucketDrilldownResult> {
+  const scope = await getHouseholdReadScope(ownerId, env);
+  const ph = scope.userIds.map(() => "?").join(",");
   const [nameRow, mappingRes, rows] = await Promise.all([
     env.DB_CORE
       .prepare(`SELECT name FROM zero_based_categories WHERE user_id = ? AND id = ? AND deleted_at IS NULL`)
@@ -147,11 +160,11 @@ export async function listZeroBasedMonthTransactions(
         `SELECT m.transaction_id, m.source
          FROM zero_based_transaction_mappings m
          JOIN zero_based_categories c ON c.id = m.category_id AND c.deleted_at IS NULL
-         WHERE m.user_id = ? AND m.category_id = ?`,
+         WHERE m.user_id IN (${ph}) AND m.category_id = ?`,
       )
-      .bind(ownerId, categoryId)
+      .bind(...scope.userIds, categoryId)
       .all<{ transaction_id: string; source: BucketMappingSource }>(),
-    readStandardMonthSpendTxns(env, ownerId, monthStart),
+    readStandardMonthSpendTxns(env, scope.userIds, monthStart),
   ]);
   if (!nameRow) return { bucketName: null, spentCents: 0, transactions: [] };
   const sourceByTxn = new Map((mappingRes.results ?? []).map((m) => [m.transaction_id, m.source]));
@@ -167,16 +180,18 @@ export async function listCustomMonthTransactions(
   monthStart: string,
   bucketId: string,
 ): Promise<BucketDrilldownResult> {
+  const scope = await getHouseholdReadScope(ownerId, env);
+  const ph = scope.userIds.map(() => "?").join(",");
   const [setup, mappingRes, rows] = await Promise.all([
     dbGetCustomClientSetup(env.DB_CORE, ownerId),
     env.DB_CORE
       .prepare(
         `SELECT transaction_id, source
-         FROM custom_method_mappings WHERE user_id = ? AND bucket_id = ?`,
+         FROM custom_method_mappings WHERE user_id IN (${ph}) AND bucket_id = ?`,
       )
-      .bind(ownerId, bucketId)
+      .bind(...scope.userIds, bucketId)
       .all<{ transaction_id: string; source: BucketMappingSource }>(),
-    readStandardMonthSpendTxns(env, ownerId, monthStart),
+    readStandardMonthSpendTxns(env, scope.userIds, monthStart),
   ]);
   const bucket = (setup?.snapshot.buckets ?? []).find((b) => b.id === bucketId);
   if (!bucket) return { bucketName: null, spentCents: 0, transactions: [] };
@@ -202,15 +217,17 @@ export async function listFiftyThirtyTwentyMonthTransactions(
     return { bucketName: null, spentCents: 0, transactions: [] };
   }
   const key = bucket as FiftyThirtyTwentyBucket;
+  const scope = await getHouseholdReadScope(ownerId, env);
+  const ph = scope.userIds.map(() => "?").join(",");
   const [mappingRes, rows] = await Promise.all([
     env.DB_CORE
       .prepare(
         `SELECT transaction_id, source
-         FROM fifty_thirty_twenty_mappings WHERE user_id = ? AND bucket = ?`,
+         FROM fifty_thirty_twenty_mappings WHERE user_id IN (${ph}) AND bucket = ?`,
       )
-      .bind(ownerId, key)
+      .bind(...scope.userIds, key)
       .all<{ transaction_id: string; source: BucketMappingSource }>(),
-    readStandardMonthSpendTxns(env, ownerId, monthStart),
+    readStandardMonthSpendTxns(env, scope.userIds, monthStart),
   ]);
   const sourceByTxn = new Map((mappingRes.results ?? []).map((m) => [m.transaction_id, m.source]));
   return assemble(rows, sourceByTxn, FIFTY_THIRTY_TWENTY_LABELS[key]);

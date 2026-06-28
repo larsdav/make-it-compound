@@ -22,7 +22,7 @@ import { fallbackInsight } from "@/lib/ai/insights";
 import { generateSpendingSummary } from "@/lib/ai/summaries";
 import type { BiggestStress } from "@/schemas/domain/lifecycle";
 import { getHouseholdReadScope, householdScopeSql, getHouseholdKey } from "@/lib/household";
-import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
+import { getCashflowExcludedCategoryIdsForUsers, transferExclusionClause } from "@/lib/categories/system";
 import {
   WEEK_MS,
   fridayWeek,
@@ -73,7 +73,7 @@ export async function GET() {
   const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
   const scope = await getHouseholdReadScope(user.id, env);
   const txnSc = householdScopeSql(scope, "user_id");
-  const transferIds = await getTransferCategoryIds(user.id, env);
+  const transferIds = await getCashflowExcludedCategoryIdsForUsers(scope.userIds, env);
   const xSc = transferExclusionClause(transferIds);
   const [answers, { results }] = await Promise.all([
     env.DB_CORE

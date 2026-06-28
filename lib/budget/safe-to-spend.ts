@@ -33,7 +33,7 @@ import {
   householdScopeSql,
   type HouseholdReadScope,
 } from "@/lib/household";
-import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
+import { getCashflowExcludedCategoryIdsForUsers, transferExclusionClause } from "@/lib/categories/system";
 import { getMonthBoundaries } from "@/lib/month-boundaries";
 import { getRecurringForUser } from "@/lib/recurring";
 import { computeEarmarked } from "@/lib/budget/earmarked";
@@ -108,7 +108,7 @@ export async function computeSafeToSpend(
   if (inputs.totals) {
     ({ totalIncomeCents, totalSpentCents } = inputs.totals);
   } else {
-    const transferIds = await getTransferCategoryIds(userId, env);
+    const transferIds = await getCashflowExcludedCategoryIdsForUsers(scope.userIds, env);
     const xSc  = transferExclusionClause(transferIds);
     const txnSc = householdScopeSql(scope, "user_id");
     const row = await ledgerForUser(userId, env)

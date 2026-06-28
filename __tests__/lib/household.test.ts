@@ -25,6 +25,7 @@ jest.mock("@/lib/audit", () => ({
 import {
   getUserHousehold,
   getHouseholdMembers,
+  getHouseholdMembersForUsers,
   getHouseholdUserIds,
   ensureHousehold,
   getHouseholdReadScope,
@@ -84,6 +85,47 @@ describe("getUserHousehold — household_id is the single source of truth", () =
     expect(sqlArg).toContain("JOIN profiles");
     expect(sqlArg).toContain("p.household_id = h.id");
     expect(sqlArg).not.toMatch(/h\.owner_id\s*=\s*\?/);
+  });
+});
+
+// ── getHouseholdMembersForUsers ──────────────────────────────────────────────
+// Batch "members for many users" used by the household-aware coach roster:
+// each input user maps to their full household member-id list (self included),
+// solo users to [self]. Two chunked reads: ids→household_id, then
+// household_id→members.
+
+describe("getHouseholdMembersForUsers — batch household expansion", () => {
+  it("maps each member to their full household and solo users to themselves", async () => {
+    dbCore._stmt.all
+      // Query 1: resolve each input user's household_id.
+      .mockResolvedValueOnce({
+        results: [
+          { id: "ownerA", household_id: "hhA" },
+          { id: "partnerA", household_id: "hhA" },
+          { id: "soloC", household_id: null },
+        ],
+        meta: {}, success: true,
+      })
+      // Query 2: fan the distinct household ids out to members.
+      .mockResolvedValueOnce({
+        results: [
+          { id: "ownerA", household_id: "hhA" },
+          { id: "partnerA", household_id: "hhA" },
+        ],
+        meta: {}, success: true,
+      });
+
+    const result = await getHouseholdMembersForUsers(["ownerA", "partnerA", "soloC"], env as never);
+    expect(new Set(result.get("ownerA"))).toEqual(new Set(["ownerA", "partnerA"]));
+    expect(new Set(result.get("partnerA"))).toEqual(new Set(["ownerA", "partnerA"]));
+    // A solo user with no household resolves to just themselves.
+    expect(result.get("soloC")).toEqual(["soloC"]);
+  });
+
+  it("returns an empty map for no input (no D1 reads)", async () => {
+    const result = await getHouseholdMembersForUsers([], env as never);
+    expect(result.size).toBe(0);
+    expect(dbCore.prepare).not.toHaveBeenCalled();
   });
 });
 

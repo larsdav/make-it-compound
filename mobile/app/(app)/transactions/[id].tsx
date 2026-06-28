@@ -308,8 +308,11 @@ export default function TransactionDetailScreen() {
           {t.excludedFromRate ? "Count this in my budget again" : "Mark as a one-off (kept out of budget)"}
         </Button>
 
-        {/* Delete — manual transactions only (Plaid-synced rows are immutable). */}
-        {t.isManual ? (
+        {/* Delete — manual transactions only (Plaid-synced rows are immutable),
+            and owner-only: a household member can edit a sibling's metadata
+            (category/note/one-off above) but not delete their row, so hide it
+            when `owner` is set (the server enforces this too). */}
+        {t.isManual && !t.owner ? (
           <View className="mt-3">
             <Button variant="ghost" loading={remove.isPending} onPress={() => setConfirmDelete(true)}>
               Delete transaction

@@ -14,6 +14,7 @@
 import type { D1Queryable } from "@/lib/db/server-session";
 import type { CompoundEnv } from "@/lib/db/env";
 import { ledgerForUser } from "@/lib/db/ledger";
+import { getHouseholdReadScope } from "@/lib/household";
 import { getCashflowExcludedCategoryIdsForUsers, transferExclusionClause, budgetSpendExclusionClause } from "@/lib/categories/system";
 import { dbUpsertBudgetSetup } from "@/lib/budget-methods/setup";
 import { planStructureReconcile, pruneOrphanMappingTargetsStmts } from "@/lib/budget-methods/structure-reconcile";
@@ -330,6 +331,45 @@ export interface ZeroBasedMonthSpend {
 }
 
 /**
+ * Merge per-user ZeroBasedMonthSpend results (computeZeroBasedSpendForUsers
+ * over a household's userIds) into one household total: spend summed per
+ * category_id, unmapped concatenated (newest first), sources unioned. Buckets
+ * are owner-owned, so a partner's mappings reference the owner's category ids
+ * and sum cleanly into the same bucket.
+ */
+export function mergeZeroBasedSpend(spends: ZeroBasedMonthSpend[]): ZeroBasedMonthSpend {
+  const spentByCategory = new Map<string, number>();
+  const unmapped: ZeroBasedTxnLite[] = [];
+  const sourceByTxn = new Map<string, MappingSource>();
+  for (const s of spends) {
+    for (const [catId, cents] of s.spentByCategory) {
+      spentByCategory.set(catId, (spentByCategory.get(catId) ?? 0) + cents);
+    }
+    unmapped.push(...s.unmapped);
+    for (const [txnId, src] of s.sourceByTxn) sourceByTxn.set(txnId, src);
+  }
+  unmapped.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+  return { spentByCategory, unmapped, sourceByTxn };
+}
+
+/**
+ * Household-merged zero-based spend for one budget OWNER — resolves the owner's
+ * household and sums both spouses' spend into the owner's buckets. Convenience
+ * for single-subject callers (coach client detail, AI summaries) so they don't
+ * repeat the scope-resolve + merge dance. Solo owners → just their own spend.
+ */
+export async function householdZeroBasedSpend(
+  env: CompoundEnv,
+  ownerId: string,
+  monthStart: string,
+): Promise<ZeroBasedMonthSpend> {
+  const scope = await getHouseholdReadScope(ownerId, env);
+  return mergeZeroBasedSpend([
+    ...(await computeZeroBasedSpendForUsers(scope.userIds, env, monthStart)).values(),
+  ]);
+}
+
+/**
  * Current-month per-category spend for a set of zero-based users. Spend rows
  * are cash-flow charges (amount_cents > 0, standard budget exclusions —
  * transfers + user-flagged one-offs).
@@ -419,6 +459,30 @@ export async function computeIncomeReceivedForUser(
        WHERE user_id = ? AND date >= ? AND amount_cents < 0${cashExcl.sql}`,
     )
     .bind(userId, monthStart, ...cashExcl.binds)
+    .first<{ received: number }>();
+  return row?.received ?? 0;
+}
+
+/** Household variant of computeIncomeReceivedForUser: current-month income
+ *  received summed across every `userIds` member (both spouses' inflows), with
+ *  household transfer/reward exclusion. Used by the household-aware dashboard
+ *  income ring. */
+export async function computeIncomeReceivedForUsers(
+  userIds: string[],
+  env: CompoundEnv,
+  monthStart: string,
+): Promise<number> {
+  if (userIds.length === 0) return 0;
+  const excludedCatIds = await getCashflowExcludedCategoryIdsForUsers(userIds, env);
+  const cashExcl = transferExclusionClause(excludedCatIds);
+  const ph = userIds.map(() => "?").join(",");
+  const row = await ledgerForUser(userIds[0]!, env)
+    .prepare(
+      `SELECT COALESCE(SUM(-amount_cents), 0) AS received
+       FROM transactions
+       WHERE user_id IN (${ph}) AND date >= ? AND amount_cents < 0${cashExcl.sql}`,
+    )
+    .bind(...userIds, monthStart, ...cashExcl.binds)
     .first<{ received: number }>();
   return row?.received ?? 0;
 }

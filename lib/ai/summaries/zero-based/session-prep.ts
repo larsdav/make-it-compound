@@ -6,7 +6,7 @@
 
 import type { CompoundEnv } from "@/lib/db/env";
 import { dbGetBudgetSetup } from "@/lib/budget-methods/setup";
-import { computeZeroBasedSpendForUsers, dbListZeroBasedCategories } from "@/lib/budget-methods/zero-based/setup";
+import { householdZeroBasedSpend, dbListZeroBasedCategories } from "@/lib/budget-methods/zero-based/setup";
 import { runSessionPrep } from "@/lib/ai/summaries/shared/session-prep-core";
 import { fmtUsd, monthStartUtc } from "@/lib/ai/summaries/shared/prompt-helpers";
 import type { SessionPrepArgs, SessionPrepData } from "@/lib/ai/summaries/shared/types";
@@ -16,17 +16,16 @@ export async function generate(
   args: SessionPrepArgs,
 ): Promise<SessionPrepData | null> {
   const monthStart = monthStartUtc();
-  const [setup, categories, spendMap] = await Promise.all([
+  const [setup, categories, spend] = await Promise.all([
     dbGetBudgetSetup(env.DB_CORE, args.clientId),
     dbListZeroBasedCategories(env.DB_CORE, args.clientId),
-    computeZeroBasedSpendForUsers([args.clientId], env, monthStart),
+    householdZeroBasedSpend(env, args.clientId, monthStart),
   ]);
-  const spend = spendMap.get(args.clientId);
 
   let setupLines = "  - no budget setup on file";
   if (setup) {
     const rows = categories.map((c) => {
-      const spent = spend?.spentByCategory.get(c.id) ?? 0;
+      const spent = spend.spentByCategory.get(c.id) ?? 0;
       const delta = spent - c.monthlyBudgetCents;
       const status = delta > 0 ? `OVER by ${fmtUsd(delta)}` : `${fmtUsd(-delta)} left`;
       return `  - ${c.categoryGroup} > ${c.name}: ${fmtUsd(spent)} of ${fmtUsd(c.monthlyBudgetCents)} (${status})`;

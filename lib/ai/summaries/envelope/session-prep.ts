@@ -8,7 +8,7 @@
 import type { CompoundEnv } from "@/lib/db/env";
 import { dbGetBudgetSetup } from "@/lib/budget-methods/setup";
 import {
-  computeEnvelopeSpendForUsers,
+  householdEnvelopeSpend,
   dbListEnvelopes,
   ensureEnvelopeMonth,
 } from "@/lib/budget-methods/envelope/setup";
@@ -21,14 +21,13 @@ export async function generate(
   args: SessionPrepArgs,
 ): Promise<SessionPrepData | null> {
   const monthStart = monthStartUtc();
-  const [setup, envelopes, spendMap] = await Promise.all([
+  const [setup, envelopes, spend] = await Promise.all([
     dbGetBudgetSetup(env.DB_CORE, args.clientId),
     dbListEnvelopes(env.DB_CORE, args.clientId),
-    computeEnvelopeSpendForUsers([args.clientId], env, monthStart),
+    householdEnvelopeSpend(env, args.clientId, monthStart),
   ]);
   const { rows: ledger } = await ensureEnvelopeMonth(env.DB_CORE, env, args.clientId, monthStart);
   const carryByEnvelope = new Map(ledger.map((r) => [r.envelopeId, r]));
-  const spend = spendMap.get(args.clientId);
 
   let setupLines = "  - no budget setup on file";
   if (setup) {
@@ -36,7 +35,7 @@ export async function generate(
       const l = carryByEnvelope.get(e.id);
       const funded = l?.fundedCents ?? e.monthlyFundingCents;
       const carryIn = l?.carryInCents ?? 0;
-      const spent = spend?.spentByEnvelope.get(e.id) ?? 0;
+      const spent = spend.spentByEnvelope.get(e.id) ?? 0;
       const remaining = funded + carryIn - spent;
       const carryNote = carryIn !== 0 ? ` (carried ${carryIn > 0 ? "+" : ""}${fmtUsd(carryIn)} in)` : "";
       const status = remaining < 0 ? `OVERDRAWN by ${fmtUsd(-remaining)}` : `${fmtUsd(remaining)} left`;

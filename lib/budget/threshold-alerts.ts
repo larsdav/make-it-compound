@@ -37,7 +37,7 @@ import {
   getHouseholdKey,
   sharedResourceWhere,
 } from "@/lib/household";
-import { getTransferCategoryIds, budgetSpendExclusionClause } from "@/lib/categories/system";
+import { getCashflowExcludedCategoryIdsForUsers, budgetSpendExclusionClause } from "@/lib/categories/system";
 import { getNotificationPrefs } from "@/lib/notification-prefs";
 import { notify } from "@/lib/notifications";
 import { fmtCents } from "@/lib/format";
@@ -152,7 +152,10 @@ export async function checkBudgetThresholds(userId: string, env: CompoundEnv): P
     const { householdId } = await getHouseholdKey(userId, env);
     const budgetScope = sharedResourceWhere(householdId, userId);
     const tSc = householdScopeSql(scope, "user_id");
-    const transferIds = await getTransferCategoryIds(userId, env);
+    // Household-scoped exclusion to match the household-scoped spend sum (tSc):
+    // a viewer-only list lets the other member's transfers read as category
+    // spend and fire false "over budget" alerts (the 2026-06-28 household bug).
+    const transferIds = await getCashflowExcludedCategoryIdsForUsers(scope.userIds, env);
     const xSc = budgetSpendExclusionClause(transferIds);
 
     const [budgetsRes, spendRes, categories] = await Promise.all([

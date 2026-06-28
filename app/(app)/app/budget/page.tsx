@@ -5,7 +5,7 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { ledgerForUser } from "@/lib/db/ledger";
 import { getCategoriesForScope, pickerCategories } from "@/lib/categories-cache";
 import { getHouseholdReadScope, householdScopeSql, getHouseholdKey, sharedResourceWhere } from "@/lib/household";
-import { getTransferCategoryIds, budgetSpendExclusionClause, getRewardCategoryIds } from "@/lib/categories/system";
+import { getCashflowExcludedCategoryIdsForUsers, budgetSpendExclusionClause, getRewardCategoryIdsForUsers } from "@/lib/categories/system";
 import { loadSplitsInRange } from "@/lib/transactions/splits";
 import PageShell from "@/components/app/PageShell";
 import PageHeader from "@/components/app/PageHeader";
@@ -121,11 +121,13 @@ export default async function BudgetPage({
   // user-scoped so household spending sums across members but each
   // person's transactions are still attributable. The four scope/category
   // lookups are independent (and mostly KV/React.cache hits) — one round.
-  const [scope, { householdId }, transferIds, rewardIds] = await Promise.all([
+  const [scope, { householdId }] = await Promise.all([
     getHouseholdReadScope(user.id, env),
     getHouseholdKey(user.id, env),
-    getTransferCategoryIds(user.id, env),
-    getRewardCategoryIds(user.id, env),
+  ]);
+  const [transferIds, rewardIds] = await Promise.all([
+    getCashflowExcludedCategoryIdsForUsers(scope.userIds, env),
+    getRewardCategoryIdsForUsers(scope.userIds, env),
   ]);
   const tSc      = householdScopeSql(scope, "user_id");
   const pSc      = householdScopeSql(scope, "user_id");
