@@ -16,7 +16,7 @@ import { jsonPrivate } from "@/lib/http-cache";
 import { fallbackNarrative, type ScoreComponents } from "@/lib/health-score";
 import { generateHealthNarrative } from "@/lib/ai/health-narrative";
 import { isAiOptedOut } from "@/lib/ai/opt-out";
-import { getHouseholdReadScope } from "@/lib/household";
+import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 
 export async function GET() {
   const user = await getApiUser();
@@ -29,16 +29,16 @@ export async function GET() {
   // every household member sees the same dashboard data. Show the most
   // recent score from any member as the household's representative score.
   const scope = await getHouseholdReadScope(user.id, env);
-  const idsPh = scope.userIds.map(() => "?").join(",");
+  const sc = householdScopeSql(scope, "user_id");
   const { results } = await env.DB_CORE
     .prepare(
       `SELECT user_id, score, score_date, components, narrative
        FROM budget_health_scores
-       WHERE user_id IN (${idsPh})
+       WHERE ${sc.whereClause}
        ORDER BY score_date DESC
        LIMIT 2`,
     )
-    .bind(...scope.userIds)
+    .bind(...sc.binds)
     .all<{
       user_id:    string;
       score:      number;

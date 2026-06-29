@@ -678,6 +678,11 @@ export const mobileDashboardAccountSchema = z.object({
   name:                z.string(),
   mask:                z.string().nullable(),
   type:                z.string(),
+  /** Plaid/manual subtype — REQUIRED for canonical net-worth classification
+   *  (a `type='other'` row is an asset only when subtype is property/vehicle).
+   *  Nullable + tolerated-absent so an older server that predates it degrades
+   *  to type-only classification rather than crashing. */
+  subtype:             z.string().nullable().optional(),
   institutionName:     z.string().nullable(),
   institutionId:       z.string().nullable(),
   currentBalanceCents: z.number(),

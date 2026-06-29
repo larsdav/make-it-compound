@@ -15,6 +15,7 @@ import { unauthorized, serverError } from "@/lib/api-error";
 import { jsonPrivate } from "@/lib/http-cache";
 import { logger } from "@/lib/log";
 import { ledgerForUser } from "@/lib/db/ledger";
+import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import { getCashflowExcludedCategoryIdsForUsers, transferExclusionClause } from "@/lib/categories/system";
 import { normalizeMerchant } from "@/lib/merchants/normalize";
 import { dbListFixedBills } from "@/lib/budget-methods/setup";
@@ -39,14 +40,20 @@ export async function GET() {
     const windowStart = `${months[0]}-01`;
     const windowEnd   = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}-01`;
 
+    // Household-scoped: the Plan Ahead day-to-day budget covers BOTH spouses'
+    // variable spend, so the reference average sums the household, not just the
+    // setup user. (Fixed bills stay the caller's — only the budget owner runs
+    // Plan Ahead setup, and they define the household's fixed costs.)
+    const scope = await getHouseholdReadScope(user.id, env);
     const [fixedBills, excludedCatIds] = await Promise.all([
       dbListFixedBills(env.DB_CORE, user.id),
-      getCashflowExcludedCategoryIdsForUsers([user.id], env),
+      getCashflowExcludedCategoryIdsForUsers(scope.userIds, env),
     ]);
     const fixedMerchants = new Set(
       fixedBills.map((b) => normalizeMerchant(b.merchantName)).filter(Boolean),
     );
     const cashExcl = transferExclusionClause(excludedCatIds);
+    const sc = householdScopeSql(scope, "user_id");
 
     const { results } = await ledgerForUser(user.id, env)
       .prepare(
@@ -54,10 +61,10 @@ export async function GET() {
                 COALESCE(merchant_name, name) AS merchant,
                 COALESCE(SUM(amount_cents),0) AS spent
          FROM transactions
-         WHERE user_id = ? AND date >= ? AND date < ? AND amount_cents > 0${cashExcl.sql}
+         WHERE ${sc.whereClause} AND date >= ? AND date < ? AND amount_cents > 0${cashExcl.sql}
          GROUP BY strftime('%Y-%m', date), COALESCE(merchant_name, name)`,
       )
-      .bind(user.id, windowStart, windowEnd, ...cashExcl.binds)
+      .bind(...sc.binds, windowStart, windowEnd, ...cashExcl.binds)
       .all<{ month: string; merchant: string | null; spent: number }>();
 
     const byMonth = new Map<string, number>(months.map((m) => [m, 0]));

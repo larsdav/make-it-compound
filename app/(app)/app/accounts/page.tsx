@@ -12,7 +12,7 @@ import PageHeader from "@/components/app/PageHeader";
 import Card from "@/components/ui/Card";
 import { fmtCents, fmtCentsShort, fmtDelta } from "@/lib/format";
 import { Sparkline } from "@/components/app/Sparkline";
-import { isAssetAccount, isLiabilityAccount } from "@/schemas/domain/account";
+import { computeNetWorthFromAccounts } from "@/schemas/domain/account";
 import { isHomeValueEnabled } from "@/lib/home-value";
 import { isPlusTier } from "@/lib/billing/tier";
 
@@ -226,20 +226,17 @@ export default async function AccountsPage() {
         }
       : null,
   }));
-  const totalAssets = list.filter(a => isAssetAccount(a.type, a.subtype)).reduce((s, a) => s + a.current_balance_cents, 0);
-  const totalDebt   = list.filter(a => isLiabilityAccount(a.type)).reduce((s, a) => s + Math.abs(a.current_balance_cents), 0);
-  const netWorth    = totalAssets - totalDebt;
+  const { assetsCents: totalAssets, debtsCents: totalDebt, netWorthCents: netWorth } =
+    computeNetWorthFromAccounts(
+      list.map((a) => ({ type: a.type, subtype: a.subtype, balanceCents: a.current_balance_cents })),
+    );
 
   // 30-day net-worth series: sum each day's reconstructed per-account balance
-  // (assets add, liabilities subtract their owed amount). Mirrors the
-  // netWorth = assets − debt definition above so the trend matches the tile.
+  // via the same canonical reducer as the tile above, so the trend matches.
   const netWorthSeries = dateSeries.map((_, i) =>
-    list.reduce((sum, a) => {
-      const v = a.sparkline?.[i] ?? a.current_balance_cents;
-      if (isAssetAccount(a.type, a.subtype)) return sum + v;
-      if (isLiabilityAccount(a.type)) return sum - Math.abs(v);
-      return sum;
-    }, 0),
+    computeNetWorthFromAccounts(
+      list.map((a) => ({ type: a.type, subtype: a.subtype, balanceCents: a.sparkline?.[i] ?? a.current_balance_cents })),
+    ).netWorthCents,
   );
   const nwDelta   = (netWorthSeries[netWorthSeries.length - 1] ?? netWorth) - (netWorthSeries[0] ?? netWorth);
   const nwHasTrend = netWorthSeries.length > 1 && Math.min(...netWorthSeries) !== Math.max(...netWorthSeries);

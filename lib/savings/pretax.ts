@@ -14,7 +14,7 @@
  */
 
 import type { CompoundEnv } from "@/lib/db/env";
-import { getHouseholdReadScope } from "@/lib/household";
+import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 
 /** All monthly cents. The three buckets that make up `total`. */
 export interface PretaxComponents {
@@ -64,13 +64,13 @@ export async function loadHouseholdPretax(userId: string, env: CompoundEnv): Pro
     return { four01kCents: 0, matchCents: 0, hsaCents: 0, totalCents: 0, grossIncomeCents: 0, declaredTakeHomeCents: 0, hasData: false };
   }
 
-  const placeholders = ids.map(() => "?").join(", ");
+  const sc = householdScopeSql(scope, "id");
   const { results } = await env.DB_CORE
     .prepare(
       `SELECT pretax_401k_cents, pretax_match_cents, pretax_hsa_cents, gross_income_cents, monthly_income_cents
-       FROM profiles WHERE id IN (${placeholders})`,
+       FROM profiles WHERE ${sc.whereClause}`,
     )
-    .bind(...ids)
+    .bind(...sc.binds)
     .all<PretaxRow>();
 
   let four01kCents = 0, matchCents = 0, hsaCents = 0, grossIncomeCents = 0, declaredTakeHomeCents = 0, hasData = false;

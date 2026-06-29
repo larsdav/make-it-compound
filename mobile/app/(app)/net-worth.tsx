@@ -1,6 +1,6 @@
 import { Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
 import { useQuery } from "@tanstack/react-query";
-import { formatCurrency, monthLabel } from "@compound/shared";
+import { formatCurrency, monthLabel, computeNetWorthFromAccounts } from "@compound/shared";
 import { api } from "@/lib/api";
 import { queryKeys } from "@/constants/queryKeys";
 import { queryClient } from "@/lib/queryClient";
@@ -12,10 +12,6 @@ import { colors } from "@/constants/colors";
 import { MIN_TOUCH_TARGET } from "@/constants/spacing";
 
 const HISTORY_MONTHS = 12;
-
-/** Account types whose balance counts against net worth (mirrors the
- *  dashboard's live calculation). */
-const LIABILITY_TYPES = new Set(["credit", "loan"]);
 
 export default function NetWorthScreen() {
   const history = useQuery({
@@ -66,12 +62,12 @@ export default function NetWorthScreen() {
   const delta = latest && previous ? latest.netWorthCents - previous.netWorthCents : null;
 
   const accounts = dashboard.data?.accounts ?? [];
-  const assetsCents = accounts
-    .filter((a) => !LIABILITY_TYPES.has(a.type))
-    .reduce((s, a) => s + a.currentBalanceCents, 0);
-  const debtsCents = accounts
-    .filter((a) => LIABILITY_TYPES.has(a.type))
-    .reduce((s, a) => s + Math.abs(a.currentBalanceCents), 0);
+  // Canonical net-worth classification (shared with web) — assets are
+  // depository/investment + property/vehicle; a `type='other'` non-property
+  // account counts toward neither side. Never an inline credit/loan check.
+  const { assetsCents, debtsCents } = computeNetWorthFromAccounts(
+    accounts.map((a) => ({ type: a.type, subtype: a.subtype, balanceCents: a.currentBalanceCents })),
+  );
 
   // Bar scale: handle negative net worth by anchoring bars to the range.
   const values = rows.map((r) => r.netWorthCents);

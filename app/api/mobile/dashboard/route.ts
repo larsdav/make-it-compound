@@ -58,6 +58,7 @@ interface AccountRow {
   name: string;
   mask: string | null;
   type: string;
+  subtype: string | null;
   institution_name: string | null;
   institution_id: string | null;
   current_balance_cents: number;
@@ -127,7 +128,7 @@ export async function GET() {
           .all<{ category_id: string; amount_cents: number }>(),
         env.DB_CORE
           .prepare(
-            `SELECT a.id, a.name, a.mask, a.type, a.institution_name, a.institution_id,
+            `SELECT a.id, a.name, a.mask, a.type, a.subtype, a.institution_name, a.institution_id,
                     a.current_balance_cents, a.balance_updated_at, a.plaid_item_id,
                     pi.status AS item_status, pi.last_synced_at
              FROM accounts a
@@ -236,6 +237,7 @@ export async function GET() {
         name:                a.name,
         mask:                a.mask ? decryptAccountMask(a.mask) : null,
         type:                a.type,
+        subtype:             a.subtype,
         institutionName:     a.institution_name,
         institutionId:       a.institution_id,
         currentBalanceCents: a.current_balance_cents,

@@ -15,7 +15,7 @@
 import { getEnvAsync } from "@/lib/cf-context";
 import { ledgerForUser } from "@/lib/db/ledger";
 import { getCashflowExcludedCategoryIdsForUsers, transferExclusionClause } from "@/lib/categories/system";
-import { isAssetAccount, isLiabilityAccount } from "@/schemas/domain/account";
+import { computeNetWorthFromAccounts } from "@/schemas/domain/account";
 
 const CACHE_TTL_SECONDS = 15 * 60;
 const MAX_CLIENT_SAMPLE = 100;
@@ -261,13 +261,10 @@ async function computeCoachInsights(coachId: string): Promise<CoachInsights> {
     ).bind(...clientIds).first<{ n: number }>(),
   ]);
 
-  // Accounts roll-up
-  let assetsCents = 0;
-  let debtsCents  = 0;
-  for (const r of accountsAgg.results ?? []) {
-    if (isAssetAccount(r.type, r.subtype))  assetsCents += r.sum_cents;
-    else if (isLiabilityAccount(r.type))    debtsCents  += Math.abs(r.sum_cents);
-  }
+  // Accounts roll-up (grouped sums fed through the canonical reducer).
+  const { assetsCents, debtsCents } = computeNetWorthFromAccounts(
+    (accountsAgg.results ?? []).map((r) => ({ type: r.type, subtype: r.subtype, balanceCents: r.sum_cents })),
+  );
 
   const income  = cashFlowAgg?.income  ?? 0;
   const expense = cashFlowAgg?.expense ?? 0;

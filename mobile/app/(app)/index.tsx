@@ -4,7 +4,7 @@ import { useRouter } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
 import * as SecureStore from "expo-secure-store";
 import * as Haptics from "expo-haptics";
-import { calcPercentUsed, getBudgetStatus, formatCurrency } from "@compound/shared";
+import { calcPercentUsed, getBudgetStatus, formatCurrency, computeNetWorthFromAccounts } from "@compound/shared";
 import { api } from "@/lib/api";
 import { queryKeys } from "@/constants/queryKeys";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
@@ -37,7 +37,6 @@ const NUDGE_COOLDOWN_MS = 7 * 24 * 60 * 60 * 1000;
 const DASHBOARD_STALE_MS = 5 * 60 * 1000;
 
 /** Account types whose balance counts against net worth. */
-const LIABILITY_TYPES = new Set(["credit", "loan"]);
 
 // Record this month's net-worth snapshot at most once per app launch PER
 // USER (the server upserts per month, so duplicates are harmless — this just
@@ -99,17 +98,15 @@ export default function DashboardScreen() {
     if (dashboard.dataUpdatedAt) lastFetchedAt.current = dashboard.dataUpdatedAt;
   }, [dashboard.dataUpdatedAt]);
 
-  // Live net worth from the dashboard's account balances (assets minus
-  // credit/loan balances), persisted once per launch so next month has a
-  // "vs last month" baseline.
+  // Live net worth from the dashboard's account balances, via the canonical
+  // reducer shared with web (assets = depository/investment + property/vehicle;
+  // a `type='other'` non-property account counts toward neither side). The
+  // snapshot write below is server-authoritative — the server recomputes and
+  // ignores these posted values — so this is for the on-screen tile only.
   const accounts = dashboard.data?.accounts ?? [];
-  const assetsCents = accounts
-    .filter((a) => !LIABILITY_TYPES.has(a.type))
-    .reduce((s, a) => s + a.currentBalanceCents, 0);
-  const debtsCents = accounts
-    .filter((a) => LIABILITY_TYPES.has(a.type))
-    .reduce((s, a) => s + Math.abs(a.currentBalanceCents), 0);
-  const netWorthCents = assetsCents - debtsCents;
+  const { assetsCents, debtsCents, netWorthCents } = computeNetWorthFromAccounts(
+    accounts.map((a) => ({ type: a.type, subtype: a.subtype, balanceCents: a.currentBalanceCents })),
+  );
 
   useEffect(() => {
     if (!dashboard.data || dashboard.data.accounts.length === 0) return;

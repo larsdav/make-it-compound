@@ -23,6 +23,7 @@ import Dialog from "@/components/ui/Dialog";
 import HomeValuePanel, { type HomeValueState } from "./HomeValuePanel";
 import AddHomeForm from "./AddHomeForm";
 import { formatHomeValueAddress } from "@/lib/home-value/provider";
+import { isLiabilityAccount } from "@/schemas/domain/account";
 import {
   type AccountFormConfig,
   type AddKind,
@@ -897,7 +898,7 @@ export default function AccountsManager({
       {/* Account groups */}
       {groupEntries.map(([groupKey, accts]) => {
         const groupBalance = accts.reduce((s, a) =>
-          (a.type === "credit" || a.type === "loan") ? s - Math.abs(a.current_balance_cents) : s + a.current_balance_cents, 0);
+          isLiabilityAccount(a.type) ? s - Math.abs(a.current_balance_cents) : s + a.current_balance_cents, 0);
 
         // Institution-mode header extras: sync status + disconnect, folded in
         // from the old standalone "Connected banks" panel.
@@ -1082,7 +1083,7 @@ export default function AccountsManager({
                         const last  = a.sparkline[a.sparkline.length - 1] ?? 0;
                         const trendUp = last >= first;
                         // For credit/loan, higher balance owed = worse, so flip the color.
-                        const isLiability = a.type === "credit" || a.type === "loan";
+                        const isLiability = isLiabilityAccount(a.type);
                         const positiveTrend = isLiability ? !trendUp : trendUp;
                         const deltaCents = last - first;
                         const direction  = trendUp ? "up" : "down";

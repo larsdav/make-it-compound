@@ -36,6 +36,32 @@ export const DERIVED_INCOME_MONTHS = 3;
 const DERIVED_FLOOR_CENTS = 1_00;
 
 /**
+ * Sum each household member's declared `profiles.monthly_income_cents`.
+ *
+ * The one home for the "household declared income" query the monthly report,
+ * the FI snapshot, and the public share-summary page all need — a dual-income
+ * couple's combined declared total, not half of it. (This is the static
+ * fallback; the transaction-derived path is `getDerivedMonthlyIncomeCents`.)
+ * Takes the member id list (e.g. `scope.userIds`) so cross-tenant batch callers
+ * can reuse it without re-resolving scope.
+ */
+export async function sumHouseholdDeclaredIncomeCents(
+  userIds: string[],
+  env:     CompoundEnv,
+): Promise<number> {
+  if (userIds.length === 0) return 0;
+  const ph = userIds.map(() => "?").join(",");
+  const row = await env.DB_CORE
+    .prepare(
+      `SELECT COALESCE(SUM(monthly_income_cents), 0) AS total
+       FROM profiles WHERE id IN (${ph}) AND monthly_income_cents > 0`,
+    )
+    .bind(...userIds)
+    .first<{ total: number }>();
+  return row?.total ?? 0;
+}
+
+/**
  * Pure selection between a derived trailing average and the declared value.
  * Prefer derived when it clears the noise floor; else declared; else none.
  */

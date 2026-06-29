@@ -3,7 +3,7 @@ import { Pressable, RefreshControl, ScrollView, Text, View } from "react-native"
 import { useLocalSearchParams } from "expo-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
-import { formatCurrency, type Account } from "@compound/shared";
+import { formatCurrency, isLiabilityAccount, type Account } from "@compound/shared";
 import { api, ApiError } from "@/lib/api";
 import { queryKeys } from "@/constants/queryKeys";
 import { queryClient } from "@/lib/queryClient";
@@ -59,7 +59,6 @@ const DOT_COLOR: Record<AccountHealth, string> = {
 };
 
 /** Liabilities subtract from the per-bank balance, mirroring the web group math. */
-const LIABILITY_TYPES = new Set(["credit", "loan"]);
 
 function timeAgo(iso: string | null): string {
   if (!iso) return "never synced";
@@ -433,7 +432,7 @@ export default function AccountsScreen() {
           groups.map(([groupName, accts]) => {
             const groupBalance = accts.reduce(
               (s, a) =>
-                LIABILITY_TYPES.has(a.type)
+                isLiabilityAccount(a.type)
                   ? s - Math.abs(a.currentBalanceCents)
                   : s + a.currentBalanceCents,
               0,
@@ -694,7 +693,7 @@ export default function AccountsScreen() {
                     label={TYPE_LABEL[t] ?? t}
                     active={form.type === t}
                     onPress={() =>
-                      setForm((f) => ({ ...f, type: t, owed: LIABILITY_TYPES.has(t) ? f.owed : false }))
+                      setForm((f) => ({ ...f, type: t, owed: isLiabilityAccount(t) ? f.owed : false }))
                     }
                   />
                 ))}

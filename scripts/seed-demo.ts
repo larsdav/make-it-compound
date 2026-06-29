@@ -34,6 +34,7 @@
 import { execSync } from "child_process";
 import { createHash } from "node:crypto";
 import fs from "fs";
+import os from "os";
 import path from "path";
 import { config as loadEnv } from "dotenv";
 import { createClient } from "@supabase/supabase-js";
@@ -796,7 +797,7 @@ async function main() {
   console.log(`\n[seed-demo] Target: ${PROD ? "PROD ⚠️" : "DEV"} (${SUPABASE_URL})`);
   console.log(`[seed-demo] Coach email: ${COACH_EMAIL}\n`);
 
-  TMP_DIR = "c:\\tmp\\seed-demo";
+  TMP_DIR = path.join(os.tmpdir(), "seed-demo");
   fs.mkdirSync(TMP_DIR, { recursive: true });
 
   const admin = createAdmin();

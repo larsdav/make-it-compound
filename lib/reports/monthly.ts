@@ -16,6 +16,7 @@ import type { MonthlyReportListItem } from "@/schemas/api/responses";
 import { z } from "zod";
 import { getHouseholdReadScope, householdScopeSql, sharedResourceWhere, getHouseholdKey } from "@/lib/household";
 import { cashflowExclusionClauseForUsers } from "@/lib/categories/system";
+import { sumHouseholdDeclaredIncomeCents } from "@/lib/income";
 import { resolveGoalCurrentCents } from "@/lib/goals";
 import type { CompoundEnv } from "@/lib/db/env";
 import { ledgerForUser } from "@/lib/db/ledger";
@@ -178,13 +179,12 @@ export async function assembleMonthlyReport(
   const budgetScope = sharedResourceWhere(householdId, userId);
 
   // ── Totals ─────────────────────────────────────────────────────────────
-  // Household income = sum of every member's declared monthly_income_cents.
-  const idsPh = scope.userIds.map(() => "?").join(",");
-  const profiles = await env.DB_CORE
-    .prepare(`SELECT COALESCE(SUM(monthly_income_cents), 0) AS total
-              FROM profiles WHERE id IN (${idsPh})`)
-    .bind(...scope.userIds).first<{ total: number }>();
-  const totalIncomeCents = profiles?.total ?? 0;
+  // Household income = sum of every member's declared monthly_income_cents
+  // (shared helper — same query the FI snapshot + share page use).
+  const totalIncomeCents = await sumHouseholdDeclaredIncomeCents(
+    scope.userIds,
+    env as unknown as CompoundEnv,
+  );
 
   // Household transfer+reward exclusion (canonical helper) — matches the
   // household report's spend sum; keeps both members' cashback out of saved.
@@ -289,6 +289,10 @@ export async function assembleMonthlyReport(
   const biggestWin = winRow ? { title: winRow.win_title, narrative: winRow.win_narrative } : null;
 
   // ── Goal progress ──────────────────────────────────────────────────────
+  // Household-scoped: goals are a shared resource (same sharedResourceWhere as
+  // the totals/top-categories above), so a partner's report shows the
+  // household's goals, not zero. A bare `g.user_id = ?` here returned no goals
+  // for a member who isn't the goal owner.
   const goalsRes = await env.DB_CORE
     .prepare(
       `SELECT g.name, g.current_amount_cents, g.target_amount_cents,
@@ -296,10 +300,11 @@ export async function assembleMonthlyReport(
               a.current_balance_cents AS account_balance_cents
        FROM goals g
        LEFT JOIN accounts a ON a.id = g.account_id
-       WHERE g.user_id = ? AND g.status = 'active' AND g.archived_at IS NULL
+       WHERE ${budgetScope.sql.replace(/\buser_id\b/g, "g.user_id").replace(/\bhousehold_id\b/g, "g.household_id")}
+         AND g.status = 'active' AND g.archived_at IS NULL
        ORDER BY g.created_at DESC LIMIT 5`,
     )
-    .bind(userId).all<{ name: string; current_amount_cents: number; target_amount_cents: number; account_id: string | null; starting_balance_cents: number | null; account_balance_cents: number | null }>();
+    .bind(...budgetScope.binds).all<{ name: string; current_amount_cents: number; target_amount_cents: number; account_id: string | null; starting_balance_cents: number | null; account_balance_cents: number | null }>();
   const goalProgress = (goalsRes.results ?? []).map((g) => {
     const currentCents = resolveGoalCurrentCents({
       accountId:            g.account_id,
@@ -318,12 +323,19 @@ export async function assembleMonthlyReport(
   });
 
   // ── Health score trend ─────────────────────────────────────────────────
+  // Household-scoped to match GET /api/health-score/latest (budgets + spend
+  // are shared, so the score represents the household). One representative
+  // score per week (MAX across members) so two members' same-week rows don't
+  // collapse the ~5-week monthly trend window. A bare `user_id = ?` gave a
+  // partner their own (or a null) score instead of the household's.
+  const scoreSc = householdScopeSql(scope, "user_id");
   const scores = await env.DB_CORE
     .prepare(
-      `SELECT score FROM budget_health_scores
-       WHERE user_id = ? ORDER BY score_date DESC LIMIT 5`,
+      `SELECT MAX(score) AS score, score_date FROM budget_health_scores
+       WHERE ${scoreSc.whereClause}
+       GROUP BY score_date ORDER BY score_date DESC LIMIT 5`,
     )
-    .bind(userId).all<{ score: number }>();
+    .bind(...scoreSc.binds).all<{ score: number; score_date: string }>();
   const healthScore     = scores.results?.[0]?.score ?? null;
   const prevHealthScore = scores.results?.[4]?.score ?? scores.results?.[scores.results.length - 1]?.score ?? null;
 

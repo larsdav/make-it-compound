@@ -5,6 +5,9 @@
 
 import type { CompoundEnv } from "@/lib/db/env";
 import { ledgerForUser } from "@/lib/db/ledger";
+import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
+import { cashflowExclusionClauseForUsers } from "@/lib/categories/system";
+import { sumHouseholdDeclaredIncomeCents } from "@/lib/income";
 
 const SHARE_TTL_MS    = 30 * 24 * 60 * 60 * 1000;
 export const MAX_ACTIVE_LINKS_PER_USER = 3;
@@ -73,47 +76,55 @@ export async function buildSharedSummary(
   env:  CompoundEnv,
 ): Promise<SharedBudgetSummary | null> {
   const profile = await env.DB_CORE
-    .prepare("SELECT full_name, monthly_income_cents FROM profiles WHERE id = ? LIMIT 1")
+    .prepare("SELECT full_name FROM profiles WHERE id = ? LIMIT 1")
     .bind(link.user_id)
-    .first<{ full_name: string | null; monthly_income_cents: number | null }>();
+    .first<{ full_name: string | null }>();
   if (!profile) return null;
 
   const firstName = (profile.full_name?.split(" ")[0] ?? "Your partner").trim() || "Your partner";
-  const totalIncome = (profile.monthly_income_cents ?? 0) / 100;
+
+  // Household-combined (the feature IS the "household share"): income sums every
+  // member's declared income and spend sums the whole household, matching the
+  // in-app household view the link owner sees. A solo owner's household is just
+  // them, so this is a no-op for non-household users.
+  const scope = await getHouseholdReadScope(link.user_id, env);
+  const totalIncome = (await sumHouseholdDeclaredIncomeCents(scope.userIds, env)) / 100;
 
   // Current month window (UTC) — first of this month → first of next.
   const now = new Date();
   const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
   const monthEnd   = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
 
-  const { getTransferCategoryIds, transferExclusionClause } = await import("@/lib/categories/system");
-  const transferIds = await getTransferCategoryIds(link.user_id, env);
-  const excl = transferExclusionClause(transferIds);
+  // Canonical household transfer+reward exclusion — matches the monthly report's
+  // spend sum, and keeps a partner's cashback out of the spend total.
+  const excl = await cashflowExclusionClauseForUsers(scope.userIds, env);
+  const sc   = householdScopeSql(scope, "user_id");
 
   const monthStartStr = monthStart.toISOString().slice(0, 10);
   const monthEndStr   = monthEnd.toISOString().slice(0, 10);
 
+  const ledger = ledgerForUser(link.user_id, env);
   const [{ results }, totalRow] = await Promise.all([
-    ledgerForUser(link.user_id, env)
+    ledger
       .prepare(
         `SELECT category_id, SUM(amount_cents) AS total_cents
          FROM transactions
-         WHERE user_id = ? AND date >= ? AND date < ? AND amount_cents > 0${excl.sql}
+         WHERE ${sc.whereClause} AND date >= ? AND date < ? AND amount_cents > 0${excl.sql}
          GROUP BY category_id
          ORDER BY total_cents DESC
          LIMIT 5`,
       )
-      .bind(link.user_id, monthStartStr, monthEndStr, ...excl.binds)
+      .bind(...sc.binds, monthStartStr, monthEndStr, ...excl.binds)
       .all<{ category_id: string | null; total_cents: number }>(),
     // Total spend across ALL categories (not just the top 5) — otherwise
     // `remainingBudget` is overstated for users with >5 spending categories.
-    ledgerForUser(link.user_id, env)
+    ledger
       .prepare(
         `SELECT COALESCE(SUM(amount_cents), 0) AS total_cents
          FROM transactions
-         WHERE user_id = ? AND date >= ? AND date < ? AND amount_cents > 0${excl.sql}`,
+         WHERE ${sc.whereClause} AND date >= ? AND date < ? AND amount_cents > 0${excl.sql}`,
       )
-      .bind(link.user_id, monthStartStr, monthEndStr, ...excl.binds)
+      .bind(...sc.binds, monthStartStr, monthEndStr, ...excl.binds)
       .first<{ total_cents: number }>(),
   ]);
 

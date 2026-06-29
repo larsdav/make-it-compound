@@ -13,7 +13,7 @@
 
 import type { CompoundEnv } from "@/lib/db/env";
 import type { ScoreComponents } from "@/lib/health-score";
-import { getHouseholdReadScope } from "@/lib/household";
+import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 
 export interface HealthScorePayload {
   score:         number | null;
@@ -32,16 +32,16 @@ export async function getSeededHealthScore(
     // Household-shared scope: budgets + spend are shared, so the most recent
     // score from any member represents the household (matches the route).
     const scope = await getHouseholdReadScope(userId, env);
-    const idsPh = scope.userIds.map(() => "?").join(",");
+    const sc = householdScopeSql(scope, "user_id");
     const { results } = await env.DB_CORE
       .prepare(
         `SELECT score, score_date, components, narrative
          FROM budget_health_scores
-         WHERE user_id IN (${idsPh})
+         WHERE ${sc.whereClause}
          ORDER BY score_date DESC
          LIMIT 2`,
       )
-      .bind(...scope.userIds)
+      .bind(...sc.binds)
       .all<{ score: number; score_date: string; components: string; narrative: string | null }>();
 
     if (!results || results.length === 0) return null;
