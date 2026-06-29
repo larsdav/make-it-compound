@@ -136,7 +136,7 @@ Runs nightly at **02:00 UTC** inside `runDailyCron` (`src/workers/cron/daily.ts`
 
 | Action | Source | Target | Threshold |
 |---|---|---|---|
-| Archive + delete | `audit_log` | R2 NDJSON `archives/audit/<YYYY>/<MM>/` | > 90 days |
+| Archive + delete | `audit_log` | R2 NDJSON `archives/audit/<YYYY>/<MM>/` in the **object-locked `compound-audit` bucket** (`R2_AUDIT`, indefinite retention — immutable; falls back to `R2`/`compound-files` until the binding is deployed) | > 90 days |
 | Archive + delete | `transactions` (compound-ledger) | R2 NDJSON + `transaction_monthly_summary` upsert | > 24 months |
 | Archive + delete | `webhook_events` (processed) | R2 NDJSON `archives/webhooks/<YYYY>/<MM>/` | > 90 days |
 | Flag for review | `webhook_events` (failed/dead_letter/received) | set `flagged_for_review_at` | > 90 days — NEVER deleted |

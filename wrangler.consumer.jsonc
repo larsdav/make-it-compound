@@ -132,7 +132,12 @@
     ]
   },
   "r2_buckets": [
-    { "binding": "R2", "bucket_name": "compound-files" }
+    { "binding": "R2", "bucket_name": "compound-files" },
+    // Object-locked (indefinite-retention) bucket holding the daily audit-log
+    // chain-head anchors (src/workers/cron/audit-integrity.ts). SEPARATE from
+    // the deletable `compound-files` so anchors are immutable while account
+    // deletion can still erase user objects. Prod only — dev anchoring no-ops.
+    { "binding": "R2_AUDIT", "bucket_name": "compound-audit" }
   ],
   "vectorize": [
     { "binding": "VECTORIZE", "index_name": "compound-embeddings" }

@@ -34,9 +34,12 @@ const log = logger.child({ module: "cron.audit-integrity" });
 export interface AuditIntegrityEnv {
   DB_AUDIT:           D1Database;
   KV_CACHE:           KVNamespace;
-  /** Holds the external chain-head anchors. Optional — anchoring is skipped
-   *  (with the in-DB chain check still running) when the binding is absent. */
-  R2?:                R2Bucket;
+  /** Dedicated, object-locked (indefinite-retention) bucket holding the
+   *  external chain-head anchors — SEPARATE from the general deletable `R2`
+   *  bucket so the anchors are immutable AND account-deletion can still erase
+   *  user objects. Optional: anchoring is skipped (in-DB chain check still
+   *  runs) when the binding is absent (e.g. dev). */
+  R2_AUDIT?:          R2Bucket;
   RESEND_API_KEY?:    string;
   ADMIN_ALERT_EMAIL?: string;
 }
@@ -67,9 +70,9 @@ export async function checkAuditChainIntegrity(env: AuditIntegrityEnv): Promise<
     // won't match the externally-pinned historical heads). Best-effort: a
     // missing R2 binding / read error degrades to the in-DB check only.
     let anchorBroken: AnchorBreak[] = [];
-    if (env.R2) {
+    if (env.R2_AUDIT) {
       try {
-        const anchors = await readRecentAnchors(env.R2, 14);
+        const anchors = await readRecentAnchors(env.R2_AUDIT, 14);
         anchorBroken = (await verifyAuditAnchors(env.DB_AUDIT, anchors)).broken;
       } catch (err) {
         log.warn("anchor_verify_failed", { err });
@@ -101,14 +104,14 @@ export async function checkAuditChainIntegrity(env: AuditIntegrityEnv): Promise<
           .catch(() => undefined);
       }
     } else {
-      log.info("audit_chain_ok", { scanned: results.length, anchors: env.R2 ? "verified" : "skipped" });
+      log.info("audit_chain_ok", { scanned: results.length, anchors: env.R2_AUDIT ? "verified" : "skipped" });
     }
 
     // Record today's anchor LAST — after verification — so the pinned head
     // reflects the post-check state. Best-effort; never throw out of the cron.
-    if (env.R2) {
+    if (env.R2_AUDIT) {
       try {
-        await writeAuditAnchor(env.DB_AUDIT, env.R2, dateUtc, checkedAt);
+        await writeAuditAnchor(env.DB_AUDIT, env.R2_AUDIT, dateUtc, checkedAt);
       } catch (err) {
         log.warn("anchor_write_failed", { err });
       }

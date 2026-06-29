@@ -760,16 +760,28 @@ async function currentHead(db: AnchorDb): Promise<string> {
 export async function writeAuditAnchor(
   db: AnchorDb, r2: AnchorR2, dateUtc: string, nowIso: string,
 ): Promise<AuditAnchor> {
+  const key = `${ANCHOR_PREFIX}${dateUtc}.json`;
+
+  // WRITE-ONCE. Anchors live in an object-locked R2 bucket with INDEFINITE
+  // retention, so an existing object can NEVER be overwritten — a re-PUT would
+  // fail. The first anchor of the day is authoritative; rows added later that
+  // day are pinned by tomorrow's anchor. So if today's anchor already exists,
+  // return it unchanged rather than attempting a (doomed) overwrite.
+  const existing = await r2.get(key);
+  if (existing) {
+    return JSON.parse(await existing.text()) as AuditAnchor;
+  }
+
   const head = await currentHead(db);
   const countRow = await db.prepare("SELECT COUNT(*) AS n FROM audit_log").bind().first<{ n: number }>();
   const recent = await readRecentAnchors(r2, 4);
-  // Link to the latest anchor STRICTLY BEFORE today, so a same-day re-run keeps
-  // pointing at the prior day rather than at its own previous version.
+  // Link to the latest anchor STRICTLY BEFORE today (write-once means there's no
+  // same-day prior version to mislink to).
   const prev = [...recent].reverse().find((a) => a.date < dateUtc) ?? null;
   const prevAnchorHash = prev ? await hashAuditAnchor(prev) : GENESIS_HASH;
 
   const anchor: AuditAnchor = { date: dateUtc, head, count: countRow?.n ?? 0, prevAnchorHash, createdAt: nowIso };
-  await r2.put(`${ANCHOR_PREFIX}${dateUtc}.json`, anchorCanonical(anchor));
+  await r2.put(key, anchorCanonical(anchor));
   return anchor;
 }
 

@@ -41,7 +41,21 @@
       "PowerShell($out = npx --no-install tsc --noEmit 2>&1; \"TYPECHECK_EXIT=$LASTEXITCODE\"; \\($out | Select-String 'error TS'\\).Count)",
       "PowerShell($out = npx --no-install jest 2>&1; \"EXIT=$LASTEXITCODE\"; $out | Select-String -Pattern \"Tests:|Test Suites:|^FAIL \" | Select-Object -First 20)",
       "PowerShell($out = npx --no-install tsc --noEmit 2>&1; \"EXIT=$LASTEXITCODE\"; $out | Select-String \"error TS\" | Select-Object -First 20)",
-      "PowerShell($out = npx --no-install tsc --noEmit 2>&1; \"TYPECHECK_EXIT=$LASTEXITCODE ERRORS=\" + \\($out | Select-String 'error TS'\\).Count; $t = npx --no-install jest audit-anchor audit-integrity 2>&1; \"JEST_EXIT=$LASTEXITCODE\"; $t | Select-String -Pattern \"Tests:|Test Suites:|FAIL \" | Select-Object -First 10)"
+      "PowerShell($out = npx --no-install tsc --noEmit 2>&1; \"TYPECHECK_EXIT=$LASTEXITCODE ERRORS=\" + \\($out | Select-String 'error TS'\\).Count; $t = npx --no-install jest audit-anchor audit-integrity 2>&1; \"JEST_EXIT=$LASTEXITCODE\"; $t | Select-String -Pattern \"Tests:|Test Suites:|FAIL \" | Select-Object -First 10)",
+      "mcp__claude_ai_Cloudflare_Developer_Platform__r2_buckets_list",
+      "PowerShell(npx --no-install wrangler r2 bucket --help 2>&1)",
+      "PowerShell(npx --no-install wrangler r2 bucket create --help 2>&1)",
+      "PowerShell(\"===== CREATE =====\")",
+      "PowerShell(npx --no-install wrangler r2 bucket lock --help 2>&1)",
+      "PowerShell(npx --no-install wrangler r2 bucket lock add --help 2>&1)",
+      "PowerShell(npx --no-install wrangler r2 bucket lock list compound-audit 2>&1)",
+      "PowerShell(\"=== LOCK HELP ===\")",
+      "PowerShell(\"=== LOCK ADD HELP ===\")",
+      "PowerShell(\"=== CURRENT LOCK RULES \\(compound-audit\\) ===\")",
+      "PowerShell($out = npx --no-install tsc --noEmit 2>&1; \"TYPECHECK ERRORS=\" + \\($out | Select-String 'error TS'\\).Count; $out | Select-String 'error TS' | Select-Object -First 10; $t = npx --no-install jest audit-anchor 2>&1; \"JEST_EXIT=$LASTEXITCODE\"; $t | Select-String -Pattern \"Tests:|Test Suites:|FAIL \" | Select-Object -First 8)",
+      "PowerShell($out = npx --no-install jest 2>&1; \"EXIT=$LASTEXITCODE\"; $out | Select-String -Pattern \"Tests:|Test Suites:|^FAIL \" | Select-Object -First 15)",
+      "PowerShell($out = npx --no-install tsc --noEmit 2>&1; \"TYPECHECK ERRORS=\" + \\($out | Select-String 'error TS'\\).Count; $out | Select-String 'error TS' | Select-Object -First 10; $t = npx --no-install jest 2>&1; \"JEST_EXIT=$LASTEXITCODE\"; $t | Select-String -Pattern \"Tests:|Test Suites:|^FAIL \" | Select-Object -First 12)",
+      "Bash(git add *)"
     ],
     "additionalDirectories": [
       "C:\\Users\\micro\\.claude"

@@ -43,6 +43,12 @@ interface DailyCronEnv {
   DB_CACHE: D1Database;
   KV_CACHE: KVNamespace;
   R2: R2Bucket;
+  // Dedicated object-locked (indefinite-retention) bucket for the immutable
+  // audit-log artifacts (chain-head anchors + the audit_log cold archive).
+  // Optional: falls back to `R2` until the binding is deployed (see
+  // wrangler.consumer.jsonc). NOT used for webhook/email-event archives — those
+  // keep a finite retention that an indefinite lock would wrongly make permanent.
+  R2_AUDIT?: R2Bucket;
   // Analytics Engine — time-derived budget-method events (onboarding/
   // migration abandonment, expired household invites). Optional: emitters
   // no-op without the binding.
@@ -699,7 +705,11 @@ async function archiveOldAuditLogs(env: DailyCronEnv): Promise<void> {
       const ndjson = results.map((r) => JSON.stringify(r)).join("\n");
       const now = new Date();
       const key = `archives/audit/${now.getUTCFullYear()}/${String(now.getUTCMonth() + 1).padStart(2, "0")}/audit-${Date.now()}-${i}.ndjson.gz`;
-      await putGzippedNdjson(env.R2, key, ndjson);
+      // The audit_log cold archive is the durable record beyond the 90-day hot
+      // window, so it goes to the immutable, object-locked bucket when bound
+      // (falls back to the general bucket until the binding is deployed). Keys
+      // are timestamp-unique, so write-once object lock never blocks a re-run.
+      await putGzippedNdjson(env.R2_AUDIT ?? env.R2, key, ndjson);
 
       await deleteByIdsChunked(env.DB_AUDIT, "audit_log", results.map((r) => r.id as string));
 

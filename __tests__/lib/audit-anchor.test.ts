@@ -65,12 +65,17 @@ describe("writeAuditAnchor", () => {
     expect(day2.prevAnchorHash).toBe(await hashAuditAnchor(day1));
   });
 
-  it("a same-day re-run still links to the prior DAY (not its own previous version)", async () => {
+  it("is WRITE-ONCE — a same-day re-run returns the existing anchor unchanged (object lock)", async () => {
     const r2 = makeR2();
     const day1 = await writeAuditAnchor(makeDb({ head: "h1", count: 5, present: new Set(["h1"]) }), r2, "2026-06-01", "2026-06-01T02:00:00.000Z");
-    await writeAuditAnchor(makeDb({ head: "h2", count: 9, present: new Set() }), r2, "2026-06-02", "2026-06-02T02:00:00.000Z");
+    const first = await writeAuditAnchor(makeDb({ head: "h2", count: 9, present: new Set() }), r2, "2026-06-02", "2026-06-02T02:00:00.000Z");
     const rerun = await writeAuditAnchor(makeDb({ head: "h2b", count: 11, present: new Set() }), r2, "2026-06-02", "2026-06-02T09:00:00.000Z");
+    // The locked object is NOT overwritten — the re-run returns the first-of-day
+    // anchor (head h2, not h2b), still linked to the prior day.
+    expect(rerun.head).toBe("h2");
+    expect(rerun.createdAt).toBe(first.createdAt);
     expect(rerun.prevAnchorHash).toBe(await hashAuditAnchor(day1));
+    expect([...r2.store.keys()].filter((k) => k.includes("2026-06-02")).length).toBe(1);
   });
 });
 
