@@ -17,6 +17,8 @@ export EXPO_PUBLIC_SUPABASE_URL="https://vhtgxnhchlbucrkonogx.supabase.co"
 export EXPO_PUBLIC_SUPABASE_ANON_KEY="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZodGd4bmhjaGxidWNya29ub2d4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzg4NTU5NTYsImV4cCI6MjA5NDQzMTk1Nn0.q1jBG273pVngtDXjtbkRLy4T1mlST5x5QL3z4Qc0gGQ"
 export EXPO_PUBLIC_SENTRY_DSN="https://bf927ebe80a9fde25483b56b98f66358@o4511429637767168.ingest.us.sentry.io/4511429641830400"
 export EXPO_PUBLIC_TURNSTILE_SITE_KEY="0x4AAAAAADP_eYkQBV_NnLWY"
+export EXPO_PUBLIC_ENV="production"
+export EXPO_PUBLIC_API_URL="https://makeitcompound.com"
 
 # 3. Archive (~15 min first run, ~5 min with warm cache)
 xcodebuild archive \
