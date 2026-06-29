@@ -103,6 +103,19 @@ flow) would use the transaction-mode pooler; DDL would use the direct connection
   (docs/ledger-sharding-runbook.md). All ledger access MUST go through
   `ledgerForUser` / `allLedgerShards` — never `env.DB_LEDGER` directly
   (eslint-enforced). See [data-lifecycle-and-retention.md](data-lifecycle-and-retention.md).
+- **Append-only log/audit tables are pruned by `cleanupLogs` in the daily cron**
+  (`src/workers/cron/daily.ts`, 2026-06-29). Each is a bounded `DELETE` on its
+  timestamp column: `notification_log` (`sent_at`, 365d), `weekly_wins` +
+  `budget_health_scores` (`created_at`, 730d), `plaid_item_errors` (`created_at`,
+  90d), and `merchant_intelligence_audit` + `fund_metrics_audit` (`called_at`,
+  30d — these two had schema comments PROMISING 30-day retention that no code
+  delivered until now). Any new user-keyed log/audit table that accretes without
+  a primary-data purpose belongs in the `LOG_RETENTION` list, or it grows
+  unbounded toward the 10 GB cap (pinned by `daily-retention.test.ts`).
+- **The daily D1 size monitor (`checkD1Sizes`) covers all SIX databases.**
+  `compound-notifs` + `compound-cache` were omitted at split time and grew
+  invisibly; both are now size-checked (their `DB_*_ID` vars added to
+  `wrangler.consumer.jsonc`). Add each new ledger shard's `*_ID` here too.
 - **Tables migrated between DBs** leave a drop companion (e.g. `0021b`, `0050b`) —
   apply both halves to the right DBs.
 

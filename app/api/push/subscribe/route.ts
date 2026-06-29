@@ -15,10 +15,13 @@ import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized, badRequest } from "@/lib/api-error";
 import { savePushSubscription, removePushSubscription } from "@/lib/push/subscriptions";
+import { isAllowedPushEndpoint } from "@/lib/push/web-push";
 import { auditAction } from "@/lib/audit";
 
 const SubscribeSchema = z.object({
-  endpoint: z.string().url().max(1024),
+  // SSRF guard: the worker later fetches this endpoint, so reject anything that
+  // isn't an HTTPS URL on a known push service (FCM/Mozilla/Apple/WNS).
+  endpoint: z.string().url().max(1024).refine(isAllowedPushEndpoint, "Unsupported push endpoint"),
   keys: z.object({
     p256dh: z.string().min(1).max(256),
     auth:   z.string().min(1).max(256),

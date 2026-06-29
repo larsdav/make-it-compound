@@ -671,3 +671,137 @@ export async function verifyAuditChain(limit = 10_000): Promise<{ ok: boolean; b
 
   return verifyAuditChainRows(results);
 }
+
+// ── External chain anchoring ─────────────────────────────────────────────────
+//
+// The in-DB hash chain is tamper-EVIDENT: an interior edit or a deleted parent
+// is caught on re-verification. But a determined insider with write access to
+// compound-audit could rewrite the WHOLE table into a fresh, internally
+// consistent chain — which `verifyAuditChainRows` would happily accept. The
+// defense is to pin the chain HEAD outside the database: each day we write the
+// current head row_hash to R2 as a self-chained "anchor". On verification we
+// re-check that every recently-anchored head still resolves to a live row — a
+// whole-DB rewrite produces different hashes, so a pinned head vanishes and the
+// tamper is detected. (Protect the R2 anchor objects with bucket object-lock +
+// least-privilege access for the full guarantee.)
+
+const ANCHOR_PREFIX = "audit-anchors/";
+
+export interface AuditAnchor {
+  /** YYYY-MM-DD (UTC) — one anchor per day; the object key is derived from it. */
+  date:           string;
+  /** Most-recent audit_log row_hash at anchor time (GENESIS if the log is empty). */
+  head:           string;
+  /** Total audit_log rows at anchor time (context for an investigator). */
+  count:          number;
+  /** SHA-256 of the previous (strictly-earlier-dated) anchor — chains the anchor series itself. */
+  prevAnchorHash: string;
+  /** ISO timestamp the anchor was written. */
+  createdAt:      string;
+}
+
+export interface AnchorBreak {
+  date:   string;
+  reason: "head_missing" | "anchor_chain_break";
+}
+
+/** Minimal structural bindings so the anchor helpers run in the consumer-worker
+ *  cron (no getCloudflareContext) and are trivially mockable in tests. */
+interface AnchorDb {
+  prepare: (sql: string) => { bind: (...p: unknown[]) => { first: <T>() => Promise<T | null> } };
+}
+interface AnchorR2 {
+  get:  (key: string) => Promise<{ text: () => Promise<string> } | null>;
+  put:  (key: string, value: string) => Promise<unknown>;
+  list: (opts: { prefix: string }) => Promise<{ objects: Array<{ key: string }> }>;
+}
+
+/** Canonical (stable-key-order) serialization that an anchor's hash is taken over. */
+function anchorCanonical(a: AuditAnchor): string {
+  return JSON.stringify({
+    date:           a.date,
+    head:           a.head,
+    count:          a.count,
+    prevAnchorHash: a.prevAnchorHash,
+    createdAt:      a.createdAt,
+  });
+}
+
+export async function hashAuditAnchor(a: AuditAnchor): Promise<string> {
+  return sha256Hex(anchorCanonical(a));
+}
+
+/** Read the most recent anchors (oldest→newest), bounded. Skips corrupt files. */
+export async function readRecentAnchors(r2: AnchorR2, limit = 14): Promise<AuditAnchor[]> {
+  const listing = await r2.list({ prefix: ANCHOR_PREFIX });
+  // Keys are `audit-anchors/YYYY-MM-DD.json` — lexical sort == chronological.
+  const keys = listing.objects.map((o) => o.key).sort().slice(-limit);
+  const out: AuditAnchor[] = [];
+  for (const key of keys) {
+    const obj = await r2.get(key);
+    if (!obj) continue;
+    try { out.push(JSON.parse(await obj.text()) as AuditAnchor); } catch { /* skip corrupt anchor */ }
+  }
+  return out;
+}
+
+async function currentHead(db: AnchorDb): Promise<string> {
+  const row = await db
+    .prepare("SELECT row_hash FROM audit_log WHERE row_hash IS NOT NULL ORDER BY created_at DESC LIMIT 1")
+    .bind()
+    .first<{ row_hash: string }>();
+  return row?.row_hash ?? GENESIS_HASH;
+}
+
+/** Record today's anchor: pins the current head, chained to the prior anchor.
+ *  Idempotent per day — a re-run overwrites today's object with the latest head
+ *  and still links to the strictly-earlier-dated anchor (so re-runs don't break
+ *  the anchor chain). */
+export async function writeAuditAnchor(
+  db: AnchorDb, r2: AnchorR2, dateUtc: string, nowIso: string,
+): Promise<AuditAnchor> {
+  const head = await currentHead(db);
+  const countRow = await db.prepare("SELECT COUNT(*) AS n FROM audit_log").bind().first<{ n: number }>();
+  const recent = await readRecentAnchors(r2, 4);
+  // Link to the latest anchor STRICTLY BEFORE today, so a same-day re-run keeps
+  // pointing at the prior day rather than at its own previous version.
+  const prev = [...recent].reverse().find((a) => a.date < dateUtc) ?? null;
+  const prevAnchorHash = prev ? await hashAuditAnchor(prev) : GENESIS_HASH;
+
+  const anchor: AuditAnchor = { date: dateUtc, head, count: countRow?.n ?? 0, prevAnchorHash, createdAt: nowIso };
+  await r2.put(`${ANCHOR_PREFIX}${dateUtc}.json`, anchorCanonical(anchor));
+  return anchor;
+}
+
+/**
+ * Verify external anchors against the live chain:
+ *   1. Anchor-series link — each anchor's prevAnchorHash equals the hash of the
+ *      immediately-preceding existing anchor (detects edited/deleted anchors).
+ *   2. Head presence — every anchored head (still within the hot window) must
+ *      resolve to a live audit_log row. A whole-DB rewrite re-chains with
+ *      different hashes, so a pinned head disappears → tamper detected.
+ * Heads older than retention (archived out of D1) are skipped here.
+ */
+export async function verifyAuditAnchors(
+  db: AnchorDb, anchors: AuditAnchor[],
+): Promise<{ ok: boolean; broken: AnchorBreak[] }> {
+  const broken: AnchorBreak[] = [];
+
+  for (let i = 1; i < anchors.length; i++) {
+    const expectedPrev = await hashAuditAnchor(anchors[i - 1]!);
+    if (anchors[i]!.prevAnchorHash !== expectedPrev) {
+      broken.push({ date: anchors[i]!.date, reason: "anchor_chain_break" });
+    }
+  }
+
+  for (const a of anchors) {
+    if (a.head === GENESIS_HASH) continue; // empty-log anchor — nothing to resolve
+    const present = await db
+      .prepare("SELECT 1 AS ok FROM audit_log WHERE row_hash = ? LIMIT 1")
+      .bind(a.head)
+      .first<{ ok: number }>();
+    if (!present) broken.push({ date: a.date, reason: "head_missing" });
+  }
+
+  return { ok: broken.length === 0, broken };
+}

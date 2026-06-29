@@ -30,7 +30,9 @@ import {
   cancelBillingForUser,
   deleteUserVectorizeEmbeddings,
   signOutUserSessions,
+  deleteUserR2Objects,
   deleteUserD1Rows,
+  removeMarketingContactForUser,
   deleteAuthUserAndAudit,
   sendDeletionCompletedNotification,
 } from "@/lib/lifecycle/deletion";
@@ -45,7 +47,9 @@ const BodySchema = z.object({
     "cancel-billing",
     "delete-embeddings",
     "sign-out",
+    "delete-r2",
     "delete-d1",
+    "remove-marketing",
     "delete-auth",
     "send-email",
   ]),
@@ -93,9 +97,17 @@ export async function POST(req: NextRequest) {
         await signOutUserSessions(userId);
         return NextResponse.json({ ok: true });
       }
+      case "delete-r2": {
+        const r = await deleteUserR2Objects(userId);
+        return NextResponse.json(r);
+      }
       case "delete-d1": {
         await deleteUserD1Rows(userId);
         return NextResponse.json({ ok: true });
+      }
+      case "remove-marketing": {
+        const r = await removeMarketingContactForUser(email ?? null);
+        return NextResponse.json(r);
       }
       case "delete-auth": {
         const r = await deleteAuthUserAndAudit(userId, email ?? null);
@@ -107,8 +119,9 @@ export async function POST(req: NextRequest) {
       }
     }
   } catch (err) {
-    const message = err instanceof Error ? err.message : "unknown";
+    // Log the detail server-side; never return the raw error message in the
+    // response body (it can carry internal identifiers / SQL fragments).
     log.error("step_failed", { step, userId, err });
-    return NextResponse.json({ error: "step_failed", step, detail: message }, { status: 500 });
+    return NextResponse.json({ error: "step_failed", step }, { status: 500 });
   }
 }

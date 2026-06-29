@@ -5,8 +5,10 @@
  *   PATCH  — update a debt (partial)
  *   DELETE — remove a debt
  *
- * All mutations are scoped to the authenticated user. A request from
- * user A targeting user B's debt id silently affects 0 rows → 404.
+ * Mutations are HOUSEHOLD-scoped (debts are a shared resource, migration
+ * 0010): either spouse may edit/delete a shared debt, matching the web
+ * updateDebt/deleteDebt actions and the GET above. A request targeting a debt
+ * outside the caller's household silently affects 0 rows → 404.
  */
 
 import { NextResponse, type NextRequest } from "next/server";
@@ -132,16 +134,23 @@ export async function PATCH(
   const entries = Object.entries(parsed.data).filter(([, v]) => v !== undefined);
   if (entries.length === 0) return badRequest("At least one field is required");
 
+  const env = await getEnvAsync();
+
   // Same ownership check as POST — accountId can be re-pointed via PATCH
   // and we won't allow a debt to be re-bound to another user's account.
   if (parsed.data.accountId) {
-    const env0 = await getEnvAsync();
-    const owns = await env0.DB_CORE
+    const owns = await env.DB_CORE
       .prepare("SELECT 1 AS ok FROM accounts WHERE id = ? AND user_id = ? LIMIT 1")
       .bind(parsed.data.accountId, user.id)
       .first<{ ok: number }>();
     if (!owns) return badRequest("Account not found");
   }
+
+  // Household-shared (migration 0010): scope the UPDATE to the household, not
+  // the bare creator, so either spouse can edit a shared debt. A `user_id = ?`
+  // guard here let a partner SEE the debt via GET but 404 on PATCH.
+  const { householdId } = await getHouseholdKey(user.id, env);
+  const scope = sharedResourceWhere(householdId, user.id);
 
   const sets: string[] = [];
   const args: unknown[] = [];
@@ -150,12 +159,11 @@ export async function PATCH(
     args.push(v ?? null);
   }
   sets.push("updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')");
-  args.push(id, user.id);
+  args.push(id, ...scope.binds);
 
-  const env = await getEnvAsync();
   try {
     const res = await env.DB_CORE
-      .prepare(`UPDATE debts SET ${sets.join(", ")} WHERE id = ? AND user_id = ?`)
+      .prepare(`UPDATE debts SET ${sets.join(", ")} WHERE id = ? AND ${scope.sql}`)
       .bind(...args)
       .run();
     if ((res.meta?.changes ?? 0) === 0) return notFound("Debt not found");
@@ -182,10 +190,14 @@ export async function DELETE(
   if (!idSchema.safeParse(id).success) return badRequest("Invalid id");
 
   const env = await getEnvAsync();
+  // Household-shared (migration 0010): either spouse can delete a shared debt,
+  // matching the web deleteDebt action + GET. See the PATCH note above.
+  const { householdId } = await getHouseholdKey(user.id, env);
+  const scope = sharedResourceWhere(householdId, user.id);
   try {
     const res = await env.DB_CORE
-      .prepare("DELETE FROM debts WHERE id = ? AND user_id = ?")
-      .bind(id, user.id)
+      .prepare(`DELETE FROM debts WHERE id = ? AND ${scope.sql}`)
+      .bind(id, ...scope.binds)
       .run();
     if ((res.meta?.changes ?? 0) === 0) return notFound("Debt not found");
   } catch (err) {

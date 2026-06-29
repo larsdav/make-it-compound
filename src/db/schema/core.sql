@@ -798,7 +798,10 @@ CREATE TABLE IF NOT EXISTS notification_log (
   id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
   notification_type TEXT NOT NULL
-    CHECK (notification_type IN ('mid_month_nudge','win_of_week','monthly_report','reengagement')),
+    CHECK (notification_type IN (
+      'mid_month_nudge','win_of_week','monthly_report','reengagement',
+      'winback','trial_email','stale_items_notice','renewal_reminder'
+    )),
   sent_at TEXT NOT NULL,
   email_subject TEXT,
   resend_message_id TEXT

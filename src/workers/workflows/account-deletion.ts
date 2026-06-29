@@ -59,6 +59,8 @@ const STEP_CONFIG: WorkflowStepConfig = {
 interface LookupResult { exists: boolean; email: string | null }
 interface RevokeResult { revoked: number; failed: number }
 interface CancelBillingResult { cancelled: number; skipped: number }
+interface R2Result        { deleted: number }
+interface MarketingResult { removed: boolean }
 interface AuthResult   { idempotent: boolean }
 interface OkResult     { ok: true }
 
@@ -101,10 +103,25 @@ export class AccountDeletionWorkflow extends WorkflowEntrypoint<AccountDeletionW
     );
     log.info("deletion_step_signed_out", { userId });
 
+    // R2 BEFORE delete-d1 — the avatar keys are read off profiles, which
+    // delete-d1 wipes. Removes transaction cold-archives, export files,
+    // monthly-report PDFs, and avatar objects (no cross-DB cascade reaches R2).
+    const r2 = await step.do<R2Result>("delete-r2-objects", STEP_CONFIG, async () =>
+      callStep<R2Result>(this.env, "delete-r2", { userId }),
+    );
+    log.info("deletion_step_r2_deleted", { userId, deleted: r2.deleted });
+
     await step.do<OkResult>("delete-d1-data", STEP_CONFIG, async () =>
       callStep<OkResult>(this.env, "delete-d1", { userId }),
     );
     log.info("deletion_step_d1_wiped", { userId });
+
+    // GDPR erasure — drop the user from the Resend marketing audience so a
+    // deleted account never reappears in a broadcast. Best-effort.
+    const marketing = await step.do<MarketingResult>("remove-marketing-contact", STEP_CONFIG, async () =>
+      callStep<MarketingResult>(this.env, "remove-marketing", { userId, email }),
+    );
+    log.info("deletion_step_marketing_removed", { userId, removed: marketing.removed });
 
     const auth = await step.do<AuthResult>("delete-supabase-auth", STEP_CONFIG, async () =>
       callStep<AuthResult>(this.env, "delete-auth", { userId, email }),

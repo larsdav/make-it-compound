@@ -28,7 +28,11 @@ export type LogLevel = "debug" | "info" | "warn" | "error";
 
 export type LogFields = Record<string, unknown>;
 
-const SENSITIVE_KEY = /token|secret|password|encryption|access_key|api[_-]?key|cookie|authorization/i;
+// Redact secrets AND recipient PII (email addresses) from tail logs / Sentry.
+// `e[-_]?mail(?!_?id)` matches email/e-mail/recipientEmail but NOT the opaque
+// `email_id` / `emailId` (provider message ids, useful for debugging and not
+// PII). `recipient` covers the deliverability-webhook recipient field.
+const SENSITIVE_KEY = /token|secret|password|encryption|access_key|api[_-]?key|cookie|authorization|e[-_]?mail(?!_?id)|recipient/i;
 
 const PROD = (() => {
   try { return process.env.NODE_ENV === "production"; } catch { return true; }

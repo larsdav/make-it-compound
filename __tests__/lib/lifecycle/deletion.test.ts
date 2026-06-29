@@ -3,8 +3,10 @@
  */
 
 import { createMockEnv } from "../../../__mocks__/cfEnvMock";
+import type { CompoundEnv } from "@/lib/db/env";
 
 const env = createMockEnv();
+const cenv = env as unknown as CompoundEnv;
 
 jest.mock("@/lib/cf-context", () => ({
   getEnv:      () => env,
@@ -55,6 +57,7 @@ import {
   hardDeleteUser,
   cancelBillingForUser,
   deleteUserD1Rows,
+  releaseHouseholdPartners,
   findDueDeletions,
 } from "@/lib/lifecycle/deletion";
 import { sendDeletionScheduledEmail, sendDeletionCompletedEmail } from "@/lib/email";
@@ -338,6 +341,51 @@ describe("deleteUserD1Rows cross-DB coverage", () => {
   it("throws if any per-DB wipe fails so the workflow retries instead of orphaning rows", async () => {
     env.DB_SESSIONS._stmt.run.mockRejectedValueOnce(new Error("d1 unavailable"));
     await expect(deleteUserD1Rows("user-1")).rejects.toThrow(/deleteUserD1Rows failed/);
+  });
+});
+
+describe("releaseHouseholdPartners (COMP-2)", () => {
+  // Regression: households.owner_id is FK ON DELETE CASCADE on profiles(id), so
+  // deleting an OWNER's profile deletes the households row. profiles.household_id
+  // has NO FK (app-enforced), so a partner would be left pointing at a deleted
+  // household → silently degraded to solo scope. The owner deletion MUST null
+  // out partners FIRST, while the households row still exists.
+
+  it("nulls household_id + role for partners of a household the user OWNS", async () => {
+    // The partner SELECT (FROM profiles) returns one partner via dueDeletionIds.
+    dueDeletionIds = [{ id: "partner-1" }];
+    const freed = await releaseHouseholdPartners("owner-1", cenv);
+    expect(freed).toEqual(["partner-1"]);
+
+    const update = coreCalls.find((c) => /UPDATE profiles SET household_id = NULL/.test(c.sql));
+    expect(update).toBeDefined();
+    expect(update!.sql).toMatch(/household_role = 'member'/);
+    // Scoped to OTHER members of a household this user owns, never the user.
+    expect(update!.sql).toMatch(/WHERE owner_id = \?/);
+    expect(update!.bindings).toEqual(["owner-1", "owner-1"]);
+
+    // The freed partner's cached scope/profile/gate are busted immediately.
+    const deletedKeys = env.KV_CACHE.delete.mock.calls.flat();
+    expect(deletedKeys.some((k) => String(k).includes("partner-1"))).toBe(true);
+  });
+
+  it("no-ops when the user owns no household (a plain member's deletion)", async () => {
+    dueDeletionIds = [];
+    const freed = await releaseHouseholdPartners("member-1", cenv);
+    expect(freed).toEqual([]);
+    expect(coreCalls.find((c) => /UPDATE profiles SET household_id = NULL/.test(c.sql))).toBeUndefined();
+    expect(env.KV_CACHE.delete).not.toHaveBeenCalled();
+  });
+
+  it("frees partners BEFORE deleting the owner's profile (ordering)", async () => {
+    dueDeletionIds = [{ id: "partner-1" }];
+    await deleteUserD1Rows("owner-1");
+    const updateIdx = coreCalls.findIndex((c) => /UPDATE profiles SET household_id = NULL/.test(c.sql));
+    const deleteIdx = coreCalls.findIndex((c) => /DELETE FROM profiles WHERE id = \?/.test(c.sql));
+    expect(updateIdx).toBeGreaterThanOrEqual(0);
+    expect(deleteIdx).toBeGreaterThanOrEqual(0);
+    // The null-out must precede the cascade-triggering profile delete.
+    expect(updateIdx).toBeLessThan(deleteIdx);
   });
 });
 

@@ -211,6 +211,14 @@ score, and coach views.
   (0024); contributions sub-resource.
 - Debts — `debts` (0053 debt_payments, 0074 debts_treatment); pay sub-resource
   (`/api/debts/[id]/pay`).
+- **Debts are a household-shared resource (0010): EVERY verb scopes to the
+  household, not the bare creator.** `GET/POST/PATCH/DELETE /api/debts[/​[id]]`
+  must match the web Server Actions — `POST` stamps `household_id` (via
+  `getHouseholdKey`) and the read/update/delete use
+  `sharedResourceWhere(householdId, user.id)`. A user-scoped REST write makes a
+  partner-created debt invisible to the other spouse (POST) or 404s a partner who
+  can SEE the debt but tries to edit it (PATCH/DELETE) — the 2026-06-29 DRY-1/DRY-2
+  fix, pinned by `__tests__/app/api/debts-household-scope.test.ts`.
 - **Three writers of the `debt_payments` / `savings_goal_contributions`
   ledgers:** manual entry (the pay/contribute routes), merchant auto-links
   (`transaction_links`, 0057 — applied at Plaid sync, never reversed), and

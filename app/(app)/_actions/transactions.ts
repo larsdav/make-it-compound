@@ -16,6 +16,7 @@ import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
 import { ledgerForUser } from "@/lib/db/ledger";
 import { track } from "@/lib/analytics/track";
 import { getDbs } from "./shared";
+import { waitUntil } from "@/lib/cf-context";
 
 // ── Transactions ─────────────────────────────────────────────────────────────
 
@@ -281,9 +282,11 @@ export async function createTransaction(input: TransactionInput) {
   // before. Cache hit → no-op (INSERT OR IGNORE). Cache miss → placeholder
   // is enriched on the next daily drain so the manual row gains entity_id,
   // logo, clean name + propagated back via the drain's transactions UPDATE.
-  void import("@/lib/merchants/intelligence")
-    .then(({ ensurePlaceholder }) => ensurePlaceholder(input.name, env))
-    .catch(() => undefined);
+  waitUntil(
+    import("@/lib/merchants/intelligence")
+      .then(({ ensurePlaceholder }) => ensurePlaceholder(input.name, env))
+      .catch(() => undefined),
+  );
 
   void auditAction({ userId: user.id, action: "transaction.create", resourceType: "transaction", success: true });
   // A manual entry (possibly backdated into a closed month) changes the
@@ -725,11 +728,13 @@ export async function importTransactions(rows: CsvRow[]) {
   // pattern as Plaid sync — CSV-imported merchants get a Plaid Enrich
   // pass on the next daily drain so they pick up entity_id + logo + PFC.
   const uniqueNames = Array.from(new Set((rows as CsvRow[]).map((r) => r.name)));
-  void import("@/lib/merchants/intelligence")
-    .then(({ ensurePlaceholder }) =>
-      Promise.all(uniqueNames.map((n) => ensurePlaceholder(n, env))),
-    )
-    .catch(() => undefined);
+  waitUntil(
+    import("@/lib/merchants/intelligence")
+      .then(({ ensurePlaceholder }) =>
+        Promise.all(uniqueNames.map((n) => ensurePlaceholder(n, env))),
+      )
+      .catch(() => undefined),
+  );
 
   await invalidateRecurringCaches(user.id, env);
   await flushBookmark(ledger);

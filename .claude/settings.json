@@ -1,8 +1,50 @@
 {
   "permissions": {
+    "allow": [
+      "Bash(npm ci *)",
+      "Bash(node -e \"const p=require\\('./package.json'\\); console.log\\(Object.keys\\(p.dependencies\\).length, 'deps'\\); console.log\\(Object.keys\\(p.devDependencies\\).length, 'dev deps'\\);\")",
+      "Bash(node -e \"const p=JSON.parse\\(require\\('fs'\\).readFileSync\\('/dev/stdin','utf8'\\)\\); const r=p['lint-staged']; console.log\\(JSON.stringify\\(r,null,2\\)\\)\")",
+      "Bash(node -e \"const p=require\\('./package.json'\\); console.log\\(JSON.stringify\\(p['lint-staged']??null,null,2\\)\\)\")",
+      "Bash(npm audit *)",
+      "Bash(node -e ' *)",
+      "Bash(git log *)",
+      "Bash(git show *)",
+      "Bash(git ls-tree *)",
+      "Bash(npx jest *)",
+      "Bash(./node_modules/.bin/jest __tests__/app/api/plaid/webhook.test.ts)",
+      "Bash(cd /c/make-it-compound; echo \"next/jest.js exists?\"; ls node_modules/next/jest.js 2>&1 | head -1; echo \"next dir?\"; ls -d node_modules/next 2>&1 | head -1; echo \".bin?\"; ls -d node_modules/.bin 2>&1 | head -1; echo \"--- recent node_modules mtime ---\"; stat -c '%y %n' node_modules 2>/dev/null)",
+      "Read(//c/make-it-compound/**)",
+      "Bash(ps -W)",
+      "Bash(npx tsc *)",
+      "Read(//tmp/**)",
+      "Bash(npm install *)",
+      "Bash(node -e \"const s=require\\('./package.json'\\).scripts; for\\(const k of Object.keys\\(s\\)\\) if\\(/type|tsc|check|lint/i.test\\(k\\)\\) console.log\\(k, '=>', s[k]\\)\")",
+      "PowerShell(npx tsc --noEmit 2>&1)",
+      "PowerShell(npx --no-install tsc --noEmit 2>&1)",
+      "PowerShell($out = npx --no-install tsc --noEmit 2>&1; \"EXIT=$LASTEXITCODE\"; \"LINES=\" + \\($out | Measure-Object -Line\\).Lines; $out | Select-Object -First 60)",
+      "Bash(sed -n '/async function cleanupNotifications/,/^}/p' src/workers/cron/daily.ts)",
+      "Bash(sed -n '/async function checkD1Sizes/,/^}/p' src/workers/cron/daily.ts)",
+      "PowerShell($out = npx --no-install tsc --noEmit 2>&1; \"EXIT=$LASTEXITCODE\"; $out | Select-Object -First 40)",
+      "PowerShell($out = npx --no-install tsc --noEmit 2>&1; \"EXIT=$LASTEXITCODE\"; $errs = $out | Select-String \"error TS\"; \"TOTAL_ERRORS=\" + $errs.Count; $errs | Select-Object -First 40)",
+      "PowerShell($out = npx --no-install jest debts goals budget plaid profile unsub push mfa audit deletion step-up household 2>&1; \"EXIT=$LASTEXITCODE\"; $out | Select-String -Pattern \"Tests:|Test Suites:|FAIL \" | Select-Object -First 40)",
+      "PowerShell($out = npx --no-install jest __tests__/app/api/debts.test.ts 2>&1; \"EXIT=$LASTEXITCODE\"; $out | Select-String -Pattern \"Tests:|Test Suites:|FAIL \" | Select-Object -First 10)",
+      "Bash(cd /c/make-it-compound; npx jest --runInBand 2>&1 > /tmp/jestib.txt; grep -E \"●|FAIL __\" /tmp/jestib.txt | grep -v \"Console\" | sort -u | head -20; echo \"=== tally ===\"; grep \"Tests:\" /tmp/jestib.txt)",
+      "PowerShell($out = npx --no-install tsc --noEmit 2>&1; \"EXIT=$LASTEXITCODE\"; $errs = $out | Select-String \"error TS\"; \"TOTAL_ERRORS=\" + $errs.Count; $errs | Select-Object -First 30)",
+      "PowerShell($out = npx --no-install jest 2>&1; \"EXIT=$LASTEXITCODE\"; $out | Select-String -Pattern \"Tests:|Test Suites:|^FAIL \" | Select-Object -First 60)",
+      "PowerShell($out = npx --no-install jest __tests__/app/api/health.test.ts 2>&1; \"EXIT=$LASTEXITCODE\"; $out | Select-String -Pattern \"Tests:|Test Suites:|✕|FAIL \" | Select-Object -First 15)",
+      "PowerShell($out = npx --no-install jest 2>&1; \"EXIT=$LASTEXITCODE\"; $out | Select-String -Pattern \"Tests:|Test Suites:|^FAIL \" | Select-Object -First 40)",
+      "Bash(npx wrangler *)",
+      "Read(//c/make-it-compound/src/db/migrations/**)",
+      "PowerShell($out = npx --no-install jest user-data-registry deletion 2>&1; \"EXIT=$LASTEXITCODE\"; $out | Select-String -Pattern \"Tests:|Test Suites:|✕|unclassified|Expected|Received\" | Select-Object -First 50)",
+      "PowerShell(npx --no-install jest user-data-registry 2>&1 | Out-File -FilePath \"$env:TEMP\\\\reg-test.txt\" -Encoding utf8; \"done\")",
+      "PowerShell($out = npx --no-install jest user-data-registry deletion 2>&1; \"EXIT=$LASTEXITCODE\"; $out | Select-String -Pattern \"Tests:|Test Suites:|FAIL \" | Select-Object -First 10)",
+      "PowerShell($out = npx --no-install tsc --noEmit 2>&1; \"TYPECHECK_EXIT=$LASTEXITCODE\"; \\($out | Select-String 'error TS'\\).Count)",
+      "PowerShell($out = npx --no-install jest 2>&1; \"EXIT=$LASTEXITCODE\"; $out | Select-String -Pattern \"Tests:|Test Suites:|^FAIL \" | Select-Object -First 20)",
+      "PowerShell($out = npx --no-install tsc --noEmit 2>&1; \"EXIT=$LASTEXITCODE\"; $out | Select-String \"error TS\" | Select-Object -First 20)",
+      "PowerShell($out = npx --no-install tsc --noEmit 2>&1; \"TYPECHECK_EXIT=$LASTEXITCODE ERRORS=\" + \\($out | Select-String 'error TS'\\).Count; $t = npx --no-install jest audit-anchor audit-integrity 2>&1; \"JEST_EXIT=$LASTEXITCODE\"; $t | Select-String -Pattern \"Tests:|Test Suites:|FAIL \" | Select-Object -First 10)"
+    ],
     "additionalDirectories": [
       "C:\\Users\\micro\\.claude"
     ]
-  },
-  "effortLevel": "medium"
+  }
 }

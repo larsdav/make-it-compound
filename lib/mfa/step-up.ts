@@ -62,13 +62,17 @@ async function hmac(secret: string, message: string): Promise<string> {
  * Stamp the step-up cookie. Call after a successful TOTP verify (or
  * recovery-code consumption) so subsequent sensitive actions can
  * recognise "user just completed MFA".
+ *
+ * The cookie is bound to `userId` (signed `${ts}:${userId}`), exactly like the
+ * bearer token, so a step-up proof minted for one account can't authorise a
+ * DIFFERENT signed-in user's sensitive action on a shared browser.
  */
-export async function stampStepUp(): Promise<void> {
+export async function stampStepUp(userId: string): Promise<void> {
   const secret = getSecret();
   if (!secret) return; // dev/test bypass — `requireRecentMfa` likewise no-ops
 
   const ts = String(Date.now());
-  const sig = await hmac(secret, ts);
+  const sig = await hmac(secret, `${ts}:${userId}`);
   const cookieStore = await cookies();
   cookieStore.set(COOKIE_NAME, `${ts}.${sig}`, {
     httpOnly: true,
@@ -169,6 +173,14 @@ export async function requireRecentMfa(
     return { ok: false, reason: "missing", redirectTo: stepUpUrl };
   }
 
+  // The cookie is signed `${ts}:${userId}` — without the userId we cannot
+  // verify the binding, so fail CLOSED rather than fall back to an unbound
+  // check that would accept any user's step-up proof on a shared browser.
+  if (!args.userId) {
+    log.warn("step_up_denied", { reason: "no_user_id", returnTo: args.returnTo });
+    return { ok: false, reason: "missing", redirectTo: stepUpUrl };
+  }
+
   const dot = raw.lastIndexOf(".");
   if (dot < 1) {
     log.warn("step_up_denied", { reason: "malformed", returnTo: args.returnTo });
@@ -182,7 +194,7 @@ export async function requireRecentMfa(
     return { ok: false, reason: "malformed", redirectTo: stepUpUrl };
   }
 
-  const expected = await hmac(secret, tsPart);
+  const expected = await hmac(secret, `${tsPart}:${args.userId}`);
   if (!timingSafeEqualStr(expected, sigPart)) {
     log.warn("step_up_denied", { reason: "bad_signature", returnTo: args.returnTo });
     return { ok: false, reason: "bad_signature", redirectTo: stepUpUrl };

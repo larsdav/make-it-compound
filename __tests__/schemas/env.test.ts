@@ -120,6 +120,7 @@ describe("safeParseEnv", () => {
     ENVIRONMENT:            "production",
     TURNSTILE_SECRET_KEY:   "0x4AAAAAAA_secret",
     SESSION_TIMEOUT_SECRET: "s".repeat(32),
+    HEALTH_CHECK_SECRET:    "h".repeat(32),
     SIGNUPS_ENABLED:        "true",
   };
 
@@ -150,9 +151,30 @@ describe("safeParseEnv", () => {
       ENVIRONMENT:            "production",
       TURNSTILE_SECRET_KEY:   "0x4AAAAAAA_secret",
       SESSION_TIMEOUT_SECRET: "s".repeat(32),
+      HEALTH_CHECK_SECRET:    "h".repeat(32),
     });
     expect(r.ok).toBe(true);
     expect(r.errors.some((e) => e.variable.startsWith("PADDLE_"))).toBe(false);
+  });
+
+  // OPS-3 (2026-06-29): without HEALTH_CHECK_SECRET, /api/health 404s to every
+  // caller (tokenMatches() fails closed), silently breaking uptime monitoring.
+  // Required in prod, NOT gated on signups (protects admin/coach path monitoring
+  // pre-launch) — mirrors SESSION_TIMEOUT_SECRET.
+  it("requires HEALTH_CHECK_SECRET in production even while signups are closed", () => {
+    const r = safeParseEnv({
+      ...VALID_ENV,
+      ENVIRONMENT:            "production",
+      TURNSTILE_SECRET_KEY:   "0x4AAAAAAA_secret",
+      SESSION_TIMEOUT_SECRET: "s".repeat(32),
+    });
+    expect(r.ok).toBe(false);
+    expect(r.errors.some((e) => e.variable === "HEALTH_CHECK_SECRET")).toBe(true);
+  });
+
+  it("does not require HEALTH_CHECK_SECRET outside production", () => {
+    const r = safeParseEnv({ ...VALID_ENV, ENVIRONMENT: "development" });
+    expect(r.errors.some((e) => e.variable === "HEALTH_CHECK_SECRET")).toBe(false);
   });
 
   // Security review 2026-06-25: the idle/absolute session cap (lib/session-timeout.ts)

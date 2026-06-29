@@ -28,6 +28,7 @@ import { completePostAuth } from "@/lib/auth/post-login";
 import { getEnvAsync } from "@/lib/cf-context";
 import { rateLimitKv } from "@/lib/rate-limit";
 import { detectFailedLoginBurst } from "@/lib/anomaly";
+import { writeAuditLog } from "@/lib/audit";
 import { AUTH_RATE_LIMIT_WINDOW_MS } from "@/lib/constants";
 import { isSupabaseCaptchaError } from "@/lib/turnstile";
 import { logger } from "@/lib/log";
@@ -91,14 +92,24 @@ export async function POST(request: NextRequest) {
 
   if (error || !data.session) {
     void detectFailedLoginBurst({ ip, userAgent });
+    const captchaFailed = isSupabaseCaptchaError(error);
     log.warn("password_signin_rejected", {
       emailPrefix: email.slice(0, 3),
       code:   (error as { code?: string } | null)?.code ?? null,
       status: (error as { status?: number } | null)?.status ?? null,
     });
+    // SOC2 CC7.2 — record the failed authentication attempt (no full email /
+    // password in the audit row; the emailPrefix is enough to correlate a
+    // targeted attack without storing PII).
+    void writeAuditLog(request, {
+      userId:  null,
+      action:  "auth.login_failed",
+      success: false,
+      metadata: { reason: captchaFailed ? "captcha_failed" : "invalid_credentials", method: "password", email_prefix: email.slice(0, 3) },
+    });
     // A rejected captcha is not a credential failure — route to the
     // captcha_failed copy so the user re-runs the challenge.
-    if (isSupabaseCaptchaError(error)) return loginRedirect(origin, "captcha_failed", next);
+    if (captchaFailed) return loginRedirect(origin, "captcha_failed", next);
     return loginRedirect(origin, "invalid_credentials", next);
   }
 

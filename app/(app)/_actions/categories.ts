@@ -6,6 +6,7 @@ import { toUserMessage } from "@/lib/errors";
 import { requireRequestUser } from "@/lib/auth/request-user";
 import { getHouseholdKey } from "@/lib/household";
 import { invalidateCategoriesForUser, invalidateCategoriesForHousehold } from "@/lib/categories-cache";
+import { invalidateDashboardAggCaches } from "@/lib/dashboard-agg-cache";
 import { FLOW_ROLES, transferKindForFlowRole, type FlowRole } from "@/lib/categories/flow-role";
 import { applyCategorizationRulesForUser } from "@/lib/categories/apply-rules";
 import { prepareRuleInput, dbCreateCategoryRule, dbDeleteCategoryRule } from "@/lib/mutations/category-rules";
@@ -133,6 +134,13 @@ export async function updateCategory(id: string, input: CategoryInput) {
   } else {
     await invalidateCategoriesForUser(user.id, env);
   }
+  // A category edit can change `kind` to/from 'transfer'/'reward', which is the
+  // transfer-exclusion set baked into the cached dashboard cashflow aggregate
+  // (dash-cf / dash-prevagg). The categories-cache bust does NOT cover those
+  // keys, so the dashboard hero would show stale (mis-classified) numbers for up
+  // to 6h after reclassifying a saving/investing transfer. Bust them too — this
+  // action always writes `kind`, so the bust is correctly scoped to kind edits.
+  await invalidateDashboardAggCaches(user.id, env);
   await flushBookmark(core);
   revalidatePath("/app/settings/categories");
   revalidatePath("/app/budget");

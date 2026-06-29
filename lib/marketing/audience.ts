@@ -164,6 +164,32 @@ export async function subscribeToNewsletter(input: {
 }
 
 /**
+ * Remove a contact from the Resend marketing audience entirely — account
+ * deletion / GDPR right-to-erasure. The contact must not linger in broadcasts
+ * after the account is gone. Best-effort: no-op when unconfigured, suppressed
+ * on dev, "not found" treated as success (already absent), swallows API errors.
+ */
+export async function removeMarketingContact(email: string): Promise<SyncResult> {
+  if (suppressOutboundMessaging()) return "suppressed";
+  try {
+    const resend = await getMarketingClient();
+    if (!resend) return "unconfigured";
+    const res = await resend.contacts.remove({ email });
+    if (res.error) {
+      if (/not.?found/i.test(res.error.message)) return "ok"; // already erased
+      log.warn("resend_contact_remove_failed", { err: res.error.message });
+      return "error";
+    }
+    return "ok";
+  } catch (err) {
+    log.warn("resend_contact_remove_threw", {
+      err: err instanceof Error ? err.message : String(err),
+    });
+    return "error";
+  }
+}
+
+/**
  * Flip a single marketing channel for one contact (the in-app preferences
  * toggle + the email-footer unsubscribe). Upserts the contact so a toggle for
  * someone not yet in Resend still records the preference.

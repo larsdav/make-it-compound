@@ -26,13 +26,15 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
-import { apiError, unauthorized, badRequest } from "@/lib/api-error";
+import { apiError, unauthorized, badRequest, rateLimited } from "@/lib/api-error";
+import { rateLimitKv } from "@/lib/rate-limit";
 import { createPlaidClient, callPlaid, classifyPlaidError } from "@/lib/plaid";
 import { encryptPlaidAccessToken, encryptAccountMask, decryptAccountMask } from "@/lib/encryption";
 import type { D1PreparedStatement } from "@cloudflare/workers-types";
 import { auditAction } from "@/lib/audit";
 import { track } from "@/lib/analytics/track";
 import { triggerInitialSync } from "@/lib/plaid/trigger-initial-sync";
+import { invalidateAccountsForUser } from "@/lib/accounts-cache";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "api.plaid.exchange" });
@@ -80,6 +82,14 @@ export async function POST(req: NextRequest) {
   if (!body.success) return badRequest("Invalid request", body.error.issues);
 
   const env    = await getEnvAsync();
+
+  // KV-backed limiter. Each exchange creates a BILLABLE Plaid Item; a per-user
+  // throttle stops parallel public_token replays from racing the household
+  // account-cap check (which is best-effort and runs outside a transaction).
+  // 5/min is generous — a real user opens Link once or twice.
+  const rl = await rateLimitKv(env.KV_CACHE, `plaid-exchange:${user.id}`, 5, 60_000);
+  if (!rl.allowed) return rateLimited(Math.ceil((rl.resetAt - Date.now()) / 1000));
+
   const client = createPlaidClient();
 
   // 1. Exchange the public token.
@@ -433,6 +443,11 @@ export async function POST(req: NextRequest) {
     const { APP_ERRORS } = await import("@/lib/errors/messages");
     return apiError(500, APP_ERRORS.bankSaveFailed);
   }
+  // New/repointed account rows just landed — bust the 10-min accounts-lite KV
+  // cache so the filter dropdowns + transaction hydration see them immediately
+  // (the user navigates straight to the dashboard after Link). Covers both the
+  // INSERT and the repoint UPDATE paths above.
+  await invalidateAccountsForUser(user.id, env);
   if (repointed > 0) {
     log.info("relink_repointed_accounts", { repointed, itemRowId });
     // The repointed accounts were previously synced by the now-removed Item.

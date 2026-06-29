@@ -24,6 +24,7 @@ import { z } from "zod";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { invalidateCategoriesForUser, invalidateCategoriesForHousehold } from "@/lib/categories-cache";
+import { invalidateDashboardAggCaches } from "@/lib/dashboard-agg-cache";
 import { getHouseholdKey } from "@/lib/household";
 import { FLOW_ROLES, transferKindForFlowRole } from "@/lib/categories/flow-role";
 import { auditAction } from "@/lib/audit";
@@ -118,6 +119,15 @@ export async function PATCH(
     await invalidateCategoriesForHousehold(householdId, env);
   } else {
     await invalidateCategoriesForUser(user.id, env);
+  }
+  // A `kind` change alters the transfer-exclusion set baked into the cached
+  // dashboard cashflow aggregate (dash-cf / dash-prevagg); the categories-cache
+  // bust above does NOT cover those keys. Bust them when kind is written so the
+  // dashboard hero can't show stale (mis-classified) numbers. Mirrors the web
+  // updateCategory action. (Mobile relies on TTL for most caches, but this one
+  // produces visibly-wrong money, so bust eagerly here too.)
+  if (kind !== undefined) {
+    await invalidateDashboardAggCaches(user.id, env);
   }
   void auditAction({
     userId:       user.id,

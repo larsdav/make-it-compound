@@ -248,7 +248,7 @@ export async function sendInviteEmail(
   inviteUrl: string,
   firstName?: string | null,
 ) {
-  const greeting = firstName ? `Hi ${firstName},` : "Hi there,";
+  const greeting = firstName ? `Hi ${escapeHtml(firstName)},` : "Hi there,";
 
   let inviteToken: string | null = null;
   try { inviteToken = new URL(inviteUrl).searchParams.get("invite"); } catch { /* relative URL */ }
@@ -810,7 +810,7 @@ export async function sendClientInvitationEmail(input: {
  * (the trial-ending email handles billing prompts later).
  */
 export function sendWelcomeEmail(email: string, firstName: string | null): Promise<void> {
-  const greeting = firstName ? `Welcome, ${firstName}` : "Welcome to Compound";
+  const greeting = firstName ? `Welcome, ${escapeHtml(firstName)}` : "Welcome to Compound";
   return billingEmail(
     email,
     `Welcome to ${SITE_NAME}`,

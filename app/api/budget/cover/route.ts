@@ -38,7 +38,10 @@ import { dbCoverFromCategory } from "@/lib/mutations";
 const log = logger.child({ module: "api.budget.cover" });
 
 const bodySchema = z.object({
-  month:          z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  month:          z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(
+    (s) => { const d = new Date(`${s}T00:00:00Z`); return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s; },
+    "Not a real calendar date",
+  ),
   fromCategoryId: z.string().uuid(),
   toCategoryId:   z.string().uuid(),
   amountCents:    z.number().int().min(1).max(100_000_00),

@@ -54,11 +54,14 @@ async function verifyPlaidSignature(
   try {
     plaid = createPlaidClient();
   } catch {
-    // Plaid not configured. In production this must fail closed — an
-    // unverified webhook can flip plaid_items state (e.g. needs_reauth), so we
-    // never accept one we can't authenticate. In dev we skip verification but
-    // still compute the hash so idempotency works.
-    if (process.env.NODE_ENV === "production") {
+    // Plaid not configured. Any DEPLOYED worker must fail closed — an unverified
+    // webhook can flip plaid_items state (e.g. needs_reauth), so we never accept
+    // one we can't authenticate. Gate on ENVIRONMENT (set on BOTH the prod and
+    // the deployed dev worker; unset only in local `npm run dev`) — NOT NODE_ENV,
+    // which OpenNext forces to "production" on the dev worker too, so the old
+    // NODE_ENV check failed OPEN on deployed dev. Local dev still skips
+    // verification but computes the hash so idempotency works.
+    if (process.env.ENVIRONMENT) {
       return { valid: false, reason: "plaid_client_unavailable" };
     }
     const bodyHash = await sha256Hex(rawBody);

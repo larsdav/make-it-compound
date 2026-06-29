@@ -432,22 +432,35 @@ describe("full signature verification path", () => {
 
 // ── Production fail-closed ────────────────────────────────────────────────────
 
-describe("production fail-closed when Plaid client is unavailable", () => {
+describe("deployed-worker fail-closed when Plaid client is unavailable (SEC-1)", () => {
   const procEnv = process.env as Record<string, string | undefined>;
-  const ORIGINAL_NODE_ENV = procEnv.NODE_ENV;
+  const ORIGINAL_ENVIRONMENT = procEnv.ENVIRONMENT;
 
   afterEach(() => {
-    procEnv.NODE_ENV = ORIGINAL_NODE_ENV;
+    // `process.env.X = undefined` coerces to the STRING "undefined" (truthy),
+    // which would leak the fail-closed gate into later tests — delete instead.
+    if (ORIGINAL_ENVIRONMENT === undefined) delete procEnv.ENVIRONMENT;
+    else procEnv.ENVIRONMENT = ORIGINAL_ENVIRONMENT;
   });
 
-  it("rejects (400) instead of bypassing verification in production", async () => {
-    procEnv.NODE_ENV = "production";
-    // createPlaidClient throws (default beforeEach state) — in prod this
-    // must fail closed: an unverified webhook can flip plaid_items state.
-    const res = await post(
-      JSON.stringify({ webhook_type: "TRANSACTIONS", webhook_code: "SYNC_UPDATES_AVAILABLE", item_id: "item-x" }),
-      { "plaid-verification": "any.token.here" },
-    );
+  // createPlaidClient throws (default beforeEach state). Any DEPLOYED worker must
+  // fail closed — an unverified webhook can flip plaid_items state. The gate keys
+  // on ENVIRONMENT (set on every deployed worker), NOT NODE_ENV.
+  const unsignedBody = JSON.stringify({ webhook_type: "TRANSACTIONS", webhook_code: "SYNC_UPDATES_AVAILABLE", item_id: "item-x" });
+
+  it("rejects (400) instead of bypassing verification on the prod worker", async () => {
+    procEnv.ENVIRONMENT = "production";
+    const res = await post(unsignedBody, { "plaid-verification": "any.token.here" });
+    expect(res.status).toBe(400);
+    expect(env.PLAID_QUEUE.send).not.toHaveBeenCalled();
+  });
+
+  it("also fails closed on the deployed DEV worker (ENVIRONMENT=development)", async () => {
+    // The deployed dev worker is an OpenNext prod build (NODE_ENV=production) but
+    // ENVIRONMENT=development. The old NODE_ENV gate failed OPEN here — an
+    // unsigned webhook could flip plaid_items state on the dev worker.
+    procEnv.ENVIRONMENT = "development";
+    const res = await post(unsignedBody, { "plaid-verification": "any.token.here" });
     expect(res.status).toBe(400);
     expect(env.PLAID_QUEUE.send).not.toHaveBeenCalled();
   });

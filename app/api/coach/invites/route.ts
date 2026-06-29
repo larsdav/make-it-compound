@@ -16,7 +16,7 @@ import { z } from "zod";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized, forbidden, badRequest, apiError, serverError, rateLimited } from "@/lib/api-error";
-import { rateLimit } from "@/lib/rate-limit";
+import { rateLimitKv } from "@/lib/rate-limit";
 import { createCoachInvitation, listCoachInvitations } from "@/lib/coach/invitations";
 import type { CoachInvitationsResponse } from "@/schemas/api/responses";
 import { sendClientInvitationEmail } from "@/lib/email";
@@ -62,10 +62,13 @@ export async function POST(req: NextRequest) {
   const user = await getApiUser();
   if (!user) return unauthorized();
 
-  const rl = rateLimit(`coach-invite:${user.id}`, 10, 60_000);
+  const env = await getEnvAsync();
+  // KV-backed so the 10/min cap holds across edge isolates — each call sends a
+  // Resend email to a caller-supplied address, so a per-isolate limiter (which
+  // resets per colo) would let multi-PoP requests blow the email budget.
+  const rl = await rateLimitKv(env.KV_CACHE, `coach-invite:${user.id}`, 10, 60_000);
   if (!rl.allowed) return rateLimited(Math.ceil((rl.resetAt - Date.now()) / 1000));
 
-  const env = await getEnvAsync();
   const profile = await env.DB_CORE
     .prepare("SELECT display_name, application_status FROM coach_profiles WHERE id = ? LIMIT 1")
     .bind(user.id)

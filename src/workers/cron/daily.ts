@@ -60,6 +60,8 @@ interface DailyCronEnv {
   DB_LEDGER_ID: string;
   DB_AUDIT_ID: string;
   DB_SESSIONS_ID: string;
+  DB_NOTIFS_ID: string;
+  DB_CACHE_ID: string;
   // Admin email + Resend key for proactive cost-threshold alerts.
   ADMIN_ALERT_EMAIL?: string;
   RESEND_API_KEY?: string;
@@ -152,6 +154,7 @@ export async function runDailyCron(env: DailyCronEnv): Promise<void> {
     archiveCancelledCoachSessionNotes(env),
     archiveOldTransactions(env),
     cleanupNotifications(env),
+    cleanupLogs(env),
     checkCostThresholds(env),
     checkCronHeartbeats(env),
     checkAuditChainIntegrity(env),
@@ -541,10 +544,56 @@ async function cleanupNotifications(env: DailyCronEnv): Promise<void> {
   }
 }
 
+// ── Append-only log retention ────────────────────────────────────────────────
+//
+// Several user-keyed log/audit tables accreted with NO pruning path, growing
+// unbounded toward the documented 10 GB D1 cap (specs/database-and-migrations.md).
+// Each is a simple bounded DELETE on its timestamp column. Retention windows are
+// generous — these are operational/dedup history, never the user's primary data:
+//   • notification_log   (core, sent_at)   — email-send dedup; the dedup window is
+//     never longer than a few weeks, so 365d is ample for ops debugging.
+//   • weekly_wins        (core, created_at) — surfaced win history; 2 years.
+//   • budget_health_scores (core, created_at) — weekly score history; 2 years.
+//   • plaid_item_errors  (audit, created_at) — per-error rows; 90 days.
+//   • merchant_intelligence_audit + fund_metrics_audit (cache, called_at) —
+//     enrichment call logs whose schema comments PROMISED "30-day retention via
+//     daily cron" but the deletion code was never written until now.
+const LOG_RETENTION: ReadonlyArray<{
+  binding: "DB_CORE" | "DB_AUDIT" | "DB_CACHE";
+  table:   string;
+  column:  string;
+  days:    number;
+}> = [
+  { binding: "DB_CORE",  table: "notification_log",          column: "sent_at",    days: 365 },
+  { binding: "DB_CORE",  table: "weekly_wins",               column: "created_at", days: 730 },
+  { binding: "DB_CORE",  table: "budget_health_scores",      column: "created_at", days: 730 },
+  { binding: "DB_AUDIT", table: "plaid_item_errors",         column: "created_at", days: 90 },
+  { binding: "DB_CACHE", table: "merchant_intelligence_audit", column: "called_at", days: 30 },
+  { binding: "DB_CACHE", table: "fund_metrics_audit",        column: "called_at", days: 30 },
+];
+
+export async function cleanupLogs(env: DailyCronEnv): Promise<void> {
+  for (const { binding, table, column, days } of LOG_RETENTION) {
+    try {
+      const cutoff = new Date(Date.now() - days * 86_400_000).toISOString();
+      // Table + column come from the const allow-list above (never request
+      // input) — safe to interpolate. The cutoff is bound.
+      const res = await env[binding]
+        .prepare(`DELETE FROM ${table} WHERE ${column} < ?`)
+        .bind(cutoff)
+        .run();
+      const purged = res.meta?.changes ?? 0;
+      if (purged > 0) log.info("log_retention_purged", { table, purged, days });
+    } catch (err) {
+      log.error("log_retention_failed", { table, err });
+    }
+  }
+}
+
 // ── D1 size monitor ─────────────────────────────────────────────────────────
 
 interface SizedDb {
-  binding: keyof Pick<DailyCronEnv, "DB_CORE" | "DB_LEDGER" | "DB_AUDIT" | "DB_SESSIONS">;
+  binding: keyof Pick<DailyCronEnv, "DB_CORE" | "DB_LEDGER" | "DB_AUDIT" | "DB_SESSIONS" | "DB_NOTIFS" | "DB_CACHE">;
   name: string;
   id: string;
 }
@@ -561,6 +610,11 @@ async function checkD1Sizes(env: DailyCronEnv): Promise<void> {
     { binding: "DB_LEDGER",   name: "compound-ledger",   id: env.DB_LEDGER_ID },
     { binding: "DB_AUDIT",    name: "compound-audit",    id: env.DB_AUDIT_ID },
     { binding: "DB_SESSIONS", name: "compound-sessions", id: env.DB_SESSIONS_ID },
+    // compound-notifs + compound-cache were omitted at split time — both grow
+    // (in-app notifications; merchant_intelligence + the *_audit log tables) and
+    // were invisible to the 10 GB-cap warning until now (id vars added alongside).
+    { binding: "DB_NOTIFS",   name: "compound-notifs",   id: env.DB_NOTIFS_ID },
+    { binding: "DB_CACHE",    name: "compound-cache",    id: env.DB_CACHE_ID },
   ];
 
   let totalBytes = 0;

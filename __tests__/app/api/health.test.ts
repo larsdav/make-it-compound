@@ -32,10 +32,14 @@ function makeReq(opts: { token?: string; ip?: string } = {}): NextRequest {
 beforeEach(() => {
   jest.clearAllMocks();
   process.env.HEALTH_CHECK_SECRET = SECRET;
-  // Reset KV + D1 to a healthy baseline.
+  // Reset KV + D1 to a healthy baseline. The probe pings EVERY D1 database
+  // (core, ledger, sessions, notifs, audit, cache), so seed them all — a
+  // single-DB seed left the others returning the default null → false 503.
   env.KV_CACHE.get.mockResolvedValue(JSON.stringify({ ts: Date.now() }));
   env.KV_CACHE.put.mockResolvedValue(undefined);
-  env.DB_CORE._stmt.first.mockResolvedValue({ ok: 1 });
+  for (const db of [env.DB_CORE, env.DB_LEDGER, env.DB_SESSIONS, env.DB_NOTIFS, env.DB_AUDIT, env.DB_CACHE]) {
+    db._stmt.first.mockResolvedValue({ ok: 1 });
+  }
 });
 
 describe("GET /api/health — unauthorised callers see 404", () => {

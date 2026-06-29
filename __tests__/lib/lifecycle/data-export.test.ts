@@ -121,4 +121,40 @@ describe("generateExport", () => {
     expect(row.item_id).toBe("plaid-1");
     expect(row.access_token_encrypted).toBeUndefined();
   });
+
+  // Regression (COMP-3, 2026-06-29): the GDPR self-serve export must cover
+  // EVERY owned-data table. These post-Sprint-5 user-keyed tables were shipped
+  // without an export entry — a Subject Access Request silently omitted them.
+  // If you add a new user-keyed table, add it to data-export.ts AND here.
+  it("queries every post-Sprint-5 user-keyed table (no silent SAR omission)", async () => {
+    await generateExport("user-1", "json");
+    const sqls = [
+      ...(env.DB_CORE.prepare.mock.calls as unknown as Array<[string]>),
+      ...(env.DB_LEDGER.prepare.mock.calls as unknown as Array<[string]>),
+    ].map((c) => c[0]);
+
+    const REQUIRED = [
+      "pay_schedules",
+      "planned_cashflow_events",
+      "recurring_overrides",
+      "recurring_streams",
+      "envelope_buckets",
+      "envelope_ledger",
+      "envelope_transaction_mappings",
+      "method_mapping_rules",
+      "method_category_links",
+      "merchant_automap_overrides",
+    ];
+    for (const table of REQUIRED) {
+      expect(sqls.some((s) => new RegExp(`FROM\\s+${table}\\b`).test(s))).toBe(true);
+    }
+  });
+
+  it("pulls recurring_streams from the LEDGER db, not core", async () => {
+    await generateExport("user-1", "json");
+    const ledgerSqls = (env.DB_LEDGER.prepare.mock.calls as unknown as Array<[string]>).map((c) => c[0]);
+    expect(ledgerSqls.some((s) => /FROM\s+recurring_streams\b/.test(s))).toBe(true);
+    const coreSqls = (env.DB_CORE.prepare.mock.calls as unknown as Array<[string]>).map((c) => c[0]);
+    expect(coreSqls.some((s) => /FROM\s+recurring_streams\b/.test(s))).toBe(false);
+  });
 });

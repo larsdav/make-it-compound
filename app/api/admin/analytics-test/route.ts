@@ -16,14 +16,18 @@ import { NextResponse } from "next/server";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized, forbidden, apiError } from "@/lib/api-error";
+import { isPlatformAdmin } from "@/lib/auth/require-admin";
 import { track } from "@/lib/analytics/track";
 
 export async function GET() {
   const user = await getApiUser();
-  if (!user)                                          return unauthorized();
-  if (user.email !== process.env.ADMIN_EMAIL)         return forbidden();
+  if (!user) return unauthorized();
 
-  const env       = await getEnvAsync();
+  const env = await getEnvAsync();
+  // Defense-in-depth: require BOTH ADMIN_EMAIL and profiles.role='admin'
+  // (not just the email), matching /api/admin/invite and the /admin/* gate.
+  if (!(await isPlatformAdmin(user, env))) return forbidden();
+
   const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
   const apiToken  = process.env.CLOUDFLARE_API_TOKEN;
 

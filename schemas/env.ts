@@ -80,6 +80,14 @@ const optionalSchema = z.object({
   NEXT_PUBLIC_SANITY_PROJECT_ID: z.string().optional(),
   NEXT_PUBLIC_SANITY_DATASET:    z.string().optional(),
   SANITY_API_TOKEN:              z.string().optional(),
+  // Verifies the Sanity content webhook (app/api/webhooks/sanity). Declared so
+  // a missing/typo'd value is visible, not a silent permanent 404 on the route.
+  SANITY_WEBHOOK_SECRET:         z.string().min(16, "Sanity webhook secret must be at least 16 chars.").optional(),
+
+  // Dedicated HMAC key for one-click unsubscribe tokens (lib/unsub-token).
+  // Optional — falls back to DATA_ENCRYPTION_KEY when unset. Set it to separate
+  // the token-signing key from the field-encryption key (one key per purpose).
+  UNSUB_TOKEN_SECRET:            z.string().min(16, "Unsub token secret must be at least 16 chars.").optional(),
 
   // App
   NEXT_PUBLIC_SITE_URL: httpsOrLocalhost.optional(),
@@ -258,7 +266,20 @@ const optionalSchema = z.object({
   HOME_VALUE_RETRY_BASE_DELAY_MS: positiveIntString.optional(),
   HOME_VALUE_RETRY_MAX_DELAY_MS: positiveIntString.optional(),
 
-  // Monitoring
+  // Fast JWT verification secret. lib/auth/jwt-fast.ts reads this to verify the
+  // Supabase access token LOCALLY (no network round-trip) on every
+  // middleware-authenticated request. When absent the fast path silently falls
+  // back to a full Supabase call (~30-80ms/request). Declared here (optional —
+  // the fallback is functional) so a missing/misspelled key surfaces in
+  // /api/health warnings instead of silently degrading every page load.
+  SUPABASE_JWT_SECRET: z.string().min(20, "SUPABASE_JWT_SECRET looks too short.").optional(),
+
+  // Monitoring. NEXT_PUBLIC_SENTRY_DSN is the var the runtime ACTUALLY reads
+  // (lib/sentry-config.ts, src/workers/queue-consumer.ts) — declared here so a
+  // missing/typo'd DSN surfaces in /api/health warnings. The legacy SENTRY_DSN
+  // name is NOT read by any code (kept declared only so an operator who sets the
+  // old name still validates — it just won't enable Sentry; see the warning).
+  NEXT_PUBLIC_SENTRY_DSN: z.string().optional(),
   SENTRY_DSN:        z.string().optional(),
   SENTRY_AUTH_TOKEN: z.string().optional(),
 
@@ -319,6 +340,23 @@ export const envSchema = requiredSchema.merge(optionalSchema).superRefine((env, 
         "SESSION_TIMEOUT_SECRET is required in production — without it the idle + absolute " +
         "session cap is skipped AND the step-up MFA gate on destructive actions (which falls " +
         "back to this secret) becomes a no-op. Set it as a Worker secret on the main worker.",
+    });
+  }
+
+  // Health check fails CLOSED without its secret: tokenMatches() returns false
+  // for EVERY request when HEALTH_CHECK_SECRET is absent, so /api/health 404s to
+  // ALL callers — including the uptime monitor + the CI post-deploy smoke test.
+  // The gap is invisible until the first on-call incident. Require it in prod
+  // (isProd-gated, NOT signups — it protects monitoring of the admin/coach paths
+  // even pre-launch) so a missing secret fails at deploy + /api/health instead.
+  if (isProd && !env.HEALTH_CHECK_SECRET) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["HEALTH_CHECK_SECRET"],
+      message:
+        "HEALTH_CHECK_SECRET is required in production — without it /api/health returns 404 to " +
+        "every caller (uptime monitor + CI smoke test break silently). Set the same value as a " +
+        "Worker secret, a GitHub Actions secret, and in the uptime monitor.",
     });
   }
 
@@ -392,6 +430,14 @@ export function safeParseEnv(env: Record<string, string | undefined>): EnvParseR
   if (!env.RESEND_FROM_EMAIL) warnings.push("RESEND_FROM_EMAIL not set — emails will use the default sender.");
   if (env.NODE_ENV === "production" && env.PLAID_ENV !== "production") {
     warnings.push(`PLAID_ENV="${env.PLAID_ENV ?? "(unset)"}" but NODE_ENV is production — verify this is intentional.`);
+  }
+  // Observability + perf visibility (declared optional; the runtime degrades
+  // gracefully, but a silent miss is exactly what these warnings exist to surface).
+  if (!env.NEXT_PUBLIC_SENTRY_DSN) {
+    warnings.push("NEXT_PUBLIC_SENTRY_DSN not set — Sentry error monitoring is DISABLED (runtime reads this name, not SENTRY_DSN).");
+  }
+  if (!env.SUPABASE_JWT_SECRET) {
+    warnings.push("SUPABASE_JWT_SECRET not set — the fast local JWT path is off; every authenticated request pays a full Supabase round-trip.");
   }
 
   if (result.success) {

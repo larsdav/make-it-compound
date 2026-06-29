@@ -32,7 +32,7 @@ export async function removeAuthenticatorAction(): Promise<
     return { ok: false, error: "Verify with your authenticator app before replacing it." };
   }
 
-  const stepUp = await requireRecentMfa({ returnTo: "/app/settings/security" });
+  const stepUp = await requireRecentMfa({ returnTo: "/app/settings/security", userId: user.id });
   if (!stepUp.ok) {
     return {
       ok: false,

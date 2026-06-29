@@ -44,21 +44,19 @@ export async function POST(
   if (!goal || goal.archived_at) return notFound();
 
   const { amount, note } = body.data;
-  // Clamp the running total to [0, target_amount_cents]. Overcontributing
-  // past the target left the UI stuck at 100% while the dollar number
-  // kept ticking up. Negative amounts can still withdraw — floor stays 0.
-  // The clamp applies to the FINAL running total, not the contribution
-  // row itself, so the user's intended contribution amount is preserved
-  // in the ledger (helpful for "I meant to put in $100 but only $40 was
-  // needed to finish" audit cases).
-  const rawTotal  = goal.current_amount_cents + amount;
-  const newTotal  = Math.min(Math.max(rawTotal, 0), goal.target_amount_cents);
-  const completed = newTotal >= goal.target_amount_cents;
-
   const contribId = crypto.randomUUID();
   const now = new Date().toISOString();
 
-  await env.DB_CORE.batch([
+  // Atomic running-total update. The balance is incremented off the CURRENT
+  // row value IN SQL (clamped to [0, target_amount_cents]) rather than a
+  // pre-read snapshot, so two concurrent contributions each advance the total
+  // instead of both starting from the same number and one being lost (the
+  // stale-read TOCTOU). RETURNING hands back the post-update total. The clamp
+  // applies to the running total, not the contribution row — the user's
+  // intended amount is preserved in the ledger even when the clamp caps the
+  // goal (e.g. "$100 contributed, only $40 needed to finish"). Negative
+  // amounts still withdraw; the floor stays 0.
+  const batchResults = await env.DB_CORE.batch([
     env.DB_CORE
       .prepare(
         `INSERT INTO savings_goal_contributions
@@ -69,13 +67,19 @@ export async function POST(
     env.DB_CORE
       .prepare(
         `UPDATE goals SET
-           current_amount_cents = ?,
-           status = ?,
+           current_amount_cents = MAX(0, MIN(current_amount_cents + ?1, target_amount_cents)),
+           status = CASE WHEN current_amount_cents + ?1 >= target_amount_cents THEN 'completed' ELSE 'active' END,
            updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-         WHERE id = ?`,
+         WHERE id = ?2
+         RETURNING current_amount_cents`,
       )
-      .bind(newTotal, completed ? "completed" : "active", goalId),
+      .bind(amount, goalId),
   ]);
+
+  const updatedRow = (batchResults[1]?.results?.[0] ?? null) as { current_amount_cents: number } | null;
+  const newTotal = updatedRow?.current_amount_cents
+    ?? Math.min(Math.max(goal.current_amount_cents + amount, 0), goal.target_amount_cents);
+  const completed = newTotal >= goal.target_amount_cents;
 
   void auditAction({
     userId:       user.id,

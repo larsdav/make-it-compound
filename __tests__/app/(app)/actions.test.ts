@@ -10,6 +10,7 @@ const env = createMockEnv();
 jest.mock("@/lib/cf-context", () => ({
   getEnv:      () => env,
   getEnvAsync: () => Promise.resolve(env),
+  waitUntil:   (_p: Promise<unknown>) => { /* no-op in tests */ },
 }));
 
 const mockGetUser = jest.fn();

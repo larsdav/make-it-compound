@@ -51,17 +51,16 @@ export async function POST(
   }
 
   const { amount, note } = body.data;
-  // A positive `amount` is a payment, so it REDUCES the balance. Clamp the
-  // resulting balance to [0, …) — paying past zero just zeroes the debt; the
-  // ledger row preserves the user's intended payment amount for history.
-  const rawBalance = debt.balance_cents - amount;
-  const newBalance = Math.max(rawBalance, 0);
-  const paidOff    = newBalance === 0;
-
   const paymentId = crypto.randomUUID();
   const now = new Date().toISOString();
 
-  await env.DB_CORE.batch([
+  // Atomic balance update. A positive `amount` is a payment (REDUCES balance);
+  // negative is a charge/correction. The balance is decremented off the CURRENT
+  // row value IN SQL (floored at 0) rather than a pre-read snapshot, so two
+  // concurrent payments each reduce the balance instead of both starting from
+  // the same number and one being lost (the stale-read TOCTOU). The ledger row
+  // preserves the user's intended amount even when the floor caps the debt at 0.
+  const batchResults = await env.DB_CORE.batch([
     env.DB_CORE
       .prepare(
         `INSERT INTO debt_payments
@@ -72,12 +71,17 @@ export async function POST(
     env.DB_CORE
       .prepare(
         `UPDATE debts SET
-           balance_cents = ?,
+           balance_cents = MAX(0, balance_cents - ?1),
            updated_at    = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-         WHERE id = ?`,
+         WHERE id = ?2
+         RETURNING balance_cents`,
       )
-      .bind(newBalance, debtId),
+      .bind(amount, debtId),
   ]);
+
+  const updatedRow = (batchResults[1]?.results?.[0] ?? null) as { balance_cents: number } | null;
+  const newBalance = updatedRow?.balance_cents ?? Math.max(debt.balance_cents - amount, 0);
+  const paidOff    = newBalance === 0;
 
   void auditAction({
     userId:       user.id,

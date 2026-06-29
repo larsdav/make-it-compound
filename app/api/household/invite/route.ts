@@ -5,7 +5,7 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { apiError } from "@/lib/api-error";
 import { createHouseholdInvitation } from "@/lib/household";
 import { auditAction } from "@/lib/audit";
-import { rateLimit } from "@/lib/rate-limit";
+import { rateLimitKv } from "@/lib/rate-limit";
 
 const schema = z.object({
   email:         z.string().email().max(254),
@@ -16,8 +16,12 @@ export async function POST(request: NextRequest): Promise<Response> {
   const user = await getApiUser();
   if (!user) return apiError(401, "Unauthorized", { code: "unauthorized" });
 
-  // Rate limit: 5 invitations per user per hour
-  const rl = rateLimit(`household-invite:${user.id}`, 5, 60 * 60 * 1000);
+  const env = await getEnvAsync();
+
+  // KV-backed so the 5/hour cap holds across edge isolates — each invitation
+  // sends a Resend email to a caller-supplied address; a per-isolate limiter
+  // resets per colo and would let multi-PoP requests blow the email budget.
+  const rl = await rateLimitKv(env.KV_CACHE, `household-invite:${user.id}`, 5, 60 * 60 * 1000);
   if (!rl.allowed) {
     return apiError(429, "Too many invitations. Try again later.", { code: "rate_limited" });
   }
@@ -28,8 +32,6 @@ export async function POST(request: NextRequest): Promise<Response> {
   } catch {
     return apiError(400, "Invalid request body", { code: "bad_request" });
   }
-
-  const env = await getEnvAsync();
 
   // user.email is from the same verified Supabase session, set by getApiUser().
   const ownerEmail = user.email;

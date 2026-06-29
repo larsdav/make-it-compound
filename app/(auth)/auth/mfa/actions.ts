@@ -19,16 +19,18 @@ export async function markMfaVerifiedAction(): Promise<{ ok: boolean }> {
     const { data } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
     if (data?.currentLevel !== "aal2") return { ok: false };
 
-    await stampStepUp();
-
     const { data: { user } } = await supabase.auth.getUser();
-    if (user) {
-      void auditAction({
-        userId:  user.id,
-        action:  "auth.stepup_verified",
-        success: true,
-      });
-    }
+    if (!user) return { ok: false };
+
+    // Bind the step-up cookie to this user so it can't unlock a different
+    // signed-in user's sensitive action on a shared browser.
+    await stampStepUp(user.id);
+
+    void auditAction({
+      userId:  user.id,
+      action:  "auth.stepup_verified",
+      success: true,
+    });
 
     return { ok: true };
   } catch {

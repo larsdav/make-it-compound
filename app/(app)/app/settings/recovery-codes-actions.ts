@@ -28,7 +28,7 @@ export async function regenerateRecoveryCodesAction(): Promise<
 
   // Step-up — regenerating recovery codes is high-impact (invalidates the
   // user's "lost device" fallback). Require a fresh MFA proof.
-  const stepUp = await requireRecentMfa({ returnTo: "/app/settings" });
+  const stepUp = await requireRecentMfa({ returnTo: "/app/settings", userId: user.id });
   if (!stepUp.ok) {
     return {
       ok: false,

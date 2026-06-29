@@ -563,7 +563,12 @@ export class PaddleBillingProvider implements BillingProvider {
       occurred_at?: string;
       data?: Record<string, unknown>;
     };
-    const eventId = envelope.event_id ?? "";
+    // Reject a verified-but-malformed envelope with no event_id rather than
+    // falling back to "" — an empty id collapses the webhook_events dedup key,
+    // so two such events would dedup against each other and one would be
+    // silently dropped. A real Paddle event always carries event_id.
+    if (!envelope.event_id) throw new Error("Paddle webhook missing event_id");
+    const eventId = envelope.event_id;
     const eventType = envelope.event_type ?? "";
     const occurredAt = envelope.occurred_at ?? new Date().toISOString();
     const base = { eventId, eventType, rawBody };

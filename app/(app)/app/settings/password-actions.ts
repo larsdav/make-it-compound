@@ -51,7 +51,7 @@ export async function setPasswordAction(input: {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user || !user.email) return { ok: false, error: "Not signed in." };
 
-  const stepUp = await requireRecentMfa({ returnTo: "/app/settings/security" });
+  const stepUp = await requireRecentMfa({ returnTo: "/app/settings/security", userId: user.id });
   if (!stepUp.ok) {
     return {
       ok: false,

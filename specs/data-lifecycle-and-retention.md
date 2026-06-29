@@ -50,24 +50,51 @@ deletion fully erases a user; bank disconnection erases that bank's data.
   register each resulting orphan in `lib/audit-known-breaks.ts` (exact
   id→deleted-parent-hash pair) so the break is documented, not laundered. Rows age
   out to R2 at >90 days via the normal retention sweep (below).
-- **The cascade only reaches compound-core; every other DB must be wiped
-  explicitly.** `deleteUserD1Rows` deletes the core `profiles` row (FK
-  `ON DELETE CASCADE` erases all owned core tables — accounts, categories,
-  transaction_splits, budgets, goals, debts, notifications, device_tokens,
-  coach_connections on BOTH coach_id+customer_id, …), then issues explicit
-  DELETEs against the SEPARATE compound-ledger and compound-sessions databases,
-  where no cross-DB cascade applies. **Every user-keyed compound-sessions table
-  MUST be in that list** (`session_notes`, `client_invitations`,
-  `coach_action_items`, `coach_messages`, `coach_goal_proposals`,
-  `coach_meeting_cadences`) — each matched on `coach_id OR client_id` so the row
-  goes whether the deleted user was the coach or the client. **Every user-keyed
-  compound-ledger table MUST likewise be in that list** (`transactions`,
-  `transaction_monthly_summary`, `transfer_pairs`, `account_holdings` — matched
-  on `user_id`; `transactions_fts` self-cleans via the `transactions` AFTER
-  DELETE trigger). Adding a new user-keyed table to `src/db/schema/sessions.sql`
-  or `src/db/schema/ledger.sql` (or any non-core DB) without adding its DELETE
-  here silently leaks that data past account deletion; the regression tests in
-  `__tests__/lib/lifecycle/deletion.test.ts` pin both lists.
+- **The cascade only reaches compound-core; every other DB + R2 + the Resend
+  audience must be wiped explicitly.** `deleteUserD1Rows` deletes the core
+  `profiles` row (FK `ON DELETE CASCADE` erases all owned core tables — accounts,
+  categories, transaction_splits, budgets, goals, debts, `device_tokens` (FK to
+  profiles), coach_connections on BOTH coach_id+customer_id, …), then issues
+  explicit DELETEs against the SEPARATE compound-ledger, compound-sessions, AND
+  compound-notifs databases, where no cross-DB cascade applies. **The explicit
+  non-core deletes are DERIVED from the user-data registry**
+  (`lib/lifecycle/user-data-registry.ts`) — the single source of truth for where
+  user data lives + how it's erased + whether it's exported. Every user-keyed
+  table in a non-core DB is an `explicit_d1` entry there: compound-sessions
+  (`session_notes`, `client_invitations`, `coach_action_items`, `coach_messages`,
+  `coach_goal_proposals`, `coach_meeting_cadences`, `coach_assignments` — matched
+  on `coach_id OR client_id`/`accepted_by_user_id` so the row goes whether the
+  deleted user was the coach or the client), compound-ledger (`transactions`,
+  `transaction_monthly_summary`, `transfer_pairs`, `account_holdings`,
+  `recurring_streams` — `user_id`; `transactions_fts` self-cleans via the AFTER
+  DELETE trigger), and compound-notifs (`notifications` — which can quote
+  financial figures — + `push_subscriptions` (PII); the table moved out of core
+  in the 2026-05-26 cutover, so it is NOT core-cascaded). **A new user-keyed
+  table in any non-core DB MUST be added to the registry**, or it silently leaks
+  past account deletion — `__tests__/lib/lifecycle/user-data-registry.test.ts`
+  scans the SQL schema and FAILS CI until the table is classified (this is how
+  the previously-leaking `coach_assignments` was caught), and `deletion.test.ts`
+  pins the derived deletes. The same registry drives the GDPR export, so the two
+  can no longer drift (the export reads `notifications` from compound-notifs, not
+  core).
+- **R2 objects + the marketing contact are erased too.** The deletion sequence
+  runs `deleteUserR2Objects(userId)` (a `delete-r2` workflow step) BEFORE
+  `delete-d1` — it captures the avatar key(s) off `profiles`/`coach_profiles`
+  (deleted by the cascade) and lists+deletes the user-prefixed R2 namespaces
+  (`archives/transactions/<id>/`, `exports/<id>/`, `reports/<id>/`) plus the
+  avatar object(s). After the D1 wipe, `removeMarketingContactForUser(email)`
+  (a `remove-marketing` step) drops the user from the Resend marketing audience
+  (GDPR erasure). Both are idempotent + best-effort.
+- **Deleting a household OWNER must free their partners FIRST.** `households.owner_id`
+  is FK `ON DELETE CASCADE` on `profiles(id)`, so deleting an owner's profile also
+  deletes the `households` row — but `profiles.household_id` has NO FK (app-enforced),
+  so a partner would be left pointing at a now-deleted household and silently degrade
+  to solo scope (wrong budget/transaction/category scoping) with no error.
+  `deleteUserD1Rows` therefore calls `releaseHouseholdPartners(userId)` BEFORE the
+  `profiles` DELETE: it nulls `household_id` + resets `household_role='member'` for
+  every OTHER member of a household this user owns (no-op for a plain member's
+  deletion) and busts each freed partner's scope/profile/gate cache so the downgrade
+  is immediate. Pinned by `__tests__/lib/lifecycle/deletion.test.ts` (COMP-2).
 - **Bank disconnection erases that bank's data.** Revoke the Plaid token, delete
   associated transactions + account records, audit-log it.
 - **Transactions hot window is 24 months in D1; older rows live in R2** as gzipped
@@ -90,8 +117,17 @@ deletion fully erases a user; bank disconnection erases that bank's data.
   `budget_setup` incl. archived rows, `fixed_bills`, `sinking_funds`,
   `zero_based_*`, `fifty_thirty_twenty_*`, `custom_method_*`,
   `budget_method_history` — were added 2026-06-11; export `schema_version` is
-  3). Sensitive columns (encrypted tokens, coach-private notes) stay excluded
-  via the per-table column allow-list.
+  3). **2026-06-29 (COMP-3):** ten post-Sprint-5 user-keyed tables that had
+  shipped WITHOUT an export entry were added — `pay_schedules`,
+  `planned_cashflow_events`, `recurring_overrides`, `recurring_streams` (lives in
+  compound-**ledger**), the full envelope set (`envelope_buckets`,
+  `envelope_ledger`, `envelope_transaction_mappings`), and the mapping
+  intelligence (`method_mapping_rules`, `method_category_links`,
+  `merchant_automap_overrides`). Sensitive columns (encrypted tokens,
+  coach-private notes, the recurring-stream raw Plaid blob) stay excluded via the
+  per-table column allow-list. A regression test in
+  `__tests__/lib/lifecycle/data-export.test.ts` asserts every post-Sprint-5 table
+  is queried so a future SAR omission fails CI.
 
 ## Retention schedule
 

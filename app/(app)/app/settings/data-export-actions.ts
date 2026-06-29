@@ -31,7 +31,7 @@ export async function requestExport(input: { format: "json" | "csv" }) {
   // Step-up gate. If the user has MFA enrolled and the cookie is stale
   // or missing, return the redirect URL so the client can bounce through
   // /auth/mfa first.
-  const stepUp = await requireRecentMfa({ returnTo: "/app/settings/data" });
+  const stepUp = await requireRecentMfa({ returnTo: "/app/settings/data", userId: user.id });
   if (!stepUp.ok) {
     return {
       error: "Confirm with your authenticator app to continue.",

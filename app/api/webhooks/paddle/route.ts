@@ -23,7 +23,6 @@
  */
 
 import { NextResponse, type NextRequest } from "next/server";
-import { createAdminClient } from "@/lib/auth/admin";
 import { getEnvAsync } from "@/lib/cf-context";
 import {
   getBillingProvider,
@@ -32,12 +31,6 @@ import {
 } from "@/lib/billing";
 import { clientLimitForPlan } from "@/lib/coach/billing";
 import { writeAuditLog } from "@/lib/audit";
-import {
-  sendTrialEndingEmail,
-  sendPaymentFailedEmail,
-  sendSubscriptionCancelledEmail,
-  sendSubscriptionRenewedEmail,
-} from "@/lib/email";
 import { notify } from "@/lib/notifications";
 import { logger } from "@/lib/log";
 import { writeMetric } from "@/lib/analytics/metric";
@@ -309,8 +302,7 @@ async function invalidateCacheBySubscriptionRef(
 
 async function handlePaymentFailed(subscriptionRefVal: string | null, invoiceRef: string | null) {
   if (!subscriptionRefVal) return;
-  const env   = await getEnvAsync();
-  const admin = createAdminClient();
+  const env = await getEnvAsync();
 
   // The failed payment belongs to EITHER a consumer sub or a coach sub — resolve
   // which table owns this ref so a COACH decline actually flips
@@ -336,7 +328,7 @@ async function handlePaymentFailed(subscriptionRefVal: string | null, invoiceRef
     await invalidateCacheBySubscriptionRef(env, subscriptionRefVal);
     writeMetric(env, "billing.payment.failed", {});
     track(env, "subscription_payment_failed", { userId: consumerRow.user_id });
-    await sendPaymentFailedAlerts(admin, consumerRow.user_id, invoiceRef, "/app/settings/billing");
+    await sendPaymentFailedAlerts(env, consumerRow.user_id, invoiceRef, "/app/settings/billing");
     return;
   }
 
@@ -366,7 +358,7 @@ async function handlePaymentFailed(subscriptionRefVal: string | null, invoiceRef
     );
     writeMetric(env, "billing.payment.failed", {});
     track(env, "subscription_payment_failed", { userId: coachRow.coach_id, coachId: coachRow.coach_id });
-    await sendPaymentFailedAlerts(admin, coachRow.coach_id, invoiceRef, "/coach/settings/billing");
+    await sendPaymentFailedAlerts(env, coachRow.coach_id, invoiceRef, "/coach/settings/billing");
     return;
   }
 
@@ -374,16 +366,18 @@ async function handlePaymentFailed(subscriptionRefVal: string | null, invoiceRef
   writeMetric(env, "billing.payment.failed", {});
 }
 
-/** Email + in-app/push payment-failed alert for a user, deduped per invoice. */
+/** Email (queued for retry) + in-app/push payment-failed alert for a user. */
 async function sendPaymentFailedAlerts(
-  admin: ReturnType<typeof createAdminClient>,
-  userId: string,
+  env:      Awaited<ReturnType<typeof getEnvAsync>>,
+  userId:   string,
   invoiceRef: string | null,
   actionUrl: string,
 ): Promise<void> {
-  const { data: userRes } = await admin.auth.admin.getUserById(userId);
-  const email = userRes?.user?.email;
-  if (email) void sendPaymentFailedEmail(email).catch((err) => log.error("payment_failed_email_failed", { err }));
+  // Routed through EMAIL_QUEUE so a transient Resend outage doesn't
+  // permanently lose dunning mail — the queue retries up to max_retries.
+  await env.EMAIL_QUEUE.send({ type: "payment_failed", userId }).catch((err) =>
+    log.error("payment_failed_email_enqueue_failed", { userId, err }),
+  );
 
   // In-app bell + WebSocket + native push (notify() fans out to all three).
   // Deduped per invoice so retry deliveries don't re-alert.
@@ -398,8 +392,7 @@ async function sendPaymentFailedAlerts(
 }
 
 async function handleSubscriptionDeleted(c: CanonicalSubscriptionData) {
-  const env   = await getEnvAsync();
-  const admin = createAdminClient();
+  const env = await getEnvAsync();
 
   // Use the PADDLE-authoritative cancellation time (the event's occurred_at,
   // carried on c.cancelledAt) rather than processing time — otherwise a webhook
@@ -500,9 +493,10 @@ async function handleSubscriptionDeleted(c: CanonicalSubscriptionData) {
     const { applyCancellationLifecycle } = await import("@/lib/billing/cancellation-lifecycle");
     await applyCancellationLifecycle(env, subRow.user_id);
 
-    const { data: userRes } = await admin.auth.admin.getUserById(subRow.user_id);
-    const email = userRes?.user?.email;
-    if (email) void sendSubscriptionCancelledEmail(email).catch((err) => log.error("cancelled_email_failed", { err }));
+    // Queued so a Resend outage doesn't permanently lose the cancellation notice.
+    await env.EMAIL_QUEUE.send({ type: "subscription_cancelled", userId: subRow.user_id }).catch((err) =>
+      log.error("subscription_cancelled_email_enqueue_failed", { userId: subRow.user_id, err }),
+    );
   }
 }
 
@@ -590,12 +584,8 @@ async function endCoachClientRelationships(coachId: string): Promise<void> {
 }
 
 async function handleTrialWillEnd(customerRef: string, trialEndsAt: string | null) {
-  const admin  = createAdminClient();
   const userId = await userIdForCustomer(customerRef);
   if (!userId) return;
-  const { data: userRes } = await admin.auth.admin.getUserById(userId);
-  const email = userRes?.user?.email;
-  if (!email) return;
 
   const env = await getEnvAsync();
   const tz = (
@@ -604,7 +594,11 @@ async function handleTrialWillEnd(customerRef: string, trialEndsAt: string | nul
       .bind(userId)
       .first<{ preferred_timezone: string | null }>()
   )?.preferred_timezone ?? "UTC";
-  void sendTrialEndingEmail(email, trialEndsAt, tz).catch((err) => log.error("trial_ending_email_failed", { err }));
+  // Queued so a Resend outage doesn't permanently lose the trial-end notice.
+  // timezone is carried through the payload because the consumer can't re-derive it.
+  await env.EMAIL_QUEUE.send({ type: "trial_ending", userId, trialEndsAt: trialEndsAt ?? null, timezone: tz }).catch((err) =>
+    log.error("trial_ending_email_enqueue_failed", { userId, err }),
+  );
 }
 
 // ── Coach subscription upsert ───────────────────────────────────────────────
@@ -789,17 +783,17 @@ export async function POST(req: NextRequest) {
       case "payment_succeeded": {
         await handlePaymentSucceeded(evt.subscriptionRef, evt.currentPeriodEndsAt);
         if (evt.isRenewalCycle && evt.subscriptionRef) {
-          const env   = await getEnvAsync();
-          const admin = createAdminClient();
+          const env = await getEnvAsync();
           // Try consumer sub first; if null, fall back to coach_subscriptions.
+          // Queued so a Resend outage doesn't lose the renewal receipt.
           const subRow = await env.DB_CORE
             .prepare("SELECT user_id FROM subscriptions WHERE billing_subscription_ref = ? LIMIT 1")
             .bind(evt.subscriptionRef)
             .first<{ user_id: string }>();
           if (subRow?.user_id) {
-            const { data: u } = await admin.auth.admin.getUserById(subRow.user_id);
-            const email = u?.user?.email;
-            if (email) void sendSubscriptionRenewedEmail(email).catch((err) => log.error("renewed_email_failed", { err }));
+            await env.EMAIL_QUEUE.send({ type: "subscription_renewed", userId: subRow.user_id }).catch((err) =>
+              log.error("renewed_email_enqueue_failed", { userId: subRow.user_id, err }),
+            );
           } else {
             // Coach renewal — record is in coach_subscriptions, not subscriptions.
             const coachSubRow = await env.DB_CORE
@@ -807,9 +801,9 @@ export async function POST(req: NextRequest) {
               .bind(evt.subscriptionRef)
               .first<{ coach_id: string }>();
             if (coachSubRow?.coach_id) {
-              const { data: u } = await admin.auth.admin.getUserById(coachSubRow.coach_id);
-              const email = u?.user?.email;
-              if (email) void sendSubscriptionRenewedEmail(email).catch((err) => log.error("coach_renewed_email_failed", { err }));
+              await env.EMAIL_QUEUE.send({ type: "subscription_renewed", userId: coachSubRow.coach_id }).catch((err) =>
+                log.error("coach_renewed_email_enqueue_failed", { userId: coachSubRow.coach_id, err }),
+              );
             }
           }
         }

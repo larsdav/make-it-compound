@@ -29,11 +29,13 @@
  */
 
 import { NextResponse, type NextRequest } from "next/server";
+import type { D1Database } from "@cloudflare/workers-types";
 import { timingSafeEqual } from "node:crypto";
 import { rateLimit } from "@/lib/rate-limit";
 import { getEnvAsync } from "@/lib/cf-context";
 import { CacheService } from "@/lib/db";
 import { logger } from "@/lib/log";
+import { allLedgerShards } from "@/lib/db/ledger";
 
 const log = logger.child({ module: "api.health" });
 
@@ -91,10 +93,34 @@ async function runProbe(): Promise<200 | 503> {
     const cache = new CacheService(env.KV_CACHE);
     await cache.set(CacheService.healthMetadataKey(), { ts: Date.now() }, 60);
     const kvRead = await cache.get<{ ts: number }>(CacheService.healthMetadataKey());
-    const d1Row = await env.DB_CORE.prepare("SELECT 1 AS ok").first<{ ok: number }>();
-    if (!kvRead || d1Row?.ok !== 1) {
-      log.error("storage_probe_degraded");
+    if (!kvRead) {
+      log.error("storage_probe_degraded", { component: "kv" });
       return 503;
+    }
+
+    // Ping EVERY D1 database, not just core — a partial outage (ledger,
+    // sessions, notifs, audit, cache down) must surface as degraded so the
+    // uptime monitor can't stay green while a subsystem is broken. A missing
+    // binding in some env is skipped rather than failing the probe.
+    const ledgerShards = allLedgerShards(env).map((db, i) => ({
+      name: i === 0 ? "ledger" : `ledger${i}`,
+      db: db as D1Database | undefined,
+    }));
+    const dbs: Array<{ name: string; db: D1Database | undefined }> = [
+      { name: "core",     db: env.DB_CORE },
+      ...ledgerShards,
+      { name: "sessions", db: env.DB_SESSIONS },
+      { name: "notifs",   db: env.DB_NOTIFS },
+      { name: "audit",    db: env.DB_AUDIT },
+      { name: "cache",    db: env.DB_CACHE },
+    ];
+    for (const { name, db } of dbs) {
+      if (!db) continue;
+      const row = await db.prepare("SELECT 1 AS ok").first<{ ok: number }>();
+      if (row?.ok !== 1) {
+        log.error("storage_probe_degraded", { component: name });
+        return 503;
+      }
     }
     return 200;
   } catch (err) {

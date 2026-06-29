@@ -100,7 +100,7 @@ export async function redeemRecoveryCodeAction(
   // Recovery-code consumption proves device ownership the same way TOTP
   // does — stamp step-up so the user can hit sensitive actions during
   // the re-enroll flow without an extra challenge.
-  await stampStepUp();
+  await stampStepUp(user.id);
 
   void auditAction({
     userId: user.id,

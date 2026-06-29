@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getEnvAsync } from "@/lib/cf-context";
+import { rateLimit } from "@/lib/rate-limit";
 
 /**
  * Public R2 proxy. Serves objects from the `compound-files` bucket under
@@ -17,6 +18,21 @@ export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ key: string[] }> },
 ) {
+  // Light per-isolate throttle — avatars are CDN-cached `immutable`, so origin
+  // hits are rare; this caps cost-amplification from a client that bypasses the
+  // cache with cache-busting query strings. Generous (240/min/IP/isolate).
+  const ip =
+    request.headers.get("cf-connecting-ip") ??
+    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
+    "unknown";
+  const rl = rateLimit(`r2:ip:${ip}`, 240, 60_000);
+  if (!rl.allowed) {
+    return new NextResponse(null, {
+      status: 429,
+      headers: { "Retry-After": String(Math.ceil((rl.resetAt - Date.now()) / 1000)) },
+    });
+  }
+
   const { key: keyParts } = await params;
   const key = keyParts.join("/");
 

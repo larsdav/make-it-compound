@@ -81,6 +81,8 @@ interface ConsumerEnv {
   DB_LEDGER_ID: string;
   DB_AUDIT_ID: string;
   DB_SESSIONS_ID: string;
+  DB_NOTIFS_ID: string;
+  DB_CACHE_ID: string;
   // Secrets
   PLAID_CLIENT_ID: string;
   PLAID_SECRET: string;
@@ -188,7 +190,17 @@ type EmailQueueMessage =
   | { type: "household_access_restored"; userId: string; ownerName: string }
   // Annual-renewal reminder (Terms §10b ARL compliance) — transactional, no
   // unsubscribe header by design.
-  | { type: "renewal_reminder"; userId: string; firstName: string; renewsAt: string; amountUsd: number };
+  | { type: "renewal_reminder"; userId: string; firstName: string; renewsAt: string; amountUsd: number }
+  // Billing lifecycle — routed through the queue (vs. inline fire-and-forget)
+  // so a Resend outage doesn't permanently lose dunning / cancellation mail.
+  // The consumer fetches the recipient email via Supabase admin API at send
+  // time so no PII travels through the queue payload.
+  | { type: "payment_failed"; userId: string }
+  | { type: "subscription_cancelled"; userId: string }
+  | { type: "subscription_renewed"; userId: string }
+  // trialEndsAt + timezone carried from the webhook because the consumer
+  // can't re-derive them (timezone from profiles, trialEndsAt from the event).
+  | { type: "trial_ending"; userId: string; trialEndsAt: string | null; timezone: string };
 
 // Wake-signal payload emitted by lib/queue/sync-queue.enqueueSync. The
 // handler doesn't actually need to read the fields — one call to
@@ -861,6 +873,13 @@ function emailIdempotencyKey(msg: EmailQueueMessage, recipient: string): string 
     : msg.type === "win_of_week"           ? String(m.winTitle ?? "")
     : msg.type === "bank_disconnect_warning" ? String(m.daysUntilDisconnect ?? "")
     : msg.type === "renewal_reminder"      ? String(m.renewsAt ?? "")
+    // Billing lifecycle: dedup within the current calendar month so a Resend
+    // retry (same month, same recipient) is a no-op, but a genuine second
+    // event the following month is a fresh send. trial_ending uses the
+    // specific end date — one email per trial period, not one per month.
+    : msg.type === "payment_failed"          ? new Date().toISOString().slice(0, 7)
+    : msg.type === "subscription_renewed"    ? new Date().toISOString().slice(0, 7)
+    : msg.type === "trial_ending"            ? String(m.trialEndsAt ?? "")
     : "";
   return `${msg.type}:${recipient}:${disc}`.slice(0, 256);
 }
@@ -1292,6 +1311,44 @@ ${footerHtml}
           `<p>${escapeHtml(msg.coachName)} has ended their Compound coaching subscription, so your coaching connection has been closed and they no longer have access to your financial data.</p><p><strong>Your personal budgeting data is unaffected</strong> — your Compound account, budget, and history are exactly as they were.</p><p><a href="${siteUrl}/app" style="display:inline-block;padding:12px 20px;background:#0E5A41;color:#fff;text-decoration:none;border-radius:12px;font-weight:600">Open your dashboard</a></p>`,
         ),
       };
+    case "payment_failed":
+      return {
+        subject: "Compound: Payment failed",
+        html: wrap(
+          `<p style="margin:0 0 16px;font-size:15px;color:#5B7567;line-height:1.6">Your most recent payment didn't go through. Update your payment method to keep access to your account.</p>`
+          + `<div style="text-align:center">${btn(`${siteUrl}/app/settings/billing`, "Update payment method")}</div>`,
+        ),
+      };
+    case "subscription_cancelled":
+      return {
+        subject: "Compound: Subscription cancelled",
+        html: wrap(
+          `<p style="margin:0 0 16px;font-size:15px;color:#5B7567;line-height:1.6">Your subscription has been cancelled. Your data is still safe — if you'd like to come back, you can resubscribe any time.</p>`
+          + `<div style="text-align:center">${btn(`${siteUrl}/pricing`, "Resubscribe")}</div>`,
+        ),
+      };
+    case "subscription_renewed":
+      return {
+        subject: "Compound: Subscription renewed",
+        html: wrap(
+          `<p style="margin:0 0 16px;font-size:15px;color:#5B7567;line-height:1.6">Thanks for sticking with us — your subscription has renewed for another period.</p>`
+          + `<div style="text-align:center">${btn(`${siteUrl}/app`, "Open dashboard")}</div>`,
+        ),
+      };
+    case "trial_ending": {
+      const dateStr = msg.trialEndsAt
+        ? new Date(msg.trialEndsAt).toLocaleDateString("en-US", {
+            weekday: "long", month: "long", day: "numeric", timeZone: msg.timezone || "UTC",
+          })
+        : "soon";
+      return {
+        subject: `Your Compound trial ends ${dateStr}`,
+        html: wrap(
+          `<p style="margin:0 0 16px;font-size:15px;color:#5B7567;line-height:1.6">Your free trial ends on <strong>${escapeHtml(dateStr)}</strong>. Your card on file will be charged then to keep your budget and connected accounts active — no action needed. If you'd rather not continue, you can cancel anytime before that date.</p>`
+          + `<div style="text-align:center">${btn(`${siteUrl}/app/settings/billing`, "Manage subscription")}</div>`,
+        ),
+      };
+    }
     case "trial_email": {
       // Card-required trial (2026-06-24): the card is already on file, so these
       // are "you'll be charged unless you cancel" reminders, not "pick a plan".
@@ -1385,6 +1442,16 @@ async function handleWsUpgrade(
   return res as unknown as Response;
 }
 
+/** Constant-time compare for the internal `x-jobs-secret` shared secret —
+ *  avoids a timing oracle that a plain `!==` would expose. Mirrors the main
+ *  worker's timingSafeEqual gate in lib/queue/auth.ts. */
+function jobsSecretEq(presented: string | null, expected: string | undefined): boolean {
+  if (!presented || !expected || presented.length !== expected.length) return false;
+  let diff = 0;
+  for (let i = 0; i < presented.length; i++) diff |= presented.charCodeAt(i) ^ expected.charCodeAt(i);
+  return diff === 0;
+}
+
 /**
  * Internal push endpoint — called by lib/notifications.notify() on the
  * main app worker. Auth is a shared secret; payload routes into the right
@@ -1393,7 +1460,7 @@ async function handleWsUpgrade(
  */
 async function handleInternalPush(request: Request, env: ConsumerEnv, ctx: ExecutionContext): Promise<Response> {
   const secret = request.headers.get("x-jobs-secret");
-  if (!secret || secret !== env.JOBS_TRIGGER_SECRET) {
+  if (!jobsSecretEq(secret, env.JOBS_TRIGGER_SECRET)) {
     return new Response(null, { status: 404 });
   }
   const body = await request.json().catch(() => null) as {
@@ -1489,7 +1556,7 @@ interface SentryForwardBody {
 
 async function handleSentryForward(request: Request, env: ConsumerEnv): Promise<Response> {
   const secret = request.headers.get("x-jobs-secret");
-  if (!secret || secret !== env.JOBS_TRIGGER_SECRET) {
+  if (!jobsSecretEq(secret, env.JOBS_TRIGGER_SECRET)) {
     return new Response(null, { status: 404 });
   }
 

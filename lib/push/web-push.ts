@@ -192,6 +192,27 @@ export async function encryptPayload(
   return concat(header, ciphertext);
 }
 
+// ── SSRF guard ───────────────────────────────────────────────────────────────
+// The push `endpoint` is supplied by the browser at subscribe time and the
+// worker later POSTs to it. Without a host allowlist an authenticated user
+// could register an arbitrary URL and turn the worker into an SSRF relay.
+// These are the only hosts the W3C Push services live on.
+const ALLOWED_PUSH_HOST_SUFFIXES = [
+  ".googleapis.com",             // FCM (fcm.googleapis.com / android.googleapis.com)
+  ".push.services.mozilla.com",  // Firefox
+  ".push.apple.com",             // Safari / Apple
+  ".notify.windows.com",         // Edge / Windows (WNS)
+];
+
+/** True only when `endpoint` is an HTTPS URL on a known Web Push service. */
+export function isAllowedPushEndpoint(endpoint: string): boolean {
+  let url: URL;
+  try { url = new URL(endpoint); } catch { return false; }
+  if (url.protocol !== "https:") return false;
+  const host = url.hostname.toLowerCase();
+  return ALLOWED_PUSH_HOST_SUFFIXES.some((s) => host === s.slice(1) || host.endsWith(s));
+}
+
 // ── Send ─────────────────────────────────────────────────────────────────────
 
 /** Encrypt + POST a JSON payload to one subscription. Never throws — network
@@ -202,6 +223,11 @@ export async function sendWebPush(
   keys: VapidKeys,
   opts: SendOptions = {},
 ): Promise<SendResult> {
+  // SSRF guard — never fetch an endpoint that isn't a known push service. Treat
+  // a disallowed host like a dead subscription so the caller prunes it.
+  if (!isAllowedPushEndpoint(sub.endpoint)) {
+    return { status: "gone" };
+  }
   try {
     const body = await encryptPayload(
       utf8(JSON.stringify(payload)),

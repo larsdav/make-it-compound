@@ -52,21 +52,6 @@ jest.mock("@/lib/billing/cancellation-lifecycle", () => ({
   applyReactivationLifecycle:  jest.fn().mockResolvedValue({ expired: false, needsPlaidReconnect: false }),
 }));
 
-jest.mock("@/lib/auth/admin", () => ({
-  createAdminClient: () => ({
-    auth: { admin: { getUserById: jest.fn().mockResolvedValue({ data: { user: { id: "u-1", email: "user@example.com" } } }) } },
-  }),
-}));
-
-const sendSubscriptionCancelledEmail = jest.fn().mockResolvedValue(undefined);
-const sendSubscriptionRenewedEmail   = jest.fn().mockResolvedValue(undefined);
-jest.mock("@/lib/email", () => ({
-  sendTrialEndingEmail:           jest.fn().mockResolvedValue(undefined),
-  sendPaymentFailedEmail:         jest.fn().mockResolvedValue(undefined),
-  sendSubscriptionCancelledEmail: (...a: unknown[]) => sendSubscriptionCancelledEmail(...a),
-  sendSubscriptionRenewedEmail:   (...a: unknown[]) => sendSubscriptionRenewedEmail(...a),
-}));
-
 jest.mock("@/lib/audit", () => ({ writeAuditLog: jest.fn().mockResolvedValue(undefined) }));
 
 const notify = jest.fn().mockResolvedValue("notif-1");
@@ -224,7 +209,7 @@ describe("POST /api/webhooks/paddle", () => {
     expect(syncSeatOverage).toHaveBeenCalledWith("coach-uuid");
   });
 
-  it("revokes Plaid items and emails the user on subscription_deleted", async () => {
+  it("revokes Plaid items and enqueues a cancellation email on subscription_deleted", async () => {
     instrumentCore();
     instrumentAudit();
     parseWebhook.mockResolvedValue({ ...base("subscription.canceled"), kind: "subscription_deleted",
@@ -232,8 +217,9 @@ describe("POST /api/webhooks/paddle", () => {
     const res = await post();
     expect(res.status).toBe(200);
     expect(revokeAllUserPlaidItems).toHaveBeenCalledWith("u-1", "subscription_cancelled");
-    await new Promise((r) => setTimeout(r, 0));
-    expect(sendSubscriptionCancelledEmail).toHaveBeenCalledWith("user@example.com");
+    expect(env.EMAIL_QUEUE.send).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "subscription_cancelled", userId: "u-1" }),
+    );
   });
 
   it("stores cancel_at_period_end and alerts the admin on a scheduled cancellation", async () => {
@@ -265,33 +251,35 @@ describe("POST /api/webhooks/paddle", () => {
     const coachFlip    = coreLog.find((r) => r.sql.includes("UPDATE coach_subscriptions") && r.sql.includes("'active'"));
     expect(consumerFlip!.sql).toContain("status NOT IN ('cancelled', 'trialing')");
     expect(coachFlip!.sql).toContain("status NOT IN ('cancelled', 'trialing')");
-    await new Promise((r) => setTimeout(r, 0));
-    expect(sendSubscriptionRenewedEmail).not.toHaveBeenCalled();
+    // No renewal email enqueued when isRenewalCycle is false.
+    const queuedTypes = (env.EMAIL_QUEUE.send as jest.Mock).mock.calls.map((c) => (c[0] as { type?: string })?.type);
+    expect(queuedTypes).not.toContain("subscription_renewed");
   });
 
-  it("sends the renewal email when isRenewalCycle is true", async () => {
+  it("enqueues a renewal email when isRenewalCycle is true", async () => {
     instrumentCore();
     instrumentAudit();
     parseWebhook.mockResolvedValue({ ...base("transaction.completed"), kind: "payment_succeeded",
       subscriptionRef: "sub_consumer", currentPeriodEndsAt: "2026-07-15T00:00:00.000Z", isRenewalCycle: true } as CanonicalBillingEvent);
     const res = await post();
     expect(res.status).toBe(200);
-    await new Promise((r) => setTimeout(r, 0));
-    expect(sendSubscriptionRenewedEmail).toHaveBeenCalledWith("user@example.com");
+    expect(env.EMAIL_QUEUE.send).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "subscription_renewed", userId: "u-1" }),
+    );
   });
 
-  it("marks the sub past_due and emails the user on payment_failed", async () => {
+  it("marks the sub past_due and enqueues a payment_failed email", async () => {
     const coreLog = instrumentCore();
     instrumentAudit();
-    const { sendPaymentFailedEmail } = jest.requireMock("@/lib/email") as { sendPaymentFailedEmail: jest.Mock };
     parseWebhook.mockResolvedValue({ ...base("transaction.payment_failed"), kind: "payment_failed",
       subscriptionRef: "sub_consumer", invoiceRef: "txn_3" } as CanonicalBillingEvent);
     const res = await post();
     expect(res.status).toBe(200);
     const pastDue = coreLog.find((r) => r.sql.includes("'past_due'"));
     expect(pastDue!.binds).toContain("sub_consumer");
-    await new Promise((r) => setTimeout(r, 0));
-    expect(sendPaymentFailedEmail).toHaveBeenCalledWith("user@example.com");
+    expect(env.EMAIL_QUEUE.send).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "payment_failed", userId: "u-1" }),
+    );
   });
 
   it("marks coach_subscriptions past_due (not the consumer table) when a COACH payment fails", async () => {
@@ -343,16 +331,16 @@ describe("POST /api/webhooks/paddle", () => {
     expect(cancelUpdate!.binds[3]).toBe("sub_gone");
   });
 
-  it("emails the user on trial_will_end", async () => {
+  it("enqueues a trial_ending email on trial_will_end", async () => {
     instrumentCore();
     instrumentAudit();
-    const { sendTrialEndingEmail } = jest.requireMock("@/lib/email") as { sendTrialEndingEmail: jest.Mock };
     parseWebhook.mockResolvedValue({ ...base("subscription.trial_will_end"), kind: "trial_will_end",
       customerRef: "cus_consumer", trialEndsAt: "2026-07-01T00:00:00Z" } as CanonicalBillingEvent);
     const res = await post();
     expect(res.status).toBe(200);
-    await new Promise((r) => setTimeout(r, 0));
-    expect(sendTrialEndingEmail).toHaveBeenCalledWith("user@example.com", expect.any(String), expect.any(String));
+    expect(env.EMAIL_QUEUE.send).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "trial_ending", userId: "u-1", trialEndsAt: "2026-07-01T00:00:00Z", timezone: "UTC" }),
+    );
   });
 
   it("returns 500 and marks the event as failed (not lost) when a handler throws", async () => {

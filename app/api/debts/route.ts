@@ -97,6 +97,9 @@ export async function GET() {
 
 const createSchema = z.object({
   name:                  z.string().min(1).max(100),
+  // Free-form (bounded): clients send varied values ("auto", "credit card",
+  // …) that don't match debtTypeSchema's underscore enum, so a strict enum
+  // would 400 real debt creation. Kept permissive but length-capped.
   type:                  z.string().max(50),
   balanceCents:          z.number().int().min(0).max(10_000_000_00),
   originalBalanceCents:  z.number().int().min(0).max(10_000_000_00),
@@ -118,6 +121,11 @@ export async function POST(req: NextRequest) {
   const d = parsed.data;
 
   const env = await getEnvAsync();
+  // Debts are a household-shared resource (migration 0010). The web createDebt
+  // action stamps household_id; a REST INSERT that omits it leaves the debt
+  // household_id=NULL → invisible to the partner's household-scoped GET. Mirror
+  // the web action so mobile-created debts are shared too.
+  const { householdId } = await getHouseholdKey(user.id, env);
 
   // Prevent attaching this debt to another user's account. The FK only
   // enforces existence; without this check a user could claim an
@@ -135,13 +143,13 @@ export async function POST(req: NextRequest) {
   try {
     await env.DB_CORE
       .prepare(
-        `INSERT INTO debts (id, user_id, name, type, balance_cents,
+        `INSERT INTO debts (id, user_id, household_id, name, type, balance_cents,
                             original_balance_cents, apr_basis_points,
                             min_payment_cents, payoff_strategy, account_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
-        id, user.id, d.name, d.type,
+        id, user.id, householdId, d.name, d.type,
         d.balanceCents, d.originalBalanceCents,
         d.aprBasisPoints, d.minPaymentCents,
         d.payoffStrategy, d.accountId ?? null,

@@ -10,7 +10,7 @@
  * transactions live in `compound-ledger`.
  */
 
-import { getEnvAsync } from "@/lib/cf-context";
+import { getEnvAsync, waitUntil } from "@/lib/cf-context";
 import type { CompoundEnv } from "@/lib/db/env";
 import { ledgerForUser } from "@/lib/db/ledger";
 import { createAdminClient } from "@/lib/auth/admin";
@@ -847,9 +847,11 @@ async function deleteTransactions(userId: string, plaidTxIds: string[], envArg?:
     .run();
 
   if (internalIds.length > 0) {
-    void import("@/lib/ai/embeddings")
-      .then(({ deleteTransactionEmbeddings }) => deleteTransactionEmbeddings(internalIds, env))
-      .catch((err) => log.warn("vectorize_delete_failed", { userId, err: String(err) }));
+    waitUntil(
+      import("@/lib/ai/embeddings")
+        .then(({ deleteTransactionEmbeddings }) => deleteTransactionEmbeddings(internalIds, env))
+        .catch((err) => log.warn("vectorize_delete_failed", { userId, err: String(err) })),
+    );
   }
 
   return res.meta?.changes ?? 0;

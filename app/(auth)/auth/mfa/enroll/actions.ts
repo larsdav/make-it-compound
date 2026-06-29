@@ -38,7 +38,17 @@ export async function issueRecoveryCodesAction(): Promise<
   // Reaching this point means the user just enrolled + verified a TOTP
   // factor — stamp the step-up cookie so they don't get re-challenged on
   // the very next sensitive action.
-  await stampStepUp();
+  await stampStepUp(user.id);
+
+  // SOC2 CC7.2 — record the factor enrollment itself (the removal counterpart
+  // auth.mfa_removed is already logged, so without this the trail was
+  // asymmetric: a rogue enrollment during a compromise was invisible).
+  void auditAction({
+    userId:       user.id,
+    action:       "auth.mfa_enrolled",
+    resourceType: "user",
+    success:      true,
+  });
 
   void auditAction({
     userId: user.id,

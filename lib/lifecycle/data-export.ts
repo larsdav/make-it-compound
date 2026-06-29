@@ -22,11 +22,11 @@ const DOWNLOAD_TTL_DAYS = 7;
 
 export const MAX_EXPORT_ATTEMPTS = 3;
 
-interface TableSpec {
+export interface TableSpec {
   /** Table name in D1. */
   table: string;
   /** Which D1 the table lives in. */
-  db: "core" | "ledger";
+  db: "core" | "ledger" | "notifs";
   /** Column subset to pull. */
   columns: string;
   /** Filter mode — the WHERE clause uses `<filterCol> = ?` with the user's id.
@@ -53,7 +53,7 @@ function filterColumnFor(spec: TableSpec): string {
 //   - profiles.coaching_notes    (encrypted-at-rest, omitted via column allow-list)
 //   - plaid_items.access_token_encrypted  (omitted via column allow-list)
 // If you add a new owned-data table, add it here too.
-const TABLES: TableSpec[] = [
+export const TABLES: TableSpec[] = [
   { table: "profiles",                    db: "core",   label: "profile",                  filter: "id_eq",
     columns: "id, full_name, household_size, monthly_income_cents, last_active_at, onboarding_completed_at, created_at" },
   { table: "subscriptions",               db: "core",   label: "subscription",             filter: "user_id_eq",
@@ -84,7 +84,9 @@ const TABLES: TableSpec[] = [
     columns: "id, item_id, institution_id, institution_name, status, last_synced_at, created_at" },
   { table: "onboarding_answers",          db: "core",   label: "onboarding_answers",       filter: "user_id_eq",
     columns: "user_id, monthly_take_home, biggest_stress" },
-  { table: "notifications",               db: "core",   label: "notifications",            filter: "user_id_eq",
+  // compound-notifs (the table moved out of core in the 2026-05-26 cutover —
+  // reading it from core would export an empty/stale set or error).
+  { table: "notifications",               db: "notifs", label: "notifications",            filter: "user_id_eq",
     columns: "id, type, title, body, action_url, created_at" },
   { table: "household_share_links",       db: "core",   label: "household_share_links",    filter: "user_id_eq",
     columns: "id, label, expires_at, revoked_at, last_viewed_at, created_at" },
@@ -116,6 +118,34 @@ const TABLES: TableSpec[] = [
     columns: "id, transaction_id, bucket_id, source, confidence, created_at" },
   { table: "budget_method_history",       db: "core",   label: "budget_method_history",    filter: "user_id_eq",
     columns: "id, from_method, to_method, changed_by, budget_setup_id, created_at" },
+  // Post-Sprint-5 user-keyed tables (migrations 0011/0035/0062/0078/0095/0097/0098/0105).
+  // Added 2026-06-29 — the GDPR self-serve export must cover EVERY owned-data
+  // table (the Privacy Policy promises "every record we hold"); these eight
+  // user-authored / AI-learned tables were shipped without an export entry.
+  { table: "pay_schedules",               db: "core",   label: "pay_schedules",            filter: "user_id_eq",
+    columns: "id, frequency, anchor_date, amount_cents, created_at" },
+  { table: "planned_cashflow_events",     db: "core",   label: "planned_cashflow_events",  filter: "user_id_eq",
+    columns: "id, kind, label, amount_cents, occurs_on, recurrence, note, created_at" },
+  { table: "recurring_overrides",         db: "core",   label: "recurring_overrides",      filter: "user_id_eq",
+    columns: "id, merchant_key, kind, created_at" },
+  { table: "recurring_streams",           db: "ledger", label: "recurring_streams",        filter: "user_id_eq",
+    columns: "id, account_id, plaid_stream_id, stream_type, merchant_name, description, status, frequency, average_amount_cents, last_amount_cents, first_date, last_date, next_date, created_at" },
+  // Envelope method (Sprint 7) — bucket defs + monthly carry snapshot + txn
+  // mappings, matching how the other methods export their categories+mappings.
+  { table: "envelope_buckets",            db: "core",   label: "envelope_buckets",         filter: "user_id_eq",
+    columns: "id, name, color, monthly_funding_cents, sort_order, deleted_at, created_at" },
+  { table: "envelope_ledger",             db: "core",   label: "envelope_ledger",          filter: "user_id_eq",
+    columns: "id, envelope_id, month, funded_cents, carry_in_cents, created_at" },
+  { table: "envelope_transaction_mappings", db: "core", label: "envelope_mappings",        filter: "user_id_eq",
+    columns: "id, transaction_id, envelope_id, source, created_at" },
+  // Learned/explicit mapping intelligence (owner-scoped, Gap 2). Personal data:
+  // the merchant→bucket rules + category links + everything-store overrides.
+  { table: "method_mapping_rules",        db: "core",   label: "method_mapping_rules",     filter: "user_id_eq",
+    columns: "id, method, pattern, pattern_normalized, amount_cents, entity_id, counterparty_entity_id, target_id, created_at" },
+  { table: "method_category_links",       db: "core",   label: "method_category_links",    filter: "user_id_eq",
+    columns: "id, method, category_id, target_id, created_at" },
+  { table: "merchant_automap_overrides",  db: "core",   label: "merchant_automap_overrides", filter: "user_id_eq",
+    columns: "id, merchant_normalized, merchant_label, mode, created_at" },
 ];
 
 // ── requestDataExport ────────────────────────────────────────────────────────
@@ -257,7 +287,9 @@ export async function generateExport(userId: string, format: DataExportFormat): 
 
   for (const spec of TABLES) {
     const filterCol = filterColumnFor(spec);
-    const db = spec.db === "core" ? env.DB_CORE : ledgerForUser(userId, env);
+    const db = spec.db === "core"   ? env.DB_CORE
+             : spec.db === "notifs" ? env.DB_NOTIFS
+             : ledgerForUser(userId, env);
     try {
       const { results } = await db
         .prepare(

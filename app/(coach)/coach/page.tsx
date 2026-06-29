@@ -29,6 +29,12 @@ function relativeDays(iso: string | null): number | null {
   return Math.floor((Date.now() - new Date(iso).getTime()) / (24 * 60 * 60 * 1000));
 }
 
+function chunk<T>(items: T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
+  return out;
+}
+
 /**
  * /coach — main dashboard. Aggregates the metrics this layout needs at the
  * top, then renders a filterable client table.
@@ -85,31 +91,46 @@ export default async function CoachDashboardPage() {
   let cadenceRows:      CadenceRow[]   = [];
 
   if (customerIds.length > 0) {
-    const placeholders = customerIds.map(() => "?").join(",");
+    // D1 caps bound params at ~100. A Pro coach has an UNLIMITED client roster,
+    // so an unsharded `IN (...)` over the full id list crashes the page load at
+    // 99+ clients. Chunk every IN query (the spend query below already does).
+    // ID_CHUNK=90 leaves headroom for each query's +1 extra bind (month /
+    // coach_id). Mirrors lib/coach/roster.ts.
+    const ID_CHUNK = 90;
+    const idChunks = chunk(customerIds, ID_CHUNK);
+    const ph = (ids: string[]) => ids.map(() => "?").join(",");
 
-    const [p, b, pa, cad] = await Promise.all([
-      env.DB_CORE
-        .prepare(`SELECT user_id, status FROM plaid_items WHERE user_id IN (${placeholders})`)
-        .bind(...customerIds)
-        .all<PlaidItemRow>(),
-      env.DB_CORE
-        .prepare(`SELECT user_id, COALESCE(SUM(amount_cents),0) AS budgeted FROM budgets WHERE user_id IN (${placeholders}) AND month = ? GROUP BY user_id`)
-        .bind(...customerIds, monthStart)
-        .all<BudgetSumRow>(),
-      env.DB_CORE
-        .prepare(`SELECT id, last_active_at, household_id FROM profiles WHERE id IN (${placeholders})`)
-        .bind(...customerIds)
-        .all<ActivityRow>(),
-      env.DB_SESSIONS
-        .prepare(`SELECT client_id, next_session_at FROM coach_meeting_cadences WHERE coach_id = ? AND client_id IN (${placeholders})`)
-        .bind(user.id, ...customerIds)
-        .all<CadenceRow>()
-        .catch(() => ({ results: [] as CadenceRow[] })),
+    const [pChunks, bChunks, paChunks, cadChunks] = await Promise.all([
+      Promise.all(idChunks.map((ids) =>
+        env.DB_CORE
+          .prepare(`SELECT user_id, status FROM plaid_items WHERE user_id IN (${ph(ids)})`)
+          .bind(...ids)
+          .all<PlaidItemRow>(),
+      )),
+      Promise.all(idChunks.map((ids) =>
+        env.DB_CORE
+          .prepare(`SELECT user_id, COALESCE(SUM(amount_cents),0) AS budgeted FROM budgets WHERE user_id IN (${ph(ids)}) AND month = ? GROUP BY user_id`)
+          .bind(...ids, monthStart)
+          .all<BudgetSumRow>(),
+      )),
+      Promise.all(idChunks.map((ids) =>
+        env.DB_CORE
+          .prepare(`SELECT id, last_active_at, household_id FROM profiles WHERE id IN (${ph(ids)})`)
+          .bind(...ids)
+          .all<ActivityRow>(),
+      )),
+      Promise.all(idChunks.map((ids) =>
+        env.DB_SESSIONS
+          .prepare(`SELECT client_id, next_session_at FROM coach_meeting_cadences WHERE coach_id = ? AND client_id IN (${ph(ids)})`)
+          .bind(user.id, ...ids)
+          .all<CadenceRow>()
+          .catch(() => ({ results: [] as CadenceRow[] })),
+      )),
     ]);
-    plaidItems       = p.results   ?? [];
-    budgetSums       = b.results   ?? [];
-    profilesActivity = pa.results  ?? [];
-    cadenceRows      = cad.results ?? [];
+    plaidItems       = pChunks.flatMap((r) => r.results   ?? []);
+    budgetSums       = bChunks.flatMap((r) => r.results   ?? []);
+    profilesActivity = paChunks.flatMap((r) => r.results  ?? []);
+    cadenceRows      = cadChunks.flatMap((r) => r.results ?? []);
 
     // Household-aware "spent this month" per client (Gap 2): expand each client
     // to their household and attribute member spend back to the client, so the

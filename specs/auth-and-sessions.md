@@ -40,11 +40,16 @@ second factor. A short-lived KV profile cache backs the per-request gate.
   set it.
 - **Step-up MFA gates destructive actions** (SOC2 CC6.x defense-in-depth on top
   of Supabase's session-long AAL2). Sensitive server actions / routes call
-  `requireRecentMfa({ returnTo, maxAgeMs })` and proceed only if the user passed
+  `requireRecentMfa({ returnTo, maxAgeMs, userId })` and proceed only if the user passed
   a TOTP challenge within `maxAgeMs` (default 5 min), proven by the HMAC-signed
   `mic-mfa-step` cookie (`<unix_ms>.<sig>`, keyed off `STEP_UP_SECRET`, falling
-  back to `SESSION_TIMEOUT_SECRET`). The cookie is stamped by `stampStepUp()`
-  after every successful TOTP verify / enroll / recovery-code consumption.
+  back to `SESSION_TIMEOUT_SECRET`). **The cookie is bound to the user** — the
+  HMAC signs `${ts}:${userId}` (matching the bearer token), so a step-up proof
+  minted for one account can't unlock a DIFFERENT signed-in user's sensitive
+  action on a shared browser; `requireRecentMfa` fails CLOSED if no `userId` is
+  passed (never falls back to an unbound check). The cookie is stamped by
+  `stampStepUp(userId)` after every successful TOTP verify / enroll / recovery-code
+  consumption; every caller passes the verified-session `userId`.
   **Currently enforced on:** account deletion, MFA factor removal, recovery-code
   regeneration, session revocation, and data export. Adding a new destructive
   action means adding a `requireRecentMfa` gate — do not regress this set. Like

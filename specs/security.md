@@ -72,7 +72,20 @@ hash-chained (migration 0006) and integrity-checked by `audit-integrity` cron.
 
 **The chain is append-only — never delete or edit interior rows.** A deleted
 parent orphans its descendant (rule 2); an in-place edit fails recomputation
-(rule 1). Either trips the daily cron as a SEV-1 tamper signal. `audit_log` is
+(rule 1). Either trips the daily cron as a SEV-1 tamper signal.
+
+**External anchoring (whole-DB-rewrite defense).** The in-DB chain alone cannot
+catch a rewrite of the ENTIRE table — a wholesale rewrite re-chains consistently
+and would re-verify clean. So the integrity cron also pins the chain HEAD outside
+the database: each day it writes the current head `row_hash` to R2 as a
+self-chained anchor (`audit-anchors/<YYYY-MM-DD>.json`, `lib/audit.ts`
+`writeAuditAnchor`) and re-checks that recently-anchored heads still resolve to a
+live row (`verifyAuditAnchors`). A rewrite produces different hashes, so a pinned
+head disappears (`head_missing`) and alerts as the strongest tamper signal
+(`anchor_chain_break` flags a tampered anchor file). Protect the R2 anchor
+objects with bucket object-lock + least-privilege access for the full guarantee.
+
+`audit_log` is
 therefore RETAINED across account deletion (see
 [data-lifecycle-and-retention.md](data-lifecycle-and-retention.md)) — the product
 deletion flow never touches it, and you must never hand-`DELETE` it to scrub a

@@ -11,6 +11,7 @@
  * errors. The Workflow relies on this to retry safely after partial failure.
  */
 
+import type { R2Bucket } from "@cloudflare/workers-types";
 import { createAdminClient } from "@/lib/auth/admin";
 import { ledgerForUser } from "@/lib/db/ledger";
 import { getEnvAsync } from "@/lib/cf-context";
@@ -18,8 +19,10 @@ import { revokeAllUserPlaidItems } from "@/lib/plaid/revoke";
 import { getBillingProvider } from "@/lib/billing";
 import { sendDeletionScheduledEmail, sendDeletionCompletedEmail } from "@/lib/email";
 import { auditAction } from "@/lib/audit";
-import { invalidateProfileCache } from "@/lib/subscription";
+import { invalidateProfileCache, invalidateGateCache } from "@/lib/subscription";
+import { invalidateHouseholdScopeCache } from "@/lib/household";
 import { DELETION_GRACE_PERIOD_MS } from "@/schemas/domain/lifecycle";
+import { explicitD1Deletions, predicateClause } from "./user-data-registry";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "lifecycle.deletion" });
@@ -244,6 +247,55 @@ export async function signOutUserSessions(userId: string): Promise<void> {
   });
 }
 
+/**
+ * Free every OTHER member of a household this user OWNS, nulling their
+ * household_id back to a solo scope. MUST run before the owner's profiles row
+ * is deleted: households.owner_id is FK ON DELETE CASCADE on profiles(id), so
+ * deleting the owner's profile also deletes the households row — but
+ * profiles.household_id has NO FK (app-enforced), so a partner would be left
+ * pointing at a now-deleted household, silently degrading them to solo scope
+ * (wrong budget/transaction/category scoping) with no error. No-op when the
+ * deleted user owns no household (a plain member's deletion leaves the owner
+ * and household intact). Returns the freed partner ids. Idempotent.
+ */
+export async function releaseHouseholdPartners(
+  userId: string,
+  env:    Awaited<ReturnType<typeof getEnvAsync>>,
+): Promise<string[]> {
+  const partners = await env.DB_CORE
+    .prepare(
+      `SELECT id FROM profiles
+        WHERE id != ?
+          AND household_id IN (SELECT id FROM households WHERE owner_id = ?)`,
+    )
+    .bind(userId, userId)
+    .all<{ id: string }>();
+  const partnerIds = (partners.results ?? []).map((r) => r.id);
+  if (partnerIds.length === 0) return [];
+
+  await env.DB_CORE
+    .prepare(
+      `UPDATE profiles SET household_id = NULL, household_role = 'member'
+        WHERE id != ?
+          AND household_id IN (SELECT id FROM households WHERE owner_id = ?)`,
+    )
+    .bind(userId, userId)
+    .run();
+
+  // Make the downgrade visible immediately instead of after the cached scope /
+  // profile / gate TTLs (a freed partner would otherwise keep resolving the old
+  // shared scope, and the now-removed sponsor bundling, for up to 5 minutes).
+  await invalidateHouseholdScopeCache(partnerIds, env).catch(() => {});
+  await Promise.all(
+    partnerIds.flatMap((id) => [
+      invalidateProfileCache(env.KV_CACHE, id).catch(() => {}),
+      invalidateGateCache(env.KV_CACHE, id).catch(() => {}),
+    ]),
+  );
+  log.info("household_partners_released", { ownerId: userId, partnerIds });
+  return partnerIds;
+}
+
 /** Step 5: delete user-owned rows across D1 dbs. compound-core cascade does the bulk.
  *
  *  Throws on any per-DB failure so the calling Workflow step's retry kicks in.
@@ -253,34 +305,37 @@ export async function signOutUserSessions(userId: string): Promise<void> {
  */
 export async function deleteUserD1Rows(userId: string): Promise<void> {
   const env = await getEnvAsync();
+  // Household integrity FIRST — before the profiles DELETE below cascades the
+  // owned households row away (see releaseHouseholdPartners). Runs sequentially
+  // ahead of the concurrent wipe batch so the households row still exists when
+  // the partner null-out reads it.
+  await releaseHouseholdPartners(userId, env);
   // compound-core: a single DELETE FROM profiles cascades to every owned core
-  // table (FK ON DELETE CASCADE, enforced by D1). compound-ledger and
-  // compound-sessions are SEPARATE databases — no cross-DB cascade reaches
-  // them — so every user-referencing table there must be wiped explicitly.
-  // The user may be EITHER the coach or the client on the sessions tables, so
-  // each predicate matches both roles. Keep this list in sync with
-  // src/db/schema/sessions.sql: every table keyed on a user id belongs here,
-  // or its rows (incl. coach↔client message content + financial proposals)
-  // leak past account deletion.
-  // compound-ledger is a separate DB with NO cross-DB cascade (see
-  // ledger.sql header) — EVERY user-keyed ledger table must be wiped
-  // explicitly here, or its rows (financial aggregates, transfer linkage,
-  // investment holdings) leak past account deletion. Keep this set in sync
-  // with the user_id-keyed tables in src/db/schema/ledger.sql.
-  // (transactions_fts self-cleans via the transactions AFTER DELETE trigger.)
+  // table (FK ON DELETE CASCADE, enforced by D1). The NON-core databases
+  // (compound-ledger/-sessions/-notifs) have NO cross-DB cascade, so every
+  // user-keyed table there must be wiped explicitly — sourced from the
+  // user-data registry (lib/lifecycle/user-data-registry.ts), the single source
+  // of truth that __tests__/lib/lifecycle/user-data-registry.test.ts checks
+  // against the SQL schema so a new non-core table can't be forgotten here.
+  // R2 objects + the Resend marketing contact are erased by their own steps
+  // (deleteUserR2Objects / removeMarketingContactForUser). (device_tokens lives
+  // in compound-core with an FK ON DELETE CASCADE on profiles, so the cascade
+  // wipes it; transactions_fts self-cleans via the transactions AFTER DELETE
+  // trigger.)
   const ledger = ledgerForUser(userId, env);
+  const dbForStore = (store: "ledger" | "sessions" | "notifs") =>
+    store === "ledger" ? ledger : store === "sessions" ? env.DB_SESSIONS : env.DB_NOTIFS;
+
   const ops: Array<{ label: string; run: () => Promise<unknown> }> = [
-    { label: "core.profiles",            run: () => env.DB_CORE.prepare("DELETE FROM profiles WHERE id = ?").bind(userId).run() },
-    { label: "ledger.transactions",      run: () => ledger.prepare("DELETE FROM transactions WHERE user_id = ?").bind(userId).run() },
-    { label: "ledger.transaction_monthly_summary", run: () => ledger.prepare("DELETE FROM transaction_monthly_summary WHERE user_id = ?").bind(userId).run() },
-    { label: "ledger.transfer_pairs",    run: () => ledger.prepare("DELETE FROM transfer_pairs WHERE user_id = ?").bind(userId).run() },
-    { label: "ledger.account_holdings",  run: () => ledger.prepare("DELETE FROM account_holdings WHERE user_id = ?").bind(userId).run() },
-    { label: "sessions.session_notes",   run: () => env.DB_SESSIONS.prepare("DELETE FROM session_notes WHERE coach_id = ? OR client_id = ?").bind(userId, userId).run() },
-    { label: "sessions.client_invitations", run: () => env.DB_SESSIONS.prepare("DELETE FROM client_invitations WHERE coach_id = ? OR accepted_by_user_id = ?").bind(userId, userId).run() },
-    { label: "sessions.coach_action_items",     run: () => env.DB_SESSIONS.prepare("DELETE FROM coach_action_items WHERE coach_id = ? OR client_id = ?").bind(userId, userId).run() },
-    { label: "sessions.coach_messages",         run: () => env.DB_SESSIONS.prepare("DELETE FROM coach_messages WHERE coach_id = ? OR client_id = ?").bind(userId, userId).run() },
-    { label: "sessions.coach_goal_proposals",   run: () => env.DB_SESSIONS.prepare("DELETE FROM coach_goal_proposals WHERE coach_id = ? OR client_id = ?").bind(userId, userId).run() },
-    { label: "sessions.coach_meeting_cadences", run: () => env.DB_SESSIONS.prepare("DELETE FROM coach_meeting_cadences WHERE coach_id = ? OR client_id = ?").bind(userId, userId).run() },
+    { label: "core.profiles", run: () => env.DB_CORE.prepare("DELETE FROM profiles WHERE id = ?").bind(userId).run() },
+    ...explicitD1Deletions().map((loc) => {
+      const db = dbForStore(loc.store);
+      const { where, binds } = predicateClause(loc.predicate, userId);
+      return {
+        label: `${loc.store}.${loc.name}`,
+        run: () => db.prepare(`DELETE FROM ${loc.name} WHERE ${where}`).bind(...binds).run(),
+      };
+    }),
   ];
 
   const results = await Promise.allSettled(ops.map((o) => o.run()));
@@ -295,6 +350,68 @@ export async function deleteUserD1Rows(userId: string): Promise<void> {
     log.error("d1_wipe_failed", { summary });
     throw new Error(`deleteUserD1Rows failed: ${summary}`);
   }
+}
+
+/**
+ * Step 5b: delete every R2 object owned by the user. R2 has NO cross-DB
+ * cascade, so transaction cold-archives (plaintext financial NDJSON), generated
+ * data-export files, monthly-report PDFs/JSON, and the avatar object(s) all
+ * survive a D1-only wipe. MUST run BEFORE deleteUserD1Rows so the avatar keys
+ * (stored on profiles / coach_profiles, single objects each) are still
+ * readable. Idempotent: a missing object / empty prefix is not an error.
+ */
+export async function deleteUserR2Objects(userId: string): Promise<{ deleted: number }> {
+  const env = await getEnvAsync();
+  const r2 = env.R2 as unknown as R2Bucket;
+  let deleted = 0;
+
+  // Avatar objects are single keys recorded on the profile rows — capture them
+  // before deleteUserD1Rows wipes those rows.
+  const [profile, coachProfile] = await Promise.all([
+    env.DB_CORE.prepare("SELECT avatar_r2_key FROM profiles WHERE id = ? LIMIT 1").bind(userId).first<{ avatar_r2_key: string | null }>().catch(() => null),
+    env.DB_CORE.prepare("SELECT avatar_r2_key FROM coach_profiles WHERE id = ? LIMIT 1").bind(userId).first<{ avatar_r2_key: string | null }>().catch(() => null),
+  ]);
+  const singleKeys = [profile?.avatar_r2_key, coachProfile?.avatar_r2_key]
+    .filter((k): k is string => typeof k === "string" && k.length > 0);
+  for (const key of singleKeys) {
+    await r2.delete(key);
+    deleted++;
+  }
+
+  // User-prefixed namespaces. R2 lists ≤1000 keys/call and deletes ≤1000
+  // keys/call — paginate. Keep this list in sync with every place we write a
+  // user-keyed R2 object (data-export.ts, reports/monthly.ts, the daily
+  // transaction-archive cron).
+  for (const prefix of [
+    `archives/transactions/${userId}/`,
+    `exports/${userId}/`,
+    `reports/${userId}/`,
+  ]) {
+    let cursor: string | undefined = undefined;
+    do {
+      const listing: Awaited<ReturnType<R2Bucket["list"]>> = await r2.list({ prefix, cursor });
+      if (listing.objects.length > 0) {
+        await r2.delete(listing.objects.map((o) => o.key));
+        deleted += listing.objects.length;
+      }
+      cursor = listing.truncated ? listing.cursor : undefined;
+    } while (cursor);
+  }
+
+  log.info("r2_objects_deleted", { userId, deleted });
+  return { deleted };
+}
+
+/**
+ * Step 5c: remove the user from the Resend marketing audience (GDPR erasure —
+ * a deleted account must not linger in newsletter/product-update broadcasts).
+ * Best-effort: no-op when marketing is unconfigured, suppressed on dev.
+ */
+export async function removeMarketingContactForUser(email: string | null): Promise<{ removed: boolean }> {
+  if (!email) return { removed: false };
+  const { removeMarketingContact } = await import("@/lib/marketing/audience");
+  const res = await removeMarketingContact(email);
+  return { removed: res === "ok" };
 }
 
 /** Step 6: delete the Supabase auth user. Treats not-found as success (idempotent). */
@@ -383,7 +500,10 @@ export async function hardDeleteUser(userId: string): Promise<HardDeleteResult> 
   await cancelBillingForUser(userId);
   await deleteUserVectorizeEmbeddings(userId);
   await signOutUserSessions(userId);
+  // R2 BEFORE D1 — the avatar keys are read off profiles, which delete-d1 wipes.
+  await deleteUserR2Objects(userId);
   await deleteUserD1Rows(userId);
+  await removeMarketingContactForUser(lookup.email);
   await deleteAuthUserAndAudit(userId, lookup.email);
   await sendDeletionCompletedNotification(lookup.email);
 

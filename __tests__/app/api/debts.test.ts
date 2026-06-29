@@ -41,7 +41,8 @@ beforeEach(() => {
 
 const validDebt = {
   name:                 "Car loan",
-  type:                 "auto",
+  // debtTypeSchema enum (schemas/domain/debt.ts) — "auto" was rejected (400).
+  type:                 "auto_loan",
   balanceCents:         1_500_000,
   originalBalanceCents: 2_500_000,
   aprBasisPoints:       550,

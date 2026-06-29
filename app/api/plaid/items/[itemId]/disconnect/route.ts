@@ -16,6 +16,7 @@ import { unauthorized, notFound } from "@/lib/api-error";
 import { createPlaidClient, callPlaid, classifyPlaidError } from "@/lib/plaid";
 import { decryptPlaidAccessToken, decryptAccountMask } from "@/lib/encryption";
 import { ledgerForUser } from "@/lib/db/ledger";
+import { invalidateAccountsForUser } from "@/lib/accounts-cache";
 import { auditAction } from "@/lib/audit";
 import { track } from "@/lib/analytics/track";
 
@@ -75,6 +76,11 @@ export async function POST(
     )
     .bind(user.id, itemId)
     .run();
+
+  // Bust the accounts-lite KV cache so the disconnected institution's accounts
+  // drop out of filter dropdowns immediately instead of lingering for the 10-min
+  // TTL. (The recurring-cache bust below covers streams/bills, not this.)
+  await invalidateAccountsForUser(user.id, env);
 
   track(env, "plaid_item_removed", {
     userId:   user.id,

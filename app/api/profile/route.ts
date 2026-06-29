@@ -91,7 +91,12 @@ const patchSchema = z.object({
   pretaxMatchCents:   z.number().int().min(0).max(999_999_999_00).nullable().optional(),
   pretaxHsaCents:     z.number().int().min(0).max(999_999_999_00).nullable().optional(),
   grossIncomeCents:   z.number().int().min(0).max(999_999_999_00).nullable().optional(),
-  notificationPrefs:  z.record(z.string(), z.boolean()).optional(),
+  // Bounded — the whole map is JSON-serialized into a single profiles column
+  // and read on every authenticated request via the KV cache; cap key count +
+  // length so a caller can't bloat the row / blow the cache value limit.
+  notificationPrefs:  z.record(z.string().max(60), z.boolean())
+                        .refine((v) => Object.keys(v).length <= 50, { message: "Too many notification keys" })
+                        .optional(),
   // IANA timezone — drives month boundaries + push quiet hours. Validated
   // against Intl so an unknown zone can't poison date math downstream.
   preferredTimezone:  z.string().max(64).nullable().optional().refine(

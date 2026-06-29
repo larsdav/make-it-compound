@@ -34,7 +34,10 @@ export async function GET(
   if (!user) return unauthorized();
 
   const access = await assertCoachAccess(user.id, clientId);
-  if (!access.ok) return notFound();
+  // Coach-surface client intelligence — block the admin bypass, matching the
+  // snapshot-pdf / compliance-export boundary. An admin views client data via
+  // the /admin surface, never via another coach's AI session brief.
+  if (!access.ok || access.isAdminBypass) return notFound();
 
   // Per-(coach, client) limit. The 4h KV cache means cold-loads dominate,
   // but `?refresh=1` bypasses it and runs a fresh Workers AI call. Cap

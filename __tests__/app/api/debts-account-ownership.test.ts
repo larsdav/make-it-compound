@@ -41,6 +41,13 @@ beforeEach(() => {
   const stmt = env.DB_CORE._stmt;
   env.DB_CORE.prepare.mockReturnValue(stmt);
   stmt.bind.mockReturnValue(stmt);
+  // Debts are household-scoped (POST stamps household_id; PATCH/DELETE scope to
+  // the household). Seed the scope cache as a SOLO user so `getHouseholdKey`
+  // is a KV hit and never issues its own `.first()` — these tests assert the
+  // ONLY `.first()` is the account-ownership pre-flight.
+  env.KV_CACHE.get.mockResolvedValue(
+    JSON.stringify({ userIds: [USER_A], isShared: false, ownerId: null, householdId: null }),
+  );
 });
 
 const validDebt = {

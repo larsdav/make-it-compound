@@ -43,6 +43,11 @@ jest.mock("@/lib/household", () => ({
   getHouseholdKey: (...args: unknown[]) => getHouseholdKeyMock(...args),
 }));
 
+const invalidateDashAggMock = jest.fn().mockResolvedValue(undefined);
+jest.mock("@/lib/dashboard-agg-cache", () => ({
+  invalidateDashboardAggCaches: (...args: unknown[]) => invalidateDashAggMock(...args),
+}));
+
 const anomalyMock = jest.fn().mockResolvedValue(undefined);
 jest.mock("@/lib/anomaly", () => ({
   detectUnauthorizedAccess: (...args: unknown[]) => anomalyMock(...args),
@@ -195,6 +200,29 @@ describe("PATCH /api/categories/[categoryId]", () => {
     // All members' caches busted, not just the editor's.
     expect(invalidateHouseholdMock).toHaveBeenCalledWith(HH, env);
     expect(invalidateMock).not.toHaveBeenCalled();
+  });
+
+  // CACHE-1 regression (2026-06-29): a `kind` change alters the transfer
+  // exclusion baked into the cached dashboard cashflow aggregate, which the
+  // categories-cache bust does NOT cover.
+  it("busts the dashboard-agg cache when `kind` changes", async () => {
+    const { PATCH } = await import("@/app/api/categories/[categoryId]/route");
+    const res = await PATCH(
+      patchReq({ kind: "transfer" }),
+      { params: Promise.resolve({ categoryId: CAT }) },
+    );
+    expect(res.status).toBe(200);
+    expect(calls[0]!.sql).toMatch(/kind = \?/);
+    expect(invalidateDashAggMock).toHaveBeenCalledWith(USER_A, env);
+  });
+
+  it("does NOT bust the dashboard-agg cache on a name-only edit", async () => {
+    const { PATCH } = await import("@/app/api/categories/[categoryId]/route");
+    await PATCH(
+      patchReq({ name: "Just a rename" }),
+      { params: Promise.resolve({ categoryId: CAT }) },
+    );
+    expect(invalidateDashAggMock).not.toHaveBeenCalled();
   });
 
   it("404 + anomaly on no-match", async () => {
