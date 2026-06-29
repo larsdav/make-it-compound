@@ -38,6 +38,9 @@ jest.mock("@/lib/income", () => ({
   // Net income BELOW spend — the visible surplus is negative, exactly the case
   // where the old formula collapsed the contribution to pre-tax only.
   resolveMonthlyIncome: () => Promise.resolve({ monthlyIncomeCents: 694_496, source: "derived" }),
+  // Household declared-income fallback (shared helper) — 0 here so the derived
+  // value above wins, exactly as the inline query ({ total: 0 }) did before.
+  sumHouseholdDeclaredIncomeCents: () => Promise.resolve(0),
 }));
 
 const TOTAL_SAVED_CENTS = 214_780; // cash 0 + earmarked $1,775 + pretax $373

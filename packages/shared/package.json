@@ -12,7 +12,8 @@
     "./schemas": "./schemas/index.ts",
     "./utils/currency": "./utils/currency.ts",
     "./utils/dates": "./utils/dates.ts",
-    "./utils/budget": "./utils/budget.ts"
+    "./utils/budget": "./utils/budget.ts",
+    "./utils/account": "./utils/account.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"

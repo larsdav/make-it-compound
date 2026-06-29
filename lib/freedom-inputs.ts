@@ -29,7 +29,7 @@
 import type { CompoundEnv } from "@/lib/db/env";
 import { ledgerForUser } from "@/lib/db/ledger";
 import { computeFreedom, type FreedomResult, type FreedomDebt, type DebtType, type FreedomInput } from "@/lib/freedom";
-import { resolveMonthlyIncome, type ResolvedIncome } from "@/lib/income";
+import { resolveMonthlyIncome, sumHouseholdDeclaredIncomeCents, type ResolvedIncome } from "@/lib/income";
 import { resolveDebtBalanceCents } from "@/lib/debts";
 import {
   getHouseholdReadScope, householdScopeSql, getHouseholdKey, sharedResourceWhere,
@@ -179,20 +179,12 @@ export async function getFreedomSnapshot(userId: string, env: CompoundEnv): Prom
   const userScope = householdScopeSql(scope, "user_id");
 
   // Sum declared income across all household members so a dual-income couple's
-  // fallback isn't half the picture. The derived (transaction-based) path in
+  // fallback isn't half the picture (shared helper — same query the monthly
+  // report + share page use). The derived (transaction-based) path in
   // resolveMonthlyIncome is already household-scoped; this closes the gap for
   // the declared fallback when there isn't enough transaction history yet.
-  const householdIncomePlaceholders = scope.userIds.map(() => "?").join(", ");
-
-  const [declaredIncomeRow, debtRows, accountRows, spendCents] = await Promise.all([
-    env.DB_CORE
-      .prepare(
-        `SELECT COALESCE(SUM(monthly_income_cents), 0) AS total
-         FROM profiles
-         WHERE id IN (${householdIncomePlaceholders}) AND monthly_income_cents > 0`,
-      )
-      .bind(...scope.userIds)
-      .first<{ total: number }>(),
+  const [declaredIncomeTotal, debtRows, accountRows, spendCents] = await Promise.all([
+    sumHouseholdDeclaredIncomeCents(scope.userIds, env),
     env.DB_CORE
       .prepare(
         `SELECT d.id, d.type, d.balance_cents, d.apr_basis_points, d.min_payment_cents,
@@ -215,9 +207,7 @@ export async function getFreedomSnapshot(userId: string, env: CompoundEnv): Prom
     trailingMonthlySpendCents(userId, env),
   ]);
 
-  const householdDeclaredCents = (declaredIncomeRow?.total ?? 0) > 0
-    ? (declaredIncomeRow?.total ?? 0)
-    : null;
+  const householdDeclaredCents = declaredIncomeTotal > 0 ? declaredIncomeTotal : null;
 
   const [income, gross] = await Promise.all([
     resolveMonthlyIncome(userId, env, householdDeclaredCents),

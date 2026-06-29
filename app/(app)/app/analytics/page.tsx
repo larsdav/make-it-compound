@@ -9,7 +9,7 @@ import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import { getCashflowExcludedCategoryIdsForUsers, transferExclusionClause } from "@/lib/categories/system";
 import { loadSplitsInRange } from "@/lib/transactions/splits";
 import { normalizeMerchant } from "@/lib/merchants/normalize";
-import { isAssetAccount, isLiabilityAccount } from "@/schemas/domain/account";
+import { computeNetWorthFromAccounts } from "@/schemas/domain/account";
 import { resolveGrossSavings } from "@/lib/savings/rate";
 import { suggestPretaxAccounts } from "@/lib/savings/detect-pretax";
 import RealSavingsRateCard from "@/components/app/RealSavingsRateCard";
@@ -433,8 +433,9 @@ export default async function AnalyticsPage({
   const topMerchantsTotal = topMerchants.reduce((s, m) => s + m.cents, 0);
 
   // ── Net worth for PDF report ──────────────────────────────────
-  const totalAssets = (accounts ?? []).filter(a => isAssetAccount(a.type, a.subtype)).reduce((s, a) => s + a.current_balance_cents, 0);
-  const totalDebt   = (accounts ?? []).filter(a => isLiabilityAccount(a.type)).reduce((s, a) => s + Math.abs(a.current_balance_cents), 0);
+  const { assetsCents: totalAssets, debtsCents: totalDebt } = computeNetWorthFromAccounts(
+    (accounts ?? []).map((a) => ({ type: a.type, subtype: a.subtype, balanceCents: a.current_balance_cents })),
+  );
   const currentMonth = months[months.length - 1]!;
   const currentCashFlow = cashFlow[cashFlow.length - 1];
 

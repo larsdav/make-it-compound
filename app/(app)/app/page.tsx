@@ -16,7 +16,7 @@ import { getWealthBuildingTotals } from "@/lib/wealth-building";
 import { getDashboardCashflowAgg, getDashboardPrevAgg } from "@/lib/dashboard-agg-cache";
 import { computeEarmarked } from "@/lib/budget/earmarked";
 import { upsertNetWorthSnapshot } from "@/app/(app)/actions";
-import { isAssetAccount, isLiabilityAccount } from "@/schemas/domain/account";
+import { computeNetWorthFromAccounts } from "@/schemas/domain/account";
 import { WinOfWeekBanner } from "@/components/app/WinOfWeekBanner";
 import { NetWorthMilestoneBanner } from "@/components/app/NetWorthMilestoneBanner";
 import { detectNetWorthMilestone } from "@/lib/milestones/net-worth";
@@ -361,13 +361,10 @@ export default async function AppDashboard({
 
   const hasData = accounts.length > 0;
 
-  const totalAssets = accounts
-    .filter((a) => isAssetAccount(a.type, a.subtype))
-    .reduce((s, a) => s + a.current_balance_cents, 0);
-  const totalDebt = accounts
-    .filter((a) => isLiabilityAccount(a.type))
-    .reduce((s, a) => s + Math.abs(a.current_balance_cents), 0);
-  const netWorth = totalAssets - totalDebt;
+  const { assetsCents: totalAssets, debtsCents: totalDebt, netWorthCents: netWorth } =
+    computeNetWorthFromAccounts(
+      accounts.map((a) => ({ type: a.type, subtype: a.subtype, balanceCents: a.current_balance_cents })),
+    );
 
   const snapshotExistsThisMonth = snapshots.some((s) => s.month === monthStart);
   if (hasData && !snapshotExistsThisMonth) {

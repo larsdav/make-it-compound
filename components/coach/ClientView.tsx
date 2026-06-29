@@ -3,7 +3,7 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { ledgerForUser } from "@/lib/db/ledger";
 import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
 import { loadSplitsInRange } from "@/lib/transactions/splits";
-import { isAssetAccount, isLiabilityAccount } from "@/schemas/domain/account";
+import { computeNetWorthFromAccounts } from "@/schemas/domain/account";
 import ClientSnapshotPdfButton from "./ClientSnapshotPdfButton";
 import ClientTransactions from "./ClientTransactions";
 import Alert from "@/components/ui/Alert";
@@ -335,12 +335,9 @@ export default async function ClientView({ customerId, backHref, backLabel, isAd
   const trendMax = Math.max(1, ...trend.map((t) => Math.max(t.income, t.expense)));
   const hasTrend = trend.some((t) => t.income > 0 || t.expense > 0);
 
-  const totalAssets = accounts
-    .filter((a) => isAssetAccount(a.type, a.subtype))
-    .reduce((s, a) => s + a.current_balance_cents, 0);
-  const totalDebt = accounts
-    .filter((a) => isLiabilityAccount(a.type))
-    .reduce((s, a) => s + Math.abs(a.current_balance_cents), 0);
+  const { assetsCents: totalAssets, debtsCents: totalDebt } = computeNetWorthFromAccounts(
+    accounts.map((a) => ({ type: a.type, subtype: a.subtype, balanceCents: a.current_balance_cents })),
+  );
   const totalBudgeted = budgetTotals.reduce((s, b) => s + b.amount_cents, 0);
 
   return (

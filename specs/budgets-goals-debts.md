@@ -43,14 +43,32 @@ score, and coach views.
 - **Goal roundup/contribution clamps to target.** `applyRoundupToGoal` /
   `POST /api/goals/[goalId]/roundup` clamps to the goal target and returns
   `{ completed, newTotal }`. Contributions cannot overshoot the target.
-- **Net-worth snapshot month is computed server-side.** `POST /api/net-worth/
-  snapshot` derives the month on the server, never from the client body.
-- **Asset/liability classification has one home.** Every net-worth asset/debt
-  total uses `isAssetAccount(type, subtype)` / `isLiabilityAccount(type)` from
-  [schemas/domain/account.ts](../schemas/domain/account.ts) — never an inline
-  `type === 'depository' || type === 'investment'` check. Assets = depository +
-  investment + the illiquid `property`/`vehicle` subtypes under `type='other'`
-  (migration 0082, manual valuation). Liquid/FI math
+- **Net-worth snapshot is computed server-side — month AND value.** `POST
+  /api/net-worth/snapshot` derives the month on the server, and recomputes the
+  net-worth/assets/debts from the household's accounts via
+  `loadHouseholdNetWorth` ([lib/net-worth.ts](../lib/net-worth.ts)) — it IGNORES
+  any client-sent body. This makes the persisted household snapshot identical
+  regardless of which client wrote it, and stops a stale mobile build from
+  corrupting the shared baseline (the 2026-06-29 fix: mobile had computed net
+  worth client-side as "every non-credit/loan account is an asset", diverging
+  from `isAssetAccount` for `type='other'` non-property rows). The web dashboard
+  still writes its own server-rendered value (trusted server code, same
+  canonical reducer), so the two never disagree.
+- **Asset/liability classification has one home — and one reducer.** Every
+  net-worth asset/debt total uses `isAssetAccount(type, subtype)` /
+  `isLiabilityAccount(type)` from
+  [schemas/domain/account.ts](../schemas/domain/account.ts) via the shared
+  `computeNetWorthFromAccounts(accounts)` reducer — never an inline
+  `type === 'credit' || type === 'loan'` check, and never a hand-rolled
+  filter/reduce pair. Web imports it from `schemas/domain/account.ts`; mobile
+  (which can't reach `@/schemas`) imports the EXACT MIRROR from
+  [packages/shared/utils/account.ts](../packages/shared/utils/account.ts), pinned
+  identical by `packages/shared/__tests__/account-sync.test.ts`. The mobile
+  dashboard account payload therefore carries `subtype` (so `type='other'`
+  property/vehicle still classify as assets). Assets = depository + investment +
+  the illiquid `property`/`vehicle` subtypes under `type='other'` (migration
+  0082, manual valuation); a `type='other'` row without that subtype counts
+  toward NEITHER side. Liquid/FI math
   ([lib/freedom-inputs.ts](../lib/freedom-inputs.ts)) deliberately does NOT use
   `isAssetAccount` — illiquid assets MUST NOT enter the 4%-rule projection.
   A `property` account may carry an automated home-value estimate (AVM) that

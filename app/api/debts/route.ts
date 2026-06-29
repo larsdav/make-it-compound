@@ -16,6 +16,7 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized, badRequest, serverError } from "@/lib/api-error";
 import { jsonPrivate } from "@/lib/http-cache";
 import { auditAction } from "@/lib/audit";
+import { getHouseholdKey, sharedResourceWhere } from "@/lib/household";
 import { resolveDebtBalanceCents } from "@/lib/debts";
 import { logger } from "@/lib/log";
 import type { DebtResponse } from "@/schemas/api/responses";
@@ -64,6 +65,12 @@ export async function GET() {
 
   const env = await getEnvAsync();
   try {
+    // Household-scoped: debts are a shared resource (migration 0010), so the
+    // list shows BOTH spouses' debts — matching the web goals page and
+    // GET /api/debts/[id]. A user-scoped query here showed mobile only the
+    // logged-in member's debts while web showed the combined household.
+    const { householdId } = await getHouseholdKey(user.id, env);
+    const debtScope = sharedResourceWhere(householdId, user.id);
     const res = await env.DB_CORE
       .prepare(
         `SELECT d.id, d.name, d.type, d.balance_cents, d.original_balance_cents,
@@ -72,9 +79,9 @@ export async function GET() {
                 a.current_balance_cents AS account_balance_cents
          FROM debts d
          LEFT JOIN accounts a ON a.id = d.account_id
-         WHERE d.user_id = ?`,
+         WHERE ${debtScope.sql.replace(/\buser_id\b/g, "d.user_id").replace(/\bhousehold_id\b/g, "d.household_id")}`,
       )
-      .bind(user.id)
+      .bind(...debtScope.binds)
       .all<DebtRow>();
     // Sort by the resolved (live) balance, descending — the raw column can be
     // stale for account-linked debts, so ordering in SQL on it is unreliable.

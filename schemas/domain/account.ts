@@ -28,6 +28,38 @@ export function isLiabilityAccount(type: string): boolean {
   return type === "credit" || type === "loan";
 }
 
+/** Minimal account shape the net-worth reducer needs. `balanceCents` is the
+ *  account's current balance — callers map their own column (web
+ *  `current_balance_cents`, mobile `currentBalanceCents`) onto it. */
+export interface NetWorthAccountInput {
+  type:         string;
+  subtype?:     string | null;
+  balanceCents: number;
+}
+
+/**
+ * The ONE net-worth reducer (CLAUDE.md "asset/liability classification has one
+ * home"). Sums assets via {@link isAssetAccount} and debts via
+ * {@link isLiabilityAccount} — never an inline `type === 'credit'` check. An
+ * account that is neither (e.g. a `type='other'` row without a property/vehicle
+ * subtype) contributes to neither side, so it can't silently inflate assets.
+ *
+ * Mirrored verbatim in `packages/shared/utils/account.ts` for the mobile client
+ * (which can't import `@/schemas`); the two are pinned identical by
+ * `packages/shared/__tests__/account-sync.test.ts`.
+ */
+export function computeNetWorthFromAccounts(
+  accounts: readonly NetWorthAccountInput[],
+): { assetsCents: number; debtsCents: number; netWorthCents: number } {
+  let assetsCents = 0;
+  let debtsCents  = 0;
+  for (const a of accounts) {
+    if (isAssetAccount(a.type, a.subtype)) assetsCents += a.balanceCents;
+    else if (isLiabilityAccount(a.type))   debtsCents  += Math.abs(a.balanceCents);
+  }
+  return { assetsCents, debtsCents, netWorthCents: assetsCents - debtsCents };
+}
+
 export const accountFormSchema = z.object({
   name:              shortText,
   institution_name:  z.string().trim().max(100),

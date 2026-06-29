@@ -13,7 +13,7 @@ import { emailChrome, emailBtn } from "@/lib/email";
 import { dbGetBudgetSetup } from "@/lib/budget-methods/setup";
 import { methodBudget } from "@/lib/budget-methods/headline-budget";
 import { uuid as uuidSchema } from "@/schemas/primitives";
-import { isAssetAccount, isLiabilityAccount } from "@/schemas/domain/account";
+import { computeNetWorthFromAccounts } from "@/schemas/domain/account";
 import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
 import { ledgerForUser } from "@/lib/db/ledger";
 import { getDbs, log } from "./shared";
@@ -137,9 +137,10 @@ export async function sendSummaryEmail(clientId: string) {
 
   const fmt = (c: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(c / 100);
 
-  const totalAssets = accounts.filter((a) => isAssetAccount(a.type, a.subtype)).reduce((s, a) => s + a.current_balance_cents, 0);
-  const totalDebt   = accounts.filter((a) => isLiabilityAccount(a.type)).reduce((s, a) => s + Math.abs(a.current_balance_cents), 0);
-  const netWorth    = totalAssets - totalDebt;
+  const { assetsCents: totalAssets, debtsCents: totalDebt, netWorthCents: netWorth } =
+    computeNetWorthFromAccounts(
+      accounts.map((a) => ({ type: a.type, subtype: a.subtype, balanceCents: a.current_balance_cents })),
+    );
   const totalSpent  = spendTxns.reduce((s, t) => s + t.amount_cents, 0);
   const totalIncome = incomeTxns.reduce((s, t) => s + Math.abs(t.amount_cents), 0);
   const budget = methodBudget(budgetSetup);

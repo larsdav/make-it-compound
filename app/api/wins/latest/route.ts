@@ -9,7 +9,7 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized } from "@/lib/api-error";
 import { jsonPrivate } from "@/lib/http-cache";
 import { mondayOfThisWeek } from "@/lib/wins/detector";
-import { getHouseholdReadScope } from "@/lib/household";
+import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 
 const WEEK_TTL_SECONDS = 8 * 24 * 60 * 60; // expire just past 7 days
 
@@ -24,16 +24,16 @@ export async function GET() {
   // with the rest of the household. Pick the highest-priority one this
   // week for display. Dismissal stays per-user.
   const scope = await getHouseholdReadScope(user.id, env);
-  const idsPh = scope.userIds.map(() => "?").join(",");
+  const sc = householdScopeSql(scope, "user_id");
   const [row, dismissed] = await Promise.all([
     env.DB_CORE
       .prepare(
         `SELECT win_type, win_title, win_narrative, week_start
          FROM weekly_wins
-         WHERE user_id IN (${idsPh}) AND week_start = ?
+         WHERE ${sc.whereClause} AND week_start = ?
          ORDER BY created_at DESC LIMIT 1`,
       )
-      .bind(...scope.userIds, weekStart)
+      .bind(...sc.binds, weekStart)
       .first<{ win_type: string; win_title: string; win_narrative: string; week_start: string }>(),
     env.KV_CACHE.get(`win_dismissed:${user.id}:${weekStart}`),
   ]);

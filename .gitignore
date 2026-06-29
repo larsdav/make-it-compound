@@ -90,3 +90,7 @@ ds-bundle/
 .design-sync/.cache/
 .design-sync/learnings/
 .design-sync/node_modules
+
+# Seed script temp files — written to OS tmpdir, but guard against accidental staging
+# of absolute-path temp files (the c:\tmp\seed-demo incident, 2026-06-29).
+*seed-demo*
