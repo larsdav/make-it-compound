@@ -54,6 +54,13 @@ export const postType = defineType({
       type: 'datetime',
     }),
     defineField({
+      name: 'showDisclaimer',
+      type: 'boolean',
+      title: 'Show financial disclaimer',
+      description: 'Displays the standard "not financial advice" notice at the top of the post. Enable for any post covering investing, returns, or financial decisions.',
+      initialValue: true,
+    }),
+    defineField({
       name: 'body',
       type: 'blockContent',
     }),

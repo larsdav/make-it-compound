@@ -77,6 +77,7 @@ interface Post {
   body: unknown[] | null;
   categories: Category[] | null;
   author: Author | null;
+  showDisclaimer: boolean | null;
 }
 
 async function getPost(slug: string): Promise<Post | null> {
@@ -89,6 +90,7 @@ async function getPost(slug: string): Promise<Post | null> {
       mainImage,
       excerpt,
       body,
+      showDisclaimer,
       "categories": categories[]->{ title },
       "author": author->{ name, image }
     }`,
@@ -356,12 +358,32 @@ export default async function BlogPost({
                 </p>
               )}
 
+              {(post.showDisclaimer ?? true) && (
+                <div className="mb-10 rounded-xl border border-amber-200 bg-amber-50 px-5 py-4 text-sm text-amber-900 leading-relaxed">
+                  <p className="font-semibold mb-1">A note before you read</p>
+                  <p>This post is for general educational purposes only. It is not personalized financial, investment, or tax advice, and it does not account for your specific situation, goals, or risk tolerance. Investment returns are not guaranteed — any figures shown are hypothetical illustrations, not projections. Consult a qualified financial professional before making investment or tax decisions.</p>
+                </div>
+              )}
+
               {hasBody ? (
                 <div className="prose prose-lg prose-slate max-w-none prose-headings:font-bold prose-headings:text-brand-black prose-a:text-brand-green prose-a:no-underline hover:prose-a:underline">
                   <PortableText value={bodyArr} components={portableTextComponents} />
                 </div>
               ) : (
                 <p className="text-gray-400 italic">This post has no body content yet.</p>
+              )}
+
+              {/* Legal disclaimer footer */}
+              {(post.showDisclaimer ?? true) && (
+                <div className="mt-12 pt-8 border-t border-stone-200 text-xs text-gray-500 leading-relaxed">
+                  <p>
+                    <span className="font-semibold">Disclaimer: </span>
+                    Content on this site is for general educational purposes only and does not constitute financial, investment, legal, or tax advice. Make It Compound LLC is not a registered investment advisor. Always consult a qualified financial professional before making financial decisions.{" "}
+                    <TextLink href="/disclaimer" className="text-xs">
+                      Learn more
+                    </TextLink>
+                  </p>
+                </div>
               )}
 
               {/* Related posts — mobile only (sidebar handles lg+) */}
