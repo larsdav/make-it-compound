@@ -2,7 +2,7 @@ import { memo } from "react";
 import { Image, Pressable, Text, View } from "react-native";
 import ReanimatedSwipeable from "react-native-gesture-handler/ReanimatedSwipeable";
 import type { Transaction } from "@compound/shared";
-import { formatDate } from "@compound/shared";
+import { formatDate, ownerInitials } from "@compound/shared";
 import { CurrencyDisplay } from "./CurrencyDisplay";
 import { Badge } from "./Badge";
 import { MerchantAvatar } from "./MerchantAvatar";
@@ -23,15 +23,6 @@ export interface TransactionRowProps {
   showCategory?: boolean;
   /** When set, swiping left reveals a "Categorize" action. */
   onCategorize?: () => void;
-}
-
-/** Up-to-two-letter initials for the attribution chip fallback (first + last
- *  word). "Household member" → "HM". */
-function ownerInitials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return "?";
-  if (parts.length === 1) return parts[0]!.slice(0, 2).toUpperCase();
-  return (parts[0]![0]! + parts[parts.length - 1]![0]!).toUpperCase();
 }
 
 /** Household attribution chip (web parity): a small avatar + name shown on a

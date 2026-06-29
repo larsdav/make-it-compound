@@ -35,8 +35,11 @@ async function loadMilestone(userId: string, env: Awaited<ReturnType<typeof getE
   const nwSc = householdScopeSql(scope, "user_id");
   const { results } = await env.DB_CORE
     .prepare(
+      // GROUP BY month: collapse the per-member duplicate snapshots (each
+      // member writes the same household net worth under their own user_id).
       `SELECT month, net_worth_cents FROM net_worth_snapshots
        WHERE ${nwSc.whereClause}
+       GROUP BY month
        ORDER BY month DESC LIMIT 24`,
     )
     .bind(...nwSc.binds)

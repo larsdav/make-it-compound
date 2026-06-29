@@ -255,12 +255,14 @@ describe("#13 claimNextExportJob is iterative + bounded", () => {
 // #14 — Stripe webhook order: HANDLE → RECORD → MIRROR. The queue send
 //       must happen AFTER recordProcessed, not before handle.
 // ─────────────────────────────────────────────────────────────────────
-describe("#14 Stripe webhook orders mirror after recordProcessed", () => {
-  it("source has recordProcessed call BEFORE STRIPE_QUEUE.send", () => {
+describe("#14 Paddle webhook orders the queue mirror after marking processed", () => {
+  it("source marks the event processed BEFORE BILLING_QUEUE.send", () => {
     const src = readSource("app/api/webhooks/paddle/route.ts");
-    // After signature verify + alreadyProcessed, the next thing must be
-    // the handler switch, then recordProcessed, then queue send.
-    const recordIdx = src.indexOf("await recordProcessed(provider.id, evt)");
+    // After the handler switch, the event must be recorded processed, THEN the
+    // queue mirror fires (best-effort observer) — never before. (The helper was
+    // renamed recordProcessed → markEventProcessed in the Paddle migration; the
+    // ordering invariant is unchanged.)
+    const recordIdx = src.indexOf("await markEventProcessed(webhookRowId)");
     const sendIdx   = src.indexOf("env.BILLING_QUEUE.send");
     expect(recordIdx).toBeGreaterThan(0);
     expect(sendIdx).toBeGreaterThan(recordIdx);

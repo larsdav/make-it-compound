@@ -223,29 +223,30 @@ describe("event recording", () => {
   });
 });
 
-describe("bounce / complaint admin alert", () => {
+describe("bounce / complaint handling (log-only, no in-app alert)", () => {
   const bounced = JSON.stringify({
     type: "email.bounced", created_at: "2026-06-01T00:00:00.000Z",
     data: { email_id: "em_2", to: "bad@test.com", subject: "Receipt" },
   });
 
-  it("notifies the admin user on email.bounced", async () => {
+  // Deliverability events are LOGGED (log.warn "email_deliverability_event"),
+  // not turned into an admin in-app notification — see the route's
+  // "Bounce / complaint → log only" branch. These pin that contract: the
+  // webhook acks 200 and never fans out a notify().
+  it("acks email.bounced without an in-app alert", async () => {
     const res = await post(bounced, signedHeaders(bounced));
     expect(res.status).toBe(200);
-    expect(notify).toHaveBeenCalledTimes(1);
-    const arg = notify.mock.calls[0]![0] as { userId: string; title: string };
-    expect(arg.userId).toBe("admin-user-id");
-    expect(arg.title).toContain("bounced");
+    expect(notify).not.toHaveBeenCalled();
   });
 
-  it("notifies the admin user on email.complained", async () => {
+  it("acks email.complained without an in-app alert", async () => {
     const complained = JSON.stringify({
       type: "email.complained", created_at: "2026-06-01T00:00:00.000Z",
       data: { email_id: "em_3", to: "annoyed@test.com" },
     });
-    await post(complained, signedHeaders(complained));
-    expect(notify).toHaveBeenCalledTimes(1);
-    expect((notify.mock.calls[0]![0] as { title: string }).title).toContain("complaint");
+    const res = await post(complained, signedHeaders(complained));
+    expect(res.status).toBe(200);
+    expect(notify).not.toHaveBeenCalled();
   });
 
   it("does not alert for routine delivery events", async () => {

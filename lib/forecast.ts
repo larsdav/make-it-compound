@@ -18,7 +18,7 @@
 import type { CompoundEnv } from "@/lib/db/env";
 import { ledgerForUser } from "@/lib/db/ledger";
 import { getHouseholdReadScope, householdScopeSql, type HouseholdReadScope } from "@/lib/household";
-import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
+import { cashflowExclusionClauseForUsers } from "@/lib/categories/system";
 import { normalizeMerchant } from "@/lib/merchants/normalize";
 
 const DISCRETIONARY_WINDOW_DAYS = 56; // 8 weeks
@@ -96,8 +96,9 @@ export async function computeDiscretionary(
   const cutoff = new Date(Date.now() - DISCRETIONARY_WINDOW_DAYS * 86_400_000)
     .toISOString().slice(0, 10);
 
-  const transferIds = await getTransferCategoryIds(userId, env);
-  const excl = transferExclusionClause(transferIds);
+  // Household transfer+reward exclusion (canonical helper) — matches the
+  // household-scoped spend sum below.
+  const excl = await cashflowExclusionClauseForUsers(useScope.userIds, env);
 
   // Ledger seam — household-scoped read via the primary user's store (one shard today).
   const rows = await ledgerForUser(userId, env).prepare(

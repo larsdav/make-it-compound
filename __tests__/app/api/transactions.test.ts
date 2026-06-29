@@ -29,12 +29,26 @@ jest.mock("@/lib/audit", () => ({
   writeAuditLog: jest.fn().mockResolvedValue(undefined),
 }));
 
+// Control the household read scope (keep the pure `householdScopeSql` real) so
+// we can drive both the solo path and a 2-member household.
+const mockHouseholdScope = jest.fn();
+jest.mock("@/lib/household", () => {
+  const actual = jest.requireActual("@/lib/household");
+  return { ...actual, getHouseholdReadScope: (...a: unknown[]) => mockHouseholdScope(...a) };
+});
+
 const USER_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const USER_B = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
 const TXN_B  = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+
+const SOLO   = { userIds: [USER_A], isShared: false, ownerId: null, householdId: null };
+const SHARED = { userIds: [USER_A, USER_B], isShared: true, ownerId: USER_A, householdId: "hh-1" };
 
 beforeEach(() => {
   jest.clearAllMocks();
   mockGetUser.mockResolvedValue({ data: { user: { id: USER_A, email: "a@test.com" } } });
+  // Solo by default — existing tests assert the single-id `user_id IN (?)`.
+  mockHouseholdScope.mockResolvedValue(SOLO);
   const stmt = env.DB_LEDGER._stmt;
   env.DB_LEDGER.prepare.mockReturnValue(stmt);
   stmt.bind.mockReturnValue(stmt);
@@ -53,7 +67,7 @@ describe("GET /api/transactions", () => {
       success: true,
       meta: {},
       results: [
-        { id: "t1", date: "2026-05-15", merchant_name: "Coffee", name: "Starbucks",
+        { id: "t1", user_id: USER_A, date: "2026-05-15", merchant_name: "Coffee", name: "Starbucks",
           amount_cents: 500, category_id: null, account_id: "acc1", notes: null,
           pending: 0, created_at: "2026-05-15T10:00:00Z" },
       ],
@@ -76,7 +90,7 @@ describe("GET /api/transactions", () => {
 
 describe("GET /api/transactions — cursor pagination", () => {
   const row = (date: string, id: string) => ({
-    id, date, merchant_name: null, name: "x", amount_cents: 100,
+    id, user_id: USER_A, date, merchant_name: null, name: "x", amount_cents: 100,
     category_id: null, account_id: "acc1", notes: null, pending: 0,
     merchant_logo_url: null, created_at: `${date}T00:00:00Z`, excluded_from_rate: 0,
   });
@@ -145,6 +159,49 @@ describe("GET /api/transactions — cursor pagination", () => {
     expect(sql).toContain("user_id IN (?)");
     const binds = env.DB_LEDGER._stmt.bind.mock.calls.at(-1)!;
     expect(binds[0]).toBe(USER_A);
+  });
+});
+
+describe("GET /api/transactions — household sharing", () => {
+  it("unions across members and attaches `owner` to a sibling's row only", async () => {
+    mockHouseholdScope.mockResolvedValue(SHARED);
+    // The list returns one of the caller's rows and one of USER_B's.
+    env.DB_LEDGER._stmt.all.mockResolvedValue({
+      success: true, meta: {},
+      results: [
+        { id: "mine", user_id: USER_A, date: "2026-05-15", merchant_name: "Coffee", name: "Coffee",
+          amount_cents: 500, category_id: null, account_id: "acc1", notes: null, pending: 0,
+          merchant_logo_url: null, created_at: "2026-05-15T10:00:00Z", excluded_from_rate: 0, is_manual: 0 },
+        { id: "theirs", user_id: USER_B, date: "2026-05-14", merchant_name: "Lunch", name: "Lunch",
+          amount_cents: 1200, category_id: null, account_id: "acc2", notes: null, pending: 0,
+          merchant_logo_url: null, created_at: "2026-05-14T10:00:00Z", excluded_from_rate: 0, is_manual: 0 },
+      ],
+    });
+    // Member-profile lookup (DB_CORE) resolves USER_B's display name.
+    env.DB_CORE._stmt.all.mockResolvedValue({
+      success: true, meta: {},
+      results: [{ id: USER_B, full_name: "Bob Partner", avatar_r2_key: null }],
+    });
+
+    const { GET } = await import("@/app/api/transactions/route");
+    const res = await GET(new NextRequest("http://localhost/api/transactions?limit=50"));
+    expect(res.status).toBe(200);
+
+    // The main query unions both members.
+    const mainSql = env.DB_LEDGER.prepare.mock.calls
+      .map((c) => c[0] as string)
+      .find((s) => /FROM transactions\s+WHERE/.test(s) && /ORDER BY date DESC/.test(s))!;
+    expect(mainSql).toContain("user_id IN (?,?)");
+
+    const body = await res.json() as {
+      transactions: { id: string; owner?: { id: string; name: string; avatarUrl: string | null } | null }[];
+    };
+    const mine   = body.transactions.find((t) => t.id === "mine")!;
+    const theirs = body.transactions.find((t) => t.id === "theirs")!;
+    // Own row: no attribution chip.
+    expect(mine.owner ?? null).toBeNull();
+    // Sibling's row: attribution chip with the resolved name.
+    expect(theirs.owner).toEqual({ id: USER_B, name: "Bob Partner", avatarUrl: null });
   });
 });
 

@@ -135,6 +135,36 @@ export async function getCashflowExcludedCategoryIdsForUsers(
   return ids;
 }
 
+/**
+ * The CANONICAL way to build a transfer/reward exclusion clause for a
+ * HOUSEHOLD-scoped (or any multi-user) aggregation: resolves the union of every
+ * listed user's excluded category ids, then the `transferExclusionClause`, in
+ * one call. Use this wherever a `WHERE user_id IN (scope.userIds)` spend/income
+ * sum needs the exclusion — pairing such a sum with the single-user
+ * `getTransferCategoryIds(userId)` is the 2026-06-28 household double-count bug
+ * (the other member's transfers/cashback leak into the total). Pass
+ * `scope.userIds` (consumer) or the client/household id list (coach).
+ */
+export async function cashflowExclusionClauseForUsers(
+  userIds: string[],
+  env:     CompoundEnv,
+): Promise<{ sql: string; binds: string[] }> {
+  return transferExclusionClause(await getCashflowExcludedCategoryIdsForUsers(userIds, env));
+}
+
+/**
+ * Budget-JUDGMENT variant of cashflowExclusionClauseForUsers: additionally
+ * drops user-flagged one-offs (`excluded_from_rate = 1`). Use for every
+ * household-scoped budget-method spend aggregation / envelope math / threshold
+ * alert — the multi-user mirror of `budgetSpendExclusionClause`.
+ */
+export async function budgetSpendExclusionClauseForUsers(
+  userIds: string[],
+  env:     CompoundEnv,
+): Promise<{ sql: string; binds: string[] }> {
+  return budgetSpendExclusionClause(await getCashflowExcludedCategoryIdsForUsers(userIds, env));
+}
+
 export async function ensureSystemCategories(
   userId: string,
   env:    CompoundEnv,

@@ -34,7 +34,7 @@ import { resolveDebtBalanceCents } from "@/lib/debts";
 import {
   getHouseholdReadScope, householdScopeSql, getHouseholdKey, sharedResourceWhere,
 } from "@/lib/household";
-import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
+import { cashflowExclusionClauseForUsers } from "@/lib/categories/system";
 import { resolveGrossSavings } from "@/lib/savings/rate";
 
 /** The exact, serializable inputs the snapshot was computed from, so the client
@@ -138,9 +138,10 @@ async function trailingMonthlySpendCents(userId: string, env: CompoundEnv, month
   const windowStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - months, 1)).toISOString().slice(0, 10);
   const windowEnd   = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString().slice(0, 10);
 
-  const transferIds = await getTransferCategoryIds(userId, env);
-  const excl = transferExclusionClause(transferIds);
   const scope = await getHouseholdReadScope(userId, env);
+  // Household transfer+reward exclusion (canonical helper) — matches the
+  // household-scoped spend sum below.
+  const excl = await cashflowExclusionClauseForUsers(scope.userIds, env);
   const sc = householdScopeSql(scope, "user_id");
 
   // Per-month spend across the window + the household's earliest transaction

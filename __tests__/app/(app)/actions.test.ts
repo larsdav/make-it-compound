@@ -38,6 +38,14 @@ jest.mock("@/lib/audit", () => ({
   writeAuditLog: jest.fn(),
 }));
 
+// Control the household read scope (keep the pure `householdScopeSql` real) so
+// a member can act on a sibling's row in the split test below.
+const mockHouseholdScope = jest.fn();
+jest.mock("@/lib/household", () => {
+  const actual = jest.requireActual("@/lib/household");
+  return { ...actual, getHouseholdReadScope: (...a: unknown[]) => mockHouseholdScope(...a) };
+});
+
 jest.mock("@/lib/auth/admin", () => ({
   createAdminClient: jest.fn().mockReturnValue({
     auth: { admin: { deleteUser: jest.fn(), signOut: jest.fn(), listUsers: jest.fn().mockResolvedValue({ data: { users: [] } }) } },
@@ -54,6 +62,7 @@ jest.mock("@/lib/ai/categorize", () => ({
 }));
 
 const VALID_UUID = "a1b2c3d4-e5f6-7890-abcd-ef1234567890";
+const USER_B     = "b2c3d4e5-f6a7-4890-abcd-ef1234567890";
 const AUTH_USER = { id: VALID_UUID, email: "user@test.com" };
 
 function setupAuthUser(u = AUTH_USER) {
@@ -69,6 +78,8 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockRevalidatePath.mockClear();
   mockRedirect.mockClear();
+  // Solo by default so existing single-user tests are unaffected.
+  mockHouseholdScope.mockResolvedValue({ userIds: [VALID_UUID], isShared: false, ownerId: null, householdId: null });
   // Make every D1 .first() / .all() / .run() succeed quietly.
   for (const db of [env.DB_CORE, env.DB_LEDGER, env.DB_AUDIT]) {
     db.prepare.mockReturnValue(db._stmt);
@@ -533,5 +544,49 @@ describe("copyLastMonthBudget", () => {
     setupAuthUser();
     const { copyLastMonthBudget } = await import("@/app/(app)/actions");
     expect(await copyLastMonthBudget("2026-05")).toEqual({ error: "Invalid month" });
+  });
+});
+
+// ── splitTransaction (household) ──────────────────────────────────────────────
+//
+// A member may split a SIBLING's transaction, but the split rows must stay
+// keyed to the OWNER's user_id (whose row it is) — not the editing member's.
+// This guards the subtlest re-key in the shared-edit change.
+describe("splitTransaction — household re-key", () => {
+  it("writes split rows under the OWNER's user_id, not the editing member's", async () => {
+    setupAuthUser(); // caller = VALID_UUID
+    mockHouseholdScope.mockResolvedValue({
+      userIds: [VALID_UUID, USER_B], isShared: true, ownerId: VALID_UUID, householdId: "hh",
+    });
+    // The parent transaction is owned by USER_B (the sibling).
+    env.DB_LEDGER._stmt.first.mockResolvedValue({ amount_cents: 1000, user_id: USER_B });
+
+    // Capture DB_CORE prepares/binds — transaction_splits lives in core.
+    const coreCalls: { sql: string; bindings: unknown[] }[] = [];
+    let last: { sql: string; bindings: unknown[] } = { sql: "", bindings: [] };
+    env.DB_CORE.prepare.mockImplementation((sql: string) => {
+      last = { sql, bindings: [] };
+      return env.DB_CORE._stmt;
+    });
+    env.DB_CORE._stmt.bind.mockImplementation((...args: unknown[]) => {
+      last.bindings = args;
+      coreCalls.push(last);
+      return env.DB_CORE._stmt;
+    });
+
+    const { splitTransaction } = await import("@/app/(app)/actions");
+    const res = await splitTransaction(VALID_UUID, [
+      { category_id: null, amount: "5.00", note: "" },
+      { category_id: null, amount: "5.00", note: "" },
+    ]);
+    expect(res).not.toHaveProperty("error");
+
+    // Each INSERT binds user_id (3rd position) = the OWNER (USER_B).
+    const inserts = coreCalls.filter((c) => /INSERT INTO transaction_splits/.test(c.sql));
+    expect(inserts).toHaveLength(2);
+    for (const ins of inserts) expect(ins.bindings[2]).toBe(USER_B);
+    // The pre-insert clear is scoped to the owner too: (transaction_id, ownerId).
+    const del = coreCalls.find((c) => /DELETE FROM transaction_splits/.test(c.sql));
+    expect(del?.bindings).toEqual([VALID_UUID, USER_B]);
   });
 });

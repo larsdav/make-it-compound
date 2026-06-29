@@ -20,7 +20,7 @@
 import type { CompoundEnv } from "@/lib/db/env";
 import { ledgerForUser } from "@/lib/db/ledger";
 import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
-import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
+import { cashflowExclusionClauseForUsers } from "@/lib/categories/system";
 import { loadHouseholdPretax } from "@/lib/savings/pretax";
 import {
   blendedSavingsRate,
@@ -84,8 +84,10 @@ export async function resolveGrossSavings(
   const currentMonthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
 
   const scope = await getHouseholdReadScope(userId, env);
-  const transferIds = await getTransferCategoryIds(userId, env);
-  const xSc = transferExclusionClause(transferIds);
+  // Household transfer+reward exclusion (canonical helper) — matches the
+  // household-scoped cash-flow sum below; also keeps a partner's cashback out of
+  // the income leg.
+  const xSc = await cashflowExclusionClauseForUsers(scope.userIds, env);
   // Ledger seam — household-scoped reads via the primary user's store (one shard today).
   const ledger = ledgerForUser(userId, env);
 

@@ -42,10 +42,24 @@ jest.mock("@/lib/anomaly", () => ({
   detectUnauthorizedAccess: (...args: unknown[]) => anomalyMock(...args),
 }));
 
+// Control the household read scope directly (keep the pure `householdScopeSql`
+// real) so we can drive both the solo path and a 2-member household without
+// plumbing profile/household rows through the shared D1 statement mock.
+const mockHouseholdScope = jest.fn();
+jest.mock("@/lib/household", () => {
+  const actual = jest.requireActual("@/lib/household");
+  return { ...actual, getHouseholdReadScope: (...a: unknown[]) => mockHouseholdScope(...a) };
+});
+
 const USER_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const USER_B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+const HH     = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 const TX     = "11111111-1111-4111-8111-111111111111";
 const ACCT   = "22222222-2222-4222-8222-222222222222";
 const CAT    = "33333333-3333-4333-8333-333333333333";
+
+const SOLO   = { userIds: [USER_A], isShared: false, ownerId: null, householdId: null };
+const SHARED = { userIds: [USER_A, USER_B], isShared: true, ownerId: USER_A, householdId: HH };
 
 type Call = { sql: string; bindings: unknown[] };
 const calls: Call[] = [];
@@ -54,6 +68,9 @@ beforeEach(() => {
   jest.clearAllMocks();
   calls.length = 0;
   mockGetUser.mockResolvedValue({ data: { user: { id: USER_A, email: "a@test.com" } } });
+  // Default every test to the solo scope — `user_id IN (?)` with the caller's
+  // id, byte-identical to the old `user_id = ?`. Household tests override.
+  mockHouseholdScope.mockResolvedValue(SOLO);
 
   // Wire DB_LEDGER (transactions live there, not DB_CORE).
   const stmt = env.DB_LEDGER._stmt;
@@ -218,10 +235,10 @@ describe("PATCH /api/transactions/[id]", () => {
   it("recategorize busts the transaction-derived caches (parity fix)", async () => {
     // Follow-up SELECT must return a row so the handler 200s instead of 404ing.
     env.DB_LEDGER._stmt.first.mockResolvedValue({
-      id: TX, date: "2026-05-20", merchant_name: "Coffee", name: "Coffee",
+      id: TX, user_id: USER_A, date: "2026-05-20", merchant_name: "Coffee", name: "Coffee",
       amount_cents: 450, category_id: CAT, account_id: ACCT, notes: null,
       pending: 0, merchant_logo_url: null, created_at: "2026-05-20T00:00:00Z",
-      excluded_from_rate: 0,
+      excluded_from_rate: 0, is_manual: 0,
     });
     const { PATCH } = await import("@/app/api/transactions/[id]/route");
     const res = await PATCH(
@@ -305,6 +322,98 @@ describe("POST /api/transactions/bulk", () => {
     expect(res.status).toBe(200);
     expect(calls[0]!.sql).toMatch(/DELETE FROM transactions/);
     expect(calls[0]!.sql).toMatch(/is_manual = 1/);
+    expect(calls[0]!.bindings).toEqual([TX, USER_A]);
+  });
+});
+
+// ── Household sharing: metadata editable by either member, delete owner-only ──
+//
+// The feature's actual contract. Every test above runs SOLO, where the scope
+// collapses to a single id and `user_id IN (?)` binds exactly like the old
+// `user_id = ?` — so they'd still pass if someone reverted the scoping. These
+// drive a real 2-member household (USER_A editing, USER_B owns the row) and
+// assert the IN-clause expansion on edits AND its ABSENCE on deletes.
+describe("household sharing (member edits a sibling's row)", () => {
+  it("PATCH expands the UPDATE to the household (category edit on a sibling's row)", async () => {
+    mockHouseholdScope.mockResolvedValue(SHARED);
+    // Follow-up SELECT returns the row OWNED BY USER_B so the handler 200s and
+    // attaches `owner`. (DB_CORE profile lookup falls back to a generic name.)
+    env.DB_LEDGER._stmt.first.mockResolvedValue({
+      id: TX, user_id: USER_B, date: "2026-05-20", merchant_name: "Coffee", name: "Coffee",
+      amount_cents: 450, category_id: CAT, account_id: ACCT, notes: null,
+      pending: 0, merchant_logo_url: null, created_at: "2026-05-20T00:00:00Z",
+      excluded_from_rate: 0, is_manual: 0,
+    });
+    const { PATCH } = await import("@/app/api/transactions/[id]/route");
+    const res = await PATCH(
+      jsonReq("http://localhost/api/transactions/" + TX, { categoryId: CAT }, "PATCH"),
+      { params: Promise.resolve({ id: TX }) },
+    );
+    expect(res.status).toBe(200);
+    const upd = calls.find((c) => /UPDATE transactions SET/.test(c.sql))!;
+    expect(upd.sql).toMatch(/user_id IN \(\?,\?\)/);
+    expect(upd.bindings).toEqual([CAT, CAT, CAT, TX, USER_A, USER_B]);
+    // The response carries the sibling's attribution chip data.
+    const body = await res.json() as { owner?: { id: string } | null };
+    expect(body.owner?.id).toBe(USER_B);
+  });
+
+  it("PATCH on a row OUTSIDE the household → 404 (0 rows changed)", async () => {
+    mockHouseholdScope.mockResolvedValue(SHARED);
+    env.DB_LEDGER._stmt.run.mockResolvedValue({ success: true, meta: { changes: 0 } });
+    const { PATCH } = await import("@/app/api/transactions/[id]/route");
+    const res = await PATCH(
+      jsonReq("http://localhost/api/transactions/" + TX, { categoryId: CAT }, "PATCH"),
+      { params: Promise.resolve({ id: TX }) },
+    );
+    expect(res.status).toBe(404);
+  });
+
+  it("bulk categorize expands to the household", async () => {
+    mockHouseholdScope.mockResolvedValue(SHARED);
+    const { POST } = await import("@/app/api/transactions/bulk/route");
+    const res = await POST(jsonReq("http://localhost/api/transactions/bulk", {
+      op: "categorize", ids: [TX], categoryId: CAT,
+    }));
+    expect(res.status).toBe(200);
+    expect(calls[0]!.sql).toMatch(/user_id IN \(\?,\?\)/);
+    expect(calls[0]!.bindings).toEqual([CAT, CAT, CAT, TX, USER_A, USER_B]);
+  });
+
+  it("bulk exclude expands to the household (spend rows only)", async () => {
+    mockHouseholdScope.mockResolvedValue(SHARED);
+    const { POST } = await import("@/app/api/transactions/bulk/route");
+    const res = await POST(jsonReq("http://localhost/api/transactions/bulk", {
+      op: "exclude", ids: [TX], excluded: true,
+    }));
+    expect(res.status).toBe(200);
+    expect(calls[0]!.sql).toMatch(/user_id IN \(\?,\?\) AND amount_cents > 0/);
+    expect(calls[0]!.bindings).toEqual([1, TX, USER_A, USER_B]);
+  });
+
+  it("single DELETE stays OWNER-ONLY even in a household (no IN-clause)", async () => {
+    mockHouseholdScope.mockResolvedValue(SHARED);
+    const { DELETE } = await import("@/app/api/transactions/[id]/route");
+    const res = await DELETE(
+      jsonReq("http://localhost/api/transactions/" + TX, {}, "DELETE"),
+      { params: Promise.resolve({ id: TX }) },
+    );
+    expect(res.status).toBe(200);
+    expect(calls[0]!.sql).toMatch(/user_id = \? AND is_manual = 1/);
+    expect(calls[0]!.sql).not.toMatch(/user_id IN/);
+    // Binds the CALLER only — never the sibling's id.
+    expect(calls[0]!.bindings).toEqual([TX, USER_A]);
+  });
+
+  it("bulk delete stays OWNER-ONLY even in a household", async () => {
+    mockHouseholdScope.mockResolvedValue(SHARED);
+    const { POST } = await import("@/app/api/transactions/bulk/route");
+    const res = await POST(jsonReq("http://localhost/api/transactions/bulk", {
+      op: "delete", ids: [TX],
+    }));
+    expect(res.status).toBe(200);
+    expect(calls[0]!.sql).toMatch(/is_manual = 1/);
+    expect(calls[0]!.sql).not.toMatch(/user_id IN/);
     expect(calls[0]!.bindings).toEqual([TX, USER_A]);
   });
 });

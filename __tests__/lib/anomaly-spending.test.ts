@@ -64,6 +64,7 @@ jest.mock("@/lib/household", () => ({
 jest.mock("@/lib/categories/system", () => ({
   getTransferCategoryIds: () => Promise.resolve([] as string[]),
   transferExclusionClause: () => ({ sql: "", binds: [] as string[] }),
+  cashflowExclusionClauseForUsers: () => Promise.resolve({ sql: "", binds: [] as string[] }),
 }));
 
 // Budget-method gate. Default non-PYF so detection runs; a per-test override
