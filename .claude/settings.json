@@ -80,8 +80,7 @@
       "PowerShell(npx eslint \"components/ui/CurrencyInput.tsx\" \"components/ui/Combobox.tsx\" \"components/ui/StateSelect.tsx\" \"components/app/PageHeader.tsx\" \"app/\\(app\\)/app/accounts/AccountsManager.tsx\" \"app/\\(app\\)/app/transactions/TransactionList.tsx\" \"app/\\(app\\)/app/transactions/TransactionRow.tsx\" \"app/\\(app\\)/app/settings/rules/RulesManager.tsx\" \"app/\\(app\\)/app/settings/categories/CategoriesManager.tsx\" \"app/\\(app\\)/app/settings/SettingsForm.tsx\" \"app/\\(app\\)/app/goals/GoalsDebtsManager.tsx\" \"app/\\(app\\)/app/onboarding/OnboardingWizard.tsx\" \"app/\\(app\\)/app/onboarding/pay-yourself-first/PayYourselfFirstFlow.tsx\" \"app/\\(app\\)/app/transactions/page.tsx\" \"app/\\(app\\)/app/transactions/TransactionFilters.tsx\" \"app/\\(app\\)/app/budget/BudgetMonthPicker.tsx\" \"app/\\(app\\)/app/budget/AddBudgetRow.tsx\" \"lib/us-states.ts\" 2>&1 | Select-Object -Last 20; Write-Output \"ESLINT_EXIT=$LASTEXITCODE\")",
       "PowerShell(npx eslint \"app/\\(app\\)/app/onboarding/OnboardingWizard.tsx\" \"app/\\(app\\)/app/onboarding/pay-yourself-first/PayYourselfFirstFlow.tsx\" \"app/\\(app\\)/app/onboarding/zero-based/ZeroBasedFlow.tsx\" \"app/\\(app\\)/app/onboarding/fifty-thirty-twenty/FiftyThirtyTwentyFlow.tsx\" \"app/\\(app\\)/app/onboarding/envelope/EnvelopeFlow.tsx\" \"app/\\(app\\)/app/onboarding/custom/CustomFlow.tsx\" \"app/\\(app\\)/app/onboarding/three-buckets/PlanAheadFlow.tsx\" 2>&1 | Select-Object -Last 25; Write-Output \"ESLINT_EXIT=$LASTEXITCODE\")",
       "PowerShell(Set-Location mobile; npx expo export --platform ios 2>&1 | Select-Object -Last 15; Write-Output \"EXPO_EXIT=$LASTEXITCODE\")",
-      "PowerShell(git fetch --tags origin)",
-      "PowerShell(git format-patch HEAD..origin/main -o \"$env:TEMP\\\\git-patches\" 2>&1)"
+      "PowerShell(git fetch --tags origin)"
     ],
     "additionalDirectories": [
       "\\tmp"
