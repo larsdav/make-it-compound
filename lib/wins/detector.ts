@@ -18,7 +18,7 @@
 import type { D1Database } from "@cloudflare/workers-types";
 import { ledgerForUser } from "@/lib/db/ledger";
 import { getHouseholdReadScope, householdScopeSql, sharedResourceWhere, getHouseholdKey } from "@/lib/household";
-import { getTransferCategoryIds, budgetSpendExclusionClause } from "@/lib/categories/system";
+import { budgetSpendExclusionClauseForUsers } from "@/lib/categories/system";
 import type { CompoundEnv } from "@/lib/db/env";
 import { getMethodPageContext, framedMethod } from "@/lib/budget-methods/page-context";
 import { detectSavingsTransferForUsers } from "@/lib/budget-methods/pay-yourself-first/setup";
@@ -40,8 +40,9 @@ async function resolveScope(userId: string, env: WinDetectorDeps) {
   const budgetSc = sharedResourceWhere(householdId, userId);
   const contribSc = sharedResourceWhere(householdId, userId);
   const idsPh = readScope.userIds.map(() => "?").join(",");
-  const transferIds = await getTransferCategoryIds(userId, cfEnv);
-  const xSc = budgetSpendExclusionClause(transferIds);
+  // Household budget-spend exclusion (canonical helper) — matches the household
+  // win-detection spend reads.
+  const xSc = await budgetSpendExclusionClauseForUsers(readScope.userIds, cfEnv);
   return { readScope, householdId, txnSc, budgetSc, contribSc, idsPh, xSc };
 }
 

@@ -23,7 +23,7 @@ import { getBudgetEnvelopes } from "@/lib/budget/envelopes";
 import { getCategoriesForScope } from "@/lib/categories-cache";
 import { getHouseholdKey, getHouseholdReadScope, householdScopeSql, sharedResourceWhere } from "@/lib/household";
 import { ledgerForUser } from "@/lib/db/ledger";
-import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
+import { cashflowExclusionClauseForUsers } from "@/lib/categories/system";
 import { resolveGoalCurrentCents } from "@/lib/goals";
 import { resolveDebtBalanceCents } from "@/lib/debts";
 import { resolveGrossSavings } from "@/lib/savings/rate";
@@ -90,12 +90,11 @@ async function topSpendingCategories(userId: string, env: CompoundEnv): Promise<
     const today = utcToday();
     const end = today.toISOString().slice(0, 10);
     const start = new Date(today.getTime() - 30 * 86_400_000).toISOString().slice(0, 10);
-    const [scope, transferIds] = await Promise.all([
-      getHouseholdReadScope(userId, env),
-      getTransferCategoryIds(userId, env),
-    ]);
+    const scope = await getHouseholdReadScope(userId, env);
     const tSc = householdScopeSql(scope, "user_id");
-    const xSc = transferExclusionClause(transferIds);
+    // Household transfer+reward exclusion (canonical helper) — matches the
+    // household top-spending aggregate.
+    const xSc = await cashflowExclusionClauseForUsers(scope.userIds, env);
     const [res, categories] = await Promise.all([
       ledgerForUser(userId, env)
         .prepare(

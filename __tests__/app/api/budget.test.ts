@@ -35,6 +35,7 @@ jest.mock("@/lib/db/ledger", () => ({
 }));
 jest.mock("@/lib/categories/system", () => ({
   getTransferCategoryIds:  jest.fn().mockResolvedValue([]),
+  getCashflowExcludedCategoryIdsForUsers: jest.fn().mockResolvedValue([]),
   transferExclusionClause: jest.requireActual("@/lib/categories/system").transferExclusionClause,
   budgetSpendExclusionClause: jest.requireActual("@/lib/categories/system").budgetSpendExclusionClause,
 }));

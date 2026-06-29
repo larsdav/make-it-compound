@@ -21,7 +21,7 @@ import { createAdminClient } from "@/lib/auth/admin";
 import { sendSpendingAnomalyEmail } from "@/lib/email";
 import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import { getMethodPageContext, framedMethod } from "@/lib/budget-methods/page-context";
-import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
+import { cashflowExclusionClauseForUsers } from "@/lib/categories/system";
 import { sha256Hex } from "@/lib/crypto";
 import { logger } from "@/lib/log";
 
@@ -79,9 +79,11 @@ export async function detectAndNotifySpendingAnomalies(userId: string): Promise<
     // duplicates if multiple member syncs fire the same anomaly).
     const scope = await getHouseholdReadScope(userId, env);
     const txnSc = householdScopeSql(scope, "t.user_id");
-    // Exclude transfer-kind categories — a savings move spike isn't a spending anomaly.
-    const transferIds = await getTransferCategoryIds(userId, env);
-    const xSc = transferExclusionClause(transferIds);
+    // Exclude transfer-kind categories — a savings move spike isn't a spending
+    // anomaly. Household transfer+reward exclusion (canonical helper) matches
+    // the household txn aggregate, so the OTHER member's transfers don't fire a
+    // false anomaly.
+    const xSc = await cashflowExclusionClauseForUsers(scope.userIds, env);
     // The helper's "category_id" column needs to be qualified for this query.
     const xSql = xSc.sql.replace(/category_id/g, "t.category_id");
 

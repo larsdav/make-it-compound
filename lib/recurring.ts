@@ -446,10 +446,11 @@ export async function computeRecurring(
   });
   const earliestStart = priorMonths[priorMonths.length - 1]!.start;
 
-  const { getTransferCategoryIds, transferExclusionClause } = await import("@/lib/categories/system");
-  const transferIds = await getTransferCategoryIds(userId, env);
-  const excl = transferExclusionClause(transferIds);
+  const { cashflowExclusionClauseForUsers } = await import("@/lib/categories/system");
   const scope = await getHouseholdReadScope(userId, env);
+  // Household transfer+reward exclusion (canonical helper) — matches the
+  // household-scoped scan + the household-keyed cache.
+  const excl = await cashflowExclusionClauseForUsers(scope.userIds, env);
   const sc = householdScopeSql(scope, "user_id");
 
   const { results: txns } = await ledgerForUser(userId, env)
@@ -707,10 +708,11 @@ export async function computeAllRecurring(
   });
   const earliestStart = priorMonths[priorMonths.length - 1]!.start;
 
-  const { getTransferCategoryIds: getTransferIds2, transferExclusionClause: excl2 } = await import("@/lib/categories/system");
-  const transferIds2 = await getTransferIds2(userId, env);
-  const ex2 = excl2(transferIds2);
+  const { cashflowExclusionClauseForUsers } = await import("@/lib/categories/system");
   const scope = await getHouseholdReadScope(userId, env);
+  // Household transfer+reward exclusion (canonical helper) — matches the
+  // household-scoped scan + the household-keyed cache the result is stored under.
+  const ex2 = await cashflowExclusionClauseForUsers(scope.userIds, env);
   const sc = householdScopeSql(scope, "user_id");
 
   const { results: txns } = await ledgerForUser(userId, env)
@@ -1231,10 +1233,12 @@ export async function computeRecurringIncome(
   });
   const earliestStart = priorMonths[priorMonths.length - 1]!.start;
 
-  const { getTransferCategoryIds, transferExclusionClause } = await import("@/lib/categories/system");
-  const transferIds = await getTransferCategoryIds(userId, env);
-  const excl = transferExclusionClause(transferIds);
+  const { cashflowExclusionClauseForUsers } = await import("@/lib/categories/system");
   const scope = await getHouseholdReadScope(userId, env);
+  // Household transfer+reward exclusion (canonical helper) — matches the
+  // household-scoped scan + cache key; keeps both members' cashback out of
+  // recurring-income detection.
+  const excl = await cashflowExclusionClauseForUsers(scope.userIds, env);
   const sc = householdScopeSql(scope, "user_id");
 
   const { results: txns } = await ledgerForUser(userId, env)

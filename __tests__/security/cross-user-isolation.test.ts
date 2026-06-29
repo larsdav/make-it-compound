@@ -147,9 +147,13 @@ function expectUserScopedMutation(verb: "UPDATE" | "DELETE", tableHint: string) 
   );
   expect(matching.length).toBeGreaterThan(0);
   for (const q of matching) {
-    // Must include a user_id filter
-    expect(q.sql.toLowerCase()).toMatch(/user_id\s*=\s*\?/);
-    // The bound user_id MUST be the session user (USER_A), never USER_B
+    // Must include a user_id filter — either the solo `user_id = ?` form or the
+    // household `user_id IN (...)` form (household-shared budget metadata like a
+    // transaction note is editable by any member; householdScopeSql binds the
+    // caller's household member ids, never a cross-household user).
+    expect(q.sql.toLowerCase()).toMatch(/user_id\s*(?:=\s*\?|in\s*\()/);
+    // The bound user_id(s) MUST be the session user (USER_A) / their household,
+    // never USER_B — this is the real cross-tenant boundary.
     expect(q.params).toContain(USER_A);
     expect(q.params).not.toContain(USER_B);
   }

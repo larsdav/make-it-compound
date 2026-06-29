@@ -15,7 +15,7 @@ import type { D1Database, Ai, R2Bucket } from "@cloudflare/workers-types";
 import type { MonthlyReportListItem } from "@/schemas/api/responses";
 import { z } from "zod";
 import { getHouseholdReadScope, householdScopeSql, sharedResourceWhere, getHouseholdKey } from "@/lib/household";
-import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
+import { cashflowExclusionClauseForUsers } from "@/lib/categories/system";
 import { resolveGoalCurrentCents } from "@/lib/goals";
 import type { CompoundEnv } from "@/lib/db/env";
 import { ledgerForUser } from "@/lib/db/ledger";
@@ -186,8 +186,9 @@ export async function assembleMonthlyReport(
     .bind(...scope.userIds).first<{ total: number }>();
   const totalIncomeCents = profiles?.total ?? 0;
 
-  const transferIds = await getTransferCategoryIds(userId, env as unknown as CompoundEnv);
-  const xSc = transferExclusionClause(transferIds);
+  // Household transfer+reward exclusion (canonical helper) — matches the
+  // household report's spend sum; keeps both members' cashback out of saved.
+  const xSc = await cashflowExclusionClauseForUsers(scope.userIds, env as unknown as CompoundEnv);
 
   // Ledger seam — whole-household report read via the primary user's store (one shard today).
   const ledger = ledgerForUser(userId, env);

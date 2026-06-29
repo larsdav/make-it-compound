@@ -184,8 +184,13 @@ export default async function AppDashboard({
     .then((results) => ({ results }));
 
   const snapshotsResP = env.DB_CORE.prepare(
+    // GROUP BY month: each household member writes a snapshot of the SAME
+    // household net worth under their own user_id, so a 2-person household has
+    // up to 2 identical rows per month. Collapse to one row per month (else the
+    // 24-row window spans ~12 months and the trend shows doubled points).
     `SELECT month, net_worth_cents, assets_cents, debts_cents
      FROM net_worth_snapshots WHERE ${nwSc.whereClause}
+     GROUP BY month
      ORDER BY month DESC LIMIT 24`,
   ).bind(...nwSc.binds).all<{ month: string; net_worth_cents: number; assets_cents: number; debts_cents: number }>();
 

@@ -90,6 +90,7 @@ jest.mock("@/lib/household", () => ({
 jest.mock("@/lib/categories/system", () => ({
   getTransferCategoryIds: jest.fn().mockResolvedValue([]),
   transferExclusionClause: () => ({ sql: "", binds: [] }),
+  cashflowExclusionClauseForUsers: jest.fn().mockResolvedValue({ sql: "", binds: [] }),
 }));
 
 jest.mock("@/lib/recurring-overrides", () => ({

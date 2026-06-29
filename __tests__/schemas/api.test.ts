@@ -12,6 +12,7 @@ import {
   plaidWebhookEnvelopeSchema,
   requestMagicLinkSchema,
 } from "@/schemas/api";
+import { transactionSchema, transactionsResponseSchema } from "@/schemas/api/responses";
 
 describe("subscribeRequestSchema", () => {
   it("accepts a valid email with optional firstName", () => {
@@ -109,5 +110,45 @@ describe("requestMagicLinkSchema", () => {
   it("requires email and a URL", () => {
     expect(requestMagicLinkSchema.safeParse({ email: "a@b.co", redirectTo: "https://x.co" }).success).toBe(true);
     expect(requestMagicLinkSchema.safeParse({ email: "a@b.co", redirectTo: "not a url" }).success).toBe(false);
+  });
+});
+
+describe("transactionSchema — household `owner` attribution", () => {
+  const base = {
+    id: "t1", date: "2026-05-15", merchantName: "Coffee", name: "Coffee",
+    amountCents: 500, categoryId: null, accountId: "acc1", notes: null,
+    pending: false, logoUrl: null, createdAt: "2026-05-15T10:00:00Z",
+    excludedFromRate: false,
+  };
+
+  it("parses a row WITHOUT owner (own row / solo user / older server)", () => {
+    expect(transactionSchema.safeParse(base).success).toBe(true);
+  });
+
+  it("parses a row with owner: null (caller's own row)", () => {
+    expect(transactionSchema.safeParse({ ...base, owner: null }).success).toBe(true);
+  });
+
+  it("parses a sibling's row with a full owner object (avatar or null)", () => {
+    const withAvatar = transactionSchema.safeParse({
+      ...base, owner: { id: "u2", name: "Bob", avatarUrl: "https://assets.test/a.webp" },
+    });
+    expect(withAvatar.success).toBe(true);
+    const withInitials = transactionSchema.safeParse({
+      ...base, owner: { id: "u2", name: "Bob", avatarUrl: null },
+    });
+    expect(withInitials.success).toBe(true);
+  });
+
+  it("rejects a malformed owner (missing required fields)", () => {
+    expect(transactionSchema.safeParse({ ...base, owner: { name: "Bob" } }).success).toBe(false);
+  });
+
+  it("round-trips through the list response shape", () => {
+    const parsed = transactionsResponseSchema.safeParse({
+      transactions: [base, { ...base, id: "t2", owner: { id: "u2", name: "Bob", avatarUrl: null } }],
+      nextCursor: null,
+    });
+    expect(parsed.success).toBe(true);
   });
 });

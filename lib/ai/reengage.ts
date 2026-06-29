@@ -18,7 +18,7 @@ import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "ai.reengage" });
 import { getHouseholdReadScope, householdScopeSql, sharedResourceWhere, getHouseholdKey } from "@/lib/household";
-import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
+import { cashflowExclusionClauseForUsers } from "@/lib/categories/system";
 import { aiRunGatewayOpts } from "./gateway";
 import { withAiBudget } from "./budget";
 
@@ -60,8 +60,9 @@ async function snapshot(userId: string, env: CompoundEnv): Promise<UserSnapshot>
     const txnSc = householdScopeSql(scope, "user_id");
     const { householdId } = await getHouseholdKey(userId, env);
     const budgetSc = sharedResourceWhere(householdId, userId);
-    const transferIds = await getTransferCategoryIds(userId, env);
-    const xSc = transferExclusionClause(transferIds);
+    // Household transfer+reward exclusion (canonical helper) — matches the
+    // household-scoped spend reads below.
+    const xSc = await cashflowExclusionClauseForUsers(scope.userIds, env);
 
     // Top spending category this month. Grouped by category_id (FK to
     // categories) — the legacy `category` text column on transactions is

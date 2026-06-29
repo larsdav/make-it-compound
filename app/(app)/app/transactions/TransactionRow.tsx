@@ -124,8 +124,9 @@ export function makeSplitRows(amountCents: number): SplitInput[] {
 }
 
 /** Up-to-two-letter initials for the household-member attribution chip's
- *  avatar fallback (first + last word). "Household member" → "HM". */
-function ownerInitials(name: string): string {
+ *  avatar fallback (first + last word). "Household member" → "HM". Mirrors
+ *  the shared `ownerInitials` (mobile); web can't import `@compound/shared`. */
+export function ownerInitials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return "?";
   if (parts.length === 1) return parts[0]!.slice(0, 2).toUpperCase();

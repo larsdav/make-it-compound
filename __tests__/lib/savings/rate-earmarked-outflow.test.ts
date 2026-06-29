@@ -31,6 +31,7 @@ jest.mock("@/lib/household", () => ({
 jest.mock("@/lib/categories/system", () => ({
   getTransferCategoryIds: () => Promise.resolve([]),
   transferExclusionClause: () => ({ sql: "", binds: [] }),
+  cashflowExclusionClauseForUsers: () => Promise.resolve({ sql: "", binds: [] }),
 }));
 
 const mockLoadHouseholdPretax = jest.fn();

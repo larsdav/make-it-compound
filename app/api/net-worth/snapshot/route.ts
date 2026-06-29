@@ -26,6 +26,7 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized, badRequest, serverError } from "@/lib/api-error";
 import { logger } from "@/lib/log";
 import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
+import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import { dbUpsertNetWorthSnapshot } from "@/lib/mutations";
 import type { NetWorthSnapshotsResponse } from "@/schemas/api/responses";
 
@@ -87,12 +88,18 @@ export async function GET(req: NextRequest) {
 
   const env = await getEnvAsync();
   try {
+    // Household-scoped + deduped per month — matches the web dashboard/milestone
+    // reads (each member writes the same household net worth under their own
+    // user_id; a single-user read here showed a partner a different history).
+    const scope = await getHouseholdReadScope(user.id, env);
+    const nwSc = householdScopeSql(scope, "user_id");
     const { results } = await env.DB_CORE
       .prepare(
         `SELECT month, net_worth_cents FROM net_worth_snapshots
-         WHERE user_id = ? ORDER BY month DESC LIMIT ?`,
+         WHERE ${nwSc.whereClause}
+         GROUP BY month ORDER BY month DESC LIMIT ?`,
       )
-      .bind(user.id, Math.max(2, historyMonths))
+      .bind(...nwSc.binds, Math.max(2, historyMonths))
       .all<{ month: string; net_worth_cents: number }>();
     const rows = results ?? [];
 
