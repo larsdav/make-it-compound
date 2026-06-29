@@ -58,7 +58,8 @@
       "Bash(git add *)",
       "PowerShell($env:EXPO_PUBLIC_SUPABASE_URL = \"https://vhtgxnhchlbucrkonogx.supabase.co\"; $env:EXPO_PUBLIC_SUPABASE_ANON_KEY = \"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZodGd4bmhjaGxidWNya29ub2d4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzg4NTU5NTYsImV4cCI6MjA5NDQzMTk1Nn0.q1jBG273pVngtDXjtbkRLy4T1mlST5x5QL3z4Qc0gGQ\"; $env:EXPO_PUBLIC_SENTRY_DSN = \"https://bf927ebe80a9fde25483b56b98f66358@o4511429637767168.ingest.us.sentry.io/4511429641830400\"; $env:EXPO_PUBLIC_TURNSTILE_SITE_KEY = \"0x4AAAAAADP_eYkQBV_NnLWY\"; $env:EXPO_PUBLIC_API_URL = \"https://makeitcompound.com\"; $env:NODE_ENV = \"production\"; Set-Location \"c:\\\\make-it-compound\\\\mobile\\\\android\"; .\\\\gradlew.bat bundleRelease 2>&1)",
       "mcp__plugin_resend_resend__get-automation",
-      "mcp__Sanity__get_schema"
+      "mcp__Sanity__get_schema",
+      "Bash(python -c \"import sys,json; p=json.load\\(sys.stdin\\); [print\\(k,':',v\\) for k,v in p.get\\('scripts',{}\\).items\\(\\) if 'migrat' in k.lower\\(\\) or 'migrate' in v.lower\\(\\)]\")"
     ],
     "additionalDirectories": [
       "C:\\Users\\micro\\.claude"
