@@ -44,12 +44,14 @@ export function renderMonthlyReportHtml(input: RenderInput): string {
   const dashLink = `${siteUrl}${utm("/app/reports", report.month)}`;
   const unsubUrl = `${siteUrl}/api/notifications/unsubscribe?token=${encodeURIComponent(unsubToken)}&type=monthly_report`;
 
+  const showBudgetComparison = report.showBudgetComparison ?? true;
   const catRows = report.topCategories.map((c) => {
-    // Only label over/under when the category actually has a budget. Method
-    // users (PYF/zero-based/envelope/etc.) and unbudgeted classic categories
-    // have budgetedCents = 0 — showing "$X over budget" there is wrong (every
-    // category would read "over"). Show the spend alone in that case.
-    const overUnder = c.budgetedCents > 0
+    // Only label over/under for CLASSIC users (showBudgetComparison) AND when
+    // the category actually has a budget. Method users (PYF/zero-based/envelope/
+    // etc.) have no per-category budgets — the flag suppresses the verdict even
+    // if a stale `budgets` row survived a method switch — and unbudgeted classic
+    // categories (budgetedCents = 0) read "over" on everything. Show spend alone.
+    const overUnder = showBudgetComparison && c.budgetedCents > 0
       ? (c.deltaCents > 0 ? `${usd(c.deltaCents)} over budget` : `${usd(-c.deltaCents)} under budget`)
       : "";
     return `
@@ -217,7 +219,14 @@ export function renderMonthlyReportText(report: MonthlyReport, firstName: string
       : []),
     ``,
     `Top categories:`,
-    ...report.topCategories.map((c) => `  · ${c.name}: ${usd(c.spentCents)} (${c.deltaCents > 0 ? `${usd(c.deltaCents)} over` : `${usd(-c.deltaCents)} under`})`),
+    // Over/under verdict only for classic users with a real category budget —
+    // same rule as the HTML rows above (method users show spend alone).
+    ...report.topCategories.map((c) => {
+      const showDelta = (report.showBudgetComparison ?? true) && c.budgetedCents > 0;
+      return showDelta
+        ? `  · ${c.name}: ${usd(c.spentCents)} (${c.deltaCents > 0 ? `${usd(c.deltaCents)} over` : `${usd(-c.deltaCents)} under`})`
+        : `  · ${c.name}: ${usd(c.spentCents)}`;
+    }),
   ];
   if (report.biggestWin) {
     lines.push("", `Win of the month: ${report.biggestWin.title}`, report.biggestWin.narrative);

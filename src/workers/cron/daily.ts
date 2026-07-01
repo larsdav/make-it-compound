@@ -958,7 +958,6 @@ interface RawTxn {
   date:              string;
   amount_cents:      number;
   merchant_name:     string | null;
-  category:          string | null;
   name:              string;
   pending:           number;
   notes:             string | null;
@@ -1101,7 +1100,7 @@ async function archiveOneUserMonth(
   const { results: rows } = await ledger
     .prepare(
       `SELECT id, user_id, account_id, category_id, date, amount_cents,
-              merchant_name, category, name, pending, notes,
+              merchant_name, name, pending, notes,
               plaid_transaction_id, is_manual, created_at
        FROM transactions
        WHERE user_id = ? AND date >= ? AND date < ?`,

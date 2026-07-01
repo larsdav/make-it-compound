@@ -3,7 +3,7 @@
 This document defines how long each class of user data is kept, what triggers
 its deletion, and the legal basis for retention.
 
-Last updated: 2026-06-25
+Last updated: 2026-07-01
 
 ---
 
@@ -17,12 +17,12 @@ Last updated: 2026-06-25
 | **Account balances** | `accounts.current_balance_cents` | Until disconnect or account deletion | Hard-deleted (FK cascade) | Account deletion | Contractual |
 | **Budgets, goals, debts, categories** | D1 / compound-core | Until account deletion | Hard-deleted (FK cascade from profiles) | Account deletion | Contractual |
 | **Session notes** (coach-private, encrypted) | `session_notes` (D1 / compound-sessions) | Until coach OR client deletes | Hard-deleted on account deletion of either party | Account deletion of coach or client | Coach professional record-keeping (HIPAA-adjacent) — encrypted at rest |
-| **Audit log** | `audit_log` (D1 / compound-audit) | 90 days online, then archived to `audit_log_archive` | Hard-deleted after **7 years** | Nightly retention cron + anonymization on account deletion | Security / fraud prevention (legitimate interest) |
+| **Audit log** | `audit_log` (D1 / compound-audit); cold copy in R2 (`archives/audit/YYYY/MM/*.ndjson.gz`) | 90 days online (`AUDIT_RETENTION_DAYS`), then moved to the R2 cold archive by the daily cron | **RETAINED, not erased or anonymized** — the hash-chained log is append-only and survives account deletion; there is currently no automated hard-delete of the R2 archive | Daily cron archives >90d rows to R2; deletion flow deliberately does NOT touch `audit_log` | Security / fraud prevention (legitimate interest); tamper-evident record |
 | **Webhook logs** | `webhook_events`, `failed_webhooks` (D1 / compound-audit) | 90 days for `status='processed'`, indefinite for `failed`/`dead_letter` (flagged for review) | Hard-deleted at 90 days for processed | Nightly retention cron | Debugging |
 | **Notifications** | `notifications` (D1 / compound-notifs) | 180 days unread, 30 days dismissed | Hard-deleted by daily cron | Cron-driven retention | Operational only |
 | **Vectorize embeddings** (transactions) | `compound-embeddings` index | Until transaction is deleted | Deleted on account deletion via `deleteTransactionEmbeddings` | Account deletion | Service operation |
 | **Vectorize embeddings** (Sanity content) | `compound-embeddings` index | Until Sanity content is unpublished | Deleted on Sanity unpublish webhook | Content edit | Service operation |
-| **R2 archives** (audit, exports) | `compound-files` bucket | 7 years (audit), 30 days (exports) | Hard-deleted by lifecycle | R2 lifecycle policy | Compliance |
+| **R2 archives** (audit, exports) | audit → object-locked bucket (`R2_AUDIT`, falls back to `R2`); exports → `compound-files` | Audit archive: **retained indefinitely** (durable tamper-evident record; no automated prune). Exports: short-lived, best-effort cleanup | Audit archive is not lifecycle-pruned today; export objects are cleaned up after download | Compliance / security | 
 | **Paddle customer + subscription** | Paddle (external MoR) | Until account deletion | Customer/subscription handled via Paddle API | Account deletion | Contractual |
 | **Supabase auth user** | Supabase auth.users | Until account deletion | Hard-deleted last in the chain | Account deletion | Contractual |
 
@@ -35,24 +35,31 @@ User-initiated account deletion is a two-step process:
 1. **Schedule deletion** (`scheduleDeletion(userId, email)`) — sets a 7-day grace window.
    Updates `profiles.deletion_scheduled_at` + sends confirmation email. User
    can cancel any time before the window expires.
-2. **Hard delete** (`hardDeleteUser(userId)`) — runs daily via cron for users
-   whose grace window has expired. The sequence:
-   - Look up user from Supabase auth (idempotent — `user_not_found` is success)
-   - Revoke all Plaid items (best-effort)
-   - Delete Vectorize embeddings (best-effort)
-   - Sign out all sessions globally
-   - **Delete D1 rows explicitly** — `DELETE FROM profiles` (cascades all
-     compound-core tables) + direct `DELETE FROM transactions`
-     (compound-ledger) + `DELETE FROM session_notes` + `DELETE FROM
-     client_invitations` (compound-sessions). `audit_log` is intentionally
-     retained for compliance.
-   - Delete the Supabase auth user (point of no return — idempotent on retry)
-   - Send the final "your account is deleted" email
+2. **Hard delete** — runs as the `AccountDeletionWorkflow`
+   (`src/workers/workflows/account-deletion.ts`), triggered daily by cron for
+   users whose grace window has expired. The step order (authoritative — this
+   is the actual workflow sequence):
+   1. Look up user from Supabase auth (idempotent — `user_not_found` is success)
+   2. Revoke all Plaid access tokens via `/item/remove` (best-effort)
+   3. Cancel billing (Paddle subscription) — MUST run before the D1 wipe
+   4. Delete AI/Vectorize embeddings (best-effort)
+   5. Revoke all sessions globally (Supabase `signOut(uid, "global")`)
+   6. Delete R2 objects the user owns (avatars, exports)
+   7. **Delete D1 rows explicitly** — `DELETE FROM profiles` (cascades all
+      compound-core tables) + direct `DELETE FROM transactions`
+      (compound-ledger) + `DELETE FROM session_notes` + `DELETE FROM
+      client_invitations` (compound-sessions). `audit_log` is intentionally
+      **retained** (see below).
+   8. Remove the marketing contact (Resend)
+   9. Delete the Supabase auth user (point of no return — idempotent on retry)
+   10. Send the final "your account is deleted" email
 
-Audit log entries created BEFORE deletion remain in `audit_log_archive` for
-the full 7 years. They are anonymized — `user_id` becomes NULL, `ip_address`
-is stripped — so they retain operational value for fraud / pattern analysis
-without identifying a deleted person.
+The `audit_log` chain is **retained, not anonymized**. It is append-only and
+hash-chained (deleting or editing interior rows is itself a tamper signal —
+see [../specs/security.md](../specs/security.md)), so the deletion flow never
+touches it. Rows created before a deletion stay intact in D1 (and in the R2
+cold archive once >90 days old); they retain operational value for
+fraud/pattern analysis. The deletion event itself is audited.
 
 ---
 
@@ -60,10 +67,12 @@ without identifying a deleted person.
 
 - Only Plaid `transactions` product is requested at Link time — no `identity`,
   `investments`, or `liabilities`. This is enforced at `lib/plaid.ts`.
-- IP addresses in `audit_log` are kept for 90 days online, then anonymized to
-  `/24` (IPv4) or `/64` (IPv6) prefix in the archive, then hard-deleted at 7
-  years total.
-- User-agent strings are stored verbatim (low PII value, useful for fraud).
+- IP addresses and user-agent strings in `audit_log` are stored verbatim
+  (useful for fraud/anomaly analysis) and are carried into the R2 cold archive
+  after 90 days. There is currently no automated IP-truncation or hard-delete
+  of archived audit rows — the tamper-evident chain is retained. (A future
+  privacy-hardening step could truncate IPs in the archive; it is not
+  implemented today, so this doc does not claim it.)
 
 ---
 
@@ -72,17 +81,26 @@ without identifying a deleted person.
 Per GDPR Article 17 / CCPA 1798.105, a deleted user's row graph is removed
 from active tables. The only data we retain is:
 
-- **Anonymized audit log entries** — `user_id` set to NULL. We keep these
-  for fraud / pattern analysis. No PII remains.
+- **Audit log entries** (`audit_log`, D1 + R2 cold archive) — retained
+  **intact and un-anonymized**. The log is append-only and hash-chained, so
+  editing or deleting interior rows is itself a tamper signal (see
+  [../specs/security.md](../specs/security.md)); it is kept as a
+  tamper-evident security/fraud record. The deletion of the account is itself
+  an audited event. This is the deliberate exception to the "row graph
+  removed" rule above and the legal basis is legitimate interest in security
+  and fraud prevention.
 - **Aggregated financial statistics** that never identified the user
   (e.g. "monthly active users" counts).
 - **Paddle invoices** — required by tax law in most jurisdictions. Paddle,
   as the Merchant of Record, retains these per their own policy regardless of
   customer-object deletion.
 
-If a deleted user asks specifically for full erasure, contact
-[ADMIN_EMAIL] to manually purge the corresponding `audit_log_archive`
-rows.
+A legally-compelled erasure of specific `audit_log` rows (e.g. a valid GDPR
+Art. 17 order that overrides the retention basis) is handled as a reviewed
+change, never an ad-hoc `DELETE`: the resulting hash-chain break is registered
+in [../lib/audit-known-breaks.ts](../lib/audit-known-breaks.ts) so the
+tamper-evidence remains meaningful. Contact [ADMIN_EMAIL] to initiate that
+process.
 
 ---
 
@@ -107,5 +125,10 @@ in `lib/lifecycle/data-export.ts`.
 
 ## Changelog
 
+- 2026-07-01 — Reconciled the audit-log model to the actual code: there is no
+  `audit_log_archive` D1 table, no 7-year hard-delete, and no anonymization on
+  deletion. `audit_log` archives to R2 NDJSON at 90 days (`AUDIT_RETENTION_DAYS`)
+  and is RETAINED intact (append-only, hash-chained). Corrected the deletion
+  step order to match `AccountDeletionWorkflow`.
 - 2026-05-19 — Initial document. Includes the cross-DB explicit-DELETE fix
   for `hardDeleteUser` (the Supabase → D1 cascade gap caught in audit).

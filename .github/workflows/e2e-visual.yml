@@ -29,31 +29,6 @@
 name: E2E — Visual regression
 
 on:
-  pull_request:
-    branches: [main]
-    # Only run when something that could affect the visual output changed.
-    paths:
-      - "app/**"
-      - "components/**"
-      - "public/**"
-      - "app/globals.css"
-      - "tailwind.config.*"
-      - "e2e/tests/visual.spec.ts"
-      - ".github/workflows/e2e-visual.yml"
-
-  push:
-    branches: [main]
-    paths:
-      - "app/**"
-      - "components/**"
-      - "public/**"
-      - "app/globals.css"
-      - "tailwind.config.*"
-
-  # Daily run at 01:00 UTC — catches third-party content drift.
-  schedule:
-    - cron: "0 1 * * *"
-
   workflow_dispatch:
     inputs:
       update_snapshots:

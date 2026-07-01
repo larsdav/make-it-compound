@@ -343,7 +343,11 @@ async function detectOrphanedPlaidItems(env: CostAlertEnv, alerts: Alert[]): Pro
        FROM plaid_items pi
        JOIN subscriptions s ON s.user_id = pi.user_id
        WHERE pi.status = 'active'
-         AND s.status IN ('cancelled', 'paused')`,
+         AND s.status IN ('cancelled', 'paused')
+         AND NOT EXISTS (
+           SELECT 1 FROM plaid_orphaned_items poi
+           WHERE poi.plaid_item_id = pi.item_id AND poi.resolved_at IS NULL
+         )`,
     )
     .all<{ plaid_item_id: string; user_id: string; subscription_status: string }>();
   const candidates = res.results ?? [];
@@ -395,7 +399,11 @@ async function detectZeroAccountItems(env: CostAlertEnv, alerts: Alert[]): Promi
        FROM plaid_items pi
        WHERE pi.status = 'active'
          AND pi.item_id NOT LIKE 'demo-%'
-         AND NOT EXISTS (SELECT 1 FROM accounts a WHERE a.plaid_item_id = pi.id)`,
+         AND NOT EXISTS (SELECT 1 FROM accounts a WHERE a.plaid_item_id = pi.id)
+         AND NOT EXISTS (
+           SELECT 1 FROM plaid_orphaned_items poi
+           WHERE poi.plaid_item_id = pi.item_id AND poi.resolved_at IS NULL
+         )`,
     )
     .all<{ plaid_item_id: string; user_id: string }>();
   const candidates = res.results ?? [];

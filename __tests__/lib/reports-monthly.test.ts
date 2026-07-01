@@ -35,6 +35,15 @@ describe("monthlyReportSchema backward compatibility", () => {
     expect(parsed.success).toBe(true);
     if (parsed.success) expect(parsed.data.safeToSpendCents).toBeNull();
   });
+
+  it("defaults showBudgetComparison to true on a legacy report (all were classic)", () => {
+    // Same back-compat rule for the 2026-07-01 field: legacy reports predate any
+    // budget method, so treating them as classic (budget verdicts allowed) keeps
+    // their original rendering. .default(true), never bare .optional().
+    const parsed = monthlyReportSchema.safeParse(legacyReport);
+    expect(parsed.success).toBe(true);
+    if (parsed.success) expect(parsed.data.showBudgetComparison).toBe(true);
+  });
 });
 
 describe("priorMonthRange", () => {

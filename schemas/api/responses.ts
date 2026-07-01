@@ -651,6 +651,11 @@ export const monthlyReportResponseSchema = z.object({
   method:        budgetMethodSchema.nullable().optional(),
   methodName:    z.string().nullable().optional(),
   methodSummary: z.string().nullable().optional(),
+  /** Whether category rows may show an over/under-budget verdict. TRUE only for
+   *  CLASSIC users (no active method) — they alone budget per transaction
+   *  category. Optional so older servers/reports (all classic-framed) that omit
+   *  it are treated as true by clients. Keep in lockstep with monthlyReportSchema. */
+  showBudgetComparison: z.boolean().optional(),
 });
 
 // At-a-glance list item (GET /api/reports/monthly). `hasPdf` gates the

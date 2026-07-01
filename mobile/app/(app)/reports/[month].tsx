@@ -183,22 +183,33 @@ export default function ReportDetailScreen() {
               Top categories
             </Text>
             <Card>
-              {r.topCategories.map((c, i) => (
-                <View key={c.name} className={i > 0 ? "mt-4" : ""}>
-                  <View className="flex-row items-center justify-between">
-                    <Text className="flex-1 pr-2 font-sans text-sm font-medium text-foreground" numberOfLines={1}>
-                      {c.name}
-                    </Text>
-                    <Text className="font-sans text-xs text-muted-foreground">
-                      {formatCurrency(c.spentCents, { compact: true })} of{" "}
-                      {formatCurrency(c.budgetedCents, { compact: true })}
-                    </Text>
+              {r.topCategories.map((c, i) => {
+                // Budget comparison (progress bar + "$X of $Y") only for CLASSIC
+                // users with a real category budget. Method users (PYF/zero-based/
+                // envelope/…) have no per-category budgets — showing "$X of $0" +
+                // a full/broken bar is wrong (matches the web + email + PDF rule).
+                // showBudgetComparison is optional → older servers => treat true.
+                const showBudget = (r.showBudgetComparison ?? true) && c.budgetedCents > 0;
+                return (
+                  <View key={c.name} className={i > 0 ? "mt-4" : ""}>
+                    <View className="flex-row items-center justify-between">
+                      <Text className="flex-1 pr-2 font-sans text-sm font-medium text-foreground" numberOfLines={1}>
+                        {c.name}
+                      </Text>
+                      <Text className="font-sans text-xs text-muted-foreground">
+                        {showBudget
+                          ? `${formatCurrency(c.spentCents, { compact: true })} of ${formatCurrency(c.budgetedCents, { compact: true })}`
+                          : formatCurrency(c.spentCents, { compact: true })}
+                      </Text>
+                    </View>
+                    {showBudget ? (
+                      <View className="mt-1.5">
+                        <BudgetProgressBar spentCents={c.spentCents} budgetedCents={c.budgetedCents} />
+                      </View>
+                    ) : null}
                   </View>
-                  <View className="mt-1.5">
-                    <BudgetProgressBar spentCents={c.spentCents} budgetedCents={c.budgetedCents} />
-                  </View>
-                </View>
-              ))}
+                );
+              })}
             </Card>
           </>
         ) : null}

@@ -2195,6 +2195,34 @@ Per-surface behavior (web page + REST mirror + mobile screen ship together):
   exact numbers, works for AI-opted-out users. Rendered in the web
   expand-to-detail, the mobile report screen, and the PDF template.
   Resolved at generation time — later method changes don't rewrite history.
+  - **`showBudgetComparison` (2026-07-01, `.default(true)`).** TRUE only for
+    CLASSIC users (no active method) — they alone budget per transaction
+    category via the `budgets` table. For every budget METHOD it is FALSE, so
+    all four render targets (web `ReportsList`, mobile `[month]`, email
+    HTML+text, PDF) suppress the per-category "over/under budget" verdict and
+    show spend alone. This is load-bearing because method switches PRESERVE the
+    old classic `budgets` rows (raw-data tables are untouched by a method
+    change — see §Method changes archive), so a `budgetedCents > 0` guard ALONE
+    still leaked a stale verdict (the 2026-07-01 "You Crushed Your Daycare
+    Budget / $174 under budget" bug on a PYF user). The renderers gate on the
+    flag AND `budgetedCents > 0`; legacy reports (all classic) default true.
+  - **`totalSavedCents` is money actually SET ASIDE, not `income − spend`
+    (2026-07-01).** The old residual floored to $0 for anyone whose spend
+    exceeds declared take-home — most visibly a PYF saver who moved money to
+    savings but spent the rest freely ("$0 Saved" while they hit their
+    savings-first target). It now uses the shared `savingsRateBasis`
+    (lib/savings-rate) crediting the SAME three things the savings-rate card
+    does — (1) deliberate savings/investing transfers seen in the ledger
+    (`kind='transfer'`, `flow_role IN ('saving','investing')`, outflow leg),
+    (2) pre-tax paycheck buckets declared in settings (401k/match/HSA, via
+    `loadHouseholdPretax` — never appear as transactions), (3) residual cash
+    surplus (surplus − earmarked, so transfers aren't double-counted).
+    Method-agnostic; best-effort (falls back to the legacy residual on error).
+  - **Headline never invents category-budget wins for a method user.** The
+    AI headline prompt is fed the method name + an explicit "does NOT use
+    per-category budgets — don't say beat/crushed/over/under any budget"
+    instruction, and the deterministic fallback frames off money saved. Same
+    for the next-month preview (over-budget category list only for classic).
 - **Analytics (`/app/analytics` · GET /api/analytics/method-lens · mobile
   analytics).** Current-month method lens (`computeMethodLens` in
   lib/budget-methods/analytics-lens.ts): 50/30/20 = per-bucket actual vs

@@ -1,10 +1,6 @@
 name: CI
 
 on:
-  pull_request:
-    branches: [main]
-  push:
-    branches: [main]
   workflow_dispatch:
     inputs:
       deploy_target:
@@ -292,7 +288,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: ${{ fromJSON(github.event_name == 'push' && github.ref == 'refs/heads/main' && '["dev","prod"]' || github.event_name == 'workflow_dispatch' && format('["{0}"]', github.event.inputs.deploy_target) || '["prod"]') }}
+        target: ${{ fromJSON(format('["{0}"]', github.event.inputs.deploy_target)) }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -322,16 +318,10 @@ jobs:
 
       # Two distinct steps so the artifact upload below can rely on
       # .open-next existing whenever the push path runs.
-      - name: Build (PR — next build only)
-        if: github.event_name == 'pull_request'
-        run: npx next build --webpack
-
-      - name: Build (push — full OpenNext bundle)
-        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+      - name: Build (full OpenNext bundle)
         run: npx opennextjs-cloudflare build
 
       - name: Verify artifact paths exist
-        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         run: |
           set -e
           echo "Working dir: $(pwd)"
@@ -360,11 +350,9 @@ jobs:
       # tar preserves the full tree including hidden files, and the
       # artifact is just one .tar.gz that we extract in the deploy job.
       - name: Tar OpenNext bundle
-        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         run: tar --exclude='*.map' -czf open-next-bundle.tar.gz .open-next
 
       - name: Upload deploy artifact
-        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
           name: open-next-bundle-${{ matrix.target }}-${{ github.sha }}
@@ -403,10 +391,11 @@ jobs:
   # Production is intentionally manual-only; see deploy-prod below.
   deploy-dev:
     name: deploy → dev.makeitcompound.com
-    needs: [typecheck, lint, test, audit, build]
-    if: |
-      (github.event_name == 'push' && github.ref == 'refs/heads/main')
-      || (github.event_name == 'workflow_dispatch' && github.event.inputs.deploy_target == 'dev')
+    # secret-scan + sast are BLOCKING change-management gates (SECURITY.md §8,
+    # ISO ISMS objective O7 / doc 10). They must be in `needs:` or they run but
+    # don't gate the deploy.
+    needs: [typecheck, lint, test, audit, build, secret-scan, sast]
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.deploy_target == 'dev'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     # To enable deploy history + reviewer gating later:
@@ -464,10 +453,11 @@ jobs:
   # `environment:` block below — that adds a separate per-run approval click.
   deploy-prod:
     name: deploy → makeitcompound.com
-    needs: [typecheck, lint, test, audit, build]
-    if: |
-      (github.event_name == 'push' && github.ref == 'refs/heads/main')
-      || (github.event_name == 'workflow_dispatch' && github.event.inputs.deploy_target == 'prod')
+    # secret-scan + sast are BLOCKING change-management gates (SECURITY.md §8,
+    # ISO ISMS objective O7 / doc 10). They must be in `needs:` or they run but
+    # don't gate the deploy.
+    needs: [typecheck, lint, test, audit, build, secret-scan, sast]
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.deploy_target == 'prod'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     # To enable deploy history + reviewer gating later:

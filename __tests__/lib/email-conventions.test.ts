@@ -89,6 +89,7 @@ describe("monthly-report renders cleanly", () => {
     method: null,
     methodName: null,
     methodSummary: null,
+    showBudgetComparison: true,
   };
 
   const html = renderMonthlyReportHtml({ report, firstName: "Sam", siteUrl: "https://makeitcompound.com", unsubToken: "tok123" });

@@ -60,6 +60,20 @@ export default async function TransactionsPage({
   // Custom date range overrides month picker when both from+to are set
   const dateFrom = from ?? (crossMonth ? undefined : monthStart);
   const dateTo   = to   ?? (crossMonth ? undefined : monthEnd);
+
+  // 24-month hot window: transactions older than this live only in R2 (see
+  // specs/data-lifecycle-and-retention.md). The interactive list + FTS search
+  // read the hot D1 table only, so a view whose entire date range predates the
+  // cutoff will always come back empty here — the rows exist, just in cold
+  // storage. `HOT_WINDOW_MONTHS` mirrors TRANSACTION_HOT_WINDOW_MONTHS in
+  // src/workers/cron/daily.ts. `upperBound` is the newest date the current view
+  // can show (custom `to`, else the active month's end); when it's at or before
+  // the cutoff the view is entirely archived, so we point the user to Export.
+  const HOT_WINDOW_MONTHS = 24;
+  const cutoff = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - HOT_WINDOW_MONTHS, 1))
+    .toISOString().slice(0, 10); // YYYY-MM-01
+  const upperBound = dateTo ?? (crossMonth ? undefined : monthEnd);
+  const rangeIsArchived = !!upperBound && upperBound < cutoff;
   // Cursor pagination: opaque base64 cursor encodes (date, id) of the
   // last row from the previous page. We page on `(date, id) < (cd, cid)`
   // ordered by `date DESC, id DESC` so the composite index on
@@ -559,31 +573,48 @@ export default async function TransactionsPage({
             suggestedTransferIds={new Set()}
           />
           <Card bordered className="mt-4">
-            <EmptyState
-              icon={<span className="w-12 h-12 rounded-2xl bg-stone-100 dark:bg-ink-750 flex items-center justify-center text-2xl">📋</span>}
-              title={q || account || category || from || to || all ? "No results match your filters" : "No transactions yet"}
-              description={q || account || category || from || to || all ? "Try adjusting the month, search, or account filter." : "Add your first transaction or change the month above."}
-              action={
-                q || account || category || from || to || all ? (
+            {rangeIsArchived ? (
+              <EmptyState
+                icon={<span className="w-12 h-12 rounded-2xl bg-stone-100 dark:bg-ink-750 flex items-center justify-center text-2xl">🗄️</span>}
+                title="These transactions are archived"
+                description="Transactions older than 24 months are moved to long-term storage and aren't shown in the list. You can still download them, and their monthly totals stay in your reports."
+                action={
                   <Button
-                    href={`/app/transactions${month ? `?month=${month}` : ""}`}
+                    href={`/api/transactions/export?month=${activeMonth}`}
                     variant="secondary"
                     size="sm"
                   >
-                    Clear filters
+                    Export {activeMonth} as CSV
                   </Button>
-                ) : (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    disabled
-                    className="pointer-events-none"
-                  >
-                    ↑ Use the &quot;Add Transaction&quot; button above
-                  </Button>
-                )
-              }
-            />
+                }
+              />
+            ) : (
+              <EmptyState
+                icon={<span className="w-12 h-12 rounded-2xl bg-stone-100 dark:bg-ink-750 flex items-center justify-center text-2xl">📋</span>}
+                title={q || account || category || from || to || all ? "No results match your filters" : "No transactions yet"}
+                description={q || account || category || from || to || all ? "Try adjusting the month, search, or account filter." : "Add your first transaction or change the month above."}
+                action={
+                  q || account || category || from || to || all ? (
+                    <Button
+                      href={`/app/transactions${month ? `?month=${month}` : ""}`}
+                      variant="secondary"
+                      size="sm"
+                    >
+                      Clear filters
+                    </Button>
+                  ) : (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled
+                      className="pointer-events-none"
+                    >
+                      ↑ Use the &quot;Add Transaction&quot; button above
+                    </Button>
+                  )
+                }
+              />
+            )}
           </Card>
         </div>
       ) : (

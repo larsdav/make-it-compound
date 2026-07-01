@@ -9,16 +9,31 @@ deletion fully erases a user; bank disconnection erases that bank's data.
 
 ## Invariants
 
-- **Account deletion is a complete erase, in order.** (1) revoke all sessions,
-  (2) revoke all Plaid access tokens via `revokeAllUserPlaidItems`,
-  (2b) **cancel any live billing-processor subscription IMMEDIATELY via
-  `cancelBillingForUser` → `provider.cancelImmediately`**, (3) delete all
-  transactions/accounts/financial data, (4) delete the user record, (5) confirm no
-  orphaned records remain. Driven by the account-deletion workflow.
-- **Billing cancellation MUST precede the D1 wipe.** Step 2b cancels the
-  consumer (`subscriptions.user_id`) AND coach (`coach_subscriptions.coach_id`)
-  subscription at the processor BEFORE step 3 deletes the row holding
-  `billing_subscription_ref`. Omitting it is what let a deleted account keep
+- **Account deletion is a complete erase, in order.** The authoritative
+  sequence is the `AccountDeletionWorkflow`
+  ([src/workers/workflows/account-deletion.ts](../src/workers/workflows/account-deletion.ts)),
+  whose durable steps run in exactly this order:
+  (1) `lookup-user` (Supabase auth; `user_not_found` is idempotent success),
+  (2) `revoke-plaid-tokens` (all Plaid access tokens via `/item/remove`),
+  (3) `cancel-billing` (**cancel any live processor subscription IMMEDIATELY**
+  via `cancelBillingForUser` → `provider.cancelImmediately` — MUST precede the
+  D1 wipe, see next bullet),
+  (4) `delete-ai-embeddings` (Vectorize, best-effort),
+  (5) `revoke-sessions` (Supabase global sign-out),
+  (6) `delete-r2-objects` (avatars/exports — BEFORE the D1 cascade so the keys
+  are still readable off `profiles`/`coach_profiles`),
+  (7) `delete-d1-data` (all transactions/accounts/financial data + the profile
+  cascade; `audit_log` deliberately RETAINED),
+  (8) `remove-marketing-contact` (Resend),
+  (9) `delete-supabase-auth` (point of no return — idempotent on retry),
+  (10) `send-confirmation-email`.
+  Sessions are revoked at step 5 (not first): the workflow's durable retries
+  make ordering safe, and killing billing + Plaid before touching data is the
+  load-bearing part.
+- **Billing cancellation MUST precede the D1 wipe.** The `cancel-billing` step
+  (step 3 above) cancels the consumer (`subscriptions.user_id`) AND coach
+  (`coach_subscriptions.coach_id`) subscription at the processor BEFORE
+  `delete-d1-data` (step 7) deletes the row holding `billing_subscription_ref`. Omitting it is what let a deleted account keep
   getting charged — re-signing up then created a SECOND live subscription and a
   double bill (2026-06-17 incident). `cancelImmediately` is idempotent
   (already-cancelled / 404 → no-op); a genuine processor failure throws so the
@@ -106,9 +121,26 @@ deletion fully erases a user; bank disconnection erases that bank's data.
 - **`webhook_events` in failed/dead_letter/received status are NEVER deleted** —
   only flagged (`flagged_for_review_at`) at 90 days. Only `processed` rows are
   archived + deleted at 90 days.
-- **Any code path reading raw history beyond 24 months MUST fall back to R2.** The
-  pattern is `isArchivedMonth(month)` + `loadFromArchive(R2, userId, month)`. The
-  export endpoint already does this; new long-range readers must too.
+- **Any code path that INTENDS to surface raw detail beyond 24 months MUST fall
+  back to R2.** The pattern is `isArchivedMonth(month)` +
+  `loadFromArchive(R2, userId, month)`. CSV export
+  (`app/api/transactions/export/route.ts`) and PDF export
+  (`app/api/transactions/export-pdf/route.ts`) already do this; any new
+  long-range reader must too.
+- **In-app transaction browsing + FTS search are hot-window-only (24 months) by
+  design — this is intentional, not a missing R2 fallback.** The interactive
+  list (`app/api/transactions/route.ts`, and its mobile mirror), category
+  drill-downs, and full-text search query ONLY the hot D1 table, so once a month
+  is archived its individual rows disappear from in-app browsing/search. Older
+  detail is NOT lost: it is recoverable via **Export** (CSV/PDF, which read R2)
+  and its per-category totals persist in `transaction_monthly_summary` forever.
+  Do NOT "fix" the list route by adding the R2 fallback — R2 archives are
+  per-user NDJSON blobs with no filter/sort/search/household-merge, so backing
+  the interactive list with them would mean reimplementing all of that in
+  application code over decompressed JSON (the reason it's export-only). If a
+  list/search query is filtered to an all-archived range and returns empty, the
+  UI shows an archive-aware EmptyState pointing to Export (see
+  `components/transactions/` empty state), never a bare "No transactions."
 - **Long-range aggregates read `transaction_monthly_summary`, not raw rows.**
 - **The self-serve data export covers EVERY owned-data table.** The Privacy
   Policy promises an export of "every record we hold for your account", so the

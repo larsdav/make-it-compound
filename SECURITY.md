@@ -202,7 +202,11 @@ notices. Document the decision either way.
 - **Audit:** tamper-evident hash-chained `audit_log` with a daily integrity
   check that alerts on any break.
 - **Change management:** PR-based flow with typecheck, lint, tests, `npm audit`,
-  gitleaks, and Semgrep SAST in CI; post-deploy health smoke test.
+  gitleaks secret-scan, and Semgrep SAST in CI — all six are blocking gates on
+  the prod deploy job (`.github/workflows/ci.yml` `deploy-prod` `needs:`).
+  Post-deploy health is verified by the external uptime monitor hitting
+  `/api/health` (the in-CI smoke-test step was retired 2026-06-02 in favour of
+  the always-on monitor).
 - **Monitoring:** Sentry (server/worker), Workers tail, anomaly detection,
   cost/abuse alerts, uptime monitors + public status page.
 

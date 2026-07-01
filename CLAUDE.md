@@ -54,6 +54,15 @@ specs. For the engineering deep-dive (system diagram, infrastructure/bindings/cr
 request lifecycle, full data model, both clients, end-to-end sequence diagrams) see
 **[docs/architecture/](docs/architecture/)**.
 
+**Compliance:** the ISO/IEC 27001:2022 ISMS (scope, SoA, risk assessment,
+policies, registers) lives in **[compliance/iso27001/](compliance/iso27001/)**
+and the SOC 2 readiness pack (system description + Trust Services Criteria
+matrix, cross-referenced to the ISMS) in **[compliance/soc2/](compliance/soc2/)**.
+These are change-coupled like specs — a change that alters a documented control
+updates the matching compliance doc in the same change. Certification-conformity
+evidence still pending is tracked in
+[compliance/iso27001/registers/corrective-actions-log.md](compliance/iso27001/registers/corrective-actions-log.md).
+
 ---
 
 ## Brand (2026-06-11 rebrand — brand sheet is law)

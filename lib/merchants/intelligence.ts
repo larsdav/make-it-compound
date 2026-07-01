@@ -279,22 +279,30 @@ export async function lookupManyWithInlineFill(
   );
 
   const today = new Date().toISOString().slice(0, 10);
+  // Deduplicate by merchant id — multiple raw descriptions can normalize to the
+  // same id (e.g. "STARBUCKS #1234" and "STARBUCKS #5678" → same hash).
+  // Plaid rejects the batch if any two items share an id.
+  const seenIds = new Set<string>();
   const requests: EnrichRequestItem[] = inline
     .filter((desc) => idForDesc.has(desc))
-    .map((desc) => {
+    .reduce<EnrichRequestItem[]>((acc, desc) => {
+      const id = idForDesc.get(desc)!;
+      if (seenIds.has(id)) return acc;
+      seenIds.add(id);
       const amountCents = opts.context?.amountByDesc?.get(desc);
       const amountMajor = amountCents != null ? Math.abs(amountCents) / 100 : 1.0;
       const direction: "INFLOW" | "OUTFLOW" =
         amountCents != null && amountCents < 0 ? "INFLOW" : "OUTFLOW";
-      return {
-        id:                 idForDesc.get(desc)!,
+      acc.push({
+        id,
         description:        desc,
         amount_major_units: amountMajor,
         date_posted:        opts.context?.dateByDesc?.get(desc) ?? today,
         direction,
         iso_currency_code:  "USD",
-      };
-    });
+      });
+      return acc;
+    }, []);
   if (requests.length === 0) return out;
 
   let responses: Awaited<ReturnType<typeof enrichBatch>>;

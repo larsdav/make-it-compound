@@ -37,8 +37,9 @@ These rules are binding for any change to this repository — human or AI.
    in the same change that adds the code. Add a row to the index below.
 
 6. **Web ↔ mobile parity.** Any change to web behavior MUST be made mobile-friendly
-   and mirrored to the mobile app (`apps/mobile/` + the `/api/*` REST surface) in the
-   same change, or explicitly deferred with a note in `apps/mobile/README.md`. The
+   and mirrored to the mobile app (`mobile/` + `packages/shared` + the `/api/*` REST
+   surface) in the same change, or explicitly deferred with a note in
+   `mobile/docs/web-parity-gaps.md`. The
    two clients never silently diverge. Details in
    [mobile-and-api.md](mobile-and-api.md).
 

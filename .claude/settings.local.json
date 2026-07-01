@@ -3,6 +3,30 @@
     "MAX_THINKING_TOKENS": "10000"
   },
   "permissions": {
+    "allow": [
+      "WebFetch(domain:developers.cloudflare.com)",
+      "Bash(curl -sL https://developers.cloudflare.com/agent-setup/prompt.md)",
+      "Bash(npx tsc *)",
+      "Bash(npm run *)",
+      "mcp__claude_ai_Cloudflare_Developer_Platform__d1_databases_list",
+      "mcp__claude_ai_Cloudflare_Developer_Platform__d1_database_query",
+      "Bash(npx wrangler *)",
+      "Bash(git --no-pager diff --stat)",
+      "Bash(git --no-pager diff src/workers/cron/daily.ts)",
+      "Bash(curl -s -o /dev/null -w \"%{http_code}\" -X POST https://make-it-compound-consumer.dlarsen-64a.workers.dev/__run-archive)",
+      "Bash(git stash *)",
+      "Bash(git --no-pager diff lib/reports/monthly.ts)",
+      "Bash(grep -E \"\\\\.\\(ts|tsx\\)$\")",
+      "Bash(bash -c 'npx tsc --noEmit 2>&1 | grep -E \"transactions/index\\\\.tsx\" | grep \"error TS\"; echo \"=== transactions/index errors \\(empty = clean\\) ===\"')",
+      "Bash(npx jest *)",
+      "Bash(npx --prefix /run/media/merlinsstaff/F/make-it-compound/mobile tsc -p /run/media/merlinsstaff/F/make-it-compound/mobile/tsconfig.json --noEmit)",
+      "Bash(git --no-pager diff --name-only)",
+      "Bash(npx eslint *)",
+      "Bash(grep -n \"reports/\\\\${userId}\" lib/reports/monthly.ts)",
+      "Bash(Remove-Item -Recurse -Force .open-next)",
+      "Bash(python3 -c \"import yaml,sys; yaml.safe_load\\(open\\('.github/workflows/ci.yml'\\)\\); print\\('ci.yml: valid YAML'\\)\")",
+      "Bash(grep -nE \"^#{1,3} \" RUNBOOK.md)"
+    ],
     "defaultMode": "bypassPermissions"
   }
 }

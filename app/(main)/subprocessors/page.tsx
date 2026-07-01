@@ -10,7 +10,7 @@ export const metadata: Metadata = {
     "The third-party service providers (sub-processors) Make It Compound uses to operate Compound, what each processes, and where.",
 };
 
-const LAST_UPDATED = "June 16, 2026";
+const LAST_UPDATED = "July 1, 2026";
 const CONTACT_EMAIL = "hello@makeitcompound.com";
 
 interface Subprocessor {
@@ -66,6 +66,20 @@ const subprocessors: Subprocessor[] = [
     purpose: "Content management for marketing/blog content.",
     data: "Published marketing content only — no customer financial data.",
     location: "United States / EU",
+  },
+  {
+    name: "Functional Software, Inc. (Sentry)",
+    href: "https://sentry.io/legal/privacy/",
+    purpose: "Application error and performance monitoring (server and worker).",
+    data: "Error/diagnostic events, which may include a user identifier, IP address, and request context. Sensitive fields are scrubbed before transmission.",
+    location: "United States",
+  },
+  {
+    name: "RentCast (Realtors Property Resource-independent AVM)",
+    href: "https://www.rentcast.io/privacy-policy",
+    purpose: "Automated property valuation (AVM) for optional home-value net-worth tracking.",
+    data: "Property street address supplied by the user for the property being valued. Only used when a user opts into automatic home valuation (Compound Plus).",
+    location: "United States",
   },
 ];
 

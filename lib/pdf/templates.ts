@@ -423,10 +423,11 @@ export function renderMonthlyReportPdfHtml(report: MonthlyReport, firstName: str
   const catRows = report.topCategories.length === 0
     ? `<tr><td colspan="3" class="muted">No tracked spending this month.</td></tr>`
     : report.topCategories.map((c) => {
-        // Only label over/under when the category has a budget — method users
-        // and unbudgeted classic categories have budgetedCents = 0, where
-        // "over budget" would be wrong on every row (see monthly-report.ts).
-        const overUnder = c.budgetedCents > 0
+        // Over/under only for CLASSIC users (showBudgetComparison) with a real
+        // category budget — method users and unbudgeted classic categories have
+        // no meaningful budget on the row (see monthly-report.ts). The flag also
+        // suppresses a stale `budgets` row that outlived a method switch.
+        const overUnder = (report.showBudgetComparison ?? true) && c.budgetedCents > 0
           ? (c.deltaCents > 0 ? `${fmtCents(c.deltaCents)} over budget` : `${fmtCents(-c.deltaCents)} under budget`)
           : "";
         return `<tr>

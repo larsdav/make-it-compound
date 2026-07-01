@@ -40,6 +40,9 @@ interface FullReport {
    *  user was on when the report generated. Absent on legacy reports. */
   methodName?: string | null;
   methodSummary?: string | null;
+  /** Whether category rows may show an over/under-budget verdict (classic users
+   *  only). Absent on legacy reports → treated as true (all legacy = classic). */
+  showBudgetComparison?: boolean;
 }
 
 function fmt(cents: number): string {
@@ -212,6 +215,12 @@ function FullReportBody({ report }: { report: FullReport }) {
           <h3 className="text-xs font-bold text-gray-500 dark:text-ink-50/65 uppercase tracking-wider mb-2">Top Categories</h3>
           <ul className="divide-y divide-stone-100 dark:divide-white/8">
             {report.topCategories.map((c) => {
+              // Over/under-budget verdict only for classic users with a real
+              // per-category budget on this row. Method users (PYF/zero-based/
+              // envelope/…) have no category budgets — show spend alone (matches
+              // the email + PDF templates). `showBudgetComparison` defaults true
+              // for legacy reports, which were all classic-framed.
+              const showDelta = (report.showBudgetComparison ?? true) && c.budgetedCents > 0;
               const delta = c.deltaCents > 0
                 ? `${fmt(c.deltaCents)} over budget`
                 : `${fmt(-c.deltaCents)} under budget`;
@@ -220,7 +229,7 @@ function FullReportBody({ report }: { report: FullReport }) {
                   <span className="text-sm text-brand-black dark:text-ink-50">{c.name}</span>
                   <span className="text-sm text-right">
                     <strong className="text-brand-black dark:text-ink-50">{fmt(c.spentCents)}</strong>
-                    <span className="block text-xs text-gray-400">{delta}</span>
+                    {showDelta && <span className="block text-xs text-gray-400">{delta}</span>}
                   </span>
                 </li>
               );

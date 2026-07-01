@@ -70,6 +70,10 @@ export async function runStaleItemDetector(env: StaleItemEnv): Promise<void> {
          LEFT JOIN subscriptions s ON s.user_id = p.id
          WHERE (p.last_active_at IS NULL OR p.last_active_at < ?)
            AND pi.item_id > ?
+           AND NOT EXISTS (
+             SELECT 1 FROM plaid_orphaned_items poi
+             WHERE poi.plaid_item_id = pi.item_id AND poi.resolved_at IS NULL
+           )
          ORDER BY pi.item_id
          LIMIT ?`,
       )

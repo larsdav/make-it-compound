@@ -35,6 +35,7 @@ function baseReport(overrides: Partial<MonthlyReport> = {}): MonthlyReport {
     method:           null,
     methodName:       null,
     methodSummary:    null,
+    showBudgetComparison: true,
     ...overrides,
   };
 }
@@ -114,5 +115,32 @@ describe("renderMonthlyReportPdfHtml", () => {
     const pdf = renderMonthlyReportPdfHtml(baseReport(), "Dana");
     expect(pdf).toContain("over budget");  // Groceries 60k vs 50k
     expect(pdf).toContain("under budget"); // Dining 30k vs 40k
+  });
+
+  // Regression (2026-07-01): a Pay-Yourself-First user whose STALE classic
+  // `budgets` rows survived the method switch had budgetedCents > 0 on the row,
+  // so the budgetedCents>0 guard alone still leaked "over/under budget" for a
+  // method user (the "Daycare $174 under budget" bug). showBudgetComparison
+  // (false for any active method) must suppress the verdict regardless.
+  it("suppresses over/under for a method user even with stale budget rows", () => {
+    const pyf = baseReport({
+      method: "pay_yourself_first",
+      methodName: "Pay Yourself First",
+      showBudgetComparison: false,
+      topCategories: [
+        { name: "Daycare",   spentCents: 132600, budgetedCents: 150000, deltaCents: -17400 },
+        { name: "Groceries", spentCents: 99700,  budgetedCents: 80000,  deltaCents: 19700 },
+        { name: "Shopping",  spentCents: 86600,  budgetedCents: 0,      deltaCents: 86600 },
+      ],
+    });
+    const pdf = renderMonthlyReportPdfHtml(pyf, "David");
+    expect(pdf).toContain("Daycare");
+    expect(pdf).toContain("$1,326"); // spend still shown
+    expect(pdf).not.toContain("over budget");
+    expect(pdf).not.toContain("under budget");
+
+    const email = renderMonthlyReportHtml({ report: pyf, firstName: "David", siteUrl: "https://makeitcompound.com", unsubToken: "tok" });
+    expect(email).not.toContain("over budget");
+    expect(email).not.toContain("under budget");
   });
 });

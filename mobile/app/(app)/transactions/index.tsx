@@ -244,6 +244,23 @@ export default function TransactionsScreen() {
   );
   const hasFilters = hasServerFilters || Boolean(activeAccountId);
 
+  // 24-month hot window: transactions older than this are archived to R2 and
+  // drop out of the interactive list on BOTH platforms (the list reads the hot
+  // D1 table only — see specs/data-lifecycle-and-retention.md). When the user
+  // sets a date range whose newest bound predates the cutoff, the empty result
+  // is expected — the rows exist in cold storage. Mobile has no export (web-only
+  // non-goal), so we point them to the web app. Mirrors HOT_WINDOW_MONTHS in
+  // src/workers/cron/daily.ts + the web transactions page.
+  const HOT_WINDOW_MONTHS = 24;
+  const rangeIsArchived = useMemo(() => {
+    const upper = appliedRange.to ?? appliedRange.from;
+    if (!upper) return false;
+    const now = new Date();
+    const cutoff = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - HOT_WINDOW_MONTHS, 1))
+      .toISOString().slice(0, 10);
+    return upper < cutoff;
+  }, [appliedRange]);
+
   const categoriesQuery = useQuery({
     queryKey: queryKeys.categories,
     queryFn: api.categories.list,
@@ -682,7 +699,14 @@ export default function TransactionsScreen() {
       ) : txns.isError ? (
         <ErrorState onRetry={() => void txns.refetch()} />
       ) : items.length === 0 ? (
-        hasFilters ? (
+        rangeIsArchived ? (
+          <EmptyState
+            icon="🗄️"
+            title="These transactions are archived"
+            body="Transactions older than 24 months move to long-term storage and aren't shown here. Their monthly totals stay in your reports, and you can download the detail from makeitcompound.com."
+            action={{ label: "Clear Filters", onPress: clearFilters }}
+          />
+        ) : hasFilters ? (
           <EmptyState
             icon="🔍"
             title={debouncedSearch ? `No transactions match "${debouncedSearch}"` : "No transactions match your filters"}

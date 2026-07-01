@@ -14,7 +14,7 @@
 import type { D1Database, Ai, R2Bucket } from "@cloudflare/workers-types";
 import type { MonthlyReportListItem } from "@/schemas/api/responses";
 import { z } from "zod";
-import { getHouseholdReadScope, householdScopeSql, sharedResourceWhere, getHouseholdKey } from "@/lib/household";
+import { getHouseholdReadScope, householdScopeSql, sharedResourceWhere, getHouseholdKey, type HouseholdReadScope } from "@/lib/household";
 import { cashflowExclusionClauseForUsers } from "@/lib/categories/system";
 import { sumHouseholdDeclaredIncomeCents } from "@/lib/income";
 import { resolveGoalCurrentCents } from "@/lib/goals";
@@ -25,6 +25,8 @@ import { aiRunGatewayOpts } from "@/lib/ai/gateway";
 import { getRecurringBillsForUser, recurringMonthlyEquivalentCents } from "@/lib/recurring";
 import { getMethodPageContext, framedMethod, type MethodPageContext } from "@/lib/budget-methods/page-context";
 import { BUDGET_METHODS, BUDGET_METHOD_INFO } from "@/lib/budget-methods/types";
+import { loadHouseholdPretax } from "@/lib/savings/pretax";
+import { savingsRateBasis } from "@/lib/savings-rate";
 
 const MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
 
@@ -70,6 +72,14 @@ export const monthlyReportSchema = z.object({
   method:        z.enum(BUDGET_METHODS).nullable().default(null),
   methodName:    z.string().nullable().default(null),
   methodSummary: z.string().nullable().default(null),
+  /** Whether the "top categories" rows may show an over/under-budget verdict.
+   *  TRUE only for CLASSIC users (no active method) — they alone budget per
+   *  transaction category via the `budgets` table. For every budget METHOD
+   *  (PYF/zero-based/envelope/50-30-20/plan-ahead/custom) the classic `budgets`
+   *  join is meaningless (and often stale after a method switch), so the
+   *  renderers show spend alone. .default(true) so legacy R2 reports (which
+   *  predate this field and were all classic-framed) keep their prior look. */
+  showBudgetComparison: z.boolean().default(true),
 });
 
 export type MonthlyReport = z.infer<typeof monthlyReportSchema>;
@@ -136,6 +146,48 @@ export function methodReportSummary(
   }
 }
 
+/** Household net cents deliberately moved to savings/investing (kind='transfer',
+ *  flow_role 'saving'/'investing') within [from, to). The canonical "money moved
+ *  toward savings" signal — the OUTFLOW leg only (amount_cents > 0), matching
+ *  lib/savings/rate + lib/wealth-building so the report can't drift from them.
+ *  Returns { savingCents, investingCents }; zeros when the user has no such
+ *  categories. */
+async function householdEarmarkedTransfersCents(
+  scope: HouseholdReadScope,
+  from: string,
+  to: string,
+  env: AssembleDeps,
+  ledger: D1Database,
+): Promise<{ savingCents: number; investingCents: number }> {
+  const scCat = householdScopeSql(scope, "user_id");
+  const cats = await env.DB_CORE
+    .prepare(
+      `SELECT id, flow_role FROM categories
+       WHERE ${scCat.whereClause} AND kind = 'transfer' AND flow_role IN ('saving','investing')`,
+    )
+    .bind(...scCat.binds)
+    .all<{ id: string; flow_role: string }>();
+  const rows = cats.results ?? [];
+  if (rows.length === 0) return { savingCents: 0, investingCents: 0 };
+  const roleById = new Map(rows.map((c) => [c.id, c.flow_role]));
+  const scLed = householdScopeSql(scope, "user_id");
+  const ph = rows.map(() => "?").join(",");
+  const sums = await ledger
+    .prepare(
+      `SELECT category_id, SUM(amount_cents) AS net FROM transactions
+       WHERE ${scLed.whereClause} AND date >= ? AND date < ? AND amount_cents > 0 AND category_id IN (${ph})
+       GROUP BY category_id`,
+    )
+    .bind(...scLed.binds, from, to, ...rows.map((c) => c.id))
+    .all<{ category_id: string; net: number }>();
+  let savingCents = 0, investingCents = 0;
+  for (const r of sums.results ?? []) {
+    if (roleById.get(r.category_id) === "investing") investingCents += Math.max(0, r.net);
+    else savingCents += Math.max(0, r.net);
+  }
+  return { savingCents, investingCents };
+}
+
 async function aiOneSentence(ai: Ai, prompt: string, fallback: string, useAi = true): Promise<string> {
   // Activity gate: skip the model entirely for inactive users (the cron
   // passes useAi=false). They still get the report — with the deterministic
@@ -200,7 +252,40 @@ export async function assembleMonthlyReport(
     )
     .bind(...txnSc.binds, from, to, ...xSc.binds).first<{ total: number }>();
   const totalSpentCents = spendRow?.total ?? 0;
-  const totalSavedCents = Math.max(totalIncomeCents - totalSpentCents, 0);
+
+  // ── Saved ──────────────────────────────────────────────────────────────
+  // "Saved" is money the household actually set aside this month, NOT the raw
+  // income − spend residual (which floored to $0 for anyone whose spend exceeds
+  // their declared take-home — e.g. a Pay-Yourself-First saver who moved money
+  // to savings but still spent freely from the rest). We credit the SAME three
+  // things the savings-rate analytics card credits, via the shared basis helper
+  // (lib/savings-rate) so the report can never contradict that surface:
+  //   1. deliberate savings/investing transfers seen in the ledger (earmarked),
+  //   2. pre-tax paycheck buckets declared in settings — 401(k)/match/HSA — that
+  //      never appear as transactions (lib/savings/pretax),
+  //   3. residual post-tax cash surplus not already moved anywhere.
+  // Method-agnostic: every budget method benefits (the naive residual was wrong
+  // for all of them, most visibly PYF). Best-effort — any failure falls back to
+  // the legacy residual so the report still sends.
+  let totalSavedCents = Math.max(totalIncomeCents - totalSpentCents, 0);
+  try {
+    const earmarked = await householdEarmarkedTransfersCents(scope, from, to, env, ledger);
+    const pretax = await loadHouseholdPretax(userId, env as unknown as CompoundEnv);
+    // Cash surplus already INCLUDES the earmarked transfers (transfers are
+    // excluded from spend), so net them out before crediting to avoid double
+    // counting — mirrors grossSavingsBreakdown's cashSaved = surplus − earmarked.
+    const earmarkedTotal = earmarked.savingCents + earmarked.investingCents;
+    const cashSurplus = Math.max(0, totalIncomeCents - totalSpentCents);
+    const basis = savingsRateBasis({
+      takeHomeCents:    totalIncomeCents,
+      cashSavedCents:   Math.max(0, cashSurplus - earmarkedTotal),
+      four01kCents:     pretax.four01kCents,
+      matchCents:       pretax.matchCents,
+      hsaCents:         pretax.hsaCents,
+      earmarkedSavedCents: earmarkedTotal,
+    });
+    totalSavedCents = Math.max(0, basis.savedCents);
+  } catch { /* keep the legacy residual */ }
 
   // Forward-looking "safe to spend this month" for the month the report lands
   // in: declared monthly income minus detected recurring bills (fixed costs),
@@ -357,17 +442,37 @@ export async function assembleMonthlyReport(
     );
   }
 
+  // Classic users (no active method) are the only ones who budget per
+  // transaction category via the `budgets` table, so they're the only ones for
+  // whom "over/under budget" verdicts — and category-budget headline language —
+  // are meaningful. For every budget METHOD the classic join is stale/irrelevant.
+  const showBudgetComparison = reportMethod === null;
+
   // ── AI: headline + next-month preview ─────────────────────────────────
-  const overCats = topCategories.filter((c) => c.deltaCents > 0).map((c) => c.name).join(", ") || "none";
+  // The headline must never invent per-category "budget" wins for a method user
+  // (the 2026-07-01 "You Crushed Your Daycare Budget: $0 Saved" bug — PYF has no
+  // category budgets, and the model was fed spend + a wrongly-$0 saved figure).
+  // Method users get a savings/method frame; classic users keep the budget frame.
+  const savedUsd = Math.round(totalSavedCents / 100);
+  const methodFrame = reportMethod && reportMethod !== "custom"
+    ? ` The reader budgets with the "${BUDGET_METHOD_INFO[reportMethod].name}" method, which does NOT use per-category budgets — do NOT say they beat, crushed, blew, or went over/under any category's "budget".`
+    : "";
   const headline = await aiOneSentence(
     env.AI,
-    `Write ONE punchy email headline (under 90 chars, no preamble, no quotes) summarizing your month, addressing the user in the second person ("you"/"your") — never the third person ("they"/"their"). You had ${biggestWin ? `a win: ${biggestWin.title}.` : "no specific win."} Top spending: ${topCategories[0]?.name ?? "n/a"}. Saved: $${Math.round(totalSavedCents / 100)}.`,
-    `${label} — your month in numbers.`,
+    `Write ONE punchy email headline (under 90 chars, no preamble, no quotes) summarizing your month, addressing the user in the second person ("you"/"your") — never the third person ("they"/"their").${methodFrame} You had ${biggestWin ? `a win: ${biggestWin.title}.` : "no specific win."} Top spending category: ${topCategories[0]?.name ?? "n/a"}. Money saved this month: $${savedUsd}.`,
+    savedUsd > 0 ? `${label} — you saved $${savedUsd.toLocaleString("en-US")}.` : `${label} — your month in numbers.`,
     useAi,
   );
+  // Over-budget category list is only meaningful for classic users; a method
+  // user's preview steers off savings, never a category-budget verdict.
+  const overCats = showBudgetComparison
+    ? (topCategories.filter((c) => c.deltaCents > 0).map((c) => c.name).join(", ") || "none")
+    : "n/a";
   const nextMonthPreview = await aiOneSentence(
     env.AI,
-    `In ONE sentence (no markdown, no preamble), suggest one focus area for your next month, addressing the user in the second person ("you"/"your") — never the third person ("they"/"their"). Over-budget categories were: ${overCats}. Most recent win: ${biggestWin?.title ?? "none"}.`,
+    showBudgetComparison
+      ? `In ONE sentence (no markdown, no preamble), suggest one focus area for your next month, addressing the user in the second person ("you"/"your") — never the third person ("they"/"their"). Over-budget categories were: ${overCats}. Most recent win: ${biggestWin?.title ?? "none"}.`
+      : `In ONE sentence (no markdown, no preamble), suggest one focus area for your next month, addressing the user in the second person ("you"/"your") — never the third person ("they"/"their"). Do NOT reference category budgets or over/under budget. Their top spending was ${topCategories[0]?.name ?? "general spending"} and they saved $${savedUsd} this month. Most recent win: ${biggestWin?.title ?? "none"}.`,
     `Aim to keep your top category 10% under last month — small wins compound.`,
     useAi,
   );
@@ -391,6 +496,7 @@ export async function assembleMonthlyReport(
     method:        reportMethod,
     methodName:    reportMethod ? BUDGET_METHOD_INFO[reportMethod].name : null,
     methodSummary: methodCtx ? methodReportSummary(methodCtx, { totalSavedCents }) : null,
+    showBudgetComparison,
   };
 }
 

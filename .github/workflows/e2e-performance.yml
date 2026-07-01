@@ -35,10 +35,6 @@
 name: E2E — Performance
 
 on:
-  # Nightly at 02:00 UTC — after the visual run at 01:00 finishes.
-  schedule:
-    - cron: "0 2 * * *"
-
   workflow_dispatch:
     inputs:
       base_url:

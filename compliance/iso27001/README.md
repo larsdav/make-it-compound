@@ -3,8 +3,10 @@
 **Organization:** Make It Compound ("Compound")
 **ISMS Owner:** David Larsen (Founder / Security Lead)
 **Standard:** ISO/IEC 27001:2022 (Annex A, 93 controls, 2022 revision)
-**Created:** 2026-06-29
-**Status:** Pre-certification — ISMS documentation set under construction.
+**Created:** 2026-06-29 | **Doc set completed:** 2026-07-01
+**Status:** Pre-certification — full ISMS documentation set authored; conformity
+evidence-over-time (access review, DR test, vendor review, awareness attestation)
+in progress (see the corrective-actions log).
 
 ---
 
@@ -47,12 +49,12 @@ when it does not.
 | 05 | [Data Classification Scheme](05-data-classification.md) | A.5.12 / A.5.13 | ✅ |
 | 06 | [Records of Processing Activities (RoPA) & Privacy](06-records-of-processing-activities.md) | A.5.34 | ✅ |
 | 07 | [Supplier / Sub-processor Security Register](07-supplier-security-register.md) | A.5.19–A.5.23 | ✅ |
-| 08 | [Access Control Policy & Privileged Access Review](08-access-control-policy.md) | A.5.15–A.5.18 / A.8.2–A.8.5 | ✅ |
+| 08 | [Access Control Policy & Privileged Access Review](08-access-control-policy.md) | A.5.15–A.5.18 / A.8.2–A.8.5 | ◑ (access-review log pending) |
 | 09 | [Cryptography & Key Management Policy](09-cryptography-key-management-policy.md) | A.8.24 | ✅ |
 | 10 | [Secure Development & Change Management](10-secure-development-and-change-management.md) | A.8.25–A.8.32 | ✅ |
-| 11 | [Vulnerability & Patch Management Policy](11-vulnerability-management-policy.md) | A.8.8 | ✅ |
+| 11 | [Vulnerability & Patch Management Policy](11-vulnerability-management-policy.md) | A.8.8 | ◑ (pen-test pending) |
 | 12 | [Incident Response Plan](12-incident-response-plan.md) | A.5.24–A.5.28 | ✅ (companion to [SECURITY.md](../../SECURITY.md)) |
-| 13 | [Business Continuity & DR Plan](13-business-continuity-and-dr-plan.md) | A.5.29–A.5.30 / A.8.13–A.8.14 | ✅ (companion to [RUNBOOK.md](../../RUNBOOK.md) §7) |
+| 13 | [Business Continuity & DR Plan](13-business-continuity-and-dr-plan.md) | A.5.29–A.5.30 / A.8.13–A.8.14 | ◑ (restore test pending; companion to [RUNBOOK.md](../../RUNBOOK.md) §7) |
 | 14 | [Logging, Monitoring & Audit Policy](14-logging-monitoring-audit-policy.md) | A.8.15–A.8.16 | ✅ |
 | 15 | [Threat Models](15-threat-models.md) | A.5.8 / A.8.25–A.8.27 | ✅ |
 
@@ -68,6 +70,20 @@ when it does not.
 | DR / Backup-restore test log | A.8.13 | [registers/dr-test-log.md](registers/dr-test-log.md) |
 | Key-rotation log | A.8.24 | [registers/key-rotation-log.md](registers/key-rotation-log.md) |
 | Vendor review log | A.5.22 | [07-supplier-security-register.md](07-supplier-security-register.md) §Review log |
+
+> **Register status (2026-07-01):** the corrective-actions, internal-audit, and
+> management-review registers have their first entries. The **access-review**,
+> **DR-test**, and **key-rotation** registers are created with the procedure
+> defined but the **first cycle pending** (tracked as CA-06 in the corrective-
+> actions log) — this is the honest pre-certification state, not a claim they
+> have run.
+
+## Related: SOC 2
+
+SOC 2 shares ~80% of these controls. Rather than duplicate them, the SOC 2
+readiness pack ([../soc2/](../soc2/)) maps the Trust Services Criteria
+(CC1–CC9, A1, C1) to the **same evidence** documented here — see
+[../soc2/02-trust-services-criteria-matrix.md](../soc2/02-trust-services-criteria-matrix.md).
 
 ---
 
