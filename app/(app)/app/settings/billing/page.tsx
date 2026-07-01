@@ -13,6 +13,8 @@ import { ResumeSubscriptionButton } from "./CancelSubscriptionFlow";
 import { AnnualUpsellBanner } from "@/components/app/AnnualUpsellBanner";
 import { getUserHousehold, getHouseholdMembers } from "@/lib/household";
 import { getSponsorshipForClient } from "@/lib/coach/sponsorship";
+import { dbListClientInvoices } from "@/lib/mutations/coach-payments";
+import ClientInvoicesCard from "./ClientInvoicesCard";
 import Alert from "@/components/ui/Alert";
 import Card from "@/components/ui/Card";
 
@@ -46,7 +48,7 @@ export default async function BillingPage({
   if (!user) redirect("/login");
 
   const env = await getEnvAsync();
-  const [sub, annualDismissed, bundling, householdProfile, sponsorship] = await Promise.all([
+  const [sub, annualDismissed, bundling, householdProfile, sponsorship, invoices] = await Promise.all([
     env.DB_CORE
       .prepare(
         `SELECT plan, plan_tier, status, trial_ends_at, current_period_ends_at, billing_customer_ref,
@@ -73,6 +75,7 @@ export default async function BillingPage({
       .first<{ household_id: string | null; household_role: string | null; preferred_timezone: string | null }>()
       .catch(() => null),
     getSponsorshipForClient(user.id).catch(() => null),
+    dbListClientInvoices(user.id).catch(() => []),
   ]);
 
   // Pin billing dates to the user's timezone so they match the trial-ending /
@@ -126,6 +129,8 @@ export default async function BillingPage({
             .
           </p>
         </div>
+
+        <ClientInvoicesCard invoices={invoices} />
       </div>
     );
   }
@@ -158,6 +163,8 @@ export default async function BillingPage({
             14 days and can subscribe individually any time.
           </p>
         </Card>
+
+        <ClientInvoicesCard invoices={invoices} />
       </div>
     );
   }
@@ -235,6 +242,8 @@ export default async function BillingPage({
             .
           </p>
         </div>
+
+        <ClientInvoicesCard invoices={invoices} />
       </div>
     );
   }
@@ -429,7 +438,7 @@ export default async function BillingPage({
           <>
             <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-3">Manage Billing</h2>
             <p className="text-sm text-gray-500 dark:text-ink-50/65 mb-5 leading-relaxed">
-              Open the billing portal to update your payment method or view invoices.
+              Open the billing portal to update your payment method or view your Compound subscription invoices.
             </p>
             <BillingPortalButton />
             {/* In-place plan switch (monthly↔annual). The portal can't switch
@@ -463,6 +472,8 @@ export default async function BillingPage({
           </>
         )}
       </Card>
+
+      <ClientInvoicesCard invoices={invoices} />
     </div>
   );
 }

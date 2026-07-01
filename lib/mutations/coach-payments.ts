@@ -426,7 +426,7 @@ export async function dbSendCoachInvoice(
     type:     "coach_invoice",
     title:    `Invoice from ${row.coach_name ?? "your coach"}`,
     body:     `${formatMoney(row.amount_cents, row.currency)}${row.memo ? ` — ${row.memo}` : ""}`,
-    actionUrl: `/app/settings/subscription`,
+    actionUrl: `/app/settings/billing`,
   }).catch((e) => log.error("invoice_notify_failed", { invoiceId, err: e }));
 
   return { ok: true, data: toInvoice(row) };
@@ -520,22 +520,29 @@ export async function dbVoidCoachInvoice(
 
 // ── Reads ────────────────────────────────────────────────────────────────────
 
-/** All invoices for a coach (dashboard), newest first, with client names. */
-export async function dbListCoachInvoices(coachId: string): Promise<CoachInvoiceResponse[]> {
+/**
+ * A coach's invoices (dashboard), newest first, with client names. Pass
+ * `clientUserId` to scope to one client (the client-detail "Outstanding" card).
+ */
+export async function dbListCoachInvoices(
+  coachId: string,
+  clientUserId?: string,
+): Promise<CoachInvoiceResponse[]> {
   const env = await getEnvAsync();
-  const { results } = await env.DB_CORE
-    .prepare(
-      `SELECT ${INVOICE_COLS.split(", ").map((c) => `i.${c}`).join(", ")},
-              cp.display_name AS coach_name,
-              p.full_name     AS client_name
-         FROM coach_invoices i
-         LEFT JOIN coach_profiles cp ON cp.id = i.coach_id
-         LEFT JOIN profiles p        ON p.id  = i.client_user_id
-        WHERE i.coach_id = ?
-        ORDER BY i.created_at DESC`,
-    )
-    .bind(coachId)
-    .all<InvoiceRow>();
+  const cols = INVOICE_COLS.split(", ").map((c) => `i.${c}`).join(", ");
+  const clientClause = clientUserId ? " AND i.client_user_id = ?" : "";
+  const stmt = env.DB_CORE.prepare(
+    `SELECT ${cols},
+            cp.display_name AS coach_name,
+            p.full_name     AS client_name
+       FROM coach_invoices i
+       LEFT JOIN coach_profiles cp ON cp.id = i.coach_id
+       LEFT JOIN profiles p        ON p.id  = i.client_user_id
+      WHERE i.coach_id = ?${clientClause}
+      ORDER BY i.created_at DESC`,
+  );
+  const bound = clientUserId ? stmt.bind(coachId, clientUserId) : stmt.bind(coachId);
+  const { results } = await bound.all<InvoiceRow>();
   return (results ?? []).map(toInvoice);
 }
 

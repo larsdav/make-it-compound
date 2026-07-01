@@ -292,7 +292,7 @@ export interface CoachInvoiceEmailInput {
  * is keyed on the invoice id so a resend on the same day dedupes.
  */
 export async function sendCoachInvoiceEmail(input: CoachInvoiceEmailInput): Promise<void> {
-  const payUrl = input.payLinkUrl?.trim() || `${SITE_URL}/app/settings/subscription`;
+  const payUrl = input.payLinkUrl?.trim() || `${SITE_URL}/app/settings/billing`;
   const memoHtml = input.memo?.trim()
     ? `<p style="margin:0 0 22px;font-size:15px;color:#5B7567;line-height:1.65">${escapeHtml(input.memo.trim())}</p>`
     : "";

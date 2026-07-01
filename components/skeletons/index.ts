@@ -40,6 +40,7 @@ export { CoachSettingsSkeleton } from "./screens/CoachSettingsSkeleton";
 export { CoachMethodologySkeleton } from "./screens/CoachMethodologySkeleton";
 export { CustomTemplateBuilderSkeleton } from "./screens/CustomTemplateBuilderSkeleton";
 export { CoachInviteSkeleton } from "./screens/CoachInviteSkeleton";
+export { CoachPaymentsSkeleton } from "./screens/CoachPaymentsSkeleton";
 export { ClientDetailSkeleton } from "./screens/ClientDetailSkeleton";
 export { CoachInsightsSkeleton } from "./screens/CoachInsightsSkeleton";
 export { CoachOutreachSkeleton } from "./screens/CoachOutreachSkeleton";
