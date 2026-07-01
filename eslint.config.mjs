@@ -123,6 +123,7 @@ const eslintConfig = defineConfig([
     // Supabase Edge Functions are Deno code, not Node — checked by `deno
     // check` at deploy time. Skip in the Node ESLint pipeline.
     "supabase/functions/**",
+    ".design-sync/**",        // Design-sync build tooling — not app code
   ]),
 ]);
 

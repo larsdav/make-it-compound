@@ -1,1 +1,2 @@
+export PATH="$HOME/.var/app/com.vscodium.codium/config/nvm/versions/node/v22.23.1/bin:$PATH"
 npx lint-staged

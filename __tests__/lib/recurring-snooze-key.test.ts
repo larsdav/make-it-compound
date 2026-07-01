@@ -154,8 +154,8 @@ function annualStream(merchantName: string): StreamRow {
     pfc_primary: null,
     pfc_detailed: null,
     merchant_entity_id: null,
-    first_date: dateMonthsAgo(18),
-    last_date: dateMonthsAgo(18),
+    first_date: dateMonthsAgo(20),
+    last_date: dateMonthsAgo(20),
   };
 }
 

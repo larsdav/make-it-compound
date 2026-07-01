@@ -907,7 +907,7 @@ export async function computeAllRecurring(
       const expectedGapDays = frequencyDays ?? Math.max(frequencyMonths, 1) * 30;
       const snoozedUntil = overrides.staleSnoozedUntilByMerchant.get(data.normalizedKey);
       const todayIso = now.toISOString().slice(0, 10);
-      const stale = daysSinceLast > expectedGapDays * 1.5
+      const stale = daysSinceLast >= expectedGapDays * 1.5
         && !(snoozedUntil && snoozedUntil > todayIso);
 
       // Price-hike detection: compare latest month's avg against the
@@ -1123,7 +1123,7 @@ async function enrichBillsWithPlaidStreams(
       ? Math.floor((now.getTime() - lastDateMs) / 86_400_000)
       : 0;
     const expectedGapDays = frequencyDays ?? Math.max(frequencyMonths, 1) * 30;
-    const stale = daysSinceLast > expectedGapDays * 1.5
+    const stale = daysSinceLast >= expectedGapDays * 1.5
       && !isStaleSnoozed(streamDisplayName(stream));
 
     enriched.push({
