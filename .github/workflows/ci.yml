@@ -164,7 +164,7 @@ jobs:
             exit 1
           fi
       - name: Scan for committed secrets (gitleaks)
-        uses: gitleaks/gitleaks-action@v2
+        uses: gitleaks/gitleaks-action@v3
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # Personal repos need nothing extra. GitHub *organization* repos
