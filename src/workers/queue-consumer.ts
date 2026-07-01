@@ -436,6 +436,25 @@ const consumerWorker = {
             log.error("reconcile_seats_failed", { status: res.status, body: await res.text() });
           }
         })()));
+
+        // Daily — generate coach recurring-retainer invoices (v1 track-only):
+        // for each active (coach, client, recurring service) series that's due
+        // an interval, clone the next `sent` invoice + fire the reminder. Runs
+        // on the MAIN worker (the generator uses getEnvAsync + notify/email);
+        // idempotent by construction. Same service-binding pattern as above.
+        ctx.waitUntil(withSentryFlush((async () => {
+          if (!env.MAIN_APP || !env.JOBS_TRIGGER_SECRET) {
+            log.warn("recurring_invoices_skipped", { reason: "missing MAIN_APP or JOBS_TRIGGER_SECRET" });
+            return;
+          }
+          const res = await env.MAIN_APP.fetch("https://make-it-compound/api/jobs/recurring-invoices", {
+            method:  "POST",
+            headers: { Authorization: `Bearer ${env.JOBS_TRIGGER_SECRET}` },
+          });
+          if (!res.ok) {
+            log.error("recurring_invoices_failed", { status: res.status, body: await res.text() });
+          }
+        })()));
         return;
       }
       case "*/5 * * * *":

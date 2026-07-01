@@ -301,6 +301,27 @@ collect + "paid" visibility beside the client's finances is the wedge.
 - **Revised estimate: ~4–5 wks** (down from 6–7 — the processor + webhook chunks
   drop out; a small recurring-generator chunk is added).
 
+### Recurring-series model (BUILT — lib/coach/payments-recurring.ts)
+
+There is no separate "enrollment" table. A recurring SERIES is identified by the
+`(coach_id, client_user_id, service_id)` triple and **seeded** when a coach
+issues the first invoice from a `recurring` service to a client (normal issue
+flow). The daily generator (`/api/jobs/recurring-invoices`, MAIN worker, invoked
+from the consumer's 09:00 cron over `MAIN_APP`) then continues the chain:
+
+- **Anchor = the latest invoice's `issued_at`** per triple (SQLite `MAX()`
+  bare-column selection). Due when `last_issued_at + interval ≤ now`. Cloning the
+  next invoice stamps a fresh `issued_at`, resetting the window — so the run is
+  **idempotent** (a second same-day run sees the new invoice as "last" and does
+  nothing). No `next_run_at` column.
+- Each new invoice **re-snapshots price/currency from the live service** at
+  generation time (a mid-series price change takes effect on the next cycle);
+  memo + pay link carry forward from the prior invoice.
+- A series **STOPS** when: the service is archived (the coach's "end retainer"
+  control), the coach↔client connection is no longer active, or the latest
+  invoice was **voided** (explicit pause). All checked per run.
+- Bounded `SERIES_CAP = 500` per run.
+
 ---
 
 ## 9. Rough build estimate (v1 — track-only, no processor)
