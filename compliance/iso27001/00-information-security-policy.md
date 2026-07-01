@@ -89,7 +89,11 @@ Measurable objectives, reviewed at each management review:
    [03-risk-assessment-and-treatment.md](03-risk-assessment-and-treatment.md).
 9. **Vendors are assessed.** Sub-processors handling customer data are reviewed
    for security posture and bound by a DPA. See
-   [07-supplier-security-register.md](07-supplier-security-register.md).
+   [07-supplier-security-register.md](07-supplier-security-register.md) and its
+   SOC 2 companion, the
+   [Vendor Risk Register](../soc2/03-vendor-risk-register.md) (data-flow
+   direction, cited trust pages, sub-processor chains, offboarding handling, and
+   the vendor gaps/action items).
 10. **Report security issues.** Internal and external parties report to
     `security@makeitcompound.com`; triage follows [SECURITY.md](../../SECURITY.md) §1.
 

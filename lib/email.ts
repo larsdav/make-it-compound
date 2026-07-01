@@ -272,6 +272,51 @@ export async function sendInviteEmail(
   });
 }
 
+// ── Coach payments (invoicing — v1 track-only) ───────────────────────────────
+
+export interface CoachInvoiceEmailInput {
+  to: string;
+  coachName: string;
+  /** Pre-formatted amount, e.g. "$120.00". */
+  amount: string;
+  memo?: string | null;
+  /** The coach's own out-of-band collection link (PayPal/Venmo/etc.). */
+  payLinkUrl?: string | null;
+  invoiceId: string;
+}
+
+/**
+ * Notify a client that their coach has issued an invoice. v1 is TRACK-ONLY:
+ * Compound does NOT collect the money — the CTA points at the coach's own
+ * payment link when present, else the client's in-app invoice view. Idempotency
+ * is keyed on the invoice id so a resend on the same day dedupes.
+ */
+export async function sendCoachInvoiceEmail(input: CoachInvoiceEmailInput): Promise<void> {
+  const payUrl = input.payLinkUrl?.trim() || `${SITE_URL}/app/settings/subscription`;
+  const memoHtml = input.memo?.trim()
+    ? `<p style="margin:0 0 22px;font-size:15px;color:#5B7567;line-height:1.65">${escapeHtml(input.memo.trim())}</p>`
+    : "";
+
+  await trackedSend({
+    to: input.to,
+    subject: `${escapeHtml(input.coachName)} sent you an invoice`,
+    idempotencyKey: `coach-invoice/${input.invoiceId}/${new Date().toISOString().slice(0, 10)}`,
+    html: emailChrome(
+      `<h1 style="margin:0 0 14px;font-size:22px;font-weight:700;color:#11281F;letter-spacing:-0.3px">New invoice</h1>
+      <p style="margin:0 0 8px;font-size:15px;color:#5B7567;line-height:1.65">
+        ${escapeHtml(input.coachName)} has sent you an invoice for
+      </p>
+      <p style="margin:0 0 22px;font-size:30px;font-weight:700;color:#11281F">${escapeHtml(input.amount)}</p>
+      ${memoHtml}
+      <div style="text-align:center">${emailBtn(payUrl, "View &amp; pay →", "gold")}</div>
+      <p style="margin:26px 0 0;font-size:12px;color:#A8B5AF;line-height:1.6">
+        Payment is collected by your coach directly. If you have questions about
+        this invoice, reply to your coach in the app.
+      </p>`,
+    ),
+  });
+}
+
 // ── Account-lifecycle emails ─────────────────────────────────────────────────
 
 /**

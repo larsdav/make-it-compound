@@ -1880,20 +1880,27 @@ config, not coach structure).
 ## 2026-06-12 — Pending mobile work (deferred with rationale)
 
 The 2026-06-12 web changes shipped with their REST mirrors + mobile API
-methods, but two SCREENS are deferred to the next mobile session:
+methods. The two screens that were deferred are now **SHIPPED (2026-07-01)**:
 
-1. **Homework (coach_assignments).** `api.assignments.*` (client) and
-   `api.coach.getAssignments/createAssignment/updateAssignment/
-   dismissAssignment` (coach) + `queryKeys.myAssignments` /
-   `queryKeys.coach.clients.assignments` are wired; build (a) a client
-   "Homework" card mirroring web `components/app/HomeworkCard.tsx` (toggle
-   done, response note, body expand) and (b) a coach compose/list section
-   mirroring `components/coach/AssignmentsPanel.tsx`. Deferred only for
-   session-scope; no design blockers.
-2. **Live session mode (SessionRoom).** Client "follow the coach's view"
-   join — see specs/coach-platform.md §Session mode. Coach side stays
-   web-only by design (drives from the desktop during a call); the client
-   join-and-follow is mobile-relevant. Deferred until the web v1 stabilizes.
+1. **Homework (coach_assignments) — SHIPPED 2026-07-01.**
+   Client-side `HomeworkCard` built at
+   `mobile/components/HomeworkCard.tsx` — expandable assignments with
+   done/open toggle (checkbox), body text, and a response note textarea.
+   Mounted on the consumer dashboard (`(app)/index.tsx`) below
+   `CoachTasksCard`. Uses `api.assignments.*` + `queryKeys.myAssignments`.
+   Coach compose/list side remains web-only by design (practice-management
+   workflow, desktop-first).
+2. **Live session mode — client side SHIPPED 2026-07-01.**
+   `useSessionFollow` hook (`mobile/hooks/useSessionFollow.ts`) listens for
+   `SESSION_NAV_EVENT` emitted by the extended `useRealtime` hook (which now
+   handles `session_nav` DO messages via `DeviceEventEmitter`). First push
+   shows a toast with a "Follow" action (20s auto-dismiss); subsequent pushes
+   navigate immediately. Path validation maps the web `/app/*` allowlist to
+   mobile expo-router hrefs — only safe product screens, never
+   settings/billing/security. Mounted in `(app)/_layout.tsx` with the same
+   `session + gate=allow + !isCoach` guard as the realtime socket. `Toast`
+   extended to support an optional `action` prop (longer auto-dismiss for
+   action toasts).
 
 Already mirrored (no work needed): sponsored seats (coach toggle + client
 "covered by your coach" notice), password sign-in (login screen + Security

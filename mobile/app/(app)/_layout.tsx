@@ -4,6 +4,7 @@ import { Redirect, Tabs, router } from "expo-router";
 import { useSession } from "../../hooks/useSession";
 import { useCurrentUser } from "../../hooks/useCurrentUser";
 import { useRealtime } from "../../hooks/useRealtime";
+import { useSessionFollow } from "../../hooks/useSessionFollow";
 import { useAuthStore } from "../../stores/auth";
 import { performPushTap, pushNotificationType, registerForPushNotifications } from "../../lib/push";
 import { trackEvent } from "../../lib/analytics";
@@ -129,6 +130,9 @@ export default function AppLayout() {
 
   // Live invalidation socket (NotificationHub DO) — foreground only.
   useRealtime(Boolean(session) && gate === "allow");
+
+  // Live session mode: receive coach screen-push events and navigate the client.
+  useSessionFollow(Boolean(session) && gate === "allow" && !isCoach);
 
   if (!isInitialized) return null; // splash screen holds during init
   if (!session) return <Redirect href="/(auth)" />;

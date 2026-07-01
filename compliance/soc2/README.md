@@ -20,6 +20,7 @@ re-document the controls — it maps the **Trust Services Criteria (TSC)** to th
 | [README.md](README.md) | This index. |
 | [01-system-description.md](01-system-description.md) | The "system description" a SOC 2 report requires (services, boundaries, components, sub-service orgs). |
 | [02-trust-services-criteria-matrix.md](02-trust-services-criteria-matrix.md) | Every applicable TSC criterion → control → evidence, cross-referenced to the ISO SoA. |
+| [03-vendor-risk-register.md](03-vendor-risk-register.md) | Vendor risk register (CC9.2) — one row per third party touching Compound data: data accessed, flow direction, sensitivity tier, cited compliance posture, DPA status, sub-processors, offboarding, plus a gaps/action-items section. Companion to [ISMS-07](../iso27001/07-supplier-security-register.md). |
 
 ## Scope of criteria
 

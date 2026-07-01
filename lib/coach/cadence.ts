@@ -52,6 +52,51 @@ export async function getCadence(coachId: string, clientId: string): Promise<Cad
   return row ? mapRow(row) : null;
 }
 
+/**
+ * Set ONLY the next-session pointer for a (coach, client) pair, preserving the
+ * coach's chosen `cadence`. Used by booking ingest (`/api/coach/booking-ingest`)
+ * so a client-triggered booking never rewrites the coach's cadence setting.
+ *
+ * If no cadence row exists yet, one is created with cadence `'off'` (the coach
+ * hasn't set a recurring cadence, but we still record the upcoming session so
+ * the pre-session brief cron can pick it up).
+ */
+export type BookingSource = "coach_manual" | "calendly_embed" | "calcom_embed";
+
+export async function setNextSessionOnly(input: {
+  coachId:        string;
+  clientId:       string;
+  nextSessionAt:  string;
+  /** Provenance stamped on `last_booking_source` (migration 0113). */
+  bookingSource?: BookingSource;
+}): Promise<{ ok: boolean; error?: string }> {
+  const t = Date.parse(input.nextSessionAt);
+  if (Number.isNaN(t)) return { ok: false, error: "next_session_at must be ISO-8601" };
+  const env = await getEnvAsync();
+  // On conflict, touch ONLY next_session_at (+ provenance) — leave `cadence`
+  // untouched. On first insert, default cadence to 'off' (no recurring
+  // schedule set yet).
+  await env.DB_SESSIONS
+    .prepare(
+      `INSERT INTO coach_meeting_cadences
+         (id, coach_id, client_id, cadence, next_session_at, last_booking_source)
+       VALUES (?, ?, ?, 'off', ?, ?)
+       ON CONFLICT(coach_id, client_id) DO UPDATE SET
+         next_session_at     = excluded.next_session_at,
+         last_booking_source = excluded.last_booking_source,
+         updated_at          = strftime('%Y-%m-%dT%H:%M:%fZ','now')`,
+    )
+    .bind(
+      crypto.randomUUID(),
+      input.coachId,
+      input.clientId,
+      input.nextSessionAt,
+      input.bookingSource ?? null,
+    )
+    .run();
+  return { ok: true };
+}
+
 export async function upsertCadence(input: {
   coachId:       string;
   clientId:      string;

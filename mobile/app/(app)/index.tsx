@@ -16,6 +16,7 @@ import { Screen } from "@/components/layout/Screen";
 import { DashboardSkeleton } from "@/components/skeletons";
 import { WeeklyPulse } from "@/components/WeeklyPulse";
 import { CoachTasksCard } from "@/components/CoachTasksCard";
+import { HomeworkCard } from "@/components/HomeworkCard";
 import { MethodSection } from "@/components/method-dashboard";
 import {
   Button,
@@ -555,6 +556,9 @@ export default function DashboardScreen() {
 
         {/* Coach-assigned action items + goal proposals (renders nothing without a coach) */}
         <CoachTasksCard />
+
+        {/* Coach-assigned homework (renders nothing without open assignments) */}
+        <HomeworkCard />
 
         {/* Spending insights — only when the server found something to say */}
         {(insightsQuery.data?.insights.length ?? 0) > 0 ? (

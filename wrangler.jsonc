@@ -248,6 +248,7 @@
 		"RESEND_TOPIC_NEWSLETTER_ID": "886f4ce2-6d85-443b-8388-9dcde8831bc2",
 		"RESEND_TOPIC_PRODUCT_UPDATES_ID": "1a601098-1467-4593-829c-1e17c3edda59",
 		"ENVIRONMENT": "production",
+		"NEXT_PUBLIC_ENVIRONMENT": "production",
 		// Plaid 2026 unit costs (per Plaid dashboard). Drive the admin cost
 		// dashboard + monthly-cost alerts. Per CONNECTED ACCOUNT, not per Item —
 		// see CLAUDE.md "Plaid 2026 pricing" table. Legacy PLAID_COST_PER_ITEM
@@ -482,6 +483,7 @@
 				"CONSUMER_WORKER_URL": "https://dev.consumer.makeitcompound.com",
 					"VAPID_PUBLIC_KEY": "BB_tvQ1h4ZEwTEmmcaaieQMhDowqGk_R-fX1gXlWIw4kbmf99OkQXUH6KJZMSBTAzukXvIM4VUd3zzp-pfeawIw",
 				"ENVIRONMENT": "development",
+				"NEXT_PUBLIC_ENVIRONMENT": "development",
 				"PLAID_ENV": "sandbox",
 				// Off in dev for the same reason — sandbox investment data is
 				// fake + we don't want billable calls.

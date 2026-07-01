@@ -137,6 +137,10 @@ CREATE TABLE IF NOT EXISTS coach_meeting_cadences (
                        CHECK (cadence IN ('weekly','biweekly','monthly','quarterly','off')),
   next_session_at    TEXT,
   last_brief_sent_at TEXT,
+  -- Provenance of next_session_at: 'coach_manual' | 'calendly_embed' |
+  -- 'calcom_embed' (NULL = never set / pre-0113). Set by booking ingest so an
+  -- embed-driven pointer is distinguishable from a manual cadence edit.
+  last_booking_source TEXT,
   created_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   updated_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );

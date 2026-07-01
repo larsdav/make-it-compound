@@ -53,6 +53,10 @@ export type CompoundEvent =
   | "coach_seat_sponsored"
   | "coach_seat_revoked"
   | "coach_seats_lapsed"
+  // Coach payments (invoicing — v1 track-only)
+  | "coach_invoice_issued"
+  | "coach_invoice_paid"
+  | "coach_invoice_voided"
   // Sharing / engagement
   | "share_link_created"
   | "share_link_viewed"

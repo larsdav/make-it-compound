@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { Pressable, Text } from "react-native";
+import { Pressable, Text, View } from "react-native";
 import Animated, { SlideInDown, SlideOutDown } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useColors } from "../../contexts/ThemeContext";
@@ -9,6 +9,8 @@ export type ToastVariant = "success" | "error" | "info";
 export interface ToastOptions {
   message: string;
   variant?: ToastVariant;
+  /** Optional single action rendered as a tappable label beside the message. */
+  action?: { label: string; onPress: () => void };
 }
 
 interface ToastContextValue {
@@ -22,6 +24,8 @@ interface ToastContextValue {
 const ToastContext = createContext<ToastContextValue | null>(null);
 
 const AUTO_DISMISS_MS = 3000;
+/** Toasts with an action stay up longer so the user has time to tap. */
+const AUTO_DISMISS_ACTION_MS = 20_000;
 
 /**
  * The visible toast itself. Rendered once at the app root by ToastProvider AND
@@ -66,9 +70,13 @@ export function ToastOutlet() {
         backgroundColor: variantBg[current.variant ?? "info"],
       }}
     >
-      <Pressable accessibilityRole="alert" onPress={advance} className="px-4 py-3">
+      <Pressable
+        accessibilityRole="alert"
+        onPress={current.action ? undefined : advance}
+        className="flex-row items-center justify-between px-4 py-3"
+      >
         <Text
-          className="font-sans text-sm font-medium"
+          className="flex-1 font-sans text-sm font-medium"
           // `info` sits on the foreground (inverse) surface, so its label
           // must be the background color to stay legible in both themes;
           // success/danger fills always take white.
@@ -76,6 +84,26 @@ export function ToastOutlet() {
         >
           {current.message}
         </Text>
+        {current.action ? (
+          <View className="ml-3">
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
+                current.action!.onPress();
+                advance();
+              }}
+              className="rounded-md px-3 py-1 active:opacity-70"
+              style={{ backgroundColor: "rgba(255,255,255,0.2)" }}
+            >
+              <Text
+                className="font-sans text-sm font-semibold"
+                style={{ color: current.variant === "info" ? colors.background : colors.onPrimary }}
+              >
+                {current.action.label}
+              </Text>
+            </Pressable>
+          </View>
+        ) : null}
       </Pressable>
     </Animated.View>
   );
@@ -94,10 +122,12 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     setCurrent(next);
   }, []);
 
-  // Schedule auto-dismiss whenever a toast becomes visible.
+  // Schedule auto-dismiss whenever a toast becomes visible. Action toasts
+  // stay up longer so the user has time to tap the action.
   useEffect(() => {
     if (!current) return;
-    timer.current = setTimeout(advance, AUTO_DISMISS_MS);
+    const delay = current.action ? AUTO_DISMISS_ACTION_MS : AUTO_DISMISS_MS;
+    timer.current = setTimeout(advance, delay);
     return () => {
       if (timer.current) clearTimeout(timer.current);
     };

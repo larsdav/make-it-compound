@@ -7,6 +7,7 @@ import { r2Url } from "@/lib/r2-public-url";
 import { TRIAL_DAYS } from "@/schemas/domain/subscription";
 import { PRICE_MONTHLY_USD } from "@/app/(main)/_home/pricing-constants";
 import Heading from "@/components/ui/Heading";
+import SchedulerEmbed from "@/components/coach/SchedulerEmbed";
 
 interface Params {
   slug: string;
@@ -155,14 +156,12 @@ export default async function PublicCoachLandingPage({
                 Sign up &amp; connect with {coach.displayName.split(" ")[0]}
               </Link>
               {coach.bookingUrl && (
-                <a
-                  href={coach.bookingUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
+                <SchedulerEmbed
+                  bookingUrl={coach.bookingUrl}
+                  mode="modal"
+                  ctaLabel="Book a free intro call →"
                   className="inline-flex items-center justify-center px-5 py-3 rounded-xl border-2 border-brand-green text-brand-green font-semibold text-sm sm:text-base hover:bg-brand-green/5 min-h-[44px]"
-                >
-                  Book a free intro call →
-                </a>
+                />
               )}
             </div>
           </>
@@ -184,14 +183,12 @@ export default async function PublicCoachLandingPage({
                 Start your free trial
               </Link>
               {coach.bookingUrl && (
-                <a
-                  href={coach.bookingUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
+                <SchedulerEmbed
+                  bookingUrl={coach.bookingUrl}
+                  mode="modal"
+                  ctaLabel={`Contact ${coach.displayName.split(" ")[0]} →`}
                   className="inline-flex items-center justify-center px-5 py-3 rounded-xl border-2 border-brand-green text-brand-green font-semibold text-sm sm:text-base hover:bg-brand-green/5 min-h-[44px]"
-                >
-                  Contact {coach.displayName.split(" ")[0]} →
-                </a>
+                />
               )}
             </div>
           </>

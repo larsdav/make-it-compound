@@ -117,3 +117,26 @@ export const SPONSORSHIP_ERROR_CODES = {
 
 export type SponsorshipErrorCode =
   (typeof SPONSORSHIP_ERROR_CODES)[keyof typeof SPONSORSHIP_ERROR_CODES];
+
+/**
+ * Stable error codes for coach payments (invoicing — v1 track-only).
+ * Mobile branches on these slugs — never rename. See
+ * docs/coach-payments-v1-design.md (→ specs/coach-payments.md when built).
+ */
+export const COACH_PAYMENT_ERROR_CODES = {
+  /** 400 — the target isn't an actively-connected client of this coach. */
+  notConnectedClient: "not_connected_client",
+  /** 409 — invoice references a service that's been archived (soft-deleted). */
+  serviceArchived:    "service_archived",
+  /** 409 — the action requires a draft invoice but it's already sent/paid/void. */
+  invoiceNotDraft:    "invoice_not_draft",
+  /** 409 — mark-paid/void on an invoice that's already in a terminal state. */
+  alreadyPaid:        "already_paid",
+  /** 404 — invoice id not found for this coach. */
+  invoiceNotFound:    "invoice_not_found",
+  /** 400 — a recurring service was missing/!had an interval (validation guard). */
+  invalidRecurring:   "invalid_recurring",
+} as const;
+
+export type CoachPaymentErrorCode =
+  (typeof COACH_PAYMENT_ERROR_CODES)[keyof typeof COACH_PAYMENT_ERROR_CODES];

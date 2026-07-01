@@ -85,6 +85,7 @@ export function androidChannelForType(type: string): string {
     case "monthly_report":
       return "budget-alerts";
     case "coach_message":
+    case "coach_invoice":
     case "coach_connected":
     case "coach_disconnected":
       return "coach-activity";

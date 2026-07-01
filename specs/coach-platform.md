@@ -328,6 +328,37 @@ so web and mobile can't drift).
   (`/api/coach/clients/[clientId]/messages`, `/api/coach/messages`) call the
   same shared helpers; response shapes live in `schemas/api/responses.ts`.
 
+### Booking scheduler (bring-your-own — embed + ingest)
+- A coach stores a personal scheduling link in `coach_profiles.booking_url`
+  (Calendly / Cal.com / anything). We render a KNOWN provider as an in-app
+  **embed** so the client books without leaving Compound; an unrecognized URL
+  degrades to the existing outbound link. There is **no native booking engine
+  and no per-coach OAuth** — deliberately out of scope (see
+  [docs/competitive-matrix.md](../docs/competitive-matrix.md)).
+- **Provider detection is centralized** in `lib/coach/scheduler.ts`
+  (`detectScheduler` / `schedulerContract`) — suffix-anchored host match
+  (`calendly.com`, `*.cal.com`), https-only. Never iframe an `other` origin
+  (CSP blocks it + clickjacking/SSRF risk); it falls back to the link.
+  Rendering lives in `components/coach/SchedulerEmbed.tsx` (modal on the
+  directory/public-profile cards, inline on the connected-coach surface).
+  Calendly needs no CSP change; Cal.com's hosts are allowlisted in `lib/csp.ts`.
+- **Ingest (`POST /api/coach/booking-ingest`)** — when the client completes a
+  booking, the widget's booking-success `postMessage` (origin-guarded) is
+  forwarded to this route, which sets the coach's next-session pointer
+  (`setNextSessionOnly`, preserving `cadence`; stamps `last_booking_source`,
+  migration 0113) and notifies the coach (`notify` `system` type, idempotent
+  `dedupeId`). Shared write path: `lib/mutations/coach-booking-ingest.ts`.
+- **Anti-spoof invariant (mirrors messaging):** the route resolves
+  `(coachId, clientId)` from the caller's own active `coach_connections` row
+  server-side and **NEVER trusts identity from the request body** — the
+  `postMessage` payload is advisory metadata (`provider`, `startTime`) only.
+  Worst case a forged message moves the forger's OWN next-session pointer.
+  `startTime` is sanity-bounded (not past, ≤ ~12 months out); a missing/invalid
+  time skips the pointer write but still notifies (no regression vs. today).
+- **Parity:** the ingest route is a plain REST mirror (mobile-ready); the RN
+  WebView embed that forwards the widget event is a tracked follow-up in
+  [mobile/docs/web-parity-gaps.md](../mobile/docs/web-parity-gaps.md).
+
 ## Coach route gating cheat-sheet
 
 | Route | Auth | Role | `coach_profiles` approved | `coach_subscriptions` active |

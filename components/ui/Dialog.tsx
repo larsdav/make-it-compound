@@ -4,12 +4,15 @@ import { useEffect, useId, useRef } from "react";
 import { createPortal } from "react-dom";
 import type { ReactNode } from "react";
 
-type Size = "sm" | "md" | "lg";
+type Size = "sm" | "md" | "lg" | "xl";
 
 const SIZE: Record<Size, string> = {
   sm: "max-w-sm",
   md: "max-w-md",
   lg: "max-w-lg",
+  // xl — wide enough to host an embedded third-party scheduler widget
+  // (Calendly/Cal.com inline embeds want ~min 620px to render their month grid).
+  xl: "max-w-2xl",
 };
 
 interface DialogProps {

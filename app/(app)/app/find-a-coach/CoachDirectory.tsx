@@ -11,6 +11,7 @@ import Image from "next/image";
 import Link from "next/link";
 import Button from "@/components/ui/Button";
 import Card from "@/components/ui/Card";
+import SchedulerEmbed from "@/components/coach/SchedulerEmbed";
 
 interface Coach {
   id:          string;
@@ -123,14 +124,7 @@ export default function CoachDirectory({
               </p>
             )}
             {c.bookingUrl ? (
-              <a
-                href={c.bookingUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-block w-full text-center px-4 py-2 bg-brand-green dark:bg-pine-deep text-white rounded-xl text-sm font-semibold hover:bg-brand-green/90 transition-colors"
-              >
-                Book a Free Intro Call →
-              </a>
+              <SchedulerEmbed bookingUrl={c.bookingUrl} mode="modal" />
             ) : (
               <Link
                 href="/contact"

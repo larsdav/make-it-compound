@@ -92,3 +92,21 @@ export {
   dbMarkThreadRead,
 } from "./coach-messages";
 export type { SendCoachMessageInput, SendCoachMessageResult } from "./coach-messages";
+
+export {
+  dbSaveCoachService,
+  dbListCoachServices,
+  dbArchiveCoachService,
+  dbIssueCoachInvoice,
+  dbSendCoachInvoice,
+  dbMarkInvoicePaid,
+  dbVoidCoachInvoice,
+  dbListCoachInvoices,
+  dbGetClientInvoice,
+  dbListClientInvoices,
+} from "./coach-payments";
+export type {
+  CoachPaymentResult,
+  SaveCoachServiceInput,
+  IssueCoachInvoiceInput,
+} from "./coach-payments";

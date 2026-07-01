@@ -87,7 +87,7 @@ pending · `⚠ GAP`.
 | # | Criterion | Control / evidence | ISO ref | Status |
 |---|---|---|---|---|
 | CC9.1 | Mitigate business-disruption risk | DR/BC plan; redundancy; kill-switches | [13](../iso27001/13-business-continuity-and-dr-plan.md) | ◑ |
-| CC9.2 | Manage vendor/partner risk | Supplier register + DPAs + annual review | [07](../iso27001/07-supplier-security-register.md) | ◑ (review log pending) |
+| CC9.2 | Manage vendor/partner risk | Supplier register + vendor risk register + DPAs + annual review | [07](../iso27001/07-supplier-security-register.md), [SOC2-03](03-vendor-risk-register.md) | ◑ (register done; review log + G-1…G-10 pending) |
 
 ---
 

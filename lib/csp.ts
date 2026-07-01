@@ -71,6 +71,10 @@ export function buildCsp(nonce?: string): string {
       "https://static.cloudflare.com",
       "https://static.cloudflareinsights.com",
       "https://assets.calendly.com",
+      // Cal.com embed loader (app.cal.com/embed/embed.js) — the coach
+      // booking scheduler alternative to Calendly. See components/coach/
+      // SchedulerEmbed.tsx. Nonced under strict-dynamic; host is the fallback.
+      "https://app.cal.com",
     ],
     // Tailwind + Next critical CSS + Paddle.js injected overlay styles.
     "style-src": ["'self'", "'unsafe-inline'", "https://*.paddle.com"],
@@ -119,6 +123,9 @@ export function buildCsp(nonce?: string): string {
       consumerWss,
       "https://cloudflareinsights.com",
       "https://calendly.com",
+      // Cal.com embed → its API/asset origins (booking scheduler embed).
+      "https://app.cal.com",
+      "https://cal.com",
       // Cloudflare Access fronts /admin. When the Access session lapses, Access
       // answers RSC fetches (/admin?_rsc=...) with a 302 to its login host
       // instead of serving the route. Without this, connect-src blocks that
@@ -132,6 +139,8 @@ export function buildCsp(nonce?: string): string {
       "https://link.plaid.com",
       "https://hosted.plaid.com",
       "https://calendly.com",
+      // Cal.com booking embed iframe (app.cal.com).
+      "https://app.cal.com",
       // Paddle checkout overlay iframe (buy.paddle.com / sandbox-buy.paddle.com).
       "https://*.paddle.com",
     ],

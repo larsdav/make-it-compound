@@ -83,6 +83,7 @@ export function beforeSend(event: ErrorEvent, _hint: EventHint): ErrorEvent | nu
 
 export const sharedSentryOptions = {
   dsn: process.env.NEXT_PUBLIC_SENTRY_DSN ?? "",
+  environment: process.env.NEXT_PUBLIC_ENVIRONMENT ?? "production",
 
   // Drop known-noise errors before they count against the event quota.
   // `isAbsoluteUrl is not a function` is a documented Next.js 16.2.x browser
@@ -109,6 +110,12 @@ export const sharedSentryOptions = {
   // Cloudflare's built-in Workers dashboard already shows p99 timings;
   // turn this back on when you need user-level APM.
   tracesSampleRate: 0,
+
+  // Session Replay — browser only (ignored by server/consumer/mobile).
+  // Captures 100% of sessions where an error fires so you can see exactly
+  // what the user was doing. 1% of clean sessions for baseline UX review.
+  replaysOnErrorSampleRate: 1.0,
+  replaysSessionSampleRate: 0.01,
 
   // Disable Sentry's log forwarding. We already capture every console.*
   // call via Cloudflare Workers Logs at 100% sampling (see wrangler.jsonc

@@ -15,7 +15,17 @@
 import * as Sentry from "@sentry/nextjs";
 import { sharedSentryOptions } from "@/lib/sentry-config";
 
-Sentry.init(sharedSentryOptions);
+Sentry.init({
+  ...sharedSentryOptions,
+  integrations: [
+    Sentry.replayIntegration({
+      // Never capture form inputs — financial app, any field could be
+      // an account number, SSN, or password.
+      maskAllInputs: true,
+      blockAllMedia: false,
+    }),
+  ],
+});
 
 // Required by Next.js App Router so Sentry can instrument client-side
 // navigations (router transitions). No-op when Sentry is disabled.

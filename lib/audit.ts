@@ -246,6 +246,13 @@ export type AuditAction =
   | "coach.seat_sponsored"
   | "coach.seat_revoked"
   | "coach.seats_lapsed"
+  // Coach payments (invoicing — v1 track-only). Money events → hash-chained.
+  | "coach.service_saved"
+  | "coach.service_archived"
+  | "coach.invoice_issued"
+  | "coach.invoice_sent"
+  | "coach.invoice_paid"
+  | "coach.invoice_voided"
   | "coach.accepting_clients_toggled"
   | "coach.avatar.update"
   | "coach.avatar.delete"
@@ -337,7 +344,9 @@ export type ResourceType =
   | "custom_method_template"
   | "custom_method_mapping"
   | "custom_method_client_setup"
-  | "sponsored_seat";
+  | "sponsored_seat"
+  | "coach_service"
+  | "coach_invoice";
 
 export interface AuditEntry {
   userId: string | null;

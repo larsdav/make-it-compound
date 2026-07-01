@@ -1,8 +1,11 @@
 import { useEffect } from "react";
-import { AppState } from "react-native";
+import { AppState, DeviceEventEmitter } from "react-native";
 import { api } from "../lib/api";
 import { queryClient } from "../lib/queryClient";
 import { queryKeys } from "../constants/queryKeys";
+
+/** Emitted when the coach pushes a screen during a live session. */
+export const SESSION_NAV_EVENT = "mic:session-nav";
 
 /**
  * Live invalidation over the consumer worker's NotificationHub Durable
@@ -64,6 +67,11 @@ export function useRealtime(enabled: boolean): void {
               for (const key of TABLE_KEYS[t] ?? []) {
                 void queryClient.invalidateQueries({ queryKey: key });
               }
+            }
+          } else if (parsed.type === "session_nav") {
+            const nav = parsed.payload as { path?: string; coachName?: string | null } | undefined;
+            if (nav?.path) {
+              DeviceEventEmitter.emit(SESSION_NAV_EVENT, nav);
             }
           }
         };

@@ -577,6 +577,62 @@ export const coachMessageSendResponseSchema = z.object({
   message: coachMessageSchema,
 });
 
+// ── Coach payments (invoicing — v1 track-only) ──────────────────────────────
+// Coach-owned, client-referenced (sponsored_seats pattern). v1 tracks status;
+// the coach collects via their own pay link. See docs/coach-payments-v1-design.md.
+
+export const coachServiceKindSchema = z.enum(["one_off", "package", "recurring"]);
+export const coachRecurringIntervalSchema = z.enum(["month", "year"]);
+
+/** A reusable offering a coach defines. `recurringInterval` is set iff kind='recurring'. */
+export const coachServiceSchema = z.object({
+  id:                z.string(),
+  name:              z.string(),
+  description:       z.string().nullable(),
+  kind:              coachServiceKindSchema,
+  amountCents:       z.number().int(),
+  currency:          z.string(),
+  recurringInterval: coachRecurringIntervalSchema.nullable(),
+  archivedAt:        z.string().nullable(),
+  createdAt:         z.string(),
+});
+export const coachServicesResponseSchema = z.object({
+  services: z.array(coachServiceSchema),
+});
+
+export const coachInvoiceStatusSchema = z.enum([
+  "draft", "sent", "paid", "overdue", "void", "refunded",
+]);
+
+/** An issued bill. `amountCents` is the snapshot at issue time (not the live
+ *  service price). `status='overdue'` is derived at read time from `dueAt`. */
+export const coachInvoiceSchema = z.object({
+  id:           z.string(),
+  coachId:      z.string(),
+  clientUserId: z.string(),
+  serviceId:    z.string().nullable(),
+  status:       coachInvoiceStatusSchema,
+  amountCents:  z.number().int(),
+  currency:     z.string(),
+  memo:         z.string().nullable(),
+  payLinkUrl:   z.string().nullable(),
+  dueAt:        z.string().nullable(),
+  issuedAt:     z.string().nullable(),
+  paidAt:       z.string().nullable(),
+  // Client-facing enrichment (coach display name); null when unknown.
+  coachName:    z.string().nullable().optional(),
+  clientName:   z.string().nullable().optional(),
+  createdAt:    z.string(),
+});
+export const coachInvoicesResponseSchema = z.object({
+  invoices: z.array(coachInvoiceSchema),
+});
+
+/** POST issue / mark-paid / void → the persisted invoice. */
+export const coachInvoiceMutationResponseSchema = z.object({
+  invoice: coachInvoiceSchema,
+});
+
 // ── Profile / Household ────────────────────────────────────────────────────
 
 export const householdMemberSchema = z.object({
@@ -2075,3 +2131,8 @@ export type SpendingInsightResponse      = z.infer<typeof spendingInsightSchema>
 export type SpendingInsightsResponse     = z.infer<typeof spendingInsightsResponseSchema>;
 export type NetWorthSnapshotsResponse    = z.infer<typeof netWorthSnapshotsResponseSchema>;
 export type SessionBriefResponse         = z.infer<typeof sessionBriefResponseSchema>;
+export type CoachServiceResponse         = z.infer<typeof coachServiceSchema>;
+export type CoachServicesResponse        = z.infer<typeof coachServicesResponseSchema>;
+export type CoachInvoiceResponse         = z.infer<typeof coachInvoiceSchema>;
+export type CoachInvoicesResponse        = z.infer<typeof coachInvoicesResponseSchema>;
+export type CoachInvoiceMutationResponse = z.infer<typeof coachInvoiceMutationResponseSchema>;
