@@ -70,14 +70,22 @@ export default async function RootLayout({
   // favour of SRI + strict-dynamic, which in turn unblocks PPR.
   // Falls back to no class (light) when the header is absent (unauthenticated
   // marketing pages, first visit before the cookie exists).
-  const h = await headers();
-  const themeCookie = h.get("x-mic-theme");
+  // headers() is a dynamic API that throws during build-time static generation
+  // (DYNAMIC_SERVER_USAGE). We catch that here so statically pre-rendered pages
+  // (e.g. blog posts via generateStaticParams + revalidate) can build without
+  // error. At actual request time headers() succeeds as normal, giving portal
+  // pages their dark-mode class and CSP nonce. Marketing pages (blog, etc.) are
+  // light-only and have no per-request CSP, so defaulting to "" is correct.
+  let h: Awaited<ReturnType<typeof headers>> | null = null;
+  try { h = await headers(); } catch { h = null; }
+
+  const themeCookie = h?.get("x-mic-theme") ?? null;
   // Dark mode is a portal-only feature: only /app, /admin, and /coach mount the
   // ThemeProvider + theme toggle. The mic-theme cookie is path=/ so it rides
   // along to the marketing (`(main)`) and auth (`(auth)`) pages too, but those
   // are styled light-first with no way to toggle back — so we scope the `dark`
   // class to the portal paths via the middleware-stamped x-pathname header.
-  const pathname = h.get("x-pathname") ?? "";
+  const pathname = h?.get("x-pathname") ?? "";
   const isPortalPath =
     pathname === "/app" ||
     pathname.startsWith("/app/") ||
@@ -98,7 +106,7 @@ export default async function RootLayout({
   // middleware doesn't CSP (then the tag is simply omitted — Paddle.js still
   // loads via PaddleScript's client-side initializePaddle).
   const cspNonce =
-    h.get("content-security-policy")?.match(/'nonce-([^']+)'/)?.[1] ?? "";
+    h?.get("content-security-policy")?.match(/'nonce-([^']+)'/)?.[1] ?? "";
 
   // ProfitWell/Retain engagement-snippet "pw-auth" token. Paddle derives it from
   // the Paddle.js client token by prefixing `paddletoken_` — verified against
