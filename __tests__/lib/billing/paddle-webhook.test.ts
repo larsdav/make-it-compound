@@ -219,6 +219,50 @@ describe("PaddleBillingProvider.parseWebhook — mapping", () => {
     expect(evt.invoiceRef).toBe("txn_3");
   });
 
+  it("adjustment.updated for a REJECTED refund → refund_rejected", async () => {
+    const body = JSON.stringify({
+      event_id: "evt_adj_1",
+      event_type: "adjustment.updated",
+      data: { id: "adj_1", action: "refund", status: "rejected", transaction_id: "txn_9", subscription_id: "sub_9" },
+    });
+    const evt = await provider.parseWebhook(body, headers(sign(body)));
+    expect(evt.kind).toBe("refund_rejected");
+    if (evt.kind !== "refund_rejected") return;
+    expect(evt.adjustmentRef).toBe("adj_1");
+    expect(evt.transactionRef).toBe("txn_9");
+    expect(evt.subscriptionRef).toBe("sub_9");
+  });
+
+  it("adjustment.updated for a REVERSED refund → refund_rejected", async () => {
+    const body = JSON.stringify({
+      event_id: "evt_adj_2",
+      event_type: "adjustment.updated",
+      data: { id: "adj_2", action: "refund", status: "reversed", transaction_id: "txn_9", subscription_id: "sub_9" },
+    });
+    const evt = await provider.parseWebhook(body, headers(sign(body)));
+    expect(evt.kind).toBe("refund_rejected");
+  });
+
+  it("adjustment.updated for an APPROVED refund → unhandled (no false alert)", async () => {
+    const body = JSON.stringify({
+      event_id: "evt_adj_3",
+      event_type: "adjustment.updated",
+      data: { id: "adj_3", action: "refund", status: "approved", transaction_id: "txn_9" },
+    });
+    const evt = await provider.parseWebhook(body, headers(sign(body)));
+    expect(evt.kind).toBe("unhandled");
+  });
+
+  it("adjustment.updated for a rejected NON-refund (e.g. credit) → unhandled", async () => {
+    const body = JSON.stringify({
+      event_id: "evt_adj_4",
+      event_type: "adjustment.updated",
+      data: { id: "adj_4", action: "credit", status: "rejected", transaction_id: "txn_9" },
+    });
+    const evt = await provider.parseWebhook(body, headers(sign(body)));
+    expect(evt.kind).toBe("unhandled");
+  });
+
   it("unknown event_type → unhandled", async () => {
     const body = JSON.stringify({ event_id: "evt_7", event_type: "report.created", data: {} });
     const evt = await provider.parseWebhook(body, headers(sign(body)));

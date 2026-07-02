@@ -86,6 +86,23 @@ beforeEach(() => {
   });
   stmt.run.mockResolvedValue({ success: true, meta: { changes: 1 } });
   stmt.first.mockResolvedValue(null);
+
+  // Ownership guards (TXN-8) hit DB_CORE: `SELECT 1 AS hit FROM accounts|
+  // categories WHERE id = ? AND user_id IN (…)`. Default both to owned so the
+  // happy-path tests exercise the insert; the reject tests override per-call.
+  const coreStmt = env.DB_CORE._stmt;
+  let coreSql = "";
+  env.DB_CORE.prepare.mockImplementation((sql: string) => {
+    coreSql = sql;
+    return coreStmt;
+  });
+  coreStmt.bind.mockImplementation(() => coreStmt);
+  coreStmt.first.mockImplementation(async () => {
+    if (coreSql.includes("FROM accounts") || coreSql.includes("FROM categories")) {
+      return { hit: 1 };
+    }
+    return null;
+  });
 });
 
 function jsonReq(url: string, body: unknown, method = "POST"): NextRequest {
@@ -163,6 +180,31 @@ describe("POST /api/transactions", () => {
     }));
     expect(res.status).toBe(201);
     expect(calls[0]!.bindings[6]).toBeNull();
+  });
+
+  // TXN-8 (2026-07-01 audit): the REST mirror validates account/category
+  // ownership against the household scope, same stable codes as the web action.
+  it("400 account_not_found when the account id is outside the caller's scope", async () => {
+    env.DB_CORE._stmt.first.mockResolvedValue(null); // ownership lookup misses
+    const { POST } = await import("@/app/api/transactions/route");
+    const res = await POST(jsonReq("http://localhost/api/transactions", validBody));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ code: "account_not_found" });
+    expect(calls.filter((c) => c.sql.includes("INSERT INTO transactions"))).toHaveLength(0);
+  });
+
+  it("400 category_not_found when the category id is outside the caller's scope", async () => {
+    const coreStmt = env.DB_CORE._stmt;
+    let coreSql = "";
+    env.DB_CORE.prepare.mockImplementation((sql: string) => { coreSql = sql; return coreStmt; });
+    coreStmt.first.mockImplementation(async () =>
+      coreSql.includes("FROM accounts") ? { hit: 1 } : null,
+    );
+    const { POST } = await import("@/app/api/transactions/route");
+    const res = await POST(jsonReq("http://localhost/api/transactions", validBody));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ code: "category_not_found" });
+    expect(calls.filter((c) => c.sql.includes("INSERT INTO transactions"))).toHaveLength(0);
   });
 });
 

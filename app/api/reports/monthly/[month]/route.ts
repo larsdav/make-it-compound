@@ -10,6 +10,7 @@ import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized, notFound } from "@/lib/api-error";
 import { jsonPrivate } from "@/lib/http-cache";
+import { r2GetPrivate } from "@/lib/r2-private";
 import { monthlyReportSchema, reportKey } from "@/lib/reports/monthly";
 
 export async function GET(
@@ -23,7 +24,8 @@ export async function GET(
   if (!user) return unauthorized();
 
   const env = await getEnvAsync();
-  const r = await env.R2.get(reportKey(user.id, month));
+  // Private bucket, falling back to the legacy pre-segregation location.
+  const r = await r2GetPrivate(env, reportKey(user.id, month));
   if (!r) return notFound();
 
   const json = await r.json();

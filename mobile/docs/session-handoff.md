@@ -4,6 +4,34 @@
 > bottom; the Session-1 material below is preserved as written (still accurate
 > except where the Session-2 section supersedes it).
 
+> **2026-07-01 discussion-point sync + persistent bulk-dismiss:** the coach
+> screens' 🔖 "discussion point" flags are no longer device-local — they sync
+> via `hooks/useDiscussionPoints.ts` →
+> `GET/PUT/DELETE /api/coach/clients/[id]/discussion-points` (migration 0115,
+> compound-sessions; coach-private like notes, admin bypass refused). The web
+> client dashboard renders them in `components/coach/DiscussionPointsCard`
+> (Done / Clear all) AND can toggle them too — `DiscussionFlagButton` on the
+> ClientView budget rows + transactions table, kept in sync with the card via
+> `discussionPointsSync.ts`. Old device-local flags are NOT migrated (they were
+> throwaway prep notes). Also: the transactions bulk-categorize banner's ✕
+> (previously a NO-OP) now persists per merchant via
+> `lib/suggestion-dismissals.ts` (SecureStore, capped 30, oldest evicted) and
+> `lib/bulk-suggestion.ts` skips dismissed merchants so the next-best
+> candidate surfaces. Spec: specs/coach-platform.md §Discussion points.
+
+> **2026-07-01 coach-payments client view:** the client side of coach
+> invoicing (v1 track-only, specs/coach-payments.md) is now on mobile:
+> `components/OutstandingInvoiceBanner.tsx` (top of dashboard, not
+> dismissible, fail-quiet) + `components/ClientInvoicesCard.tsx` (read-only
+> list folded into `(app)/settings/subscription`), both on
+> `api.invoices.list` / `queryKeys.myInvoices`. "Pay" opens the COACH's own
+> external pay link via `WebBrowser` — store-safe, the app never collects
+> money. `lib/push.ts` routes `coach_invoice` (type fallback + the
+> `/app/settings/billing` actionUrl) to the subscription screen and puts it
+> on the `coach-activity` Android channel (lockstep with the server map).
+> Coach-side invoicing screens remain a deliberate web-only defer
+> (web-parity-gaps.md).
+
 > **2026-06-18 parity fixes (logos + MFA):**
 > - **Plaid merchant logos** now render on transaction rows + the detail header
 >   via `components/ui/MerchantAvatar` (expo-image, contain-fit, silent fallback

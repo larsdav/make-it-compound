@@ -1,26 +1,45 @@
-import { useMemo } from "react";
-import { RefreshControl, ScrollView, Text, View } from "react-native";
+import { useMemo, useState } from "react";
+import { Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
 import { useQuery } from "@tanstack/react-query";
 import { formatCurrency } from "@compound/shared";
 import { api } from "@/lib/api";
 import { queryKeys } from "@/constants/queryKeys";
 import { Screen } from "@/components/layout/Screen";
 import { Header } from "@/components/layout/Header";
+import { PlannedEventSheet } from "@/components/PlannedEventSheet";
 import { Badge, Card, EmptyState, ErrorState } from "@/components/ui";
 import { ChartReportSkeleton } from "@/components/skeletons";
 import { colors } from "@/constants/colors";
+import { MIN_TOUCH_TARGET } from "@/constants/spacing";
 
 /**
  * 12-week cash-flow forecast — same lib/forecast-build.ts projection as the
  * web page (via GET /api/forecast). Mobile renders the default scenario
- * (no toggles); web remains the place for what-if exploration.
+ * (no toggles) plus the Plan-an-Event sheet (web-parity write affordance:
+ * POST/DELETE /api/forecast/planned-events); web remains the place for
+ * what-if exploration.
  */
 export default function ForecastScreen() {
+  const [planOpen, setPlanOpen] = useState(false);
   const forecast = useQuery({
     queryKey: queryKeys.forecast,
     queryFn: api.forecast.get,
     staleTime: 30 * 60 * 1000,
   });
+
+  // Older servers omit `plannedEvents` — the sheet then manages an empty list.
+  const plannedEvents = forecast.data?.plannedEvents ?? [];
+  const planButton = (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Plan an event"
+      onPress={() => setPlanOpen(true)}
+      className="items-center justify-center px-2 active:opacity-70"
+      style={{ minHeight: MIN_TOUCH_TARGET, minWidth: MIN_TOUCH_TARGET }}
+    >
+      <Text className="font-sans text-sm font-semibold text-primary">＋ Plan</Text>
+    </Pressable>
+  );
 
   const running = useMemo(() => {
     const f = forecast.data;
@@ -58,12 +77,16 @@ export default function ForecastScreen() {
     );
   }
 
+  const planSheet = (
+    <PlannedEventSheet isOpen={planOpen} onClose={() => setPlanOpen(false)} events={plannedEvents} />
+  );
+
   const f = forecast.data;
   const lowWeeks = running.filter((r) => r.balanceCents < f.lowBalanceCents);
 
   return (
     <Screen>
-      <Header title="Forecast" />
+      <Header title="Forecast" right={planButton} />
       <ScrollView
         contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: 32 }}
         refreshControl={
@@ -157,12 +180,13 @@ export default function ForecastScreen() {
               );
             })}
             <Text className="mt-4 text-center font-sans text-xs text-muted-foreground">
-              Projection from your recurring bills, income cadence, and typical weekly spending —
-              explore what-if scenarios on the web app.
+              Projection from your recurring bills, income cadence, planned events, and typical
+              weekly spending — explore what-if scenarios on the web app.
             </Text>
           </>
         )}
       </ScrollView>
+      {planSheet}
     </Screen>
   );
 }

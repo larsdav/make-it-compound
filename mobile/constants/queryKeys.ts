@@ -31,6 +31,8 @@ export const queryKeys = {
     list: (filters: Record<string, string | number | undefined>) =>
       ["transactions", "list", filters] as const,
     detail: (id: string) => ["transactions", "detail", id] as const,
+    /** GET /api/transactions/transfer-pairs — suggested pairs awaiting review. */
+    transferPairs: ["transactions", "transfer-pairs"] as const,
   },
   goals: {
     all: ["goals"] as const,
@@ -94,12 +96,17 @@ export const queryKeys = {
         ["coach", "clients", clientId, "goal-proposals"] as const,
       cadence: (clientId: string) => ["coach", "clients", clientId, "cadence"] as const,
       assignments: (clientId: string) => ["coach", "clients", clientId, "assignments"] as const,
+      /** GET /api/coach/clients/[clientId]/discussion-points — 🔖 prep flags. */
+      discussionPoints: (clientId: string) =>
+        ["coach", "clients", clientId, "discussion-points"] as const,
     },
   },
   // Client side of coach workflows
   myActionItems: ["action-items"] as const,
   myGoalProposals: ["goal-proposals"] as const,
   myAssignments: ["assignments"] as const,
+  /** GET /api/invoices — coach-issued bills for the signed-in client. */
+  myInvoices: ["invoices"] as const,
   // Budget methods (Gap 3)
   budgetMethod: {
     /** GET /api/budget-method — the useBudgetMethod() hook's source. */

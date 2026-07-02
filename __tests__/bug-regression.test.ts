@@ -139,10 +139,13 @@ describe("#6 Stripe invoice handler excludes cancelled rows", () => {
 // #7 — loadAllArchivedTransactions must fetch R2 objects in parallel.
 // ─────────────────────────────────────────────────────────────────────
 describe("#7 archived transactions fetched in parallel", () => {
-  it("uses Promise.all over listing.objects.map", () => {
+  it("uses Promise.all over the page's objects", () => {
     const src = readSource("lib/lifecycle/data-export.ts");
     // The parallel map block must exist within loadAllArchivedTransactions.
-    expect(src).toMatch(/await Promise\.all\(listing\.objects\.map/);
+    // (Since the 2026-07-01 R2 segregation the mapped list is `freshObjects`
+    // — the page's objects minus keys already served from the private
+    // bucket — but each page must still fetch in parallel.)
+    expect(src).toMatch(/await Promise\.all\(freshObjects\.map/);
   });
 });
 

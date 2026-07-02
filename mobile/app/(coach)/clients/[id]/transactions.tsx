@@ -10,9 +10,10 @@ import {
 import { FlashList } from "@shopify/flash-list";
 import { useLocalSearchParams } from "expo-router";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { formatDate, parseApiDate, type Transaction } from "@compound/shared";
+import { formatCurrency, formatDate, parseApiDate, type Transaction } from "@compound/shared";
 import { api } from "@/lib/api";
 import { queryKeys } from "@/constants/queryKeys";
+import { useDiscussionPoints } from "@/hooks/useDiscussionPoints";
 import { Screen } from "@/components/layout/Screen";
 import { Header } from "@/components/layout/Header";
 import {
@@ -50,13 +51,15 @@ function headerLabel(date: string): string {
 /**
  * Read-only coach view of one client's transactions — the consumer list
  * minus all mutations (no swipe actions, no recategorize). Tapping a row
- * opens a detail bottom sheet with an "Add to discussion" flag (local-only
- * note-to-self for the session, never synced to the API).
+ * opens a detail bottom sheet with an "Add to discussion" flag — a synced
+ * (2026-07-01, useDiscussionPoints) note-to-self for the session; the
+ * client never sees it.
  */
 export default function ClientTransactionsScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const clientId = id ?? "";
   const toast = useToast();
+  const discussionPoints = useDiscussionPoints(clientId);
 
   const [searchText, setSearchText] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
@@ -66,7 +69,6 @@ export default function ClientTransactionsScreen() {
   const [toDate, setToDate] = useState<Date | null>(null);
   const [appliedRange, setAppliedRange] = useState<{ from?: string; to?: string }>({});
   const [detailTxn, setDetailTxn] = useState<Transaction | null>(null);
-  const [discussion, setDiscussion] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     const t = setTimeout(() => setDebouncedSearch(searchText.trim()), 300);
@@ -324,24 +326,27 @@ export default function ClientTransactionsScreen() {
             {detailTxn.notes ? <DetailRow label="Client's note" value={detailTxn.notes} /> : null}
             <View className="mt-5 pb-6">
               <Button
-                variant={discussion.has(detailTxn.id) ? "secondary" : "primary"}
+                variant={discussionPoints.isFlagged("transaction", detailTxn.id) ? "secondary" : "primary"}
                 onPress={() => {
-                  setDiscussion((s) => {
-                    const next = new Set(s);
-                    if (next.has(detailTxn.id)) next.delete(detailTxn.id);
-                    else next.add(detailTxn.id);
-                    return next;
-                  });
+                  const wasFlagged = discussionPoints.isFlagged("transaction", detailTxn.id);
+                  discussionPoints.toggle(
+                    "transaction",
+                    detailTxn.id,
+                    detailTxn.merchantName ?? detailTxn.name,
+                    `${formatCurrency(Math.abs(detailTxn.amountCents))} · ${formatDate(detailTxn.date)}`,
+                  );
                   toast.show({
-                    message: discussion.has(detailTxn.id)
+                    message: wasFlagged
                       ? "Removed from your discussion list."
-                      : "Flagged for your coaching session (saved on this device only).",
+                      : "Flagged for your coaching session.",
                     variant: "info",
                   });
                   setDetailTxn(null);
                 }}
               >
-                {discussion.has(detailTxn.id) ? "Remove from discussion" : "Add to discussion"}
+                {discussionPoints.isFlagged("transaction", detailTxn.id)
+                  ? "Remove from discussion"
+                  : "Add to discussion"}
               </Button>
             </View>
           </ScrollView>

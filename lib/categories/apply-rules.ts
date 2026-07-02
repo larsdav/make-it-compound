@@ -37,12 +37,19 @@ export async function applyCategorizationRulesForUser(
   // helpers that expect D1Database receive the correct type.
   const rules = await loadRulesForScope(env.DB_CORE, userId, householdId);
 
+  // Bounded scan: newest-first with a hard cap so a years-deep uncategorized
+  // backlog can't pull an unbounded row set into memory in one request
+  // (same 2000-row convention as the transfer-pairing candidate scans).
+  // Older rows are picked up by re-running "Apply rules" — each pass
+  // categorizes matches, shrinking the NULL set.
   const uncatRes = await ledger
     .prepare(
       `SELECT id, name, merchant_name, amount_cents,
               merchant_entity_id, counterparty_entity_id
        FROM transactions
-       WHERE ${sc.whereClause} AND category_id IS NULL`,
+       WHERE ${sc.whereClause} AND category_id IS NULL
+       ORDER BY date DESC, id DESC
+       LIMIT 2000`,
     )
     .bind(...sc.binds)
     .all<{

@@ -14,6 +14,7 @@ export const COACH_PAYMENT_ERROR_STATUS: Record<CoachPaymentErrorCode, number> =
   [COACH_PAYMENT_ERROR_CODES.alreadyPaid]:        409,
   [COACH_PAYMENT_ERROR_CODES.invoiceNotFound]:    404,
   [COACH_PAYMENT_ERROR_CODES.invalidRecurring]:   400,
+  [COACH_PAYMENT_ERROR_CODES.paymentsNotOnPlan]:  402,
 };
 
 export const COACH_PAYMENT_ERROR_COPY: Record<CoachPaymentErrorCode, string> = {
@@ -29,4 +30,6 @@ export const COACH_PAYMENT_ERROR_COPY: Record<CoachPaymentErrorCode, string> = {
     "We couldn't find that invoice.",
   [COACH_PAYMENT_ERROR_CODES.invalidRecurring]:
     "A recurring service needs a billing interval (monthly or yearly), and a one-off can't have one.",
+  [COACH_PAYMENT_ERROR_CODES.paymentsNotOnPlan]:
+    "Client invoicing is included with the Pro plan. Upgrade to Pro to bill your clients through Compound.",
 };

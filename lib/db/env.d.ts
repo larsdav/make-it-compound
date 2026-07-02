@@ -53,7 +53,15 @@ export interface CompoundEnv {
   SYNC_TRIGGER_QUEUE?: Queue<unknown>;
 
   // R2
+  /** PUBLIC bucket (compound-files) — served bucket-wide at
+   *  assets.makeitcompound.com. Only avatars/, coach-avatars/ and
+   *  brand-logos/ may be written here. */
   R2: R2Bucket;
+  /** PRIVATE bucket (compound-private) — monthly reports, GDPR exports and
+   *  cold archives. No public domain. Optional only so reads can fall back
+   *  gracefully; writes go through requirePrivateR2() which throws when
+   *  unbound (lib/r2-private.ts). */
+  R2_PRIVATE?: R2Bucket;
   NEXT_INC_CACHE_R2_BUCKET: R2Bucket;
 
   // Vectorize + Workers AI

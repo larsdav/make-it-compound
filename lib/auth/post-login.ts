@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { cookies } from "next/headers";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { writeAuditLog, auditAction } from "@/lib/audit";
+import { getAccessTokenUnverified } from "@/lib/auth/server";
 import { ensureUserBootstrap } from "@/lib/auth/bootstrap";
 import { redeemInvitation } from "@/lib/coach/invitations";
 import { redeemHouseholdInvitation } from "@/lib/household";
@@ -77,8 +78,7 @@ export async function completePostAuth(
       // so the user can see + revoke it from /app/settings. Must run after the
       // profiles INSERT above because active_sessions has a FK → profiles(id).
       try {
-        const { data: sessionData } = await supabase.auth.getSession();
-        const accessToken = sessionData?.session?.access_token;
+        const accessToken = await getAccessTokenUnverified(supabase);
         let supabaseSid: string | null = null;
         if (accessToken) {
           const parts = accessToken.split(".");

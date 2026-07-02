@@ -18,6 +18,10 @@ import type { D1Database, DurableObjectNamespace } from "@cloudflare/workers-typ
 import { fanoutWebPush } from "@/lib/push/fanout";
 import { vapidFromEnv } from "@/lib/push/web-push";
 import { shouldPushNow, isUrgentPushType } from "@/lib/push/quiet-hours";
+import { suppressOutboundMessaging } from "@/lib/prod-guard";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "push.delivery" });
 
 export interface DeliverEnv {
   NOTIFICATION_HUB: DurableObjectNamespace;
@@ -49,6 +53,14 @@ export async function maybeWebPush(
   userId: string,
   n: DeliverNotification,
 ): Promise<void> {
+  // Deployed dev worker must never push to real browsers — same guard as
+  // email (trackedSend / sendQueuedEmail) and FCM (dispatchPushIfTokens).
+  // fanoutWebPush re-checks, but bailing here also skips the quiet-hours
+  // profile read. (Audit 2026-07-01 — the Web-Push twin of NOTIF-1.)
+  if (suppressOutboundMessaging(env.ENVIRONMENT)) {
+    log.info("web_push_suppressed_non_prod", { userId });
+    return;
+  }
   const vapid = vapidFromEnv(env);
   if (!vapid) return;
 
@@ -66,7 +78,7 @@ export async function maybeWebPush(
     body:  n.body ?? undefined,
     url:   n.actionUrl ?? "/app",
     tag:   n.id,
-  });
+  }, env.ENVIRONMENT);
 }
 
 /** Native push (FCM) only — FCM-gated + quiet-hours-gated. The consumer-side

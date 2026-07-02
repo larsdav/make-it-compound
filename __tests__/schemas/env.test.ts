@@ -121,6 +121,7 @@ describe("safeParseEnv", () => {
     TURNSTILE_SECRET_KEY:   "0x4AAAAAAA_secret",
     SESSION_TIMEOUT_SECRET: "s".repeat(32),
     HEALTH_CHECK_SECRET:    "h".repeat(32),
+    ADMIN_EMAIL:            "admin@makeitcompound.com",
     SIGNUPS_ENABLED:        "true",
   };
 
@@ -152,9 +153,26 @@ describe("safeParseEnv", () => {
       TURNSTILE_SECRET_KEY:   "0x4AAAAAAA_secret",
       SESSION_TIMEOUT_SECRET: "s".repeat(32),
       HEALTH_CHECK_SECRET:    "h".repeat(32),
+      ADMIN_EMAIL:            "admin@makeitcompound.com",
     });
     expect(r.ok).toBe(true);
     expect(r.errors.some((e) => e.variable.startsWith("PADDLE_"))).toBe(false);
+  });
+
+  // LIFE-4 (2026-07-01 audit): the /admin gates (middleware + layout + API)
+  // now FAIL CLOSED on the email half, so an unset ADMIN_EMAIL silently locks
+  // the platform admin out. Required in prod, NOT gated on signups (the admin
+  // account exists pre-launch) — mirrors SESSION_TIMEOUT_SECRET.
+  it("requires ADMIN_EMAIL in production even while signups are closed", () => {
+    const r = safeParseEnv({
+      ...VALID_ENV,
+      ENVIRONMENT:            "production",
+      TURNSTILE_SECRET_KEY:   "0x4AAAAAAA_secret",
+      SESSION_TIMEOUT_SECRET: "s".repeat(32),
+      HEALTH_CHECK_SECRET:    "h".repeat(32),
+    });
+    expect(r.ok).toBe(false);
+    expect(r.errors.some((e) => e.variable === "ADMIN_EMAIL")).toBe(true);
   });
 
   // OPS-3 (2026-06-29): without HEALTH_CHECK_SECRET, /api/health 404s to every

@@ -171,12 +171,15 @@ export async function buildClientBudgetSummaries(
     if (zbUserIds.length > 0) {
       const zbPh = zbUserIds.map(() => "?").join(",");
       // Categories belong to the client (owner); spend spans their household.
+      // Soft-deleted categories (migration 0094) are excluded like every
+      // other read of this table — a client's deleted category must not
+      // inflate the roster's category count or over-budget flags.
       const zbExpanded = [...new Set(zbUserIds.flatMap(householdOf))];
       const [zbCategories, zbSpendByMember] = await Promise.all([
         env.DB_CORE
           .prepare(
             `SELECT user_id, id, name, category_group, monthly_budget_cents
-             FROM zero_based_categories WHERE user_id IN (${zbPh})`,
+             FROM zero_based_categories WHERE user_id IN (${zbPh}) AND deleted_at IS NULL`,
           )
           .bind(...zbUserIds)
           .all<{ user_id: string; id: string; name: string; category_group: string; monthly_budget_cents: number }>(),

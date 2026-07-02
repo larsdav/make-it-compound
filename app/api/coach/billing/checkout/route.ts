@@ -55,7 +55,18 @@ export async function POST(req: NextRequest): Promise<Response> {
   if (result.error === "already_subscribed") {
     return apiError(409, "You already have an active plan. Use Manage billing to switch plans.", { code: "already_subscribed" });
   }
-  if (!result.url) return apiError(500, result.error ?? "checkout_failed", { code: "checkout_failed" });
+  // Unset PADDLE_COACH_*_PRICE_ID — a server config problem, not the coach's.
+  // Same stable code + copy as the consumer checkout route; the specific
+  // missing var is logged in createCoachCheckoutSession, never echoed here.
+  if (result.error === "billing_unconfigured") {
+    return apiError(503, "Billing not configured", { code: "billing_unconfigured" });
+  }
+  if (!result.url) {
+    // Never echo an internal error string to the client — log it, return a
+    // generic message with the stable code.
+    log.error("checkout_no_url", { coachId: user.id, plan: parsed.data.plan, error: result.error ?? null });
+    return apiError(500, "Could not start checkout. Please try again.", { code: "checkout_failed" });
+  }
 
   void auditAction({
     userId:       user.id,

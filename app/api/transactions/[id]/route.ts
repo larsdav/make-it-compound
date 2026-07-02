@@ -197,10 +197,14 @@ export async function PATCH(
   const sets: string[] = [];
   const args: unknown[] = [];
   if (categoryId !== undefined) {
-    // Match the web Server Action (and dbUpdateTransactionCategory): assigning
-    // a real category is an explicit user choice — bump confidence to 'high'
-    // and stamp category_source='user' so a later AI sync won't overwrite it.
-    // Clearing to null leaves both columns untouched (the CASE false branch).
+    // Mirrors the web Server Action's inline UPDATE (both build their own SQL
+    // here rather than calling a shared single-row helper — the old
+    // dbUpdateTransactionCategory was deleted 2026-07-01 as dead code with no
+    // production callers and a household-regression-prone bare `user_id = ?`
+    // scope; see lib/mutations/transactions.ts). Assigning a real category is
+    // an explicit user choice — bump confidence to 'high' and stamp
+    // category_source='user' so a later AI sync won't overwrite it. Clearing
+    // to null leaves both columns untouched (the CASE false branch).
     sets.push("category_id = ?");
     args.push(categoryId);
     sets.push("ai_confidence = CASE WHEN ? IS NOT NULL THEN 'high' ELSE ai_confidence END");

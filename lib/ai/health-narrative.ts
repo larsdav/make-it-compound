@@ -17,6 +17,7 @@ import { narrativeBand, fallbackNarrative, type ScoreComponents } from "@/lib/he
 import type { CompoundEnv } from "@/lib/db/env";
 import { aiRunGatewayOpts } from "./gateway";
 import { withAiBudget } from "./budget";
+import { isAiOptedOut } from "./opt-out";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "ai.health-narrative" });
@@ -53,12 +54,22 @@ function strongestArea(c: ScoreComponents): string {
  * Generate the one-sentence narrative for a score. Returns the deterministic
  * fallback (never throws) if the AI call fails — callers can store whatever
  * comes back.
+ *
+ * `userId` is the OWNER of the score row (a household member may be the
+ * viewer). Self-contained AI opt-out check (defense-in-depth): the one
+ * caller (/api/health-score/latest) already gates on isAiOptedOut, but every
+ * summary entry point checks internally too, so a future caller can't
+ * silently route an opted-out user's budget-derived data through a model.
  */
 export async function generateHealthNarrative(
   env: CompoundEnv,
+  userId: string,
   score: number,
   components: ScoreComponents,
 ): Promise<string> {
+  if (await isAiOptedOut(userId, env)) {
+    return fallbackNarrative(score);
+  }
   const band = narrativeBand(score);
   const tone: Record<typeof band, string> = {
     excellent: "celebratory and brief",

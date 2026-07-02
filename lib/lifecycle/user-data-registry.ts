@@ -77,6 +77,7 @@ export const USER_DATA_LOCATIONS: UserDataLocation[] = [
   { store: "sessions", name: "coach_goal_proposals",  deletion: "explicit_d1", predicate: "coach_or_client",     exported: false },
   { store: "sessions", name: "coach_meeting_cadences", deletion: "explicit_d1", predicate: "coach_or_client",    exported: false },
   { store: "sessions", name: "coach_assignments",      deletion: "explicit_d1", predicate: "coach_or_client",    exported: false, note: "coach→client assignments incl. the client's written responses (client_note)" },
+  { store: "sessions", name: "coach_discussion_points", deletion: "explicit_d1", predicate: "coach_or_client",   exported: false, note: "coach-private session-prep flags (migration 0115); label/detail snapshot client data, so the CLIENT side of the wipe matters too" },
 
   // ── compound-notifs (separate DB, no cascade; cutover from core 2026-05-26) ─
   { store: "notifs", name: "notifications",      deletion: "explicit_d1", predicate: "user_id", exported: true, note: "can quote financial figures; exported from compound-notifs (NOT core — the table moved)" },
@@ -96,6 +97,7 @@ export const USER_DATA_LOCATIONS: UserDataLocation[] = [
 
   // ── Retained by design (NOT erased on account deletion). ────────────────────
   { store: "external", name: "audit_log (compound-audit)", deletion: "retained", exported: false, retainReason: "tamper-evident hash-chained log; deletion is itself an audited event — see specs/data-lifecycle-and-retention.md" },
+  { store: "external", name: "Paddle customer + transaction records", deletion: "retained", exported: false, retainReason: "Paddle is the merchant of record: customer, invoice/transaction, and tax records at the processor are retained for statutory tax/financial-audit periods and are NOT erasable on account deletion. The deletion flow cancels any live subscription (cancelBillingForUser) so no further billing occurs; processor-side erasure requests go to Paddle under its DPA/retention schedule.", note: "billing refs (billing_customer_ref / billing_subscription_ref) in D1 are erased by the core cascade" },
 ];
 
 /** Entries that `deleteUserD1Rows` issues an explicit DELETE for (non-core DBs). */

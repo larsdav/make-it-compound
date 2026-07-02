@@ -15,9 +15,16 @@
  */
 
 import type { CompoundEnv } from "@/lib/db/env";
+import { withTimeout, RequestTimeoutError } from "@/lib/resilience";
 
 const REST_ENDPOINT = (accountId: string) =>
   `https://api.cloudflare.com/client/v4/accounts/${accountId}/browser-rendering/pdf`;
+
+// Ceiling on the Browser Rendering round-trip (Chromium spin-up + render can
+// legitimately take several seconds; a hung request must not stall the caller
+// — export routes and the monthly-report cron — indefinitely). A timeout is
+// rethrown as PdfRenderError so callers keep handling one failure class.
+const PDF_RENDER_TIMEOUT_MS = 30_000;
 
 export interface PdfRenderOptions {
   /** Letter | A4 | etc. Defaults to "Letter". Sent lowercase to the CF API. */
@@ -63,14 +70,26 @@ export async function renderHtmlToPdf(
     },
   };
 
-  const res = await fetch(REST_ENDPOINT(accountId), {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${apiToken}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(body),
-  });
+  let res: Response;
+  try {
+    res = await withTimeout(
+      () =>
+        fetch(REST_ENDPOINT(accountId), {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${apiToken}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(body),
+        }),
+      PDF_RENDER_TIMEOUT_MS,
+    );
+  } catch (err) {
+    if (err instanceof RequestTimeoutError) {
+      throw new PdfRenderError(`Browser Rendering timed out after ${PDF_RENDER_TIMEOUT_MS}ms`);
+    }
+    throw err;
+  }
 
   if (!res.ok) {
     const detail = await res.text().catch(() => "");

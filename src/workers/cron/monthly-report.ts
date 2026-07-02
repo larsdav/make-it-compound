@@ -12,6 +12,7 @@
 
 import type { D1Database, Queue, Ai, R2Bucket, KVNamespace } from "@cloudflare/workers-types";
 import { assembleMonthlyReport, priorMonthRange, reportKey, reportPdfKey, renderAndStoreReportPdf, monthlyReportSchema, type MonthlyReport } from "@/lib/reports/monthly";
+import { requirePrivateR2, r2GetPrivate, r2HeadPrivate } from "@/lib/r2-private";
 import type { CompoundEnv } from "@/lib/db/env";
 import { signUnsubToken } from "@/lib/unsub-token";
 import { scanAndEnqueue } from "./fanout-producer";
@@ -26,7 +27,10 @@ interface MonthlyReportEnv {
   DB_SESSIONS:  D1Database;
   DB_NOTIFS:    D1Database;
   AI:           Ai;
+  /** PUBLIC bucket — legacy read-fallback only; reports write to R2_PRIVATE. */
   R2:           R2Bucket;
+  /** PRIVATE bucket (compound-private) — where report JSON/PDF land (LIFE-1). */
+  R2_PRIVATE?:  R2Bucket;
   EMAIL_QUEUE:  Queue<unknown>;
   KV_CACHE?:    KVNamespace;
   FANOUT_QUEUE?: Queue<unknown>;
@@ -77,11 +81,111 @@ async function renderAndStorePdf(
   if (!pdf && env.CLOUDFLARE_API_TOKEN) log.error("pdf_render_failed", { userId, monthKey });
 }
 
+/** Human label for a YYYY-MM key ("2026-06" → "June 2026"). Must stay
+ *  format-identical to priorMonthRange().label — the notification_log
+ *  email_subject embeds it ("Monthly report: June 2026") and
+ *  emailAlreadyLogged matches on it. */
+function monthKeyLabel(monthKey: string): string {
+  const [y, m] = monthKey.split("-").map(Number);
+  return new Date(Date.UTC(y || 1970, (m || 1) - 1, 1))
+    .toLocaleString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
+}
+
+/** True if this month's report email was already enqueued for the user. The
+ *  notification_log row is written in the same step as the enqueue (see
+ *  enqueueReportEmail), so its absence identifies a report whose JSON was
+ *  persisted but whose email never went out. Same dedup pattern as
+ *  winback/trial-emails. */
+async function emailAlreadyLogged(
+  userId:   string,
+  monthKey: string,
+  env:      MonthlyReportEnv,
+): Promise<boolean> {
+  const row = await env.DB_CORE
+    .prepare(
+      `SELECT 1 AS hit FROM notification_log
+       WHERE user_id = ? AND notification_type = 'monthly_report'
+         AND email_subject = ?
+       LIMIT 1`,
+    )
+    .bind(userId, `Monthly report: ${monthKeyLabel(monthKey)}`)
+    .first<{ hit: number }>();
+  return !!row;
+}
+
+/** Drop the in-app bell notification ("Your <Month> report is ready").
+ *  Deduped by a deterministic (user, month) id + INSERT OR IGNORE, so
+ *  re-running it (fresh build OR crash recovery) is always safe. Written
+ *  directly to DB_NOTIFS (not via notify(), which can't resolve the worker
+ *  env from this cron context). */
+async function insertReportBell(
+  userId:   string,
+  monthKey: string,
+  report:   MonthlyReport,
+  env:      MonthlyReportEnv,
+): Promise<void> {
+  await env.DB_NOTIFS
+    .prepare(
+      `INSERT OR IGNORE INTO notifications
+         (id, user_id, type, title, body, action_url, metadata)
+       VALUES (?, ?, 'monthly_report', ?, ?, '/app/reports', ?)`,
+    )
+    .bind(
+      `monthly_report_${userId}_${monthKey}`,
+      userId,
+      `Your ${report.label} report is ready`,
+      // Lead with the forward-looking safe-to-spend figure when we have it —
+      // it's the most actionable line for the month just starting.
+      report.safeToSpendCents !== null
+        ? `You have about $${Math.round(report.safeToSpendCents / 100).toLocaleString()} safe to spend this month — see your full report.`
+        : "Your month in numbers is in — see where it all went.",
+      JSON.stringify({ month: monthKey, label: report.label, safeToSpendCents: report.safeToSpendCents }),
+    )
+    .run();
+}
+
+/** Enqueue the report email, then stamp notification_log. The log row doubles
+ *  as the send's durable idempotency marker (emailAlreadyLogged reads it on
+ *  retry); enqueue-then-log order plus the consumer's Resend Idempotency-Key
+ *  (monthly_report:<recipient>:<month>) keeps a crash between the two from
+ *  double-sending. */
+async function enqueueReportEmail(
+  userId:    string,
+  firstName: string,
+  report:    MonthlyReport,
+  monthKey:  string,
+  env:       MonthlyReportEnv,
+): Promise<void> {
+  const unsubToken = await signUnsubToken(userId, "monthly_report");
+
+  await env.EMAIL_QUEUE.send({
+    type:    "monthly_report",
+    userId,
+    firstName,
+    report,
+    month:   monthKey,
+    unsubToken,
+    subject: `${report.label} — your Compound month in numbers`,
+  });
+
+  await env.DB_CORE
+    .prepare(
+      `INSERT INTO notification_log (id, user_id, notification_type, sent_at, email_subject)
+       VALUES (?, ?, 'monthly_report', ?, ?)`,
+    )
+    .bind(crypto.randomUUID(), userId, new Date().toISOString(), `Monthly report: ${report.label}`)
+    .run();
+}
+
 /**
  * Build + deliver one user's monthly report. Runs in the fanout consumer.
- * Idempotent via the R2 head-check (the report object is the dedup key), so a
- * queue retry never double-sends. The AI narrative inside assembleMonthlyReport
- * is gated to recently-active users, bounding inference cost as we fan out.
+ * Idempotent via the R2 head-check (the report object is the dedup key for
+ * the BUILD), so a queue retry never rebuilds. The email has its own marker —
+ * the notification_log row — because the R2 put lands BEFORE the enqueue and
+ * a crash/eviction between the two must not suppress the email forever (the
+ * `existing` branch recovers it). The AI narrative inside
+ * assembleMonthlyReport is gated to recently-active users, bounding inference
+ * cost as we fan out.
  */
 export async function reportOneUser(
   userId:   string,
@@ -108,21 +212,45 @@ export async function reportOneUser(
   // monthly fan-out fires no Chromium render. Computed once, reused below.
   const active = await isRecentlyActive(userId, env);
 
-  // Idempotency: the JSON object is the dedup key for the build + email send,
-  // so a queue retry never double-sends. The PDF is tracked separately — if a
-  // prior run wrote the JSON but the PDF is missing (token unset then, or a
-  // transient render failure), backfill the PDF for active users only (inactive
-  // users stay lazy) without re-sending.
-  const existing = await env.R2.head(objKey).catch(() => null);
+  // Idempotency: the JSON object is the dedup key for the BUILD, so a queue
+  // retry never rebuilds. The PDF and the email are each tracked separately —
+  // a prior run can have written the JSON and then crashed/been evicted before
+  // either, so this branch backfills both without rebuilding:
+  //   • PDF missing (token unset then, or transient render failure) →
+  //     re-render for active users only (inactive stay lazy).
+  //   • Email never enqueued (no notification_log row — the enqueue at the end
+  //     of the fresh path never ran) → enqueue now. Without this, the retry
+  //     stopped here and the user's report email was permanently suppressed
+  //     (audit 2026-07-01 WORK-2).
+  const existing = await r2HeadPrivate(env, objKey).catch(() => null);
   if (existing) {
+    // Read + schema-parse the stored JSON at most once across both recovery
+    // paths. `undefined` = not read yet; `null` = read failed / invalid.
+    let stored: MonthlyReport | null | undefined;
+    const loadStored = async (): Promise<MonthlyReport | null> => {
+      if (stored === undefined) {
+        const r = await r2GetPrivate(env, objKey).catch(() => null);
+        const parsed = r ? monthlyReportSchema.safeParse(await r.json().catch(() => null)) : null;
+        stored = parsed?.success ? parsed.data : null;
+      }
+      return stored;
+    };
+
     if (active) {
-      const pdfExisting = await env.R2.head(reportPdfKey(userId, monthKey)).catch(() => null);
+      const pdfExisting = await r2HeadPrivate(env, reportPdfKey(userId, monthKey)).catch(() => null);
       if (!pdfExisting) {
-        const r = await env.R2.get(objKey).catch(() => null);
-        if (r) {
-          const parsed = monthlyReportSchema.safeParse(await r.json().catch(() => null));
-          if (parsed.success) await renderAndStorePdf(parsed.data, firstName, monthKey, userId, env);
-        }
+        const report = await loadStored();
+        if (report) await renderAndStorePdf(report, firstName, monthKey, userId, env);
+      }
+    }
+
+    if (prefs?.enabled && !(await emailAlreadyLogged(userId, monthKey, env))) {
+      const report = await loadStored();
+      if (report) {
+        // The same crash window suppressed the bell the same way; the insert
+        // is INSERT OR IGNORE on a deterministic id, so re-running is free.
+        if (prefs.inapp_enabled) await insertReportBell(userId, monthKey, report, env);
+        await enqueueReportEmail(userId, firstName, report, monthKey, env);
       }
     }
     return;
@@ -131,7 +259,9 @@ export async function reportOneUser(
   const report = await assembleMonthlyReport(userId, env, active);
   if (!report) return;
 
-  await env.R2.put(objKey, JSON.stringify(report), {
+  // PRIVATE bucket — financial report payloads must never land in the
+  // publicly-served compound-files bucket (LIFE-1).
+  await requirePrivateR2(env).put(objKey, JSON.stringify(report), {
     httpMetadata: { contentType: "application/json" },
   });
 
@@ -144,54 +274,16 @@ export async function reportOneUser(
     await renderAndStorePdf(report, firstName, monthKey, userId, env);
   }
 
-  // Drop an in-app bell notification ("Your <Month> report is ready").
-  // Independent of the email opt-out below — a user who muted the email may
-  // still want the bell, and vice-versa. Gated by its own pref column
-  // (inapp_monthly_report_enabled) and deduped by a deterministic (user,
-  // month) id + INSERT OR IGNORE. Written directly to DB_NOTIFS (not via
-  // notify(), which can't resolve the worker env from this cron context).
+  // In-app bell — independent of the email opt-out below (a user who muted
+  // the email may still want the bell, and vice-versa), gated by its own pref
+  // column (inapp_monthly_report_enabled).
   if (prefs?.inapp_enabled) {
-    await env.DB_NOTIFS
-      .prepare(
-        `INSERT OR IGNORE INTO notifications
-           (id, user_id, type, title, body, action_url, metadata)
-         VALUES (?, ?, 'monthly_report', ?, ?, '/app/reports', ?)`,
-      )
-      .bind(
-        `monthly_report_${userId}_${monthKey}`,
-        userId,
-        `Your ${report.label} report is ready`,
-        // Lead with the forward-looking safe-to-spend figure when we have it —
-        // it's the most actionable line for the month just starting.
-        report.safeToSpendCents !== null
-          ? `You have about $${Math.round(report.safeToSpendCents / 100).toLocaleString()} safe to spend this month — see your full report.`
-          : "Your month in numbers is in — see where it all went.",
-        JSON.stringify({ month: monthKey, label: report.label, safeToSpendCents: report.safeToSpendCents }),
-      )
-      .run();
+    await insertReportBell(userId, monthKey, report, env);
   }
 
   if (!prefs?.enabled) return;
 
-  const unsubToken = await signUnsubToken(userId, "monthly_report");
-
-  await env.EMAIL_QUEUE.send({
-    type:    "monthly_report",
-    userId,
-    firstName,
-    report,
-    month:   monthKey,
-    unsubToken,
-    subject: `${report.label} — your Compound month in numbers`,
-  });
-
-  await env.DB_CORE
-    .prepare(
-      `INSERT INTO notification_log (id, user_id, notification_type, sent_at, email_subject)
-       VALUES (?, ?, 'monthly_report', ?, ?)`,
-    )
-    .bind(crypto.randomUUID(), userId, new Date().toISOString(), `Monthly report: ${report.label}`)
-    .run();
+  await enqueueReportEmail(userId, firstName, report, monthKey, env);
 }
 
 /**

@@ -11,7 +11,7 @@
  * errors. The Workflow relies on this to retry safely after partial failure.
  */
 
-import type { R2Bucket } from "@cloudflare/workers-types";
+import type { KVNamespace, R2Bucket } from "@cloudflare/workers-types";
 import { createAdminClient } from "@/lib/auth/admin";
 import { ledgerForUser } from "@/lib/db/ledger";
 import { getEnvAsync } from "@/lib/cf-context";
@@ -35,7 +35,11 @@ export interface ScheduleDeletionResult {
   alreadyScheduled: boolean;
 }
 
-export async function scheduleDeletion(userId: string, email: string): Promise<ScheduleDeletionResult> {
+export async function scheduleDeletion(
+  userId: string,
+  email: string,
+  opts?: { callerJwt?: string | null },
+): Promise<ScheduleDeletionResult> {
   const env = await getEnvAsync();
   const admin = createAdminClient();
 
@@ -70,9 +74,18 @@ export async function scheduleDeletion(userId: string, email: string): Promise<S
   // deletion_scheduled_at on the next request rather than up to 30s later.
   await invalidateProfileCache(env.KV_CACHE, userId);
 
-  await admin.auth.admin.signOut(userId, "global").catch((err) => {
-    log.warn("sign_out_failed_during_schedule", { err, userId });
-  });
+  // Revoke every session (all devices) now that deletion is scheduled. The
+  // /logout endpoint is keyed off a JWT — admin.signOut's first parameter is
+  // an access token, NOT a user id (the old signOut(userId) call 401'd
+  // silently). The delete route passes the caller's token; without one
+  // (admin tooling) the middleware deletion gate is the lockout and the
+  // final hard-delete's deleteUser destroys the sessions.
+  if (opts?.callerJwt) {
+    const { error } = await admin.auth.admin.signOut(opts.callerJwt, "global");
+    if (error) log.warn("sign_out_failed_during_schedule", { err: error, userId });
+  } else {
+    log.warn("schedule_deletion_no_caller_jwt", { userId });
+  }
 
   void auditAction({
     userId,
@@ -142,6 +155,115 @@ export async function cancelDeletion(userId: string): Promise<CancelDeletionResu
   return { ok: true };
 }
 
+// ── Deletion tombstones ──────────────────────────────────────────────────────
+//
+// WHY: `findDueDeletions` selects from `profiles`, but the profiles row is
+// erased by the delete-d1 step — which runs BEFORE delete-auth and
+// remove-marketing. If either of those later steps exhausted its workflow
+// retries, the hourly drain could never re-dispatch the user (no profiles row
+// left to find) and the Supabase auth identity persisted forever: the user
+// could magic-link back into a ghost account with all their data gone.
+//
+// FIX: a durable KV tombstone (`deletion-pending:<userId>`, no TTL, written
+// with a MUST-succeed put) is stamped at the very top of deleteUserD1Rows,
+// before the first destructive statement, and cleared only after
+// deleteAuthUserAndAudit confirms the auth identity is gone (remove-marketing
+// always precedes delete-auth in both the workflow order and hardDeleteUser,
+// so a cleared tombstone implies both completed). findDueDeletions lists the
+// prefix and re-dispatches any STALE tombstone (older than
+// STALE_DELETION_TOMBSTONE_MS — a healthy workflow finishes its remaining
+// steps within minutes), so an errored instance is retried on the next drain
+// tick; every deletion step is idempotent, so the re-run converges. A
+// re-dispatched user whose auth identity turns out to already be deleted has
+// the lingering tombstone cleared by lookupAuthUserForDeletion.
+//
+// The tombstone also carries the pre-wipe sponsored-seat snapshot — see
+// "Coach sponsored-seat grace preservation" below.
+
+export const DELETION_TOMBSTONE_PREFIX = "deletion-pending:";
+
+/** Tombstones older than this are treated as errored deletions: the hourly
+ *  drain re-dispatches them and raises a Sentry alert (via log.error). Fresh
+ *  tombstones belong to a workflow that is still running — re-dispatching
+ *  those could double-run a healthy instance across the per-day instance-id
+ *  boundary, so they're skipped until they age past this window. */
+const STALE_DELETION_TOMBSTONE_MS = 60 * 60 * 1000; // 1h
+
+/** Snapshot of one active sponsored seat, captured before the D1 wipe. */
+interface SponsoredSeatSnapshot {
+  id:           string;
+  clientUserId: string;
+  startedAt:    string;
+  endedAt:      string;
+}
+
+export interface DeletionTombstone {
+  userId:    string;
+  createdAt: string;
+  /** Steps not yet durably completed when the tombstone was written. Purely
+   *  diagnostic — the re-dispatched workflow re-runs everything idempotently. */
+  remainingSteps: string[];
+  /** Active sponsored seats captured before the wipe (coach accounts only);
+   *  re-created as lapsed grace-marker rows after the FK cascade. */
+  sponsoredSeats?: SponsoredSeatSnapshot[];
+}
+
+const deletionTombstoneKey = (userId: string) => `${DELETION_TOMBSTONE_PREFIX}${userId}`;
+
+async function readDeletionTombstone(kv: KVNamespace, userId: string): Promise<DeletionTombstone | null> {
+  try {
+    const raw = await kv.get(deletionTombstoneKey(userId));
+    return raw ? (JSON.parse(raw) as DeletionTombstone) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Write (or merge-update) the tombstone. THROWS on KV failure — the D1 wipe
+ * must never start without the recovery marker in place. Merge semantics:
+ * the FIRST write's createdAt and sponsored-seat snapshot win (on a retry
+ * after the cascade already removed the seat rows, a fresh capture is empty
+ * — the snapshot taken while the rows still existed is the truth).
+ */
+async function upsertDeletionTombstone(
+  kv:             KVNamespace,
+  userId:         string,
+  sponsoredSeats: SponsoredSeatSnapshot[],
+): Promise<DeletionTombstone> {
+  const existing = await readDeletionTombstone(kv, userId);
+  const tombstone: DeletionTombstone = {
+    userId,
+    createdAt:      existing?.createdAt ?? new Date().toISOString(),
+    remainingSteps: ["delete-d1", "remove-marketing", "delete-auth", "send-email"],
+    sponsoredSeats: existing?.sponsoredSeats?.length ? existing.sponsoredSeats : sponsoredSeats,
+  };
+  try {
+    await kv.put(deletionTombstoneKey(userId), JSON.stringify(tombstone), {
+      // createdAt mirrored into list metadata so findDueDeletions can spot
+      // stale tombstones from a bare list() without a per-key GET. No TTL —
+      // the marker must outlive any outage; only delete-auth clears it.
+      metadata: { createdAt: tombstone.createdAt },
+    });
+  } catch (err) {
+    throw new Error(
+      `deletion tombstone write failed for ${userId}: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
+  return tombstone;
+}
+
+/** Best-effort clear. A failed clear self-heals: the stale tombstone is
+ *  re-dispatched by the drain and lookupAuthUserForDeletion clears it once
+ *  it sees the auth identity is gone. */
+async function clearDeletionTombstone(kv: KVNamespace, userId: string): Promise<void> {
+  try {
+    await kv.delete(deletionTombstoneKey(userId));
+  } catch (err) {
+    log.error("deletion_tombstone_clear_failed", { userId, err });
+  }
+}
+
 // ── Deletion step functions ──────────────────────────────────────────────────
 //
 // Each function below corresponds to one durable step in
@@ -158,11 +280,19 @@ export interface LookupResult {
   email:  string | null;
 }
 
-/** Step 1: look up auth user. Read-only. */
+/** Step 1: look up auth user. Read-only — except that a missing auth user
+ *  means the deletion previously completed, so any lingering tombstone (e.g.
+ *  the original run's clear failed, or the workflow died between delete-auth
+ *  and its own bookkeeping) is dropped here to stop the hourly drain from
+ *  re-dispatching a finished deletion forever. */
 export async function lookupAuthUserForDeletion(userId: string): Promise<LookupResult> {
   const admin = createAdminClient();
   const { data } = await admin.auth.admin.getUserById(userId);
-  if (!data?.user) return { exists: false, email: null };
+  if (!data?.user) {
+    const env = await getEnvAsync();
+    await clearDeletionTombstone(env.KV_CACHE, userId);
+    return { exists: false, email: null };
+  }
   return { exists: true, email: data.user.email ?? null };
 }
 
@@ -234,17 +364,78 @@ export async function cancelBillingForUser(userId: string): Promise<{ cancelled:
   return { cancelled, skipped: 0 };
 }
 
-/** Step 3: no-op — transaction Vectorize pipeline removed. */
-export async function deleteUserVectorizeEmbeddings(_userId: string): Promise<{ count: number }> {
-  return { count: 0 };
+/** Vectorize deleteByIds batch size — conservative chunk so a heavy user's
+ *  purge never trips a per-call id limit. */
+const VECTORIZE_DELETE_CHUNK = 500;
+
+/**
+ * Step 3: purge the user's transaction embeddings from Vectorize.
+ *
+ * lib/ai/embeddings.ts upserts one vector per transaction (id = the ledger
+ * transactions.id) with userId/merchant/category/amount metadata — financial
+ * PII that would otherwise survive account deletion (Vectorize has no
+ * cascade and no delete-by-metadata-filter). The transaction ids are the
+ * only handle, so they MUST be collected while the ledger rows still exist:
+ * both the workflow (delete-embeddings step) and hardDeleteUser order this
+ * step BEFORE delete-d1.
+ *
+ * Best-effort by contract: a Vectorize (or ledger-read) failure logs loudly
+ * (log.error → Sentry) and returns rather than aborting the deletion — the
+ * vectors carry spend metadata, not credentials, and blocking the whole
+ * erasure on an index hiccup would be the worse privacy outcome.
+ *
+ * Known residue (pre-existing, documented): vectors whose ledger rows were
+ * already moved to the R2 cold archive (>24 months) are not reachable from
+ * this id scan. The R2 archive objects themselves are erased by delete-r2.
+ */
+export async function deleteUserVectorizeEmbeddings(userId: string): Promise<{ count: number }> {
+  try {
+    const env = await getEnvAsync();
+    const ledger = ledgerForUser(userId, env);
+
+    // Keyset-paginate the id scan so a years-deep ledger can't blow a single
+    // query's row limit.
+    const ids: string[] = [];
+    let after = "";
+    for (;;) {
+      const { results } = await ledger
+        .prepare(
+          "SELECT id FROM transactions WHERE user_id = ? AND id > ? ORDER BY id LIMIT 1000",
+        )
+        .bind(userId, after)
+        .all<{ id: string }>();
+      const batch = (results ?? []).map((r) => r.id);
+      if (batch.length === 0) break;
+      ids.push(...batch);
+      after = batch[batch.length - 1]!;
+      if (batch.length < 1000) break;
+    }
+    if (ids.length === 0) return { count: 0 };
+
+    const { deleteTransactionEmbeddings } = await import("@/lib/ai/embeddings");
+    for (let i = 0; i < ids.length; i += VECTORIZE_DELETE_CHUNK) {
+      await deleteTransactionEmbeddings(ids.slice(i, i + VECTORIZE_DELETE_CHUNK), env);
+    }
+    log.info("vectorize_embeddings_deleted", { userId, count: ids.length });
+    return { count: ids.length };
+  } catch (err) {
+    log.error("vectorize_purge_failed", { userId, err });
+    return { count: 0 };
+  }
 }
 
-/** Step 4: sign out every session. Idempotent. */
+/** Step 4: sign out every session. Idempotent.
+ *
+ *  Honest no-op (2026-07-01): gotrue can only revoke sessions by JWT
+ *  (admin.signOut's first parameter is an access token), and by this point in
+ *  the erase there is no caller JWT — the old signOut(userId) call here always
+ *  401'd silently. Real lockout comes from (a) the middleware deletion gate,
+ *  live since scheduleDeletion, and (b) deleteAuthUserAndAudit in the final
+ *  step, which destroys the auth user and every session/refresh token with
+ *  it. The step stays in the workflow so its shape (and step journal) is
+ *  unchanged. */
 export async function signOutUserSessions(userId: string): Promise<void> {
-  const admin = createAdminClient();
-  await admin.auth.admin.signOut(userId, "global").catch((err) => {
-    log.warn("sign_out_failed", { err, userId });
-  });
+  log.info("sign_out_step_skipped_no_jwt", { userId });
 }
 
 /**
@@ -296,6 +487,116 @@ export async function releaseHouseholdPartners(
   return partnerIds;
 }
 
+// ── Coach sponsored-seat grace preservation ──────────────────────────────────
+//
+// sponsored_seats.coach_id is `NOT NULL REFERENCES profiles(id) ON DELETE
+// CASCADE` (migration 0100), so deleting a sponsoring coach's profiles row
+// physically removes every seat row — including active ones — which would
+// instantly strand the sponsored clients: no 14-day grace (sponsorshipCovers
+// needs status+ended_at), no /app/sponsorship-ended routing (the middleware
+// derives isSponsoredClient from the row's existence), and no gate-cache bust
+// (clients would coast on a stale allow for up to 5 min, then hard-drop).
+//
+// Fix, within the existing schema (the FK can't be nulled and migrations are
+// frozen for this change):
+//   1. CAPTURE the coach's active seats before anything is touched, into the
+//      deletion tombstone (so a retry after the cascade still has them).
+//   2. LAPSE them (status='lapsed', ended_at stamped — mirrors
+//      lapseSponsorshipsForCoach in lib/coach/sponsorship.ts, minus the
+//      processor sync: cancel-billing already tore the coach sub down) and
+//      bust each client's gate cache, honoring the sponsorship invariants.
+//   3. After the cascade, RE-CREATE one lapsed grace-marker row per covered
+//      client, anchored on the client's own profiles row (coach_id =
+//      client_user_id — the only FK-satisfiable parent left; the read paths
+//      LEFT JOIN coach_profiles, so a marker renders as "your coach" with a
+//      null name). The marker preserves the original seat id + started_at
+//      and carries the stamped ended_at, so sponsorshipCovers grants the
+//      full 14-day grace and the post-grace redirect still lands on
+//      /app/sponsorship-ended. Alternatives rejected: long-TTL KV gate
+//      snapshots are erased by any unrelated invalidateGateCache (household
+//      webhook busts would silently strand a client mid-grace) and freeze
+//      plan_tier; nulling the FK needs a migration.
+
+async function captureActiveSponsoredSeats(
+  userId: string,
+  env:    Awaited<ReturnType<typeof getEnvAsync>>,
+): Promise<SponsoredSeatSnapshot[]> {
+  const endedAt = new Date().toISOString();
+  const { results } = await env.DB_CORE
+    .prepare(
+      "SELECT id, client_user_id, started_at FROM sponsored_seats WHERE coach_id = ? AND status = 'active'",
+    )
+    .bind(userId)
+    .all<{ id: string; client_user_id: string; started_at: string }>();
+  return (results ?? []).map((r) => ({
+    id:           r.id,
+    clientUserId: r.client_user_id,
+    startedAt:    r.started_at,
+    endedAt,
+  }));
+}
+
+/** Lapse (never delete) the deleted coach's active seats + bust each client's
+ *  gate cache. Idempotent: a retry finds no active rows and no-ops. */
+async function lapseSponsoredSeatsForDeletedCoach(
+  coachId: string,
+  seats:   SponsoredSeatSnapshot[],
+  env:     Awaited<ReturnType<typeof getEnvAsync>>,
+): Promise<void> {
+  if (seats.length === 0) return;
+  const endedAt = seats[0]!.endedAt;
+  await env.DB_CORE
+    .prepare(
+      `UPDATE sponsored_seats
+          SET status = 'lapsed',
+              ended_at = ?,
+              updated_at = ?
+        WHERE coach_id = ? AND status = 'active'`,
+    )
+    .bind(endedAt, endedAt, coachId)
+    .run();
+
+  // Sponsorship invariant: every seat status change busts the client's gate
+  // cache immediately (invalidateSponsoredClientGates would read the now-
+  // non-active rows and find nothing, so bust from the captured snapshot).
+  await Promise.all(seats.map((s) => invalidateGateCache(env.KV_CACHE, s.clientUserId).catch(() => {})));
+
+  void auditAction({
+    userId:       coachId,
+    action:       "coach.seats_lapsed",
+    resourceType: "sponsored_seat",
+    resourceId:   coachId,
+    success:      true,
+    metadata:     { count: seats.length, reason: "account_deletion", clientUserIds: seats.map((s) => s.clientUserId) },
+  });
+  log.info("sponsorships_lapsed_for_deletion", { coachId, count: seats.length });
+}
+
+/** Re-create the grace-marker rows after the profiles cascade removed the
+ *  originals. INSERT OR IGNORE keyed on the original seat id makes retries
+ *  converge; the WHERE EXISTS guard skips clients deleted in the meantime
+ *  (their FK target is gone — and so is their need for grace). */
+async function restoreSponsorshipGraceMarkers(
+  seats: SponsoredSeatSnapshot[],
+  env:   Awaited<ReturnType<typeof getEnvAsync>>,
+): Promise<void> {
+  if (seats.length === 0) return;
+  for (const seat of seats) {
+    await env.DB_CORE
+      .prepare(
+        `INSERT OR IGNORE INTO sponsored_seats (id, coach_id, client_user_id, status, started_at, ended_at)
+         SELECT ?, ?, ?, 'lapsed', ?, ?
+          WHERE EXISTS (SELECT 1 FROM profiles WHERE id = ?)`,
+      )
+      .bind(seat.id, seat.clientUserId, seat.clientUserId, seat.startedAt, seat.endedAt, seat.clientUserId)
+      .run();
+  }
+  // Bust again AFTER the markers exist: a client request racing the wipe may
+  // have cached a "no seat row" gate between the lapse-bust and this point.
+  await Promise.all(seats.map((s) => invalidateGateCache(env.KV_CACHE, s.clientUserId).catch(() => {})));
+  log.info("sponsorship_grace_markers_restored", { count: seats.length });
+}
+
 /** Step 5: delete user-owned rows across D1 dbs. compound-core cascade does the bulk.
  *
  *  Throws on any per-DB failure so the calling Workflow step's retry kicks in.
@@ -305,6 +606,21 @@ export async function releaseHouseholdPartners(
  */
 export async function deleteUserD1Rows(userId: string): Promise<void> {
   const env = await getEnvAsync();
+
+  // Sponsored-seat grace (1/2): capture the coach's active seats while the
+  // rows still exist, then lapse them (grace stamp + gate busts) — see the
+  // "Coach sponsored-seat grace preservation" block above. No-op for the
+  // overwhelming non-coach majority (one indexed read).
+  const freshSeats = await captureActiveSponsoredSeats(userId, env);
+
+  // Durable recovery tombstone BEFORE the first destructive statement. If
+  // this KV put fails, the whole step fails (and retries) — the wipe must
+  // never run without the marker that lets the hourly drain finish the
+  // delete-auth/remove-marketing steps after a partial failure.
+  const tombstone = await upsertDeletionTombstone(env.KV_CACHE, userId, freshSeats);
+
+  await lapseSponsoredSeatsForDeletedCoach(userId, freshSeats, env);
+
   // Household integrity FIRST — before the profiles DELETE below cascades the
   // owned households row away (see releaseHouseholdPartners). Runs sequentially
   // ahead of the concurrent wipe batch so the households row still exists when
@@ -350,6 +666,30 @@ export async function deleteUserD1Rows(userId: string): Promise<void> {
     log.error("d1_wipe_failed", { summary });
     throw new Error(`deleteUserD1Rows failed: ${summary}`);
   }
+
+  // Sponsored-seat grace (2/2): the profiles cascade just removed the coach's
+  // seat rows — re-create the lapsed grace markers for the clients captured in
+  // the tombstone (the tombstone snapshot, not freshSeats: on a retry after a
+  // partial wipe the fresh capture is empty while the tombstone still holds
+  // the pre-wipe truth). Throws on D1 failure so the step retries.
+  await restoreSponsorshipGraceMarkers(tombstone.sponsoredSeats ?? [], env);
+
+  // Bust the deleted user's own cached KV entries. Their sessions are revoked
+  // and the auth user is about to be deleted, but a cached profile / gate /
+  // categories entry would otherwise let an in-flight request (or anything
+  // keyed off the id) read ghost data for up to the 5-min TTLs. Best-effort —
+  // every key also expires by TTL.
+  await invalidateProfileCache(env.KV_CACHE, userId).catch(() => {});
+  await invalidateGateCache(env.KV_CACHE, userId).catch(() => {});
+  try {
+    // Dynamic import (matches removeMarketingContactForUser's pattern) — the
+    // categories cache module pulls the wealth-building/household graph in,
+    // which deletion callers otherwise never need.
+    const { invalidateCategoriesForUser } = await import("@/lib/categories-cache");
+    await invalidateCategoriesForUser(userId, env);
+  } catch (err) {
+    log.warn("categories_cache_bust_failed_on_delete", { userId, err });
+  }
 }
 
 /**
@@ -366,7 +706,8 @@ export async function deleteUserR2Objects(userId: string): Promise<{ deleted: nu
   let deleted = 0;
 
   // Avatar objects are single keys recorded on the profile rows — capture them
-  // before deleteUserD1Rows wipes those rows.
+  // before deleteUserD1Rows wipes those rows. Avatars live in the PUBLIC
+  // bucket only (they're the served assets).
   const [profile, coachProfile] = await Promise.all([
     env.DB_CORE.prepare("SELECT avatar_r2_key FROM profiles WHERE id = ? LIMIT 1").bind(userId).first<{ avatar_r2_key: string | null }>().catch(() => null),
     env.DB_CORE.prepare("SELECT avatar_r2_key FROM coach_profiles WHERE id = ? LIMIT 1").bind(userId).first<{ avatar_r2_key: string | null }>().catch(() => null),
@@ -378,24 +719,29 @@ export async function deleteUserR2Objects(userId: string): Promise<{ deleted: nu
     deleted++;
   }
 
-  // User-prefixed namespaces. R2 lists ≤1000 keys/call and deletes ≤1000
-  // keys/call — paginate. Keep this list in sync with every place we write a
-  // user-keyed R2 object (data-export.ts, reports/monthly.ts, the daily
-  // transaction-archive cron).
+  // User-prefixed namespaces. Since the 2026-07-01 segregation (LIFE-1) these
+  // write to the PRIVATE bucket, but pre-migration objects still live in the
+  // legacy public bucket — sweep BOTH so erasure is complete. R2 lists ≤1000
+  // keys/call and deletes ≤1000 keys/call — paginate. Keep this list in sync
+  // with every place we write a user-keyed R2 object (data-export.ts,
+  // reports/monthly.ts, the daily transaction-archive cron).
+  const sweepBuckets: R2Bucket[] = env.R2_PRIVATE ? [env.R2_PRIVATE as unknown as R2Bucket, r2] : [r2];
   for (const prefix of [
     `archives/transactions/${userId}/`,
     `exports/${userId}/`,
     `reports/${userId}/`,
   ]) {
-    let cursor: string | undefined = undefined;
-    do {
-      const listing: Awaited<ReturnType<R2Bucket["list"]>> = await r2.list({ prefix, cursor });
-      if (listing.objects.length > 0) {
-        await r2.delete(listing.objects.map((o) => o.key));
-        deleted += listing.objects.length;
-      }
-      cursor = listing.truncated ? listing.cursor : undefined;
-    } while (cursor);
+    for (const bucket of sweepBuckets) {
+      let cursor: string | undefined = undefined;
+      do {
+        const listing: Awaited<ReturnType<R2Bucket["list"]>> = await bucket.list({ prefix, cursor });
+        if (listing.objects.length > 0) {
+          await bucket.delete(listing.objects.map((o) => o.key));
+          deleted += listing.objects.length;
+        }
+        cursor = listing.truncated ? listing.cursor : undefined;
+      } while (cursor);
+    }
   }
 
   log.info("r2_objects_deleted", { userId, deleted });
@@ -414,9 +760,14 @@ export async function removeMarketingContactForUser(email: string | null): Promi
   return { removed: res === "ok" };
 }
 
-/** Step 6: delete the Supabase auth user. Treats not-found as success (idempotent). */
+/** Step 6: delete the Supabase auth user. Treats not-found as success
+ *  (idempotent). Both success paths clear the deletion tombstone — this step
+ *  runs AFTER remove-marketing in the workflow order and in hardDeleteUser,
+ *  so a cleared tombstone means every recovery-relevant step confirmed. A
+ *  failure leaves the tombstone in place for the hourly drain to re-dispatch. */
 export async function deleteAuthUserAndAudit(userId: string, email: string | null): Promise<{ idempotent: boolean }> {
   const admin = createAdminClient();
+  const env = await getEnvAsync();
   const { error } = await admin.auth.admin.deleteUser(userId);
 
   if (error) {
@@ -429,6 +780,7 @@ export async function deleteAuthUserAndAudit(userId: string, email: string | nul
         success:      true,
         metadata:     { idempotent: true, deleted_user_id: userId },
       });
+      await clearDeletionTombstone(env.KV_CACHE, userId);
       return { idempotent: true };
     }
     void auditAction({
@@ -450,6 +802,7 @@ export async function deleteAuthUserAndAudit(userId: string, email: string | nul
     success:      true,
     metadata:     { deleted_user_id: userId, email },
   });
+  await clearDeletionTombstone(env.KV_CACHE, userId);
   return { idempotent: false };
 }
 
@@ -514,6 +867,7 @@ export async function hardDeleteUser(userId: string): Promise<HardDeleteResult> 
 
 export async function findDueDeletions(limit = 50): Promise<string[]> {
   const env = await getEnvAsync();
+  let due: string[];
   try {
     const { results } = await env.DB_CORE
       .prepare(
@@ -524,8 +878,49 @@ export async function findDueDeletions(limit = 50): Promise<string[]> {
       )
       .bind(new Date().toISOString(), limit)
       .all<{ id: string }>();
-    return (results ?? []).map((r) => r.id);
+    due = (results ?? []).map((r) => r.id);
   } catch (err) {
     throw new Error(`findDueDeletions failed: ${err instanceof Error ? err.message : String(err)}`);
   }
+
+  // Errored-deletion recovery: the profiles query above can no longer see a
+  // user once delete-d1 ran, so ALSO list the durable tombstones and merge in
+  // any STALE ones — those belong to a workflow instance that exhausted its
+  // retries after the wipe (fresh tombstones are a healthy in-flight run and
+  // are skipped; re-dispatching them across the per-day instance-id boundary
+  // would double-run a live instance). Best-effort: a KV listing failure
+  // degrades to the profiles-only drain rather than failing the route.
+  try {
+    const listing = await env.KV_CACHE.list<{ createdAt?: string }>({
+      prefix: DELETION_TOMBSTONE_PREFIX,
+      limit:  100,
+    });
+    const now  = Date.now();
+    const seen = new Set(due);
+    const stale: string[] = [];
+    for (const key of listing.keys) {
+      const userId = key.name.slice(DELETION_TOMBSTONE_PREFIX.length);
+      if (!userId) continue;
+      const createdAtRaw = key.metadata?.createdAt;
+      const createdAt = createdAtRaw ? Date.parse(createdAtRaw) : NaN;
+      // Missing/unparseable metadata → treat as stale (fail toward recovery).
+      const isStale = !Number.isFinite(createdAt) || now - createdAt > STALE_DELETION_TOMBSTONE_MS;
+      if (!isStale) continue;
+      stale.push(userId);
+      if (!seen.has(userId)) {
+        seen.add(userId);
+        due.push(userId);
+      }
+    }
+    if (stale.length > 0) {
+      // log.error → Sentry: a stale tombstone IS an errored deletion instance
+      // (half-deleted account with a live auth identity). The drain re-
+      // dispatches it, but the alert must fire until the tombstone clears.
+      log.error("deletion_tombstones_stale", { count: stale.length, userIds: stale.slice(0, 20) });
+    }
+  } catch (err) {
+    log.error("deletion_tombstone_list_failed", { err });
+  }
+
+  return due;
 }

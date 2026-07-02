@@ -78,7 +78,7 @@ export async function POST(req: NextRequest) {
   let raw: unknown;
   try { raw = await req.json(); } catch { return badRequest("Invalid JSON"); }
   const parsed = bodySchema.safeParse(raw);
-  if (!parsed.success) return badRequest("Invalid body", parsed.error.flatten());
+  if (!parsed.success) return badRequest("Invalid body", parsed.error.issues);
   const { email, personalMessage } = parsed.data;
 
   const result = await createCoachInvitation(user.id, email, personalMessage?.trim() || null);

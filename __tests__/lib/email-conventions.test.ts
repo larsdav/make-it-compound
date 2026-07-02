@@ -43,6 +43,25 @@ describe("email tagline convention", () => {
   });
 });
 
+describe("consumer renderEmail forward-compat (audit 2026-07-01 WORK-7)", () => {
+  const s = src("src/workers/queue-consumer.ts");
+
+  it("has a default branch that logs and returns an empty body (email_no_body skip, not DLQ)", () => {
+    // The main worker deploys before the consumer, so a new email type can
+    // reach an old consumer bundle. Falling off the switch used to return
+    // undefined → destructure throw → retry → DLQ. The default must return an
+    // empty body so the caller's email_no_body guard acks the message.
+    expect(s).toContain('log.warn("email_unknown_type"');
+    expect(s).toMatch(/email_unknown_type[\s\S]{0,400}?return \{ subject: "", html: "" \};/);
+  });
+
+  it("carries no stale scheduled-handler doc comment for the retired \"0 3 * * 1\" cron", () => {
+    // The Monday 03:00 stale-item trigger was folded into the 09:00 dispatcher;
+    // the doc comment must not resurrect it (doc-drift item from the audit).
+    expect(s).not.toContain("0 3 * * 1");
+  });
+});
+
 describe("consumer email shell quality", () => {
   const s = src("src/workers/queue-consumer.ts");
 

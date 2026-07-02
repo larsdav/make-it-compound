@@ -212,7 +212,18 @@ export async function ensureSystemCategories(
         .bind(id, userId, spec.name, spec.icon, spec.color, spec.kind),
     );
   }
-  if (writes.length > 0) await env.DB_CORE.batch(writes);
+  if (writes.length > 0) {
+    await env.DB_CORE.batch(writes);
+    // Category-cache invalidation contract (CLAUDE.md): any category
+    // create/update must bust the per-user KV list, or the new system
+    // categories stay invisible to pickers/resolvers for up to the 1h TTL
+    // (a fresh user's first sync would render "Account transfer" rows as
+    // "Uncategorized"). Steady state (no writes) skips this entirely.
+    // Dynamic import: categories-cache pulls the wealth-building rollup,
+    // which must not join this module's (sync hot path) static graph.
+    const { invalidateCategoriesForUser } = await import("@/lib/categories-cache");
+    await invalidateCategoriesForUser(userId, env);
+  }
 
   return {
     ccPaymentId:       idByName.get(SYSTEM_CATEGORY_NAMES.ccPayment)!,

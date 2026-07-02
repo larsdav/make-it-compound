@@ -79,7 +79,9 @@ export async function trackedSend(input: TrackedSendInput): Promise<void> {
   // was sent, so nothing should be recorded. Supabase magic-link/OTP auth mail
   // is unaffected (it doesn't route through here), so dev sign-in still works.
   if (suppressOutboundMessaging()) {
-    log.info("email_suppressed_non_prod", { to: input.to, subject: input.subject });
+    // Keyed `recipient` (not `to`) so lib/log's SENSITIVE_KEY redactor catches
+    // the address — `to` isn't in its pattern, so the raw email leaked to tail.
+    log.info("email_suppressed_non_prod", { recipient: input.to, subject: input.subject });
     return;
   }
 
@@ -292,7 +294,9 @@ export interface CoachInvoiceEmailInput {
  * is keyed on the invoice id so a resend on the same day dedupes.
  */
 export async function sendCoachInvoiceEmail(input: CoachInvoiceEmailInput): Promise<void> {
-  const payUrl = input.payLinkUrl?.trim() || `${SITE_URL}/app/settings/billing`;
+  const hasPayLink = !!input.payLinkUrl?.trim();
+  const payUrl = hasPayLink ? input.payLinkUrl!.trim() : `${SITE_URL}/app/settings/billing`;
+  const ctaLabel = hasPayLink ? "Pay your coach →" : "View invoice →";
   const memoHtml = input.memo?.trim()
     ? `<p style="margin:0 0 22px;font-size:15px;color:#5B7567;line-height:1.65">${escapeHtml(input.memo.trim())}</p>`
     : "";
@@ -308,10 +312,11 @@ export async function sendCoachInvoiceEmail(input: CoachInvoiceEmailInput): Prom
       </p>
       <p style="margin:0 0 22px;font-size:30px;font-weight:700;color:#11281F">${escapeHtml(input.amount)}</p>
       ${memoHtml}
-      <div style="text-align:center">${emailBtn(payUrl, "View &amp; pay →", "gold")}</div>
+      <div style="text-align:center">${emailBtn(payUrl, ctaLabel, "gold")}</div>
       <p style="margin:26px 0 0;font-size:12px;color:#A8B5AF;line-height:1.6">
-        Payment is collected by your coach directly. If you have questions about
-        this invoice, reply to your coach in the app.
+        Payment is collected by your coach directly. You can also find this invoice
+        any time in the ${SITE_NAME} app under Settings → Billing, or right on your
+        dashboard. Questions? Reply to your coach in the app.
       </p>`,
     ),
   });

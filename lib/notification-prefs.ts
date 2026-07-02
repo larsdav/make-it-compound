@@ -184,8 +184,16 @@ export function gateForNotificationType(
     // A direct message from your coach (or client) is a relationship signal,
     // not a mutable alert category — always-on, like coach_connected.
     case "coach_message":
+    // An invoice from your coach is money owed — a billing signal like the
+    // subscription_* types below (and its email twin, sendCoachInvoiceEmail,
+    // is ungated too). Explicit so the default-case fallback isn't what keeps
+    // it delivering.
+    case "coach_invoice":
     case "subscription_payment_failed":
     case "subscription_trial_ending":
+    // Auto-cancel+refund of a redundant personal sub when the coach plan takes
+    // over — a billing action the user must always be told about (money moved).
+    case "subscription_superseded":
     case "system":
       return null;
     default:

@@ -17,7 +17,10 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { getBillingProvider } from "@/lib/billing";
 import { clientLimitForPlan } from "@/lib/coach/limits";
 import { COACH_PLAN_BY_KEY, coachPriceIdForPlan, coachPlanForPriceId } from "@/lib/coach/plans";
+import { logger } from "@/lib/log";
 import type { CoachSubscriptionPlan, SubscriptionStatus } from "@/lib/types/db";
+
+const log = logger.child({ module: "coach.billing" });
 
 /**
  * Free-trial length for coach plans, in days.
@@ -84,6 +87,9 @@ export async function getCoachSubscriptionState(coachId: string): Promise<CoachS
 /**
  * Create a billing-provider checkout session for a coach selecting a plan
  * post-approval. Returns the redirect URL the client should follow.
+ *
+ * On failure, `error` is a STABLE slug the route maps to a status/user copy
+ * (never internal detail): `"already_subscribed"` | `"billing_unconfigured"`.
  */
 export async function createCoachCheckoutSession(input: {
   coachId:    string;
@@ -95,7 +101,14 @@ export async function createCoachCheckoutSession(input: {
   const provider = getBillingProvider();
 
   const priceId = provider.resolvePriceRef({ kind: "coach", plan: input.plan });
-  if (!priceId) return { url: null, error: `Missing price id for coach plan "${input.plan}"` };
+  if (!priceId) {
+    // Config problem (unset PADDLE_COACH_*_PRICE_ID). Log the specifics
+    // server-side only and hand callers the stable `billing_unconfigured`
+    // slug — the same code the consumer checkout route uses — so the internal
+    // "missing price id" detail is never echoed to a client.
+    log.error("coach_price_id_missing", { plan: input.plan });
+    return { url: null, error: "billing_unconfigured" };
+  }
 
   // Reuse an existing customer if we have one for this coach.
   const env = await getEnvAsync();
@@ -103,6 +116,16 @@ export async function createCoachCheckoutSession(input: {
     .prepare("SELECT billing_customer_ref, status, trial_ends_at FROM coach_subscriptions WHERE coach_id = ? LIMIT 1")
     .bind(input.coachId)
     .first<{ billing_customer_ref: string | null; status: string | null; trial_ends_at: string | null }>();
+  // A coach's first checkout has no coach_subscriptions row yet (it's only
+  // created by the webhook), so also check PROFILES (always exists) — same
+  // correlation-anchor pattern as the consumer flow (migration 0108). Without
+  // this, a first-time checkout never persists the newly-created Paddle
+  // customer ref anywhere, so a retry before the webhook lands re-POSTs
+  // /customers with the same email and Paddle 409s `customer_already_exists`.
+  const existingProfile = await env.DB_CORE
+    .prepare("SELECT billing_customer_ref FROM profiles WHERE id = ? LIMIT 1")
+    .bind(input.coachId)
+    .first<{ billing_customer_ref: string | null }>();
 
   // Footgun guard: never run a fresh checkout for a coach who already has a LIVE
   // subscription. Checkout creates a NEW subscription, so a "switch plan" click
@@ -122,10 +145,20 @@ export async function createCoachCheckoutSession(input: {
     kind:                "coach",
     email:               input.coachEmail,
     metadata:            { coach_id: input.coachId, subscription_kind: "coach" },
-    existingCustomerRef: existingSub?.billing_customer_ref ?? null,
+    existingCustomerRef: existingSub?.billing_customer_ref ?? existingProfile?.billing_customer_ref ?? null,
   });
-  // A freshly-created customer when a row already existed means the stored id
-  // was stale — rebind it so the webhook can correlate on the first event.
+  // Persist the ref on PROFILES unconditionally (correlation anchor that
+  // always exists, mirrors the consumer flow) so a checkout retry before the
+  // webhook lands reuses this customer instead of re-POSTing /customers.
+  if (created || existingProfile?.billing_customer_ref !== customerRef) {
+    await env.DB_CORE
+      .prepare("UPDATE profiles SET billing_customer_ref = ? WHERE id = ?")
+      .bind(customerRef, input.coachId)
+      .run();
+  }
+  // A freshly-created customer when a coach_subscriptions row already existed
+  // means the stored id there was stale — rebind it too so the webhook's
+  // primary (coach_subscriptions) lookup stays correct.
   if (created && existingSub) {
     await env.DB_CORE
       .prepare("UPDATE coach_subscriptions SET billing_customer_ref = ? WHERE coach_id = ?")

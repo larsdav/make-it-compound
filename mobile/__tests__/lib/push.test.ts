@@ -56,6 +56,9 @@ describe("routeForPushData", () => {
       "/(app)/settings/subscription",
     );
     expect(routeForPushData({ type: "plaid_connected" })).toBe("/(app)/accounts");
+    // Coach-issued bill → the subscription screen hosting ClientInvoicesCard
+    // (same target its /app/settings/billing actionUrl resolves to).
+    expect(routeForPushData({ type: "coach_invoice" })).toBe("/(app)/settings/subscription");
   });
 
   it("extracts the server-stamped notification type for analytics", () => {

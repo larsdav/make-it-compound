@@ -204,6 +204,9 @@ export type AuditAction =
   | "subscription.resumed"
   | "subscription.payment_failed"
   | "subscription.reactivated"
+  // Coach's own personal consumer sub auto-cancelled+refunded because their
+  // coach plan bundles the app (app/api/webhooks/paddle/route.ts).
+  | "subscription.superseded_by_coach_plan"
   // Coach connections
   | "coach.connected"
   | "coach.disconnected"

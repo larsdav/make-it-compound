@@ -36,7 +36,7 @@ import {
   listCurrentMonthMappedTxnIds,
   refreshZeroBasedRollup,
 } from "@/lib/budget-methods/zero-based/setup";
-import { handleBucketMappingChange, dbDeactivateBucketLink } from "@/lib/budget-methods/target-links";
+import { handleBucketRemap, dbDeactivateBucketLink } from "@/lib/budget-methods/target-links";
 import { requireBudgetOwner } from "@/lib/budget-methods/household";
 import type { ZeroBasedCategoryDeleteResponse } from "@/schemas/api/responses";
 
@@ -153,15 +153,15 @@ export async function DELETE(
         remapped = await dbRemapMappings(core, user.id, mappedTxnIds, parsed.data.reassignTo);
         // Bucket→target links (migration 0099): moving mappings between
         // buckets reverses the deleted bucket's auto-applied debt/goal rows
-        // and applies the target bucket's link. Best-effort per txn.
-        for (const txnId of mappedTxnIds) {
-          await handleBucketMappingChange(env, core, user.id, {
-            method:        "zero_based",
-            transactionId: txnId,
-            priorBucketId: categoryId,
-            newBucketId:   parsed.data.reassignTo,
-          });
-        }
+        // and applies the target bucket's link. Batched — one up-front
+        // link/apply probe skips the per-transaction round-trips entirely
+        // when the owner has no links and no prior applies. Best-effort.
+        await handleBucketRemap(env, core, user.id, {
+          method:         "zero_based",
+          transactionIds: mappedTxnIds,
+          priorBucketId:  categoryId,
+          newBucketId:    parsed.data.reassignTo,
+        });
         action = "budget_settings.zb_category_deleted_with_remap";
       } else if (parsed.data.orphan === true) {
         orphaned = mappedTxnIds.length;

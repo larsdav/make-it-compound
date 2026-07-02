@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import Card from "@/components/ui/Card";
+import DiscussionFlagButton from "./DiscussionFlagButton";
 
 interface TxRow {
   id: string;
@@ -18,6 +19,10 @@ interface TxRow {
 interface Props {
   transactions: TxRow[];
   categories: Array<{ id: string; name: string }>;
+  /** 🔖 discussion-point toggles per row (coach-private) — omit/null for
+   *  admin bypass, which renders the plain read-only table. Serializable
+   *  (array, not Set): this crosses the RSC → client boundary. */
+  flagging?: { customerId: string; flaggedTxnIds: string[] } | null;
 }
 
 function fmt(cents: number) {
@@ -26,7 +31,7 @@ function fmt(cents: number) {
 
 const PAGE_SIZE = 25;
 
-export default function ClientTransactions({ transactions, categories }: Props) {
+export default function ClientTransactions({ transactions, categories, flagging = null }: Props) {
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
   const [monthFilter, setMonthFilter] = useState<string>("all");
   const [query, setQuery] = useState<string>("");
@@ -117,6 +122,7 @@ export default function ClientTransactions({ transactions, categories }: Props) 
           <table className="w-full min-w-[480px] text-sm">
             <thead className="bg-stone-50 dark:bg-ink-750 text-xs text-gray-500 dark:text-ink-50/65 uppercase tracking-wider">
               <tr>
+                {flagging && <th className="px-3 py-3 w-8" aria-label="Discussion point" />}
                 <th className="text-left px-6 py-3">Date</th>
                 <th className="text-left px-6 py-3">Merchant</th>
                 <th className="text-left px-6 py-3">Category</th>
@@ -126,6 +132,18 @@ export default function ClientTransactions({ transactions, categories }: Props) 
             <tbody>
               {paged.map((t) => (
                 <tr key={t.id} className="border-t border-stone-100 dark:border-white/8">
+                  {flagging && (
+                    <td className="pl-4 pr-1 py-3">
+                      <DiscussionFlagButton
+                        customerId={flagging.customerId}
+                        itemType="transaction"
+                        itemId={t.id}
+                        label={t.merchant_name ?? t.name}
+                        detail={`${fmt(Math.abs(t.amount_cents))} · ${t.date}`}
+                        initiallyFlagged={flagging.flaggedTxnIds.includes(t.id)}
+                      />
+                    </td>
+                  )}
                   <td className="px-6 py-3 text-gray-500 dark:text-ink-50/65">{t.date}</td>
                   <td className="px-6 py-3 text-brand-black dark:text-ink-50">{t.merchant_name ?? t.name}</td>
                   <td className="px-6 py-3 text-gray-500 dark:text-ink-50/65">

@@ -6,7 +6,7 @@ import { detectReadRateBurst } from "@/lib/anomaly";
 import { NextRequest, NextResponse } from "next/server";
 import { validateQuery } from "@/lib/validate";
 import { transactionExportQuerySchema } from "@/schemas/api";
-import type { R2Bucket } from "@cloudflare/workers-types";
+import { r2GetPrivate, type R2SplitEnv } from "@/lib/r2-private";
 import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import { unauthorized, serverError, apiError } from "@/lib/api-error";
 import { rateLimit } from "@/lib/rate-limit";
@@ -35,16 +35,17 @@ interface ArchivedRow {
   account_id:     string;
 }
 
-async function loadFromArchive(r2: R2Bucket, userId: string, month: string): Promise<ArchivedRow[]> {
+async function loadFromArchive(env: R2SplitEnv, userId: string, month: string): Promise<ArchivedRow[]> {
   // Probe gzipped key first (current archive format), fall back to legacy
   // uncompressed key for objects written before the gzip rollout. Both
   // resolve to NDJSON on read because the gzip variant carries
   // Content-Encoding: gzip and R2's body stream auto-decompresses when
-  // consumed via `.text()`.
+  // consumed via `.text()`. Each key probes the PRIVATE bucket first, then
+  // the legacy public-bucket location for pre-segregation objects (LIFE-1).
   const gzKey = `archives/transactions/${userId}/${month}.ndjson.gz`;
   const rawKey = `archives/transactions/${userId}/${month}.ndjson`;
-  let obj = await r2.get(gzKey);
-  if (!obj) obj = await r2.get(rawKey);
+  let obj = await r2GetPrivate(env, gzKey);
+  if (!obj) obj = await r2GetPrivate(env, rawKey);
   if (!obj) return [];
   const text = obj.httpMetadata?.contentEncoding === "gzip"
     ? await new Response(
@@ -129,7 +130,7 @@ export async function GET(req: NextRequest) {
     // partitioned per user id, so iterate every household member.
     if (txns.length === 0 && isArchivedMonth(month)) {
       const perUser = await Promise.all(
-        scope.userIds.map((uid) => loadFromArchive(env.R2, uid, month)),
+        scope.userIds.map((uid) => loadFromArchive(env, uid, month)),
       );
       txns = perUser.flat();
     }
@@ -205,6 +206,15 @@ export async function GET(req: NextRequest) {
       const abs = (Math.abs(cents) / 100).toFixed(2);
       return cents > 0 ? `-${abs}` : abs;
     };
+    // Spreadsheet formula-injection neutralization: a cell starting with
+    // '=', '+', '-', '@', tab, or CR is evaluated as a formula when the CSV
+    // is opened in Excel/Sheets, so an attacker-controlled merchant name or
+    // note like "=HYPERLINK(...)" could execute on the user's machine.
+    // Prefix such cells with a literal apostrophe (the standard mitigation —
+    // renders as text). Applied to user/bank-controlled TEXT cells only; the
+    // Amount column is derived from integer cents via signed() above and
+    // MUST stay numeric-parsable (its leading '-' is a legitimate sign).
+    const neutralize = (s: string) => (/^[=+\-@\t\r]/.test(s) ? `'${s}` : s);
     const rows = [
       ["Date", "Merchant", "Amount", "Category", "Account", "Pending", "Notes"],
       ...txns.flatMap((t) => {
@@ -217,22 +227,22 @@ export async function GET(req: NextRequest) {
         if (legs && legs.length > 0) {
           return legs.map((leg) => [
             t.date,
-            t.merchant_name ?? t.name,
+            neutralize(t.merchant_name ?? t.name),
             signed(leg.amount_cents),
-            leg.category_id ? catMap.get(leg.category_id) ?? "" : "",
-            acctLabel,
+            neutralize(leg.category_id ? catMap.get(leg.category_id) ?? "" : ""),
+            neutralize(acctLabel),
             t.pending === 1 ? "Yes" : "No",
-            leg.note ? `(split) ${leg.note}` : "(split)",
+            neutralize(leg.note ? `(split) ${leg.note}` : "(split)"),
           ]);
         }
         return [[
           t.date,
-          t.merchant_name ?? t.name,
+          neutralize(t.merchant_name ?? t.name),
           signed(t.amount_cents),
-          t.category_id ? catMap.get(t.category_id) ?? "" : "",
-          acctLabel,
+          neutralize(t.category_id ? catMap.get(t.category_id) ?? "" : ""),
+          neutralize(acctLabel),
           t.pending === 1 ? "Yes" : "No",
-          t.notes ?? "",
+          neutralize(t.notes ?? ""),
         ]];
       }),
     ];

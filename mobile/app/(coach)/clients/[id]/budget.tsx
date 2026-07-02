@@ -11,6 +11,7 @@ import {
 } from "@compound/shared";
 import { api } from "@/lib/api";
 import { queryKeys } from "@/constants/queryKeys";
+import { useDiscussionPoints } from "@/hooks/useDiscussionPoints";
 import { Screen } from "@/components/layout/Screen";
 import { Header } from "@/components/layout/Header";
 import {
@@ -49,15 +50,17 @@ function daysLeftInMonth(key: string): number {
 /**
  * Read-only coach view of one client's budget — the consumer budget screen
  * with all editing removed (no add, no edit, no archive, no swipe), plus
- * local-only "discussion point" flags the coach can toggle per category as
- * a note-to-self for the session (never synced to the API).
+ * "discussion point" flags the coach can toggle per category as a
+ * note-to-self for the session. Flags are SYNCED (2026-07-01,
+ * useDiscussionPoints → /api/coach/clients/[id]/discussion-points) so
+ * phone prep shows up on the web client dashboard and other devices.
  */
 export default function ClientBudgetScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const clientId = id ?? "";
   const currentMonth = currentMonthKey();
   const [month, setMonth] = useState(currentMonth);
-  const [flagged, setFlagged] = useState<Set<string>>(new Set());
+  const discussionPoints = useDiscussionPoints(clientId);
 
   const monthParam = `${month}-01`;
   const budget = useQuery({
@@ -110,13 +113,10 @@ export default function ClientBudgetScreen() {
   const atOldestMonth = monthDiff(currentMonth, month) >= LOOKBACK_MONTHS;
   const atCurrentMonth = month === currentMonth;
 
-  const toggleFlag = (categoryId: string) =>
-    setFlagged((s) => {
-      const next = new Set(s);
-      if (next.has(categoryId)) next.delete(categoryId);
-      else next.add(categoryId);
-      return next;
-    });
+  const flaggedCount = discussionPoints.points.filter((p) => p.itemType === "category").length;
+  const isFlagged = (categoryId: string) => discussionPoints.isFlagged("category", categoryId);
+  const toggleFlag = (categoryId: string, name: string) =>
+    discussionPoints.toggle("category", categoryId, name, "Budget category");
 
   return (
     <Screen>
@@ -195,10 +195,10 @@ export default function ClientBudgetScreen() {
                   ))}
                 </ScrollView>
               ) : null}
-              {flagged.size > 0 ? (
+              {flaggedCount > 0 ? (
                 <Text className="mb-2 font-sans text-xs text-muted-foreground">
-                  🔖 {flagged.size} discussion point{flagged.size === 1 ? "" : "s"} flagged for your
-                  session (saved on this device only)
+                  🔖 {flaggedCount} discussion point{flaggedCount === 1 ? "" : "s"} flagged for your
+                  session (synced to your other devices)
                 </Text>
               ) : null}
             </View>
@@ -212,20 +212,20 @@ export default function ClientBudgetScreen() {
           }
           renderItem={({ item }) => (
             <View className="flex-row items-center">
-              {/* Discussion-point flag — local note-to-self, never synced */}
+              {/* Discussion-point flag — synced note-to-self (never client-visible) */}
               <Pressable
                 accessibilityRole="button"
-                accessibilityState={{ selected: flagged.has(item.categoryId) }}
+                accessibilityState={{ selected: isFlagged(item.categoryId) }}
                 accessibilityLabel={
-                  flagged.has(item.categoryId)
+                  isFlagged(item.categoryId)
                     ? `Remove discussion point for ${item.name}`
                     : `Flag ${item.name} as a discussion point`
                 }
-                onPress={() => toggleFlag(item.categoryId)}
+                onPress={() => toggleFlag(item.categoryId, item.name)}
                 className="items-center justify-center active:opacity-70"
                 style={{ minWidth: MIN_TOUCH_TARGET, minHeight: MIN_TOUCH_TARGET, marginBottom: 10 }}
               >
-                <Text className="text-base" style={{ opacity: flagged.has(item.categoryId) ? 1 : 0.25 }}>
+                <Text className="text-base" style={{ opacity: isFlagged(item.categoryId) ? 1 : 0.25 }}>
                   🔖
                 </Text>
               </Pressable>

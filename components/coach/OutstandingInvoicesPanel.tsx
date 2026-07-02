@@ -12,19 +12,48 @@ import type { CoachInvoiceResponse, CoachServiceResponse } from "@/schemas/api/r
  * Client-detail sidebar card — the coach payments DIFFERENTIATOR: outstanding
  * balance + recent invoice status shown right next to the client's read-only
  * budget/spend view. Read-only for admin-bypass viewers (no billing action).
+ *
+ * `locked` = a real coach who isn't on the Pro plan (v1 payments gate). They see
+ * any existing invoice history read-only, but the "Bill client" action is
+ * replaced by an upgrade prompt, and a locked coach with NO history sees a
+ * compact upsell instead of an empty card. `readOnly` alone (admin bypass) keeps
+ * the old behaviour: history shown, no billing action, no upsell.
  */
 export default function OutstandingInvoicesPanel({
   customerId,
   invoices,
   services,
   readOnly = false,
+  locked = false,
 }: {
   customerId: string;
   invoices: CoachInvoiceResponse[];
   services: CoachServiceResponse[];
   readOnly?: boolean;
+  locked?: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  const canBill = !readOnly && !locked;
+
+  // A locked coach (not on Pro) with no invoice history sees a compact upsell
+  // rather than an empty, purposeless card.
+  if (locked && invoices.length === 0) {
+    return (
+      <Card bordered className="p-5">
+        <h3 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-1">Payments</h3>
+        <p className="text-xs text-gray-500 dark:text-ink-50/65 leading-relaxed mb-3">
+          Invoice your clients and track what&apos;s been paid — right here alongside
+          their financial picture. Included with the Pro plan.
+        </p>
+        <Link
+          href="/coach/settings/billing?upgrade=payments"
+          className="inline-block text-xs font-semibold text-brand-green underline"
+        >
+          Upgrade to Pro →
+        </Link>
+      </Card>
+    );
+  }
 
   // "Outstanding" = sent or overdue (issued, not yet paid/void).
   const outstandingCents = invoices
@@ -36,7 +65,7 @@ export default function OutstandingInvoicesPanel({
     <Card bordered className="p-5">
       <div className="flex items-center justify-between mb-3">
         <h3 className="text-sm font-bold text-brand-black dark:text-ink-50">Payments</h3>
-        {!readOnly && (
+        {canBill && (
           <button
             type="button"
             onClick={() => setOpen(true)}
@@ -70,13 +99,13 @@ export default function OutstandingInvoicesPanel({
       )}
 
       <Link
-        href="/coach/payments"
+        href={locked ? "/coach/settings/billing?upgrade=payments" : "/coach/payments"}
         className="mt-4 inline-block text-xs text-brand-green underline"
       >
-        Manage all payments →
+        {locked ? "Upgrade to Pro to bill clients →" : "Manage all payments →"}
       </Link>
 
-      {!readOnly && (
+      {canBill && (
         <Dialog open={open} onClose={() => setOpen(false)} title="Bill this client">
           <IssueInvoiceForm
             fixedClientId={customerId}

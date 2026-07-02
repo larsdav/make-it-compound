@@ -12,6 +12,13 @@ jest.mock("@/lib/cf-context", () => ({
   getEnv:      () => env,
 }));
 
+// Category-cache invalidation contract: ensureSystemCategories busts the
+// per-user categories KV cache when (and only when) it wrote rows.
+const mockInvalidateCategories = jest.fn().mockResolvedValue(undefined);
+jest.mock("@/lib/categories-cache", () => ({
+  invalidateCategoriesForUser: (...a: unknown[]) => mockInvalidateCategories(...a),
+}));
+
 import {
   ensureSystemCategories,
   getTransferCategoryIds,
@@ -44,6 +51,11 @@ describe("ensureSystemCategories", () => {
     expect(insertCalls.length).toBe(4);
     expect(dbCore.batch).toHaveBeenCalledTimes(1);
     expect(dbCore.batch.mock.calls[0]![0]).toHaveLength(4);
+    // New category rows → the per-user categories KV cache must be busted
+    // (audit 2026-07-01 TXN-6), or pickers/resolvers miss the new system
+    // categories for up to the cache TTL.
+    expect(mockInvalidateCategories).toHaveBeenCalledTimes(1);
+    expect(mockInvalidateCategories).toHaveBeenCalledWith("user-1", env);
   });
 
   it("returns existing IDs without writing when categories already exist with the right kind", async () => {
@@ -68,6 +80,9 @@ describe("ensureSystemCategories", () => {
     const writeCalls = dbCore.prepare.mock.calls.filter((c) => /INSERT|UPDATE/.test(c[0]));
     expect(writeCalls.length).toBe(0);
     expect(dbCore.batch).not.toHaveBeenCalled();
+    // Steady state wrote nothing → no cache bust (this runs on every Plaid
+    // sync; an unconditional bust would defeat the categories cache).
+    expect(mockInvalidateCategories).not.toHaveBeenCalled();
   });
 
   it("back-fills kind only on pre-migration rows whose kind diverges", async () => {
@@ -90,6 +105,9 @@ describe("ensureSystemCategories", () => {
     // Only the two kind-fixes go through the batch — no spurious inserts.
     expect(dbCore.batch).toHaveBeenCalledTimes(1);
     expect(dbCore.batch.mock.calls[0]![0]).toHaveLength(2);
+    // kind backfill is a category UPDATE → cache bust required.
+    expect(mockInvalidateCategories).toHaveBeenCalledTimes(1);
+    expect(mockInvalidateCategories).toHaveBeenCalledWith("user-1", env);
   });
 });
 

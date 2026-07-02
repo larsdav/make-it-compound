@@ -18,8 +18,17 @@
 
 import type { CompoundEnv } from "@/lib/db/env";
 import { logger } from "@/lib/log";
+import { withTimeout } from "@/lib/resilience";
 
 const log = logger.child({ module: "funds.fmp" });
+
+// Per-request ceiling on every market-data fetch (Yahoo quote/chart/search +
+// the FMP profile fallback). The 02:00 drain cron walks up to ~120 symbols
+// SERIALLY, so a single hung upstream socket without this used to stall the
+// whole batch. A timeout rejects the promise and is caught by each call
+// site's existing try/catch, so it surfaces as the same failure class the
+// caller already handles (fall through to FMP / `failed` / empty search).
+const MARKET_DATA_TIMEOUT_MS = 10_000;
 
 const YF_QUOTE_BASE  = "https://query2.finance.yahoo.com/v7/finance/quote";
 // Use query2 for chart too — query1 occasionally 401s from Cloudflare
@@ -81,8 +90,14 @@ export async function fetchSymbolMetrics(
   // ── Yahoo primary path ──────────────────────────────────────────────
   try {
     const [quoteRes, chartRes] = await Promise.all([
-      fetch(`${YF_QUOTE_BASE}?symbols=${encodeURIComponent(sym)}`, { headers: YF_HEADERS }),
-      fetch(`${YF_CHART_BASE}/${encodeURIComponent(sym)}?range=10y&interval=1d`, { headers: YF_HEADERS }),
+      withTimeout(
+        () => fetch(`${YF_QUOTE_BASE}?symbols=${encodeURIComponent(sym)}`, { headers: YF_HEADERS }),
+        MARKET_DATA_TIMEOUT_MS,
+      ),
+      withTimeout(
+        () => fetch(`${YF_CHART_BASE}/${encodeURIComponent(sym)}?range=10y&interval=1d`, { headers: YF_HEADERS }),
+        MARKET_DATA_TIMEOUT_MS,
+      ),
     ]);
 
     if (quoteRes.status === 429 || chartRes.status === 429) {
@@ -145,8 +160,9 @@ export async function fetchSymbolMetrics(
   // historical → no CAGR. Better than nothing for the UI.
   if (env.FMP_API_KEY) {
     try {
-      const res = await fetch(
-        `${FMP_BASE}/profile?symbol=${encodeURIComponent(sym)}&apikey=${env.FMP_API_KEY}`,
+      const res = await withTimeout(
+        () => fetch(`${FMP_BASE}/profile?symbol=${encodeURIComponent(sym)}&apikey=${env.FMP_API_KEY}`),
+        MARKET_DATA_TIMEOUT_MS,
       );
       if (res.status === 429) {
         return { status: "rate_limited", latencyMs: Date.now() - t0, error: "fmp_429" };
@@ -194,9 +210,12 @@ export async function searchSymbols(
   const q = query.trim();
   if (!q) return [];
   try {
-    const res = await fetch(
-      `${YF_SEARCH_BASE}?q=${encodeURIComponent(q)}&quotesCount=${limit}&newsCount=0`,
-      { headers: YF_HEADERS },
+    const res = await withTimeout(
+      () => fetch(
+        `${YF_SEARCH_BASE}?q=${encodeURIComponent(q)}&quotesCount=${limit}&newsCount=0`,
+        { headers: YF_HEADERS },
+      ),
+      MARKET_DATA_TIMEOUT_MS,
     );
     if (!res.ok) return [];
     const json = (await res.json().catch(() => null)) as YahooSearchResponse | null;

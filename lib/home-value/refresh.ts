@@ -79,27 +79,59 @@ export async function runHomeValueRefresh(env: HomeValueRefreshEnv): Promise<Hom
   const plusByUser = new Map<string, boolean>();
 
   for (const c of candidates) {
+    // The successful non-override write inside dbApplyHomeValueRefresh advances
+    // home_value_last_synced_at itself; every other outcome falls through to
+    // the attempt-stamp below.
+    let syncStamped = false;
     try {
       let isPlus = plusByUser.get(c.user_id);
       if (isPlus === undefined) {
         isPlus = await isPlusTier(c.user_id, env as never);
         plusByUser.set(c.user_id, isPlus);
       }
-      if (!isPlus) { result.skippedNonPlus++; continue; }
-
-      const address = await dbGetHomeValueAddress(env.DB_CORE, c.user_id, c.id);
-      if (!address) continue; // link cleared between query and read — skip
-      const estimate = await provider.estimateByAddress({ line1: address });
-      const updated = await dbApplyHomeValueRefresh(env.DB_CORE, c.user_id, c.id, estimate, provider.id, "auto");
-      if (updated) {
-        result.updated++;
-        touchedUsers.add(c.user_id);
+      if (!isPlus) {
+        result.skippedNonPlus++;
       } else {
-        result.skippedOverride++;
+        const address = await dbGetHomeValueAddress(env.DB_CORE, c.user_id, c.id);
+        // A null address = link cleared between query and read — skip the
+        // provider call but still stamp the attempt below.
+        if (address) {
+          const estimate = await provider.estimateByAddress({ line1: address });
+          const updated = await dbApplyHomeValueRefresh(env.DB_CORE, c.user_id, c.id, estimate, provider.id, "auto");
+          if (updated) {
+            syncStamped = true;
+            result.updated++;
+            touchedUsers.add(c.user_id);
+          } else {
+            result.skippedOverride++;
+          }
+        }
       }
     } catch (err) {
       result.failed++;
       log.warn("refresh_item_failed", { accountId: c.id, err });
+    }
+
+    // Starvation guard (audit 2026-07-01): home_value_last_synced_at used to
+    // advance only on a successful non-override write, so not-found/failing/
+    // override/non-Plus rows sorted first forever in the ORDER BY above and
+    // could consume the whole LIMIT batch every month. Stamp every attempted
+    // row (reusing the existing column as a last-attempted marker — no new
+    // migration) so the sweep cycles through the full set. Best-effort: a
+    // failed stamp only means the row sorts early again next month.
+    if (!syncStamped) {
+      try {
+        await env.DB_CORE
+          .prepare(
+            `UPDATE accounts
+                SET home_value_last_synced_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+              WHERE id = ? AND user_id = ?`,
+          )
+          .bind(c.id, c.user_id)
+          .run();
+      } catch (err) {
+        log.warn("refresh_attempt_stamp_failed", { accountId: c.id, err });
+      }
     }
   }
 

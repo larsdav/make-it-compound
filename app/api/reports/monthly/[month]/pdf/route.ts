@@ -19,6 +19,7 @@ import { type NextRequest, NextResponse } from "next/server";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized, notFound } from "@/lib/api-error";
+import { r2GetPrivate } from "@/lib/r2-private";
 import { reportPdfKey, reportKey, renderAndStoreReportPdf, monthlyReportSchema } from "@/lib/reports/monthly";
 
 function pdfResponse(body: BodyInit, month: string) {
@@ -46,12 +47,12 @@ export async function GET(
   // Monthly PDF reports are a BASE feature (2026-06-24 product decision — the
   // client-side analytics PDF was already free, so gating only this route was
   // inconsistent). Plus = Ask AI + investing projections + tax CSV export.
-  const obj = await env.R2.get(reportPdfKey(user.id, month));
+  const obj = await r2GetPrivate(env, reportPdfKey(user.id, month));
   if (obj) return pdfResponse(obj.body as unknown as BodyInit, month);
 
   // Lazy render-on-first-download. Read the stored report JSON; if present,
   // render the PDF now, cache it to R2, and serve the bytes.
-  const json = await env.R2.get(reportKey(user.id, month)).catch(() => null);
+  const json = await r2GetPrivate(env, reportKey(user.id, month)).catch(() => null);
   if (!json) return notFound();
   const parsed = monthlyReportSchema.safeParse(await json.json().catch(() => null));
   if (!parsed.success) return notFound();

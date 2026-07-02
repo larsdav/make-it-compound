@@ -15,6 +15,7 @@ import { queryClient } from "@/lib/queryClient";
 import { Screen } from "@/components/layout/Screen";
 import { DashboardSkeleton } from "@/components/skeletons";
 import { WeeklyPulse } from "@/components/WeeklyPulse";
+import { OutstandingInvoiceBanner } from "@/components/OutstandingInvoiceBanner";
 import { CoachTasksCard } from "@/components/CoachTasksCard";
 import { HomeworkCard } from "@/components/HomeworkCard";
 import { MethodSection } from "@/components/method-dashboard";
@@ -229,6 +230,9 @@ export default function DashboardScreen() {
               void dashboard.refetch();
               void insightsQuery.refetch();
               void netWorthQuery.refetch();
+              // Outstanding-invoice banner (fail-quiet, may be idle) — refresh
+              // so a coach's mark-paid clears it on an explicit pull.
+              void queryClient.invalidateQueries({ queryKey: queryKeys.myInvoices });
             }}
             tintColor={colors.primary}
           />
@@ -290,6 +294,10 @@ export default function DashboardScreen() {
             </Text>
           </View>
         ) : null}
+
+        {/* Unpaid coach invoice(s) — top-of-dashboard, not dismissible
+            (web parity: components/app/OutstandingInvoiceBanner.tsx). */}
+        <OutstandingInvoiceBanner />
 
         {/* Household partner view (Gap 2): following the owner's budget. */}
         {budgetMethod.isSharedBudget ? (

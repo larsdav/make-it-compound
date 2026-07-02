@@ -82,7 +82,7 @@ jest.mock("next/server", () => {
   FakeNextResponse.next     = jest.fn((opts?: object) => {
     mockNextResponseNext(opts);
     return {
-      cookies: { set: jest.fn(), getAll: jest.fn().mockReturnValue([]) },
+      cookies: { set: jest.fn(), delete: jest.fn(), getAll: jest.fn().mockReturnValue([]) },
       headers: new Map(),
       status: 200,
       __type: "next",
@@ -90,7 +90,13 @@ jest.mock("next/server", () => {
   });
   FakeNextResponse.redirect = jest.fn((url: URL) => {
     mockNextResponseRedirect(url.toString());
-    return { status: 302, url: url.toString(), __type: "redirect" };
+    return {
+      status: 302,
+      url: url.toString(),
+      // The session-timeout redirect deletes the stale activity cookie.
+      cookies: { set: jest.fn(), delete: jest.fn(), getAll: jest.fn().mockReturnValue([]) },
+      __type: "redirect",
+    };
   });
   return { ...request, NextResponse: FakeNextResponse };
 });
@@ -118,6 +124,9 @@ describe("middleware", () => {
     mockProfileThrows = false;
     process.env.NEXT_PUBLIC_SUPABASE_URL = "https://test.supabase.co";
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "test-anon-key";
+    // Hygiene: individual tests opt in to these; never leak across tests.
+    delete process.env.SESSION_TIMEOUT_SECRET;
+    delete process.env.ADMIN_EMAIL;
   });
 
   it("passes through marketing routes without auth check", async () => {
@@ -236,6 +245,47 @@ describe("middleware", () => {
     const { middleware } = await import("@/middleware");
     await middleware(makeRequest("/coach"));
     expect(mockNextResponseRedirect).not.toHaveBeenCalled();
+  });
+
+  // ── /coach admin bypass requires the FULL platform-admin check (AUTH-1) ──
+  // Bare role='admin' must not be enough: the bypass uses isPlatformAdmin
+  // (role AND ADMIN_EMAIL match, fail-closed when unset) like /admin.
+
+  it("returns 404 for /coach when role='admin' but ADMIN_EMAIL is unset (fail closed)", async () => {
+    mockGetUser.mockResolvedValue({ data: { user: { id: "admin-uuid", email: "admin@example.com" } } });
+    setRoleAndSub("admin");
+    const { middleware } = await import("@/middleware");
+    const res = await middleware(makeRequest("/coach"));
+    expect((res as unknown as { status: number }).status).toBe(404);
+  });
+
+  it("returns 404 for /coach when role='admin' but the email doesn't match ADMIN_EMAIL", async () => {
+    process.env.ADMIN_EMAIL = "real-admin@example.com";
+    mockGetUser.mockResolvedValue({ data: { user: { id: "imposter-uuid", email: "imposter@example.com" } } });
+    setRoleAndSub("admin");
+    const { middleware } = await import("@/middleware");
+    const res = await middleware(makeRequest("/coach"));
+    expect((res as unknown as { status: number }).status).toBe(404);
+  });
+
+  it("allows the platform admin (role + matching ADMIN_EMAIL) to /coach", async () => {
+    process.env.ADMIN_EMAIL = "admin@example.com";
+    mockGetUser.mockResolvedValue({ data: { user: { id: "admin-uuid", email: "admin@example.com" } } });
+    setRoleAndSub("admin");
+    const { middleware } = await import("@/middleware");
+    const res = await middleware(makeRequest("/coach"));
+    expect(mockNextResponseRedirect).not.toHaveBeenCalled();
+    expect((res as unknown as { status?: number }).status).not.toBe(404);
+  });
+
+  it("returns 404 for /admin when ADMIN_EMAIL is unset even with role='admin' (LIFE-4 fail closed)", async () => {
+    // ADMIN_EMAIL deleted in beforeEach — the email half of the invariant
+    // must fail CLOSED, not default to true, when the env var is missing.
+    mockGetUser.mockResolvedValue({ data: { user: { id: "admin-uuid", email: "admin@example.com" } } });
+    setRoleAndSub("admin");
+    const { middleware } = await import("@/middleware");
+    const res = await middleware(makeRequest("/admin"));
+    expect((res as unknown as { status: number }).status).toBe(404);
   });
 
   // ── Subscription gate ─────────────────────────────────────────────────────
@@ -379,5 +429,62 @@ describe("middleware", () => {
     const res = await middleware(makeRequest("/admin"));
     expect((res as unknown as { status: number }).status).toBe(404);
     delete process.env.ADMIN_EMAIL;
+  });
+
+  // ── Session timeout: absolute cap anchored to the JWT auth time (AUTH-2) ──
+  // The fast-path JWT carries `amr` (auth-method timestamps, unix seconds);
+  // middleware derives the session start from it and passes it to
+  // checkAndRefreshActivity, so a request WITHOUT a mic-activity cookie
+  // cannot restart the 12h absolute clock.
+
+  const TIMEOUT_SECRET = "middleware-test-session-secret-32ch";
+
+  /** Import middleware with the jwt-fast fast path returning `fastUser`. */
+  async function importWithFastUser(signedInAgoMs: number) {
+    const jwtFast = await import("@/lib/auth/jwt-fast");
+    (jwtFast.verifyAccessTokenFast as jest.Mock).mockResolvedValue({
+      id:    "user-uuid",
+      email: "u@example.com",
+      aal:   "aal1",
+      sid:   null,
+      amr:   [{ method: "password", timestamp: Math.floor((Date.now() - signedInAgoMs) / 1000) }],
+    });
+    return import("@/middleware");
+  }
+
+  it("ADVERSARIAL: no activity cookie + session past the 12h cap (per JWT) → session_timeout redirect", async () => {
+    process.env.SESSION_TIMEOUT_SECRET = TIMEOUT_SECRET;
+    const { middleware } = await importWithFastUser(12 * 60 * 60 * 1000 + 60_000); // signed in 12h+1min ago
+    const res = await middleware(makeRequest("/app/budget"));
+    expect(mockNextResponseRedirect).toHaveBeenCalledWith(
+      expect.stringContaining("reason=session_timeout")
+    );
+    expect((res as unknown as { __type: string }).__type).toBe("redirect");
+  });
+
+  it("first request after sign-in (no cookie, young session) is allowed and mints a cookie anchored at the JWT auth time", async () => {
+    process.env.SESSION_TIMEOUT_SECRET = TIMEOUT_SECRET;
+    const signedInAgoMs = 60_000; // 1 min ago
+    const { middleware } = await importWithFastUser(signedInAgoMs);
+    const before = Date.now();
+    const res = await middleware(makeRequest("/app/budget"));
+    expect(mockNextResponseRedirect).not.toHaveBeenCalled();
+
+    // The cookie is written on the FINAL response instance (the one actually
+    // returned) — earlier instances are discarded by the profile stamping.
+    const setMock = (res as unknown as { cookies: { set: jest.Mock } }).cookies.set;
+    const call = setMock.mock.calls.find((c) => c[0] === "mic-activity");
+    expect(call).toBeTruthy();
+    const issued = parseInt((call![1] as string).split(".")[0]!, 10);
+    // amr is second-granular; the anchor must sit at the sign-in time (±1s),
+    // NOT at "now" — that's what makes cookie deletion useless.
+    expect(issued).toBeGreaterThanOrEqual(before - signedInAgoMs - 1500);
+    expect(issued).toBeLessThanOrEqual(before - signedInAgoMs + 1500);
+  });
+
+  it("without SESSION_TIMEOUT_SECRET the timeout stays bypassed even for an old session (dev/test hatch)", async () => {
+    const { middleware } = await importWithFastUser(13 * 60 * 60 * 1000);
+    await middleware(makeRequest("/app/budget"));
+    expect(mockNextResponseRedirect).not.toHaveBeenCalled();
   });
 });

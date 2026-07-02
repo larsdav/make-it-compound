@@ -21,6 +21,26 @@
  * Triggered from /api/jobs/hard-delete (main worker) via the
  * WORKFLOW_ACCOUNT_DELETION binding. Instance ids are stable per (user, day)
  * so the hourly cron's create() calls dedupe naturally.
+ *
+ * Errored-instance recovery (the delete-d1 point of no return):
+ *   delete-d1 erases the profiles row, which is what findDueDeletions selects
+ *   on — so if a LATER step (remove-marketing / delete-auth) exhausts its
+ *   retries and this instance errors, the hourly drain could never re-dispatch
+ *   the user and the Supabase auth identity would persist (magic-link into a
+ *   ghost account). The step helpers on the main worker therefore keep a
+ *   durable KV tombstone (`deletion-pending:<userId>`, lib/lifecycle/deletion.ts):
+ *   written with a must-succeed put at the top of the delete-d1 helper (before
+ *   the first destructive statement), cleared only when delete-auth confirms
+ *   (delete-auth runs after remove-marketing, so both are covered), and ALSO
+ *   cleared by the lookup-user helper when the auth identity is already gone
+ *   (that's why a re-dispatched run's early `user_not_found` return below is
+ *   safe — the stale tombstone was just dropped). findDueDeletions merges
+ *   stale tombstones (>1h old) into the drain and Sentry-alerts on them, so an
+ *   errored instance is re-dispatched — with a fresh per-day instance id at
+ *   the latest on the next UTC day — and every step re-runs idempotently to
+ *   completion. This workflow needs no KV binding of its own: the tombstone
+ *   lives in the MAIN worker's KV_CACHE (same physical namespace, and both the
+ *   writer steps and the drain run there via the step dispatcher).
  */
 
 import {
@@ -111,6 +131,12 @@ export class AccountDeletionWorkflow extends WorkflowEntrypoint<AccountDeletionW
     );
     log.info("deletion_step_r2_deleted", { userId, deleted: r2.deleted });
 
+    // POINT OF NO RETURN for the profiles-based drain: this step erases the
+    // profiles row findDueDeletions selects on. The delete-d1 helper writes
+    // the durable `deletion-pending:<userId>` KV tombstone BEFORE its first
+    // destructive statement (and captures/lapses any coach sponsored seats),
+    // so if a later step errors out this instance, the hourly drain still
+    // re-dispatches the user from the tombstone list. See the header comment.
     await step.do<OkResult>("delete-d1-data", STEP_CONFIG, async () =>
       callStep<OkResult>(this.env, "delete-d1", { userId }),
     );
@@ -123,6 +149,9 @@ export class AccountDeletionWorkflow extends WorkflowEntrypoint<AccountDeletionW
     );
     log.info("deletion_step_marketing_removed", { userId, removed: marketing.removed });
 
+    // Success here also clears the deletion tombstone (inside the helper) —
+    // remove-marketing already completed above, so recovery is no longer
+    // needed once the auth identity is confirmed gone.
     const auth = await step.do<AuthResult>("delete-supabase-auth", STEP_CONFIG, async () =>
       callStep<AuthResult>(this.env, "delete-auth", { userId, email }),
     );

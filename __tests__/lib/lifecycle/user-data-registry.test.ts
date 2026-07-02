@@ -189,3 +189,35 @@ describe("user-data registry — deletion derivation", () => {
     expect(stores).toEqual(new Set(["ledger", "sessions", "notifs"]));
   });
 });
+
+describe("user-data registry — retained-by-design entries", () => {
+  it("every retained entry carries a substantive retainReason", () => {
+    const retained = USER_DATA_LOCATIONS.filter((l) => l.deletion === "retained");
+    expect(retained.length).toBeGreaterThan(0);
+    for (const loc of retained) {
+      expect({ name: loc.name, hasReason: !!loc.retainReason && loc.retainReason.length > 20 }).toEqual({
+        name: loc.name,
+        hasReason: true,
+      });
+    }
+  });
+
+  it("registers Paddle processor customer/transaction PII as retained with a merchant-of-record/tax rationale (LIFE-5)", () => {
+    // The deletion flow cancels live subscriptions (cancelBillingForUser) but
+    // never erases the processor-side customer/invoice records — that PII
+    // must be classified here rather than silently unaccounted-for.
+    const paddle = USER_DATA_LOCATIONS.find(
+      (l) => l.store === "external" && /paddle/i.test(l.name),
+    );
+    expect(paddle).toBeDefined();
+    expect(paddle!.deletion).toBe("retained");
+    expect(paddle!.exported).toBe(false);
+    expect(paddle!.retainReason).toMatch(/merchant of record/i);
+    expect(paddle!.retainReason).toMatch(/tax/i);
+  });
+
+  it("keeps the audit_log retention classification (append-only, never erased per-user)", () => {
+    const audit = USER_DATA_LOCATIONS.find((l) => /audit_log/.test(l.name));
+    expect(audit?.deletion).toBe("retained");
+  });
+});

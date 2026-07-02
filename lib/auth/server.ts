@@ -1,4 +1,5 @@
 import { createServerClient } from "@supabase/ssr";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
 import { logger } from "@/lib/log";
 
@@ -67,4 +68,36 @@ export async function createClient() {
       },
     }
   );
+}
+
+/**
+ * Extracts the raw access-token JWT for the current session, WITHOUT
+ * trusting `session.user` for identity — callers use this only to decode
+ * non-authoritative claims (e.g. the `session_id` used to key the
+ * active_sessions mirror). Any actual auth decision must still go through
+ * `supabase.auth.getUser()`, which re-verifies against the Supabase Auth
+ * server.
+ *
+ * Wraps `getSession()` (which reads the token straight from cookies rather
+ * than re-verifying it) so the SDK's "insecure getSession" console warning
+ * is suppressed at this one intentional, safe call site instead of being
+ * silenced globally or left to spam logs on every login/session-list call.
+ */
+export async function getAccessTokenUnverified(
+  supabase: SupabaseClient,
+): Promise<string | null> {
+  // eslint-disable-next-line no-console -- intentional: silencing the SDK's "insecure getSession()" warning at this one safe call site
+  const originalWarn = console.warn;
+  // eslint-disable-next-line no-console -- see above
+  console.warn = (...args: unknown[]) => {
+    if (typeof args[0] === "string" && args[0].includes("getSession()")) return;
+    originalWarn(...args);
+  };
+  try {
+    const { data } = await supabase.auth.getSession();
+    return data?.session?.access_token ?? null;
+  } finally {
+    // eslint-disable-next-line no-console -- restoring the original console.warn
+    console.warn = originalWarn;
+  }
 }

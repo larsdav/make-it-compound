@@ -107,6 +107,10 @@ export async function POST(req: NextRequest) {
         success:      true,
         metadata:     { count: data.ids.length, bulk: true },
       });
+      // Deleting manual rows changes spend/income totals — bust the
+      // transaction-derived caches like the categorize/exclude branches
+      // (and the single-row DELETE + the web bulkDeleteTransactions action).
+      await invalidateRecurringCaches(user.id, env);
     } else {
       // exclude — same shared helper as the bulkSetExcludedFromRate Server
       // Action (spend rows only). Changes the savings rate + budget judgment,

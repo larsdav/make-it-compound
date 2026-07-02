@@ -8,6 +8,14 @@ only if its rationale stops being true.
 
 ## What mobile has (full inventory)
 
+**2026-07-01 coach-payments client view:** the client side of coach invoicing
+(v1 track-only) is mirrored — top-of-dashboard `OutstandingInvoiceBanner` (not
+dismissible, mirrors the web component) + read-only `ClientInvoicesCard` folded
+into settings → Subscription (`GET /api/invoices`); "Pay" opens the coach's own
+external pay link (store-safe, never an in-app payment); `coach_invoice`
+notifications route to the subscription screen and ride the `coach-activity`
+Android channel. Coach-side invoicing UI stays web-only (row below).
+
 **2026-06-22 parity sweep additions (edit/delete/add gaps closed):** delete a
 manual transaction (transaction detail → `DELETE /api/transactions/[id]`;
 `isManual` now on the wire row so the affordance only shows for manual rows);
@@ -91,7 +99,7 @@ socket, native push, kill switch, biometric lock.
 | Settings → Data import surface | Pairs with CSV import (above) |
 | Household coverage-ended flow | Edge billing state; web handles the resolution flow, mobile shows the standard paywall |
 | Cancellation + reactivation screens (`/app/settings/cancel`, `/app/reactivate`, dashboard welcome-back banner — Gap 5) | Same store-policy constraint as billing (above): cancellation/resubscription are payment flows handled on the web; mobile's subscription screen shows read-only status and points to makeitcompound.com. The coach-side "Subscription ended" client badge IS mirrored (ClientCard) |
-| Retirement holdings + projection | Web-only per the 2026-06-10 deferral note — `app/api/funds/*` shapes unverified; revisit when verified |
+| Retirement holdings + projection | Desktop-first analysis surface (dense holdings table + long-horizon projection charts sized for wide screens), and its `app/api/funds/*` responses are not `satisfies`-pinned in `schemas/api/responses.ts` — mirroring would first require pinning those shapes to the mobile contract. Holdings VALUES already reach mobile through account balances/net worth; only the per-fund breakdown + projection stay web-only |
 | Email change | Verification round-trip handled by the web flow (noted in the profile screen) |
 | Coach insights dashboard / outreach / bulk invites / profile-branding-billing / application flow | Desktop practice-management workflows; mobile links out where relevant. (The Gap-10 onboarding checklist IS on mobile since Gap 12 — its methodology/template steps link toward the web tools) |
 | Household invite acceptance | Invite emails link to `/signup?household_invite=<token>` — invitees typically have no account yet, and signup + legal acceptance are the web flow. Existing-user acceptance rides the same page; there is no in-app accept screen on either platform |
@@ -103,7 +111,7 @@ socket, native push, kill switch, biometric lock.
 | Method-scoped semantic transaction search ("smart matches" affordance) | `POST /api/app/transactions/search` exists and is mobile-ready; the affordance is deferred until the web UX settles — plain FTS search is already on mobile |
 | Subscriptions: add a missing subscription (web "+ Add" merchant picker → `force_include`) | `/api/recurring/overrides` has no `force_include` op and there's no candidate-merchant list endpoint (the web picker is server-fed from 6mo of txns). Mobile can exclude / set-frequency / snooze / clear, but can't promote a merchant the detector missed. Revisit if mobile users hit it — needs a `force_include` op + a candidates endpoint |
 | Subscriptions: pin expected charge amount + tolerance (web "Edit $" → `amountOutOfBand` / "Off expected" badge) | Power-user precision feature; `/api/recurring/overrides` has no expected-amount op. The "Off expected" badge isn't rendered on mobile rows either. Low demand — revisit with the `force_include` op above if we expand the mobile override sheet |
-| Coach payments — invoicing (`/coach/payments`, client "Outstanding" card) + client invoice view | **v1 web-first, deliberate defer** (docs/coach-payments-v1-design.md decision 5). v1 is track-only: coaches issue/track invoices; clients pay via the coach's own out-of-band link, Compound never processes money. The **REST surface is fully mobile-ready** (`/api/coach/payments/*` coach-side, `GET /api/invoices[/[id]]` client-side, shapes `coachService*`/`coachInvoice*`) — only the RN screens are deferred. When mobile lands: the coach invoicing UI mirrors the web (practice-management, same bucket as the coach insights dashboard above), and the **client invoice view is READ-ONLY with payment routed to the web/coach link** — the same store-IAP-safety stance as billing/cancellation above (a client paying a coach in-app would trip the same Apple/Google review rules). Revisit once v1 validates demand. |
+| Coach payments — COACH-side invoicing UI (`/coach/payments`, client-detail "Outstanding" card / "Bill client") | **v1 web-first, deliberate defer** (docs/coach-payments-v1-design.md decision 5) — desktop practice-management workflow, same bucket as the coach insights dashboard above. The coach REST surface is fully mobile-ready (`/api/coach/payments/*`, shapes `coachService*`/`coachInvoice*`) — only the coach RN screens are deferred; revisit once v1 validates demand. **The CLIENT side is NOT deferred — it's on mobile since 2026-07-01** (dashboard `OutstandingInvoiceBanner` + read-only `ClientInvoicesCard` on settings → Subscription; `coach_invoice` push/bell taps route there): READ-ONLY with payment routed OUT to the coach's own link — the same store-IAP-safety stance as billing/cancellation above (Compound never collects the money; the coach's out-of-band pay link opens in the browser). |
 | In-app browsing/search of transactions older than 24 months | **Shared web+mobile boundary, not a mobile-only gap.** The transactions list + FTS search query the hot D1 table only on BOTH platforms — months past the 24-month hot window are archived to R2 and drop out of interactive browsing/search everywhere (deliberate; R2 archives are per-user NDJSON with no filter/sort/search — see specs/data-lifecycle-and-retention.md). Older detail is recoverable via **Export** (web-only, per the CSV/OFX row above) and per-category totals persist in `transaction_monthly_summary`. Both platforms should show an archive-aware EmptyState pointing to export when a filter lands entirely in the archived range. Do not "fix" this by R2-backing the mobile list |
 
 ## Notes for future changes

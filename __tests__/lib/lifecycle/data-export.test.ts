@@ -111,6 +111,39 @@ describe("generateExport", () => {
     expect(r.totalRows).toBe(0);
   });
 
+  // Audit 2026-07-01 TXN-3: spreadsheet formula injection. STRING fields
+  // starting with '=', '+', '-', '@', tab, or CR are neutralized with a
+  // leading apostrophe; NUMBER fields (negative cents) must stay raw
+  // numerics so the sheet still parses them.
+  it("neutralizes formula-leading string cells but keeps negative numbers numeric", async () => {
+    tableRows = {
+      transactions: [
+        {
+          id: "t1",
+          name: "=HYPERLINK(\"http://evil.test\")",
+          notes: "@cmd",
+          merchant_name: "-MID(A1,1,9)",
+          amount_cents: -1234,
+        },
+        { id: "t2", name: "+SUM(1,2)", notes: "\ttabbed", merchant_name: "safe", amount_cents: 5678 },
+      ],
+    };
+    const r = await generateExport("user-1", "csv");
+    const csv = new TextDecoder().decode(r.bytes);
+
+    // Dangerous leading chars on string fields → apostrophe-prefixed.
+    expect(csv).toContain("'=HYPERLINK(\"\"http://evil.test\"\")");
+    expect(csv).toContain("'@cmd");
+    expect(csv).toContain("'-MID(A1,1,9)");
+    expect(csv).toContain("'+SUM(1,2)");
+    expect(csv).toContain("'\ttabbed");
+
+    // Numeric fields untouched — the negative amount keeps its raw form.
+    expect(csv).toContain("-1234");
+    expect(csv).not.toContain("'-1234");
+    expect(csv).toContain("5678");
+  });
+
   it("only returns columns the spec asked for (no access_token_encrypted)", async () => {
     tableRows = {
       plaid_items: [{ id: "pi-1", item_id: "plaid-1", institution_name: "Chase" }],

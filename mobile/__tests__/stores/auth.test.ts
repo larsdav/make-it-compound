@@ -80,6 +80,10 @@ describe("auth store", () => {
     useAuthStore.getState().setSession(sessionWithRole("coach"));
     await useAuthStore.getState().signOut();
     expect(signOutMock).toHaveBeenCalledTimes(1);
+    // scope "local" — this device only. supabase-js defaults to "global",
+    // which would also revoke the user's web/other-device refresh tokens
+    // (the reverse of the 2026-07-01 web-idle-logout-kills-mobile incident).
+    expect(signOutMock).toHaveBeenCalledWith({ scope: "local" });
     const state = useAuthStore.getState();
     expect(state.session).toBeNull();
     expect(state.boot).toBeNull();

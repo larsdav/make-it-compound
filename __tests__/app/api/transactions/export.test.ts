@@ -156,4 +156,63 @@ describe("GET /api/transactions/export", () => {
     const res = await GET(buildRequest({ month: "2026-05" }));
     expect(res.status).toBe(500);
   });
+
+  // Audit 2026-07-01 TXN-3: spreadsheet formula injection. A leading '=',
+  // '+', '-', '@', tab, or CR in a text cell executes as a formula when the
+  // CSV opens in Excel/Sheets — attacker-controlled merchant names/notes
+  // must be neutralized with a leading apostrophe. The Amount column is
+  // derived from integer cents and must NOT be mangled (its leading '-' is
+  // a legitimate numeric sign).
+  it("neutralizes formula-leading text cells but keeps negative amounts numeric", async () => {
+    mockGetUser.mockResolvedValue({ data: { user: mockUser } });
+    env.DB_LEDGER._stmt.all.mockResolvedValue({
+      results: [
+        {
+          id: "t1",
+          date: "2026-05-02",
+          name: "fallback name",
+          merchant_name: "=HYPERLINK(\"http://evil.test\",\"click\")",
+          amount_cents: 5000, // spend → exported as "-50.00"
+          pending: 0,
+          notes: "@cmd payload",
+          category_id: "c1",
+          account_id: "a1",
+        },
+        {
+          id: "t2",
+          date: "2026-05-03",
+          name: "+1+2",
+          merchant_name: null,
+          amount_cents: -1200, // income → exported as "12.00"
+          pending: 0,
+          notes: "-2+3+cmd",
+          category_id: null,
+          account_id: "a1",
+        },
+      ],
+      meta: {},
+      success: true,
+    });
+    // DB_CORE order: splits (none) → categories → accounts.
+    env.DB_CORE._stmt.all
+      .mockResolvedValueOnce({ results: [], meta: {}, success: true })
+      .mockResolvedValueOnce({ results: [{ id: "c1", name: "Food" }], meta: {}, success: true })
+      .mockResolvedValueOnce({ results: [{ id: "a1", name: "Checking", mask: "1234" }], meta: {}, success: true });
+
+    const { GET } = await import("@/app/api/transactions/export/route");
+    const res = await GET(buildRequest({ month: "2026-05" }));
+    expect(res.status).toBe(200);
+    const body = await res.text();
+
+    // Text cells with dangerous leading chars gained an apostrophe prefix.
+    expect(body).toContain("\"'=HYPERLINK(\"\"http://evil.test\"\",\"\"click\"\")\"");
+    expect(body).toContain("\"'@cmd payload\"");
+    expect(body).toContain("\"'+1+2\"");
+    expect(body).toContain("\"'-2+3+cmd\"");
+
+    // Amount cells stayed raw numerics — the spend's leading '-' is intact.
+    expect(body).toContain('"-50.00"');
+    expect(body).not.toContain("\"'-50.00\"");
+    expect(body).toContain('"12.00"');
+  });
 });

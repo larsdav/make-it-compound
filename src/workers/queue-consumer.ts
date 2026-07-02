@@ -198,6 +198,15 @@ type EmailQueueMessage =
   | { type: "payment_failed"; userId: string }
   | { type: "subscription_cancelled"; userId: string }
   | { type: "subscription_renewed"; userId: string }
+  // A coach's personal consumer sub was auto-cancelled because their coach plan
+  // bundles the app; `refundedCents` (>0 when a prorated refund was issued) is
+  // rendered in the copy. userId = coach id.
+  | { type: "subscription_superseded"; userId: string; refundedCents: number;
+      /** False when the webhook's cancelImmediately threw after the refund —
+       *  the personal sub may still be live at Paddle (manual reconciliation).
+       *  Optional so in-flight messages from an older main worker (deploy
+       *  skew) default to the success copy. */
+      cancelSucceeded?: boolean }
   // trialEndsAt + timezone carried from the webhook because the consumer
   // can't re-derive them (timezone from profiles, trialEndsAt from the event).
   | { type: "trial_ending"; userId: string; trialEndsAt: string | null; timezone: string };
@@ -312,7 +321,11 @@ const consumerWorker = {
    * dispatch by which trigger fired.
    *
    *   "0 2 * * *"   → daily 02:00 UTC — D1 size / R2 archive / Vectorize quota
-   *   "0 3 * * 1"   → Mondays 03:00 UTC — stale-Plaid-Item detector
+   *   "0 9 * * *"   → daily 09:00 UTC dispatcher — per-weekday + per-month-day
+   *                   jobs (trial emails, winback, stale-Plaid-Item detector, …)
+   *
+   * Hourly + sub-hourly triggers are handled in the switch below; the
+   * authoritative trigger list is wrangler.consumer.jsonc "triggers.crons".
    */
   async scheduled(
     controller: ScheduledController,
@@ -1354,6 +1367,39 @@ ${footerHtml}
           + `<div style="text-align:center">${btn(`${siteUrl}/app`, "Open dashboard")}</div>`,
         ),
       };
+    case "subscription_superseded": {
+      // Paddle refunds are created pending its review (sandbox auto-approves;
+      // live is reviewed within a few days), so frame the refund as initiated /
+      // on its way rather than already settled.
+      const refundLine = msg.refundedCents > 0
+        ? `We've issued a refund for the unused portion of your personal plan — <strong>$${(msg.refundedCents / 100).toFixed(2)}</strong> will be returned to your original payment method within a few days.`
+        : `Your personal plan has been cancelled with no further charges.`;
+      // cancelSucceeded=false → the webhook refunded but cancelImmediately
+      // failed (the personal sub may still be live at Paddle, flagged for
+      // manual reconciliation) — the email must not claim we cancelled it.
+      // Missing field (older main worker, deploy skew) = success copy.
+      if (msg.cancelSucceeded === false) {
+        const failRefundLine = msg.refundedCents > 0
+          ? `We've issued a refund for the unused portion — <strong>$${(msg.refundedCents / 100).toFixed(2)}</strong> will be returned to your original payment method within a few days. `
+          : "";
+        return {
+          subject: "Compound: Your coaching plan now includes the app",
+          html: wrap(
+            `<p style="margin:0 0 16px;font-size:15px;color:#5B7567;line-height:1.6">Your Compound for Coaches plan includes full access to the budgeting app, so your separate personal subscription is no longer needed. ${failRefundLine}We couldn't cancel the personal subscription automatically — we're on it, and you can also cancel it yourself anytime from billing settings so you're not billed twice.</p>`
+            + `<p style="margin:0 0 16px;font-size:15px;color:#5B7567;line-height:1.6">Nothing changes about your access — you keep every feature through your coaching plan.</p>`
+            + `<div style="text-align:center">${btn(`${siteUrl}/app/settings/billing`, "Review billing settings")}</div>`,
+          ),
+        };
+      }
+      return {
+        subject: "Compound: Your coaching plan now includes the app",
+        html: wrap(
+          `<p style="margin:0 0 16px;font-size:15px;color:#5B7567;line-height:1.6">Your Compound for Coaches plan includes full access to the budgeting app, so we've cancelled your separate personal subscription to avoid billing you twice. ${refundLine}</p>`
+          + `<p style="margin:0 0 16px;font-size:15px;color:#5B7567;line-height:1.6">Nothing changes about your access — you keep every feature through your coaching plan.</p>`
+          + `<div style="text-align:center">${btn(`${siteUrl}/app`, "Open dashboard")}</div>`,
+        ),
+      };
+    }
     case "trial_ending": {
       const dateStr = msg.trialEndsAt
         ? new Date(msg.trialEndsAt).toLocaleDateString("en-US", {
@@ -1382,6 +1428,16 @@ ${footerHtml}
         subject: msg.subject,
         html: wrap(`<p>Hey ${escapeHtml(msg.firstName)},</p><p>${body}</p><p><a href="${ctaUrl}" style="display:inline-block;padding:12px 20px;background:#0E5A41;color:#fff;text-decoration:none;border-radius:12px;font-weight:600">${ctaLabel}</a></p>`),
       };
+    }
+    default: {
+      // Deploy-skew guard: the MAIN worker always deploys before the consumer,
+      // so a brand-new email type can reach an old consumer bundle. Unknown
+      // types must NOT throw (that retries the message into the DLQ) — log and
+      // return an empty body so the caller takes the existing `email_no_body`
+      // skip path (ack + metric, no send).
+      const unknownType = (msg as { type?: string }).type ?? "unknown";
+      log.warn("email_unknown_type", { type: unknownType });
+      return { subject: "", html: "" };
     }
   }
 }
@@ -1600,10 +1656,42 @@ async function handleSentryForward(request: Request, env: ConsumerEnv): Promise<
       ? (rawFp as string[])
       : undefined;
 
+    // Without this, Sentry's "Request" section defaults to the request THIS
+    // handler received — the internal /__sentry-forward POST — which reads
+    // as if every forwarded error happened on a host literally named
+    // "consumer". Reconstruct the real inbound request the main worker was
+    // serving (path/routePath come from Next's onRequestError, see
+    // instrumentation.ts) so the issue points at the actual failing page.
+    const path = body.fields && typeof body.fields.path === "string" ? body.fields.path : undefined;
+    const method = body.fields && typeof body.fields.method === "string" ? body.fields.method : undefined;
+    const routePath = body.fields && typeof body.fields.routePath === "string" ? body.fields.routePath : undefined;
+    const normalizedRequest = path
+      ? { url: `https://main${path}`, method: method ?? "GET" }
+      : undefined;
+
     const synth = new Error(body.err.msg ?? body.event);
     synth.name  = body.err.name ?? "Error";
     if (body.err.stack) synth.stack = body.err.stack;
-    Sentry.captureException(synth, { level: "error", tags, extra: body.fields ?? {}, user, fingerprint });
+    // digest survives redaction on the main worker (instrumentation.ts pulls
+    // it out before lib/log.ts's redact() collapses the Error to {name,msg})
+    // — it's the only pointer back to Next's masked production RSC error.
+    const digest = body.fields && typeof body.fields.digest === "string" ? body.fields.digest : undefined;
+    if (digest) tags.digest = digest;
+    if (routePath) tags.routePath = routePath;
+
+    Sentry.captureException(synth, (scope) => {
+      scope.setLevel("error");
+      scope.setTags(tags);
+      scope.setExtras(body.fields ?? {});
+      if (user) scope.setUser(user);
+      if (fingerprint) scope.setFingerprint(fingerprint);
+      // Same mechanism @sentry/cloudflare's withSentry uses to populate the
+      // Request section from a real inbound request (scope-utils.js) — here
+      // fed from the main worker's original request instead of this
+      // handler's own /__sentry-forward POST.
+      if (normalizedRequest) scope.setSDKProcessingMetadata({ normalizedRequest });
+      return scope;
+    });
   } catch (err) {
     log.warn("sentry_forward_failed", { evt: body.event, err: err instanceof Error ? err.message : String(err) });
   }

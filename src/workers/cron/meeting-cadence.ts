@@ -10,21 +10,27 @@
  *
  * Bounded at 200 sessions/run to keep the worker CPU budget intact.
  * Transient failures (rate-limit, AI down, Resend 5xx) leave
- * last_brief_sent_at untouched so the next tick retries.
+ * last_brief_sent_at untouched so the next tick retries. On a deployed
+ * non-prod worker the send is suppressed (suppressOutboundMessaging) but
+ * the row STILL stamps, so dev never emails real coaches nor retries hourly.
  */
 
 import type { D1Database } from "@cloudflare/workers-types";
 import type { CompoundEnv } from "@/lib/db/env";
 import { buildSessionBrief, renderBriefHtml, type Brief } from "@/lib/coach/session-brief";
+import { suppressOutboundMessaging } from "@/lib/prod-guard";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "cron.meeting-cadence" });
 
-interface CadenceCronEnv {
+export interface CadenceCronEnv {
   DB_SESSIONS: D1Database;
   DB_CORE:     D1Database;
   RESEND_API_KEY?: string;
   NEXT_PUBLIC_SITE_URL?: string;
+  /** Wrangler env name ("production" on prod). Read by suppressOutboundMessaging
+   *  so the deployed dev worker never emails real coaches. */
+  ENVIRONMENT?: string;
 }
 
 const MAX_BRIEFS_PER_RUN = 200;
@@ -98,6 +104,17 @@ async function sendBriefEmail(
   admin: ReturnType<typeof import("@/lib/auth/admin").createAdminClient> | null,
   row: CadenceRow,
 ): Promise<boolean> {
+  // Outbound email is suppressed on the deployed dev worker — only production
+  // ever reaches real inboxes (see suppressOutboundMessaging). This cron POSTs
+  // to the Resend API directly (it doesn't route through lib/email's
+  // trackedSend), so it needs its own gate. Pass env.ENVIRONMENT explicitly —
+  // this is a plain Worker, not OpenNext, so process.env may not be populated.
+  // Return TRUE so last_brief_sent_at still stamps and the dev worker doesn't
+  // retry the same row every hour.
+  if (suppressOutboundMessaging(env.ENVIRONMENT)) {
+    log.info("email_suppressed_non_prod", { cadenceId: row.id });
+    return true;
+  }
   if (!env.RESEND_API_KEY) {
     log.warn("resend_key_missing", { cadenceId: row.id });
     return false;

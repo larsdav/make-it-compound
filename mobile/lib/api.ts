@@ -58,6 +58,8 @@ import type {
   AssignmentsResponse,
   CoachDirectoryResponse,
   CoachInvitationsResponse,
+  CoachInvoicesResponse,
+  DiscussionPointsResponse,
   CoachMessagesResponse,
   CoachMessageSendResponse,
   CoachMineResponse,
@@ -87,6 +89,7 @@ import type {
   Transaction,
   TransactionsResponse,
   BucketTransactionsResponse,
+  TransferPairsResponse,
   TransactionPatch,
   WealthBuildingResponse,
   MerchantAutomapResponse,
@@ -421,6 +424,28 @@ export const api = {
     /** Raw CSV for one month (YYYY-MM) — caller shares it via expo-sharing. */
     exportCsv: (month: string) =>
       requestText(`/api/transactions/export${q({ month })}`),
+    /** Pending suggested transfer pairs awaiting review (Plaid sync + the
+     *  heuristic pairing pass insert them) — the mobile mirror of the web
+     *  SuggestedTransfersCard read. Newest first, ≤25. */
+    transferPairs: () =>
+      request<TransferPairsResponse>("/api/transactions/transfer-pairs"),
+    /** Resolve one suggested/confirmed pair. `confirm` stamps both legs with
+     *  the Account-transfer category (keeps them out of spending totals);
+     *  `reject` = "not a transfer" (sticks across syncs); `unlink` undoes a
+     *  confirmed pair. Stable error code: pair_not_found (already handled /
+     *  foreign id). */
+    resolveTransferPair: (pairId: string, action: "confirm" | "reject" | "unlink") =>
+      request<{ ok: true }>(`/api/transactions/transfer-pairs/${pairId}`, {
+        method: "POST",
+        body: { action },
+      }),
+    /** Manually mark one transaction as a transfer (no matched opposite leg).
+     *  Stable error code: transaction_not_found. */
+    markAsTransfer: (txnId: string) =>
+      request<{ ok: true }>("/api/transactions/transfer-pairs", {
+        method: "POST",
+        body: { txnId },
+      }),
   },
 
   categories: {
@@ -682,6 +707,18 @@ export const api = {
           items: Array<{ label: string; monthlyCents: number }>;
         } | null;
         goalContribs: Array<{ goalId: string; goalName: string; monthlyAvgCents: number }>;
+        /** Planned events for the manage list (monthly events arrive expanded
+         *  one row per in-window occurrence, sharing the base id — dedupe by
+         *  id before rendering). Optional so an app build against an older
+         *  server payload degrades to read-only. */
+        plannedEvents?: {
+          id: string;
+          kind: "expense" | "income";
+          label: string;
+          amountCents: number;
+          occursOn: string;
+          recurrence: "none" | "monthly";
+        }[];
         weeks: Array<{
           weekLabel: string;
           startDate: string;
@@ -695,6 +732,25 @@ export const api = {
           discretionaryCents: number;
         }>;
       }>("/api/forecast"),
+    /** Plan a one-off/monthly cash event ("vet bill in March") — the mirror
+     *  of the web forecast page's Plan-an-Event modal. `amountCents` is a
+     *  positive integer; `occursOn` is YYYY-MM-DD. Stable error code:
+     *  event_cap_reached (100-event ceiling). */
+    createPlannedEvent: (body: {
+      kind: "expense" | "income";
+      label: string;
+      amountCents: number;
+      occursOn: string;
+      recurrence?: "none" | "monthly";
+      note?: string | null;
+    }) =>
+      request<{ id: string }>("/api/forecast/planned-events", {
+        method: "POST",
+        body: body as Json,
+      }),
+    /** Remove a planned event (household members may remove each other's). */
+    deletePlannedEvent: (id: string) =>
+      request<{ ok: true }>(`/api/forecast/planned-events/${id}`, { method: "DELETE" }),
   },
 
   paySchedule: {
@@ -793,6 +849,13 @@ export const api = {
     netWorth: () => request<NetWorthMilestoneResponse>("/api/milestones/net-worth"),
     dismissNetWorth: (key: string) =>
       request<Json>(`/api/milestones/net-worth${q({ key })}`, { method: "DELETE" }),
+  },
+
+  invoices: {
+    /** Coach-issued bills for the signed-in CLIENT (read projection, newest
+     *  first). v1 track-only + store-safe: payment happens on the coach's own
+     *  external pay link, never in-app — mobile renders these read-only. */
+    list: () => request<CoachInvoicesResponse>("/api/invoices"),
   },
 
   notifications: {
@@ -1406,6 +1469,31 @@ export const api = {
       `${BASE_URL}/api/coach/clients/${clientId}/snapshot-pdf`,
     complianceExportUrl: (clientId: string) =>
       `${BASE_URL}/api/coach/clients/${clientId}/compliance-export`,
+    /** 🔖 session-prep discussion points for one client (coach-private;
+     *  synced replacement for the old device-local flags). Every mutation
+     *  returns the refreshed list. */
+    discussionPoints: {
+      list: (clientId: string) =>
+        request<DiscussionPointsResponse>(`/api/coach/clients/${clientId}/discussion-points`),
+      add: (
+        clientId: string,
+        point: { itemType: "category" | "transaction"; itemId: string; label: string; detail?: string | null },
+      ) =>
+        request<DiscussionPointsResponse>(`/api/coach/clients/${clientId}/discussion-points`, {
+          method: "PUT",
+          body: point,
+        }),
+      remove: (clientId: string, itemType: "category" | "transaction", itemId: string) =>
+        request<DiscussionPointsResponse>(`/api/coach/clients/${clientId}/discussion-points`, {
+          method: "DELETE",
+          body: { itemType, itemId },
+        }),
+      clearAll: (clientId: string) =>
+        request<DiscussionPointsResponse>(`/api/coach/clients/${clientId}/discussion-points`, {
+          method: "DELETE",
+          body: { all: true },
+        }),
+    },
     /** AI pre-session brief (4h server cache; `refresh` forces a regenerate —
      *  rate-limited to 10/min per coach-client pair). */
     getSessionBrief: (clientId: string, refresh = false) =>

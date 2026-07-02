@@ -434,6 +434,27 @@ export async function reverseBucketLinkApplication(
   return { reversed: false, reversedCents: 0 };
 }
 
+/** True when ANY ledger row this feature applied exists for the owner — the
+ *  cheap prior-applies probe for batch remaps. Reversal reads the ledger rows
+ *  (not the link table), so "no bucket_link rows at all" is the only condition
+ *  under which reversal is provably a no-op for every transaction. */
+async function dbHasBucketLinkApplications(
+  core:    D1Queryable,
+  ownerId: string,
+): Promise<boolean> {
+  const [payment, contrib] = await Promise.all([
+    core
+      .prepare(`SELECT 1 AS one FROM debt_payments WHERE user_id = ? AND applied_via = ? LIMIT 1`)
+      .bind(ownerId, BUCKET_LINK_APPLIED_VIA)
+      .first<{ one: number }>(),
+    core
+      .prepare(`SELECT 1 AS one FROM savings_goal_contributions WHERE user_id = ? AND applied_via = ? LIMIT 1`)
+      .bind(ownerId, BUCKET_LINK_APPLIED_VIA)
+      .first<{ one: number }>(),
+  ]);
+  return !!payment || !!contrib;
+}
+
 // ── Orchestrators (the ONLY entry points hook sites call) ───────────────────
 
 /**
@@ -484,6 +505,65 @@ export async function handleBucketMappingChange(
   } catch (err) {
     log.error("bucket_link_apply_failed", {
       ownerId, method: opts.method, transactionId: opts.transactionId, err: String(err),
+    });
+  }
+}
+
+/**
+ * Batch form of handleBucketMappingChange for a bucket delete-with-remap:
+ * every transaction moves the SAME priorBucketId → newBucketId. One up-front
+ * probe pair — the target bucket's active link + "does any bucket_link apply
+ * exist at all" — replaces the per-transaction reads entirely in the common
+ * no-links case; before this, deleting a category with a month of mapped
+ * spend issued several sequential D1 round-trips PER transaction even for
+ * owners who never linked a bucket.
+ *
+ * When a link or prior applies exist, per-transaction end state is IDENTICAL
+ * to calling handleBucketMappingChange in a loop: reverse whatever a previous
+ * mapping applied (by ledger row, so it works after the link was edited or
+ * deactivated), then apply the new bucket's link (applyBucketLink re-validates
+ * posted/outflow per row and stays idempotent on the source-key UNIQUE).
+ * Best-effort: never throws — the remap/delete must not fail over a link apply.
+ */
+export async function handleBucketRemap(
+  env:     CompoundEnv,
+  core:    D1Queryable,
+  ownerId: string,
+  opts: {
+    method:         BucketLinkMethod;
+    transactionIds: string[];
+    priorBucketId:  string;
+    newBucketId:    string;
+  },
+): Promise<void> {
+  try {
+    if (opts.transactionIds.length === 0 || opts.priorBucketId === opts.newBucketId) return;
+    const [links, hasPriorApplies] = await Promise.all([
+      dbGetActiveLinksForBuckets(core, ownerId, opts.method, [opts.newBucketId]),
+      dbHasBucketLinkApplications(core, ownerId),
+    ]);
+    const newLink = links.get(opts.newBucketId) ?? null;
+    if (!newLink && !hasPriorApplies) return; // nothing to reverse, nothing to apply
+
+    const householdId = newLink ? (await getHouseholdKey(ownerId, env)).householdId : null;
+    for (const transactionId of opts.transactionIds) {
+      // Reverse-then-apply per transaction — same order as the single-txn
+      // orchestrator. Skipping reversal when NO bucket_link rows exist is
+      // safe: reversal is keyed on those rows, so it would no-op anyway.
+      if (hasPriorApplies) {
+        const txn = await fetchLedgerTxn(env, ownerId, transactionId);
+        if (txn) {
+          await reverseBucketLinkApplication(env, core, ownerId, opts.method, sourceKeyFor(txn));
+        }
+      }
+      if (newLink) {
+        await applyBucketLink(env, core, ownerId, householdId, newLink, transactionId);
+      }
+    }
+  } catch (err) {
+    log.error("bucket_link_remap_failed", {
+      ownerId, method: opts.method, priorBucketId: opts.priorBucketId,
+      newBucketId: opts.newBucketId, count: opts.transactionIds.length, err: String(err),
     });
   }
 }

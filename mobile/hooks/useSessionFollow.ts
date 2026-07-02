@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { DeviceEventEmitter } from "react-native";
 import { router } from "expo-router";
 import { useToast } from "../components/ui";
+import { sessionFollowHref } from "../lib/session-follow";
 import { SESSION_NAV_EVENT } from "./useRealtime";
 
 /**
@@ -15,25 +16,10 @@ import { SESSION_NAV_EVENT } from "./useRealtime";
  *   • already following → navigate immediately.
  *
  * Path validation: only allowlisted /app paths are ever followed, mapped
- * to their mobile expo-router equivalents. A compromised payload can never
- * push the client outside the app zone.
+ * to their mobile expo-router equivalents (lib/session-follow.ts — pure,
+ * unit-tested). A compromised payload can never push the client outside
+ * the app zone.
  */
-
-/** Maps web /app paths to mobile expo-router hrefs. */
-const PATH_MAP: Record<string, string> = {
-  "/app":              "/(app)/",
-  "/app/budget":       "/(app)/budget",
-  "/app/transactions": "/(app)/transactions",
-  "/app/goals":        "/(app)/goals",
-  "/app/bills":        "/(app)/bills",
-  "/app/reports":      "/(app)/reports",
-  "/app/analytics":    "/(app)/analytics",
-  "/app/forecast":     "/(app)/forecast",
-};
-
-function mobileHref(webPath: string): string | null {
-  return PATH_MAP[webPath] ?? null;
-}
 
 export function useSessionFollow(enabled: boolean): void {
   const toast = useToast();
@@ -50,7 +36,7 @@ export function useSessionFollow(enabled: boolean): void {
     const sub = DeviceEventEmitter.addListener(
       SESSION_NAV_EVENT,
       (detail: { path?: string; coachName?: string | null }) => {
-        const href = detail?.path ? mobileHref(detail.path) : null;
+        const href = sessionFollowHref(detail?.path);
         if (!href) return;
 
         if (following.current) {

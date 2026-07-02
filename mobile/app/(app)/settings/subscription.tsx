@@ -3,6 +3,7 @@ import { formatDate } from "@compound/shared";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { Screen } from "@/components/layout/Screen";
 import { Header } from "@/components/layout/Header";
+import { ClientInvoicesCard } from "@/components/ClientInvoicesCard";
 import { Badge, Card } from "@/components/ui";
 
 const PLAN_LABEL: Record<string, string> = {
@@ -18,7 +19,12 @@ const PLAN_LABEL: Record<string, string> = {
  *  Billing forbid in-app management of (or external links to) a digital
  *  subscription that isn't sold through native IAP, and we have no native IAP.
  *  So this screen shows status only and points the user to the website — it
- *  never opens a checkout/portal or changes the plan from inside the app. */
+ *  never opens a checkout/portal or changes the plan from inside the app.
+ *
+ *  Also hosts the read-only ClientInvoicesCard (coach-issued bills — the
+ *  `coach_invoice` notification's /app/settings/billing actionUrl routes
+ *  here). Those are the coach's own out-of-band bills, not our subscription:
+ *  their Pay link opens the coach's external payment page. */
 export default function SubscriptionSettingsScreen() {
   const { subscription, sponsorship, planTier } = useCurrentUser();
 
@@ -84,6 +90,7 @@ export default function SubscriptionSettingsScreen() {
             makeitcompound.com
           </Text>
         </Card>
+        <ClientInvoicesCard />
       </ScrollView>
     </Screen>
   );

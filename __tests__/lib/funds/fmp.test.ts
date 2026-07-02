@@ -198,3 +198,49 @@ describe("searchSymbols", () => {
     expect(r).toEqual([]);
   });
 });
+
+describe("request timeouts (audit 2026-07-01 WORK-3)", () => {
+  // The 02:00 drain cron walks up to ~120 symbols serially — a single hung
+  // upstream socket must reject after ~10s and surface as the same failure
+  // class each call site already handles, not stall the whole batch.
+  afterEach(() => jest.useRealTimers());
+
+  it("a hung Yahoo fetch times out and surfaces as failed (no FMP key)", async () => {
+    jest.useFakeTimers();
+    global.fetch = jest.fn(() => new Promise(() => { /* never settles */ })) as unknown as typeof fetch;
+
+    const p = fetchSymbolMetrics("VOO", e);
+    jest.advanceTimersByTime(10_001);
+    const r = await p;
+    expect(r.status).toBe("failed");
+    expect(r.error).toBe("yahoo_and_fmp_unavailable");
+  });
+
+  it("a hung Yahoo fetch falls through to FMP when a key is set", async () => {
+    env.FMP_API_KEY = "test-key";
+    jest.useFakeTimers();
+    global.fetch = jest.fn((input: unknown) => {
+      const url = String(input);
+      if (url.includes("yahoo.com")) return new Promise(() => { /* hangs */ });
+      return Promise.resolve({
+        ok: true, status: 200,
+        json: async () => [{ symbol: "VOO", companyName: "Vanguard S&P 500 ETF", price: 500, isEtf: true }],
+      } as unknown as Response);
+    }) as unknown as typeof fetch;
+
+    const p = fetchSymbolMetrics("VOO", e);
+    jest.advanceTimersByTime(10_001);
+    const r = await p;
+    expect(r.status).toBe("ok");
+    expect(r.metrics?.latestPriceCents).toBe(50_000);
+  });
+
+  it("a hung search fetch times out and returns []", async () => {
+    jest.useFakeTimers();
+    global.fetch = jest.fn(() => new Promise(() => { /* never settles */ })) as unknown as typeof fetch;
+
+    const p = searchSymbols("voo", e, 5);
+    jest.advanceTimersByTime(10_001);
+    await expect(p).resolves.toEqual([]);
+  });
+});

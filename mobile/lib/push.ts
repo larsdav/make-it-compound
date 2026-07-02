@@ -79,6 +79,7 @@ export function androidChannelForType(type: string | undefined): string {
     case "monthly_report":
       return "budget-alerts";
     case "coach_message":
+    case "coach_invoice":
     case "coach_connected":
     case "coach_disconnected":
       return "coach-activity";
@@ -249,6 +250,9 @@ export function routeForPushData(data: Record<string, unknown> | null | undefine
     case "subscription_payment_failed":
     case "subscription_trial_ending":
     case "payment_failed":
+    // A coach-issued bill (actionUrl /app/settings/billing) — the read-only
+    // invoice list lives on the subscription screen (store-safe, pay links out).
+    case "coach_invoice":
       return "/(app)/settings/subscription";
     case "coach_message":
     case "coach_connected":

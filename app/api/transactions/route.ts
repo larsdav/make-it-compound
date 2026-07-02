@@ -27,7 +27,7 @@ import { z } from "zod";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { auditAction } from "@/lib/audit";
-import { unauthorized, badRequest, serverError } from "@/lib/api-error";
+import { apiError, unauthorized, badRequest, serverError } from "@/lib/api-error";
 import { logger } from "@/lib/log";
 import type { TransactionsResponse } from "@/schemas/api/responses";
 import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
@@ -292,6 +292,27 @@ export async function POST(req: NextRequest) {
   const id     = crypto.randomUUID();
 
   const env    = await getEnvAsync();
+
+  // Ownership guards — mirror the web createTransaction action (TXN-8):
+  // account/category ids must resolve within the caller's household scope, or
+  // a forged request could attach rows to another user's account. Same stable
+  // codes as the web action — never rename (mobile contract).
+  const scope = await getHouseholdReadScope(user.id, env);
+  const idOwnedByScope = async (table: "accounts" | "categories", idToCheck: string): Promise<boolean> => {
+    const userPh = scope.userIds.map(() => "?").join(",");
+    const row = await env.DB_CORE
+      .prepare(`SELECT 1 AS hit FROM ${table} WHERE id = ? AND user_id IN (${userPh}) LIMIT 1`)
+      .bind(idToCheck, ...scope.userIds)
+      .first<{ hit: number }>();
+    return !!row;
+  };
+  if (!(await idOwnedByScope("accounts", input.accountId))) {
+    return apiError(400, "That account wasn't found. Pick one of your accounts.", { code: "account_not_found" });
+  }
+  if (input.categoryId && !(await idOwnedByScope("categories", input.categoryId))) {
+    return apiError(400, "That category wasn't found. Pick one of your categories.", { code: "category_not_found" });
+  }
+
   const ledger = openWriteSession(ledgerForUser(user.id, env));
   try {
     await ledger

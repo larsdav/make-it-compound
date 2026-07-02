@@ -17,7 +17,9 @@
  */
 
 import { NextResponse, type NextRequest } from "next/server";
+import { headers } from "next/headers";
 import { getApiUser } from "@/lib/auth/api-user";
+import { createClient, getAccessTokenUnverified } from "@/lib/auth/server";
 import { writeAuditLog, auditAction } from "@/lib/audit";
 import { validateBody } from "@/lib/validate";
 import { accountDeleteRequestSchema } from "@/schemas/api";
@@ -60,8 +62,23 @@ export async function POST(req: NextRequest) {
     success:      true,
   });
 
+  // The caller's access token — scheduleDeletion needs a JWT to revoke every
+  // session globally (gotrue's /logout is keyed off a JWT, not a user id).
+  // Bearer header for the mobile path, cookie session for web.
+  let callerJwt: string | null = null;
+  const auth = (await headers()).get("authorization");
+  if (auth?.startsWith("Bearer ")) {
+    callerJwt = auth.slice("Bearer ".length).trim();
+  } else {
+    try {
+      callerJwt = await getAccessTokenUnverified(await createClient());
+    } catch {
+      callerJwt = null; // best-effort — deletion still schedules without it
+    }
+  }
+
   try {
-    const result = await scheduleDeletion(user.id, user.email ?? "");
+    const result = await scheduleDeletion(user.id, user.email ?? "", { callerJwt });
     return NextResponse.redirect(new URL("/auth/deletion-scheduled", req.url), {
       status: 303,
       headers: { "X-Deletion-Scheduled-At": result.scheduledAt },

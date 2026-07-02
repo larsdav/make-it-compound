@@ -184,6 +184,16 @@ export type CanonicalBillingEvent =
       subscriptionRef: string | null; invoiceRef: string | null }
   | { kind: "trial_will_end"; eventId: string; eventType: string; rawBody: string;
       customerRef: string; trialEndsAt: string | null }
+  /**
+   * A REFUND adjustment that the processor REJECTED (declined at review). Emitted
+   * only for `action === "refund"` + a rejected/reversed terminal status — NOT
+   * for approvals, credits, or chargebacks. The handler treats it as a passive
+   * alert (error-log → Sentry) so a rejected supersede refund is noticed without
+   * building full adjustment-status reconciliation (a v1 non-goal). `adjustmentRef`
+   * + `transactionRef` locate it in the processor dashboard for manual handling.
+   */
+  | { kind: "refund_rejected"; eventId: string; eventType: string; rawBody: string;
+      adjustmentRef: string | null; transactionRef: string | null; subscriptionRef: string | null }
   | { kind: "unhandled"; eventId: string; eventType: string; rawBody: string };
 
 export interface BillingProvider {
@@ -219,6 +229,25 @@ export interface BillingProvider {
    * processor still bills).
    */
   cancelImmediately(subscriptionRef: string): Promise<void>;
+
+  /**
+   * Refund the UNUSED (prorated) remainder of the subscription's current paid
+   * period as a partial refund/credit at the processor. Used when a subscription
+   * is being superseded mid-period (e.g. a coach whose coach plan bundles the
+   * consumer app — their personal consumer sub is now duplication, so its unused
+   * days are refunded before it's cancelled). Prorates by (days remaining ÷ days
+   * in the period) against the most-recent completed charge.
+   *
+   * MUST be idempotent + best-effort like {@link cancelImmediately}: a sub the
+   * processor no longer knows (404), one with no completed charge to refund (e.g.
+   * still trialing — nothing was billed), or an already-refunded transaction is a
+   * no-op that RESOLVES, not a throw. Returns the refunded amount in minor units
+   * (cents) when a refund was issued, or `null` when there was nothing to refund
+   * — callers use it for the user-facing notification, never to gate the cancel.
+   * Any OTHER processor failure throws (the caller decides whether to still
+   * cancel; a failed refund must be visible, not silently swallowed as $0).
+   */
+  refundProratedRemainder(subscriptionRef: string): Promise<{ refundedCents: number } | null>;
 
   /**
    * Switch the subscription's PLAN price IN PLACE (upgrade/downgrade), keeping

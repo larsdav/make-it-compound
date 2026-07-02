@@ -74,6 +74,11 @@ export const CODE_MESSAGES: Record<string, string> = {
   // Cross-member de-dup — normally handled inline with a skip/connect-anyway
   // prompt; this is the fallback copy if it ever reaches messageForError.
   household_duplicate:  "A household member already connected this account — it's already in your shared view.",
+  // Transfer-pair review (stable slugs from /api/transactions/transfer-pairs)
+  pair_not_found:        "That suggestion was already handled. Pull to refresh.",
+  transaction_not_found: "That transaction could not be found. Pull to refresh and try again.",
+  // Forecast planned events (stable slug from /api/forecast/planned-events)
+  event_cap_reached:     "You've hit the limit of 100 planned events. Remove one to add another.",
   // Household invites (Gap 7 — stable slugs from /api/household/invite)
   self_invite:          "You can't invite yourself — enter your partner's email instead.",
   too_many_pending:     "You can share your budget with one partner at a time. Remove a pending invitation before sending another.",

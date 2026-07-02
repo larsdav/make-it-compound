@@ -50,9 +50,14 @@ export async function POST(
     return serverError(COACH_ERRORS.inviteCreateFailed);
   }
 
+  // Defense-in-depth: scope the re-read to the calling coach. resendInvitation()
+  // already verified ownership, but this lookup must never be able to return
+  // (and email) another coach's invitation — an unscoped SELECT here would
+  // leak their client's email address. Missing row → same 404 as above
+  // (anti-enumeration).
   const invitation = await env.DB_SESSIONS
-    .prepare("SELECT invited_email, personal_message FROM client_invitations WHERE id = ? LIMIT 1")
-    .bind(invitationId)
+    .prepare("SELECT invited_email, personal_message FROM client_invitations WHERE id = ? AND coach_id = ? LIMIT 1")
+    .bind(invitationId, user.id)
     .first<{ invited_email: string; personal_message: string | null }>();
   if (!invitation?.invited_email) return notFound("Invitation not found");
 

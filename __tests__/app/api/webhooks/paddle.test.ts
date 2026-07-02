@@ -7,10 +7,14 @@
  * events directly (provider-specific parsing is unit-tested in
  * __tests__/lib/billing/paddle-webhook.test.ts).
  *
- * Covers: signature failure → 400; idempotent dedupe; consumer vs coach
- * routing; subscription.deleted → Plaid revocation; scheduled-cancel admin
- * alert; invoice success/failure/renewal; trial-will-end; the HANDLE→RECORD→
- * MIRROR ordering + failure modes; and the seat re-sync on a coach plan change.
+ * Covers: signature failure → 400; STATUS-AWARE dedupe (processed/processing
+ * short-circuit, failed/received reprocess on retry, dead_letter acks with a
+ * distinct alert); consumer vs coach routing; subscription.deleted → Plaid
+ * revocation; scheduled-cancel admin alert; invoice success/failure/renewal;
+ * trial-will-end; the HANDLE→RECORD→MIRROR ordering + failure modes; the seat
+ * re-sync on a coach plan change; and the coach-plan supersede including the
+ * refund-succeeded-but-cancel-failed partial-failure path (notify/email/audit
+ * still fire, content reflects the failure).
  */
 
 import { NextRequest } from "next/server";
@@ -26,9 +30,13 @@ jest.mock("@/lib/cf-context", () => ({
 
 // Drive canonical events straight into the handler by mocking the provider's
 // parseWebhook. id="paddle" feeds the webhook_events `source` column.
+// refundProratedRemainder + cancelImmediately are exercised by the coach-plan
+// supersede path (a coach's own consumer sub is auto-cancelled+refunded).
 const parseWebhook = jest.fn();
+const refundProratedRemainder = jest.fn().mockResolvedValue({ refundedCents: 0 });
+const cancelImmediately = jest.fn().mockResolvedValue(undefined);
 jest.mock("@/lib/billing", () => ({
-  getBillingProvider: () => ({ id: "paddle", parseWebhook }),
+  getBillingProvider: () => ({ id: "paddle", parseWebhook, refundProratedRemainder, cancelImmediately }),
 }));
 
 // The route reads clientLimitForPlan for the coach upsert.
@@ -52,7 +60,8 @@ jest.mock("@/lib/billing/cancellation-lifecycle", () => ({
   applyReactivationLifecycle:  jest.fn().mockResolvedValue({ expired: false, needsPlaidReconnect: false }),
 }));
 
-jest.mock("@/lib/audit", () => ({ writeAuditLog: jest.fn().mockResolvedValue(undefined) }));
+const writeAuditLog = jest.fn().mockResolvedValue(undefined);
+jest.mock("@/lib/audit", () => ({ writeAuditLog: (...a: unknown[]) => writeAuditLog(...a) }));
 
 const notify = jest.fn().mockResolvedValue("notif-1");
 jest.mock("@/lib/notifications", () => ({ notify: (...a: unknown[]) => notify(...a) }));
@@ -104,21 +113,33 @@ function instrumentCore(): SqlLog[] {
   return log;
 }
 
-function instrumentAudit(opts: { alreadySeen?: boolean } = {}): void {
+function instrumentAudit(opts: { alreadySeen?: boolean; existingStatus?: string } = {}): SqlLog[] {
+  const auditLog: SqlLog[] = [];
   const stmt = env.DB_AUDIT._stmt;
-  env.DB_AUDIT.prepare.mockImplementation(() => stmt);
-  stmt.bind.mockReturnValue(stmt);
+  let lastSql = "";
+  let lastBinds: unknown[] = [];
+  env.DB_AUDIT.prepare.mockImplementation((sql: string) => { lastSql = sql; return stmt; });
+  stmt.bind.mockImplementation((...binds: unknown[]) => { lastBinds = binds; return stmt; });
   if (opts.alreadySeen) {
-    // recordWebhookEvent: INSERT returns changes=0 (row already exists),
-    // then SELECT fetches the existing row for the duplicate return.
-    stmt.run.mockResolvedValue({ success: true, meta: { changes: 0 } });
-    stmt.first.mockResolvedValue({ id: "existing-audit-id", status: "received" });
+    // recordWebhookEvent: INSERT returns changes=0 (row already exists), then
+    // SELECT fetches the existing row (id + status) for the duplicate return.
+    // `existingStatus` drives the route's dedup decision: processed/processing
+    // short-circuit, failed/received reprocess, dead_letter alerts + acks.
+    stmt.run.mockImplementation(async () => {
+      auditLog.push({ sql: lastSql, binds: [...lastBinds] });
+      return { success: true, meta: { changes: lastSql.trimStart().startsWith("INSERT") ? 0 : 1 } };
+    });
+    stmt.first.mockResolvedValue({ id: "existing-audit-id", status: opts.existingStatus ?? "processed" });
   } else {
     // New event: INSERT succeeds, subsequent UPDATEs (markEventProcessed /
     // markEventFailed) also run against the same stmt mock.
-    stmt.run.mockResolvedValue({ success: true, meta: { changes: 1 } });
+    stmt.run.mockImplementation(async () => {
+      auditLog.push({ sql: lastSql, binds: [...lastBinds] });
+      return { success: true, meta: { changes: 1 } };
+    });
     stmt.first.mockResolvedValue(null);
   }
+  return auditLog;
 }
 
 async function post() {
@@ -143,11 +164,72 @@ describe("POST /api/webhooks/paddle", () => {
     expect(env.DB_CORE.prepare).not.toHaveBeenCalled();
   });
 
-  it("short-circuits a duplicate event without re-dispatching", async () => {
+  it("short-circuits a duplicate of a PROCESSED event without re-dispatching", async () => {
     const coreLog = instrumentCore();
-    instrumentAudit({ alreadySeen: true });
+    instrumentAudit({ alreadySeen: true, existingStatus: "processed" });
     parseWebhook.mockResolvedValue({ ...base("subscription.created"), kind: "subscription_upsert", created: true, subscription: sub() } as CanonicalBillingEvent);
     const res = await post();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ received: true, duplicate: true });
+    expect(coreLog.find((r) => r.sql.includes("INSERT INTO subscriptions"))).toBeUndefined();
+    expect(env.BILLING_QUEUE.send).not.toHaveBeenCalled();
+  });
+
+  it("short-circuits a duplicate of an in-flight (processing) event", async () => {
+    const coreLog = instrumentCore();
+    instrumentAudit({ alreadySeen: true, existingStatus: "processing" });
+    parseWebhook.mockResolvedValue({ ...base("subscription.created"), kind: "subscription_upsert", created: true, subscription: sub() } as CanonicalBillingEvent);
+    const res = await post();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ received: true, duplicate: true });
+    expect(coreLog.find((r) => r.sql.includes("INSERT INTO subscriptions"))).toBeUndefined();
+  });
+
+  it("REPROCESSES a Paddle retry of a previously FAILED event and marks the existing row processed", async () => {
+    const coreLog = instrumentCore();
+    const auditLog = instrumentAudit({ alreadySeen: true, existingStatus: "failed" });
+    parseWebhook.mockResolvedValue({ ...base("subscription.created"), kind: "subscription_upsert", created: true, subscription: sub() } as CanonicalBillingEvent);
+    const res = await post();
+    expect(res.status).toBe(200);
+    // NOT treated as a duplicate — the handler re-runs.
+    expect(await res.json()).toEqual({ received: true });
+    expect(coreLog.find((r) => r.sql.includes("INSERT INTO subscriptions"))).toBeDefined();
+    // …and the EXISTING webhook_events row (not a new one) flips to processed.
+    const processedUpdate = auditLog.find((r) => r.sql.includes("status = 'processed'"));
+    expect(processedUpdate).toBeDefined();
+    expect(processedUpdate!.binds).toContain("existing-audit-id");
+  });
+
+  it("also reprocesses a duplicate stuck at 'received' (prior attempt died mid-handler)", async () => {
+    const coreLog = instrumentCore();
+    instrumentAudit({ alreadySeen: true, existingStatus: "received" });
+    parseWebhook.mockResolvedValue({ ...base("subscription.created"), kind: "subscription_upsert", created: true, subscription: sub() } as CanonicalBillingEvent);
+    const res = await post();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ received: true });
+    expect(coreLog.find((r) => r.sql.includes("INSERT INTO subscriptions"))).toBeDefined();
+  });
+
+  it("re-marks the EXISTING row failed (attempts path intact) when the retried handler throws again", async () => {
+    instrumentCore();
+    const auditLog = instrumentAudit({ alreadySeen: true, existingStatus: "failed" });
+    env.DB_CORE._stmt.run.mockRejectedValue(new Error("D1 write failed again"));
+    parseWebhook.mockResolvedValue({ ...base("subscription.created"), kind: "subscription_upsert", created: true, subscription: sub() } as CanonicalBillingEvent);
+    const res = await post();
+    expect(res.status).toBe(500);
+    // markEventFailed is fire-and-forget — flush microtasks before asserting.
+    await new Promise((r) => setTimeout(r, 0));
+    const failedUpdate = auditLog.find((r) => r.sql.includes("status = 'failed'"));
+    expect(failedUpdate).toBeDefined();
+    expect(failedUpdate!.binds).toContain("existing-audit-id");
+  });
+
+  it("acknowledges a retry of a DEAD-LETTERED event without re-dispatching (distinct alert, no retry loop)", async () => {
+    const coreLog = instrumentCore();
+    instrumentAudit({ alreadySeen: true, existingStatus: "dead_letter" });
+    parseWebhook.mockResolvedValue({ ...base("subscription.created"), kind: "subscription_upsert", created: true, subscription: sub() } as CanonicalBillingEvent);
+    const res = await post();
+    // 200 so Paddle stops retrying — the operator gave up on this event on purpose.
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ received: true, duplicate: true });
     expect(coreLog.find((r) => r.sql.includes("INSERT INTO subscriptions"))).toBeUndefined();
@@ -207,6 +289,155 @@ describe("POST /api/webhooks/paddle", () => {
     const res = await post();
     expect(res.status).toBe(200);
     expect(syncSeatOverage).toHaveBeenCalledWith("coach-uuid");
+  });
+
+  // ── Coach plan supersedes the coach's own personal consumer sub ───────────
+
+  // Route the two reads the supersede path makes: the coach `existing` row
+  // (prior status drives the transition test) and the coach's own consumer sub.
+  function instrumentCoachSupersede(opts: {
+    priorCoachStatus: string | null;
+    consumerRef: string | null;
+  }): void {
+    const stmt = env.DB_CORE._stmt;
+    let lastSql = "";
+    env.DB_CORE.prepare.mockImplementation((sql: string) => { lastSql = sql; return stmt; });
+    stmt.bind.mockReturnValue(stmt);
+    stmt.run.mockResolvedValue({ success: true, meta: { changes: 1 } });
+    stmt.first.mockImplementation(async () => {
+      if (lastSql.includes("FROM coach_subscriptions")) {
+        return opts.priorCoachStatus === null
+          ? null
+          : { coach_id: "coach-uuid", plan: "starter", status: opts.priorCoachStatus, cancel_at_period_end: 0 };
+      }
+      // The supersede lookup: coach's OWN consumer sub.
+      if (lastSql.includes("FROM subscriptions") && lastSql.includes("status IN ('active', 'trialing', 'past_due')")) {
+        return opts.consumerRef ? { billing_subscription_ref: opts.consumerRef } : null;
+      }
+      return null;
+    });
+  }
+
+  function coachEvent(created: boolean, status: string) {
+    return { ...base(created ? "subscription.created" : "subscription.updated"),
+      kind: "subscription_upsert", created,
+      subscription: sub({ productKind: "coach", plan: "starter", status,
+        customerRef: "cus_coach", subscriptionRef: "sub_coach", metadata: { coach_id: "coach-uuid" } }) } as CanonicalBillingEvent;
+  }
+
+  it("supersedes the coach's own consumer sub (refund+cancel) when the coach sub becomes active", async () => {
+    instrumentAudit();
+    instrumentCoachSupersede({ priorCoachStatus: null, consumerRef: "sub_personal" });
+    refundProratedRemainder.mockResolvedValueOnce({ refundedCents: 640 });
+    parseWebhook.mockResolvedValue(coachEvent(true, "active"));
+    const res = await post();
+    expect(res.status).toBe(200);
+    // Refund BEFORE cancel, both against the personal sub ref.
+    expect(refundProratedRemainder).toHaveBeenCalledWith("sub_personal");
+    expect(cancelImmediately).toHaveBeenCalledWith("sub_personal");
+    const refundOrder = refundProratedRemainder.mock.invocationCallOrder[0] ?? Infinity;
+    const cancelOrder = cancelImmediately.mock.invocationCallOrder[0] ?? -Infinity;
+    expect(refundOrder).toBeLessThan(cancelOrder);
+    // Coach is notified + emailed with the refunded amount.
+    expect(notify).toHaveBeenCalledWith(expect.objectContaining({ userId: "coach-uuid", type: "subscription_superseded" }));
+    expect(env.EMAIL_QUEUE.send).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "subscription_superseded", userId: "coach-uuid", refundedCents: 640 }),
+    );
+  });
+
+  it("does NOT supersede while the coach sub is only trialing", async () => {
+    instrumentAudit();
+    instrumentCoachSupersede({ priorCoachStatus: null, consumerRef: "sub_personal" });
+    parseWebhook.mockResolvedValue(coachEvent(true, "trialing"));
+    const res = await post();
+    expect(res.status).toBe(200);
+    expect(refundProratedRemainder).not.toHaveBeenCalled();
+    expect(cancelImmediately).not.toHaveBeenCalled();
+  });
+
+  it("does NOT re-supersede on a renewal of an already-active coach sub", async () => {
+    instrumentAudit();
+    instrumentCoachSupersede({ priorCoachStatus: "active", consumerRef: "sub_personal" });
+    parseWebhook.mockResolvedValue(coachEvent(false, "active"));
+    const res = await post();
+    expect(res.status).toBe(200);
+    expect(cancelImmediately).not.toHaveBeenCalled();
+  });
+
+  it("no-ops the supersede when the coach has no personal consumer sub", async () => {
+    instrumentAudit();
+    instrumentCoachSupersede({ priorCoachStatus: null, consumerRef: null });
+    parseWebhook.mockResolvedValue(coachEvent(true, "active"));
+    const res = await post();
+    expect(res.status).toBe(200);
+    expect(refundProratedRemainder).not.toHaveBeenCalled();
+    expect(cancelImmediately).not.toHaveBeenCalled();
+  });
+
+  it("still notifies, emails, and audits when the cancel throws AFTER a successful refund (BILL-1)", async () => {
+    instrumentAudit();
+    instrumentCoachSupersede({ priorCoachStatus: null, consumerRef: "sub_personal" });
+    refundProratedRemainder.mockResolvedValueOnce({ refundedCents: 640 });
+    cancelImmediately.mockRejectedValueOnce(new Error("paddle 500"));
+    parseWebhook.mockResolvedValue(coachEvent(true, "active"));
+    const res = await post();
+    // The partial failure never fails the webhook (a 500 would poison dedup
+    // with a retry that re-refunds nothing but re-alarms).
+    expect(res.status).toBe(200);
+    // The coach is STILL told — with copy that does NOT claim the personal sub
+    // was cancelled, but does say the refund is on its way.
+    expect(notify).toHaveBeenCalledWith(expect.objectContaining({
+      userId: "coach-uuid",
+      type:   "subscription_superseded",
+      body:   expect.stringContaining("couldn't cancel"),
+    }));
+    const notifyArg = notify.mock.calls.map((c) => c[0] as { type?: string; body?: string })
+      .find((a) => a.type === "subscription_superseded");
+    expect(notifyArg?.body).toContain("$6.40");
+    expect(notifyArg?.body).not.toContain("We cancelled");
+    // The queued email still fires with the refunded amount…
+    expect(env.EMAIL_QUEUE.send).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "subscription_superseded", userId: "coach-uuid", refundedCents: 640 }),
+    );
+    // …and the audit row records the partial state for manual reconciliation.
+    const auditArg = writeAuditLog.mock.calls
+      .map((c) => c[1] as { action?: string; success?: boolean; metadata?: Record<string, unknown> })
+      .find((a) => a?.action === "subscription.superseded_by_coach_plan");
+    expect(auditArg).toBeDefined();
+    expect(auditArg!.success).toBe(false);
+    expect(auditArg!.metadata).toEqual({ refundedCents: 640, cancelSucceeded: false });
+  });
+
+  it("audits cancelSucceeded=true on the happy supersede path", async () => {
+    instrumentAudit();
+    instrumentCoachSupersede({ priorCoachStatus: null, consumerRef: "sub_personal" });
+    refundProratedRemainder.mockResolvedValueOnce({ refundedCents: 640 });
+    parseWebhook.mockResolvedValue(coachEvent(true, "active"));
+    const res = await post();
+    expect(res.status).toBe(200);
+    const auditArg = writeAuditLog.mock.calls
+      .map((c) => c[1] as { action?: string; success?: boolean; metadata?: Record<string, unknown> })
+      .find((a) => a?.action === "subscription.superseded_by_coach_plan");
+    expect(auditArg).toBeDefined();
+    expect(auditArg!.success).toBe(true);
+    expect(auditArg!.metadata).toEqual({ refundedCents: 640, cancelSucceeded: true });
+    const notifyArg = notify.mock.calls.map((c) => c[0] as { type?: string; body?: string })
+      .find((a) => a.type === "subscription_superseded");
+    expect(notifyArg?.body).toContain("We cancelled your separate personal subscription");
+  });
+
+  it("processes a refund_rejected event as a passive alert — no state change", async () => {
+    instrumentCore();
+    instrumentAudit();
+    parseWebhook.mockResolvedValue({ ...base("adjustment.updated"), kind: "refund_rejected",
+      adjustmentRef: "adj_1", transactionRef: "txn_9", subscriptionRef: "sub_9" } as CanonicalBillingEvent);
+    const res = await post();
+    // 200 (recorded + processed) but purely an alert: no billing side effects.
+    expect(res.status).toBe(200);
+    expect(notify).not.toHaveBeenCalled();
+    expect(cancelImmediately).not.toHaveBeenCalled();
+    expect(refundProratedRemainder).not.toHaveBeenCalled();
+    expect(env.EMAIL_QUEUE.send).not.toHaveBeenCalled();
   });
 
   it("revokes Plaid items and enqueues a cancellation email on subscription_deleted", async () => {

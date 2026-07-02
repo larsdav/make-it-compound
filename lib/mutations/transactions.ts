@@ -6,112 +6,19 @@
  * uses the same rules at sync time (not in real time during a PATCH). Both
  * the Server Action and the REST mirror call these helpers for the core
  * transaction row updates.
+ *
+ * NOTE (2026-07-01): the single-row helpers that used to live here
+ * (dbUpdateTransactionCategory / dbUpdateTransactionNote /
+ * dbCreateTransaction / dbDeleteTransaction /
+ * dbSetTransactionExcludedFromRate) were DELETED — they had no production
+ * callers (the Server Actions and the /api/transactions routes inline their
+ * SQL with household-scoped WHERE clauses), and their bare `user_id = ?`
+ * scoping made them a household-regression trap for anyone who wired them
+ * up later. If a shared single-row helper is needed again, build it with an
+ * explicit scope clause parameter like the bulk helpers below.
  */
 
 import type { D1Queryable } from "@/lib/db/server-session";
-
-/**
- * Update a transaction's category. Bumps confidence to 'high' and stamps
- * category_source='user' when a real category is assigned.
- * Returns the number of rows changed.
- */
-export async function dbUpdateTransactionCategory(
-  db: D1Queryable,
-  userId: string,
-  id: string,
-  categoryId: string | null,
-): Promise<number> {
-  const res = await db
-    .prepare(
-      `UPDATE transactions SET category_id = ?,
-         ai_confidence   = CASE WHEN ? IS NOT NULL THEN 'high' ELSE ai_confidence END,
-         category_source = CASE WHEN ? IS NOT NULL THEN 'user' ELSE category_source END,
-         updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-       WHERE id = ? AND user_id = ?`,
-    )
-    .bind(categoryId, categoryId, categoryId, id, userId)
-    .run();
-  return res.meta?.changes ?? 0;
-}
-
-/**
- * Update a transaction's notes field.
- * Returns the number of rows changed.
- */
-export async function dbUpdateTransactionNote(
-  db: D1Queryable,
-  userId: string,
-  id: string,
-  notes: string,
-): Promise<number> {
-  const res = await db
-    .prepare(
-      `UPDATE transactions SET notes = ?,
-         updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-       WHERE id = ? AND user_id = ?`,
-    )
-    .bind(notes || null, id, userId)
-    .run();
-  return res.meta?.changes ?? 0;
-}
-
-/**
- * Insert a new manual transaction. Returns the generated UUID.
- * `amountCents` must already be signed (negative for income per convention).
- */
-export async function dbCreateTransaction(
-  db: D1Queryable,
-  userId: string,
-  data: {
-    id?: string;
-    date: string;
-    name: string;
-    amountCents: number;
-    categoryId: string | null;
-    accountId: string;
-    notes: string | null;
-  },
-): Promise<string> {
-  const id = data.id ?? crypto.randomUUID();
-  await db
-    .prepare(
-      `INSERT INTO transactions
-         (id, user_id, date, name, merchant_name, amount_cents,
-          category_id, account_id, notes, pending, is_manual)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 1)`,
-    )
-    .bind(
-      id,
-      userId,
-      data.date,
-      data.name,
-      data.name,
-      data.amountCents,
-      data.categoryId,
-      data.accountId,
-      data.notes,
-    )
-    .run();
-  return id;
-}
-
-/**
- * Delete a manual transaction (is_manual = 1 guard prevents deleting Plaid rows).
- * Returns the number of rows changed.
- */
-export async function dbDeleteTransaction(
-  db: D1Queryable,
-  userId: string,
-  id: string,
-): Promise<number> {
-  const res = await db
-    .prepare(
-      "DELETE FROM transactions WHERE id = ? AND user_id = ? AND is_manual = 1",
-    )
-    .bind(id, userId)
-    .run();
-  return res.meta?.changes ?? 0;
-}
 
 /**
  * Bulk-categorize a set of transactions (by ID list).
@@ -163,27 +70,6 @@ export async function dbBulkDelete(
     )
     .bind(...ids, userId)
     .run();
-}
-
-/**
- * Set or clear the `excluded_from_rate` flag on a single transaction.
- * Returns the number of rows changed.
- */
-export async function dbSetTransactionExcludedFromRate(
-  db: D1Queryable,
-  userId: string,
-  id: string,
-  excluded: boolean,
-): Promise<number> {
-  const res = await db
-    .prepare(
-      `UPDATE transactions SET excluded_from_rate = ?,
-         updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-       WHERE id = ? AND user_id = ?`,
-    )
-    .bind(excluded ? 1 : 0, id, userId)
-    .run();
-  return res.meta?.changes ?? 0;
 }
 
 /**

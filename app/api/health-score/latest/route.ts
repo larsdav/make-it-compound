@@ -73,7 +73,7 @@ export async function GET() {
     // so the surface still renders.
     narrative = (await isAiOptedOut(latest!.user_id, env))
       ? fallbackNarrative(latest!.score)
-      : await generateHealthNarrative(env, latest!.score, components);
+      : await generateHealthNarrative(env, latest!.user_id, latest!.score, components);
     // Best-effort write-back. Scope by (user_id, score_date) of the row we
     // read so a concurrent cron re-run can't clobber the wrong week. If the
     // write loses a race the worst case is a second cheap regeneration.

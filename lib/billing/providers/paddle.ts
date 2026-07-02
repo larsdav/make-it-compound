@@ -222,6 +222,17 @@ interface PaddleSubscription {
   custom_data?: Record<string, string> | null;
 }
 
+// A transaction (for prorated refunds). `details.line_items[].totals.total` is
+// the tax-inclusive grand total per line in minor units (string), and
+// `billing_period` is the paid window we prorate the refund against.
+interface PaddleTransaction {
+  id?: string;
+  billing_period?: { starts_at?: string | null; ends_at?: string | null } | null;
+  details?: {
+    line_items?: Array<{ id?: string; totals?: { total?: string | null } | null }>;
+  } | null;
+}
+
 function paddleStatus(s: string): string {
   switch (s) {
     case "active":   return "active";
@@ -435,6 +446,96 @@ export class PaddleBillingProvider implements BillingProvider {
     }
   }
 
+  // Refund the unused remainder of the current paid period as a PARTIAL refund.
+  // Paddle has no "refund the rest of the period" primitive, so we: (1) find the
+  // subscription's most-recent COMPLETED transaction (the charge for the current
+  // period), (2) prorate each line's total by (days remaining ÷ days in period),
+  // (3) POST /adjustments action=refund with per-item partial amounts.
+  //
+  // Best-effort + idempotent (mirrors cancelImmediately): a 404, a still-trialing
+  // sub with no completed charge, or an already-refunded transaction all resolve
+  // to null (nothing refunded) rather than throwing — the caller still cancels.
+  // Returns the total refunded in cents so the caller can tell the user.
+  async refundProratedRemainder(subscriptionRef: string): Promise<{ refundedCents: number } | null> {
+    // Pull the most-recent COMPLETED transaction with its line items + period.
+    // (order_by created_at DESC, status=completed → the charge covering "now".)
+    const txns = await paddleApi<PaddleTransaction[]>(
+      `/transactions?subscription_id=${subscriptionRef}&status=completed&order_by=created_at[DESC]&per_page=1`,
+    ).catch((err) => {
+      const e = err as Error & { status?: number };
+      if (e.status === 404) return null; // sub the processor no longer knows
+      throw err;
+    });
+    const txn = txns?.[0];
+    if (!txn?.id) {
+      log.info("paddle_refund_no_completed_txn", { subscriptionRef });
+      return null; // trialing / never charged → nothing to refund
+    }
+
+    // Proration factor from the transaction's billing period. If the period is
+    // missing/degenerate or already fully elapsed, there's nothing to refund.
+    const start = txn.billing_period?.starts_at ? Date.parse(txn.billing_period.starts_at) : NaN;
+    const end   = txn.billing_period?.ends_at ? Date.parse(txn.billing_period.ends_at) : NaN;
+    const now   = Date.now();
+    if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start || now >= end) {
+      log.info("paddle_refund_period_elapsed", { subscriptionRef, txnId: txn.id });
+      return null;
+    }
+    const fraction = Math.min(1, Math.max(0, (end - Math.max(now, start)) / (end - start)));
+    if (fraction <= 0) return null;
+
+    // Prorate each line's grand total (tax-inclusive, minor units). Paddle wants
+    // the refund amount per transaction ITEM (line item id), as a string in minor
+    // units. Round each line down so the sum never exceeds what was charged.
+    const items = (txn.details?.line_items ?? [])
+      .map((li) => {
+        const lineTotal = Number(li.totals?.total ?? "0");
+        const amount = Math.floor(lineTotal * fraction);
+        return li.id && amount > 0
+          ? { item_id: li.id, type: "partial" as const, amount: String(amount) }
+          : null;
+      })
+      .filter((i): i is { item_id: string; type: "partial"; amount: string } => i !== null);
+    if (items.length === 0) {
+      log.info("paddle_refund_zero_prorated", { subscriptionRef, txnId: txn.id, fraction });
+      return null;
+    }
+    const refundedCents = items.reduce((sum, i) => sum + Number(i.amount), 0);
+
+    try {
+      await paddleApi("/adjustments", {
+        method: "POST",
+        body: JSON.stringify({
+          action: "refund",
+          transaction_id: txn.id,
+          reason: "Superseded by coach plan (bundles the consumer app)",
+          items,
+        }),
+      });
+    } catch (err) {
+      const e = err as Error & { paddleCode?: string; status?: number };
+      // Already refunded / amount over the remaining balance / transaction no
+      // longer in a refundable state → treat as a no-op success (idempotent retry
+      // of a partially-processed supersede). Codes verified against Paddle's
+      // adjustments error reference 2026-07-01 — the "already fully refunded" code
+      // is `..._item_has_already_been_fully_adjusted`, NOT the intuitive
+      // `..._already_fully_refunded` (that string does not exist). Any other error
+      // is real and must surface.
+      if (
+        e.status === 404 ||
+        e.paddleCode === "adjustment_transaction_item_has_already_been_fully_adjusted" ||
+        e.paddleCode === "adjustment_amount_above_remaining_allowed" ||
+        e.paddleCode === "adjustment_transaction_invalid_status_for_refund"
+      ) {
+        log.info("paddle_refund_idempotent_noop", { subscriptionRef, txnId: txn.id, paddleCode: e.paddleCode, status: e.status });
+        return null;
+      }
+      throw err;
+    }
+    log.info("paddle_refund_prorated", { subscriptionRef, txnId: txn.id, refundedCents, fraction });
+    return { refundedCents };
+  }
+
   // Switch the plan price in place. Paddle PATCH replaces items[], so we GET the
   // current items, swap the PLAN item's price (keeping the seat add-on + its
   // quantity), and PATCH. Active sub → prorate immediately (charge/credit the
@@ -609,6 +710,27 @@ export class PaddleBillingProvider implements BillingProvider {
           subscriptionRef: txn.subscription_id ?? null,
           invoiceRef:      txn.id ?? null,
         };
+      }
+      case "adjustment.updated": {
+        // Passive alert ONLY for a REJECTED refund (our supersede flow's refund
+        // could be declined at Paddle review). Approvals, credits, chargebacks,
+        // and the initial pending_approval creation stay `unhandled` — we do not
+        // reconcile adjustment status (v1 non-goal). Adjustment status vocab:
+        // pending_approval|approved|rejected|reversed (verified 2026-07-01).
+        const adj = data as {
+          id?: string; action?: string; status?: string;
+          transaction_id?: string; subscription_id?: string;
+        };
+        if (adj.action === "refund" && (adj.status === "rejected" || adj.status === "reversed")) {
+          return {
+            ...base,
+            kind: "refund_rejected",
+            adjustmentRef:   adj.id ?? null,
+            transactionRef:  adj.transaction_id ?? null,
+            subscriptionRef: adj.subscription_id ?? null,
+          };
+        }
+        return { ...base, kind: "unhandled" };
       }
       // Paddle Billing has no direct trial_will_end event (trials end via a
       // subscription.updated) — nothing to map; fall through to unhandled.

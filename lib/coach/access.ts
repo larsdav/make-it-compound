@@ -2,7 +2,8 @@
  * Coach + admin access primitives — runs on D1.
  *
  *   • assertCoachAccess(userId, customerId) — connection check; admin bypass
- *     on role='admin'.
+ *     only for the verified platform admin (isPlatformAdmin: role='admin'
+ *     AND ADMIN_EMAIL match — never bare role='admin').
  *   • logCoachAccess(input) — append-only write to coach_access_log.
  *   • listConnectedCustomers(coachId) — for /coach and /admin/clients.
  *   • listAllCoaches() — for /admin/coaches with client counts.
@@ -41,14 +42,35 @@ export async function assertCoachAccess(
 
   if (connection) return { ok: true, connectionId: connection.id };
 
-  // Fall back to admin bypass.
+  // Fall back to admin bypass (AUTH-1): bare role='admin' is NOT sufficient —
+  // the bypass requires the same two-signal platform-admin invariant as the
+  // /admin gates (profiles.role='admin' AND the verified caller's email
+  // matching ADMIN_EMAIL, fail-closed when unset) via isPlatformAdmin. The
+  // cheap role read below only short-circuits the common denial path; the
+  // email comes from the request's own verified identity (bearer token or
+  // session cookie — getApiUser never trusts a spoofable header). If that
+  // identity can't be resolved or doesn't belong to requesterId, the bypass
+  // fails closed. Coaches with a real connection returned above and never
+  // reach this branch.
   const requesterProfile = await env.DB_CORE
     .prepare("SELECT role FROM profiles WHERE id = ? LIMIT 1")
     .bind(requesterId)
     .first<{ role: string }>();
+  if (requesterProfile?.role !== "admin") return { ok: false };
 
-  if (requesterProfile?.role === "admin") {
-    return { ok: true, isAdminBypass: true, connectionId: null };
+  try {
+    // Lazy imports keep api-user (and its jose bearer path) out of the module
+    // graph for the many routes/tests that import this file.
+    const { getApiUser } = await import("@/lib/auth/api-user");
+    const requester = await getApiUser();
+    if (!requester || requester.id !== requesterId) return { ok: false };
+
+    const { isPlatformAdmin } = await import("@/lib/auth/require-admin");
+    if (await isPlatformAdmin(requester, env)) {
+      return { ok: true, isAdminBypass: true, connectionId: null };
+    }
+  } catch {
+    // Any identity-resolution failure → no bypass (fail closed).
   }
   return { ok: false };
 }

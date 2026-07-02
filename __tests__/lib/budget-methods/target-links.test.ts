@@ -18,6 +18,7 @@ import {
   dbDeactivateBucketLink,
   dbUpsertBucketLink,
   handleBucketMappingChange,
+  handleBucketRemap,
   reverseBucketLinkApplication,
   type BucketTargetLink,
 } from "@/lib/budget-methods/target-links";
@@ -43,6 +44,8 @@ interface State {
   goalContribs: LedgerRow[];
   txns: Map<string, { plaid_transaction_id: string | null; amount_cents: number; pending: number; date?: string }>;
   envelopeMappings: Array<{ transaction_id: string; envelope_id: string }>;
+  /** Every SQL string executed — lets the remap tests pin the N+1 fix. */
+  queries: string[];
 }
 
 function emptyState(): State {
@@ -50,11 +53,13 @@ function emptyState(): State {
     links: [], debts: new Map(), goals: new Map(),
     debtPayments: [], goalContribs: [], txns: new Map(),
     envelopeMappings: [],
+    queries: [],
   };
 }
 
 function fakeEnv(state: State): CompoundEnv {
   function exec(sql: string, args: unknown[]): { first: unknown; all: unknown[]; changes: number } {
+    state.queries.push(sql);
     // ── method_bucket_target_links ──────────────────────────────────────────
     if (sql.includes("SELECT DISTINCT method FROM method_bucket_target_links")) {
       const [userId] = args as [string];
@@ -194,6 +199,12 @@ function fakeEnv(state: State): CompoundEnv {
     }
 
     // ── debt_payments ────────────────────────────────────────────────────────
+    if (sql.includes("SELECT 1 AS one FROM debt_payments")) {
+      // handleBucketRemap's up-front prior-applies probe.
+      const [, appliedVia] = args as [string, string];
+      const hit = state.debtPayments.some((p) => p.applied_via === appliedVia);
+      return { first: hit ? { one: 1 } : null, all: [], changes: 0 };
+    }
     if (sql.includes("INSERT OR IGNORE INTO debt_payments")) {
       const [id, debtId, , , amountCents, , sourceKey, appliedVia] =
         args as [string, string, string, string | null, number, string, string, string];
@@ -220,6 +231,12 @@ function fakeEnv(state: State): CompoundEnv {
     }
 
     // ── savings_goal_contributions ───────────────────────────────────────────
+    if (sql.includes("SELECT 1 AS one FROM savings_goal_contributions")) {
+      // handleBucketRemap's up-front prior-applies probe.
+      const [, appliedVia] = args as [string, string];
+      const hit = state.goalContribs.some((p) => p.applied_via === appliedVia);
+      return { first: hit ? { one: 1 } : null, all: [], changes: 0 };
+    }
     if (sql.includes("INSERT OR IGNORE INTO savings_goal_contributions")) {
       const [id, goalId, , , amountCents, , sourceKey, appliedVia] =
         args as [string, string, string, string | null, number, string, string, string];
@@ -522,6 +539,168 @@ describe("handleBucketMappingChange", () => {
       }),
     ).resolves.toBeUndefined();
     expect(state.debtPayments).toHaveLength(0);
+  });
+});
+
+describe("handleBucketRemap (batch delete-with-remap)", () => {
+  it("no links + no prior applies: skips ALL per-transaction work (the N+1 fix)", async () => {
+    const state = emptyState();
+    // 100 remapped transactions, owner never linked a bucket. The old per-txn
+    // loop issued 4+ queries per transaction; the batch does a constant probe.
+    const ids = Array.from({ length: 100 }, (_, i) => `t${i}`);
+    const env = fakeEnv(state);
+
+    await handleBucketRemap(env, core(env), USER, {
+      method: "zero_based", transactionIds: ids, priorBucketId: "deleted-cat", newBucketId: "target-cat",
+    });
+
+    // No per-transaction ledger fetches at all…
+    expect(state.queries.filter((q) => q.includes("FROM transactions")).length).toBe(0);
+    // …just the constant up-front probes (link lookup + 2 applied-row probes).
+    expect(state.queries.length).toBeLessThanOrEqual(4);
+    expect(state.debtPayments).toHaveLength(0);
+    expect(state.goalContribs).toHaveLength(0);
+  });
+
+  it("applies the target bucket's link to every remapped transaction", async () => {
+    const state = emptyState();
+    state.debts.set("d1", { balance_cents: 50_000, apr_basis_points: 0, account_id: null });
+    state.txns.set("t1", { plaid_transaction_id: "p1", amount_cents: 10_000, pending: 0 });
+    state.txns.set("t2", { plaid_transaction_id: "p2", amount_cents: 2_500, pending: 0 });
+    state.links.push({
+      id: "l1", user_id: USER, method: "zero_based", bucket_id: "target-cat",
+      target_kind: "debt", target_id: "d1", apply_mode: "full", fixed_amount_cents: null, active: 1,
+    });
+    const env = fakeEnv(state);
+
+    await handleBucketRemap(env, core(env), USER, {
+      method: "zero_based", transactionIds: ["t1", "t2"], priorBucketId: "deleted-cat", newBucketId: "target-cat",
+    });
+
+    expect(state.debtPayments).toHaveLength(2);
+    expect(state.debts.get("d1")!.balance_cents).toBe(50_000 - 12_500);
+  });
+
+  it("reverses the deleted bucket's prior applies even when every link is deactivated", async () => {
+    const state = emptyState();
+    state.debts.set("d1", { balance_cents: 40_000, apr_basis_points: 0, account_id: null });
+    state.txns.set("t1", { plaid_transaction_id: "p1", amount_cents: 10_000, pending: 0 });
+    // Applied under the deleted bucket's (since-removed) link.
+    state.debtPayments.push({
+      id: "prior", target_id: "d1", amount_cents: 10_000,
+      source_transaction_id: "p1", applied_via: "bucket_link",
+    });
+    const env = fakeEnv(state);
+
+    await handleBucketRemap(env, core(env), USER, {
+      method: "zero_based", transactionIds: ["t1"], priorBucketId: "deleted-cat", newBucketId: "target-cat",
+    });
+
+    expect(state.debtPayments).toHaveLength(0);
+    expect(state.debts.get("d1")!.balance_cents).toBe(50_000); // restored
+  });
+
+  it("linked→linked parity: reverses the old target and applies the new one per transaction", async () => {
+    const state = emptyState();
+    state.debts.set("d1", { balance_cents: 40_000, apr_basis_points: 0, account_id: null });
+    state.goals.set("g1", { current_amount_cents: 0, account_id: null });
+    state.txns.set("t1", { plaid_transaction_id: "p1", amount_cents: 10_000, pending: 0 });
+    // Prior apply from the deleted bucket's debt link…
+    state.debtPayments.push({
+      id: "prior", target_id: "d1", amount_cents: 10_000,
+      source_transaction_id: "p1", applied_via: "bucket_link",
+    });
+    // …and the target bucket carries a goal link.
+    state.links.push({
+      id: "l2", user_id: USER, method: "zero_based", bucket_id: "target-cat",
+      target_kind: "goal", target_id: "g1", apply_mode: "full", fixed_amount_cents: null, active: 1,
+    });
+    const env = fakeEnv(state);
+
+    await handleBucketRemap(env, core(env), USER, {
+      method: "zero_based", transactionIds: ["t1"], priorBucketId: "deleted-cat", newBucketId: "target-cat",
+    });
+
+    expect(state.debts.get("d1")!.balance_cents).toBe(50_000);        // reversed
+    expect(state.goals.get("g1")!.current_amount_cents).toBe(10_000); // applied
+    expect(state.debtPayments).toHaveLength(0);
+    expect(state.goalContribs).toHaveLength(1);
+  });
+
+  it("matches the single-transaction orchestrator's end state on the same remap", async () => {
+    // Same seed, two paths: N× handleBucketMappingChange vs one handleBucketRemap.
+    function seed(): State {
+      const s = emptyState();
+      s.debts.set("d1", { balance_cents: 40_000, apr_basis_points: 0, account_id: null });
+      s.goals.set("g1", { current_amount_cents: 0, account_id: null });
+      s.txns.set("t1", { plaid_transaction_id: "p1", amount_cents: 10_000, pending: 0 });
+      s.txns.set("t2", { plaid_transaction_id: "p2", amount_cents: 4_000, pending: 0 });
+      s.debtPayments.push({
+        id: "prior", target_id: "d1", amount_cents: 10_000,
+        source_transaction_id: "p1", applied_via: "bucket_link",
+      });
+      s.links.push({
+        id: "l2", user_id: USER, method: "zero_based", bucket_id: "new-cat",
+        target_kind: "goal", target_id: "g1", apply_mode: "full", fixed_amount_cents: null, active: 1,
+      });
+      return s;
+    }
+
+    const loopState = seed();
+    const loopEnv = fakeEnv(loopState);
+    for (const txnId of ["t1", "t2"]) {
+      await handleBucketMappingChange(loopEnv, core(loopEnv), USER, {
+        method: "zero_based", transactionId: txnId, priorBucketId: "old-cat", newBucketId: "new-cat",
+      });
+    }
+
+    const batchState = seed();
+    const batchEnv = fakeEnv(batchState);
+    await handleBucketRemap(batchEnv, core(batchEnv), USER, {
+      method: "zero_based", transactionIds: ["t1", "t2"], priorBucketId: "old-cat", newBucketId: "new-cat",
+    });
+
+    expect(batchState.debts.get("d1")).toEqual(loopState.debts.get("d1"));
+    expect(batchState.goals.get("g1")).toEqual(loopState.goals.get("g1"));
+    expect(batchState.debtPayments).toEqual(loopState.debtPayments);
+    expect(batchState.goalContribs.map((c) => ({ ...c, id: "x" })))
+      .toEqual(loopState.goalContribs.map((c) => ({ ...c, id: "x" })));
+  });
+
+  it("no-ops on an empty id list and on a same-bucket remap", async () => {
+    const state = emptyState();
+    state.debtPayments.push({
+      id: "prior", target_id: "d1", amount_cents: 1,
+      source_transaction_id: "p1", applied_via: "bucket_link",
+    });
+    const env = fakeEnv(state);
+
+    await handleBucketRemap(env, core(env), USER, {
+      method: "zero_based", transactionIds: [], priorBucketId: "a", newBucketId: "b",
+    });
+    await handleBucketRemap(env, core(env), USER, {
+      method: "zero_based", transactionIds: ["t1"], priorBucketId: "same", newBucketId: "same",
+    });
+
+    expect(state.queries).toHaveLength(0);
+    expect(state.debtPayments).toHaveLength(1); // untouched
+  });
+
+  it("tolerates missing ledger rows and never throws", async () => {
+    const state = emptyState();
+    // Prior applies exist, but the remapped ids don't resolve to ledger rows.
+    state.debtPayments.push({
+      id: "prior", target_id: "d1", amount_cents: 1,
+      source_transaction_id: "p-other", applied_via: "bucket_link",
+    });
+    const env = fakeEnv(state);
+
+    await expect(
+      handleBucketRemap(env, core(env), USER, {
+        method: "zero_based", transactionIds: ["ghost-1", "ghost-2"], priorBucketId: "a", newBucketId: "b",
+      }),
+    ).resolves.toBeUndefined();
+    expect(state.debtPayments).toHaveLength(1); // untouched
   });
 });
 

@@ -106,7 +106,7 @@ export async function notify(input: NotifyInput, env?: CompoundEnv): Promise<str
 
     const id = input.dedupeId ?? crypto.randomUUID();
     const createdAt = new Date().toISOString();
-    await env.DB_NOTIFS
+    const inserted = await env.DB_NOTIFS
       .prepare(
         `INSERT OR IGNORE INTO notifications
            (id, user_id, type, title, body, action_url, metadata)
@@ -122,6 +122,15 @@ export async function notify(input: NotifyInput, env?: CompoundEnv): Promise<str
         input.metadata == null ? null : JSON.stringify(input.metadata),
       )
       .run();
+
+    // Deterministic-id mode only: the SELECT-then-INSERT pair above races —
+    // two concurrent notify() calls with the same dedupeId can BOTH miss the
+    // existence check, but INSERT OR IGNORE lets exactly one row land. Gate
+    // the fan-out on the insert actually writing (meta.changes) so the losing
+    // call returns without double-dispatching the WebSocket + FCM push.
+    // Unread-duplicate mode is deliberately untouched: its id is a fresh UUID,
+    // so the insert always writes and both dispatches always run.
+    if (input.dedupeId && inserted.meta?.changes === 0) return id;
 
     // Live-push to any open WebSocket on the consumer worker's
     // NotificationHub DO. Routed through ctx.waitUntil — on Workers a

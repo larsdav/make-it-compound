@@ -10,7 +10,7 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import type { R2Bucket } from "@cloudflare/workers-types";
+import { r2GetPrivate, type R2SplitEnv } from "@/lib/r2-private";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { ledgerForUser } from "@/lib/db/ledger";
@@ -47,11 +47,11 @@ interface ArchivedRow {
   account_id:     string;
 }
 
-async function loadFromArchive(r2: R2Bucket, userId: string, month: string): Promise<ArchivedRow[]> {
+async function loadFromArchive(env: R2SplitEnv, userId: string, month: string): Promise<ArchivedRow[]> {
   const gzKey = `archives/transactions/${userId}/${month}.ndjson.gz`;
   const rawKey = `archives/transactions/${userId}/${month}.ndjson`;
-  let obj = await r2.get(gzKey);
-  if (!obj) obj = await r2.get(rawKey);
+  let obj = await r2GetPrivate(env, gzKey);
+  if (!obj) obj = await r2GetPrivate(env, rawKey);
   if (!obj) return [];
   const text = obj.httpMetadata?.contentEncoding === "gzip"
     ? await new Response(
@@ -109,7 +109,7 @@ export async function GET(req: NextRequest) {
 
     if (txns.length === 0 && isArchivedMonth(month)) {
       const perUser = await Promise.all(
-        scope.userIds.map((uid) => loadFromArchive(env.R2, uid, month)),
+        scope.userIds.map((uid) => loadFromArchive(env, uid, month)),
       );
       txns = perUser.flat();
     }

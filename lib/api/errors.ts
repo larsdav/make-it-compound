@@ -12,8 +12,14 @@
  *   • `error` is user-safe copy — no stack frames, env names, or internal IDs.
  *   • `code` is a STABLE machine-readable slug clients branch on. Codes are
  *     part of the mobile contract — never rename one once shipped.
- *   • `issues` is reserved for Zod flatten() output on 400s (or, for a few
- *     documented codes like `stale_buckets`, a string[] payload).
+ *   • `issues` is reserved for Zod validation-failure detail on 400s. By
+ *     convention most routes pass the raw `ZodError.issues` array (each a
+ *     full `ZodIssue` — code/path/message); a minority instead pass
+ *     `ZodError.flatten()` (`{formErrors, fieldErrors}`). Both shapes land in
+ *     the same `issues` field — this contract does not pin which one a given
+ *     route uses, so a client parsing `issues` defensively must not assume
+ *     either shape. (For a few documented codes like `stale_buckets`,
+ *     `issues` instead carries a plain string[] payload, unrelated to Zod.)
  */
 
 import { z } from "zod";
@@ -121,7 +127,7 @@ export type SponsorshipErrorCode =
 /**
  * Stable error codes for coach payments (invoicing — v1 track-only).
  * Mobile branches on these slugs — never rename. See
- * docs/coach-payments-v1-design.md (→ specs/coach-payments.md when built).
+ * docs/coach-payments-v1-design.md and specs/coach-payments.md.
  */
 export const COACH_PAYMENT_ERROR_CODES = {
   /** 400 — the target isn't an actively-connected client of this coach. */
@@ -136,6 +142,8 @@ export const COACH_PAYMENT_ERROR_CODES = {
   invoiceNotFound:    "invoice_not_found",
   /** 400 — a recurring service was missing/!had an interval (validation guard). */
   invalidRecurring:   "invalid_recurring",
+  /** 402 — coach payments is a Pro-plan feature; this coach isn't on Pro. */
+  paymentsNotOnPlan:  "payments_not_on_plan",
 } as const;
 
 export type CoachPaymentErrorCode =

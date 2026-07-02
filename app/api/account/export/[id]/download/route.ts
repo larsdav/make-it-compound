@@ -18,6 +18,7 @@ import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { auditAction } from "@/lib/audit";
 import { apiError, unauthorized } from "@/lib/api-error";
+import { r2GetPrivate } from "@/lib/r2-private";
 
 const TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -63,7 +64,8 @@ export async function GET(
     return apiError(410, "This download link has expired. Request a new export from your settings.", { code: "expired" });
   }
 
-  const obj = await env.R2.get(row.file_url);
+  // Private bucket, falling back to the legacy pre-segregation location.
+  const obj = await r2GetPrivate(env, row.file_url);
   if (!obj) {
     // R2 object missing — the file_url is correct but the bytes are gone.
     // Shouldn't happen unless a lifecycle rule removed them earlier than TTL.

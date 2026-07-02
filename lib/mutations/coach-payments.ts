@@ -42,6 +42,7 @@ import type {
   CoachServiceResponse,
   CoachInvoiceResponse,
 } from "@/schemas/api/responses";
+import { formatCurrency } from "@/packages/shared/utils/currency";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "mutations.coach-payments" });
@@ -138,14 +139,11 @@ function toInvoice(r: InvoiceRow): CoachInvoiceResponse {
 
 const nowIso = () => new Date().toISOString();
 
-function formatMoney(cents: number, currency: string): string {
-  try {
-    return new Intl.NumberFormat("en-US", { style: "currency", currency }).format(cents / 100);
-  } catch {
-    // Unknown currency code — fall back to a bare amount.
-    return `${(cents / 100).toFixed(2)} ${currency}`;
-  }
-}
+/** Format integer cents in the invoice's currency — the shared cross-platform
+ *  helper (packages/shared/utils/currency) already degrades gracefully on an
+ *  unknown currency code instead of throwing. */
+const formatMoney = (cents: number, currency: string): string =>
+  formatCurrency(cents, { currency });
 
 // ── Services ─────────────────────────────────────────────────────────────────
 
@@ -367,8 +365,12 @@ export async function dbIssueCoachInvoice(
 /**
  * Send (or resend) a draft/sent invoice: stamp `issued_at` + status='sent' on
  * first send, then email the client (best-effort) and drop an in-app + push
- * notification. Resending a `sent` invoice re-fires the reminder without
- * re-stamping. A paid/void/refunded invoice can't be sent (`invoice_not_draft`).
+ * notification. Resending a `sent` invoice re-fires the EMAIL reminder without
+ * re-stamping; the in-app/push notification is deterministic-id deduped to
+ * once per invoice (`coach_invoice:<invoiceId>`), so each cycle's recurring
+ * invoice notifies even while last cycle's is unread, and a resend never
+ * duplicates the bell. A paid/void/refunded invoice can't be sent
+ * (`invoice_not_draft`).
  */
 export async function dbSendCoachInvoice(
   coachId: string,
@@ -421,12 +423,21 @@ export async function dbSendCoachInvoice(
   }
 
   // In-app + push. notify() is internally try/caught + waitUntil-wrapped.
+  // actionUrl stays an INTERNAL route — the web bell router.push()es it and
+  // the mobile push handler maps it onto the mobile router, so an external
+  // pay-link URL would break both; the billing screen lists the invoice with
+  // its pay link. The deterministic dedupeId keys the notification to THIS
+  // invoice: without it, notify()'s unread-duplicate mode suppresses a new
+  // month's distinct invoice while last month's `coach_invoice` row is still
+  // unread (audit NOTIF-3). Once-ever per invoice also means a manual resend
+  // re-fires the email but never double-posts the bell/push.
   await notify({
     userId:   row.client_user_id,
     type:     "coach_invoice",
     title:    `Invoice from ${row.coach_name ?? "your coach"}`,
     body:     `${formatMoney(row.amount_cents, row.currency)}${row.memo ? ` — ${row.memo}` : ""}`,
     actionUrl: `/app/settings/billing`,
+    dedupeId: `coach_invoice:${invoiceId}`,
   }).catch((e) => log.error("invoice_notify_failed", { invoiceId, err: e }));
 
   return { ok: true, data: toInvoice(row) };

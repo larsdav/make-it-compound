@@ -9,6 +9,9 @@ export interface FormatCurrencyOptions {
   showSign?: boolean;
   /** Drop the `.00` on whole-dollar amounts. */
   compact?: boolean;
+  /** ISO-4217 code (case-insensitive), default USD. A malformed code falls
+   *  back to a bare `"12.34 XX"` render instead of throwing — user-supplied
+   *  currency values (e.g. coach invoices) must never crash a screen. */
   currency?: string;
 }
 
@@ -20,12 +23,18 @@ export function formatCurrency(cents: number, opts: FormatCurrencyOptions = {}):
   if (cents === 0) cents = 0;
   const dollars = cents / 100;
   const wholeDollar = cents % 100 === 0;
-  const formatted = new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency,
-    minimumFractionDigits: compact && wholeDollar ? 0 : 2,
-    maximumFractionDigits: compact && wholeDollar ? 0 : 2,
-  }).format(dollars);
+  let formatted: string;
+  try {
+    formatted = new Intl.NumberFormat("en-US", {
+      style: "currency",
+      currency,
+      minimumFractionDigits: compact && wholeDollar ? 0 : 2,
+      maximumFractionDigits: compact && wholeDollar ? 0 : 2,
+    }).format(dollars);
+  } catch {
+    // Malformed currency code (Intl throws RangeError) — degrade, don't crash.
+    formatted = `${dollars.toFixed(2)} ${currency}`;
+  }
   return showSign && cents > 0 ? `+${formatted}` : formatted;
 }
 

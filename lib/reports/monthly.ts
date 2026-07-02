@@ -11,7 +11,7 @@
  * independently for a single user (e.g. admin "regenerate" button later).
  */
 
-import type { D1Database, Ai, R2Bucket } from "@cloudflare/workers-types";
+import type { D1Database, Ai } from "@cloudflare/workers-types";
 import type { MonthlyReportListItem } from "@/schemas/api/responses";
 import { z } from "zod";
 import { getHouseholdReadScope, householdScopeSql, sharedResourceWhere, getHouseholdKey, type HouseholdReadScope } from "@/lib/household";
@@ -27,6 +27,10 @@ import { getMethodPageContext, framedMethod, type MethodPageContext } from "@/li
 import { BUDGET_METHODS, BUDGET_METHOD_INFO } from "@/lib/budget-methods/types";
 import { loadHouseholdPretax } from "@/lib/savings/pretax";
 import { savingsRateBasis } from "@/lib/savings-rate";
+import { requirePrivateR2, r2GetPrivate, r2ListPrivate, type R2SplitEnv } from "@/lib/r2-private";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "reports.monthly" });
 
 const MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
 
@@ -536,11 +540,22 @@ export async function renderAndStoreReportPdf(
     const { renderHtmlToPdf } = await import("@/lib/pdf/render");
     const html = renderMonthlyReportPdfHtml(report, firstName);
     const pdf = await renderHtmlToPdf(env, html, { format: "Letter" });
-    await env.R2.put(reportPdfKey(userId, monthKey), pdf, {
+    await requirePrivateR2(env).put(reportPdfKey(userId, monthKey), pdf, {
       httpMetadata: { contentType: "application/pdf" },
     });
     return pdf;
-  } catch {
+  } catch (err) {
+    // Best-effort by design (never throws — the JSON + email path must still
+    // deliver), but a swallowed error here is undiagnosable in prod, so log
+    // the real cause (status + detail on PdfRenderError) before returning
+    // null. The caller's own pdf_render_failed log only says "it failed", not
+    // why.
+    log.error("pdf_render_error", {
+      userId,
+      monthKey,
+      err,
+      status: (err as { status?: number }).status,
+    });
     return null;
   }
 }
@@ -556,11 +571,12 @@ export async function renderAndStoreReportPdf(
  */
 export async function listMonthlyReports(
   userId: string,
-  env:    { R2: R2Bucket },
+  env:    R2SplitEnv,
   limit:  number = 12,
 ): Promise<MonthlyReportListItem[]> {
-  const listed = await env.R2.list({ prefix: `reports/${userId}/`, limit: limit * 2 + 8 });
-  const objects = listed.objects ?? [];
+  // Private bucket first, merged with the legacy public-bucket location for
+  // reports written before the 2026-07-01 segregation (LIFE-1).
+  const objects = await r2ListPrivate(env, { prefix: `reports/${userId}/`, limit: limit * 2 + 8 });
 
   // Months that have a rendered PDF available.
   const pdfMonths = new Set<string>();
@@ -579,7 +595,7 @@ export async function listMonthlyReports(
   const settled = await Promise.all(
     jsonKeys.map(async (key) => {
       try {
-        const r = await env.R2.get(key);
+        const r = await r2GetPrivate(env, key);
         if (!r) return null;
         const parsed = monthlyReportSchema.safeParse(await r.json());
         if (!parsed.success) return null;

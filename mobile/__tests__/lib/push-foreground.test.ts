@@ -37,6 +37,7 @@ describe("androidChannelForType", () => {
     expect(androidChannelForType("budget_threshold_over")).toBe("budget-alerts");
     expect(androidChannelForType("spending_anomaly")).toBe("budget-alerts");
     expect(androidChannelForType("coach_message")).toBe("coach-activity");
+    expect(androidChannelForType("coach_invoice")).toBe("coach-activity");
     expect(androidChannelForType("plaid_reauth_required")).toBe("account");
     expect(androidChannelForType(undefined)).toBe("account");
   });

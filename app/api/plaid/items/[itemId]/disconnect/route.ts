@@ -14,7 +14,7 @@ import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized, notFound } from "@/lib/api-error";
 import { createPlaidClient, callPlaid, classifyPlaidError } from "@/lib/plaid";
-import { decryptPlaidAccessToken, decryptAccountMask } from "@/lib/encryption";
+import { decryptStoredPlaidAccessToken, decryptAccountMask } from "@/lib/encryption";
 import { ledgerForUser } from "@/lib/db/ledger";
 import { invalidateAccountsForUser } from "@/lib/accounts-cache";
 import { auditAction } from "@/lib/audit";
@@ -47,11 +47,11 @@ export async function POST(
   let plaidRevoked = false;
   let plaidErr: string | null = null;
   try {
-    const raw = item.access_token_encrypted;
-    const encrypted = raw.startsWith("enc:v1:")
-      ? raw
-      : Buffer.from(raw, "hex").toString("utf8");
-    const accessToken = decryptPlaidAccessToken(encrypted);
+    // Single source of truth for stored-token formats (any enc:v<N>: prefix,
+    // legacy hex wrapping, dev plaintext) — never hand-roll the prefix check
+    // here; a rotated-key `enc:v2:` token would fall through to hex decoding
+    // and hand garbage to the decryptor.
+    const accessToken = decryptStoredPlaidAccessToken(item.access_token_encrypted);
     const plaid = createPlaidClient();
     await callPlaid(() => plaid.itemRemove({ access_token: accessToken }));
     plaidRevoked = true;

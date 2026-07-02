@@ -12,8 +12,11 @@
  *      because we upsert by customer/subscription ref.
  *   5. Record the processed event + mirror to the queue.
  *
- * Idempotency: the event id is unique. We record processed events in
- * `webhook_events` (compound-audit) so any retry is a no-op.
+ * Idempotency: the event id is unique. We record every event in
+ * `webhook_events` (compound-audit); a retry of a `processed` (or in-flight
+ * `processing`) event is a no-op, while a retry of a `failed`/stuck event
+ * RE-RUNS the handler (handlers are idempotent) so a transient error is never
+ * permanent. A `dead_letter` retry is acknowledged but raises a distinct alert.
  *
  * NOTE: the handler is processor-neutral and driven by whichever provider
  * `getBillingProvider()` resolves (Paddle today). The `subscriptions` /
@@ -601,6 +604,122 @@ async function handleTrialWillEnd(customerRef: string, trialEndsAt: string | nul
   );
 }
 
+// ── Coach plan supersedes the coach's own personal consumer sub ─────────────
+// When a coach's coach plan becomes PAID `active`, their coach plan bundles the
+// consumer app (gateForApp grants /app off the coach sub alone). A pre-existing
+// personal consumer subscription is now pure duplication, so refund its unused
+// remainder and cancel it. The resulting Paddle `subscription.canceled` webhook
+// flows back through handleSubscriptionDeleted and marks the `subscriptions` row
+// cancelled — we never hand-edit that row here (webhook stays the single writer).
+// Idempotent + best-effort: called inside a try/catch by the caller; every
+// processor step is itself idempotent so a webhook retry re-running this is safe.
+// Both processor steps (refund, cancel) are guarded INDIVIDUALLY so a partial
+// failure (e.g. refund succeeded, cancel threw) still notifies the coach, queues
+// the email, and writes the audit row — the notification/audit reflect what
+// actually happened, and the cancel failure raises a distinct Sentry alert for
+// manual reconciliation (money moved but the sub may still be live at Paddle).
+async function supersedeConsumerSubForCoach(coachId: string): Promise<void> {
+  const env = await getEnvAsync();
+
+  // The coach's OWN active consumer sub (user_id === coachId). Skip rows already
+  // cancelled or with no processor ref (a legacy_free/manual row has nothing to
+  // cancel). status='trialing' is included: an unpaid trial has no charge, so the
+  // refund no-ops and we just cancel the redundant trial.
+  const consumerSub = await env.DB_CORE
+    .prepare(
+      `SELECT billing_subscription_ref
+         FROM subscriptions
+        WHERE user_id = ?
+          AND status IN ('active', 'trialing', 'past_due')
+          AND billing_subscription_ref IS NOT NULL
+        LIMIT 1`,
+    )
+    .bind(coachId)
+    .first<{ billing_subscription_ref: string }>();
+  if (!consumerSub?.billing_subscription_ref) return; // no personal sub to supersede
+
+  const ref = consumerSub.billing_subscription_ref;
+  const provider = getBillingProvider();
+
+  // Refund the unused remainder FIRST (needs the sub still live + its charge),
+  // THEN cancel. A refund failure must be visible — we log and still cancel, but
+  // record refundedCents=0 so the email/audit reflect that no money moved.
+  let refundedCents = 0;
+  try {
+    const refund = await provider.refundProratedRemainder(ref);
+    refundedCents = refund?.refundedCents ?? 0;
+  } catch (err) {
+    log.error("supersede_refund_failed", { coachId, ref, err });
+  }
+
+  // The cancel is guarded SEPARATELY from the refund. If the refund succeeded
+  // and cancelImmediately then threw, letting the error unwind to the caller's
+  // .catch would skip the notify/email/audit below — money moved with no
+  // user-visible trace, no audit row, and NO retry (the webhook still returns
+  // 200 and the event is marked processed). Instead: log distinctly with the
+  // thrown err (→ Sentry Issue: "money moved but the personal sub may still be
+  // live at Paddle") for manual reconciliation in the dashboard, and let the
+  // notification/audit below reflect the partial state.
+  let cancelSucceeded = true;
+  try {
+    await provider.cancelImmediately(ref); // idempotent; throws only on a real error
+  } catch (err) {
+    cancelSucceeded = false;
+    log.error("supersede_cancel_failed", {
+      coachId, ref, refundedCents, err,
+      // Stable Issue grouping: every occurrence is the same operational problem
+      // (refund may have been issued while the sub is still live) regardless of
+      // which Paddle error surfaced.
+      fingerprint: ["billing", "supersede_cancel_failed"],
+    });
+  }
+
+  // Tell the coach (in-app + native push). Always-on notification type — this is
+  // a billing action (money moved / a sub ended), not an opt-out alert.
+  //
+  // Paddle refunds are created pending its approval (sandbox auto-approves;
+  // live is reviewed), so the money is not back yet — say "on its way", not
+  // "refunded", to stay truthful about async settlement. When the cancel
+  // failed, the copy must NOT claim the personal sub was cancelled.
+  const refundLine = `A $${(refundedCents / 100).toFixed(2)} refund for the unused time is on its way.`;
+  await notify({
+    userId:   coachId,
+    type:     "subscription_superseded",
+    // Distinct dedupe key per outcome so a later successful re-run still
+    // notifies (the failure notice must not swallow the success notice).
+    dedupeId: cancelSucceeded ? `sub-superseded-${ref}` : `sub-supersede-cancel-failed-${ref}`,
+    title:    "Your coaching plan now includes the app",
+    body: cancelSucceeded
+      ? (refundedCents > 0
+          ? `We cancelled your separate personal subscription. ${refundLine}`
+          : `We cancelled your separate personal subscription so you're not billed twice.`)
+      : (refundedCents > 0
+          ? `${refundLine} We couldn't cancel your separate personal subscription automatically — we're looking into it, and you can also cancel it yourself from billing settings.`
+          : `We couldn't cancel your separate personal subscription automatically — we're looking into it, and you can also cancel it yourself from billing settings so you're not billed twice.`),
+    actionUrl: "/app/settings/billing",
+  }).catch((err) => log.error("supersede_notify_failed", { coachId, err }));
+
+  // Email (queued so a Resend outage doesn't lose it; recipient resolved at
+  // send). cancelSucceeded drives the template variant — on a cancel failure
+  // the email must not claim the personal sub was cancelled.
+  await env.EMAIL_QUEUE.send({ type: "subscription_superseded", userId: coachId, refundedCents, cancelSucceeded }).catch((err) =>
+    log.error("supersede_email_enqueue_failed", { coachId, err }),
+  );
+
+  void writeAuditLog(null, {
+    userId:       coachId,
+    action:       "subscription.superseded_by_coach_plan",
+    resourceType: "subscription",
+    resourceId:   ref,
+    success:      cancelSucceeded,
+    metadata:     { refundedCents, cancelSucceeded },
+  });
+  writeMetric(env, "billing.subscription.superseded", {
+    label1: refundedCents > 0 ? "refunded" : "no_refund",
+    label2: cancelSucceeded ? "cancelled" : "cancel_failed",
+  });
+}
+
 // ── Coach subscription upsert ───────────────────────────────────────────────
 
 async function upsertCoachSubscription(c: CanonicalSubscriptionData, isCreated: boolean): Promise<void> {
@@ -615,9 +734,9 @@ async function upsertCoachSubscription(c: CanonicalSubscriptionData, isCreated: 
   // Resolve coach user id + prior cancel state: existing row by customer,
   // else metadata.coach_id.
   const existing = await env.DB_CORE
-    .prepare("SELECT coach_id, plan, cancel_at_period_end FROM coach_subscriptions WHERE billing_customer_ref = ? LIMIT 1")
+    .prepare("SELECT coach_id, plan, status, cancel_at_period_end FROM coach_subscriptions WHERE billing_customer_ref = ? LIMIT 1")
     .bind(customerId)
-    .first<{ coach_id: string; plan: string | null; cancel_at_period_end: number | null }>();
+    .first<{ coach_id: string; plan: string | null; status: string | null; cancel_at_period_end: number | null }>();
 
   const coachId: string | null = existing?.coach_id ?? c.metadata.coach_id ?? null;
   if (!coachId) {
@@ -679,6 +798,20 @@ async function upsertCoachSubscription(c: CanonicalSubscriptionData, isCreated: 
   await invalidateSponsoredClientGates(coachId).catch((err) =>
     log.error("[paddle-webhook] invalidateSponsoredClientGates failed", { coachId, err }),
   );
+
+  // Coach plan bundles the consumer app (gateForApp grants /app access off an
+  // active coach sub alone), so once this coach sub reaches PAID `active` the
+  // coach's own personal consumer subscription is pure duplication — cancel it
+  // and refund its unused remainder. Fire only on the TRANSITION into active
+  // (fresh activation, or trial/past_due → active) so renewals don't re-run it;
+  // a still-trialing coach sub does NOT supersede (they'd have neither if the
+  // trial is abandoned). Best-effort: a failure here never fails the webhook.
+  const becameActive = status === "active" && existing?.status !== "active";
+  if (becameActive) {
+    await supersedeConsumerSubForCoach(coachId).catch((err) =>
+      log.error("supersede_consumer_sub_failed", { coachId, err }),
+    );
+  }
 
   if (isCreated) {
     track(env, "subscription_started", { userId: coachId, coachId, planTier: coachPlan });
@@ -756,11 +889,43 @@ export async function POST(req: NextRequest) {
       rawPayload:  rawBody,
     });
     if (record.isDuplicate) {
+      const priorStatus = record.existingStatus;
+      // Only a successfully-handled (`processed`) or in-flight (`processing`)
+      // prior delivery is a true duplicate. A row stuck at `failed` (handler
+      // threw → markEventFailed) or `received` (a prior attempt died before
+      // reaching processed/failed) must be REPROCESSED on Paddle's retry —
+      // short-circuiting on isDuplicate alone made a transient handler error
+      // permanent. Handlers are idempotent by contract (upsert by customer/
+      // subscription ref), so a re-run is safe; losing the event is not.
+      if (priorStatus === "processed" || priorStatus === "processing") {
+        const env = await getEnvAsync().catch(() => null);
+        if (env) writeMetric(env, "billing.webhook.duplicate", { label1: evt.eventType });
+        return NextResponse.json({ received: true, duplicate: true });
+      }
+      if (priorStatus === "dead_letter") {
+        // An operator explicitly gave up on this event. Acknowledge (200) so
+        // Paddle stops retrying, but alert distinctly (the synthetic err makes
+        // it a Sentry Issue) rather than silently reprocessing forever.
+        log.error("webhook_event_dead_letter_retry", {
+          eventId:      evt.eventId,
+          eventType:    evt.eventType,
+          webhookRowId: record.eventId,
+          err: new Error(`Paddle retried dead-lettered billing event ${evt.eventId} (${evt.eventType})`),
+          fingerprint: ["billing", "webhook_event_dead_letter_retry"],
+        });
+        const env = await getEnvAsync().catch(() => null);
+        if (env) writeMetric(env, "billing.webhook.duplicate", { label1: evt.eventType, label2: "dead_letter" });
+        return NextResponse.json({ received: true, duplicate: true });
+      }
+      // `failed` / `received` → fall through and re-run the handler against the
+      // EXISTING row so markEventProcessed / markEventFailed update it in place.
+      webhookRowId = record.eventId;
+      log.warn("webhook_event_reprocessing", { eventId: evt.eventId, eventType: evt.eventType, priorStatus });
       const env = await getEnvAsync().catch(() => null);
-      if (env) writeMetric(env, "billing.webhook.duplicate", { label1: evt.eventType });
-      return NextResponse.json({ received: true, duplicate: true });
+      if (env) writeMetric(env, "billing.webhook.reprocessed", { label1: evt.eventType, label2: priorStatus ?? "unknown" });
+    } else {
+      webhookRowId = record.eventId;
     }
-    webhookRowId = record.eventId;
   } catch (err) {
     // The audit insert failed — surface as 500 so Paddle retries.
     log.error("webhook_record_insert_failed", { eventId: evt.eventId, err });
@@ -769,8 +934,9 @@ export async function POST(req: NextRequest) {
 
   // Order: HANDLE → MARK_PROCESSED → MIRROR.
   //   • markEventProcessed is called only after the handler completes so that
-  //     a replayed event (same eventId → duplicate row → early return) doesn't
-  //     re-apply state that was never committed.
+  //     a replayed event (same eventId → duplicate row marked `processed` →
+  //     early return) doesn't re-apply state that was never committed — and so
+  //     a `failed` row stays reprocessable until a retry actually succeeds.
   //   • Mirror last — purely an observer; its failure must not undo state.
   try {
     switch (evt.kind) {
@@ -814,6 +980,18 @@ export async function POST(req: NextRequest) {
         break;
       case "trial_will_end":
         await handleTrialWillEnd(evt.customerRef, evt.trialEndsAt);
+        break;
+      case "refund_rejected":
+        // Passive operational alert only (no state change). error-level → Sentry
+        // Issue so a rejected supersede refund is noticed and handled manually in
+        // the Paddle dashboard; we deliberately do NOT reconcile adjustment status
+        // (v1 non-goal). The sub is already cancelled either way — the coach keeps
+        // access via the coach bundle; only the refund needs a human.
+        log.error("paddle_refund_rejected", {
+          adjustmentRef:   evt.adjustmentRef,
+          transactionRef:  evt.transactionRef,
+          subscriptionRef: evt.subscriptionRef,
+        });
         break;
       case "unhandled":
         break;

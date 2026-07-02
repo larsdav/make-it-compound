@@ -9,6 +9,8 @@ import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized, apiError, serverError } from "@/lib/api-error";
 import { dbSendCoachInvoice } from "@/lib/mutations/coach-payments";
+import { coachCanUsePayments } from "@/lib/coach/payments-access";
+import { COACH_PAYMENT_ERROR_CODES } from "@/lib/api/errors";
 import { COACH_PAYMENT_ERROR_STATUS, COACH_PAYMENT_ERROR_COPY } from "@/lib/coach/payment-errors";
 import { logger } from "@/lib/log";
 import type { CoachInvoiceMutationResponse } from "@/schemas/api/responses";
@@ -33,6 +35,13 @@ export async function POST(
 ) {
   const coach = await requireCoach();
   if (!coach) return unauthorized();
+
+  // Plan-tier gate: sending a bill is a Pro-plan feature (v1).
+  if (!(await coachCanUsePayments(coach.id))) {
+    const code = COACH_PAYMENT_ERROR_CODES.paymentsNotOnPlan;
+    return apiError(COACH_PAYMENT_ERROR_STATUS[code], COACH_PAYMENT_ERROR_COPY[code], { code });
+  }
+
   const { invoiceId } = await ctx.params;
 
   try {

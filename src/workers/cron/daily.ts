@@ -30,6 +30,8 @@ import type { AuditAction } from "@/lib/audit";
 import { allLedgerShards, ledgerForUser } from "@/lib/db/ledger";
 import { runFundMetricsDrainCron } from "./fund-metrics-drain";
 import { runVectorizeBackfillCron } from "./vectorize-backfill";
+import { withTimeout } from "@/lib/resilience";
+import { requirePrivateR2 } from "@/lib/r2-private";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "cron.daily" });
@@ -42,12 +44,19 @@ interface DailyCronEnv {
   DB_SESSIONS: D1Database;
   DB_CACHE: D1Database;
   KV_CACHE: KVNamespace;
+  /** PUBLIC bucket (compound-files, served at assets.makeitcompound.com) —
+   *  legacy read-fallback only; no archive may be written here (LIFE-1). */
   R2: R2Bucket;
+  /** PRIVATE bucket (compound-private) — every cold archive this cron writes
+   *  (transactions, webhooks, email-events, coach-access, session-notes).
+   *  Writes go through requirePrivateR2, which throws when unbound. */
+  R2_PRIVATE?: R2Bucket;
   // Dedicated object-locked (indefinite-retention) bucket for the immutable
   // audit-log artifacts (chain-head anchors + the audit_log cold archive).
-  // Optional: falls back to `R2` until the binding is deployed (see
-  // wrangler.consumer.jsonc). NOT used for webhook/email-event archives — those
-  // keep a finite retention that an indefinite lock would wrongly make permanent.
+  // Optional: falls back to the private bucket until the binding is deployed
+  // (see wrangler.consumer.jsonc). NOT used for webhook/email-event archives —
+  // those keep a finite retention that an indefinite lock would wrongly make
+  // permanent.
   R2_AUDIT?: R2Bucket;
   // Analytics Engine — time-derived budget-method events (onboarding/
   // migration abandonment, expired household invites). Optional: emitters
@@ -649,10 +658,20 @@ async function checkD1Sizes(env: DailyCronEnv): Promise<void> {
   ).catch((err) => log.warn("kv_put_db_size_failed", { err }));
 }
 
+/** Ceiling per CF-API size lookup — checkD1Sizes runs these SERIALLY before
+ *  the rest of the daily batch, so a single hung request without this could
+ *  stall the whole 02:00 cron. A timeout rejects into the per-DB try/catch in
+ *  checkD1Sizes (same `d1_size_check_failed` handling as any other failure). */
+const CF_API_TIMEOUT_MS = 10_000;
+
 async function fetchD1Size(env: DailyCronEnv, databaseId: string): Promise<number> {
-  const res = await fetch(
-    `https://api.cloudflare.com/client/v4/accounts/${env.CLOUDFLARE_ACCOUNT_ID}/d1/database/${databaseId}`,
-    { headers: { Authorization: `Bearer ${env.CLOUDFLARE_API_TOKEN!}` } },
+  const res = await withTimeout(
+    () =>
+      fetch(
+        `https://api.cloudflare.com/client/v4/accounts/${env.CLOUDFLARE_ACCOUNT_ID}/d1/database/${databaseId}`,
+        { headers: { Authorization: `Bearer ${env.CLOUDFLARE_API_TOKEN!}` } },
+      ),
+    CF_API_TIMEOUT_MS,
   );
   if (!res.ok) throw new Error(`CF API ${res.status}`);
   const data = await res.json() as { result?: { file_size?: number } };
@@ -709,7 +728,7 @@ async function archiveOldAuditLogs(env: DailyCronEnv): Promise<void> {
       // window, so it goes to the immutable, object-locked bucket when bound
       // (falls back to the general bucket until the binding is deployed). Keys
       // are timestamp-unique, so write-once object lock never blocks a re-run.
-      await putGzippedNdjson(env.R2_AUDIT ?? env.R2, key, ndjson);
+      await putGzippedNdjson(env.R2_AUDIT ?? requirePrivateR2(env), key, ndjson);
 
       await deleteByIdsChunked(env.DB_AUDIT, "audit_log", results.map((r) => r.id as string));
 
@@ -744,7 +763,7 @@ async function archiveOldAuditLogs(env: DailyCronEnv): Promise<void> {
     const ndjson = results.map((r) => JSON.stringify(r)).join("\n");
     const now = new Date();
     const key = `archives/webhooks/${now.getUTCFullYear()}/${String(now.getUTCMonth() + 1).padStart(2, "0")}/webhooks-${Date.now()}-${i}.ndjson.gz`;
-    await putGzippedNdjson(env.R2, key, ndjson);
+    await putGzippedNdjson(requirePrivateR2(env), key, ndjson);
 
     await deleteByIdsChunked(env.DB_AUDIT, "webhook_events", results.map((r) => r.id as string));
 
@@ -799,7 +818,7 @@ async function archiveOldAuditLogs(env: DailyCronEnv): Promise<void> {
     const ndjson = results.map((r) => JSON.stringify(r)).join("\n");
     const now = new Date();
     const key = `archives/email-events/${now.getUTCFullYear()}/${String(now.getUTCMonth() + 1).padStart(2, "0")}/email-events-${Date.now()}-${i}.ndjson.gz`;
-    await putGzippedNdjson(env.R2, key, ndjson);
+    await putGzippedNdjson(requirePrivateR2(env), key, ndjson);
 
     await deleteByIdsChunked(env.DB_AUDIT, "email_events", results.map((r) => r.id as string));
 
@@ -837,7 +856,7 @@ async function archiveOldCoachAccessLog(env: DailyCronEnv): Promise<void> {
     const ndjson = results.map((r) => JSON.stringify(r)).join("\n");
     const now = new Date();
     const key = `archives/coach-access/${now.getUTCFullYear()}/${String(now.getUTCMonth() + 1).padStart(2, "0")}/coach-access-${Date.now()}-${i}.ndjson.gz`;
-    await putGzippedNdjson(env.R2, key, ndjson);
+    await putGzippedNdjson(requirePrivateR2(env), key, ndjson);
 
     await deleteByIdsChunked(env.DB_CORE, "coach_access_log", results.map((r) => r.id as string));
 
@@ -892,7 +911,7 @@ async function archiveCancelledCoachSessionNotes(env: DailyCronEnv): Promise<voi
 
         const ndjson = results.map((r) => JSON.stringify(r)).join("\n");
         const key = `archives/session-notes/${coach_id}/notes-${Date.now()}-${i}.ndjson.gz`;
-        await putGzippedNdjson(env.R2, key, ndjson, {
+        await putGzippedNdjson(requirePrivateR2(env), key, ndjson, {
           coachId:    coach_id,
           rowCount:   String(results.length),
           archivedAt: new Date().toISOString(),
@@ -1110,14 +1129,16 @@ async function archiveOneUserMonth(
 
   if (!rows || rows.length === 0) return 0;
 
-  // 1. Write to R2 as gzipped NDJSON. Key is deterministic — re-running
-  //    overwrites cleanly, and a half-finished archive is recovered on the
-  //    next tick. Both `.ndjson` (legacy uncompressed) and `.ndjson.gz`
-  //    (current) are written to deterministic keys; the read-side fallback
-  //    in lib/transactions/archive-fallback.ts probes for .gz first.
+  // 1. Write to R2 as gzipped NDJSON — the PRIVATE bucket (plaintext
+  //    transaction history must never land in the publicly-served bucket,
+  //    LIFE-1). Key is deterministic — re-running overwrites cleanly, and a
+  //    half-finished archive is recovered on the next tick. Read sides
+  //    (transaction export routes + the GDPR export) probe `.gz` first and
+  //    fall back to the legacy public-bucket location for pre-migration
+  //    objects.
   const ndjson = rows.map((r) => JSON.stringify(r)).join("\n");
   const key = `archives/transactions/${userId}/${month}.ndjson.gz`;
-  await putGzippedNdjson(env.R2, key, ndjson, {
+  await putGzippedNdjson(requirePrivateR2(env), key, ndjson, {
     userId,
     month,
     rowCount: String(rows.length),

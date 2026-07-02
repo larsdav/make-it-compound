@@ -136,7 +136,11 @@ export const useAuthStore = create<AuthState>((set) => ({
 
   signOut: async () => {
     try {
-      await supabase.auth.signOut();
+      // scope "local" — sign out THIS device only. supabase-js defaults to
+      // "global", which revokes every refresh token the user has (their web
+      // sessions and any other phone). "Sign out everywhere else" is the
+      // explicit Security-screen action (POST /api/sessions/revoke-others).
+      await supabase.auth.signOut({ scope: "local" });
     } finally {
       clearStepUpToken();
       // Wipe the encrypted on-disk query cache so this account's financial data

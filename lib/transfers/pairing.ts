@@ -26,6 +26,7 @@
 
 import type { CompoundEnv } from "@/lib/db/env";
 import { ledgerForUser } from "@/lib/db/ledger";
+import { invalidateRecurringCaches } from "@/lib/recurring";
 
 export type DetectionMethod = "plaid" | "heuristic" | "manual";
 export type PairConfidence  = "high" | "medium" | "low";
@@ -409,6 +410,12 @@ export async function runHeuristicPairingPass(
  * Confirm a previously-suggested pair. Also stamps both transactions with
  * the user's "Account transfer" system category so aggregations exclude
  * them via the existing kind='transfer' filter.
+ *
+ * Owns the cache-bust contract: moving a txn into the transfer-exclusion
+ * set changes every transaction-derived KV cache (dashboard cash-flow /
+ * prev-3-month aggregates, recurring, wealth-building), so this helper
+ * calls `invalidateRecurringCaches` itself — callers (Server Action, REST
+ * mirror) must NOT need to remember it.
  */
 export async function confirmPair(
   pairId:            string,
@@ -459,12 +466,17 @@ export async function confirmPair(
     );
   }
   await ledger.batch(stmts);
+  // Both legs just moved INTO the transfer-exclusion set — bust the
+  // transaction-derived caches or the 6h-TTL dashboard aggregates keep
+  // counting the confirmed transfer as spending.
+  await invalidateRecurringCaches(userId, env);
   return { outflow_txn_id: pair.outflow_txn_id, inflow_txn_id: pair.inflow_txn_id };
 }
 
 /**
  * Reject a suggested pair (user said "these aren't actually a transfer").
- * Leaves the two transactions untouched.
+ * Leaves the two transactions untouched (transfer_pairs-only write, so no
+ * transaction-derived cache bust is needed).
  */
 export async function rejectPair(
   pairId: string,
@@ -498,6 +510,10 @@ export async function rejectPair(
  * Unlink a confirmed pair — user says it was a false positive after the fact.
  * Removes the row and restores both txns to NULL category_id (caller can
  * then re-categorize). Safe if either leg has been deleted already.
+ *
+ * Owns the cache-bust contract (see confirmPair): both legs move back OUT
+ * of the transfer-exclusion set, so this helper busts the transaction-
+ * derived caches itself.
  */
 export async function unlinkPair(
   pairId: string,
@@ -540,6 +556,9 @@ export async function unlinkPair(
     );
   }
   await ledger.batch(stmts);
+  // Both legs just moved back OUT of the transfer-exclusion set — they
+  // count as spending/income again, so bust the transaction-derived caches.
+  await invalidateRecurringCaches(userId, env);
   return { outflow_txn_id: pair.outflow_txn_id, inflow_txn_id: pair.inflow_txn_id };
 }
 
@@ -548,6 +567,10 @@ export async function unlinkPair(
  * leg). Creates a half-pair with detected_via='manual' for traceability,
  * and tags the txn with the transfer category so it's excluded from
  * spending aggregates immediately.
+ *
+ * Owns the cache-bust contract (see confirmPair): the txn moves into the
+ * transfer-exclusion set, so this helper busts the transaction-derived
+ * caches itself.
  */
 export async function markAsTransferManual(
   txnId:             string,
@@ -591,6 +614,9 @@ export async function markAsTransferManual(
       )
       .bind(accountTransferId, txn.id, userId),
   ]);
+  // The txn just moved INTO the transfer-exclusion set — bust the
+  // transaction-derived caches (same contract as confirmPair).
+  await invalidateRecurringCaches(userId, env);
   return pairId;
 }
 

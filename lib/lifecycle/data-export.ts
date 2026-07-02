@@ -13,6 +13,7 @@ import { sendDataExportEmail } from "@/lib/email";
 import { auditAction } from "@/lib/audit";
 import type { DataExport, DataExportFormat } from "@/lib/types/db";
 import type { R2Bucket } from "@cloudflare/workers-types";
+import { requirePrivateR2, type R2SplitEnv } from "@/lib/r2-private";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "lifecycle.data-export" });
@@ -238,40 +239,51 @@ export interface GeneratedExport {
  * the older data on export.
  */
 async function loadAllArchivedTransactions(
-  r2:     R2Bucket,
+  env:    R2SplitEnv,
   userId: string,
 ): Promise<Record<string, unknown>[]> {
   const prefix = `archives/transactions/${userId}/`;
   const out: Record<string, unknown>[] = [];
-  let cursor: string | undefined = undefined;
-  // Paginate — R2 lists 1000 keys max per call. A user with 5 years of
-  // history has ~60 monthly objects, so one page is almost always enough.
-  do {
-    const listing: Awaited<ReturnType<R2Bucket["list"]>> = await r2.list({ prefix, cursor });
-    // Fetch every object in this page in parallel. Sequentially awaiting
-    // each r2.get() turned a 5-year export (~60 monthly archives) into
-    // tens of seconds of wall-clock on a single worker request.
-    const texts = await Promise.all(listing.objects.map(async (obj) => {
-      const fetched = await r2.get(obj.key);
-      if (!fetched) return null;
-      // .gz objects carry Content-Encoding: gzip; decompress explicitly.
-      // Legacy .ndjson rows (pre-gzip rollout) come back as plain text.
-      return fetched.httpMetadata?.contentEncoding === "gzip"
-        ? await new Response(
-            (fetched.body as unknown as ReadableStream).pipeThrough(new DecompressionStream("gzip") as unknown as ReadableWritablePair<Uint8Array, Uint8Array>) as unknown as ReadableStream,
-          ).text()
-        : await fetched.text();
-    }));
-    for (const text of texts) {
-      if (!text) continue;
-      for (const line of text.split("\n")) {
-        if (!line) continue;
-        try { out.push(JSON.parse(line) as Record<string, unknown>); }
-        catch { /* skip malformed line — never fail the whole export */ }
+  // Archives write to the PRIVATE bucket since the 2026-07-01 segregation
+  // (LIFE-1); objects archived earlier still live in the legacy public bucket
+  // until the one-time migration completes. Read both, private first, and
+  // skip a legacy object whose key was already served privately (a migrated
+  // copy) so no month's rows double up.
+  const buckets: R2Bucket[] = env.R2_PRIVATE ? [env.R2_PRIVATE, env.R2] : [env.R2];
+  const seenKeys = new Set<string>();
+  for (const r2 of buckets) {
+    let cursor: string | undefined = undefined;
+    // Paginate — R2 lists 1000 keys max per call. A user with 5 years of
+    // history has ~60 monthly objects, so one page is almost always enough.
+    do {
+      const listing: Awaited<ReturnType<R2Bucket["list"]>> = await r2.list({ prefix, cursor });
+      const freshObjects = listing.objects.filter((obj) => !seenKeys.has(obj.key));
+      for (const obj of freshObjects) seenKeys.add(obj.key);
+      // Fetch every object in this page in parallel. Sequentially awaiting
+      // each r2.get() turned a 5-year export (~60 monthly archives) into
+      // tens of seconds of wall-clock on a single worker request.
+      const texts = await Promise.all(freshObjects.map(async (obj) => {
+        const fetched = await r2.get(obj.key);
+        if (!fetched) return null;
+        // .gz objects carry Content-Encoding: gzip; decompress explicitly.
+        // Legacy .ndjson rows (pre-gzip rollout) come back as plain text.
+        return fetched.httpMetadata?.contentEncoding === "gzip"
+          ? await new Response(
+              (fetched.body as unknown as ReadableStream).pipeThrough(new DecompressionStream("gzip") as unknown as ReadableWritablePair<Uint8Array, Uint8Array>) as unknown as ReadableStream,
+            ).text()
+          : await fetched.text();
+      }));
+      for (const text of texts) {
+        if (!text) continue;
+        for (const line of text.split("\n")) {
+          if (!line) continue;
+          try { out.push(JSON.parse(line) as Record<string, unknown>); }
+          catch { /* skip malformed line — never fail the whole export */ }
+        }
       }
-    }
-    cursor = listing.truncated ? listing.cursor : undefined;
-  } while (cursor);
+      cursor = listing.truncated ? listing.cursor : undefined;
+    } while (cursor);
+  }
   // Match D1 order: newest first.
   out.sort((a, b) => {
     const da = String(a.date ?? ""), db = String(b.date ?? "");
@@ -310,7 +322,7 @@ export async function generateExport(userId: string, format: DataExportFormat): 
 
   // Append archived transactions (older than 24 months — lives in R2 only).
   try {
-    const archived = await loadAllArchivedTransactions(env.R2 as unknown as R2Bucket, userId);
+    const archived = await loadAllArchivedTransactions(env as unknown as R2SplitEnv, userId);
     if (archived.length > 0) {
       const existing = data["transactions"] ?? [];
       data["transactions"] = [...existing, ...archived];
@@ -360,7 +372,15 @@ function buildCsv(data: Record<string, Record<string, unknown>[]>): string {
 
 function csvCell(value: unknown): string {
   if (value === null || value === undefined) return "";
-  const s = typeof value === "object" ? JSON.stringify(value) : String(value);
+  let s = typeof value === "object" ? JSON.stringify(value) : String(value);
+  // Spreadsheet formula-injection neutralization: a cell starting with '=',
+  // '+', '-', '@', tab, or CR is evaluated as a formula when the CSV opens in
+  // Excel/Sheets, so attacker-controlled text (merchant names, notes) could
+  // execute. Prefix with a literal apostrophe — the standard mitigation.
+  // STRING values only: numeric columns (e.g. negative amount_cents) come
+  // through as real numbers and must stay numeric-parsable; JSON-stringified
+  // objects start with '{'/'['/'"' and can't lead with a formula trigger.
+  if (typeof value === "string" && /^[=+\-@\t\r]/.test(s)) s = `'${s}`;
   if (/[",\n\r]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
   return s;
 }
@@ -455,8 +475,11 @@ async function processOneExport(job: DataExport): Promise<ExportOutcome> {
     // attachment ceiling (~40 MB hard, ~10 MB soft) silently dropped
     // exports for power users. R2 storage + a tokenized download URL
     // bypass the limit and let us also support resumable downloads.
+    // PRIVATE bucket — the full GDPR dump must never land in the
+    // publicly-served compound-files bucket (LIFE-1); the download route
+    // reads private-first with legacy fallback.
     const r2Key = `exports/${job.user_id}/${job.id}.${job.format}`;
-    await (env.R2 as unknown as R2Bucket).put(r2Key, generated.bytes, {
+    await requirePrivateR2(env as unknown as R2SplitEnv).put(r2Key, generated.bytes, {
       httpMetadata: {
         contentType: job.format === "json" ? "application/json" : "text/csv",
         contentDisposition: `attachment; filename="make-it-compound-export.${job.format}"`,

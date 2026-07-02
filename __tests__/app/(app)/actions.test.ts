@@ -83,10 +83,20 @@ beforeEach(() => {
   mockHouseholdScope.mockResolvedValue({ userIds: [VALID_UUID], isShared: false, ownerId: null, householdId: null });
   // Make every D1 .first() / .all() / .run() succeed quietly.
   for (const db of [env.DB_CORE, env.DB_LEDGER, env.DB_AUDIT]) {
-    db.prepare.mockReturnValue(db._stmt);
+    let lastSql = "";
+    db.prepare.mockImplementation((sql: string) => { lastSql = sql; return db._stmt; });
     db._stmt.bind.mockReturnValue(db._stmt);
     db._stmt.first.mockResolvedValue({ s: 0 });
-    db._stmt.all.mockResolvedValue({ results: [], meta: {}, success: true });
+    // The manual-entry actions verify account_id/category_id ownership
+    // against the household scope (audit 2026-07-01 TXN-8). Answer those
+    // lookups with the VALID_UUID id the fixtures use so happy-path tests
+    // pass the guard; everything else keeps the historical empty result.
+    db._stmt.all.mockImplementation(async () => {
+      if (/SELECT id FROM (accounts|categories) WHERE id IN/.test(lastSql)) {
+        return { results: [{ id: VALID_UUID }], meta: {}, success: true };
+      }
+      return { results: [], meta: {}, success: true };
+    });
     db._stmt.run.mockResolvedValue({ success: true, meta: { changes: 1 } });
   }
 });
@@ -589,5 +599,259 @@ describe("splitTransaction — household re-key", () => {
     // The pre-insert clear is scoped to the owner too: (transaction_id, ownerId).
     const del = coreCalls.find((c) => /DELETE FROM transaction_splits/.test(c.sql));
     expect(del?.bindings).toEqual([VALID_UUID, USER_B]);
+  });
+});
+
+// ── splitTransaction (sum integrity — audit 2026-07-01 TXN-5) ────────────────
+//
+// The split editor disables save until the legs balance, but the server must
+// not trust the client: legs that don't sum to the parent's absolute cents
+// are rejected with the stable code `splits_sum_mismatch` BEFORE any write.
+describe("splitTransaction — sum integrity", () => {
+  it("rejects legs that do not sum to the parent amount, without writing", async () => {
+    setupAuthUser();
+    env.DB_LEDGER._stmt.first.mockResolvedValue({ amount_cents: 1000, user_id: VALID_UUID });
+
+    const { splitTransaction } = await import("@/app/(app)/actions");
+    const res = await splitTransaction(VALID_UUID, [
+      { category_id: null, amount: "5.00", note: "" },
+      { category_id: null, amount: "6.00", note: "" }, // 1100 ≠ 1000
+    ]);
+    expect(res).toMatchObject({ code: "splits_sum_mismatch" });
+    expect((res as { error?: string }).error).toBeTruthy();
+
+    // Guard fires before the delete+insert — no split writes happened.
+    const coreSqls = env.DB_CORE.prepare.mock.calls.map((c) => c[0] as string);
+    expect(coreSqls.some((s) => /transaction_splits/.test(s))).toBe(false);
+  });
+
+  it("accepts legs that sum exactly (odd-cent totals included)", async () => {
+    setupAuthUser();
+    env.DB_LEDGER._stmt.first.mockResolvedValue({ amount_cents: 1001, user_id: VALID_UUID });
+
+    const { splitTransaction } = await import("@/app/(app)/actions");
+    const res = await splitTransaction(VALID_UUID, [
+      { category_id: null, amount: "5.01", note: "" },
+      { category_id: null, amount: "5.00", note: "" },
+    ]);
+    expect(res).not.toHaveProperty("error");
+  });
+
+  it("compares against the ABSOLUTE parent amount for income rows", async () => {
+    setupAuthUser();
+    env.DB_LEDGER._stmt.first.mockResolvedValue({ amount_cents: -2000, user_id: VALID_UUID });
+
+    const { splitTransaction } = await import("@/app/(app)/actions");
+    const res = await splitTransaction(VALID_UUID, [
+      { category_id: null, amount: "12.00", note: "" },
+      { category_id: null, amount: "8.00", note: "" },
+    ]);
+    expect(res).not.toHaveProperty("error");
+  });
+});
+
+// ── createTransaction (ownership guards — audit 2026-07-01 TXN-8) ────────────
+
+describe("createTransaction — ownership guards", () => {
+  const validTxn = {
+    date: "2026-05-15",
+    name: "Grocery Store",
+    amount: "85.50",
+    category_id: VALID_UUID,
+    account_id: VALID_UUID,
+    notes: "",
+    is_income: false,
+  };
+
+  /** Route the DB_CORE ownership lookups per table. */
+  function routeOwnership(accounts: { id: string }[], categories: { id: string }[]) {
+    let lastSql = "";
+    env.DB_CORE.prepare.mockImplementation((sql: string) => { lastSql = sql; return env.DB_CORE._stmt; });
+    env.DB_CORE._stmt.all.mockImplementation(async () => {
+      if (/SELECT id FROM accounts WHERE id IN/.test(lastSql))   return { results: accounts,   meta: {}, success: true };
+      if (/SELECT id FROM categories WHERE id IN/.test(lastSql)) return { results: categories, meta: {}, success: true };
+      return { results: [], meta: {}, success: true };
+    });
+  }
+
+  it("rejects an account outside the household scope with a stable code", async () => {
+    setupAuthUser();
+    routeOwnership([], [{ id: VALID_UUID }]);
+    const { createTransaction } = await import("@/app/(app)/actions");
+    const res = await createTransaction(validTxn);
+    expect(res).toMatchObject({ code: "account_not_found" });
+    // Nothing was inserted.
+    const ledgerSqls = env.DB_LEDGER.prepare.mock.calls.map((c) => c[0] as string);
+    expect(ledgerSqls.some((s) => /INSERT INTO transactions/.test(s))).toBe(false);
+  });
+
+  it("rejects a category outside the household scope with a stable code", async () => {
+    setupAuthUser();
+    routeOwnership([{ id: VALID_UUID }], []);
+    const { createTransaction } = await import("@/app/(app)/actions");
+    const res = await createTransaction(validTxn);
+    expect(res).toMatchObject({ code: "category_not_found" });
+  });
+
+  it("accepts when both ids resolve in scope (and skips the category check when none picked)", async () => {
+    setupAuthUser();
+    routeOwnership([{ id: VALID_UUID }], []);
+    const { createTransaction } = await import("@/app/(app)/actions");
+    // category_id "" → no category chosen → the categories lookup is skipped.
+    const res = await createTransaction({ ...validTxn, category_id: "" });
+    expect(res).not.toHaveProperty("error");
+  });
+});
+
+// ── importTransactions (canonical matcher + ownership — TXN-4 / TXN-8) ───────
+//
+// The CSV/OFX import path must use the SAME rule loader + 4-pass matcher as
+// Plaid sync and "Apply rules" (lib/categories/match-rule.ts). A previous
+// inline fork read raw pattern/match_type under user_id only — no
+// pattern_normalized, no amount binding, no entity keys, no pass-through
+// gating, no household rules.
+describe("importTransactions — canonical matcher + ownership", () => {
+  const CAT_STREAMING = "dddddddd-dddd-4ddd-8ddd-dddddddddd01";
+  const CAT_GYM       = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeee01";
+
+  type RuleRow = {
+    pattern: string; pattern_normalized: string | null; match_type: string;
+    category_id: string; category_name: string; amount_cents: number | null;
+    entity_id: string | null; counterparty_entity_id: string | null; created_at: string | null;
+  };
+
+  function wireCore(opts: { rules?: RuleRow[]; accounts?: { id: string }[]; categories?: { id: string }[] }) {
+    let lastSql = "";
+    env.DB_CORE.prepare.mockImplementation((sql: string) => { lastSql = sql; return env.DB_CORE._stmt; });
+    env.DB_CORE._stmt.all.mockImplementation(async () => {
+      if (/SELECT id FROM accounts WHERE id IN/.test(lastSql)) {
+        return { results: opts.accounts ?? [{ id: VALID_UUID }], meta: {}, success: true };
+      }
+      if (/SELECT id FROM categories WHERE id IN/.test(lastSql)) {
+        return { results: opts.categories ?? [], meta: {}, success: true };
+      }
+      if (/FROM category_rules cr/.test(lastSql)) {
+        return { results: opts.rules ?? [], meta: {}, success: true };
+      }
+      return { results: [], meta: {}, success: true };
+    });
+  }
+
+  /** Capture ledger prepare+bind pairs (the batched INSERTs). */
+  function captureLedger() {
+    const calls: { sql: string; bindings: unknown[] }[] = [];
+    let last: { sql: string; bindings: unknown[] } = { sql: "", bindings: [] };
+    env.DB_LEDGER.prepare.mockImplementation((sql: string) => {
+      last = { sql, bindings: [] };
+      return env.DB_LEDGER._stmt;
+    });
+    env.DB_LEDGER._stmt.bind.mockImplementation((...args: unknown[]) => {
+      last.bindings = args;
+      calls.push(last);
+      return env.DB_LEDGER._stmt;
+    });
+    return calls;
+  }
+
+  const wideRule = (pattern: string, categoryId: string): RuleRow => ({
+    pattern, pattern_normalized: pattern, match_type: "contains",
+    category_id: categoryId, category_name: "X", amount_cents: null,
+    entity_id: null, counterparty_entity_id: null, created_at: null,
+  });
+
+  it("loads rules via the canonical scope loader, not the legacy inline query", async () => {
+    setupAuthUser();
+    wireCore({ rules: [] });
+    const { importTransactions } = await import("@/app/(app)/actions");
+    const res = await importTransactions([
+      { date: "2026-06-01", name: "NETFLIX", amount: "15.49", is_income: false, account_id: VALID_UUID },
+    ]);
+    expect(res).toEqual({ imported: 1 });
+
+    const coreSqls = env.DB_CORE.prepare.mock.calls.map((c) => c[0] as string);
+    // Canonical loader: aliased category_rules + JOIN for category_name.
+    expect(coreSqls.some((s) => /FROM category_rules cr/.test(s) && /JOIN categories c/.test(s))).toBe(true);
+    // The old fork's raw query is gone.
+    expect(coreSqls.some((s) => /SELECT id, pattern, match_type, category_id FROM category_rules/.test(s))).toBe(false);
+  });
+
+  it("applies merchant-wide rules but honors the payment-network gate (old fork blanket-matched VENMO)", async () => {
+    setupAuthUser();
+    wireCore({ rules: [wideRule("NETFLIX", CAT_STREAMING), wideRule("VENMO", CAT_STREAMING)] });
+    const ledgerCalls = captureLedger();
+
+    const { importTransactions } = await import("@/app/(app)/actions");
+    const res = await importTransactions([
+      { date: "2026-06-01", name: "NETFLIX", amount: "15.49", is_income: false, account_id: VALID_UUID },
+      { date: "2026-06-02", name: "VENMO",   amount: "20.00", is_income: false, account_id: VALID_UUID },
+    ]);
+    expect(res).toEqual({ imported: 2 });
+
+    const inserts = ledgerCalls.filter((c) => /INSERT INTO transactions/.test(c.sql));
+    expect(inserts).toHaveLength(2);
+    // Bind order: id, user_id, account_id, date, name, merchant_name, amount, category.
+    const byName = new Map(inserts.map((c) => [c.bindings[4], c.bindings]));
+    expect(byName.get("NETFLIX")?.[7]).toBe(CAT_STREAMING);
+    // A merchant-wide rule on a payment network must NOT blanket-match.
+    expect(byName.get("VENMO")?.[7]).toBeNull();
+  });
+
+  it("binds exact-amount rules to the signed stored amount, like sync", async () => {
+    setupAuthUser();
+    const amountBound: RuleRow = {
+      pattern: "GYM", pattern_normalized: "GYM", match_type: "exact",
+      category_id: CAT_GYM, category_name: "Fitness", amount_cents: 999,
+      entity_id: null, counterparty_entity_id: null, created_at: null,
+    };
+    wireCore({ rules: [amountBound] });
+    const ledgerCalls = captureLedger();
+
+    const { importTransactions } = await import("@/app/(app)/actions");
+    const res = await importTransactions([
+      { date: "2026-06-01", name: "GYM", amount: "9.99",  is_income: false, account_id: VALID_UUID },
+      { date: "2026-06-02", name: "GYM", amount: "19.99", is_income: false, account_id: VALID_UUID },
+    ]);
+    expect(res).toEqual({ imported: 2 });
+
+    const inserts = ledgerCalls.filter((c) => /INSERT INTO transactions/.test(c.sql));
+    const byAmount = new Map(inserts.map((c) => [c.bindings[6], c.bindings]));
+    expect(byAmount.get(999)?.[7]).toBe(CAT_GYM);   // exact-cents hit
+    expect(byAmount.get(1999)?.[7]).toBeNull();     // different amount → no match
+  });
+
+  it("explicit row category wins over rules", async () => {
+    setupAuthUser();
+    wireCore({ rules: [wideRule("NETFLIX", CAT_STREAMING)], categories: [{ id: CAT_GYM }] });
+    const ledgerCalls = captureLedger();
+
+    const { importTransactions } = await import("@/app/(app)/actions");
+    const res = await importTransactions([
+      { date: "2026-06-01", name: "NETFLIX", amount: "15.49", is_income: false, account_id: VALID_UUID, category_id: CAT_GYM },
+    ]);
+    expect(res).toEqual({ imported: 1 });
+    const insert = ledgerCalls.find((c) => /INSERT INTO transactions/.test(c.sql));
+    expect(insert?.bindings[7]).toBe(CAT_GYM);
+  });
+
+  it("rejects rows referencing an account outside the household scope", async () => {
+    setupAuthUser();
+    wireCore({ accounts: [] });
+    const { importTransactions } = await import("@/app/(app)/actions");
+    const res = await importTransactions([
+      { date: "2026-06-01", name: "NETFLIX", amount: "15.49", is_income: false, account_id: VALID_UUID },
+    ]);
+    expect(res).toMatchObject({ code: "account_not_found" });
+    const ledgerSqls = env.DB_LEDGER.prepare.mock.calls.map((c) => c[0] as string);
+    expect(ledgerSqls.some((s) => /INSERT INTO transactions/.test(s))).toBe(false);
+  });
+
+  it("rejects rows referencing a category outside the household scope", async () => {
+    setupAuthUser();
+    wireCore({ accounts: [{ id: VALID_UUID }], categories: [] });
+    const { importTransactions } = await import("@/app/(app)/actions");
+    const res = await importTransactions([
+      { date: "2026-06-01", name: "NETFLIX", amount: "15.49", is_income: false, account_id: VALID_UUID, category_id: CAT_STREAMING },
+    ]);
+    expect(res).toMatchObject({ code: "category_not_found" });
   });
 });

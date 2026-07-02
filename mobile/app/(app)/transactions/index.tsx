@@ -28,8 +28,11 @@ import { queryKeys } from "@/constants/queryKeys";
 import { queryClient } from "@/lib/queryClient";
 import { trackEvent } from "@/lib/analytics";
 import { messageForError } from "@/lib/errors/messages";
+import { findBulkSuggestion } from "@/lib/bulk-suggestion";
+import { dismissMerchant, loadDismissedMerchants } from "@/lib/suggestion-dismissals";
 import { Screen } from "@/components/layout/Screen";
 import { CategoryPickerSheet } from "@/components/CategoryPickerSheet";
+import { SuggestedTransfersCard } from "@/components/SuggestedTransfersCard";
 import {
   ActionSheet,
   BottomSheet,
@@ -140,31 +143,6 @@ function headerLabel(date: string): string {
   return `${weekday}, ${formatDate(date, "short")}`;
 }
 
-/** Returns the top merchant (by uncategorized txn count) with >=3 hits,
- *  or null if no such merchant exists. Client-side over loaded pages. */
-function findBulkSuggestion(
-  pages: TransactionsResponse[],
-): { merchant: string; ids: string[] } | null {
-  const counts = new Map<string, string[]>();
-  for (const page of pages) {
-    for (const t of page.transactions) {
-      if (t.categoryId) continue; // already categorized
-      const key = t.merchantName?.trim() || t.name.trim();
-      if (!key) continue;
-      const bucket = counts.get(key) ?? [];
-      bucket.push(t.id);
-      counts.set(key, bucket);
-    }
-  }
-  let best: { merchant: string; ids: string[] } | null = null;
-  for (const [merchant, ids] of counts) {
-    if (ids.length >= 3 && (!best || ids.length > best.ids.length)) {
-      best = { merchant, ids };
-    }
-  }
-  return best;
-}
-
 export default function TransactionsScreen() {
   const router = useRouter();
   const toast = useToast();
@@ -191,8 +169,14 @@ export default function TransactionsScreen() {
   const [bulkCategorizeOpen, setBulkCategorizeOpen] = useState(false);
   const [bulkDeleteConfirm, setBulkDeleteConfirm] = useState(false);
 
-  // Bulk suggestion — category picker for the suggestion banner.
+  // Bulk suggestion — category picker for the suggestion banner, plus the
+  // persisted ✕-dismissals (per merchant, SecureStore-backed) so a dismissed
+  // suggestion stays gone across app opens.
   const [suggestionPickerOpen, setSuggestionPickerOpen] = useState(false);
+  const [dismissedMerchants, setDismissedMerchants] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    void loadDismissedMerchants().then(setDismissedMerchants);
+  }, []);
 
   // Manual-create sheet state
   const [addOpen, setAddOpen] = useState(false);
@@ -445,9 +429,10 @@ export default function TransactionsScreen() {
 
   // Bulk merchant suggestion — computed over all loaded pages (not just
   // the account-filtered view so the suggestion is merchant-accurate).
+  // Dismissed merchants are skipped, surfacing the next-best candidate.
   const suggestion = useMemo(
-    () => findBulkSuggestion(txns.data?.pages ?? []),
-    [txns.data],
+    () => findBulkSuggestion(txns.data?.pages ?? [], dismissedMerchants),
+    [txns.data, dismissedMerchants],
   );
 
   // IDs of all currently visible (account-filtered) transactions — used for
@@ -749,19 +734,30 @@ export default function TransactionsScreen() {
           }
           renderItem={renderItem}
           ListHeaderComponent={
-            suggestion && !selectMode ? (
-              <SuggestionBanner
-                merchant={suggestion.merchant}
-                count={suggestion.ids.length}
-                onApply={() => setSuggestionPickerOpen(true)}
-                onDismiss={() => {
-                  // Dismissal is ephemeral (session only); the banner
-                  // reappears on next mount if the condition still holds.
-                  // A persistent dismiss would need its own KV/local store
-                  // entry; deferred as a follow-up.
-                }}
-              />
-            ) : null
+            selectMode ? null : (
+              <>
+                {/* Web-parity: the SuggestedTransfersCard review inbox sits
+                    above the list (renders itself only when the pairing
+                    engine has suggestions). */}
+                <SuggestedTransfersCard />
+                {suggestion ? (
+                  <SuggestionBanner
+                    merchant={suggestion.merchant}
+                    count={suggestion.ids.length}
+                    onApply={() => setSuggestionPickerOpen(true)}
+                    onDismiss={() => {
+                      // Persisted per merchant (SecureStore) — the banner
+                      // never resurfaces for this merchant; the next-best
+                      // candidate (if any) takes its place.
+                      const merchant = suggestion.merchant;
+                      setDismissedMerchants((s) => new Set(s).add(merchant));
+                      void dismissMerchant(merchant);
+                      void Haptics.selectionAsync();
+                    }}
+                  />
+                ) : null}
+              </>
+            )
           }
           ListFooterComponent={
             txns.isFetchingNextPage ? (

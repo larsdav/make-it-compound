@@ -16,6 +16,7 @@
 import type { D1Database } from "@cloudflare/workers-types";
 import { sendWebPush, type VapidKeys } from "@/lib/push/web-push";
 import { listPushSubscriptions, recordPushResult } from "@/lib/push/subscriptions";
+import { suppressOutboundMessaging } from "@/lib/prod-guard";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "push.fanout" });
@@ -46,7 +47,15 @@ export async function fanoutWebPush(
   vapid: VapidKeys,
   userId: string,
   payload: PushPayload,
+  /** Wrangler `ENVIRONMENT` var — pass it so the deployed dev worker never
+   *  pushes to real browsers (same contract as email + FCM; audit 2026-07-01,
+   *  the Web-Push twin of NOTIF-1). Omitted = jest/local, no suppression. */
+  environment?: string,
 ): Promise<FanoutResult> {
+  if (suppressOutboundMessaging(environment)) {
+    log.info("web_push_suppressed_non_prod", { userId });
+    return { sent: 0, gone: 0, failed: 0 };
+  }
   const subs = await listPushSubscriptions(db, userId).catch(() => []);
   if (subs.length === 0) return { sent: 0, gone: 0, failed: 0 };
 

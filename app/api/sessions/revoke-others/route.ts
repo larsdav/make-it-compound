@@ -1,13 +1,15 @@
 /**
  * POST /api/sessions/revoke-others — revoke every session except the
  * caller's (mobile mirror of `revokeAllOtherSessionsAction`). Step-up
- * gated. Same Supabase admin signOut caveat as the web action: refresh
- * tokens for other sessions are invalidated best-effort.
+ * gated. Supabase refresh tokens for the other sessions are revoked
+ * best-effort via /logout?scope=others, keyed off the caller's JWT.
  */
 
 import { NextResponse } from "next/server";
+import { headers } from "next/headers";
 import { getApiUser, getApiCallerSid } from "@/lib/auth/api-user";
 import { createAdminClient } from "@/lib/auth/admin";
+import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
 import { revokeAllSessionsForUser } from "@/lib/sessions";
 import { requireRecentMfa } from "@/lib/mfa/step-up";
@@ -40,11 +42,29 @@ export async function POST() {
       exceptSid: sid,
     });
 
+    // Revoke the refresh tokens of every OTHER session in Supabase. The
+    // /logout?scope=others endpoint is keyed off the CALLER's JWT (it keeps
+    // that session, destroys the rest). Mobile Bearer path: hand the raw
+    // access token to admin.signOut — its first parameter is a JWT (fixed
+    // 2026-07-01: passing `user.id` there made gotrue 401 and the catch
+    // swallowed it, so no Supabase token was ever revoked). Cookie path
+    // (web caller): the user-scoped client does the same via its session.
     try {
-      const admin = createAdminClient();
-      await admin.auth.admin.signOut(user.id, "others");
+      const auth = (await headers()).get("authorization");
+      if (auth?.startsWith("Bearer ")) {
+        const admin = createAdminClient();
+        const { error } = await admin.auth.admin.signOut(
+          auth.slice("Bearer ".length).trim(),
+          "others",
+        );
+        if (error) throw error;
+      } else {
+        const supabase = await createClient();
+        const { error } = await supabase.auth.signOut({ scope: "others" });
+        if (error) throw error;
+      }
     } catch (err) {
-      log.error("admin_sign_out_others_failed", { err });
+      log.error("sign_out_others_failed", { err });
       // Don't fail — our D1 rows are revoked, which is the user-visible win.
     }
 

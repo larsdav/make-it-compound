@@ -19,6 +19,8 @@ import { validateBody } from "@/lib/validate";
 import { unauthorized, apiError, serverError } from "@/lib/api-error";
 import { dbListCoachServices, dbSaveCoachService } from "@/lib/mutations/coach-payments";
 import { saveCoachServiceSchema } from "@/lib/coach/payment-schemas";
+import { coachCanUsePayments } from "@/lib/coach/payments-access";
+import { COACH_PAYMENT_ERROR_CODES } from "@/lib/api/errors";
 import { COACH_PAYMENT_ERROR_STATUS, COACH_PAYMENT_ERROR_COPY } from "@/lib/coach/payment-errors";
 import { logger } from "@/lib/log";
 import type {
@@ -55,6 +57,12 @@ export async function GET() {
 export async function POST(req: NextRequest) {
   const coach = await requireCoach();
   if (!coach) return unauthorized();
+
+  // Plan-tier gate: managing billable services is a Pro-plan feature (v1).
+  if (!(await coachCanUsePayments(coach.id))) {
+    const code = COACH_PAYMENT_ERROR_CODES.paymentsNotOnPlan;
+    return apiError(COACH_PAYMENT_ERROR_STATUS[code], COACH_PAYMENT_ERROR_COPY[code], { code });
+  }
 
   const parsed = await validateBody(req, saveCoachServiceSchema);
   if (!parsed.ok) return parsed.response;

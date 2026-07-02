@@ -107,7 +107,12 @@ describe("gateForNotificationType", () => {
       "data_export_ready",
       "account_deletion_scheduled",
       "coach_connected",
+      "coach_message",
+      // Money owed to the coach — billing signal, explicitly always-on
+      // (NOTIF-6: must not depend on the default-case fallback).
+      "coach_invoice",
       "subscription_payment_failed",
+      "subscription_superseded",
       "system",
     ] as const) {
       expect(gateForNotificationType(t)).toBeNull();

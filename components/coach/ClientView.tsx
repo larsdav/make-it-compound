@@ -6,6 +6,8 @@ import { loadSplitsInRange } from "@/lib/transactions/splits";
 import { computeNetWorthFromAccounts } from "@/schemas/domain/account";
 import ClientSnapshotPdfButton from "./ClientSnapshotPdfButton";
 import ClientTransactions from "./ClientTransactions";
+import DiscussionFlagButton from "./DiscussionFlagButton";
+import type { DiscussionPointResponse } from "@/schemas/api/responses";
 import Alert from "@/components/ui/Alert";
 import Heading from "@/components/ui/Heading";
 import Card from "@/components/ui/Card";
@@ -28,6 +30,12 @@ export interface ClientViewProps {
   backLabel:     string;
   /** Banner shown when the viewer is admin without an explicit connection. */
   isAdminBypass: boolean;
+  /** The coach's 🔖 session-prep flags — seeds the DiscussionFlagButton
+   *  toggles on budget/transaction rows. Coach-private: toggles render ONLY
+   *  when this is provided AND the viewer isn't admin bypass — the admin
+   *  surface omits it entirely, so it stays strictly read-only even when
+   *  the admin also happens to be the client's coach. */
+  discussionPoints?: DiscussionPointResponse[];
 }
 
 function fmt(cents: number) {
@@ -116,9 +124,18 @@ function computeGoalProgress(g: GoalRow): {
   return { currentCents: cur, pct, onTrack: refinedOnTrack, monthsRemaining, monthlyNeeded };
 }
 
-export default async function ClientView({ customerId, backHref, backLabel, isAdminBypass }: ClientViewProps) {
+export default async function ClientView({ customerId, backHref, backLabel, isAdminBypass, discussionPoints }: ClientViewProps) {
   const env = await getEnvAsync();
   const now = new Date();
+  // 🔖 toggles render only for a true coach on a surface that supplied the
+  // flags (the coach client page) — never for admin bypass or /admin.
+  const canFlag = !isAdminBypass && discussionPoints !== undefined;
+  const flaggedCategoryIds = new Set(
+    (discussionPoints ?? []).filter((p) => p.itemType === "category").map((p) => p.itemId),
+  );
+  const flaggedTxnIds = (discussionPoints ?? [])
+    .filter((p) => p.itemType === "transaction")
+    .map((p) => p.itemId);
   const monthStart = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01`;
 
   // Last 6 calendar months (oldest → newest) for the cash-flow trend.
@@ -470,7 +487,19 @@ export default async function ClientView({ customerId, backHref, backLabel, isAd
                 return (
                   <li key={r.id}>
                     <div className="flex items-baseline justify-between text-sm mb-1.5 gap-3">
-                      <span className="font-medium text-brand-black dark:text-ink-50 truncate">{r.name}</span>
+                      <span className="flex items-baseline gap-2 min-w-0">
+                        {canFlag && (
+                          <DiscussionFlagButton
+                            customerId={customerId}
+                            itemType="category"
+                            itemId={r.id}
+                            label={r.name}
+                            detail="Budget category"
+                            initiallyFlagged={flaggedCategoryIds.has(r.id)}
+                          />
+                        )}
+                        <span className="font-medium text-brand-black dark:text-ink-50 truncate">{r.name}</span>
+                      </span>
                       <span className={`tabular-nums shrink-0 ${over ? "text-rose-600 dark:text-rose-400 font-semibold" : "text-gray-500 dark:text-ink-50/65"}`}>
                         {fmt(r.spentCents)}
                         {hasBudget ? <> / {fmt(r.budgetedCents)}</> : <span className="text-gray-500 dark:text-ink-50/65"> · No Budget</span>}
@@ -591,6 +620,7 @@ export default async function ClientView({ customerId, backHref, backLabel, isAd
           })),
         }))}
         categories={Array.from(catMap.entries()).map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name))}
+        flagging={canFlag ? { customerId, flaggedTxnIds } : null}
       />
     </div>
   );
