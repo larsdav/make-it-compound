@@ -15,12 +15,19 @@ done locally.
   (`/mobile/android/` in the root `.gitignore`), so edits to it are ephemeral —
   a fresh prebuild wipes them and you must reapply the signing-config patch
   below (gotcha 3).
-- `credentials/android/keystore.jks` + `credentials.json` — the **upload
-  keystore** EAS manages. If not already present locally, get them with
-  `npx eas-cli credentials -p android` → production profile → Keystore →
-  **Download existing keystore** (never "generate new" — that orphans the
-  existing Play upload key). This is an interactive TUI; it can't be driven
-  headlessly/piped.
+- **The upload keystore Play Console actually expects is `~/upload-keystore.jks`
+  (alias `upload`), NOT what EAS's credentials manager hands back.** As of
+  2026-06-30 the Play Console-registered upload-key fingerprint is
+  `SHA1: 43:77:66:EC:CE:FB:8B:CA:CC:6A:21:7F:FD:4A:9B:8F:27:AE:0C:8B` — this
+  was a manual `keytool -genkey` + a Play Console upload-key **reset**
+  (`upload_certificate.pem` next to it is the exported public cert used to
+  request that reset), done OUTSIDE EAS entirely. `npx eas-cli credentials -p
+  android` → download existing keystore gives a DIFFERENT, EAS-managed
+  keystore that Play Console will reject with "Your App Bundle is signed with
+  the wrong key" — EAS's records were never updated after the reset. **Always
+  verify the signature before uploading** (see below) rather than trusting
+  whichever keystore file happens to be closest to hand. Password is in the
+  password manager / Claude memory, not in this repo.
 - JDK 17 (`java -version`) and Android SDK (`ANDROID_HOME`) installed. If only
   a newer JDK is available (e.g. JDK 25), see gotcha 4 — don't assume a newer
   JDK works just because `gradlew --version` succeeds.
@@ -51,8 +58,10 @@ done locally.
    passing `-PMIC_UPLOAD_*` properties to `bundleRelease` silently does
    nothing and the AAB comes out **debug-signed** (verify with `keytool
    -printcert -jarfile app-release.aab` — if `Owner: CN=Android Debug`, it's
-   wrong; cross-check the SHA256 fingerprint against `keytool -list -v
-   -keystore credentials/android/keystore.jks` to confirm a match). Patch
+   wrong; cross-check the SHA1 fingerprint against Play Console → Setup → App
+   integrity → App signing → "Upload key certificate" to confirm a match —
+   don't just check it's *a* real cert, check it's *the* real cert, see the
+   prerequisites note above). Patch
    `android/app/build.gradle` after every prebuild: add a `release` block
    under `signingConfigs` that reads `MIC_UPLOAD_STORE_FILE` /
    `MIC_UPLOAD_STORE_PASSWORD` / `MIC_UPLOAD_KEY_ALIAS` /
@@ -125,22 +134,26 @@ export SENTRY_DISABLE_AUTO_UPLOAD=true
 # JAVA_HOME must point at a JDK 17 (see gotcha 4) and ANDROID_HOME at the SDK.
 cd android
 ./gradlew :app:bundleRelease \
-  -PMIC_UPLOAD_STORE_FILE=/absolute/path/to/mobile/credentials/android/keystore.jks \
-  -PMIC_UPLOAD_STORE_PASSWORD=<credentials.json keystorePassword> \
-  -PMIC_UPLOAD_KEY_ALIAS=<credentials.json keyAlias> \
-  -PMIC_UPLOAD_KEY_PASSWORD=<credentials.json keyPassword>
+  -PMIC_UPLOAD_STORE_FILE=~/upload-keystore.jks \
+  -PMIC_UPLOAD_STORE_PASSWORD=<password — see prerequisites note above> \
+  -PMIC_UPLOAD_KEY_ALIAS=upload \
+  -PMIC_UPLOAD_KEY_PASSWORD=<same password>
 ```
 
-The passwords/alias are in `mobile/credentials.json` (do not hardcode them into
-any tracked file). For an APK instead of an AAB use `:app:assembleRelease`.
+Do not hardcode the password into any tracked file. For an APK instead of an
+AAB use `:app:assembleRelease`.
 
 **Verify the signature before uploading** — don't trust a green `BUILD
-SUCCESSFUL` alone (gotcha 3 fails silently):
+SUCCESSFUL` alone (gotcha 3 fails silently, and gotcha "wrong keystore" fails
+just as silently — Gradle happily signs with whatever keystore you point it
+at, it doesn't know which one Play Console expects):
 
 ```bash
 keytool -printcert -jarfile android/app/build/outputs/bundle/release/app-release.aab
-keytool -list -v -keystore credentials/android/keystore.jks -storepass <keystorePassword> -alias <keyAlias>
-# The two SHA256 fingerprints must match, and the printcert Owner must NOT be "CN=Android Debug".
+# SHA1 must read 43:77:66:EC:CE:FB:8B:CA:CC:6A:21:7F:FD:4A:9B:8F:27:AE:0C:8B
+# (re-confirm against Play Console → Setup → App integrity → App signing if in doubt —
+# this fingerprint can change if the upload key is ever reset again).
+# Owner must NOT be "CN=Android Debug".
 ```
 
 ## Output

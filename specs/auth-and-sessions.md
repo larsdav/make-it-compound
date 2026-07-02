@@ -89,7 +89,15 @@ second factor. A short-lived KV profile cache backs the per-request gate.
   actions (`revokeOrphan` — revokes a user's live Plaid items — and
   `dismissOrphan`, both in `app/(admin)/admin/orphaned-items/actions.ts`;
   added 2026-07-01, audit LIFE-6 — `assertAdmin` alone is not enough for a
-  destructive admin action). Adding a new destructive
+  destructive admin action). **MFA factor removal is gated on BOTH clients:**
+  web via the `removeAuthenticatorAction` Server Action, mobile via the REST
+  mirror `POST /api/auth/mfa/unenroll` (added 2026-07-02) — before that route
+  existed the mobile app called `supabase.auth.mfa.unenroll()` DIRECTLY with no
+  fresh-MFA proof, letting a wandering AAL2 session drop the only second factor
+  and re-bind the account to an attacker's device. A client-side Supabase call
+  can't be gated, so the route performs the unenroll server-side (service-role
+  admin API) behind the aal2 + `requireRecentMfa` gate; mobile MUST call it, not
+  the Supabase client. Adding a new destructive
   action means adding a `requireRecentMfa` gate — do not regress this set. Like
   the timeout secret, an unset `STEP_UP_SECRET`/`SESSION_TIMEOUT_SECRET` makes
   the gate **no-op** (dev/test), so prod MUST set one.
@@ -445,7 +453,8 @@ second factor. A short-lived KV profile cache backs the per-request gate.
   `mintStepUpToken`, the `mic-mfa-step` cookie + `x-mic-step-up` bearer header
   (step-up gate). Callers: `app/api/account/delete/route.ts`,
   `app/api/account/export`, `app/api/sessions/*`, `app/api/auth/recovery-codes`,
-  `app/api/auth/step-up` (mint),
+  `app/api/auth/mfa/unenroll` (mobile MFA-removal mirror of
+  `removeAuthenticatorAction`), `app/api/auth/step-up` (mint),
   `app/(app)/app/settings/{mfa,recovery-codes,sessions,data-export}-actions.ts`
 - `app/(auth)/*` — login, signup, callback, MFA, accept-invite pages
 - `lib/middleware/` — Turnstile verification helpers

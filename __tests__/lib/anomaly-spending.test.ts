@@ -26,9 +26,13 @@ jest.mock("@/lib/cf-context", () => ({
 
 const mockNotify = jest.fn().mockResolvedValue("notif-id");
 const mockNotificationExists = jest.fn().mockResolvedValue(false);
+// Batched dedup check (replaces per-member notificationExists in the detector).
+// Default: nothing already notified → empty set.
+const mockExistingNotificationIds = jest.fn(async (_ids: string[]) => new Set<string>());
 jest.mock("@/lib/notifications", () => ({
   notify: (...args: unknown[]) => mockNotify(...args),
   notificationExists: (...args: unknown[]) => mockNotificationExists(...args),
+  existingNotificationIds: (...args: unknown[]) => mockExistingNotificationIds(...args as [string[]]),
 }));
 
 const mockNarrate = jest.fn().mockResolvedValue("Gas spending jumped this month — worth a look.");
@@ -101,6 +105,7 @@ beforeEach(() => {
   mockNarrate.mockResolvedValue("Gas spending jumped this month — worth a look.");
   mockNotify.mockResolvedValue("notif-id");
   mockNotificationExists.mockResolvedValue(false);
+  mockExistingNotificationIds.mockImplementation(async () => new Set<string>());
   mockGetUserById.mockResolvedValue({ data: { user: { email: "user-1@test.com" } } });
 });
 
@@ -183,6 +188,7 @@ describe("detectAndNotifySpendingAnomalies", () => {
     jest.clearAllMocks();
     mockNarrate.mockResolvedValue("x");
     mockNotificationExists.mockResolvedValue(false);
+  mockExistingNotificationIds.mockImplementation(async () => new Set<string>());
     primeQueries({
       agg: [{ category_id: "cat-gas", current_cents: 1700_00, prev_3mo_cents: 3000_00 }],
       cats: [{ id: "cat-gas", name: "Gas", is_income: 0, kind: "expense" }],
@@ -196,8 +202,8 @@ describe("detectAndNotifySpendingAnomalies", () => {
     // notificationExists is keyed on the dedupeId, which now carries the tier.
     // The t25 row exists but the t50 row does not → a +60% reading must alert.
     const month = new Date().toISOString().slice(0, 7);
-    mockNotificationExists.mockImplementation((_userId: string, dedupeId: string) =>
-      Promise.resolve(dedupeId === `spend_anom_hash(user-1|${month}|cat-gas|t25)`),
+    mockExistingNotificationIds.mockImplementation(async (ids: string[]) =>
+      new Set(ids.filter((id) => id === `spend_anom_hash(user-1|${month}|cat-gas|t25)`)),
     );
     primeQueries({
       // +60% → 50 tier (avg 1000, current 1600).
@@ -280,7 +286,7 @@ describe("detectAndNotifySpendingAnomalies", () => {
   it("skips the AI narration + notify + email when already notified this month", async () => {
     // The (member, month, category) row already exists — re-sync in the same
     // month must not pay for a Workers AI call only to discard the result.
-    mockNotificationExists.mockResolvedValue(true);
+    mockExistingNotificationIds.mockImplementation(async (ids: string[]) => new Set(ids));
     primeQueries({
       agg: [{ category_id: "cat-gas", current_cents: 4000_00, prev_3mo_cents: 3000_00 }],
       cats: [{ id: "cat-gas", name: "Gas", is_income: 0, kind: "expense" }],
@@ -298,9 +304,10 @@ describe("detectAndNotifySpendingAnomalies", () => {
     mockGetUserById.mockImplementation((id: string) =>
       Promise.resolve({ data: { user: { email: `${id}@test.com` } } }),
     );
-    // user-1 already has it this month; user-2 does not.
-    mockNotificationExists.mockImplementation((userId: string) =>
-      Promise.resolve(userId === "user-1"),
+    // user-1 already has it this month; user-2 does not. Dedupe ids embed the
+    // member id, so filter on that.
+    mockExistingNotificationIds.mockImplementation(async (ids: string[]) =>
+      new Set(ids.filter((id) => id.includes("user-1"))),
     );
     primeQueries({
       agg: [{ category_id: "cat-gas", current_cents: 4000_00, prev_3mo_cents: 3000_00 }],
