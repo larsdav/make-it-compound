@@ -73,8 +73,8 @@ export default function LedgerHistory({
         : (data.payments ?? []).map((p) => ({ id: p.id, amount_cents: p.amount_cents, note: p.note, at: p.paid_at }));
       setEntries(rows);
       setLoaded(true);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not load history");
+    } catch {
+      toast.error("Could not load history");
     } finally {
       setLoading(false);
     }
@@ -107,8 +107,7 @@ export default function LedgerHistory({
         body: JSON.stringify({ amount, note: editNote.trim() || null }),
       });
       if (!res.ok) {
-        const data = await res.json().catch(() => ({})) as { error?: string };
-        throw new Error(data.error ?? `Could not update ${verb}`);
+        throw new Error(`Could not update ${verb}`);
       }
       setEntries((prev) => prev.map((e) =>
         e.id === entryId ? { ...e, amount_cents: amount, note: editNote.trim() || null } : e,
@@ -116,8 +115,8 @@ export default function LedgerHistory({
       setEditId(null);
       toast.success(`${isGoal ? "Contribution" : "Payment"} updated`);
       startTransition(() => router.refresh());
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : `Could not update ${verb}`);
+    } catch {
+      toast.error(`Could not update ${verb}`);
     } finally {
       setBusyId(null);
     }
@@ -129,14 +128,13 @@ export default function LedgerHistory({
     try {
       const res = await fetch(entryUrl(entryId), { method: "DELETE" });
       if (!res.ok) {
-        const data = await res.json().catch(() => ({})) as { error?: string };
-        throw new Error(data.error ?? `Could not delete ${verb}`);
+        throw new Error(`Could not delete ${verb}`);
       }
       setEntries((prev) => prev.filter((e) => e.id !== entryId));
       toast.success(`${isGoal ? "Contribution" : "Payment"} deleted`);
       startTransition(() => router.refresh());
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : `Could not delete ${verb}`);
+    } catch {
+      toast.error(`Could not delete ${verb}`);
     } finally {
       setBusyId(null);
     }
@@ -238,7 +236,7 @@ export default function LedgerHistory({
                             onClick={() => startEdit(e)}
                             disabled={busyId === e.id}
                             aria-label={`Edit ${verb} of ${fmt(Math.abs(e.amount_cents))}`}
-                            className="p-1.5 text-gray-300 dark:text-ink-50/40 hover:text-brand-green rounded-lg hover:bg-stone-100 dark:hover:bg-ink-750 transition-colors disabled:opacity-30"
+                            className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center text-gray-300 dark:text-ink-50/40 hover:text-brand-green rounded-lg hover:bg-stone-100 dark:hover:bg-ink-750 transition-colors disabled:opacity-30"
                           >
                             <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" /></svg>
                           </button>
@@ -247,7 +245,7 @@ export default function LedgerHistory({
                             onClick={() => remove(e.id)}
                             disabled={busyId === e.id}
                             aria-label={`Delete ${verb} of ${fmt(Math.abs(e.amount_cents))}`}
-                            className="p-1.5 text-gray-300 dark:text-ink-50/40 hover:text-rose-500 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors disabled:opacity-30"
+                            className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center text-gray-300 dark:text-ink-50/40 hover:text-rose-500 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors disabled:opacity-30"
                           >
                             {busyId === e.id
                               ? <span className="w-3.5 h-3.5 border-2 border-rose-300 border-t-rose-500 rounded-full animate-spin inline-block" aria-hidden="true" />

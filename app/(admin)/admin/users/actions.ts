@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
+import { isPlatformAdmin } from "@/lib/auth/require-admin";
 import { setAiOptOut } from "@/lib/ai/opt-out";
 import { auditAction } from "@/lib/audit";
 
@@ -11,15 +12,8 @@ async function assertAdmin(): Promise<string> {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) throw new Error("Unauthorized");
 
-  const adminEmail = process.env.ADMIN_EMAIL?.toLowerCase();
-  if (!adminEmail || user.email?.toLowerCase() !== adminEmail) throw new Error("Unauthorized");
-
   const env = await getEnvAsync();
-  const profile = await env.DB_CORE
-    .prepare("SELECT role FROM profiles WHERE id = ? LIMIT 1")
-    .bind(user.id)
-    .first<{ role: string }>();
-  if (profile?.role !== "admin") throw new Error("Unauthorized");
+  if (!(await isPlatformAdmin(user, env))) throw new Error("Unauthorized");
 
   return user.id;
 }

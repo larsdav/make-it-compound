@@ -278,8 +278,12 @@ export async function buildClientBudgetSummaries(
     const customUserIds = ids.filter((uid) => setupByUser.get(uid)?.budgetMethod === "custom");
     const customByUser = new Map<string, ClientCustomSummaryResponse>();
     const customOverByUser = new Map<string, number>();
-    for (const uid of customUserIds) {
-      const s = await buildCustomMonthSummary(env, uid, monthStart);
+    // Fetch each client's month summary in parallel, then process in memory —
+    // was one awaited multi-query build per client, serialized.
+    const customSummaries = await Promise.all(
+      customUserIds.map(async (uid) => ({ uid, s: await buildCustomMonthSummary(env, uid, monthStart) })),
+    );
+    for (const { uid, s } of customSummaries) {
       if (!s) continue;
       customOverByUser.set(uid, s.bucketsOverTarget);
       const active = s.buckets.filter((b) => !b.bucket.archived);
@@ -369,8 +373,12 @@ export async function buildClientBudgetSummaries(
     const envUserIds = ids.filter((uid) => setupByUser.get(uid)?.budgetMethod === "envelope");
     const envByUser = new Map<string, ClientEnvelopeSummaryResponse>();
     const envOverByUser = new Map<string, number>();
-    for (const uid of envUserIds) {
-      const overview = await buildEnvelopeMonthOverview(env, uid, monthStart).catch(() => null);
+    // Parallel per-client overview builds, then process in memory — was one
+    // awaited multi-query build per client, serialized.
+    const envOverviews = await Promise.all(
+      envUserIds.map(async (uid) => ({ uid, overview: await buildEnvelopeMonthOverview(env, uid, monthStart).catch(() => null) })),
+    );
+    for (const { uid, overview } of envOverviews) {
       if (!overview) continue;
       envOverByUser.set(uid, overview.envelopesOverBudget);
       envByUser.set(uid, {

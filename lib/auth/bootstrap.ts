@@ -67,6 +67,9 @@ export async function ensureUserBootstrap(
       await seedDefaultCategories(user.id, env.DB_CORE);
       const { seedDefaultCategoryRules } = await import("@/lib/onboarding/default-category-rules");
       await seedDefaultCategoryRules(user.id, env.DB_CORE);
+      // No category-cache bust here: this path only runs on brand-new profile
+      // creation, so nothing could have cached a list yet. The post-login seed
+      // (which has full env) busts the "landed before seed shipped" case.
     } catch (err) {
       log.error("seed_defaults_failed", { userId: user.id, err });
     }

@@ -9,6 +9,7 @@ import { requireRequestUser } from "@/lib/auth/request-user";
 import { getHouseholdKey, sharedResourceWhere, getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import { uuid as uuidSchema } from "@/schemas/primitives";
 import { flushBookmark } from "@/lib/db/server-session";
+import { dbCreateDebt } from "@/lib/mutations";
 import { getDbs } from "./shared";
 
 // ── Debts ────────────────────────────────────────────────────────────────────
@@ -76,38 +77,26 @@ export async function createDebt(input: DebtInput) {
   const { core, env } = await getDbs();
   const { householdId } = await getHouseholdKey(user.id, env);
 
-  const debtId = crypto.randomUUID();
   // When linking to a real account, snapshot its current balance so the debt
   // card can track the live balance (see lib/debts.resolveDebtBalanceCents),
   // matching the account-linked behavior goals use.
   const startingBalanceCents = input.account_id
     ? await accountBalanceSnapshot(env, user.id, input.account_id)
     : null;
+  let debtId: string;
   try {
-    await core
-      .prepare(
-        `INSERT INTO debts (id, user_id, household_id, name, type, balance_cents,
-                            original_balance_cents, apr_basis_points,
-                            min_payment_cents, payoff_strategy, account_id,
-                            starting_balance_cents, treatment)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .bind(
-        debtId,
-        user.id,
-        householdId,
-        input.name,
-        input.type,
-        Math.round(parseFloat(input.balance || "0") * 100),
-        Math.round(parseFloat(input.original_balance || "0") * 100),
-        Math.round(parseFloat(input.apr || "0") * 100),
-        Math.round(parseFloat(input.min_payment || "0") * 100),
-        input.payoff_strategy || "avalanche",
-        input.account_id || null,
-        startingBalanceCents,
-        debtTreatmentValue(input.treatment),
-      )
-      .run();
+    debtId = await dbCreateDebt(core, user.id, householdId, {
+      name:                 input.name,
+      type:                 input.type,
+      balanceCents:         Math.round(parseFloat(input.balance || "0") * 100),
+      originalBalanceCents: Math.round(parseFloat(input.original_balance || "0") * 100),
+      aprBasisPoints:       Math.round(parseFloat(input.apr || "0") * 100),
+      minPaymentCents:      Math.round(parseFloat(input.min_payment || "0") * 100),
+      payoffStrategy:       input.payoff_strategy || "avalanche",
+      accountId:            input.account_id || null,
+      startingBalanceCents,
+      treatment:            debtTreatmentValue(input.treatment),
+    });
   } catch (err) {
     return { error: toUserMessage(err) };
   }

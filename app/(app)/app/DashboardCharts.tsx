@@ -7,6 +7,7 @@ import {
   Tooltip, ResponsiveContainer,
 } from "recharts";
 import Card from "@/components/ui/Card";
+import { fmtCentsRound as fmtFull } from "@/lib/format";
 
 interface Props {
   netWorthHistory: { month: string; netWorth: number; assets?: number; debts?: number }[];
@@ -16,10 +17,6 @@ interface Props {
 function fmt(cents: number) {
   if (Math.abs(cents) >= 100000) return `$${(cents / 100000).toFixed(1)}k`;
   return `$${(cents / 100).toFixed(0)}`;
-}
-
-function fmtFull(cents: number) {
-  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(cents / 100);
 }
 
 interface TooltipPayloadEntry { name: string; value: number; color?: string; fill?: string; stroke?: string; }

@@ -137,7 +137,7 @@ export default async function SharePage({
         </header>
 
         <section className="bg-white rounded-2xl shadow-sm p-6 mb-6">
-          <div className="grid grid-cols-3 gap-4 mb-5">
+          <div className="grid grid-cols-3 gap-3 sm:gap-4 mb-5">
             <div>
               <p className="text-xs text-gray-500 uppercase tracking-wider mb-1">Income</p>
               <p className="text-xl font-bold text-brand-black">{fmt(b.totalIncome)}</p>

@@ -10,18 +10,20 @@ import { queryKeys } from "@/constants/queryKeys";
 import { useAuthStore } from "@/stores/auth";
 import { messageForError } from "@/lib/errors/messages";
 import { Screen } from "@/components/layout/Screen";
-import { ActionSheet, BottomSheet, Button, Input, useToast } from "@/components/ui";
+import { ActionSheet, BottomSheet, Button, Input, Skeleton, useToast } from "@/components/ui";
 import { colors } from "@/constants/colors";
 import { MIN_TOUCH_TARGET } from "@/constants/spacing";
 
 function Row({
   label,
   value,
+  loading = false,
   onPress,
   danger = false,
 }: {
   label: string;
   value?: string | null;
+  loading?: boolean;
   onPress?: () => void;
   danger?: boolean;
 }) {
@@ -39,7 +41,9 @@ function Row({
       >
         {label}
       </Text>
-      {value !== undefined ? (
+      {loading ? (
+        <Skeleton width={90} height={14} borderRadius={6} />
+      ) : value !== undefined ? (
         <Text className="font-sans text-sm text-muted-foreground" numberOfLines={1}>
           {value ?? "—"}
         </Text>
@@ -96,13 +100,14 @@ export default function CoachSettingsScreen() {
         <SectionTitle>Account</SectionTitle>
         <Row
           label="Display name"
-          value={profile.data?.fullName ?? (profile.isLoading ? "…" : null)}
+          value={profile.data?.fullName ?? null}
+          loading={profile.isLoading}
           onPress={() => {
             setNameDraft(profile.data?.fullName ?? "");
             setNameOpen(true);
           }}
         />
-        <Row label="Email" value={profile.data?.email ?? (profile.isLoading ? "…" : "—")} />
+        <Row label="Email" value={profile.data?.email ?? "—"} loading={profile.isLoading} />
         <Row label="Sign Out" danger onPress={() => setSignOutOpen(true)} />
 
         <SectionTitle>Notifications</SectionTitle>

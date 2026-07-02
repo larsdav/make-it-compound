@@ -154,6 +154,10 @@ export async function submitCoachApplication(
     )
     .run();
 
+  // The ON CONFLICT overwrites full_name (a cached profile column) for an
+  // existing consumer applying as a coach — bust the profile cache.
+  await invalidateProfileCache(env.KV_CACHE, userId);
+
   // Check for an existing coach_profiles row and return its status so the
   // server action can show the right message ("under review" vs "rejected").
   const existing = await env.DB_CORE

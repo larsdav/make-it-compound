@@ -26,6 +26,7 @@ export {
 export type { AccountData } from "./accounts";
 
 export {
+  dbCreateManualTransaction,
   dbBulkCategorize,
   dbBulkDelete,
   dbBulkSetExcludedFromRate,
@@ -69,6 +70,8 @@ export {
   dbUpdateGoal,
   dbDeleteGoal,
 } from "./goals";
+
+export { dbCreateDebt } from "./debts";
 
 export {
   dbUpsertNetWorthSnapshot,

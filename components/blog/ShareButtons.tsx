@@ -49,7 +49,7 @@ export default function ShareButtons({ url, title }: ShareButtonsProps) {
           target="_blank"
           rel="noopener noreferrer"
           aria-label={label}
-          className="w-8 h-8 rounded-lg bg-gray-100 text-gray-500 flex items-center justify-center hover:bg-brand-green hover:text-white transition-colors"
+          className="w-11 h-11 rounded-lg bg-gray-100 text-gray-500 flex items-center justify-center hover:bg-brand-green hover:text-white transition-colors"
         >
           {icon}
         </a>

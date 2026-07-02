@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { toast } from "sonner";
 import {
   sendCoachInvoiceAction,
   markInvoicePaidAction,
@@ -12,6 +13,12 @@ import Card from "@/components/ui/Card";
 import type { CoachInvoiceResponse } from "@/schemas/api/responses";
 
 type ActionKind = "send" | "paid" | "void";
+
+const SUCCESS_MESSAGE: Record<ActionKind, (isResend: boolean) => string> = {
+  send: (isResend) => (isResend ? "Invoice resent" : "Invoice sent"),
+  paid: () => "Marked paid",
+  void: () => "Invoice voided",
+};
 
 /**
  * The coach's invoice table with inline lifecycle actions. `compact` drops the
@@ -31,9 +38,15 @@ export default function InvoicesList({
   const [pending, startTransition] = useTransition();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Inline two-step confirm for the money-terminal actions (void, mark paid) —
+  // mirrors HouseholdMembersPanel's confirmLeave pattern. Keyed by
+  // `${invoiceId}:${kind}` so confirming one action on a row doesn't bleed
+  // into another action on the same row.
+  const [confirmingKey, setConfirmingKey] = useState<string | null>(null);
 
-  function run(kind: ActionKind, invoiceId: string) {
+  function run(kind: ActionKind, invoiceId: string, isResend = false) {
     setError(null);
+    setConfirmingKey(null);
     setBusyId(invoiceId);
     startTransition(async () => {
       try {
@@ -42,8 +55,12 @@ export default function InvoicesList({
           : kind === "paid" ? markInvoicePaidAction
           : voidCoachInvoiceAction;
         const res = await action({ invoiceId });
-        if (res.ok) router.refresh();
-        else setError(res.error);
+        if (res.ok) {
+          toast.success(SUCCESS_MESSAGE[kind](isResend));
+          router.refresh();
+        } else {
+          setError(res.error);
+        }
       } catch {
         setError("Couldn't reach the server. Please try again.");
       } finally {
@@ -95,41 +112,83 @@ export default function InvoicesList({
                     <td className="px-5 py-4"><InvoiceStatusBadge status={inv.status} /></td>
                     <td className="px-5 py-4 text-gray-500 dark:text-ink-50/65 tabular-nums">{formatDate(inv.dueAt)}</td>
                     <td className="px-5 py-4 text-right whitespace-nowrap">
-                      <div className="inline-flex items-center gap-3">
-                        {canSend && (
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => run("send", inv.id)}
-                            className="text-xs font-semibold text-brand-green hover:underline disabled:opacity-50"
-                          >
-                            {inv.status === "draft" ? "Send" : "Resend"}
-                          </button>
-                        )}
-                        {canPay && (
+                      {confirmingKey === `${inv.id}:paid` ? (
+                        <div className="inline-flex items-center gap-2">
+                          <span className="text-xs text-gray-500 dark:text-ink-50/65">Mark paid?</span>
                           <button
                             type="button"
                             disabled={isBusy}
                             onClick={() => run("paid", inv.id)}
                             className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:underline disabled:opacity-50"
                           >
-                            Mark paid
+                            {isBusy ? "Saving…" : "Yes, mark paid"}
                           </button>
-                        )}
-                        {canVoid && (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => setConfirmingKey(null)}
+                            className="text-xs text-gray-400 hover:text-brand-black dark:hover:text-ink-50 disabled:opacity-50"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : confirmingKey === `${inv.id}:void` ? (
+                        <div className="inline-flex items-center gap-2">
+                          <span className="text-xs text-gray-500 dark:text-ink-50/65">Void this invoice?</span>
                           <button
                             type="button"
                             disabled={isBusy}
                             onClick={() => run("void", inv.id)}
                             className="text-xs font-semibold text-rose-600 hover:underline disabled:opacity-50"
                           >
-                            Void
+                            {isBusy ? "Voiding…" : "Yes, void"}
                           </button>
-                        )}
-                        {!canSend && !canPay && !canVoid && (
-                          <span className="text-xs text-gray-400 dark:text-ink-50/40">—</span>
-                        )}
-                      </div>
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => setConfirmingKey(null)}
+                            className="text-xs text-gray-400 hover:text-brand-black dark:hover:text-ink-50 disabled:opacity-50"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="inline-flex items-center gap-3">
+                          {canSend && (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => run("send", inv.id, inv.status !== "draft")}
+                              className="text-xs font-semibold text-brand-green hover:underline disabled:opacity-50"
+                            >
+                              {inv.status === "draft" ? "Send" : "Resend"}
+                            </button>
+                          )}
+                          {canPay && (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => setConfirmingKey(`${inv.id}:paid`)}
+                              className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:underline disabled:opacity-50"
+                            >
+                              Mark paid
+                            </button>
+                          )}
+                          {canVoid && (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => setConfirmingKey(`${inv.id}:void`)}
+                              className="text-xs font-semibold text-rose-600 hover:underline disabled:opacity-50"
+                            >
+                              Void
+                            </button>
+                          )}
+                          {!canSend && !canPay && !canVoid && (
+                            <span className="text-xs text-gray-400 dark:text-ink-50/40">—</span>
+                          )}
+                        </div>
+                      )}
                     </td>
                   </tr>
                 );

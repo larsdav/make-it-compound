@@ -49,3 +49,6 @@ export { BlogIndexSkeleton } from "./screens/BlogIndexSkeleton";
 export { BlogPostSkeleton } from "./screens/BlogPostSkeleton";
 export { CoachLandingSkeleton } from "./screens/CoachLandingSkeleton";
 export { GateNoticeSkeleton } from "./screens/GateNoticeSkeleton";
+export { AdminOverviewSkeleton } from "./screens/AdminOverviewSkeleton";
+export { AdminTableSkeleton } from "./screens/AdminTableSkeleton";
+export { AdminDetailSkeleton } from "./screens/AdminDetailSkeleton";

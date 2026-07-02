@@ -57,16 +57,47 @@ describe("dbUpsertBudget", () => {
 describe("dbUpsertBudgets", () => {
   it("does nothing and does not call db.batch on an empty array", async () => {
     const db = makeDb();
-    await dbUpsertBudgets(db as never, USER_A, []);
+    await dbUpsertBudgets(db as never, {
+      userId: USER_A,
+      householdId: null,
+      householdUserIds: [USER_A],
+      items: [],
+    });
     expect(db.batch).not.toHaveBeenCalled();
   });
 
-  it("calls db.batch with one statement per item", async () => {
+  it("calls db.batch with one statement per item (solo user)", async () => {
     const db = makeDb();
-    await dbUpsertBudgets(db as never, USER_A, [
-      { categoryId: CAT_1, month: "2026-05-01", amountCents: 50000 },
-      { categoryId: CAT_2, month: "2026-05-01", amountCents: 20000 },
-    ]);
+    await dbUpsertBudgets(db as never, {
+      userId: USER_A,
+      householdId: null,
+      householdUserIds: [USER_A],
+      items: [
+        { categoryId: CAT_1, month: "2026-05-01", amountCents: 50000 },
+        { categoryId: CAT_2, month: "2026-05-01", amountCents: 20000 },
+      ],
+    });
+    const [stmts] = (db.batch as jest.Mock).mock.calls[0]!;
+    expect((stmts as unknown[]).length).toBe(2);
+  });
+
+  it("pre-fetches existing rows then batches update/insert per item (household)", async () => {
+    const db = makeDb();
+    // One existing row for CAT_1; CAT_2 is new.
+    db._stmt.all.mockResolvedValue({
+      success: true, meta: {},
+      results: [{ id: "existing-1", category_id: CAT_1, month: "2026-05-01" }],
+    });
+    await dbUpsertBudgets(db as never, {
+      userId: USER_A,
+      householdId: "hh-1",
+      householdUserIds: [USER_A],
+      items: [
+        { categoryId: CAT_1, month: "2026-05-01", amountCents: 50000 },
+        { categoryId: CAT_2, month: "2026-05-01", amountCents: 20000 },
+      ],
+    });
+    // Exactly one pre-fetch SELECT, then a single batch of 2 statements.
     const [stmts] = (db.batch as jest.Mock).mock.calls[0]!;
     expect((stmts as unknown[]).length).toBe(2);
   });

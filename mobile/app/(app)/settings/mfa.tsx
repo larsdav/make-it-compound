@@ -105,12 +105,18 @@ export default function MfaSettingsScreen() {
     if (!verifiedFactor || busy) return;
     setBusy(true);
     try {
-      const { error } = await supabase.auth.mfa.unenroll({ factorId: verifiedFactor.id });
-      if (error) throw error;
+      // Server-side, step-up-gated removal (NOT supabase.auth.mfa.unenroll —
+      // that would skip the fresh-MFA proof the web enforces).
+      await api.auth.unenrollMfa();
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       toast.show({ message: "Two-factor authentication is off.", variant: "success" });
       void queryClient.invalidateQueries({ queryKey: queryKeys.mfaFactors });
     } catch (err) {
+      if (err instanceof ApiError && err.code === "step_up_required") {
+        setRetry(() => () => void doUnenroll());
+        setStepUpOpen(true);
+        return;
+      }
       toast.show({ message: messageForError(err), variant: "error" });
     } finally {
       setBusy(false);
@@ -153,7 +159,21 @@ export default function MfaSettingsScreen() {
       <Header title="Two-Factor Auth" />
       <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
         {factors.isLoading ? (
-          <Skeleton width="100%" height={140} borderRadius={16} />
+          <Card>
+            <View className="flex-row items-center justify-between">
+              <Skeleton width={140} height={18} borderRadius={6} />
+              <Skeleton width={44} height={22} borderRadius={11} />
+            </View>
+            <View className="mt-2.5">
+              <Skeleton width="100%" height={14} borderRadius={6} />
+            </View>
+            <View className="mt-1.5">
+              <Skeleton width="80%" height={14} borderRadius={6} />
+            </View>
+            <View className="mt-4">
+              <Skeleton width={160} height={40} borderRadius={10} />
+            </View>
+          </Card>
         ) : verifiedFactor ? (
           <Card>
             <View className="flex-row items-center justify-between">

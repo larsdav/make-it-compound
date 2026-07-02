@@ -8,7 +8,7 @@ import { requireRequestUser } from "@/lib/auth/request-user";
 import { getHouseholdKey, sharedResourceWhere } from "@/lib/household";
 import { uuid as uuidSchema } from "@/schemas/primitives";
 import { flushBookmark } from "@/lib/db/server-session";
-import { dbApplyRoundupToGoal } from "@/lib/mutations";
+import { dbApplyRoundupToGoal, dbCreateGoal } from "@/lib/mutations";
 import { getDbs } from "./shared";
 
 /**
@@ -94,26 +94,16 @@ export async function createGoal(input: GoalInput) {
   const { core, env } = await getDbs();
   const { householdId } = await getHouseholdKey(user.id, env);
 
-  const goalId = crypto.randomUUID();
+  let goalId: string;
   try {
-    await core
-      .prepare(
-        `INSERT INTO goals (id, user_id, household_id, name, type, target_amount_cents,
-                            current_amount_cents, target_date, account_id, status)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'active')`,
-      )
-      .bind(
-        goalId,
-        user.id,
-        householdId,
-        input.name,
-        input.type,
-        Math.round(parseFloat(input.target_amount || "0") * 100),
-        Math.round(parseFloat(input.current_amount || "0") * 100),
-        input.target_date || null,
-        input.account_id || null,
-      )
-      .run();
+    goalId = await dbCreateGoal(core, user.id, householdId, {
+      name:               input.name,
+      type:               input.type,
+      targetAmountCents:  Math.round(parseFloat(input.target_amount || "0") * 100),
+      currentAmountCents: Math.round(parseFloat(input.current_amount || "0") * 100),
+      targetDate:         input.target_date || null,
+      accountId:          input.account_id || null,
+    });
   } catch (err) {
     return { error: toUserMessage(err) };
   }

@@ -10,7 +10,7 @@ import { getHouseholdKey, getHouseholdReadScope, householdScopeSql } from "@/lib
 import { invalidateRecurringCaches } from "@/lib/recurring";
 import { loadRulesForScope, matchRule } from "@/lib/categories/match-rule";
 import { resolveManualCategoryId } from "@/lib/transfers/auto-tag";
-import { canLearnRule, dbLearnCategoryRuleAndBackApply, dbBulkSetExcludedFromRate } from "@/lib/mutations";
+import { canLearnRule, dbLearnCategoryRuleAndBackApply, dbBulkSetExcludedFromRate, dbCreateManualTransaction } from "@/lib/mutations";
 import { applyCategoryLinkForTransaction } from "@/lib/budget-methods/category-links";
 import { uuid as uuidSchema } from "@/schemas/primitives";
 import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
@@ -303,25 +303,15 @@ export async function createTransaction(input: TransactionInput) {
   );
 
   try {
-    await ledger
-      .prepare(
-        `INSERT INTO transactions
-           (id, user_id, date, name, merchant_name, amount_cents,
-            category_id, account_id, notes, pending, is_manual)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 1)`,
-      )
-      .bind(
-        crypto.randomUUID(),
-        user.id,
-        input.date,
-        input.name,
-        input.name,
-        finalAmount,
-        resolvedCategoryId,
-        input.account_id,
-        input.notes || null,
-      )
-      .run();
+    await dbCreateManualTransaction(ledger, {
+      userId:      user.id,
+      date:        input.date,
+      name:        input.name,
+      amountCents: finalAmount,
+      categoryId:  resolvedCategoryId,
+      accountId:   input.account_id,
+      notes:       input.notes || null,
+    });
   } catch (err) {
     return { error: toUserMessage(err) };
   }

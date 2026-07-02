@@ -84,7 +84,7 @@ export default function BudgetRowMenu({ categoryName, onDelete, rollover, onTogg
         aria-haspopup="true"
         aria-expanded={open}
         aria-label={`Actions for ${categoryName}`}
-        className="p-1.5 text-gray-300 dark:text-ink-50/40 hover:text-gray-500 dark:hover:text-ink-50/80 rounded-md transition-colors min-w-[32px] min-h-[32px] flex items-center justify-center"
+        className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center text-gray-300 dark:text-ink-50/40 hover:text-gray-500 dark:hover:text-ink-50/80 rounded-md transition-colors"
       >
         <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true">
           <path d="M12 6a2 2 0 110-4 2 2 0 010 4zm0 8a2 2 0 110-4 2 2 0 010 4zm0 8a2 2 0 110-4 2 2 0 010 4z" />

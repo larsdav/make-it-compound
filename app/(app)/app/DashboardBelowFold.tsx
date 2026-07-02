@@ -570,7 +570,7 @@ function StartAGoalCard({
         </p>
       )}
 
-      <div className="grid grid-cols-3 gap-2 mb-4 text-center text-xs">
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 mb-4 text-center text-xs">
         <GoalChip emoji="🛟" label="Emergency Fund" amount="$1,000" />
         <GoalChip emoji="🚗" label="Car Repair"     amount="$2,000" />
         <GoalChip emoji="✈️" label="Family Trip"     amount="$3,500" />

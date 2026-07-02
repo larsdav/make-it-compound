@@ -90,6 +90,10 @@ export default async function CoachDashboardPage() {
   let profilesActivity: ActivityRow[]  = [];
   let cadenceRows:      CadenceRow[]   = [];
 
+  // Depends only on customerIds — start it now so its multi-query work overlaps
+  // the chunked roster queries below instead of running serially after them.
+  const budgetSummariesPromise = buildClientBudgetSummaries(customerIds, env);
+
   if (customerIds.length > 0) {
     // D1 caps bound params at ~100. A Pro coach has an UNLIMITED client roster,
     // so an unsharded `IN (...)` over the full id list crashes the page load at
@@ -196,8 +200,9 @@ export default async function CoachDashboardPage() {
   }
 
   // Budget-method rollups (Plan Ahead three-bucket summary + setup status) —
-  // same helper the REST roster uses so web and mobile can't drift.
-  const budgetSummaries = await buildClientBudgetSummaries(customerIds, env);
+  // same helper the REST roster uses so web and mobile can't drift. Started
+  // above so it ran in parallel with the roster queries.
+  const budgetSummaries = await budgetSummariesPromise;
 
   const enrichedRows: ClientRow[] = customers.map((c) => {
     const plaid       = plaidByUser.get(c.customerId);

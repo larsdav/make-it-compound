@@ -17,6 +17,7 @@ import { unauthorized, badRequest, serverError } from "@/lib/api-error";
 import { jsonPrivate } from "@/lib/http-cache";
 import { auditAction } from "@/lib/audit";
 import { getHouseholdKey, sharedResourceWhere } from "@/lib/household";
+import { dbCreateDebt } from "@/lib/mutations";
 import { resolveDebtBalanceCents } from "@/lib/debts";
 import { logger } from "@/lib/log";
 import type { DebtResponse } from "@/schemas/api/responses";
@@ -130,31 +131,32 @@ export async function POST(req: NextRequest) {
   // Prevent attaching this debt to another user's account. The FK only
   // enforces existence; without this check a user could claim an
   // arbitrary accounts.id by guessing a UUID. Scope check matches what
-  // the rest of the app does: caller must own the account directly.
+  // the rest of the app does: caller must own the account directly. Also
+  // snapshot the balance so account-linked debts created from mobile track the
+  // live balance, exactly like the web createDebt action (was missing before).
+  let startingBalanceCents: number | null = null;
   if (d.accountId) {
     const owns = await env.DB_CORE
-      .prepare("SELECT 1 AS ok FROM accounts WHERE id = ? AND user_id = ? LIMIT 1")
+      .prepare("SELECT current_balance_cents FROM accounts WHERE id = ? AND user_id = ? LIMIT 1")
       .bind(d.accountId, user.id)
-      .first<{ ok: number }>();
+      .first<{ current_balance_cents: number | null }>();
     if (!owns) return badRequest("Account not found");
+    startingBalanceCents = owns.current_balance_cents != null ? Math.abs(owns.current_balance_cents) : null;
   }
 
-  const id = crypto.randomUUID();
+  let id: string;
   try {
-    await env.DB_CORE
-      .prepare(
-        `INSERT INTO debts (id, user_id, household_id, name, type, balance_cents,
-                            original_balance_cents, apr_basis_points,
-                            min_payment_cents, payoff_strategy, account_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .bind(
-        id, user.id, householdId, d.name, d.type,
-        d.balanceCents, d.originalBalanceCents,
-        d.aprBasisPoints, d.minPaymentCents,
-        d.payoffStrategy, d.accountId ?? null,
-      )
-      .run();
+    id = await dbCreateDebt(env.DB_CORE, user.id, householdId, {
+      name:                 d.name,
+      type:                 d.type,
+      balanceCents:         d.balanceCents,
+      originalBalanceCents: d.originalBalanceCents,
+      aprBasisPoints:       d.aprBasisPoints,
+      minPaymentCents:      d.minPaymentCents,
+      payoffStrategy:       d.payoffStrategy,
+      accountId:            d.accountId ?? null,
+      startingBalanceCents,
+    });
   } catch (err) {
     log.error("post_failed", { userId: user.id, name: d.name, err });
     return serverError();

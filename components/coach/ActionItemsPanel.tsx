@@ -241,7 +241,7 @@ export default function ActionItemsPanel({ customerId, initialItems }: Props) {
                   disabled={item.id.startsWith("tmp-")}
                   aria-label="Remove"
                   title="Remove from client's list"
-                  className="flex-shrink-0 text-gray-300 hover:text-rose-600 dark:text-ink-50/40 dark:hover:text-rose-400 opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity min-h-[24px] px-1"
+                  className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center flex-shrink-0 text-gray-300 hover:text-rose-600 dark:text-ink-50/40 dark:hover:text-rose-400 opacity-0 group-hover:opacity-100 focus:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity"
                 >
                   <span aria-hidden="true">×</span>
                 </button>

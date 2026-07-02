@@ -32,6 +32,7 @@ export function HouseholdMembersPanel({ currentUserId, isOwner, members }: Props
   const [removing, setRemoving]     = useState<string | null>(null);
   const [leaving, setLeaving]       = useState(false);
   const [confirmLeave, setConfirmLeave] = useState(false);
+  const [confirmingId, setConfirmingId] = useState<string | null>(null);
 
   async function sendInvite() {
     if (!email.trim()) return;
@@ -62,8 +63,11 @@ export function HouseholdMembersPanel({ currentUserId, isOwner, members }: Props
       if (!res.ok) { toast.error("Could not remove member"); return; }
       setMemberList((prev) => prev.filter((m) => m.id !== memberId));
       toast.success("Member removed from household");
+    } catch {
+      toast.error("Something went wrong. Please try again.");
     } finally {
       setRemoving(null);
+      setConfirmingId(null);
     }
   }
 
@@ -75,6 +79,8 @@ export function HouseholdMembersPanel({ currentUserId, isOwner, members }: Props
       if (!res.ok) { toast.error(json.error ?? "Could not leave the household"); return; }
       toast.success("You've left the household");
       router.refresh();
+    } catch {
+      toast.error("Something went wrong. Please try again.");
     } finally {
       setLeaving(false);
       setConfirmLeave(false);
@@ -110,13 +116,31 @@ export function HouseholdMembersPanel({ currentUserId, isOwner, members }: Props
                 <p className="text-xs text-gray-400 capitalize">{m.role}</p>
               </div>
               {isOwner && m.id !== currentUserId && (
-                <button
-                  onClick={() => removeMember(m.id)}
-                  disabled={removing === m.id}
-                  className="text-xs text-rose-600 hover:text-rose-700 font-medium transition-colors disabled:opacity-50"
-                >
-                  {removing === m.id ? "Removing…" : "Remove"}
-                </button>
+                confirmingId === m.id ? (
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      onClick={() => removeMember(m.id)}
+                      disabled={removing === m.id}
+                      className="text-xs text-rose-600 hover:text-rose-700 font-medium transition-colors disabled:opacity-50"
+                    >
+                      {removing === m.id ? "Removing…" : "Yes, remove"}
+                    </button>
+                    <button
+                      onClick={() => setConfirmingId(null)}
+                      disabled={removing === m.id}
+                      className="text-xs text-gray-500 dark:text-ink-50/65 hover:text-brand-black dark:hover:text-ink-50 font-medium transition-colors disabled:opacity-50"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    onClick={() => setConfirmingId(m.id)}
+                    className="text-xs text-rose-600 hover:text-rose-700 font-medium transition-colors"
+                  >
+                    Remove
+                  </button>
+                )
               )}
             </div>
           ))}

@@ -154,7 +154,34 @@ export async function syncInvestmentHoldings(
   // Ledger seam — account_holdings reads/writes target the item owner's ledger.
   const ledger = ledgerForUser(item.user_id, env);
 
-  // 4. Upsert each holding.
+  // household_id is identical for every new row under this item — resolve it
+  // ONCE instead of re-importing + re-querying per new holding (was inside the
+  // loop).
+  const { householdId } = await import("@/lib/household").then((m) =>
+    m.getHouseholdKey(item.user_id, env),
+  );
+
+  // Prefetch existing Plaid-sourced rows for this item's accounts in ONE query,
+  // keyed by (account_id, plaid_security_id) — replaces the per-holding SELECT.
+  // We match on security_id (stable) not symbol (can change on ticker renames).
+  const accountIds = [...new Set(accountIdByPlaidId.values())];
+  const existingByKey = new Map<string, string>();
+  if (accountIds.length > 0) {
+    const ph = accountIds.map(() => "?").join(",");
+    const { results } = await ledger
+      .prepare(
+        `SELECT id, account_id, plaid_security_id FROM account_holdings
+         WHERE account_id IN (${ph}) AND plaid_security_id IS NOT NULL`,
+      )
+      .bind(...accountIds)
+      .all<{ id: string; account_id: string; plaid_security_id: string }>();
+    for (const r of results ?? []) {
+      existingByKey.set(`${r.account_id}|${r.plaid_security_id}`, r.id);
+    }
+  }
+
+  // 4. Upsert each holding — collect statements then run them in one batch.
+  const writes: D1PreparedStatement[] = [];
   for (const h of response.holdings) {
     const accountId = accountIdByPlaidId.get(h.account_id);
     if (!accountId) { stats.skipped++; continue; }
@@ -179,73 +206,61 @@ export async function syncInvestmentHoldings(
       ? Math.round(h.institution_value * 100)
       : null;
 
-    // Look up the existing Plaid-sourced row by (account_id, security_id).
-    // We don't UPSERT on (account_id, symbol) because the symbol can
-    // change (ticker renames are rare but real) while security_id stays
-    // stable. Symbol changes upgrade the existing row instead of
-    // creating a duplicate.
-    const existing = await ledger
-      .prepare(
-        `SELECT id FROM account_holdings
-         WHERE account_id = ? AND plaid_security_id = ?
-         LIMIT 1`,
-      )
-      .bind(accountId, h.security_id)
-      .first<{ id: string }>();
-
-    if (existing) {
-      await ledger
-        .prepare(
-          `UPDATE account_holdings SET
-             symbol                   = ?,
-             shares                   = ?,
-             institution_price_cents  = ?,
-             institution_value_cents  = ?,
-             last_synced_at           = ?,
-             updated_at               = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-           WHERE id = ?`,
-        )
-        .bind(symbol, h.quantity, priceCents, valueCents, now, existing.id)
-        .run();
+    const existingId = existingByKey.get(`${accountId}|${h.security_id}`);
+    if (existingId) {
+      writes.push(
+        ledger
+          .prepare(
+            `UPDATE account_holdings SET
+               symbol                   = ?,
+               shares                   = ?,
+               institution_price_cents  = ?,
+               institution_value_cents  = ?,
+               last_synced_at           = ?,
+               updated_at               = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+             WHERE id = ?`,
+          )
+          .bind(symbol, h.quantity, priceCents, valueCents, now, existingId),
+      );
       stats.updated++;
     } else {
-      // Get household_id for the new row (matches the manual-insert path).
-      const { householdId } = await import("@/lib/household").then((m) =>
-        m.getHouseholdKey(item.user_id, env),
+      // ON CONFLICT(account_id, symbol) still covers the rare ticker-rename
+      // edge where a symbol row exists with a different/null security_id.
+      writes.push(
+        ledger
+          .prepare(
+            `INSERT INTO account_holdings
+               (id, user_id, household_id, account_id, symbol, shares,
+                source, plaid_security_id,
+                institution_price_cents, institution_value_cents,
+                last_synced_at)
+             VALUES (?, ?, ?, ?, ?, ?, 'plaid', ?, ?, ?, ?)
+             ON CONFLICT(account_id, symbol) DO UPDATE SET
+               shares                   = excluded.shares,
+               source                   = 'plaid',
+               plaid_security_id        = excluded.plaid_security_id,
+               institution_price_cents  = excluded.institution_price_cents,
+               institution_value_cents  = excluded.institution_value_cents,
+               last_synced_at           = excluded.last_synced_at,
+               updated_at               = strftime('%Y-%m-%dT%H:%M:%fZ','now')`,
+          )
+          .bind(
+            crypto.randomUUID(),
+            item.user_id,
+            householdId,
+            accountId,
+            symbol,
+            h.quantity,
+            h.security_id,
+            priceCents,
+            valueCents,
+            now,
+          ),
       );
-      await ledger
-        .prepare(
-          `INSERT INTO account_holdings
-             (id, user_id, household_id, account_id, symbol, shares,
-              source, plaid_security_id,
-              institution_price_cents, institution_value_cents,
-              last_synced_at)
-           VALUES (?, ?, ?, ?, ?, ?, 'plaid', ?, ?, ?, ?)
-           ON CONFLICT(account_id, symbol) DO UPDATE SET
-             shares                   = excluded.shares,
-             source                   = 'plaid',
-             plaid_security_id        = excluded.plaid_security_id,
-             institution_price_cents  = excluded.institution_price_cents,
-             institution_value_cents  = excluded.institution_value_cents,
-             last_synced_at           = excluded.last_synced_at,
-             updated_at               = strftime('%Y-%m-%dT%H:%M:%fZ','now')`,
-        )
-        .bind(
-          crypto.randomUUID(),
-          item.user_id,
-          householdId,
-          accountId,
-          symbol,
-          h.quantity,
-          h.security_id,
-          priceCents,
-          valueCents,
-          now,
-        )
-        .run();
       stats.added++;
     }
   }
+  if (writes.length > 0) await ledger.batch(writes);
 
   // Stamp the item as synced so the admin dashboard reflects fresh data.
   await env.DB_CORE

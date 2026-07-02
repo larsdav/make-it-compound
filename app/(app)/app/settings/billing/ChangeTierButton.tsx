@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Button from "@/components/ui/Button";
+import { logClientError } from "@/lib/log-client";
 import {
   PRICE_MONTHLY_USD,
   PRICE_ANNUAL_USD,
@@ -29,6 +30,10 @@ export default function ChangeTierButton({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // Inline two-step confirm before an upgrade — it commits an immediate
+  // prorated charge on the spot (no checkout redirect to reconsider at).
+  // Downgrade doesn't need this: it never triggers an immediate charge.
+  const [confirming, setConfirming] = useState(false);
 
   const price =
     target === "plus"
@@ -40,6 +45,7 @@ export default function ChangeTierButton({
     setBusy(true);
     setError(null);
     setNotice(null);
+    setConfirming(false);
     try {
       const res = await fetch("/api/billing/change-plan", {
         method: "POST",
@@ -53,9 +59,18 @@ export default function ChangeTierButton({
       setNotice("Plan updated — it’ll refresh here in a few seconds.");
       setTimeout(() => window.location.reload(), 3000);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Tier change failed");
+      logClientError("billing.change_tier_failed", e, { module: "settings.billing" });
+      setError("We couldn't change your plan. Please try again.");
       setBusy(false);
     }
+  }
+
+  function onPrimaryClick() {
+    if (target === "plus") {
+      setConfirming(true);
+      return;
+    }
+    switchTier();
   }
 
   return (
@@ -71,20 +86,47 @@ export default function ChangeTierButton({
           everything except the Plus-only tools (Ask AI, investing projections, auto home valuation, tax export).
         </p>
       )}
-      <Button
-        type="button"
-        onClick={switchTier}
-        disabled={busy}
-        loading={busy}
-        variant={target === "plus" ? "primary" : "neutral"}
-        size="sm"
-      >
-        {busy
-          ? "Updating…"
-          : target === "plus"
-            ? `Upgrade to Plus · ${price}`
-            : `Switch to Base · ${price}`}
-      </Button>
+      {confirming ? (
+        <div className="flex flex-wrap items-center gap-3">
+          <p className="text-sm text-gray-600 dark:text-ink-50/80">
+            This charges {price} now, prorated for the rest of your billing period — confirm to continue.
+          </p>
+          <Button
+            type="button"
+            onClick={switchTier}
+            disabled={busy}
+            loading={busy}
+            variant="primary"
+            size="sm"
+          >
+            {busy ? "Updating…" : `Confirm upgrade · ${price}`}
+          </Button>
+          <Button
+            type="button"
+            onClick={() => setConfirming(false)}
+            disabled={busy}
+            variant="neutral"
+            size="sm"
+          >
+            Cancel
+          </Button>
+        </div>
+      ) : (
+        <Button
+          type="button"
+          onClick={onPrimaryClick}
+          disabled={busy}
+          loading={busy}
+          variant={target === "plus" ? "primary" : "neutral"}
+          size="sm"
+        >
+          {busy
+            ? "Updating…"
+            : target === "plus"
+              ? `Upgrade to Plus · ${price}`
+              : `Switch to Base · ${price}`}
+        </Button>
+      )}
       {notice && (
         <p className="mt-2 text-sm text-emerald-800 dark:text-emerald-400" role="status">{notice}</p>
       )}

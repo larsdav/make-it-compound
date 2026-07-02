@@ -14,14 +14,11 @@ import { toast } from "sonner";
 import type { GoalProposal } from "@/lib/coach/goal-proposals";
 import { acceptGoalProposal, declineGoalProposal } from "@/app/(app)/app/coach-goal-proposals.actions";
 import Button from "@/components/ui/Button";
+import { fmtCentsRound as fmt } from "@/lib/format";
 
 interface Props {
   initialProposals: GoalProposal[];
   coachName:        string | null;
-}
-
-function fmt(cents: number) {
-  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(cents / 100);
 }
 
 export default function CoachGoalProposalCard({ initialProposals, coachName }: Props) {

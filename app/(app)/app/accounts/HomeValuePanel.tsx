@@ -146,7 +146,7 @@ export default function HomeValuePanel({
           aria-label="Street address"
           autoComplete="address-line1"
         />
-        <div className="grid grid-cols-3 gap-2">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
           <Input value={addr.city} onChange={(e) => { setAddr((a) => ({ ...a, city: e.target.value })); setPreview(null); }} placeholder="City" aria-label="City" autoComplete="address-level2" />
           <StateSelect value={addr.state} onChange={(e) => { setAddr((a) => ({ ...a, state: e.target.value })); setPreview(null); }} aria-label="State" />
           <Input value={addr.postalCode} onChange={(e) => { setAddr((a) => ({ ...a, postalCode: e.target.value })); setPreview(null); }} placeholder="ZIP" aria-label="ZIP" autoComplete="postal-code" inputMode="numeric" />

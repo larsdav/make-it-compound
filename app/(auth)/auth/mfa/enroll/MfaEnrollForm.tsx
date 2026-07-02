@@ -229,7 +229,7 @@ export default function MfaEnrollForm({ next }: { next: string }) {
             <button
               type="button"
               onClick={() => setShowSecret(v => !v)}
-              className="text-xs text-brand-green font-semibold hover:text-brand-gold transition-colors"
+              className="text-xs text-brand-green font-semibold hover:text-brand-gold transition-colors py-2"
             >
               {showSecret ? "Hide" : "Can't scan? Enter the code manually"}
             </button>
@@ -263,7 +263,7 @@ export default function MfaEnrollForm({ next }: { next: string }) {
           onChange={e => setCode(e.target.value.replace(/\D/g, ""))}
           placeholder="000000"
           disabled={loading}
-          className="w-full px-4 py-3 rounded-xl border border-stone-200 text-brand-black placeholder:text-gray-300 text-2xl tracking-[0.5em] text-center font-mono focus:outline-none focus:ring-2 focus:ring-brand-green focus:border-transparent disabled:opacity-60"
+          className="w-full px-4 py-3 rounded-xl border border-stone-200 text-brand-black placeholder:text-gray-300 text-xl sm:text-2xl tracking-[0.35em] sm:tracking-[0.5em] text-center font-mono focus:outline-none focus:ring-2 focus:ring-brand-green focus:border-transparent disabled:opacity-60"
         />
       </div>
 

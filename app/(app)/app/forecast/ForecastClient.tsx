@@ -551,6 +551,9 @@ function PlannedItem({ row, tone, excluded, onToggle, onDelete }: {
   excluded: boolean; onToggle: () => void; onDelete: () => void;
 }) {
   const isIncome = tone === "income";
+  // Inline two-step confirm before removing a planned event — mirrors
+  // HouseholdMembersPanel's confirmLeave pattern.
+  const [confirming, setConfirming] = useState(false);
   return (
     <div className={`flex items-center gap-3 px-4 sm:px-5 py-2.5 ${excluded ? "opacity-40" : ""} bg-amber-50/40 dark:bg-amber-950/10 min-h-[44px]`}>
       <button
@@ -569,14 +572,33 @@ function PlannedItem({ row, tone, excluded, onToggle, onDelete }: {
       <span className={`text-sm shrink-0 ${isIncome ? "font-semibold text-emerald-600" : "font-medium text-gray-600 dark:text-ink-50/80"}`}>
         {isIncome ? "+" : ""}{fmt(row.cents)}
       </span>
-      <button
-        type="button"
-        onClick={onDelete}
-        className="text-xs text-gray-400 hover:text-rose-600 px-2 min-h-[32px]"
-        aria-label="Remove planned event"
-      >
-        ✕
-      </button>
+      {confirming ? (
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={onDelete}
+            className="text-xs font-semibold text-rose-600 hover:text-rose-700 px-1.5 min-h-[32px]"
+          >
+            Remove
+          </button>
+          <button
+            type="button"
+            onClick={() => setConfirming(false)}
+            className="text-xs text-gray-400 hover:text-brand-black dark:hover:text-ink-50 px-1.5 min-h-[32px]"
+          >
+            Cancel
+          </button>
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={() => setConfirming(true)}
+          className="text-xs text-gray-400 hover:text-rose-600 px-2 min-h-[32px]"
+          aria-label="Remove planned event"
+        >
+          ✕
+        </button>
+      )}
     </div>
   );
 }
@@ -723,6 +745,9 @@ function PlanEventModal({ onClose, existing, onDelete }: {
   const [occursOn, setOccursOn] = useState(() => new Date().toISOString().slice(0, 10));
   const [recurrence, setRecurrence] = useState<"none" | "monthly">("none");
   const [submitting, setSubmitting] = useState(false);
+  // Inline two-step confirm before removing an existing planned event —
+  // mirrors HouseholdMembersPanel's confirmLeave pattern.
+  const [confirmingDeleteId, setConfirmingDeleteId] = useState<string | null>(null);
   const trapRef = useFocusTrap(true, onClose);
 
   async function submit(e: React.FormEvent) {
@@ -866,14 +891,33 @@ function PlanEventModal({ onClose, existing, onDelete }: {
                       · {e.occursOn}{e.recurrence === "monthly" && " · monthly"}
                     </span>
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => onDelete(e.id)}
-                    className="text-xs text-gray-400 hover:text-rose-600 min-w-[44px] min-h-[32px]"
-                    aria-label={`Remove ${e.label}`}
-                  >
-                    ✕
-                  </button>
+                  {confirmingDeleteId === e.id ? (
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => { setConfirmingDeleteId(null); onDelete(e.id); }}
+                        className="text-xs font-semibold text-rose-600 hover:text-rose-700 min-h-[32px]"
+                      >
+                        Remove
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmingDeleteId(null)}
+                        className="text-xs text-gray-400 hover:text-brand-black dark:hover:text-ink-50 min-h-[32px]"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmingDeleteId(e.id)}
+                      className="text-xs text-gray-400 hover:text-rose-600 min-w-[44px] min-h-[32px]"
+                      aria-label={`Remove ${e.label}`}
+                    >
+                      ✕
+                    </button>
+                  )}
                 </div>
               ))}
             </div>

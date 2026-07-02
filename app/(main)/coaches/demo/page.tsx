@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import Heading from "@/components/ui/Heading";
+import { fmtCents as fmt, fmtCentsRound as fmtWhole } from "@/lib/format";
 
 export const metadata: Metadata = {
   title: "Live demo — a coach's client view | Compound for Coaches",
@@ -24,16 +25,12 @@ export const revalidate = 3600;
  * so the dark: variants the real components carry are omitted.
  */
 
-// Mirrors ClientView's fmt — full currency, 2 decimals (tables, budget, trend).
-function fmt(cents: number): string {
-  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
-}
-
-// Whole-dollar variant for the headline stat cards — the 5-up grid is too
-// narrow for cents at text-2xl, so they'd overflow the card.
-function fmtWhole(cents: number): string {
-  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(cents / 100);
-}
+// fmt mirrors ClientView's fmt — full currency, 2 decimals (tables, budget,
+// trend). fmtWhole is the whole-dollar variant for the headline stat cards —
+// the 5-up grid is too narrow for cents at text-2xl, so they'd overflow the
+// card. Both come from the shared lib/format.ts helper (a plain pure
+// function, not a backend dependency, so it doesn't break this page's
+// zero-auth self-containment).
 
 // ── Fixture data ──────────────────────────────────────────────────────────────
 
@@ -138,7 +135,7 @@ export default function CoachDemoPage() {
             </header>
 
             {/* Stat grid — mirrors ClientView */}
-            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4 mb-10">
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4 mb-10">
               <Stat label="Assets" value={fmtWhole(STATS.assetsCents)} />
               <Stat label="Debt" value={fmtWhole(STATS.debtCents)} />
               <Stat label="Income · Jun" value={fmtWhole(STATS.incomeCents)} />

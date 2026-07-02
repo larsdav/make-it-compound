@@ -5,9 +5,11 @@ import { PageHeaderSkeleton } from "../PageHeaderSkeleton";
 const STAGGER = 80;
 
 /**
- * Wireframe of /app/goals: PageHeader, then a "Savings Goals" section with a
- * 2-col grid of goal cards, then a "Debts" section with a list card of debt
- * rows (name + APR, progress bar, balance).
+ * Wireframe of /app/goals: PageHeader, then the optional MethodGoalCard
+ * tie-in (pay-yourself-first's built-in-first-goal callout or plan-ahead's
+ * sinking-funds cross-link — a short tinted card), a "Savings Goals" section
+ * with a 2-col grid of goal cards, then a "Debts" section with a list card
+ * of debt rows (name + APR, progress bar, balance).
  */
 export function GoalsSkeleton() {
   return (
@@ -16,6 +18,14 @@ export function GoalsSkeleton() {
       className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6"
     >
       <PageHeaderSkeleton titleWidth="w-36" />
+
+      {/* MethodGoalCard — method tie-in callout (renders for pay-yourself-first
+          / plan-ahead only on the real page; skeleton always shows the slot). */}
+      <div className="rounded-2xl border border-stone-200/70 dark:border-white/8 bg-white dark:bg-ink-800 p-5">
+        <Skeleton className="h-3 w-40 mb-2" rounded="sm" tone="subtle" />
+        <Skeleton className="h-3.5 w-full mb-1.5" rounded="sm" />
+        <Skeleton className="h-3.5 w-2/3" rounded="sm" />
+      </div>
 
       {/* Savings Goals section */}
       <div className="space-y-4">

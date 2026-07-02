@@ -277,6 +277,22 @@ async function handlePaymentSucceeded(subscriptionRefVal: string | null, periodE
     .run();
 
   await invalidateCacheBySubscriptionRef(env, subscriptionRefVal);
+
+  // If this ref is a COACH subscription, the coach flipping back to active
+  // (e.g. a past_due recovery) also restores every sponsored client's coverage,
+  // so bust their gate caches too — mirrors handlePaymentFailed (contract in
+  // lib/coach/sponsorship.ts: a coach-sub status change must bust client gates).
+  // For a consumer sub this lookup returns nothing and no-ops.
+  const coachRow = await env.DB_CORE
+    .prepare("SELECT coach_id FROM coach_subscriptions WHERE billing_subscription_ref = ? LIMIT 1")
+    .bind(subscriptionRefVal)
+    .first<{ coach_id: string }>();
+  if (coachRow?.coach_id) {
+    const { invalidateSponsoredClientGates } = await import("@/lib/coach/sponsorship");
+    await invalidateSponsoredClientGates(coachRow.coach_id).catch((err) =>
+      log.error("payment_succeeded_sponsor_invalidate_failed", { coachId: coachRow.coach_id, err }),
+    );
+  }
 }
 
 /**

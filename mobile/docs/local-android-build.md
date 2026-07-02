@@ -8,18 +8,24 @@ done locally.
 > `eas build --local` is **not** an option here — it only supports macOS/Linux
 > (Windows needs WSL2). So we drive Gradle directly.
 
-## Prerequisites (already set up on this machine)
+## Prerequisites
 
-- `android/` exists (Expo CNG prebuild output). It's **gitignored**
-  (`/mobile/android/` in the root `.gitignore`), so edits to it are ephemeral
-  and non-destructive to git — but a `expo prebuild --clean` wipes them.
+- `android/` — Expo CNG prebuild output (`npx expo prebuild --platform android
+  --no-install`), regenerated on demand. It's **gitignored**
+  (`/mobile/android/` in the root `.gitignore`), so edits to it are ephemeral —
+  a fresh prebuild wipes them and you must reapply the signing-config patch
+  below (gotcha 3).
 - `credentials/android/keystore.jks` + `credentials.json` — the **upload
-  keystore** EAS manages, exported locally. Passwords live in `credentials.json`.
-- `android/app/build.gradle` `release` signingConfig reads the keystore from
-  `MIC_UPLOAD_*` Gradle properties (already wired).
-- JDK 17 (`java -version`) and Android SDK (`ANDROID_HOME`) installed.
+  keystore** EAS manages. If not already present locally, get them with
+  `npx eas-cli credentials -p android` → production profile → Keystore →
+  **Download existing keystore** (never "generate new" — that orphans the
+  existing Play upload key). This is an interactive TUI; it can't be driven
+  headlessly/piped.
+- JDK 17 (`java -version`) and Android SDK (`ANDROID_HOME`) installed. If only
+  a newer JDK is available (e.g. JDK 25), see gotcha 4 — don't assume a newer
+  JDK works just because `gradlew --version` succeeds.
 
-## The three gotchas (why a naive `./gradlew bundleRelease` is wrong)
+## The gotchas (why a naive `./gradlew bundleRelease` is wrong)
 
 1. **`EXPO_PUBLIC_*` are inlined into the JS bundle at build time.** They live in
    the **EAS "production" environment** (Supabase URL/anon key, Sentry DSN), NOT
@@ -27,42 +33,99 @@ done locally.
    which would **disable MFA enforcement** (the gate is production-only) and could
    point at the wrong backend. → Pull prod vars from EAS and export them so they
    win over `.env` (`@expo/env` does not override values already in `process.env`).
-2. **`versionCode`.** `eas.json` uses `appVersionSource: "remote"` with
-   `autoIncrement`, so the EAS server owns the number. Local `android/app/build.gradle`
-   still says `versionCode 1` (prebuild placeholder). Play rejects a versionCode
-   ≤ the last upload. → Manually set `versionCode` to the next integer (check the
-   last remote value: a cloud build log line `Incrementing versionCode from N to
-   N+1`, or the Play Console). As of 2026-06-18 the next value was **32**.
-3. **Signing.** `release` is only signed when the `MIC_UPLOAD_*` properties are
-   passed; otherwise the AAB is unsigned/debug-signed and Play rejects it.
+   **`EXPO_PUBLIC_TURNSTILE_SITE_KEY` is a profile-level var in `eas.json`, not an
+   EAS-environment secret** — `env:pull` does NOT fetch it. Export it manually
+   (current value in `eas.json` → `build.production.env`) or the Metro guard in
+   `metro.config.cjs` aborts the bundle with "Refusing to bundle a production
+   build missing required env".
+2. **`versionCode`.** `eas.json`'s `cli.appVersionSource` is `"local"` (not
+   `"remote"`) — the source of truth is `app.json`'s `android.versionCode`,
+   which `expo prebuild` injects straight into `android/app/build.gradle`. In
+   practice this is already kept in lockstep with `ios.buildNumber` by the
+   local iOS build flow (see the root `mobile/CLAUDE.md`), so **no manual edit
+   is needed** — just confirm `app.json`'s `android.versionCode` is ahead of
+   the last Play upload before building.
+3. **Signing.** A fresh `expo prebuild` output does NOT have the `MIC_UPLOAD_*`
+   signing config wired — its generated `android/app/build.gradle` has
+   `release { signingConfig signingConfigs.debug }` (a stock CNG default), so
+   passing `-PMIC_UPLOAD_*` properties to `bundleRelease` silently does
+   nothing and the AAB comes out **debug-signed** (verify with `keytool
+   -printcert -jarfile app-release.aab` — if `Owner: CN=Android Debug`, it's
+   wrong; cross-check the SHA256 fingerprint against `keytool -list -v
+   -keystore credentials/android/keystore.jks` to confirm a match). Patch
+   `android/app/build.gradle` after every prebuild: add a `release` block
+   under `signingConfigs` that reads `MIC_UPLOAD_STORE_FILE` /
+   `MIC_UPLOAD_STORE_PASSWORD` / `MIC_UPLOAD_KEY_ALIAS` /
+   `MIC_UPLOAD_KEY_PASSWORD` project properties, and point `buildTypes.release`
+   at it instead of `signingConfigs.debug`.
+4. **JDK version.** Gradle 8.14.3's bundled Groovy can't compile the build
+   scripts on JDK 25 — `./gradlew --version` succeeds (misleadingly), but a
+   real build fails fast with `Unsupported class file major version 69`. Use
+   JDK 17 (or another Gradle-8.14-supported LTS). No system JDK 17 and no root
+   access? A portable, no-install Temurin JDK works fine — download+extract a
+   tarball (e.g. from `api.adoptium.net`) to any directory and point
+   `JAVA_HOME` at it; no `sudo`/package-manager install required.
+5. **Duplicate nested `react-native`.** The committed `package-lock.json` nests
+   a second `react-native@0.86.0` copy under
+   `node_modules/react-native/node_modules/react-native` (satisfying a peer
+   range pulled in by react-native's own dev-tooling deps). Nothing in the app
+   imports it, but Metro's codegen file-crawler scans it anyway and chokes on
+   a newer `*NativeComponent.js` (`VirtualView`'s `onModeChange` event) that
+   this project's older `@react-native/codegen` can't parse — bundling fails
+   with `SyntaxError: ... Unable to determine event arguments for
+   "onModeChange"`. Fixed permanently in `metro.config.cjs` via a
+   `resolver.blockList` entry scoped to exactly that nested path (narrow, so
+   it doesn't also block the sibling nested `@react-native/virtualized-lists`,
+   which `react-native/Libraries/Lists/SectionList.js` genuinely needs).
 
 ## Steps
 
 ```bash
-cd /c/make-it-compound/mobile
+cd mobile
+
+# 0. Prebuild native android/ if it doesn't exist yet.
+npx expo prebuild --platform android --no-install
 
 # 1. Pull the production EXPO_PUBLIC_* vars from EAS (Supabase + Sentry DSN).
 #    (SENTRY_AUTH_TOKEN stays server-only — only affects sourcemap upload.)
 npx eas-cli env:pull --environment production --path ./.env.eas-prod --non-interactive
 
-# 2. Bump versionCode in android/app/build.gradle (defaultConfig) to the next
-#    integer ahead of the last Play upload (e.g. 32). versionName stays 1.0.0.
+# 2. Confirm app.json's android.versionCode is ahead of the last Play upload
+#    (appVersionSource is "local" — prebuild already injected it into
+#    android/app/build.gradle; no manual edit needed, see gotcha 2 above).
+
+# 2b. Patch android/app/build.gradle's signingConfigs (gotcha 3 — a fresh
+#     prebuild does NOT wire this up): add, alongside the existing `debug {}`
+#     block inside `signingConfigs { }`:
+#       release {
+#           if (project.hasProperty('MIC_UPLOAD_STORE_FILE')) {
+#               storeFile file(MIC_UPLOAD_STORE_FILE)
+#               storePassword MIC_UPLOAD_STORE_PASSWORD
+#               keyAlias MIC_UPLOAD_KEY_ALIAS
+#               keyPassword MIC_UPLOAD_KEY_PASSWORD
+#           }
+#       }
+#     and change buildTypes.release's `signingConfig signingConfigs.debug` to:
+#       signingConfig project.hasProperty('MIC_UPLOAD_STORE_FILE') ? signingConfigs.release : signingConfigs.debug
 
 # 3. Build the signed AAB with prod env + keystore. .env.eas-prod gives the
-#    EAS secrets; the two exports cover the eas.json profile-level vars that
-#    aren't in the EAS environment.
+#    EAS secrets; the exports cover the eas.json profile-level vars that
+#    aren't in the EAS environment (EXPO_PUBLIC_TURNSTILE_SITE_KEY is NOT an
+#    EAS secret — see gotcha 1 — pull its current value from eas.json).
 set -a; . ./.env.eas-prod; set +a
 export EXPO_PUBLIC_ENV=production
 export EXPO_PUBLIC_API_URL=https://makeitcompound.com
+export EXPO_PUBLIC_TURNSTILE_SITE_KEY="0x4AAAAAADP_eYkQBV_NnLWY"
 # Disable Sentry sourcemap auto-upload — it needs SENTRY_AUTH_TOKEN + --org,
 # which are server-only (EAS secret). Without this the build fails on
 # ":app:createBundleRelease...SentryUpload" with "An organization ID or slug
 # is required". The app still reports errors; only sourcemap symbolication is
 # skipped (fine for a test build).
 export SENTRY_DISABLE_AUTO_UPLOAD=true
+# JAVA_HOME must point at a JDK 17 (see gotcha 4) and ANDROID_HOME at the SDK.
 cd android
 ./gradlew :app:bundleRelease \
-  -PMIC_UPLOAD_STORE_FILE=C:/make-it-compound/mobile/credentials/android/keystore.jks \
+  -PMIC_UPLOAD_STORE_FILE=/absolute/path/to/mobile/credentials/android/keystore.jks \
   -PMIC_UPLOAD_STORE_PASSWORD=<credentials.json keystorePassword> \
   -PMIC_UPLOAD_KEY_ALIAS=<credentials.json keyAlias> \
   -PMIC_UPLOAD_KEY_PASSWORD=<credentials.json keyPassword>
@@ -71,24 +134,30 @@ cd android
 The passwords/alias are in `mobile/credentials.json` (do not hardcode them into
 any tracked file). For an APK instead of an AAB use `:app:assembleRelease`.
 
+**Verify the signature before uploading** — don't trust a green `BUILD
+SUCCESSFUL` alone (gotcha 3 fails silently):
+
+```bash
+keytool -printcert -jarfile android/app/build/outputs/bundle/release/app-release.aab
+keytool -list -v -keystore credentials/android/keystore.jks -storepass <keystorePassword> -alias <keyAlias>
+# The two SHA256 fingerprints must match, and the printcert Owner must NOT be "CN=Android Debug".
+```
+
 ## Output
 
 `android/app/build/outputs/bundle/release/app-release.aab` — upload this to the
-Play Console (internal/alpha testing track). Confirm the embedded versionCode
-matches what you set (`bundletool` or the Play Console shows it).
+Play Console (internal/alpha testing track).
 
 ## Cleanup
 
 - `rm mobile/.env.eas-prod` after the build — it contains the prod anon key
   (gitignored, but don't leave it lying around).
-- The `versionCode` edit and any `android/` changes are gitignored; a future
-  `expo prebuild --clean` regenerates them (you'll re-apply the versionCode bump).
+- Any `android/` changes (incl. the signing-config patch) are gitignored; a
+  future `expo prebuild --clean` regenerates the folder and you'll re-apply
+  the patch in step 2b.
 
 ## Notes / caveats
 
-- A new `versionCode` here is independent of EAS's remote counter. Keep them from
-  colliding: if you later resume cloud builds, the remote counter (32 → 33…)
-  should stay ahead of whatever you uploaded manually.
 - Because this is a real production bundle, **MFA is enforced** (`EXPO_PUBLIC_ENV=
   production`) — testers will be required to set up/enter TOTP. That's intended.
 - First Gradle build is slow (Hermes + native compile, ~10–20 min). Subsequent

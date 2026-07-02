@@ -50,6 +50,12 @@ export async function dbApplyRoundupToGoal(
 
 /**
  * Insert a new goal. Returns the generated UUID.
+ *
+ * Single writer for both the web Server Action and the REST mirror. `emoji`,
+ * `color`, and `isFamilyVisible` are optional and default to the schema
+ * defaults (0017_goals_visual_family_coach_extras: emoji NULL, color '#10B981',
+ * is_family_visible 0) so a caller that doesn't collect them (the web form)
+ * behaves exactly as the old column-omitting INSERT did.
  */
 export async function dbCreateGoal(
   db: D1Queryable,
@@ -63,15 +69,18 @@ export async function dbCreateGoal(
     targetDate: string | null;
     accountId: string | null;
     startingBalanceCents?: number | null;
+    emoji?: string | null;
+    color?: string;
+    isFamilyVisible?: boolean;
   },
 ): Promise<string> {
   const id = crypto.randomUUID();
   await db
     .prepare(
-      `INSERT INTO goals (id, user_id, household_id, name, type, target_amount_cents,
-                          current_amount_cents, target_date, account_id, status,
-                          starting_balance_cents)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)`,
+      `INSERT INTO goals (id, user_id, household_id, name, type, emoji, color,
+                          target_amount_cents, current_amount_cents, target_date,
+                          is_family_visible, account_id, status, starting_balance_cents)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)`,
     )
     .bind(
       id,
@@ -79,9 +88,12 @@ export async function dbCreateGoal(
       householdId,
       data.name,
       data.type,
+      data.emoji ?? null,
+      data.color ?? "#10B981",
       data.targetAmountCents,
       data.currentAmountCents,
       data.targetDate,
+      data.isFamilyVisible ? 1 : 0,
       data.accountId,
       data.startingBalanceCents ?? null,
     )

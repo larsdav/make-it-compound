@@ -321,7 +321,7 @@ export default function DebtPayoffCalculator() {
                 </button>
               </div>
 
-              <div className="grid grid-cols-3 gap-3 md:contents">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 md:contents">
                 <InputField label="Balance" prefix="$" value={debt.balance} placeholder="0" onChange={v => updateDebt(debt.id, 'balance', v)} />
                 <InputField label="APR (%)" suffix="%" value={debt.apr} placeholder="0.00" onChange={v => updateDebt(debt.id, 'apr', v)} />
                 <InputField label="Min. Payment" prefix="$" value={debt.minPayment} placeholder="0" onChange={v => updateDebt(debt.id, 'minPayment', v)} />

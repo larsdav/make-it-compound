@@ -141,7 +141,7 @@ export default function AddHomeForm({
             maxLength={200}
             autoComplete="address-line1"
           />
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
             <Input label="City" value={addr.city} onChange={(e) => { setAddr((a) => ({ ...a, city: e.target.value })); setPreview(null); }} placeholder="City" maxLength={100} autoComplete="address-level2" />
             <StateSelect label="State" value={addr.state} onChange={(e) => { setAddr((a) => ({ ...a, state: e.target.value })); setPreview(null); }} />
             <Input label="ZIP" value={addr.postalCode} onChange={(e) => { setAddr((a) => ({ ...a, postalCode: e.target.value })); setPreview(null); }} placeholder="78701" maxLength={20} autoComplete="postal-code" inputMode="numeric" />

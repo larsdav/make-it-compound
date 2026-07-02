@@ -110,9 +110,18 @@ export async function completePostAuth(
       // the user doesn't already have by name. Catches users who landed here
       // before the default-seed shipped.
       const { seedDefaultCategories } = await import("@/lib/onboarding/default-categories");
-      await seedDefaultCategories(user.id, env.DB_CORE).catch((err) => {
+      const seedResult = await seedDefaultCategories(user.id, env.DB_CORE).catch((err) => {
         log.error("seedDefaultCategories_failed", { userId: user.id, err });
+        return { inserted: 0 };
       });
+      // A pre-seed request may have cached an empty/partial category list; a
+      // real seed (inserted > 0) must bust it (categories-cache.ts contract).
+      if (seedResult.inserted > 0) {
+        const { invalidateCategoriesForUser } = await import("@/lib/categories-cache");
+        await invalidateCategoriesForUser(user.id, env).catch((err) => {
+          log.error("seed_categories_invalidate_failed", { userId: user.id, err });
+        });
+      }
 
       // Seed the default merchant-rule list AFTER categories so the rules
       // can reference category ids by name. Lets Plaid sync auto-categorize

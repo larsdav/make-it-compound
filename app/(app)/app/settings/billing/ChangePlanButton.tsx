@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Button from "@/components/ui/Button";
+import { logClientError } from "@/lib/log-client";
 import { PRICE_ANNUAL_SAVINGS_PCT } from "@/app/(main)/_home/pricing-constants";
 
 /**
@@ -42,7 +43,8 @@ export default function ChangePlanButton({ currentPlan }: { currentPlan: "monthl
       setNotice("Plan change submitted — it’ll update here in a few seconds.");
       setTimeout(() => window.location.reload(), 3000);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Plan change failed");
+      logClientError("billing.change_plan_failed", e, { module: "settings.billing" });
+      setError("We couldn't change your plan. Please try again.");
       setBusy(false);
     }
   }

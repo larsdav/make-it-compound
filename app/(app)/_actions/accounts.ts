@@ -9,6 +9,7 @@ import { toUserMessage } from "@/lib/errors";
 import { requireRequestUser } from "@/lib/auth/request-user";
 import { getHouseholdKey } from "@/lib/household";
 import { invalidateAccountsForUser } from "@/lib/accounts-cache";
+import { invalidateRecurringCaches } from "@/lib/recurring";
 import { encryptHomeValueAddress } from "@/lib/encryption";
 import { uuid as uuidSchema } from "@/schemas/primitives";
 import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
@@ -261,6 +262,9 @@ export async function deleteAccount(id: string) {
     metadata:     account ? { name: account.name, type: account.type, subtype: account.subtype } : undefined,
   });
   await invalidateAccountsForUser(user.id, env);
+  // Deleting the account purged its transactions from the ledger, so the
+  // dashboard-agg (6h) + wealth (1h) caches would otherwise keep counting them.
+  await invalidateRecurringCaches(user.id, env);
   await flushBookmark(core);
   revalidatePath("/app/accounts");
   return {};

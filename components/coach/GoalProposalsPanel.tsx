@@ -17,15 +17,12 @@ import { proposeGoal, withdrawGoalProposal } from "@/app/(coach)/coach/clients/[
 import Input from "@/components/ui/Input";
 import Textarea from "@/components/ui/Textarea";
 import Button from "@/components/ui/Button";
+import { fmtCentsRound as fmt } from "@/lib/format";
 
 interface Props {
   customerId:       string;
   initialProposals: GoalProposal[];
   readOnly?:        boolean;       // true for admin bypass
-}
-
-function fmt(cents: number) {
-  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(cents / 100);
 }
 
 const STATUS_STYLE: Record<GoalProposal["status"], string> = {

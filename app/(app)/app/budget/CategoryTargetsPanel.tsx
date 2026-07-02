@@ -16,6 +16,7 @@ import Button from "@/components/ui/Button";
 import MoneyInput from "@/components/ui/MoneyInput";
 import Card from "@/components/ui/Card";
 import ProgressBar from "@/components/ui/ProgressBar";
+import { fmtCentsRound as fmt } from "@/lib/format";
 
 export interface TargetItem {
   categoryId:        string;
@@ -32,10 +33,6 @@ export interface TargetItem {
 interface Props {
   items: TargetItem[];
   availableCategories: { id: string; name: string; icon: string | null }[];
-}
-
-function fmt(cents: number) {
-  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(cents / 100);
 }
 
 function fmtDate(iso: string) {

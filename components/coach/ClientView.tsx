@@ -14,6 +14,7 @@ import Card from "@/components/ui/Card";
 import ProgressBar from "@/components/ui/ProgressBar";
 import Stat from "@/components/ui/Stat";
 import EmptyState from "@/components/ui/EmptyState";
+import { fmtCents as fmt, fmtCentsRound as fmtWhole } from "@/lib/format";
 
 /**
  * Read-only client view shared by:
@@ -38,16 +39,10 @@ export interface ClientViewProps {
   discussionPoints?: DiscussionPointResponse[];
 }
 
-function fmt(cents: number) {
-  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
-}
-
-// Whole-dollar variant for the headline stat cards. The 5-up grid is too
-// narrow for cents at text-2xl, so balances in the thousands overflow the
-// card. Tables/goals/budget below keep full precision (they have room).
-function fmtWhole(cents: number) {
-  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(cents / 100);
-}
+// Whole-dollar variant (fmtWhole) is used for the headline stat cards. The
+// 5-up grid is too narrow for cents at text-2xl, so balances in the
+// thousands overflow the card. Tables/goals/budget below keep full
+// precision (fmt) — they have room.
 
 interface AccountRow {
   id: string;

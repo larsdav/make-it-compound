@@ -6,6 +6,7 @@ import { auditAction } from "@/lib/audit";
 import { rateLimit } from "@/lib/rate-limit";
 import { unauthorized, badRequest as apiBadRequest, rateLimited, serverError } from "@/lib/api-error";
 import { logger } from "@/lib/log";
+import { invalidateCoachDirectoryCache } from "@/lib/coach/directory-cache";
 import { r2Url } from "@/lib/r2-public-url";
 
 const log = logger.child({ module: "api.coach.avatar" });
@@ -116,6 +117,9 @@ export async function POST(request: NextRequest) {
 
   revalidatePath("/coach/settings");
   revalidatePath("/app/find-a-coach");
+  // avatar_r2_key is part of the KV-cached directory payload — revalidatePath
+  // only busts Next's render cache, not the ~10min KV directory entries.
+  await invalidateCoachDirectoryCache(env);
 
   return NextResponse.json({ url: r2Url(newKey), key: newKey });
 }
@@ -148,6 +152,8 @@ export async function DELETE() {
 
   revalidatePath("/coach/settings");
   revalidatePath("/app/find-a-coach");
+  // Bust the KV directory cache too (revalidatePath is render-cache only).
+  await invalidateCoachDirectoryCache(env);
 
   return NextResponse.json({ ok: true });
 }

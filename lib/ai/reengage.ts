@@ -94,18 +94,26 @@ async function snapshot(userId: string, env: CompoundEnv): Promise<UserSnapshot>
                 GROUP BY category_id`)
       .bind(...budgetSc.binds, monthStart)
       .all<{ category_id: string; amount_cents: number }>();
+    const budgetRows = budgets.results ?? [];
     let overCount = 0;
-    for (const b of budgets.results ?? []) {
-      const spent = await ledgerForUser(userId, env)
+    if (budgetRows.length > 0) {
+      // One grouped query for every category's month spend, then compare in
+      // memory — replaces the per-budget-category spend query (the old N+1).
+      const spendRes = await ledgerForUser(userId, env)
         .prepare(
-          `SELECT COALESCE(SUM(amount_cents), 0) AS spent
+          `SELECT category_id, COALESCE(SUM(amount_cents), 0) AS spent
            FROM transactions
-           WHERE ${txnSc.whereClause} AND category_id = ? AND date >= ? AND date <= ?
-             AND amount_cents > 0${xSc.sql}`,
+           WHERE ${txnSc.whereClause} AND date >= ? AND date <= ?
+             AND amount_cents > 0${xSc.sql}
+           GROUP BY category_id`,
         )
-        .bind(...txnSc.binds, b.category_id, monthStart, monthEnd, ...xSc.binds)
-        .first<{ spent: number }>();
-      if ((spent?.spent ?? 0) > b.amount_cents) overCount++;
+        .bind(...txnSc.binds, monthStart, monthEnd, ...xSc.binds)
+        .all<{ category_id: string; spent: number }>();
+      const spentByCat = new Map<string, number>();
+      for (const r of spendRes.results ?? []) spentByCat.set(r.category_id, r.spent);
+      for (const b of budgetRows) {
+        if ((spentByCat.get(b.category_id) ?? 0) > b.amount_cents) overCount++;
+      }
     }
 
     return {

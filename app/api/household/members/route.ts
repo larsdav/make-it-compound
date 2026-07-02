@@ -3,6 +3,7 @@ import { z } from "zod";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { apiError } from "@/lib/api-error";
+import { validateBody } from "@/lib/validate";
 import { getUserHousehold, removeHouseholdMember } from "@/lib/household";
 import { auditAction } from "@/lib/audit";
 
@@ -13,12 +14,9 @@ export async function DELETE(request: NextRequest): Promise<Response> {
   const user = await getApiUser();
   if (!user) return apiError(401, "Unauthorized");
 
-  let body: z.infer<typeof removeSchema>;
-  try {
-    body = removeSchema.parse(await request.json());
-  } catch {
-    return apiError(400, "Invalid request body");
-  }
+  const parsed = await validateBody(request, removeSchema);
+  if (!parsed.ok) return parsed.response;
+  const body = parsed.data;
 
   const env = await getEnvAsync();
 

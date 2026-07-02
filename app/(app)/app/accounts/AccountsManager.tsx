@@ -355,7 +355,7 @@ function AccountForm({
             form={formId}
             hint="Used for automatic valuation when you turn it on; safe to leave blank."
           />
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
             <Input id={`${formId}-address-city`} label="City" name="address_city" type="text" autoComplete="address-level2" defaultValue={addr?.city ?? ""} placeholder="City" maxLength={100} form={formId} />
             <StateSelect id={`${formId}-address-state`} label="State" name="address_state" defaultValue={addr?.state ?? ""} form={formId} />
             <Input id={`${formId}-address-zip`} label="ZIP" name="address_zip" type="text" autoComplete="postal-code" inputMode="numeric" defaultValue={addr?.postalCode ?? ""} placeholder="78701" maxLength={20} form={formId} />
@@ -607,7 +607,8 @@ export default function AccountsManager({
       const res = await fetch(`/api/plaid/items/${itemId}/disconnect`, { method: "POST" });
       const json = await res.json() as { ok?: boolean; error?: string; note?: string; accounts?: ManagedRemovedAccount[] };
       if (!res.ok || !json.ok) {
-        toast.error(json.error ?? "Could not disconnect");
+        if (json.error) logClientError("accounts.disconnect_failed", new Error(json.error), { module: "accounts.manager" });
+        toast.error("Could not disconnect");
         return;
       }
       toast.success(json.note ?? `${institution} disconnected.`);
@@ -1043,7 +1044,7 @@ export default function AccountsManager({
                                 <button
                                   onClick={() => { setRenameId(a.id); setRenameValue(a.name); }}
                                   disabled={deletingId === a.id}
-                                  className="p-1 text-gray-500 dark:text-ink-50/65 hover:text-brand-green rounded opacity-0 group-hover:opacity-100 focus:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity disabled:opacity-30"
+                                  className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center text-gray-500 dark:text-ink-50/65 hover:text-brand-green rounded opacity-0 group-hover:opacity-100 focus:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity disabled:opacity-30"
                                   aria-label={`Rename ${a.name}`}
                                   title="Rename"
                                 >

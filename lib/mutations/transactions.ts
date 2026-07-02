@@ -21,6 +21,47 @@
 import type { D1Queryable } from "@/lib/db/server-session";
 
 /**
+ * Insert a manual transaction (pending = 0, is_manual = 1). Returns the
+ * generated UUID. Single writer for both the web Server Action and the REST
+ * mirror — `merchant_name` is stored as the entered name, matching both. The
+ * caller owns validation, category resolution, cache invalidation, and audit.
+ */
+export async function dbCreateManualTransaction(
+  db: D1Queryable,
+  data: {
+    userId: string;
+    date: string;
+    name: string;
+    amountCents: number;
+    categoryId: string | null;
+    accountId: string;
+    notes: string | null;
+  },
+): Promise<string> {
+  const id = crypto.randomUUID();
+  await db
+    .prepare(
+      `INSERT INTO transactions
+         (id, user_id, date, name, merchant_name, amount_cents,
+          category_id, account_id, notes, pending, is_manual)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 1)`,
+    )
+    .bind(
+      id,
+      data.userId,
+      data.date,
+      data.name,
+      data.name,
+      data.amountCents,
+      data.categoryId,
+      data.accountId,
+      data.notes,
+    )
+    .run();
+  return id;
+}
+
+/**
  * Bulk-categorize a set of transactions (by ID list).
  * Scoped to a WHERE clause so household members can categorize each other's rows.
  *

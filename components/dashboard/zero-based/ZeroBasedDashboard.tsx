@@ -435,7 +435,7 @@ export default function ZeroBasedDashboard({ canEdit = false }: { canEdit?: bool
                             onClick={() => void moveRow(c, -1)}
                             disabled={busy || idx === 0}
                             aria-label={`Move ${c.name} up`}
-                            className="text-gray-300 hover:text-gray-500 disabled:opacity-30 text-[10px] leading-3 px-1"
+                            className="min-w-[44px] min-h-[22px] inline-flex items-center justify-center text-gray-300 hover:text-gray-500 disabled:opacity-30 text-[10px] leading-3"
                           >
                             ▲
                           </button>
@@ -444,7 +444,7 @@ export default function ZeroBasedDashboard({ canEdit = false }: { canEdit?: bool
                             onClick={() => void moveRow(c, 1)}
                             disabled={busy || idx === cats.length - 1}
                             aria-label={`Move ${c.name} down`}
-                            className="text-gray-300 hover:text-gray-500 disabled:opacity-30 text-[10px] leading-3 px-1"
+                            className="min-w-[44px] min-h-[22px] inline-flex items-center justify-center text-gray-300 hover:text-gray-500 disabled:opacity-30 text-[10px] leading-3"
                           >
                             ▼
                           </button>

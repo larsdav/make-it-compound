@@ -1347,6 +1347,11 @@ export const api = {
     /** Regenerate recovery codes (step-up gated; returns codes ONCE). */
     regenerateRecoveryCodes: () =>
       request<{ codes: string[] }>("/api/auth/recovery-codes", { method: "POST", body: {} }),
+    /** Remove the caller's verified TOTP factor(s). Step-up gated server-side
+     *  (never call supabase.auth.mfa.unenroll directly — that skips the gate).
+     *  Stable codes: step_up_required | mfa_not_enrolled. */
+    unenrollMfa: () =>
+      request<{ ok: boolean }>("/api/auth/mfa/unenroll", { method: "POST", body: {} }),
   },
 
   sessions: {

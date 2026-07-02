@@ -32,27 +32,96 @@ export async function dbUpsertBudget(
 }
 
 /**
- * Batch upsert for multiple budget rows (same simple ON CONFLICT logic as dbUpsertBudget).
- * More efficient than calling dbUpsertBudget in a loop for the API batch path.
+ * Household-aware batch upsert for multiple budget rows. THE single writer for
+ * both the web Server Action and the REST/mobile mirror — previously the
+ * household dedup lived only in the action's inline loop while the REST route
+ * inlined a household-UNAWARE `ON CONFLICT(user_id, …)` batch, so a partner
+ * saving from mobile created shadow `household_id IS NULL` rows that never
+ * merged into the one shared household budget.
+ *
+ * Solo users take the simple ON CONFLICT path. Household users:
+ *  - one pre-fetch query resolves existing rows for the affected months
+ *    (matching either this household OR a legacy member-owned orphan row where
+ *    household_id IS NULL) — replacing the old per-item SELECT (the N+1),
+ *  - then a single db.batch() does the update/insert per item, stamping
+ *    household_id so partner edits converge on the shared row.
+ *
+ * `householdUserIds` is resolved by the caller (all member ids for a household,
+ * or [userId] for a solo user). Validation/audit/cache-invalidation stay in the
+ * caller.
  */
 export async function dbUpsertBudgets(
   db: D1Queryable,
-  userId: string,
-  items: Array<{ categoryId: string; month: string; amountCents: number }>,
+  params: {
+    userId: string;
+    householdId: string | null;
+    householdUserIds: string[];
+    items: Array<{ categoryId: string; month: string; amountCents: number }>;
+  },
 ): Promise<void> {
+  const { userId, householdId, items } = params;
   if (items.length === 0) return;
+
+  // Solo user — no household merge needed.
+  if (!householdId) {
+    await db.batch(
+      items.map((i) =>
+        db
+          .prepare(
+            `INSERT INTO budgets (id, user_id, category_id, month, amount_cents)
+             VALUES (?, ?, ?, ?, ?)
+             ON CONFLICT(user_id, category_id, month) DO UPDATE SET
+               amount_cents = excluded.amount_cents,
+               updated_at   = strftime('%Y-%m-%dT%H:%M:%fZ','now')`,
+          )
+          .bind(crypto.randomUUID(), userId, i.categoryId, i.month, i.amountCents),
+      ),
+    );
+    return;
+  }
+
+  const members = params.householdUserIds.length > 0 ? params.householdUserIds : [userId];
+  const months = [...new Set(items.map((i) => i.month))];
+  const monthsPh = months.map(() => "?").join(",");
+  const membersPh = members.map(() => "?").join(",");
+
+  // ORDER BY household_id DESC — SQLite sorts NULLs last in DESC, so a real
+  // household row wins over a legacy member-owned orphan for the same key.
+  const { results } = await db
+    .prepare(
+      `SELECT id, category_id, month FROM budgets
+       WHERE month IN (${monthsPh})
+         AND (household_id = ? OR (household_id IS NULL AND user_id IN (${membersPh})))
+       ORDER BY household_id DESC`,
+    )
+    .bind(...months, householdId, ...members)
+    .all<{ id: string; category_id: string; month: string }>();
+
+  const existingByKey = new Map<string, string>();
+  for (const r of results ?? []) {
+    const key = `${r.category_id}|${r.month}`;
+    if (!existingByKey.has(key)) existingByKey.set(key, r.id); // first (preferred) wins
+  }
+
   await db.batch(
-    items.map((i) =>
-      db
+    items.map((i) => {
+      const existingId = existingByKey.get(`${i.categoryId}|${i.month}`);
+      if (existingId) {
+        return db
+          .prepare(
+            `UPDATE budgets SET amount_cents = ?, household_id = ?,
+               updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+             WHERE id = ?`,
+          )
+          .bind(i.amountCents, householdId, existingId);
+      }
+      return db
         .prepare(
-          `INSERT INTO budgets (id, user_id, category_id, month, amount_cents)
-           VALUES (?, ?, ?, ?, ?)
-           ON CONFLICT(user_id, category_id, month) DO UPDATE SET
-             amount_cents = excluded.amount_cents,
-             updated_at   = strftime('%Y-%m-%dT%H:%M:%fZ','now')`,
+          `INSERT INTO budgets (id, user_id, household_id, category_id, month, amount_cents)
+           VALUES (?, ?, ?, ?, ?, ?)`,
         )
-        .bind(crypto.randomUUID(), userId, i.categoryId, i.month, i.amountCents),
-    ),
+        .bind(crypto.randomUUID(), userId, householdId, i.categoryId, i.month, i.amountCents);
+    }),
   );
 }
 

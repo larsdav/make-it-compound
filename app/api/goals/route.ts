@@ -17,6 +17,7 @@ import { logger } from "@/lib/log";
 const log = logger.child({ module: "api.goals" });
 import { auditAction } from "@/lib/audit";
 import { goalCreateSchema } from "@/schemas/domain/goals";
+import { dbCreateGoal } from "@/lib/mutations";
 import { projectGoal, resolveGoalCurrentCents } from "@/lib/goals";
 import { track } from "@/lib/analytics/track";
 import { getHouseholdKey, getHouseholdReadScope, householdScopeSql, sharedResourceWhere } from "@/lib/household";
@@ -129,7 +130,6 @@ export async function POST(req: NextRequest) {
 
   const env  = await getEnvAsync();
   const core = openWriteSession(env.DB_CORE);
-  const id   = crypto.randomUUID();
   const d    = body.data;
   const { householdId } = await getHouseholdKey(user.id, env);
 
@@ -162,20 +162,18 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  await core
-    .prepare(
-      `INSERT INTO goals (id, user_id, household_id, name, type, emoji, color,
-                          target_amount_cents, current_amount_cents,
-                          target_date, is_family_visible, status,
-                          account_id, starting_balance_cents)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 'active', ?, ?)`,
-    )
-    .bind(
-      id, user.id, householdId, d.title, d.type, d.emoji ?? null, d.color,
-      d.targetAmount, d.targetDate ?? null, d.isFamilyVisible ? 1 : 0,
-      accountId, startingBalanceCents,
-    )
-    .run();
+  const id = await dbCreateGoal(core, user.id, householdId, {
+    name:               d.title,
+    type:               d.type,
+    targetAmountCents:  d.targetAmount,
+    currentAmountCents: 0,
+    targetDate:         d.targetDate ?? null,
+    accountId,
+    startingBalanceCents,
+    emoji:              d.emoji ?? null,
+    color:              d.color,
+    isFamilyVisible:    d.isFamilyVisible,
+  });
 
   void auditAction({
     userId:       user.id,

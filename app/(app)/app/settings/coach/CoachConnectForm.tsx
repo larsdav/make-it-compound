@@ -32,8 +32,7 @@ export default function CoachConnectForm() {
         }),
       });
       if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        setError((data as { error?: string }).error ?? "Could not connect.");
+        setError("Could not connect.");
         setBusy(false);
         return;
       }

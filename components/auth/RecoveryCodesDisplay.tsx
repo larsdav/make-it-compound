@@ -86,7 +86,7 @@ export default function RecoveryCodesDisplay({
         </p>
 
         <div className="bg-stone-50 border border-stone-200 rounded-2xl p-5">
-          <ul className="grid grid-cols-2 gap-x-6 gap-y-2 font-mono text-base text-brand-black">
+          <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2 font-mono text-sm sm:text-base text-brand-black">
             {codes.map((code, i) => (
               <li key={i} className="select-all">
                 <span className="text-gray-400 text-sm mr-2 select-none">{String(i + 1).padStart(2, "0")}.</span>
@@ -101,21 +101,21 @@ export default function RecoveryCodesDisplay({
         <button
           type="button"
           onClick={handleCopy}
-          className="flex-1 min-w-[120px] px-4 py-2.5 rounded-xl border border-stone-200 text-sm font-semibold text-gray-700 hover:bg-stone-50 transition-colors"
+          className="flex-1 min-w-[120px] px-4 py-3 rounded-xl border border-stone-200 text-sm font-semibold text-gray-700 hover:bg-stone-50 transition-colors"
         >
           {copied ? "Copied!" : "Copy to clipboard"}
         </button>
         <button
           type="button"
           onClick={handleDownload}
-          className="flex-1 min-w-[120px] px-4 py-2.5 rounded-xl border border-stone-200 text-sm font-semibold text-gray-700 hover:bg-stone-50 transition-colors"
+          className="flex-1 min-w-[120px] px-4 py-3 rounded-xl border border-stone-200 text-sm font-semibold text-gray-700 hover:bg-stone-50 transition-colors"
         >
           Download .txt
         </button>
         <button
           type="button"
           onClick={handlePrint}
-          className="flex-1 min-w-[120px] px-4 py-2.5 rounded-xl border border-stone-200 text-sm font-semibold text-gray-700 hover:bg-stone-50 transition-colors"
+          className="flex-1 min-w-[120px] px-4 py-3 rounded-xl border border-stone-200 text-sm font-semibold text-gray-700 hover:bg-stone-50 transition-colors"
         >
           Print
         </button>

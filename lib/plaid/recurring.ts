@@ -344,7 +344,11 @@ export async function syncRecurringStreams(
   const isBaselineSync = existingStreamIds.size === 0;
   const newlyDetected: { label: string; cents: number; frequency: string; streamId: string }[] = [];
 
-  // 5. Upsert inflow + outflow streams
+  // 5. Upsert inflow + outflow streams. Collect all upserts into ONE batch and
+  // run the (independent) per-stream categorization in parallel afterward —
+  // was 2 serialized round trips per stream (≈2N for a 20-60 stream user).
+  const streamWrites: D1PreparedStatement[] = [];
+  const categorizeCalls: Array<() => Promise<unknown>> = [];
   for (const [streamType, streams] of [
     ["inflow",  response.inflow_streams],
     ["outflow", response.outflow_streams],
@@ -360,62 +364,65 @@ export async function syncRecurringStreams(
       const lastCents = toCents(stream.last_amount?.amount);
       const entityId  = dominantEntityId(stream.transaction_ids ?? [], txnIdToEntity);
 
-      await ledger
-        .prepare(
-          `INSERT INTO recurring_streams
-             (user_id, account_id, plaid_stream_id, stream_type,
-              merchant_name, description, status, frequency,
-              average_amount_cents, last_amount_cents,
-              pfc_primary, pfc_detailed, merchant_entity_id,
-              first_date, last_date, next_date, raw_json,
-              created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                   strftime('%Y-%m-%dT%H:%M:%fZ','now'),
-                   strftime('%Y-%m-%dT%H:%M:%fZ','now'))
-           ON CONFLICT (user_id, plaid_stream_id) DO UPDATE SET
-             account_id           = excluded.account_id,
-             stream_type          = excluded.stream_type,
-             merchant_name        = excluded.merchant_name,
-             description          = excluded.description,
-             status               = excluded.status,
-             frequency            = excluded.frequency,
-             average_amount_cents = excluded.average_amount_cents,
-             last_amount_cents    = excluded.last_amount_cents,
-             pfc_primary          = excluded.pfc_primary,
-             pfc_detailed         = excluded.pfc_detailed,
-             merchant_entity_id   = excluded.merchant_entity_id,
-             first_date           = excluded.first_date,
-             last_date            = excluded.last_date,
-             next_date            = excluded.next_date,
-             raw_json             = excluded.raw_json,
-             updated_at           = strftime('%Y-%m-%dT%H:%M:%fZ','now')`,
-        )
-        .bind(
-          item.user_id,
-          internalAccountId,
-          stream.stream_id,
-          streamType,
-          stream.merchant_name ?? null,
-          stream.description,
-          stream.status,
-          stream.frequency,
-          avgCents,
-          lastCents,
-          stream.personal_finance_category?.primary   ?? null,
-          stream.personal_finance_category?.detailed  ?? null,
-          entityId,
-          stream.first_date ?? null,
-          stream.last_date  ?? null,
-          stream.predicted_next_date ?? null, // Plaid's predicted next occurrence (newer API)
-          JSON.stringify(stream),
-        )
-        .run();
+      streamWrites.push(
+        ledger
+          .prepare(
+            `INSERT INTO recurring_streams
+               (user_id, account_id, plaid_stream_id, stream_type,
+                merchant_name, description, status, frequency,
+                average_amount_cents, last_amount_cents,
+                pfc_primary, pfc_detailed, merchant_entity_id,
+                first_date, last_date, next_date, raw_json,
+                created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                     strftime('%Y-%m-%dT%H:%M:%fZ','now'),
+                     strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+             ON CONFLICT (user_id, plaid_stream_id) DO UPDATE SET
+               account_id           = excluded.account_id,
+               stream_type          = excluded.stream_type,
+               merchant_name        = excluded.merchant_name,
+               description          = excluded.description,
+               status               = excluded.status,
+               frequency            = excluded.frequency,
+               average_amount_cents = excluded.average_amount_cents,
+               last_amount_cents    = excluded.last_amount_cents,
+               pfc_primary          = excluded.pfc_primary,
+               pfc_detailed         = excluded.pfc_detailed,
+               merchant_entity_id   = excluded.merchant_entity_id,
+               first_date           = excluded.first_date,
+               last_date            = excluded.last_date,
+               next_date            = excluded.next_date,
+               raw_json             = excluded.raw_json,
+               updated_at           = strftime('%Y-%m-%dT%H:%M:%fZ','now')`,
+          )
+          .bind(
+            item.user_id,
+            internalAccountId,
+            stream.stream_id,
+            streamType,
+            stream.merchant_name ?? null,
+            stream.description,
+            stream.status,
+            stream.frequency,
+            avgCents,
+            lastCents,
+            stream.personal_finance_category?.primary   ?? null,
+            stream.personal_finance_category?.detailed  ?? null,
+            entityId,
+            stream.first_date ?? null,
+            stream.last_date  ?? null,
+            stream.predicted_next_date ?? null, // Plaid's predicted next occurrence (newer API)
+            JSON.stringify(stream),
+          ),
+      );
 
       // Auto-categorize uncategorized member transactions from Plaid PFC.
       // A stream is a strong "this recurs" signal, so seed a category for any
       // of its transactions still missing one — only touches NULL category_id
-      // rows so we never override a system/rule/user categorization.
-      await categorizeStreamTransactions(env, item.user_id, stream, categoryIdByName);
+      // rows so we never override a system/rule/user categorization. Independent
+      // of the upsert above (reads the stream object, not the stored row), so
+      // it runs in parallel after the batch.
+      categorizeCalls.push(() => categorizeStreamTransactions(env, item.user_id, stream, categoryIdByName));
 
       stats.upserted++;
       if (stream.status === "TOMBSTONED") stats.tombstoned++;
@@ -439,6 +446,8 @@ export async function syncRecurringStreams(
       }
     }
   }
+  if (streamWrites.length > 0) await ledger.batch(streamWrites);
+  await Promise.all(categorizeCalls.map((fn) => fn()));
 
   // Fire "new recurring charge" notifications — but never on the item's
   // baseline sync (where every stream is "new" and would flood the bell).

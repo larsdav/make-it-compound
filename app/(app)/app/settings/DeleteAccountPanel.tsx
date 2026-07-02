@@ -42,7 +42,8 @@ export default function DeleteAccountPanel() {
           window.location.href = data.stepUpUrl;
           return;
         }
-        setError(data.error ?? "Deletion failed. Please try again or contact support.");
+        if (data.error) logClientError("account.delete_failed", new Error(data.error), { module: "settings.delete-account" });
+        setError("Deletion failed. Please try again or contact support.");
       }
     } catch (e) {
       logClientError("account.delete_request_failed", e, { module: "settings.delete-account" });

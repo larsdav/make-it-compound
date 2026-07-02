@@ -130,6 +130,10 @@ export default async function AnalyticsPage({
     merchantRangeLabel = "This Month";
   }
 
+  // Independent of every aggregate below (needs only env + userId) — start it
+  // now so it resolves in parallel instead of serially at the tail.
+  const methodLensPromise = computeMethodLens(env, userId).catch(() => null);
+
   const [cashFlowAgg, yoyCashFlowAgg, catSpendRes, trendRes, accountsRes, cachedCategories, merchantRowsRes, merchantPrevRes] = await Promise.all([
     ledgerForUser(userId, env)
       .prepare(
@@ -441,7 +445,7 @@ export default async function AnalyticsPage({
 
   // Method lens — best-effort; a method-resolution failure never breaks
   // analytics.
-  const methodLens = await computeMethodLens(env, userId).catch(() => null);
+  const methodLens = await methodLensPromise;
 
   const reportData = {
     month: currentMonth.label,

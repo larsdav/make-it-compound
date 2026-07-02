@@ -83,6 +83,11 @@ export default async function AccountsPage() {
         .all<{ id: string; full_name: string | null }>()
     : Promise.resolve({ results: [] as { id: string; full_name: string | null }[] });
 
+  // Automatic home valuation (AVM) is a Compound Plus feature — kick the tier
+  // lookup off now so it resolves alongside the main account queries instead of
+  // adding its latency serially below.
+  const isPlusPromise = isPlusTier(user.id, env);
+
   const [{ results: accounts }, { results: plaidItems }, { results: txnRows }, { results: profiles }] = await Promise.all([
     env.DB_CORE
       .prepare(
@@ -170,7 +175,7 @@ export default async function AccountsPage() {
   const hvEnabled = isHomeValueEnabled();
   // Automatic home valuation (AVM) is a Compound Plus feature — base users keep
   // manual property entry but the auto-estimate affordances show the paywall.
-  const isPlus = await isPlusTier(user.id, env);
+  const isPlus = await isPlusPromise;
   const linkedPropertyIds = hvEnabled
     ? accounts.filter((a) => a.home_value_provider != null).map((a) => a.id)
     : [];

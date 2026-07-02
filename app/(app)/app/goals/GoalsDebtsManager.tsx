@@ -698,7 +698,8 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
       else toast.success(`Added ${fmt(amount)} to ${goalName}`);
       startTransition(() => router.refresh());
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "Could not add money";
+      logClientError("goals.add_contribution_failed", err, { module: "goals.manager" });
+      const msg = "Could not add money";
       toast.error(msg); setServerError(msg);
     } finally {
       setBusyId(null);
@@ -728,7 +729,8 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
       else toast.success(`Logged ${fmt(amount)} payment to ${debtName}`);
       startTransition(() => router.refresh());
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "Could not log payment";
+      logClientError("debts.log_payment_failed", err, { module: "goals.manager" });
+      const msg = "Could not log payment";
       toast.error(msg); setServerError(msg);
     } finally {
       setBusyId(null);

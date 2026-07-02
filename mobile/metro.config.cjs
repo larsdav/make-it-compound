@@ -32,6 +32,21 @@ const workspaceRoot = path.resolve(projectRoot, "..");
 
 const config = getDefaultConfig(projectRoot);
 
+// The nested node_modules/react-native/node_modules/@react-native/virtualized-lists
+// (a peer of react-native's own devDependencies) has an unmet "react-native": "*"
+// peer, which npm satisfies with a SECOND, newer nested react-native@0.86.0 copy
+// right next to it. Nothing imports that nested react-native directly — SectionList
+// only needs the nested virtualized-lists package itself, which correctly falls
+// through to the top-level react-native@0.81.5 once the 0.86.0 copy is blocked —
+// but Metro's codegen file-crawler scans all of node_modules regardless of
+// reachability and chokes on the nested copy's newer *NativeComponent.js syntax
+// (VirtualView's onModeChange event) that this project's older @react-native/codegen
+// can't parse. Block only that nested react-native package, not its siblings.
+config.resolver.blockList = [
+  ...(Array.isArray(config.resolver.blockList) ? config.resolver.blockList : [config.resolver.blockList]),
+  /node_modules\/react-native\/node_modules\/react-native\/.*/,
+];
+
 config.watchFolders = [workspaceRoot];
 config.resolver.nodeModulesPaths = [
   path.resolve(projectRoot, "node_modules"),

@@ -13,6 +13,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized, notFound } from "@/lib/api-error";
+import { detectUnauthorizedAccess } from "@/lib/anomaly";
 import { createPlaidClient, callPlaid, classifyPlaidError } from "@/lib/plaid";
 import { decryptStoredPlaidAccessToken, decryptAccountMask } from "@/lib/encryption";
 import { ledgerForUser } from "@/lib/db/ledger";
@@ -39,7 +40,13 @@ export async function POST(
     .bind(itemId)
     .first<{ id: string; user_id: string; access_token_encrypted: string; status: string; institution_name: string | null }>();
 
-  if (!item || item.user_id !== user.id) return notFound();
+  if (!item || item.user_id !== user.id) {
+    // Item exists but belongs to someone else → a real cross-user probe.
+    if (item) {
+      void detectUnauthorizedAccess({ requestingUserId: user.id, targetResourceId: itemId, resourceType: "plaid_item" });
+    }
+    return notFound();
+  }
   if (item.status === "disconnected") return NextResponse.json({ ok: true, alreadyDisconnected: true });
 
   // Best-effort: revoke at Plaid. We always flip the local row to

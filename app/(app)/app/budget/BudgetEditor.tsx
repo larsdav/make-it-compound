@@ -124,6 +124,7 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
       return;
     }
     if (result.error) { toast.error(result.error); setError(result.error); return; }
+    toast.success("Budget removed");
     router.refresh();
   }
 

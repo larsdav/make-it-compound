@@ -3,6 +3,7 @@
 import { useState } from "react";
 import type { CoachSubscriptionPlan } from "@/lib/types/db";
 import { COACH_PLANS, COACH_SEAT_OVERAGE_USD } from "@/lib/coach/plans";
+import { logClientError } from "@/lib/log-client";
 import Button from "@/components/ui/Button";
 import Alert from "@/components/ui/Alert";
 
@@ -22,6 +23,10 @@ export default function BillingActions({ hasActiveSub, currentPlan }: Props) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  // Inline two-step confirm before an in-place plan switch — mirrors
+  // HouseholdMembersPanel's confirmLeave pattern. A switch is a prorated
+  // charge between $79/$159/$299 tiers, applied immediately.
+  const [confirmingPlan, setConfirmingPlan] = useState<CoachSubscriptionPlan | null>(null);
 
   async function parseJsonSafe(res: Response): Promise<{ ok?: boolean; url?: string; error?: string }> {
     const text = await res.text();
@@ -51,7 +56,8 @@ export default function BillingActions({ hasActiveSub, currentPlan }: Props) {
       }
       window.location.assign(data.url);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Checkout failed");
+      logClientError("coach.billing_checkout_failed", e, { module: "coach.settings.billing" });
+      setError("We couldn't start checkout. Please try again.");
       setBusy(null);
     }
   }
@@ -60,6 +66,7 @@ export default function BillingActions({ hasActiveSub, currentPlan }: Props) {
   // Paddle's portal can't do this. The webhook updates the row a few seconds
   // later, so we confirm + reload rather than expecting an instant change.
   async function changePlan(plan: CoachSubscriptionPlan) {
+    setConfirmingPlan(null);
     setBusy(plan);
     setError("");
     setNotice("");
@@ -76,7 +83,8 @@ export default function BillingActions({ hasActiveSub, currentPlan }: Props) {
       setNotice("Plan change submitted — it’ll update here in a few seconds.");
       setTimeout(() => window.location.reload(), 3000);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Plan change failed");
+      logClientError("coach.billing_change_plan_failed", e, { module: "coach.settings.billing" });
+      setError("We couldn't change your plan. Please try again.");
       setBusy(null);
     }
   }
@@ -92,7 +100,8 @@ export default function BillingActions({ hasActiveSub, currentPlan }: Props) {
       }
       window.location.assign(data.url);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Portal failed");
+      logClientError("coach.billing_portal_failed", e, { module: "coach.settings.billing" });
+      setError("We couldn't open billing. Please try again.");
       setBusy(null);
     }
   }
@@ -117,21 +126,48 @@ export default function BillingActions({ hasActiveSub, currentPlan }: Props) {
               <p className="text-sm text-gray-500 dark:text-ink-50/50 mb-4">
                 {p.includedSeats} sponsored seats included · +${p.overageUsd}/seat beyond
               </p>
-              <Button
-                variant="primary"
-                fullWidth
-                onClick={() => (hasActiveSub && !isCurrent ? changePlan(p.id) : openCheckout(p.id))}
-                loading={busy === p.id}
-                disabled={busy !== null || isCurrent}
-              >
-                {isCurrent
-                  ? "Current plan"
-                  : busy === p.id
-                    ? (hasActiveSub ? "Switching…" : "Opening…")
-                    : hasActiveSub
-                      ? `Switch to ${p.name}`
-                      : "Choose"}
-              </Button>
+              {confirmingPlan === p.id ? (
+                <div className="space-y-2">
+                  <p className="text-xs text-gray-600 dark:text-ink-50/80">
+                    Switch to {p.name} now? This prorates a ${p.price}/mo charge immediately.
+                  </p>
+                  <div className="flex gap-2">
+                    <Button
+                      variant="primary"
+                      fullWidth
+                      onClick={() => changePlan(p.id)}
+                      loading={busy === p.id}
+                      disabled={busy !== null}
+                    >
+                      {busy === p.id ? "Switching…" : "Confirm switch"}
+                    </Button>
+                    <Button
+                      variant="neutral"
+                      fullWidth
+                      onClick={() => setConfirmingPlan(null)}
+                      disabled={busy !== null}
+                    >
+                      Cancel
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <Button
+                  variant="primary"
+                  fullWidth
+                  onClick={() => (hasActiveSub && !isCurrent ? setConfirmingPlan(p.id) : openCheckout(p.id))}
+                  loading={busy === p.id}
+                  disabled={busy !== null || isCurrent}
+                >
+                  {isCurrent
+                    ? "Current plan"
+                    : busy === p.id
+                      ? (hasActiveSub ? "Switching…" : "Opening…")
+                      : hasActiveSub
+                        ? `Switch to ${p.name}`
+                        : "Choose"}
+                </Button>
+              )}
             </div>
           );
         })}

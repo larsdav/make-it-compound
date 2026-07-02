@@ -8,6 +8,7 @@ import {
 } from "recharts";
 import Card from "@/components/ui/Card";
 import ProgressBar from "@/components/ui/ProgressBar";
+import { fmtCentsRound as fmt } from "@/lib/format";
 
 interface CashFlowRow    { month: string; income: number; expense: number; net: number; }
 interface CategoryRow    { name: string; icon: string; color: string; total: number; }
@@ -26,10 +27,6 @@ interface Props {
   trailingRate?:  number | null;
   /** Count of months with any activity, for the "N-mo avg" label. */
   trailingMonths?: number;
-}
-
-function fmt(cents: number) {
-  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(cents / 100);
 }
 
 function fmtTick(cents: number) {
@@ -262,7 +259,7 @@ export default function SpendingCharts({ cashFlow, yoyCashFlow, topCategories, t
             <BarChart data={avgCategories} layout="vertical" barCategoryGap="25%">
               <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke={brand.offwhite} />
               <XAxis type="number" tickFormatter={fmtTick} tick={{ fontSize: 11, fill: lightTokens.textDisabled }} axisLine={false} tickLine={false} />
-              <YAxis type="category" dataKey="name" width={100} tick={{ fontSize: 11, fill: brand.inkTint60 }} axisLine={false} tickLine={false} />
+              <YAxis type="category" dataKey="name" width={72} tick={{ fontSize: 11, fill: brand.inkTint60 }} axisLine={false} tickLine={false} />
               <Tooltip content={<CustomTooltipCents />} />
               <Bar dataKey="avg" name="Avg/month" radius={[0, 4, 4, 0]}>
                 {avgCategories.map((c, i) => (

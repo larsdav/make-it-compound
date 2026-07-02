@@ -35,8 +35,8 @@ export default function SyncButton() {
         setMsg(`Synced ${data.itemsSynced ?? 0} item(s) · ${data.upserted ?? 0} streams · ${data.tombstoned ?? 0} ended`);
         startTransition(() => router.refresh());
       }
-    } catch (err) {
-      setMsg(err instanceof Error ? err.message : "Request failed");
+    } catch {
+      setMsg("Sync failed. Please try again.");
     } finally {
       setBusy(false);
     }

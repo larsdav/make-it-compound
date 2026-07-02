@@ -86,11 +86,7 @@ export default function InterestScreen() {
       void queryClient.invalidateQueries({ queryKey: queryKeys.interest });
       void queryClient.invalidateQueries({ queryKey: queryKeys.debts.all });
     },
-    onError: (err) =>
-      toast.show({
-        message: err instanceof Error && err.message.startsWith("APR") ? err.message : messageForError(err),
-        variant: "error",
-      }),
+    onError: (err) => toast.show({ message: messageForError(err), variant: "error" }),
   });
 
   // 1098 entry sheet (mirror of the web Inline1098Form — PUT /api/tax-inputs;
@@ -547,7 +543,15 @@ export default function InterestScreen() {
               <Button
                 loading={saveApr.isPending}
                 disabled={aprValue.trim().length === 0}
-                onPress={() => saveApr.mutate(aprTarget)}
+                onPress={() => {
+                  if (!aprTarget) return;
+                  const n = Number(aprValue.replace(/[%,\s]/g, ""));
+                  if (!Number.isFinite(n) || n < 0 || n > 100) {
+                    toast.show({ message: "Enter an APR between 0 and 100.", variant: "error" });
+                    return;
+                  }
+                  saveApr.mutate(aprTarget);
+                }}
               >
                 Save APR
               </Button>

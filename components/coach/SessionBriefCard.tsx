@@ -94,7 +94,10 @@ export default function SessionBriefCard({ clientId }: Props) {
 
   function refresh() {
     startTransition(async () => {
-      setData(null);
+      // Keep the currently-rendered brief on screen during a manual refresh —
+      // nulling it here used to blank the card back to BriefSkeleton on every
+      // "Refresh" click. isPending (via aria-busy below) already communicates
+      // the in-flight state; data is only replaced on a successful response.
       try {
         const r = await fetch(`/api/coach/clients/${clientId}/session-brief?refresh=1`, { cache: "no-store" });
         if (r.ok) setData((await r.json()) as BriefPayload);
@@ -159,7 +162,11 @@ export default function SessionBriefCard({ clientId }: Props) {
       </header>
 
       {!collapsed && (
-        <div id="session-brief-body" className="p-4 sm:px-5 sm:py-5">
+        <div
+          id="session-brief-body"
+          className={`p-4 sm:px-5 sm:py-5 transition-opacity ${pending ? "opacity-60" : ""}`}
+          aria-busy={pending}
+        >
           {!data ? <BriefSkeleton /> : <BriefBody brief={data.brief} />}
         </div>
       )}

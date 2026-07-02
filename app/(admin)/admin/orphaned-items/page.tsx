@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { getEnvAsync } from "@/lib/cf-context";
-import { revokeOrphan, dismissOrphan } from "./actions";
+import OrphanRowActions from "./OrphanRowActions";
 import Heading from "@/components/ui/Heading";
 import Card from "@/components/ui/Card";
 
@@ -98,24 +98,7 @@ export default async function OrphanedItemsPage() {
                 <td className="px-6 py-4 text-gray-500 text-xs">{formatDate(r.detected_at)}</td>
                 <td className="px-6 py-4 text-gray-500 text-xs">{r.subscription_status ?? "—"}</td>
                 <td className="px-6 py-4 text-right">
-                  <form action={revokeOrphan} className="inline">
-                    <input type="hidden" name="userId" value={r.user_id} />
-                    <button
-                      type="submit"
-                      className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-rose-600 text-white hover:bg-rose-700 mr-2"
-                    >
-                      Revoke
-                    </button>
-                  </form>
-                  <form action={dismissOrphan} className="inline">
-                    <input type="hidden" name="userId" value={r.user_id} />
-                    <button
-                      type="submit"
-                      className="text-xs px-3 py-1.5 rounded-lg bg-stone-200 dark:bg-ink-750 text-gray-700 dark:text-ink-50/80 hover:bg-stone-300"
-                    >
-                      Dismiss
-                    </button>
-                  </form>
+                  <OrphanRowActions userId={r.user_id} />
                 </td>
               </tr>
             ))}

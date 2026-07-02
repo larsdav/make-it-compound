@@ -15,7 +15,7 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { ledgerForUser } from "@/lib/db/ledger";
 import { isTransientD1Error } from "@/lib/db/session-db";
 import { generateAnomalyNarration } from "@/lib/ai/summaries";
-import { notify, notificationExists } from "@/lib/notifications";
+import { notify, existingNotificationIds } from "@/lib/notifications";
 import { getNotificationPrefs } from "@/lib/notification-prefs";
 import { createAdminClient } from "@/lib/auth/admin";
 import { sendSpendingAnomalyEmail } from "@/lib/email";
@@ -143,11 +143,9 @@ export async function detectAndNotifySpendingAnomalies(userId: string): Promise<
         memberId,
         dedupeId: `spend_anom_${await sha256Hex(`${memberId}|${monthKey}|${row.category_id}|t${tier}`)}`,
       })));
-      const pending = (
-        await Promise.all(
-          members.map(async (m) => ((await notificationExists(m.memberId, m.dedupeId, env)) ? null : m)),
-        )
-      ).filter((m): m is { memberId: string; dedupeId: string } => m !== null);
+      // One batched existence check for all members instead of a query each.
+      const alreadyNotified = await existingNotificationIds(members.map((m) => m.dedupeId), env);
+      const pending = members.filter((m) => !alreadyNotified.has(m.dedupeId));
       if (pending.length === 0) continue; // already notified this month — no AI call needed
 
       // Method-aware framing (Sprint 3): resolved from the syncing user —

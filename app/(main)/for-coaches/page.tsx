@@ -197,7 +197,7 @@ export default function ForCoachesPage() {
                 <div className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-3">
                   Generic app
                 </div>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                   {["Housing", "Food", "Transport", "Entertainment", "Savings", "Other"].map((b) => (
                     <div key={b} className="bg-white rounded-lg p-2.5 text-center">
                       <div className="text-xs text-gray-500">{b}</div>
@@ -216,7 +216,7 @@ export default function ForCoachesPage() {
                 <div className="text-xs font-semibold text-brand-green uppercase tracking-wider mb-3 mt-1">
                   The Freedom Method™
                 </div>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                   {[
                     { name: "Foundation",    cls: "bg-mint/15 text-evergreen" },
                     { name: "Freedom Fund",  cls: "bg-gold/15 text-gold-deep" },

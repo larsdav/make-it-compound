@@ -9,7 +9,7 @@ import { getHouseholdKey, sharedResourceWhere, getHouseholdReadScope, householdS
 import { uuid as uuidSchema } from "@/schemas/primitives";
 import { flushBookmark } from "@/lib/db/server-session";
 import { ledgerForUser } from "@/lib/db/ledger";
-import { dbCoverFromCategory, dbSetCategoryTarget, dbRemoveCategoryTarget } from "@/lib/mutations";
+import { dbCoverFromCategory, dbSetCategoryTarget, dbRemoveCategoryTarget, dbUpsertBudgets } from "@/lib/mutations";
 import { track } from "@/lib/analytics/track";
 import { getDbs, log } from "./shared";
 
@@ -54,64 +54,25 @@ export async function upsertBudgets(
   } catch { /* funnel detection is best-effort */ }
 
   try {
-    // Pre-compute the list of every household member id so we can find
-    // pre-migration "orphan" rows where household_id IS NULL but user_id
-    // belongs to another household member (the migration 0010 backfill
-    // should have caught these, but be defensive: fall back to a search
-    // across all household member ids).
+    // Resolve every household member id up front so dbUpsertBudgets can find
+    // pre-migration "orphan" rows (household_id IS NULL but user_id belongs to
+    // another member). The shared writer handles the household dedup + batch.
     let householdUserIds: string[] = [user.id];
     if (householdId) {
       const { getHouseholdUserIds } = await import("@/lib/household");
       householdUserIds = await getHouseholdUserIds(user.id, env);
     }
 
-    for (const i of items) {
-      if (householdId) {
-        // Look for an existing row covering this household + category + month.
-        // Match either by household_id (post-migration rows) OR by any
-        // household member's user_id (legacy rows that pre-date the
-        // household). Update if so, otherwise insert with caller as creator.
-        const idsPh = householdUserIds.map(() => "?").join(",");
-        const existing = await core
-          .prepare(
-            `SELECT id FROM budgets
-             WHERE category_id = ? AND month = ?
-               AND (household_id = ? OR (household_id IS NULL AND user_id IN (${idsPh})))
-             ORDER BY household_id DESC LIMIT 1`,
-          )
-          .bind(i.category_id, i.month, householdId, ...householdUserIds)
-          .first<{ id: string }>();
-        if (existing) {
-          await core
-            .prepare(
-              `UPDATE budgets SET amount_cents = ?, household_id = ?,
-                 updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-               WHERE id = ?`,
-            )
-            .bind(i.amount_cents, householdId, existing.id)
-            .run();
-        } else {
-          await core
-            .prepare(
-              `INSERT INTO budgets (id, user_id, household_id, category_id, month, amount_cents)
-               VALUES (?, ?, ?, ?, ?, ?)`,
-            )
-            .bind(crypto.randomUUID(), user.id, householdId, i.category_id, i.month, i.amount_cents)
-            .run();
-        }
-      } else {
-        await core
-          .prepare(
-            `INSERT INTO budgets (id, user_id, category_id, month, amount_cents)
-             VALUES (?, ?, ?, ?, ?)
-             ON CONFLICT(user_id, category_id, month) DO UPDATE SET
-               amount_cents = excluded.amount_cents,
-               updated_at   = strftime('%Y-%m-%dT%H:%M:%fZ','now')`,
-          )
-          .bind(crypto.randomUUID(), user.id, i.category_id, i.month, i.amount_cents)
-          .run();
-      }
-    }
+    await dbUpsertBudgets(core, {
+      userId: user.id,
+      householdId,
+      householdUserIds,
+      items: items.map((i) => ({
+        categoryId:  i.category_id,
+        month:       i.month,
+        amountCents: i.amount_cents,
+      })),
+    });
   } catch (err) {
     return { error: toUserMessage(err) };
   }

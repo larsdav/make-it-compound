@@ -4,8 +4,10 @@ import { SkeletonScreen } from "../SkeletonScreen";
 const STAGGER = 80;
 
 /**
- * Wireframe of /app/find-a-coach: header + description, 2-col grid of four
- * coach directory cards (avatar, name + credential, two bio lines, CTA).
+ * Wireframe of /app/find-a-coach: header + description, a row of specialty
+ * filter chips (CoachDirectory renders these between the header and the
+ * card grid), then a 2-col grid of four coach directory cards (avatar,
+ * name + credential, two bio lines, CTA).
  */
 export function FindACoachSkeleton() {
   return (
@@ -18,6 +20,19 @@ export function FindACoachSkeleton() {
         <Skeleton className="h-7 w-40 mb-2" rounded="sm" />
         <Skeleton className="h-4 w-80" rounded="sm" tone="subtle" />
       </div>
+
+      {/* Specialty filter chips */}
+      <div className="flex flex-wrap gap-2 mb-6">
+        {[0, 1, 2, 3, 4].map((i) => (
+          <Skeleton
+            key={i}
+            className={`h-7 rounded-full ${i === 0 ? "w-12" : "w-20"}`}
+            tone="subtle"
+            delay={i * STAGGER}
+          />
+        ))}
+      </div>
+
       <ul className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {[0, 1, 2, 3].map((i) => (
           <li key={i}>

@@ -22,19 +22,12 @@ import {
   studentLoanInterestCap, medicalDeductibleCents,
   FILING_STATUS_LABELS,
 } from "@/lib/tax/inputs";
+import { fmtCents as fmt, fmtCentsRound as fmt0 } from "@/lib/format";
 
 export const metadata: Metadata = {
   title: "Tax Summary",
   robots: { index: false, follow: false },
 };
-
-function fmt(cents: number) {
-  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
-}
-
-function fmt0(cents: number) {
-  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(cents / 100);
-}
 
 const TAX_LINE_LABELS: Record<string, string> = {
   charitable:        "Charitable contributions (Sch A)",

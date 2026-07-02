@@ -34,6 +34,7 @@ import { auditAction } from "@/lib/audit";
 import { logger } from "@/lib/log";
 import type { BudgetsResponse } from "@/schemas/api/responses";
 import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
+import { dbUpsertBudgets } from "@/lib/mutations";
 import { getBudgetEnvelopes } from "@/lib/budget/envelopes";
 import { getHouseholdKey } from "@/lib/household";
 
@@ -119,19 +120,17 @@ export async function PUT(req: NextRequest) {
 
   const core = openWriteSession(env.DB_CORE);
   try {
-    await core.batch(
-      items.map((i) =>
-        core
-          .prepare(
-            `INSERT INTO budgets (id, user_id, category_id, month, amount_cents)
-             VALUES (?, ?, ?, ?, ?)
-             ON CONFLICT(user_id, category_id, month) DO UPDATE SET
-               amount_cents = excluded.amount_cents,
-               updated_at   = strftime('%Y-%m-%dT%H:%M:%fZ','now')`,
-          )
-          .bind(crypto.randomUUID(), user.id, i.categoryId, i.month, i.amountCents),
-      ),
-    );
+    // Same household-aware writer as the web Server Action — stamps
+    // household_id so a partner's mobile save merges into the shared budget
+    // instead of creating a shadow household_id IS NULL row.
+    const { getHouseholdUserIds } = await import("@/lib/household");
+    const householdUserIds = householdId ? await getHouseholdUserIds(user.id, env) : [user.id];
+    await dbUpsertBudgets(core, {
+      userId: user.id,
+      householdId,
+      householdUserIds,
+      items,
+    });
   } catch (err) {
     log.error("put_failed", { userId: user.id, count: items.length, err });
     return serverError();

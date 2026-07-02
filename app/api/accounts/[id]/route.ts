@@ -20,6 +20,7 @@ import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { encryptHomeValueAddress } from "@/lib/encryption";
 import { invalidateAccountsForUser } from "@/lib/accounts-cache";
+import { invalidateRecurringCaches } from "@/lib/recurring";
 import { auditAction } from "@/lib/audit";
 import { detectUnauthorizedAccess } from "@/lib/anomaly";
 import { unauthorized, badRequest, notFound, serverError } from "@/lib/api-error";
@@ -202,5 +203,8 @@ export async function DELETE(
     success:      true,
   });
   await invalidateAccountsForUser(user.id, env);
+  // The transaction purge above means the dashboard-agg + wealth caches would
+  // otherwise keep counting the deleted account's transactions.
+  await invalidateRecurringCaches(user.id, env);
   return NextResponse.json({ ok: true });
 }

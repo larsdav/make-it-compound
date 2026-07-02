@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { toast } from "sonner";
 import { saveCoachServiceAction, archiveCoachServiceAction } from "./payments.actions";
 import { formatMoney, serviceKindLabel } from "./display";
 import { logClientError } from "@/lib/log-client";
@@ -34,6 +35,10 @@ export default function ServicesManager({
 
   const [pending, startTransition] = useTransition();
   const [busyId, setBusyId] = useState<string | null>(null);
+  // Inline two-step confirm before archiving — mirrors HouseholdMembersPanel's
+  // confirmLeave pattern. Archiving stops future invoice generation for a
+  // recurring retainer, so a stray click shouldn't silently do that.
+  const [confirmingId, setConfirmingId] = useState<string | null>(null);
 
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
@@ -62,12 +67,17 @@ export default function ServicesManager({
   }
 
   function archive(serviceId: string) {
+    setConfirmingId(null);
     setBusyId(serviceId);
     startTransition(async () => {
       try {
         const res = await archiveCoachServiceAction({ serviceId });
-        if (res.ok) router.refresh();
-        else setError(res.error);
+        if (res.ok) {
+          toast.success("Service archived");
+          router.refresh();
+        } else {
+          setError(res.error);
+        }
       } catch {
         setError("Couldn't reach the server. Please try again.");
       } finally {
@@ -102,14 +112,36 @@ export default function ServicesManager({
                     <td className="px-5 py-4 text-gray-500 dark:text-ink-50/65">{serviceKindLabel(s.kind, s.recurringInterval)}</td>
                     <td className="px-5 py-4 tabular-nums text-brand-black dark:text-ink-50">{formatMoney(s.amountCents, s.currency)}</td>
                     <td className="px-5 py-4 text-right">
-                      <button
-                        type="button"
-                        disabled={pending && busyId === s.id}
-                        onClick={() => archive(s.id)}
-                        className="text-xs font-semibold text-rose-600 hover:underline disabled:opacity-50"
-                      >
-                        Archive
-                      </button>
+                      {confirmingId === s.id ? (
+                        <div className="inline-flex items-center gap-2">
+                          <span className="text-xs text-gray-500 dark:text-ink-50/65">Archive?</span>
+                          <button
+                            type="button"
+                            disabled={pending && busyId === s.id}
+                            onClick={() => archive(s.id)}
+                            className="text-xs font-semibold text-rose-600 hover:underline disabled:opacity-50"
+                          >
+                            {pending && busyId === s.id ? "Archiving…" : "Yes, archive"}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={pending && busyId === s.id}
+                            onClick={() => setConfirmingId(null)}
+                            className="text-xs text-gray-400 hover:text-brand-black dark:hover:text-ink-50 disabled:opacity-50"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={pending && busyId === s.id}
+                          onClick={() => setConfirmingId(s.id)}
+                          className="text-xs font-semibold text-rose-600 hover:underline disabled:opacity-50"
+                        >
+                          Archive
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ))}

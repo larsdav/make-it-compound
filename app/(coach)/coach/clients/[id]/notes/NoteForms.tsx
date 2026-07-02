@@ -142,11 +142,34 @@ export function EditNoteForm({
 export function DeleteNoteForm({ clientId, noteId }: { clientId: string; noteId: string }) {
   const [state, action] = useActionState<NoteFormState, FormData>(removeSessionNote, null);
   const error = state && !state.ok ? state.error : null;
+  // Inline two-step confirm before deleting a session note (compliance work
+  // product) — mirrors HouseholdMembersPanel's confirmLeave pattern.
+  const [confirming, setConfirming] = useState(false);
   return (
     <form action={action} className="inline-flex flex-col items-end gap-1">
       <input type="hidden" name="clientId" value={clientId} />
       <input type="hidden" name="noteId"   value={noteId} />
-      <DeleteButton />
+      {confirming ? (
+        <div className="flex items-center gap-2">
+          <span className="text-xs text-gray-500 dark:text-ink-50/65">Delete this note?</span>
+          <DeleteButton />
+          <button
+            type="button"
+            onClick={() => setConfirming(false)}
+            className="text-xs text-gray-400 hover:text-brand-black dark:hover:text-ink-50"
+          >
+            Cancel
+          </button>
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={() => setConfirming(true)}
+          className="text-xs text-gray-400 hover:text-rose-600"
+        >
+          Delete
+        </button>
+      )}
       {error && <span role="alert" className="text-xs text-rose-600 dark:text-rose-400">{error}</span>}
     </form>
   );
@@ -179,9 +202,9 @@ function DeleteButton() {
     <button
       type="submit"
       disabled={pending}
-      className="text-xs text-gray-400 hover:text-rose-600 disabled:opacity-60"
+      className="text-xs font-semibold text-rose-600 hover:text-rose-700 disabled:opacity-60"
     >
-      {pending ? "Deleting…" : "Delete"}
+      {pending ? "Deleting…" : "Yes, delete"}
     </button>
   );
 }

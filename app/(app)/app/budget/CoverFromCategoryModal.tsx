@@ -131,7 +131,7 @@ export default function CoverFromCategoryModal({
           <button
             onClick={onClose}
             aria-label="Close"
-            className="p-1 text-gray-400 hover:text-brand-black dark:hover:text-ink-50"
+            className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center text-gray-400 hover:text-brand-black dark:hover:text-ink-50"
           >
             <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />

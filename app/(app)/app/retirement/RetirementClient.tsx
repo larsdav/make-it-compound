@@ -109,7 +109,7 @@ export function RetirementClient({ accounts }: { accounts: AccountWithHoldings[]
             </div>
 
             {hasAnyHolding ? (
-              <div className="grid grid-cols-3 gap-2 sm:gap-3">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-3">
                 {aggregate.map((p) => (
                   <div key={p.years} className="bg-stone-50 dark:bg-ink-750/60 rounded-xl p-3 sm:p-4 text-center">
                     <p className="text-[10px] sm:text-xs text-gray-500 dark:text-ink-50/65 font-semibold uppercase tracking-wide">

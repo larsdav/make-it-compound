@@ -6,8 +6,8 @@ const STAGGER = 80;
 
 /**
  * Wireframe of /app/analytics: header + report button, savings-rate reveal
- * card, Sankey block, SpendingCharts (h-72 + h-56 + h-56 + h-40), then the
- * 10-row Top Merchants card.
+ * card, MethodLensCard (method-shaped pace bars), Sankey block, SpendingCharts
+ * (h-72 + h-56 + h-56 + h-40), then the 10-row Top Merchants card.
  */
 export function AnalyticsSkeleton() {
   return (
@@ -25,6 +25,26 @@ export function AnalyticsSkeleton() {
           <Skeleton className="h-3 w-24" rounded="sm" tone="subtle" delay={STAGGER} />
           <Skeleton className="h-3 w-24" rounded="sm" tone="subtle" delay={STAGGER * 2} />
           <Skeleton className="h-3 w-24" rounded="sm" tone="subtle" delay={STAGGER * 3} />
+        </div>
+      </SkeletonCard>
+
+      {/* MethodLensCard — current-month spending in the user's budget method's
+          own terms (title + description + 2-3 labeled pace bars). Renders
+          nothing for zero-based/custom/no-setup on the real page, but the
+          skeleton always shows the block since we don't know the method yet. */}
+      <SkeletonCard className="p-6">
+        <Skeleton className="h-4 w-64 mb-1.5" rounded="sm" />
+        <Skeleton className="h-3 w-72 mb-4" rounded="sm" tone="subtle" />
+        <div className="space-y-3">
+          {[0, 1, 2].map((i) => (
+            <div key={i}>
+              <div className="flex items-center justify-between mb-1">
+                <Skeleton className="h-3.5 w-24" rounded="sm" delay={i * STAGGER} />
+                <Skeleton className="h-3 w-32" rounded="sm" tone="subtle" delay={i * STAGGER} />
+              </div>
+              <Skeleton className="h-2 w-full rounded-full" tone="subtle" delay={i * STAGGER} />
+            </div>
+          ))}
         </div>
       </SkeletonCard>
 

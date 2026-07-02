@@ -2,6 +2,7 @@
 
 import { useState, useMemo } from "react";
 import { useRouter } from "next/navigation";
+import { toast } from "sonner";
 import { issueCoachInvoiceAction } from "./payments.actions";
 import { logClientError } from "@/lib/log-client";
 import Input from "@/components/ui/Input";
@@ -68,6 +69,7 @@ export default function IssueInvoiceForm({
         send:         true,
       });
       if (result.ok) {
+        toast.success("Invoice sent");
         router.refresh();
         onDone?.();
       } else {

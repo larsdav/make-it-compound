@@ -1,10 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { revalidatePath } from "next/cache";
 import { listPendingApplications } from "@/lib/coach/access";
 import { BUDGET_METHOD_INFO, BUDGET_METHODS, type BudgetMethod } from "@/lib/budget-methods/types";
-import { adminApproveCoach, adminRejectCoach } from "./actions";
-import Button from "@/components/ui/Button";
+import { ApproveButton, RejectForm } from "./ApplicationActions";
 import Heading from "@/components/ui/Heading";
 import Card from "@/components/ui/Card";
 import TextLink from "@/components/ui/TextLink";
@@ -33,26 +31,6 @@ export default async function CoachApplicationsPage() {
   const applications = await listPendingApplications();
   const pending  = applications.filter((a) => a.applicationStatus === "pending");
   const rejected = applications.filter((a) => a.applicationStatus === "rejected");
-
-  async function approveAction(formData: FormData) {
-    "use server";
-    const coachId = String(formData.get("coachId") ?? "");
-    if (!coachId) return;
-    await adminApproveCoach(coachId);
-    revalidatePath("/admin/coaches/applications");
-    revalidatePath("/admin/coaches");
-    revalidatePath("/admin");
-  }
-
-  async function rejectAction(formData: FormData) {
-    "use server";
-    const coachId = String(formData.get("coachId") ?? "");
-    const reason  = String(formData.get("reason") ?? "").trim();
-    if (!coachId || !reason) return;
-    await adminRejectCoach(coachId, reason);
-    revalidatePath("/admin/coaches/applications");
-    revalidatePath("/admin");
-  }
 
   return (
     <div className="max-w-6xl mx-auto px-6 lg:px-10 py-10 lg:py-14">
@@ -113,33 +91,8 @@ export default async function CoachApplicationsPage() {
                   </div>
 
                   <div className="flex flex-col gap-2 shrink-0 md:min-w-[200px]">
-                    {/* Approve */}
-                    <form action={approveAction}>
-                      <input type="hidden" name="coachId" value={app.id} />
-                      <Button type="submit" variant="primary" size="sm" fullWidth>
-                        Approve
-                      </Button>
-                    </form>
-
-                    {/* Reject with reason */}
-                    <details className="group">
-                      <summary className="cursor-pointer w-full px-4 py-2 rounded-xl border border-rose-200 dark:border-rose-900/40 text-rose-700 dark:text-rose-400 text-sm font-bold text-center hover:bg-rose-50 dark:hover:bg-rose-950/30 list-none select-none">
-                        Reject
-                      </summary>
-                      <form action={rejectAction} className="mt-2 space-y-2">
-                        <input type="hidden" name="coachId" value={app.id} />
-                        <textarea
-                          name="reason"
-                          required
-                          rows={2}
-                          placeholder="Reason for rejection (required, sent to applicant)"
-                          className="w-full px-3 py-2 rounded-xl border border-stone-200 bg-white text-sm text-brand-black focus:outline-none focus:ring-2 focus:ring-rose-300 resize-none"
-                        />
-                        <Button type="submit" variant="destructive" size="sm" fullWidth>
-                          Confirm Rejection
-                        </Button>
-                      </form>
-                    </details>
+                    <ApproveButton coachId={app.id} />
+                    <RejectForm coachId={app.id} />
 
                     <Link
                       href={`/admin/coaches/${app.id}`}

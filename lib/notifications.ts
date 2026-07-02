@@ -60,6 +60,27 @@ export async function notificationExists(userId: string, dedupeId: string, env?:
 }
 
 /**
+ * Batched existence check: returns the subset of `dedupeIds` that already have
+ * a notification row. Dedupe ids are globally unique (they hash in the target
+ * user id), so a single `id IN (...)` query is equivalent to N per-user
+ * `notificationExists` calls — used by the anomaly detector to avoid one query
+ * per household member.
+ */
+export async function existingNotificationIds(
+  dedupeIds: string[],
+  env?: CompoundEnv,
+): Promise<Set<string>> {
+  if (dedupeIds.length === 0) return new Set();
+  env ??= await getEnvAsync();
+  const ph = dedupeIds.map(() => "?").join(",");
+  const res = await env.DB_NOTIFS
+    .prepare(`SELECT id FROM notifications WHERE id IN (${ph})`)
+    .bind(...dedupeIds)
+    .all<{ id: string }>();
+  return new Set((res.results ?? []).map((r) => r.id));
+}
+
+/**
  * Insert-if-no-duplicate. Replaces the Postgres `upsert_notification` RPC
  * with a TS-level check. Two dedup modes — see `NotifyInput.dedupeId`.
  */

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { toast } from "sonner";
+import { fmtCentsRound as fmt } from "@/lib/format";
 
 type ReportData = {
   month: string;
@@ -15,10 +16,6 @@ type ReportData = {
   topCategories: { name: string; icon: string; total: number }[];
   cashFlow: { month: string; income: number; expense: number; net: number }[];
 };
-
-function fmt(cents: number) {
-  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(cents / 100);
-}
 
 export default function MonthlyReportButton({ data }: { data: ReportData }) {
   const [generating, setGenerating] = useState(false);

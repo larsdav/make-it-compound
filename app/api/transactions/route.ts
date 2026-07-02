@@ -31,6 +31,7 @@ import { apiError, unauthorized, badRequest, serverError } from "@/lib/api-error
 import { logger } from "@/lib/log";
 import type { TransactionsResponse } from "@/schemas/api/responses";
 import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
+import { dbCreateManualTransaction } from "@/lib/mutations";
 import { ledgerForUser } from "@/lib/db/ledger";
 import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import { r2Url } from "@/lib/r2-public-url";
@@ -289,7 +290,6 @@ export async function POST(req: NextRequest) {
   // Sign convention: income is stored as a negative amount_cents (matches
   // the existing createTransaction Server Action).
   const signed = input.isIncome ? -amountCents : amountCents;
-  const id     = crypto.randomUUID();
 
   const env    = await getEnvAsync();
 
@@ -314,20 +314,17 @@ export async function POST(req: NextRequest) {
   }
 
   const ledger = openWriteSession(ledgerForUser(user.id, env));
+  let id: string;
   try {
-    await ledger
-      .prepare(
-        `INSERT INTO transactions
-           (id, user_id, date, name, merchant_name, amount_cents,
-            category_id, account_id, notes, pending, is_manual)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 1)`,
-      )
-      .bind(
-        id, user.id, input.date, input.name, input.name, signed,
-        input.categoryId ?? null, input.accountId,
-        input.notes || null,
-      )
-      .run();
+    id = await dbCreateManualTransaction(ledger, {
+      userId:      user.id,
+      date:        input.date,
+      name:        input.name,
+      amountCents: signed,
+      categoryId:  input.categoryId ?? null,
+      accountId:   input.accountId,
+      notes:       input.notes || null,
+    });
   } catch (err) {
     log.error("insert_failed", { userId: user.id, err });
     return serverError();

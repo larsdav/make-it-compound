@@ -75,14 +75,13 @@ export default function AutoLinkPanel({
         body:    JSON.stringify({ targetKind, targetId, merchant, applyMode: mode, fixedAmountCents }),
       });
       if (!res.ok) {
-        const data = await res.json().catch(() => ({})) as { error?: string };
-        throw new Error(data.error ?? "Could not create link");
+        throw new Error("Could not create link");
       }
       toast.success(`Linked ${merchant} to ${targetName}`);
       setMerchant(""); setFixedDollars("");
       startTransition(() => router.refresh());
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not create link");
+    } catch {
+      toast.error("Could not create link");
     } finally {
       setBusy(false);
     }
@@ -95,8 +94,8 @@ export default function AutoLinkPanel({
       if (!res.ok) throw new Error("Could not unlink");
       toast.success("Unlinked");
       startTransition(() => router.refresh());
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not unlink");
+    } catch {
+      toast.error("Could not unlink");
     } finally {
       setBusy(false);
     }
