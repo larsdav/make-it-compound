@@ -144,10 +144,36 @@ drains.
     still POSTs the synced value so the stored row matches. This keeps the
     zero-based/custom completion checks (assigned == income) consistent
     with what every other surface displays.
-- **Method resolution is centralized.** Feature code MUST use
-  `resolveClientBudgetMethod` / `resolveClientBudgetMethodDetailed`
-  (`lib/budget-methods/resolve.ts`) — never read `budget_setup.budget_method`
-  directly — because the resolved method considers coach overrides. Order:
+  - **The `/app` dashboard hero applies the same overlay (2026-07-01,
+    BUD-1).** `app/(app)/app/page.tsx` reads `budget_setup` with an inline
+    SQL query (rather than calling `dbGetBudgetSetup`) ONLY because the
+    gap-review banner needs the RAW `method_data` string, which the shared
+    helper doesn't expose — but it now runs that raw row through
+    `applyProfileTakeHome` before use, so `monthlyIncomeCents` and the
+    derived PYF `available_to_spend_cents`/Plan-Ahead figures the hero
+    renders are the same EFFECTIVE values `/app/budget` and the
+    threshold-alert push read via `dbGetBudgetSetup`. Before this fix the
+    hero read the raw stored income while every other surface read the
+    overlay — a profile-synced household could see the PYF hero and its own
+    deep-linked pace alert disagree. The RAW `method_data` string is used
+    ONLY to feed the gap-review banner (which needs the unparsed
+    `gap_review_from`/`gap_review_to` marker, not the parsed method view);
+    every income-derived figure comes from the overlaid `setup`.
+- **Method resolution is centralized for ROUTING/GATING decisions (narrowed
+  2026-07-01, BUD-4).** Any code path deciding WHICH method a client is on —
+  which dashboard to render, which setup flow to route into, which method's
+  write/validation rules apply — MUST use `resolveClientBudgetMethod` /
+  `resolveClientBudgetMethodDetailed` (`lib/budget-methods/resolve.ts`), never
+  re-derive it by reading `budget_setup.budget_method` directly, because the
+  resolved method considers coach overrides (a raw read would disagree with
+  every other surface whenever an override applies). This does NOT forbid
+  reading `row.budget_method` off an ALREADY-RESOLVED/already-fetched
+  `budget_setup` row for **display** (e.g. a badge, an audit-log field, an
+  analytics label) or for logic that only concerns that owner's OWN row
+  in isolation (e.g. `safe-to-spend`'s PYF branch on the setup row it just
+  loaded) — those are not routing decisions and don't need the override
+  logic. When genuinely unsure whether a read is "routing" or "display,"
+  prefer the resolver; it's never wrong, just occasionally redundant. Order:
   1. `coach_connections.budget_method` (per-client override; also stamped at
      invite redemption when the coach's method wins),
   2. `budget_setup.budget_method` (the client's own row, complete OR in
@@ -1471,11 +1497,27 @@ is covered by merchant `transaction_links`, PYF has no mappings by contract.
 
 - **Apply fires on mapping writes, reverse fires on remap-away.** The ONLY
   entry points are `handleBucketMappingChange` (manual mappings POST routes —
-  which read the PRIOR mapping before the upsert — the category-link
-  transaction hook, and the zero-based delete-with-remap) and
+  which read the PRIOR mapping before the upsert — and the category-link
+  transaction hook), `handleBucketRemap` (the BATCH form for a zero-based
+  bucket delete-with-remap — every moved transaction shares the same
+  `priorBucketId → newBucketId`, so it's a distinct entry point from the
+  single-transaction `handleBucketMappingChange`, not a caller of it), and
   `applyBucketLinksForNewMappings` (the lazy rule/link/AI pass + manual-assign
   back-apply: previously-unmapped txns, apply-only). Reverse-then-apply
   covers linked→linked, linked→unlinked, and unlinked→linked transitions.
+  - **`handleBucketRemap` skip rule (2026-07-01, perf fix).** Per-transaction
+    semantics are IDENTICAL to calling `handleBucketMappingChange` in a loop
+    (reverse whatever a prior mapping applied, by ledger row, so it works even
+    after the link was edited/deactivated; then apply the new bucket's active
+    link). But it probes ONCE up front — the new bucket's active link AND
+    whether the owner has ANY `applied_via='bucket_link'` row at all — instead
+    of once per transaction. When NEITHER holds (no active link on the new
+    bucket AND no prior bucket-link applies exist for the owner), it's a
+    constant-time no-op: nothing to reverse, nothing to apply. Before this fix,
+    deleting a zero-based category with a month of mapped spend issued several
+    hundred sequential D1 round-trips even for owners who never linked a
+    bucket, because the prior code always ran the per-transaction loop
+    regardless of whether links existed.
 - **Link creation back-applies the current month** (2026-06-12 —
   `backApplyBucketLinkOnCreate`, called by the POST route after the upsert):
   posted outflow transactions ALREADY mapped into the bucket this month are

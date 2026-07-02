@@ -4,6 +4,12 @@
  * Server actions for transfer pairing. Wired from:
  *   - SuggestedTransfersCard on /app/transactions (confirm / reject)
  *   - TransactionRow context menu (mark as transfer / unlink)
+ *
+ * Cache invalidation: the mutating pairing helpers (confirmPair /
+ * unlinkPair / markAsTransferManual in lib/transfers/pairing.ts) bust the
+ * transaction-derived KV caches (dashboard aggregates, recurring, wealth-
+ * building) THEMSELVES — these actions only handle Next route revalidation.
+ * rejectPair touches only transfer_pairs, so no bust is needed there.
  */
 
 import { revalidatePath } from "next/cache";
@@ -98,6 +104,7 @@ export async function unlinkTransferPair(pairId: string) {
   });
   revalidatePath("/app/transactions");
   revalidatePath("/app/budget");
+  revalidatePath("/app");
   return {};
 }
 
@@ -124,5 +131,6 @@ export async function markTransactionAsTransfer(txnId: string) {
   }
   revalidatePath("/app/transactions");
   revalidatePath("/app/budget");
+  revalidatePath("/app");
   return {};
 }

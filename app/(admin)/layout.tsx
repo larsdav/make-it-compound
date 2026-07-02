@@ -51,7 +51,15 @@ export default async function AdminLayout({
     }
   }
 
-  if (profile?.role !== "admin") redirect("/app");
+  // Defense-in-depth second layer (LIFE-4): like the middleware gate and the
+  // /api/admin isPlatformAdmin() helper, /admin requires BOTH
+  // profiles.role='admin' AND the verified email matching ADMIN_EMAIL — and
+  // fails CLOSED when ADMIN_EMAIL is unset. Role alone is never sufficient:
+  // there is only ever one platform admin, and a missing env var must not
+  // widen this gate to role-only.
+  const adminEmail = process.env.ADMIN_EMAIL?.toLowerCase();
+  const isAdminEmail = !!adminEmail && user.email?.toLowerCase() === adminEmail;
+  if (profile?.role !== "admin" || !isAdminEmail) redirect("/app");
 
   return (
     <ThemeProvider initialTheme={initialTheme}>

@@ -131,6 +131,24 @@ context, which the raw consumer worker doesn't populate. Bounded
 (`HOME_VALUE_REFRESH_BATCH`, default 500), best-effort per item, busts the
 accounts cache for affected users. No-op when the integration is off.
 
+- **`home_value_last_synced_at` is stamped on EVERY attempted row, not just a
+  successful sync (2026-07-01, WORK-4).** The batch candidate query orders by
+  this column ascending, so it doubles as the starvation guard: without
+  stamping it on failure, a `not_found`/provider-erroring row, a manual
+  override, or a non-Plus-skipped account would sort first FOREVER (the
+  column never advances for them), and once that set alone reached
+  `HOME_VALUE_REFRESH_BATCH` in a single once-a-month `LIMIT` batch, healthy
+  accounts would stop refreshing entirely. `runHomeValueRefresh` now stamps
+  `home_value_last_synced_at = now()` on every candidate row regardless of
+  outcome — a genuinely successful non-override estimate write, a provider
+  failure, a manual override skip, a non-Plus skip, or a cleared address —
+  reusing the existing column as a "last-attempted" marker rather than adding
+  a new one. **Any surface reading this column as "last successful sync"
+  is now reading last-ATTEMPT time on a failing/skipped row** — there is no
+  separate success timestamp; a row's actual last successful estimate is
+  whatever `home_value_estimates` has most recently for that `account_id`
+  (`source IN ('auto','manual_refresh')`).
+
 ## Cost
 
 One auto refresh per account per month, so monthly spend ≈ auto-sync accounts ×

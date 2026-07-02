@@ -132,7 +132,13 @@
     ]
   },
   "r2_buckets": [
+    // PUBLIC — served bucket-wide at assets.makeitcompound.com. Only
+    // avatars/, coach-avatars/ and brand-logos/ may be written here.
     { "binding": "R2", "bucket_name": "compound-files" },
+    // PRIVATE — monthly reports, GDPR exports, cold archives (transactions,
+    // webhooks, email-events, coach-access, session-notes). No public domain.
+    // Writes go through requirePrivateR2 (lib/r2-private.ts).
+    { "binding": "R2_PRIVATE", "bucket_name": "compound-private" },
     // Object-locked (indefinite-retention) bucket holding the daily audit-log
     // chain-head anchors (src/workers/cron/audit-integrity.ts). SEPARATE from
     // the deletable `compound-files` so anchors are immutable while account
@@ -342,7 +348,8 @@
         ]
       },
       "r2_buckets": [
-        { "binding": "R2", "bucket_name": "compound-files-dev" }
+        { "binding": "R2", "bucket_name": "compound-files-dev" },
+        { "binding": "R2_PRIVATE", "bucket_name": "compound-private-dev" }
       ],
       "vectorize": [
         { "binding": "VECTORIZE", "index_name": "compound-embeddings" }

@@ -127,8 +127,16 @@
 			"bucket_name": "make-it-compound-opennext-cache"
 		},
 		{
+			// PUBLIC — served bucket-wide at assets.makeitcompound.com. Only
+			// avatars/, coach-avatars/ and brand-logos/ may be written here.
 			"binding": "R2",
 			"bucket_name": "compound-files"
+		},
+		{
+			// PRIVATE — monthly reports, GDPR exports, cold archives. No public
+			// domain, ever. Writes go through requirePrivateR2 (lib/r2-private.ts).
+			"binding": "R2_PRIVATE",
+			"bucket_name": "compound-private"
 		}
 	],
 	"vectorize": [
@@ -401,7 +409,8 @@
 			},
 			"r2_buckets": [
 				{ "binding": "NEXT_INC_CACHE_R2_BUCKET", "bucket_name": "make-it-compound-opennext-cache" },
-				{ "binding": "R2", "bucket_name": "compound-files-dev" }
+				{ "binding": "R2", "bucket_name": "compound-files-dev" },
+				{ "binding": "R2_PRIVATE", "bucket_name": "compound-private-dev" }
 			],
 			"vectorize": [
 				{ "binding": "VECTORIZE", "index_name": "compound-embeddings", "remote": true }

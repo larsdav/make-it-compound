@@ -1244,9 +1244,9 @@ _10 columns._
 | `confirmed_at` | TEXT |  |
 
 
-## `compound-audit` (`DB_AUDIT`) — 8 tables
+## `compound-audit` (`DB_AUDIT`) — 7 tables
 
-<sub>Tables: [audit_log](#audit_log) · [budget_reallocations](#budget_reallocations) · [cost_alert_history](#cost_alert_history) · [email_events](#email_events) · [email_send_counters](#email_send_counters) · [failed_webhooks](#failed_webhooks) · [plaid_item_errors](#plaid_item_errors) · [webhook_events](#webhook_events)</sub>
+<sub>Tables: [audit_log](#audit_log) · [budget_reallocations](#budget_reallocations) · [cost_alert_history](#cost_alert_history) · [email_events](#email_events) · [email_send_counters](#email_send_counters) · [failed_webhooks](#failed_webhooks) · [webhook_events](#webhook_events)</sub>
 
 ### `audit_log`
 
@@ -1339,20 +1339,6 @@ _10 columns._
 | `failed_at` | TEXT | NOT NULL; default now() |
 | `admin_notified` | INTEGER | NOT NULL; default 0 |
 | `admin_notified_at` | TEXT |  |
-
-### `plaid_item_errors`
-
-_7 columns._
-
-| Column | Type | Notes |
-|---|---|---|
-| `id` | TEXT | PK |
-| `item_id` | TEXT | NOT NULL |
-| `user_id` | TEXT | NOT NULL |
-| `error_code` | TEXT | NOT NULL |
-| `error_message` | TEXT |  |
-| `retry_decision` | TEXT |  |
-| `created_at` | TEXT | NOT NULL; default now() |
 
 ### `webhook_events`
 

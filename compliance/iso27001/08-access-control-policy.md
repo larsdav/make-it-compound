@@ -51,11 +51,15 @@ Admin is **double-gated** — `role='admin'` alone is insufficient
   lower + upper + digit + symbol, max 256.
 - **MFA (TOTP)**; **step-up** re-auth required for destructive actions
   (account deletion, MFA-factor removal, recovery-code regen, session
-  revocation, data export, password change) within a **5-minute** window
+  revocation, data export, password change, and the admin orphaned-item
+  revoke/dismiss actions — added 2026-07-01) within a **5-minute** window
   ([lib/mfa/step-up.ts](../../lib/mfa/step-up.ts)). New destructive actions MUST
   add the gate.
 - **Sessions:** HMAC-signed `mic-activity` cookie; **idle 120 min / absolute
-  12 h** ([lib/session-timeout.ts](../../lib/session-timeout.ts)). Secrets
+  12 h** ([lib/session-timeout.ts](../../lib/session-timeout.ts)). Since
+  2026-07-01 the absolute cap is anchored to the verified JWT's earliest `amr`
+  (auth-event) timestamp — deleting/corrupting the cookie cannot reset the
+  ceiling; only a genuine re-authentication restarts the clock. Secrets
   (`SESSION_TIMEOUT_SECRET`, `STEP_UP_SECRET`) are hard-required in prod — the
   gates fail open without them, so env validation blocks boot.
 - **Turnstile** on auth flows, **fails closed** if misconfigured.

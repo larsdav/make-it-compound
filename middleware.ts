@@ -6,6 +6,8 @@ import { AUTH_RATE_LIMIT_WINDOW_MS } from "@/lib/constants";
 import { gateForApp, isPathAlwaysAllowed } from "@/schemas/domain/subscription";
 import { getStaleLegalDocs } from "@/lib/legal/reaccept";
 import { verifyAccessTokenFast } from "@/lib/auth/jwt-fast";
+import { isPlatformAdmin } from "@/lib/auth/require-admin";
+import type { CompoundEnv } from "@/lib/db/env";
 import { buildCsp } from "@/lib/csp";
 import { timingSafeEqualStr } from "@/lib/crypto";
 import { logger } from "@/lib/log";
@@ -24,9 +26,12 @@ let maintenanceClearInIsolate = false;
  *
  * Responsibilities:
  *  1. Refresh the Supabase auth cookies (so server components see a valid session).
- *  2. Gate /app/* and /admin/* routes:
+ *  2. Gate /app/*, /coach/* and /admin/* routes:
  *     - /app/*    → any signed-in user
- *     - /admin/*  → only role='admin'
+ *     - /coach/*  → role='coach', or the platform admin (role='admin' AND
+ *                   email matches ADMIN_EMAIL — isPlatformAdmin)
+ *     - /admin/*  → role='admin' AND email matches ADMIN_EMAIL (fail closed
+ *                   when unset)
  *
  * Marketing pages, the studio, and auth pages are untouched.
  */
@@ -479,11 +484,31 @@ export async function middleware(request: NextRequest) {
   // SESSION_TIMEOUT_SECRET; if unset (dev/test), the check is bypassed.
   // Refreshes the activity cookie on every authenticated portal request
   // while preserving the original issued-at timestamp.
+  //
+  // The refreshed cookie value is stashed here and written onto the FINAL
+  // response just before the return at the bottom — `response` is re-created
+  // several times below (profile header stamp, Supabase token refresh), and
+  // a cookie set on an earlier instance is silently dropped with it, which
+  // used to leave the timeout cookie never persisting on the common path.
+  const { checkAndRefreshActivity, ACTIVITY_COOKIE_NAME, COOKIE_MAX_AGE_S } = await import("@/lib/session-timeout");
+  let activityCookie: string | undefined;
   {
-    const { checkAndRefreshActivity, ACTIVITY_COOKIE_NAME, COOKIE_MAX_AGE_S } = await import("@/lib/session-timeout");
+    // Absolute-cap anchor (AUTH-2): the session's true sign-in time from the
+    // locally-verified JWT's `amr` claims (unix seconds; the earliest entry
+    // is the initial sign-in — later entries like a totp step-up don't move
+    // it). It survives token refreshes but not a re-authentication, so it is
+    // authoritative for the 12h ceiling: deleting the `mic-activity` cookie
+    // now re-mints it anchored at this timestamp instead of "now". Null on
+    // the slow path (token refresh window etc.) — the check then falls back
+    // to the signed cookie's own issued timestamp.
+    const amrTimes = (fast?.amr ?? [])
+      .map((e) => e.timestamp)
+      .filter((t) => Number.isFinite(t) && t > 0);
+    const sessionStartMs = amrTimes.length > 0 ? Math.min(...amrTimes) * 1000 : null;
     const activityResult = await checkAndRefreshActivity(
       request.cookies.get(ACTIVITY_COOKIE_NAME)?.value,
       process.env.SESSION_TIMEOUT_SECRET,
+      sessionStartMs,
     );
     if (!activityResult.valid && (activityResult.reason === "expired" || activityResult.reason === "max_session")) {
       log.info("session_timeout", { reason: activityResult.reason, userId: user?.id, pathname });
@@ -509,36 +534,12 @@ export async function middleware(request: NextRequest) {
       res.cookies.delete(ACTIVITY_COOKIE_NAME);
       return res;
     }
-    if (!activityResult.valid && activityResult.reason === "malformed") {
-      // Cookie exists but can't be parsed (e.g. legacy 2-part format or
-      // corruption). Issue a fresh cookie so timeout tracking resumes
-      // immediately — don't redirect, this isn't a security signal.
-      const { buildCookie } = await import("@/lib/session-timeout");
-      const freshCookie = process.env.SESSION_TIMEOUT_SECRET
-        ? await buildCookie(process.env.SESSION_TIMEOUT_SECRET)
-        : undefined;
-      if (freshCookie) {
-        response.cookies.set(ACTIVITY_COOKIE_NAME, freshCookie, {
-          httpOnly: true,
-          secure:   true,
-          sameSite: "lax",
-          path:     "/",
-          maxAge:   COOKIE_MAX_AGE_S,
-        });
-      }
-    }
-    // On valid (or first request) — set/refresh the cookie on the outgoing
-    // response. Skipped silently when activityResult.newCookie is undefined
-    // (i.e. SESSION_TIMEOUT_SECRET wasn't configured).
-    if (activityResult.newCookie) {
-      response.cookies.set(ACTIVITY_COOKIE_NAME, activityResult.newCookie, {
-        httpOnly: true,
-        secure:   true,
-        sameSite: "lax",
-        path:     "/",
-        maxAge:   COOKIE_MAX_AGE_S,
-      });
-    }
+    // On valid, first request (missing), or a malformed cookie — set/refresh
+    // the cookie on the outgoing response (missing/malformed mints are
+    // anchored at the session start when known; malformed isn't a security
+    // signal, the anchored absolute check already ran above). Skipped
+    // silently when newCookie is undefined (SESSION_TIMEOUT_SECRET unset).
+    activityCookie = activityResult.newCookie;
   }
 
   // MFA gate: if the user has enrolled a TOTP factor but hasn't completed the
@@ -945,14 +946,32 @@ export async function middleware(request: NextRequest) {
           headers: { "Retry-After": "5" },
         });
       }
-      if (profile?.role !== "coach" && profile?.role !== "admin") {
-        return new NextResponse("Not found", { status: 404 });
+      if (profile?.role !== "coach") {
+        // Admin bypass (AUTH-1): bare role='admin' is NOT sufficient — the
+        // bypass requires the same two-signal platform-admin invariant as
+        // /admin (profiles.role='admin' AND the verified email matching
+        // ADMIN_EMAIL, fail-closed when unset) via isPlatformAdmin. Fail
+        // closed on any error — a real coach never enters this branch, so
+        // only the (single) admin ever pays the extra check.
+        let adminBypass = false;
+        if (profile?.role === "admin") {
+          try {
+            const { getCloudflareContext } = await import("@opennextjs/cloudflare");
+            const ctx = await getCloudflareContext({ async: true });
+            adminBypass = await isPlatformAdmin(user, ctx.env as unknown as CompoundEnv);
+          } catch {
+            adminBypass = false;
+          }
+        }
+        if (!adminBypass) {
+          return new NextResponse("Not found", { status: 404 });
+        }
       }
     }
 
     // ── Admin gate ──────────────────────────────────────────────────────────
     // Per spec: 404 (not 403) for unauthorized callers, AND the email must
-    // match ADMIN_EMAIL when set. Role alone isn't sufficient — there's only
+    // match ADMIN_EMAIL. Role alone isn't sufficient — there's only
     // ever one admin. Unlike the coach gate, admin does NOT fail open on a
     // lookup error: it's the highest-privilege surface and the email invariant
     // must hold even during a D1 blip. A legitimate admin caught by a transient
@@ -961,11 +980,27 @@ export async function middleware(request: NextRequest) {
     // and preserves the no-enumeration + email-match guarantees.
     if (isAdminRoute) {
       const adminEmail = process.env.ADMIN_EMAIL?.toLowerCase();
-      const isAdminEmail = adminEmail ? user.email?.toLowerCase() === adminEmail : true;
+      // Fail CLOSED when ADMIN_EMAIL is unset (LIFE-4): the email half of the
+      // two-signal admin invariant must hold — an unset/missing env var must
+      // never widen the gate to role-only. Matches isPlatformAdmin
+      // (lib/auth/require-admin.ts), which the /api/admin routes use.
+      const isAdminEmail = adminEmail ? user.email?.toLowerCase() === adminEmail : false;
       if (profile?.role !== "admin" || !isAdminEmail) {
         return new NextResponse("Not found", { status: 404 });
       }
     }
+  }
+
+  // Write the refreshed activity cookie onto the FINAL response instance —
+  // see the session-timeout block above for why this can't happen earlier.
+  if (activityCookie) {
+    response.cookies.set(ACTIVITY_COOKIE_NAME, activityCookie, {
+      httpOnly: true,
+      secure:   true,
+      sameSite: "lax",
+      path:     "/",
+      maxAge:   COOKIE_MAX_AGE_S,
+    });
   }
 
   return applyCsp(response, cspNonce);

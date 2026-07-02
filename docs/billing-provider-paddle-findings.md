@@ -33,6 +33,7 @@ interface. None of these block the abstraction; they scope the real Paddle work.
 | `resumeCollection` | **FIT** | `POST /subscriptions/{id}/resume`. |
 | `createCheckout` | **STRAIN** | See below. |
 | `changePlan` | **FIT** | Added after the original analysis (in-place upgrade/downgrade — Paddle's portal can't switch plans). `PATCH /subscriptions/{id}` resending `items[]` with the plan price swapped (seat add-on preserved); `prorated_immediately` on an active sub, `prorated_next_billing_period` on a trial. Drives both `/api/billing/change-plan` (consumer) and `/api/coach/billing/change-plan`. Tests: `__tests__/lib/billing/change-plan.test.ts`. |
+| `refundProratedRemainder` | **FIT (shape verified 2026-07-01; runtime UNVERIFIED)** | Added 2026-07-01 for the coach-plan supersede (a coach's coach plan bundles the app → their personal consumer sub is refunded+cancelled). Finds the latest `status=completed` transaction (`GET /transactions`), prorates each line's `details.line_items[].totals.total` by (days remaining ÷ days in `billing_period`), and `POST /adjustments` `action=refund` with per-item `{item_id,type:"partial",amount}` (amount = minor-units string; `item_id` = the `txnitm_` line-item id). Request/response field paths CONFIRMED against Paddle's published API reference. Idempotent: 404 / `adjustment_transaction_item_has_already_been_fully_adjusted` / `adjustment_amount_above_remaining_allowed` / `adjustment_transaction_invalid_status_for_refund` → null (no-op), any other error throws. **Live refunds are `pending_approval`** (async) → user copy says "on its way", not "refunded". Runtime SANDBOX-VERIFY items in "Remaining work" §7. Tests: `__tests__/lib/billing/refund-prorated.test.ts`. |
 | `syncSeatQuantity` | **GAP** | See below. |
 
 ## STRAIN: checkout
@@ -178,3 +179,39 @@ Done this session: price map (`resolvePriceRef`), all outbound method bodies,
 6. ~~Set the `PADDLE_*` env vars and flip `BILLING_PROVIDER=paddle` (dev first)~~
    — **DONE for dev** (2026-06-15): vars + secrets set on both dev workers,
    deployed, dev runs on Paddle sandbox.
+7. **Sandbox-verify `refundProratedRemainder`** (added 2026-07-01 for the
+   coach-plan supersede). **Request/response SHAPE was verified against Paddle's
+   published API + error reference on 2026-07-01** — all field paths confirmed
+   correct (`POST /adjustments` `{action:"refund", transaction_id, reason, items:
+   [{item_id,type:"partial",amount}]}` with `amount` a minor-units string;
+   `item_id` = the `txnitm_` id from `details.line_items[].id`; `totals.total` =
+   "Total after discount and tax"; `billing_period.{starts_at,ends_at}` RFC-3339;
+   `GET /transactions?status=completed` returns line items by default). Two fixes
+   landed FROM that verification: the idempotency codes were wrong
+   (`adjustment_transaction_already_fully_refunded` does NOT exist → corrected to
+   `adjustment_transaction_item_has_already_been_fully_adjusted`, plus
+   `adjustment_amount_above_remaining_allowed` and
+   `adjustment_transaction_invalid_status_for_refund`), and the user copy was
+   softened because **live refunds are created `pending_approval`** (Paddle
+   reviews them; sandbox auto-approves ~every 10 min) — so the money is NOT back
+   at webhook time; the email/notification now say "on its way / within a few
+   days", not "refunded". **Still needs a sandbox account to verify RUNTIME
+   behavior** (docs can't): (a) a real `active` coach activation actually triggers
+   the refund+cancel end-to-end; (b) the refund lands as `pending_approval` and
+   auto-approves in sandbox; (c) the prorated amount matches expectation for a
+   mid-period cancel; (d) a webhook REPLAY of the activation no-ops on the second
+   refund (hits one of the three idempotency codes) rather than double-refunding.
+   A wrong field path would silently refund $0 (logged `paddle_refund_zero_prorated`).
+   NOTE: Paddle emits `adjustment.created`/`adjustment.updated` (adjustment status
+   vocab `pending_approval|approved|rejected|reversed`, verified 2026-07-01). We do
+   NOT reconcile refund approval status (a v1 non-goal) — an APPROVED refund
+   settles silently. But `parseWebhook` now maps `adjustment.updated` with
+   `action==="refund"` + status `rejected`/`reversed` → a `refund_rejected`
+   canonical event, and the webhook handler emits a passive `paddle_refund_rejected`
+   **error-level log → Sentry Issue** (no state change — the sub is already
+   cancelled, the coach keeps access via the coach bundle; only the refund needs a
+   human via the Paddle dashboard). Everything else (approvals, credits,
+   chargebacks, the initial `pending_approval` creation) stays `unhandled`. This is
+   the cheap safety net vs. full reconciliation: you're notified of a rejection
+   passively instead of discovering it in the dashboard. SANDBOX-VERIFY that a
+   rejected sandbox refund actually fires `adjustment.updated` with these fields.

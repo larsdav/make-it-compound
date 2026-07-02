@@ -118,6 +118,10 @@ export class AccountDeletionWorkflow extends WorkflowEntrypoint<AccountDeletionW
     });
     log.info("deletion_step_embeddings_deleted", { userId });
 
+    // Honest no-op (gotrue only revokes by JWT, unavailable here): the global
+    // revoke happened at scheduleDeletion with the caller's JWT, and the final
+    // delete-supabase-auth step destroys all sessions. Step retained so the
+    // workflow shape/journal is unchanged.
     await step.do<OkResult>("revoke-sessions", STEP_CONFIG, async () =>
       callStep<OkResult>(this.env, "sign-out", { userId }),
     );

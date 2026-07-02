@@ -87,6 +87,11 @@ All `/api/*` errors share this body:
 | PATCH  | `/api/transactions/[id]` | Update `categoryId` and/or `notes` |
 | POST   | `/api/app/transactions/search` | Vectorize semantic (similarity) search |
 | GET    | `/api/transactions/export` | CSV/JSON export of full history |
+| GET    | `/api/transactions/transfer-pairs` | Suggested transfer pairs awaiting review (≤25, newest first) |
+| POST   | `/api/transactions/transfer-pairs` | Manually mark a transaction as a transfer: `{ txnId }` |
+| POST   | `/api/transactions/transfer-pairs/[pairId]` | Resolve a pair: `{ action: "confirm" \| "reject" \| "unlink" }` |
+| POST   | `/api/forecast/planned-events` | Create a planned cashflow event (409 `event_cap_reached` at 100) |
+| DELETE | `/api/forecast/planned-events/[id]` | Delete a planned event (user- or household-owned) |
 
 ### Budget
 

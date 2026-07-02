@@ -18,9 +18,9 @@ export default function IssueInvoiceButton({
   return (
     <>
       <Button variant="primary" onClick={() => setOpen(true)} disabled={clients.length === 0}>
-        Bill a client
+        Bill a Client
       </Button>
-      <Dialog open={open} onClose={() => setOpen(false)} title="Bill a client">
+      <Dialog open={open} onClose={() => setOpen(false)} title="Bill a Client">
         <IssueInvoiceForm clients={clients} services={services} onDone={() => setOpen(false)} />
       </Dialog>
     </>

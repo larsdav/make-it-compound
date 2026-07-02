@@ -30,7 +30,8 @@ import {
   type IssueCoachInvoiceRequest,
 } from "@/lib/coach/payment-schemas";
 import { COACH_PAYMENT_ERROR_COPY } from "@/lib/coach/payment-errors";
-import type { CoachPaymentErrorCode } from "@/lib/api/errors";
+import { coachCanUsePayments } from "@/lib/coach/payments-access";
+import { COACH_PAYMENT_ERROR_CODES, type CoachPaymentErrorCode } from "@/lib/api/errors";
 import type {
   CoachServiceResponse,
   CoachInvoiceResponse,
@@ -59,6 +60,22 @@ async function authedCoach(): Promise<{ ok: true; coachId: string } | { ok: fals
 const fail = (code: CoachPaymentErrorCode): { ok: false; error: string; code: CoachPaymentErrorCode } =>
   ({ ok: false, error: COACH_PAYMENT_ERROR_COPY[code], code });
 
+/**
+ * Resolve the coach AND enforce the Pro-plan/feature gate — for the actions
+ * that CREATE or SEND a bill (save-service, issue, send). Cleanup actions
+ * (mark-paid, void) use the plain `authedCoach()` so a downgraded coach can
+ * still close out existing invoices.
+ */
+async function authedPaymentsCoach():
+  Promise<{ ok: true; coachId: string } | { ok: false; error: string; code?: CoachPaymentErrorCode }> {
+  const auth = await authedCoach();
+  if (!auth.ok) return auth;
+  if (!(await coachCanUsePayments(auth.coachId))) {
+    return fail(COACH_PAYMENT_ERROR_CODES.paymentsNotOnPlan);
+  }
+  return auth;
+}
+
 // ── Services ─────────────────────────────────────────────────────────────────
 
 export async function saveCoachServiceAction(
@@ -67,7 +84,7 @@ export async function saveCoachServiceAction(
   const parsed = saveCoachServiceSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid input" };
 
-  const auth = await authedCoach();
+  const auth = await authedPaymentsCoach();
   if (!auth.ok) return auth;
 
   const result = await dbSaveCoachService({ coachId: auth.coachId, ...parsed.data });
@@ -98,7 +115,7 @@ export async function issueCoachInvoiceAction(
   const parsed = issueCoachInvoiceSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid input" };
 
-  const auth = await authedCoach();
+  const auth = await authedPaymentsCoach();
   if (!auth.ok) return auth;
 
   const access = await assertCoachAccess(auth.coachId, parsed.data.clientUserId);
@@ -130,7 +147,7 @@ export async function issueCoachInvoiceAction(
 export async function sendCoachInvoiceAction(
   input: { invoiceId: string },
 ): Promise<ActionResult<CoachInvoiceResponse>> {
-  const auth = await authedCoach();
+  const auth = await authedPaymentsCoach();
   if (!auth.ok) return auth;
 
   const result = await dbSendCoachInvoice(auth.coachId, input.invoiceId);

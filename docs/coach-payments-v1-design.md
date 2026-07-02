@@ -1,8 +1,11 @@
-# Coach Payments — v1 Design Doc (DRAFT / not yet built)
+# Coach Payments — v1 Design Doc (BUILT 2026-07-01)
 
-**Status:** Proposal. Nothing here is implemented. This is the spec to review
-before writing code. Mirrors the governance rule: if we build this, this doc
-becomes `specs/coach-payments.md` and ships change-coupled with the code.
+**Status:** v1 BUILT (track-only). The behavioral contract now lives in
+[specs/coach-payments.md](../specs/coach-payments.md) — read that before changing
+behavior; it's the source of truth per governance. This doc is retained as the
+**design record**: the scope decisions, the rationale, the provider/payout
+analysis (§3, §7), and the post-v1 roadmap (§10). Where this doc and the spec
+disagree, the spec wins.
 
 **One-line pitch:** the AdvicePay-for-coaches gap — give independent financial
 coaches invoicing + payment collection from their clients, inside the platform
@@ -280,8 +283,21 @@ collect + "paid" visibility beside the client's finances is the wedge.
 4. **Platform cut — NONE in v1. Gate behind a coach plan tier** (mirrors the
    Compound Plus pattern). A transaction % would force the sub-merchant/Braintree
    integration; tier-gating gives predictable MRR and keeps us out of
-   money-transmitter/marketplace territory. Which tier unlocks payments: TBD
-   (new top coach tier, or fold into Pro).
+   money-transmitter/marketplace territory. **RESOLVED (2026-07-01): payments
+   folds into the existing PRO plan** — no new SKU (a new tier is a pricing
+   project gating unproven demand; Pro already means "unlimited clients / serious
+   practice", exactly the invoicing cohort, and it's reversible in v2 with real
+   demand data). The gate is one helper, `coachCanUsePayments(coachId)`
+   ([lib/coach/payments-access.ts](../lib/coach/payments-access.ts)): feature
+   flag ON **and** `getCoachSubscriptionState().plan === 'pro'` with a live
+   (active/trialing) sub. Enforced at every CREATE/SEND seam — the page (redirect
+   → `/coach/settings/billing?upgrade=payments`), the REST routes + Server Actions
+   (402 `payments_not_on_plan`), the client-panel "Bill client" affordance
+   (`locked` → upsell), and the recurring generator (a downgrade quietly stops
+   retainers). Read/terminal actions (list, mark-paid, void) are deliberately
+   NOT gated so a downgraded coach can still close out existing invoices. Master
+   kill-switch `COACH_PAYMENTS_ENABLED` (ship-dark lever) is checked in the same
+   helper.
 5. **Mobile — DEFERRED with a note.** Ship web-first; record the deferral in
    `mobile/docs/session-handoff.md` + add a rationale row to
    `mobile/docs/web-parity-gaps.md` per the parity contract. When mobile lands,
@@ -311,9 +327,9 @@ from the consumer's 09:00 cron over `MAIN_APP`) then continues the chain:
 
 - **Anchor = the latest invoice's `issued_at`** per triple (SQLite `MAX()`
   bare-column selection). Due when `last_issued_at + interval ≤ now`. Cloning the
-  next invoice stamps a fresh `issued_at`, resetting the window — so the run is
-  **idempotent** (a second same-day run sees the new invoice as "last" and does
-  nothing). No `next_run_at` column.
+  next invoice stamps a fresh `issued_at`, resetting the window — so a normal run
+  is **idempotent within itself** (a second same-day run sees the new invoice as
+  "last" and does nothing). No `next_run_at` column.
 - Each new invoice **re-snapshots price/currency from the live service** at
   generation time (a mid-series price change takes effect on the next cycle);
   memo + pay link carry forward from the prior invoice.
@@ -321,6 +337,19 @@ from the consumer's 09:00 cron over `MAIN_APP`) then continues the chain:
   control), the coach↔client connection is no longer active, or the latest
   invoice was **voided** (explicit pause). All checked per run.
 - Bounded `SERIES_CAP = 500` per run.
+- **2026-07-01 hardening: the anchor's idempotency alone had two gaps, both now
+  closed (production-readiness audit COACH-1/WORK-1).** (1) `dbIssueCoachInvoice`
+  creates the clone as a DRAFT with `issued_at` NULL — only `dbSendCoachInvoice`
+  stamps it — so a send failure left an orphan draft invisible to the anchor and
+  the next run cloned ANOTHER invoice, one per day, until a send stuck; the
+  generator now looks for that orphan draft first and RESUMES sending it instead
+  of cloning. (2) two OVERLAPPING runs (cron double-fire, or a manual
+  `/api/jobs/recurring-invoices` trigger racing the cron) both read the same
+  anchor and both issued — the "idempotent" property only held for a single
+  serialized run. A short-TTL KV advisory lock (`lock:coach-recurring-invoices`,
+  600s, fail-open on a KV error) now makes a second concurrent run skip
+  gracefully instead. Full behavior: `lib/coach/payments-recurring.ts` and
+  `specs/coach-payments.md` §Flows.
 
 ---
 
@@ -345,3 +374,51 @@ onboarding, payouts, mobile screens.
 + automated payouts + real auto-billing retainers + optional platform cut —
 a further ~4–6 wks. Slots in behind the same `coach_invoices` model (the
 `billing_*_ref` columns light up; provider abstraction §3 gets built then).
+
+---
+
+## 10. Post-v1 roadmap (Phase 2 = v1 gaps, Phase 3 = v2 real money)
+
+v1 (§0–§9, LOCKED 2026-07-01) shipped track-only. The work below is **not built**
+— captured here so it isn't rediscovered. Nothing here is committed; revisit
+once v1 validates demand.
+
+### Phase 2 — v1 gaps (still track-only, no processor)
+
+These stay inside the track-only model — no money movement, no new provider — so
+they're cheap follow-ups, not the v2 lift.
+
+1. **Mobile screens.** The REST surface is already mobile-ready
+   (`/api/coach/payments/*`, `GET /api/invoices[/[id]]`, shapes
+   `coachService*`/`coachInvoice*`); only the RN screens are deferred (see the
+   coach-payments row in [mobile/docs/web-parity-gaps.md](../mobile/docs/web-parity-gaps.md)).
+   When mobile lands: coach invoicing UI mirrors web (practice-management bucket);
+   the **client invoice view is READ-ONLY, pay routes OUT** to the coach's link
+   (store IAP-safety, §5); and the web's top-of-dashboard outstanding-invoice
+   prompt ([components/app/OutstandingInvoiceBanner.tsx](../components/app/OutstandingInvoiceBanner.tsx))
+   gets a home-screen equivalent. Gate stays `coachCanUsePayments` server-side —
+   mobile inherits it via the 402.
+2. **Active-retainers visibility view.** A coach-facing list of live recurring
+   series — which clients are on which recurring service, last-issued + next-due
+   date (derived, `addInterval(last_issued_at)`), and a per-series "stop"
+   (archive the service / void the last invoice, the existing stop conditions in
+   [lib/coach/payments-recurring.ts](../lib/coach/payments-recurring.ts)). v1 has
+   the generator but no UI to SEE the retainer roster; a coach currently infers
+   it from the invoice list. No schema change (series = the existing
+   coach/client/service triple); a read-only aggregation + a `/coach/payments`
+   section.
+3. **Refund affordance.** v1 has `status='refunded'` in the enum + `alreadyPaid`
+   guards but no coach action to SET it — a paid invoice can't be marked refunded
+   from the UI. Add a `dbRefundCoachInvoice` (paid → refunded, stamps a
+   `refunded_at`, audit + track) + the button. Still a manual status stamp (real
+   money moves out-of-band); NOT partial-refund math (that's Phase 3).
+
+### Phase 3 — v2 real money (demand-gated)
+
+The §7 payout limitation resolved: **Braintree / PayPal Commerce Platform
+sub-merchant** so Compound processes the payment and the `billing_*_ref` columns
+(NULL in v1) light up. Brings automated payouts, real processor auto-billing
+retainers (not just generated reminders), partial payments/refunds, dunning, and
+the optional platform cut. Provider abstraction (§3) gets built here. Slots in
+behind the same `coach_invoices` model — v1's data model was designed for this
+upgrade (see §7 + the v2 estimate above). ~4–6 wks.

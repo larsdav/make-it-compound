@@ -1,5 +1,5 @@
 -- Migration 0056 — add inapp_monthly_report_enabled to notification_preferences.
--- Apply to: compound-notifs
+-- Apply to: compound-core
 --
 -- The monthly-report bell notification (type='monthly_report', added 0055)
 -- needs its own opt-out column so a user can mute the in-app reminder

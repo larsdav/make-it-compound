@@ -47,6 +47,14 @@ function safeReason(args: unknown[]): { reason: string; code?: string; status?: 
  * WHY the session was dropped (reuse-revocation vs server timeout vs corrupt
  * blob) instead of leaving it silent.
  *
+ * RESOLVED 2026-07-01: the dominant cause was found via these events
+ * (`refresh_token_not_found`, 400) — the WEB portal's logout route signed out
+ * with scope "global", and the IdleWatcher fires it automatically after 120
+ * min of tab inactivity, revoking the phone's refresh token whenever a web
+ * tab idled out. Fixed to scope "local" (specs/auth-and-sessions.md §Logout).
+ * The hook stays as a tripwire for the remaining rarer causes (OS kill
+ * mid-refresh losing the rotated token, corrupt storage blob).
+ *
  * Safety: matches only the allowlisted drop lines and extracts scalar error
  * fields — it never logs a raw debug arg, so the session/token blobs auth-js
  * passes on other debug lines are never captured. Sentry is disabled outside

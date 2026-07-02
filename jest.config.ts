@@ -66,6 +66,23 @@ const config: Config = {
     "/e2e/",
     "/mobile/",
     "/\\.claude/",
+    // __tests__/harness/ holds shared test INFRASTRUCTURE (a D1-shaped
+    // adapter over node:sqlite, the migration runner, a schema-DDL
+    // extractor) imported by real suites under __tests__/db/ and
+    // __tests__/lib/ — these three files are not test suites themselves.
+    // Without this, the testMatch glob "**/__tests__/**/*.{ts,tsx}"
+    // (deliberately broad so any *.ts under __tests__/ counts as a suite)
+    // tries to run them directly and fails with "must contain at least one
+    // test". Named individually (not the whole harness/ dir) so the actual
+    // *.test.ts suites in that same folder (adapter + schema-extract smoke
+    // tests) still run. Only affects which files jest treats as runnable
+    // suites — normal `import` resolution (moduleNameMapper's "@/*" alias +
+    // relative imports) is unaffected, so
+    // __tests__/db/migrations-apply.test.ts can still `import` from
+    // ../harness/migration-runner normally.
+    "/__tests__/harness/sqlite-d1-adapter\\.ts$",
+    "/__tests__/harness/schema-extract\\.ts$",
+    "/__tests__/harness/migration-runner\\.ts$",
   ],
   modulePathIgnorePatterns: ["/\\.claude/"],
   transform: {},

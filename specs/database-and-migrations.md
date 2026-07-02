@@ -106,10 +106,12 @@ flow) would use the transaction-mode pooler; DDL would use the direct connection
 - **Append-only log/audit tables are pruned by `cleanupLogs` in the daily cron**
   (`src/workers/cron/daily.ts`, 2026-06-29). Each is a bounded `DELETE` on its
   timestamp column: `notification_log` (`sent_at`, 365d), `weekly_wins` +
-  `budget_health_scores` (`created_at`, 730d), `plaid_item_errors` (`created_at`,
-  90d), and `merchant_intelligence_audit` + `fund_metrics_audit` (`called_at`,
-  30d — these two had schema comments PROMISING 30-day retention that no code
-  delivered until now). Any new user-keyed log/audit table that accretes without
+  `budget_health_scores` (`created_at`, 730d), and `merchant_intelligence_audit`
+  + `fund_metrics_audit` (`called_at`, 30d — these two had schema comments
+  PROMISING 30-day retention that no code delivered until now).
+  (`plaid_item_errors` left the list 2026-07-01 — the table was dropped by
+  migration 0116 after its only writer, the dead error-classifier module, was
+  deleted.) Any new user-keyed log/audit table that accretes without
   a primary-data purpose belongs in the `LOG_RETENTION` list, or it grows
   unbounded toward the 10 GB cap (pinned by `daily-retention.test.ts`).
 - **The daily D1 size monitor (`checkD1Sizes`) covers all SIX databases.**

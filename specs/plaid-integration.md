@@ -26,8 +26,15 @@ broken items are surfaced for manual re-auth rather than auto-revoked.
 - **Item ownership is verified before returning data.** Every Plaid item is
   checked against the authenticated user; webhooks validate the
   `Plaid-Verification` signature on every request.
-- **Webhook handling is idempotent.** The handler writes to the `webhook_events`
-  idempotency table before enqueueing. Duplicate webhooks process once.
+- **Webhook handling is idempotent — and status-aware (2026-07-01).** The
+  handler writes to the `webhook_events` idempotency table before enqueueing.
+  A redelivery whose prior row is `processed`/`processing` (or has no readable
+  status) short-circuits as a duplicate; one stuck at `failed`/`received` (a
+  prior attempt died before enqueueing, or the consumer's handler threw)
+  RE-ENQUEUES against the existing row so a transient failure is never
+  permanent (safe — sync is cursor-idempotent, double triggers coalesce);
+  `dead_letter` is acked with a distinct Sentry alert instead of reprocessing
+  forever. Mirrors the Paddle webhook's BILL-2 fix.
 - **Balance UI reads the cache, not Plaid.** `accounts.current_balance_cents` +
   `accounts.balance_updated_at` are canonical for any displayed balance.
   Dashboard, accounts, coach view, and admin view all read these columns.

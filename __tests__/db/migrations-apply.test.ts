@@ -31,7 +31,7 @@
  * narrowly-scoped bug in a tracked migration file — never a blanket
  * "swallow the error" rule).
  */
-import { readdirSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { applyAllMigrations, KNOWN_ORPHANED_STATEMENTS, KNOWN_MISROUTED_FILES } from "../harness/migration-runner";
 import type { D1DatabaseLike } from "../harness/sqlite-d1-adapter";
@@ -73,38 +73,42 @@ describe("all migrations under src/db/migrations/ apply cleanly to a real SQLite
     expect(unexplained).toEqual([]);
   });
 
-  it("the known-orphaned migration allowlist is exactly what was investigated (0019 feature_flags)", () => {
+  it("the known-orphaned migration allowlist stays empty (0019's dead INSERT was retired in place)", () => {
     // Locks the allowlist so it can't silently grow — a NEW file landing in
-    // this set would mean a new orphaned reference nobody investigated. If
-    // this list ever needs to grow, the reason must be re-verified (grep
-    // application code for the table, confirm a retirement comment exists
-    // elsewhere) before adding it here, not just to make a red test green.
-    expect([...KNOWN_ORPHANED_STATEMENTS]).toEqual(["0019_mobile_push_feature_flag.sql"]);
+    // this set would mean a new orphaned reference nobody investigated. The
+    // one historical entry (0019's INSERT into the out-of-band-dropped
+    // `feature_flags` table) was retired 2026-07-01 by commenting the INSERT
+    // out in the migration file itself. If this list ever needs an entry,
+    // re-verify per the runner's recipe (grep application code for the
+    // table, confirm a retirement comment exists elsewhere) first.
+    expect([...KNOWN_ORPHANED_STATEMENTS]).toEqual([]);
     const orphanedSkips = result.skipped.filter((s) => s.reason.startsWith("KNOWN ORPHANED"));
-    expect(orphanedSkips).toHaveLength(1);
+    expect(orphanedSkips).toHaveLength(0);
   });
 
-  it("the known-misrouted-header allowlist is exactly the two notification_preferences files", () => {
-    // 0054/0056 header `-- Apply to: compound-notifs` but ALTER a table that
-    // only exists in compound-core (confirmed: core.sql's live
-    // notification_preferences CREATE TABLE carries these exact columns,
-    // annotated "Added by migration 0054"/"0056"; every real call site reads
-    // env.DB_CORE, never env.DB_NOTIFS — see migration-runner.ts for the
-    // full trail). This is a genuine bug in the tracked migration files
-    // (out of scope to fix here — only source under __tests__/ may change
-    // this session), surfaced loudly rather than silently absorbed. If
-    // these headers are ever corrected, THIS assertion breaks — forcing a
-    // deliberate update instead of quietly staying green over a fixed bug.
-    expect([...KNOWN_MISROUTED_FILES].sort()).toEqual([
-      "0054_notification_prefs_channels.sql",
-      "0056_notif_prefs_inapp_monthly_report.sql",
-    ]);
+  it("the misrouted-header allowlist stays empty and 0054/0056 route to compound-core", () => {
+    // 0054/0056 used to header `-- Apply to: compound-notifs` while ALTERing
+    // notification_preferences, which lives in compound-core. FIXED
+    // 2026-07-01: headers corrected (and the two filenames backfilled into
+    // core's schema_migrations on prod+dev so the real migrate script skips
+    // them). This test now pins the FIXED state: the set stays empty, the
+    // headers say compound-core, and the 8 ALTERs land on compound-core as
+    // ordinary already-applied skips (the baseline snapshot carries the
+    // columns) — never as "no such table" anywhere.
+    expect([...KNOWN_MISROUTED_FILES]).toEqual([]);
+    for (const file of ["0054_notification_prefs_channels.sql", "0056_notif_prefs_inapp_monthly_report.sql"]) {
+      const sql = readFileSync(join(MIGRATIONS_DIR, file), "utf8");
+      expect(sql).toMatch(/^-- Apply to: compound-core$/m);
+      expect(sql).not.toMatch(/compound-notifs/);
+    }
     const misroutedSkips = result.skipped.filter((s) => s.reason.startsWith("KNOWN MIS-ROUTED"));
-    // 7 ALTERs in 0054 + 1 in 0056 = 8 statements, all against
-    // notification_preferences, all "no such table" in compound-notifs.
-    expect(misroutedSkips).toHaveLength(8);
-    expect(misroutedSkips.every((s) => s.db === "compound-notifs")).toBe(true);
-    expect(misroutedSkips.every((s) => /notification_preferences/.test(s.statement))).toBe(true);
+    expect(misroutedSkips).toHaveLength(0);
+    const prefSkips = result.skipped.filter(
+      (s) => /notification_preferences/.test(s.statement) && (s.file === "0054_notification_prefs_channels.sql" || s.file === "0056_notif_prefs_inapp_monthly_report.sql"),
+    );
+    // 7 ALTERs in 0054 + 1 in 0056 = 8 statements, all against compound-core.
+    expect(prefSkips).toHaveLength(8);
+    expect(prefSkips.every((s) => s.db === "compound-core")).toBe(true);
   });
 });
 

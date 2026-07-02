@@ -238,7 +238,9 @@ export interface GeneratedExport {
  * hot window — without this, users with >2 years of history silently lose
  * the older data on export.
  */
-async function loadAllArchivedTransactions(
+/** Exported for lifecycle deletion too: the Vectorize purge reads archived
+ *  transaction ids from here, since archived rows are gone from the ledger. */
+export async function loadAllArchivedTransactions(
   env:    R2SplitEnv,
   userId: string,
 ): Promise<Record<string, unknown>[]> {

@@ -20,11 +20,20 @@
 -- The dispatcher is a no-op when no FCM credentials are set or no devices
 -- are registered, so flipping the flag early is safe — it just won't do
 -- anything until the rest of the stack is in place.
-
-INSERT INTO feature_flags (key, enabled, description)
-VALUES (
-  'mobile_push_enabled',
-  0,
-  'Fan out new in-app notifications to FCM/APNs for registered devices. Off until mobile launch.'
-)
-ON CONFLICT(key) DO NOTHING;
+--
+-- RETIRED (2026-07-01): the `feature_flags` table this INSERTed into was
+-- dropped out of band — rollout gating moved to KV keys (see migration
+-- 0088's own comment: "There is no feature_flags table — the gates were KV
+-- keys"), and no migration ever CREATEd the table, so on a fresh database
+-- this statement errored. The INSERT is removed rather than the file deleted
+-- so filename history (schema_migrations bookkeeping) stays intact; the
+-- migration is now a deliberate no-op.
+--
+-- INSERT INTO feature_flags (key, enabled, description)
+-- VALUES (
+--   'mobile_push_enabled',
+--   0,
+--   'Fan out new in-app notifications to FCM/APNs for registered devices. Off until mobile launch.'
+-- )
+-- ON CONFLICT(key) DO NOTHING;
+SELECT 1;

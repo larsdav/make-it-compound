@@ -37,11 +37,13 @@ describe("cleanupLogs retention sweep", () => {
   it("prunes each table on the correct column + database with a bound cutoff", async () => {
     await cleanupLogs(env as unknown as Parameters<typeof cleanupLogs>[0]);
 
+    // plaid_item_errors left this list 2026-07-01 — the table was dropped
+    // (migration 0116; its only writer, the dead error-classifier, was
+    // deleted earlier the same day).
     const EXPECT: Array<[Call[], string, string]> = [
       [core,  "notification_log",            "sent_at"],
       [core,  "weekly_wins",                 "created_at"],
       [core,  "budget_health_scores",        "created_at"],
-      [audit, "plaid_item_errors",           "created_at"],
       [cache, "merchant_intelligence_audit", "called_at"],
       [cache, "fund_metrics_audit",          "called_at"],
     ];
@@ -54,16 +56,18 @@ describe("cleanupLogs retention sweep", () => {
       expect(String(call!.bindings[0])).toMatch(/^\d{4}-\d{2}-\d{2}T/);
     }
 
-    // Exactly the six sweeps, routed correctly (no cross-DB leakage).
+    // Exactly the five sweeps, routed correctly (no cross-DB leakage; the
+    // audit DB no longer has a retention row here — its audit_log/webhook
+    // sweeps live in the archive functions, not cleanupLogs).
     expect(core).toHaveLength(3);
-    expect(audit).toHaveLength(1);
+    expect(audit).toHaveLength(0);
     expect(cache).toHaveLength(2);
   });
 
   it("continues pruning other tables when one DELETE throws", async () => {
-    env.DB_AUDIT._stmt.run.mockRejectedValueOnce(new Error("d1 unavailable"));
+    env.DB_CORE._stmt.run.mockRejectedValueOnce(new Error("d1 unavailable"));
     await expect(cleanupLogs(env as unknown as Parameters<typeof cleanupLogs>[0])).resolves.toBeUndefined();
-    // core + cache sweeps still ran despite the audit failure.
+    // The remaining core + cache sweeps still ran despite the failure.
     expect(core.length + cache.length).toBe(5);
   });
 });

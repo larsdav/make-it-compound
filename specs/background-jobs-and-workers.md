@@ -52,9 +52,52 @@ runs off the request path so user requests never block.
   weekly-score `BATCH=200`) protect the worker CPU budget; backlogs drain over
   multiple ticks. Lifting a cap multiplies AI/email cost — make the per-user work
   lazy first (see [ai-features.md](ai-features.md)).
+- **External-API fetches inside a cron are `withTimeout`-bounded (2026-07-01,
+  WORK-3/WORK-5).** A hung (not erroring) upstream can stall a whole cron
+  invocation toward the Workers wall-clock kill, taking every sibling task in
+  the same batch down with it — a plain fetch with no timeout is a latent
+  cron-wide outage waiting on someone else's downtime. Bounded via the shared
+  `withTimeout` helper (`lib/resilience.ts`): market-data calls in
+  `lib/funds/fmp.ts` (Yahoo Finance + the FMP fallback, ~10s,
+  `MARKET_DATA_TIMEOUT_MS`, serial over up to 120 symbols inside the 02:00
+  batch), Browser-Rendering PDF calls in `lib/pdf/render.ts` (~30s,
+  `PDF_RENDER_TIMEOUT_MS`, throws `PdfRenderError`/`RequestTimeoutError` on
+  timeout — the monthly-report PDF step degrades to JSON+email per its
+  documented best-effort contract), and the CF-API D1-size fetch in
+  `daily.ts`'s `checkD1Sizes` (~10s, `CF_API_TIMEOUT_MS` — this one matters
+  doubly because `checkD1Sizes` runs these SERIALLY, ahead of the rest of the
+  daily `allSettled` batch, so an unbounded hang there blocked everything
+  after it, not just its own sibling).
 - **Cost/retention alerts fire at most once per `(metric, threshold, month)`** via
   the `cost_alert_history` dedup ledger (compound-audit). Resetting = deleting the
   row.
+- **Cold archives + reports + exports write to the PRIVATE R2 bucket, never
+  the public one (2026-07-01, LIFE-1).** The public `R2` binding (bucket
+  `compound-files`) is served bucket-wide at the public custom domain
+  (`assets.makeitcompound.com`), so it may only ever hold public-safe assets
+  (avatars, coach avatars, brand logos) — financial artifacts under a
+  UUID-deterministic key on that bucket are effectively unauthenticated once
+  the UUID leaks (API payloads, coach views, partner views). Every
+  cold-archive/report/export writer instead calls `requirePrivateR2(env)`
+  (`lib/r2-private.ts`), which resolves the `R2_PRIVATE` binding (bucket
+  `compound-private`, NOT served publicly) and **throws** if it's unbound —
+  fail loud rather than silently falling back to the public bucket. This
+  covers: the monthly-report JSON + PDF (`lib/reports/monthly.ts`,
+  `src/workers/cron/monthly-report.ts`), the GDPR data-export JSON
+  (`lib/lifecycle/data-export.ts`), and every cold archive `daily.ts` writes
+  (audit-log, webhook_events, email_events, `coach_access_log`, cancelled-coach
+  session notes, and the transactions archive). The `audit_log` archive
+  specifically prefers a dedicated `R2_AUDIT` binding (bucket
+  `compound-audit`, object-locked/indefinite-retention, prod-only) and falls
+  back to `R2_PRIVATE` only when `R2_AUDIT` isn't bound
+  (`env.R2_AUDIT ?? requirePrivateR2(env)`) — the other archive types do NOT
+  get that fallback (they have finite retention windows an indefinite lock
+  would wrongly make permanent). **Reads probe private-first with a legacy
+  public-bucket fallback** until the one-time migration of pre-2026-07-01
+  objects completes: `r2GetPrivate`/`r2HeadPrivate`/`r2ListPrivate`
+  (`lib/r2-private.ts`) check `R2_PRIVATE` first and fall through to the
+  public `R2` binding only on a miss, so reports/exports/archives written
+  before the segregation stay reachable without a backfill job.
 
 ## Components
 
@@ -73,6 +116,18 @@ runs off the request path so user requests never block.
     limit + 95% kill switch are single-sourced in
     [lib/email/plan-limit.ts](../lib/email/plan-limit.ts) (shared with the
     cost-alert cron's 80% warning).
+  - **An unknown email type skips, it does not dead-letter (2026-07-01,
+    WORK-7).** `renderEmail`'s type switch has a `default` branch that logs
+    `email_no_body` and returns an empty `{subject:"", html:""}` instead of
+    throwing. This matters for deploy skew: if the main worker (the producer)
+    ships a new `EMAIL_QUEUE` message type before the consumer worker is
+    redeployed with the matching `renderEmail` case, the OLD consumer would
+    otherwise throw on the unrecognized type, and a queue throw retries into
+    the DLQ — the correct behavior for a real failure, but wrong for a
+    same-deploy race that resolves itself once the consumer catches up. The
+    caller-side `email_no_body` check (empty subject/html → log + metric +
+    return, no send, no DLQ) is what actually takes the message off the
+    retry path.
 - `src/workers/notification-hub.ts` — `NotificationHub` Durable Object (one per
   user). See [notifications-and-realtime.md](notifications-and-realtime.md).
 - `src/workers/push-delivery.ts` — native push dispatch.
@@ -135,11 +190,27 @@ runs off the request path so user requests never block.
   showed every category "over budget" (2026-06-24); the method narrative comes
   from `methodReportSummary`. Also
   renders a branded PDF (`renderMonthlyReportPdfHtml` → Browser Rendering REST via
-  `lib/pdf/render.ts`) and stores it at `reports/{userId}/{month}.pdf` for the
-  web/email/mobile download. Best-effort: needs `CLOUDFLARE_API_TOKEN` (Browser
-  Rendering: Edit) on the consumer worker; when unset the PDF is skipped and the
-  JSON + email still deliver. PDF presence is tracked separately from the JSON so a
-  retry can backfill it.
+  `lib/pdf/render.ts`) and stores it at `reports/{userId}/{month}.pdf` in the
+  PRIVATE R2 bucket (`requirePrivateR2`, see the R2 segregation invariant
+  above) for the web/email/mobile download. Best-effort: needs
+  `CLOUDFLARE_API_TOKEN` (Browser Rendering: Edit) on the consumer worker; when
+  unset the PDF is skipped and the JSON + email still deliver. PDF presence is
+  tracked separately from the JSON so a retry can backfill it.
+  - **Idempotency is two-keyed (2026-07-01, WORK-2).** The R2 JSON object at
+    `reports/{userId}/{month}.json` (checked via `r2HeadPrivate`) dedups the
+    BUILD — a retry that finds the object skips re-assembling the report. But
+    the object write and the notification/email enqueue are two separate
+    steps; a crash in that window (e.g. a consumer eviction) previously meant
+    the retry hit the `existing → return` branch and the user's report email
+    was **permanently** suppressed even though the report itself existed. The
+    `existing` branch now ALSO checks `notification_log` for a
+    `monthly_report` row with the EXACT subject for that month
+    (`emailAlreadyLogged`) — if the email marker is missing, it loads the
+    already-built report and re-runs the bell insert + `enqueueReportEmail`,
+    recovering the missed enqueue/bell instead of silently dropping it. So:
+    the R2 object is the BUILD dedup key, the `notification_log` row (exact
+    type + subject) is the EMAIL dedup key, and the recovery path re-derives
+    one from the other.
   - **PDF render is gated on 30-day activity, lazy for everyone else
     (2026-06-24, cost).** Browser Rendering is the most expensive per-op CF
     service — a full Chromium render — so the cron eagerly renders the PDF ONLY
@@ -160,7 +231,19 @@ runs off the request path so user requests never block.
     add a parallel safe-to-spend cron/notification — fold any change here.
 - `trial-emails.ts`, `stale-items.ts`, `meeting-cadence.ts`, `wins.ts`,
   `enrich-drain.ts` (≤250/day), `fund-metrics-drain.ts`, `audit-integrity.ts`,
-  `heartbeat.ts`, `alert-email.ts`.
+  `heartbeat.ts`, `alert-email.ts`, `renewal-reminder.ts`, `weekly-digest.ts`,
+  `daily-safe-to-spend.ts`, `budget-method-events.ts`, `vectorize-backfill.ts`,
+  `cost-alerts.ts` (detailed above), `weekly-score.ts` (detailed above),
+  `winback.ts` / `dormant-accounts.ts` (detailed below).
+  - **`meeting-cadence.ts`'s pre-session-brief sender is prod-guarded
+    (2026-07-01, NOTIF-1).** `sendBriefEmail` POSTs directly to the Resend API
+    (bypassing `trackedSend`/`sendQueuedEmail`) so it needs its own explicit
+    `suppressOutboundMessaging(env.ENVIRONMENT)` check — without it, a
+    deployed **dev** worker emailed real coaches a brief containing real
+    client names and financial data, exactly what the guard exists to
+    prevent. `CadenceCronEnv` now carries `ENVIRONMENT` for this purpose. A
+    suppressed send returns `true` (not `false`) so `last_brief_sent_at`
+    still stamps and the dev worker doesn't retry the same brief every tick.
 - `dormant-accounts.ts` — `runDormantAccountSweep`, weekly (Monday 09:00 UTC,
   alongside stale-items). Targets a DISTINCT dormancy signal: Plaid Items stuck
   in `needs_reauth` >90d (`requires_reauth_at`) owned by an ACTIVE/trialing
@@ -188,8 +271,25 @@ runs off the request path so user requests never block.
   stages also send a native-push complement via `dispatchPushIfTokens`
   (Gap 12 — day 7 reuses the AI observation; no day-30 push; suppressed
   during local quiet hours; no-op unless `FCM_SERVICE_ACCOUNT_JSON` is set
-  on the consumer worker). The daily 02:00 cron additionally archives cancelled coaches'
+  on the consumer worker). The same 09:00 UTC dispatcher also invokes
+  `POST /api/jobs/recurring-invoices` (bearer-gated, `JOBS_TRIGGER_SECRET`)
+  over the `MAIN_APP` service binding — the coach recurring-invoice generator
+  runs on the MAIN worker (it uses `getEnvAsync` + the shared
+  `lib/mutations/coach-payments` helpers), not the consumer. It takes a
+  short-TTL KV advisory lock and resumes an orphan draft rather than
+  re-cloning on a send failure — full behavior in
+  [coach-payments.md](coach-payments.md) §Flows (Recurring generation). The
+  daily 02:00 cron additionally archives cancelled coaches'
   `session_notes` to R2 at 90 days (`archiveCancelledCoachSessionNotes`).
+- **Hourly hard-delete drain also recovers stalled deletions (2026-07-01,
+  audit LIFE-2).** The hourly dispatch → `POST /api/jobs/hard-delete` →
+  `findDueDeletions` now merges two sources: profiles rows whose grace
+  elapsed, AND `deletion-pending:<userId>` KV tombstones stale >1 h (an
+  account-deletion workflow that died after `delete-d1` — the profiles row is
+  already gone, so the tombstone is the only signal left). Stale tombstones
+  re-dispatch the idempotent workflow and raise a `deletion_tombstones_stale`
+  Sentry alert; fresh ones are skipped as healthy in-flight runs. Detail:
+  [data-lifecycle-and-retention.md](data-lifecycle-and-retention.md).
 
 ### Main worker
 - Forwards `warn`/`error` to Sentry via the `CONSUMER` service binding

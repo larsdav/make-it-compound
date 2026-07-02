@@ -42,6 +42,15 @@ consumer app but runs separate billing, RLS surfaces, and role logic.
   is called in `createCoachInvitation` (pre-flight) AND `redeemInvitation`
   (re-check at redemption, since the cap may have been hit in between). Never trust
   client-side counts.
+- **Every `client_invitations` read/write is coach_id-scoped (2026-07-01,
+  API-1).** `resendInvitation` (`lib/coach/invitations.ts`) verifies ownership
+  via `WHERE id = ? AND coach_id = ?` before refreshing the token. The REST
+  mirror (`POST /api/coach/invites/[invitationId]/resend`) re-reads the
+  invitation afterward (to fetch the invited email + personal message for the
+  reminder send) — that re-read MUST bind `coach_id = ?` too, or a coach could
+  resend, and thereby exfiltrate the invited email address of, another coach's
+  invitation. Never add a second `client_invitations` lookup that trusts a
+  prior call's ownership check instead of re-scoping itself.
 - **The canonical connection code is `profiles.coach_connection_code`**
   (`MIC-XXXXXX`). `coach_profiles.connection_code` is DEAD — migration 0070 nulled
   it but couldn't drop it; reads of that column silently return NULL. Never read it.
@@ -302,6 +311,31 @@ so web and mobile can't drift).
 - `/coach/clients/[id]` asserts an active connection on every render and writes to
   `coach_access_log`. Full notes editor at `/coach/clients/[id]/notes`.
 
+### Discussion points (session-prep 🔖 flags — synced 2026-07-01)
+- A coach can flag a client's budget **category** or **transaction** as a
+  discussion point for the next session. Toggled on BOTH platforms where the
+  rows render: the mobile coach budget/transactions screens, and the web
+  ClientView budget rows + transactions table (`DiscussionFlagButton`). The
+  web client dashboard also shows the list in `DiscussionPointsCard` with
+  per-item "Done" and "Clear all" (mid-session workflow); the page's flag
+  buttons and the card stay consistent through a client-side broadcast of
+  each mutation's refreshed list (`discussionPointsSync.ts`). Flags were
+  device-local Sets before 2026-07-01; they now live in
+  `coach_discussion_points` (compound-sessions, migration 0115) so phone
+  prep survives reinstalls and follows the coach to the laptop.
+- **Coach-private, like session notes:** the coach is sole writer AND sole
+  reader; the client has no surface for these, and **admin bypass never
+  receives them**. Route: `GET`/`PUT`/`DELETE
+  /api/coach/clients/[clientId]/discussion-points` (`assertCoachAccess`,
+  bypass refused). Data layer `lib/coach/discussion-points.ts` double-scopes
+  every query by `(coach_id, client_id)`.
+- `label`/`detail` are display SNAPSHOTS taken at flag time (category name;
+  txn description + amount/date) — readers never join the client's
+  ledger/category tables, and a later rename can't break the list. Add is an
+  idempotent upsert (re-flag refreshes the snapshot); remove/clear are hard
+  DELETEs (ephemeral prep notes — no soft delete, no history). Per-client
+  cap 200 (abuse backstop).
+
 ### Messaging (coach ↔ client chat)
 - Two-way plaintext thread per coach↔client pair. Coach reads/writes at
   `/coach/clients/[id]`; client reads/writes at `/app/coach-thread` (web) and
@@ -395,6 +429,12 @@ so web and mobile can't drift).
   `app/(app)/app/coach-messages.actions.ts` — Server Actions;
   `app/api/coach/clients/[clientId]/messages` + `app/api/coach/messages` —
   REST mirrors; `mobile/app/(app)/coach.tsx` — mobile screen (messaging is a bottom sheet within the coach tab, not a separate route)
+- `lib/coach/discussion-points.ts` — 🔖 session-prep flag data layer;
+  `app/api/coach/clients/[clientId]/discussion-points/route.ts` — REST
+  (mobile toggles via `mobile/hooks/useDiscussionPoints.ts`; web toggles via
+  `components/coach/DiscussionFlagButton.tsx` on ClientView rows, list =
+  `components/coach/DiscussionPointsCard.tsx`, cross-widget sync =
+  `components/coach/discussionPointsSync.ts`)
 - `app/(coach)/*` — coach pages; `app/(coach)/layout.tsx` — gating
 - `app/api/coach/*` — connect, disconnect, billing, avatar, client briefs/exports
 - `app/api/coaches/directory/route.ts` — public directory (avatar fallback).
@@ -405,4 +445,5 @@ so web and mobile can't drift).
 
 ## Tests
 
-- `__tests__/lib/coach/*` (jest) — slug, limits, invitations
+- `__tests__/lib/coach/*` (jest) — slug, limits, invitations,
+  discussion-points (scoping, upsert/truncation/cap, hard-delete semantics)

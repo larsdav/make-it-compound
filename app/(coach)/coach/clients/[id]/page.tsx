@@ -6,6 +6,8 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { assertCoachAccess, logCoachAccess } from "@/lib/coach/access";
 import { listSessionNotes } from "@/lib/coach/session-notes";
 import { listForCoach as listCoachActionItems } from "@/lib/coach/action-items";
+import { listForCoach as listDiscussionPoints } from "@/lib/coach/discussion-points";
+import DiscussionPointsCard from "@/components/coach/DiscussionPointsCard";
 import { listThread as listCoachThread } from "@/lib/coach/messages";
 import { listForCoach as listCoachGoalProposals } from "@/lib/coach/goal-proposals";
 import { getCadence } from "@/lib/coach/cadence";
@@ -22,6 +24,7 @@ import SponsorshipPanel from "@/components/coach/SponsorshipPanel";
 import OutstandingInvoicesPanel from "@/components/coach/OutstandingInvoicesPanel";
 import { getSeatUsage, isSponsoredByCoach } from "@/lib/coach/sponsorship";
 import { dbListCoachInvoices, dbListCoachServices } from "@/lib/mutations/coach-payments";
+import { coachCanUsePayments } from "@/lib/coach/payments-access";
 import AssignmentsPanel from "@/components/coach/AssignmentsPanel";
 import SessionNavBar from "@/components/coach/SessionNavBar";
 import Card from "@/components/ui/Card";
@@ -72,7 +75,7 @@ export default async function CoachClientPage({
   // Action items DO render for admin bypass (read-only — server actions
   // refuse writes from admin), so they parallel-fetch unconditionally.
   const env = await getEnvAsync();
-  const [notes, actionItems, messages, clientProfile, goalProposals, cadence, seatUsage, sponsored, assignments, clientInvoices, coachServices] = await Promise.all([
+  const [notes, actionItems, messages, clientProfile, goalProposals, cadence, seatUsage, sponsored, assignments, clientInvoices, coachServices, discussionPoints] = await Promise.all([
     access.isAdminBypass
       ? Promise.resolve([] as Awaited<ReturnType<typeof listSessionNotes>>)
       : listSessionNotes(user.id, customerId),
@@ -92,7 +95,20 @@ export default async function CoachClientPage({
     listAssignmentsForCoach(user.id, customerId).catch(() => []),
     dbListCoachInvoices(user.id, customerId).catch(() => []),
     dbListCoachServices(user.id).catch(() => []),
+    // Coach-private session-prep flags (like notes) — admin bypass never
+    // receives them.
+    access.isAdminBypass
+      ? Promise.resolve([] as Awaited<ReturnType<typeof listDiscussionPoints>>)
+      : listDiscussionPoints(user.id, customerId).catch(() => []),
   ]);
+
+  // Payments plan-tier gate (v1): only a Pro coach can BILL from the client
+  // panel. Admins and non-Pro coaches see the invoice history read-only (the
+  // panel hides the "Bill client" action when readOnly). Admin bypass is
+  // already read-only, so only resolve the plan check for a true coach.
+  const canBillClient = access.isAdminBypass
+    ? false
+    : await coachCanUsePayments(user.id).catch(() => false);
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-[1fr_360px] gap-6 max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
@@ -103,10 +119,12 @@ export default async function CoachClientPage({
           backHref="/coach"
           backLabel="All clients"
           isAdminBypass={!!access.isAdminBypass}
+          discussionPoints={discussionPoints}
         />
       </div>
       <aside className="lg:sticky lg:top-20 self-start space-y-4">
         <SessionNavBar customerId={customerId} readOnly={!!access.isAdminBypass} />
+        <DiscussionPointsCard customerId={customerId} initialPoints={discussionPoints} />
         {seatUsage && (
           <SponsorshipPanel
             customerId={customerId}
@@ -120,6 +138,7 @@ export default async function CoachClientPage({
           invoices={clientInvoices}
           services={coachServices}
           readOnly={!!access.isAdminBypass}
+          locked={!access.isAdminBypass && !canBillClient}
         />
         <ActionItemsPanel customerId={customerId} initialItems={actionItems} />
 

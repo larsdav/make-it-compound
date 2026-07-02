@@ -36,14 +36,17 @@ function parseTab(raw: string | undefined): Tab {
 export default async function CoachSettingsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ tab?: string }>;
+  searchParams: Promise<{ tab?: string; upgrade?: string }>;
 }) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  const { tab: rawTab } = await searchParams;
+  const { tab: rawTab, upgrade } = await searchParams;
   const tab = parseTab(rawTab);
+  // Upsell context forwarded by a gated feature (e.g. the payments plan-tier
+  // gate redirects here with ?upgrade=payments).
+  const upgradePrompt = upgrade === "payments";
 
   const env = await getEnvAsync();
   const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "https://makeitcompound.com";
@@ -213,6 +216,15 @@ export default async function CoachSettingsPage({
       {/* Billing tab */}
       {tab === "billing" && (
         <div className="space-y-6">
+          {upgradePrompt && sub.plan !== "pro" && (
+            <Alert variant="info">
+              <strong className="font-semibold">Client invoicing is a Pro feature.</strong>{" "}
+              Upgrade to Pro to bill your clients and track payments through Compound —
+              issue invoices, send reminders, and set up recurring retainers, all
+              alongside each client&apos;s financial picture. Choose the Pro plan below to
+              unlock it.
+            </Alert>
+          )}
           <Card bordered className="p-6">
             {sub.hasActive && sub.plan ? (
               <div>

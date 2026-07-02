@@ -27,8 +27,16 @@ past incident — weakening one re-opens that hole.
   and `/api/health` return 404 (no body) to unauthorized callers. Cross-user
   resource misses on `/api/*` return 404 (not 403) AND fire
   `detectUnauthorizedAccess` so probes show in the anomaly log.
-- **Admin is gated by role AND email.** `role='admin'` alone is insufficient for
-  `/admin/*` — email must also match `ADMIN_EMAIL`. Admin bypass does NOT cross the
+- **Admin is gated by role AND email, everywhere admin status is checked
+  (2026-07-01, AUTH-1/LIFE-4).** `role='admin'` alone is insufficient for
+  `/admin/*` **or** the `/coach/*` admin-bypass — email must also match
+  `ADMIN_EMAIL`, via the single `isPlatformAdmin(user, env)` check
+  (`lib/auth/require-admin.ts`). `/admin/*` fails **CLOSED** when `ADMIN_EMAIL`
+  is unset (an unset/typo'd value locks the platform admin out rather than
+  widening the gate to any `role='admin'` row) — `schemas/env.ts` hard-requires
+  it in production for exactly this reason. Full detail (including the
+  `/coach/*` admin-bypass and the middleware fail-closed behavior) in
+  [auth-and-sessions.md](auth-and-sessions.md). Admin bypass does NOT cross the
   `session_notes` privacy boundary (see [coach-platform.md](coach-platform.md)).
 - **Destructive actions require recent MFA (step-up).** Account deletion, MFA
   factor removal, recovery-code regeneration, session revocation, and data export

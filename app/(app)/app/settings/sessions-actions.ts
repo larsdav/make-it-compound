@@ -1,7 +1,6 @@
 "use server";
 
-import { createClient } from "@/lib/auth/server";
-import { createAdminClient } from "@/lib/auth/admin";
+import { createClient, getAccessTokenUnverified } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
 import { headers } from "next/headers";
 import {
@@ -22,8 +21,7 @@ const log = logger.child({ module: "settings.sessions-actions" });
 async function currentSupabaseSid(): Promise<string | null> {
   try {
     const supabase = await createClient();
-    const { data } = await supabase.auth.getSession();
-    const token = data?.session?.access_token;
+    const token = await getAccessTokenUnverified(supabase);
     if (!token) return null;
     const parts = token.split(".");
     if (parts.length < 2) return null;
@@ -130,13 +128,12 @@ export async function revokeSessionAction(
   const row = await revokeSessionById(env.DB_CORE, { sessionId, userId: user.id });
   if (!row) return { ok: false, error: "Session not found." };
 
-  // Invalidate the refresh token in Supabase. The admin signOut accepts
-  // a userId + scope; without a way to target a specific session id from
-  // the JS SDK we settle for `scope: 'others'` only when revoking-all.
-  // For a single-row revoke we mark the row revoked locally and rely on
-  // the JWT's 1h expiry — the next refresh-token rotation will then need
-  // the still-valid refresh token, which Supabase can revoke via admin
-  // API on a future migration if we tie sid -> refresh-token-id.
+  // Supabase-side invalidation: supabase-js has no per-session revoke (the
+  // /logout scopes are local/others/global, keyed off the CALLER's JWT), so
+  // for a single-row revoke we mark the row revoked locally and rely on the
+  // JWT's 1h expiry. Revoking that session's refresh token would need a
+  // future sid -> refresh-token-id mapping. "Sign out everywhere else"
+  // (scope: others) is the action that revokes tokens today.
   void auditAction({
     userId:       user.id,
     action:       "auth.session_revoked",
@@ -180,20 +177,19 @@ export async function revokeAllOtherSessionsAction(): Promise<
     exceptSid: currentSid,
   });
 
-  // Best-effort: ask Supabase to invalidate refresh tokens for the user's
-  // OTHER sessions. The JS SDK's admin.signOut takes scope='others' only
-  // when called from the user's own session — which we can't do server-
-  // side without their access_token in the right place. Workaround: use
-  // the admin client, which we have. Note: this signs out ALL sessions
-  // including current — but our auth callback re-creates the row on next
-  // sign-in. To preserve the current session we'd need per-sid revoke
-  // (not in supabase-js today). The user's current cookie stays valid
-  // until JWT expiry (~1h), then they'd need to sign in again.
+  // Revoke the refresh tokens of every OTHER session server-side. The
+  // user-scoped client (cookie session) calls /logout?scope=others with the
+  // caller's own access token — gotrue destroys all of the user's sessions
+  // EXCEPT this one, and auth-js keeps the local session intact for the
+  // "others" scope. (Fixed 2026-07-01: this previously passed `user.id` to
+  // admin.auth.admin.signOut(), whose first parameter is a JWT — gotrue
+  // rejected it with 401 and the catch swallowed the error, so "sign out
+  // everywhere else" never actually revoked any Supabase tokens.)
   try {
-    const admin = createAdminClient();
-    await admin.auth.admin.signOut(user.id, "others");
+    const { error } = await supabase.auth.signOut({ scope: "others" });
+    if (error) throw error;
   } catch (err) {
-    log.error("admin_sign_out_others_failed", { err });
+    log.error("sign_out_others_failed", { err });
     // Don't fail — our D1 rows are revoked which is the user-visible win.
   }
 

@@ -55,9 +55,65 @@ consumer app and that households share one subscription.
   `coach_subscriptions` row grants `/app/*` regardless of consumer-sub state.
   Coach trial expiry is honored the same way as a consumer trial. Marketing must
   say "Includes your own Compound subscription."
-- **Webhook idempotency.** Every event is deduped via
-  `webhook_events.payload_hash = event.id` (the Paddle event id), scoped by
-  `source = provider.id` (`"paddle"`). Replays are no-ops.
+- **A coach's coach plan supersedes their own personal consumer sub.** Because
+  the coach plan bundles the app, a coach who ALSO holds a personal
+  `subscriptions` row would be billed twice. When a coach sub reaches PAID
+  `active` (the transition into `active` — fresh activation OR trial/`past_due` →
+  `active`, NOT a renewal of an already-active sub, and NOT while merely
+  `trialing`), the webhook (`upsertCoachSubscription` →
+  `supersedeConsumerSubForCoach`) auto-cancels the coach's own consumer sub and
+  refunds its unused prorated remainder: `provider.refundProratedRemainder(ref)`
+  (partial refund of the current period, prorated by days-remaining ÷
+  days-in-period, via Paddle `POST /adjustments`) THEN
+  `provider.cancelImmediately(ref)`. Refund runs first (needs the sub still live
+  + its charge); a refund failure is logged but the cancel still proceeds
+  (recorded as `refundedCents=0`). A still-`trialing` personal sub has no charge,
+  so the refund no-ops and only the redundant trial is cancelled. **The cancel is
+  guarded SEPARATELY from the refund (2026-07-01, BILL-1).** If the refund
+  succeeds and `cancelImmediately` then throws, the notify/email/audit below
+  still fire — a partial failure must never silently lose the coach's
+  notification, no audit trail, and no retry (the webhook still returns 200 and
+  the event is marked processed either way). On a cancel failure: `success:
+  cancelSucceeded` (false) is recorded on the audit row with metadata
+  `{refundedCents, cancelSucceeded}`; the notification uses a distinct dedupeId
+  (`sub-supersede-cancel-failed-<ref>`, vs `sub-superseded-<ref>` on success) so
+  a later successful re-run still notifies rather than being swallowed by the
+  failure notice; the copy states truthfully that the personal sub couldn't be
+  auto-cancelled (never claims it was); and a `supersede_cancel_failed` error
+  log with a stable Sentry fingerprint (`["billing", "supersede_cancel_failed"]`)
+  flags it for manual reconciliation (money may have moved while the sub is
+  still live at Paddle). The queued `subscription_superseded` email carries
+  `cancelSucceeded` so `src/workers/queue-consumer.ts` can render the matching
+  template variant. The resulting
+  Paddle `subscription.canceled` webhook (when the cancel succeeds) is what marks
+  the `subscriptions` row cancelled — the supersede path NEVER hand-edits that
+  row (webhook stays the single writer). Best-effort + idempotent: every
+  processor step is idempotent so a webhook retry is safe (the refund no-ops on
+  Paddle's already-adjusted / amount-over-remaining / invalid-status codes); a
+  failure never fails the webhook. The coach gets an in-app
+  `subscription_superseded` notification + a queued email, and a
+  `subscription.superseded_by_coach_plan` audit row is written. **Live Paddle
+  refunds are created `pending_approval` (async — Paddle reviews them; sandbox
+  auto-approves), so the money is not back at webhook time** — user copy states
+  the refund is "on its way", never that it's completed. If Paddle later REJECTS
+  the refund, the `adjustment.updated` webhook maps to `refund_rejected` → a
+  passive `paddle_refund_rejected` Sentry alert for manual handling (we do NOT
+  reconcile refund approval status — v1 non-goal; the sub is cancelled either
+  way and the coach keeps access via the coach bundle). (No backfill for coaches
+  who already hold both — handled manually in Paddle; going-forward only.)
+- **Webhook idempotency is status-aware (2026-07-01).** Every event is deduped
+  via `webhook_events.payload_hash = event.id` (the Paddle event id), scoped by
+  `source = provider.id` (`"paddle"`). A duplicate delivery's fate depends on
+  the PRIOR row's status: `processed`/`processing` short-circuit as a true
+  no-op replay (200, `duplicate:true`). `failed` (the handler threw last time)
+  or `received` (a prior attempt died before reaching processed/failed) instead
+  RE-RUN the handler against the EXISTING `webhook_events` row — handlers are
+  idempotent by contract (upsert by customer/subscription ref), so a re-run is
+  safe, and losing the event by treating it as a permanent duplicate is not.
+  `dead_letter` (an operator explicitly gave up on the event) is acked (200) so
+  Paddle stops retrying, but raises a distinct Sentry alert
+  (`webhook_event_dead_letter_retry`) rather than silently reprocessing
+  forever.
 - **Price IDs route to the correct table.** The provider's inbound
   `classifyPaddlePrice()` (the reverse of `resolvePriceRef`) classifies each
   event's plan price as consumer vs coach and the handler writes the right
@@ -255,6 +311,24 @@ every cache miss, so it does NOT live in compound-sessions).
 - **Rows are never deleted** — revoke/lapse stamp `status` + `ended_at`.
   `revoked` = coach choice; `lapsed` = coach subscription ended (the
   webhook's coach-deleted branch calls `lapseSponsorshipsForCoach`).
+  **Coach ACCOUNT deletion (2026-07-01, audit LIFE-3):** the FK cascade would
+  physically delete the coach's seat rows and strand covered clients with no
+  grace — so `deleteUserD1Rows` captures the active seats into the deletion
+  tombstone, lapses them pre-wipe (`status='lapsed'` + `ended_at`, per-client
+  gate bust, audited `coach.seats_lapsed` `reason:"account_deletion"`), and
+  after the cascade re-creates one `lapsed` grace-marker row per covered
+  client with the ORIGINAL seat id + `started_at`, anchored
+  `coach_id = client_user_id` (the only FK-satisfiable parent left;
+  `INSERT OR IGNORE … WHERE EXISTS(profiles)` keeps retries convergent).
+  Clients keep the full 14-day grace + `/app/sponsorship-ended` routing.
+  **Sponsored CLIENT deletion (2026-07-01 follow-up):** deleting a sponsored
+  client cascades their seat row away, so `deleteUserD1Rows` captures the
+  sponsoring coach ids pre-wipe and calls `syncSeatOverage(coachId)` for each
+  after the cascade — the coach's overage quantity drops immediately instead
+  of only reconciling on the next sponsor/revoke event. Best-effort (same
+  stance as revoke: a processor failure costs the coach a cycle, never blocks
+  the deletion).
+  Detail: [specs/data-lifecycle-and-retention.md](data-lifecycle-and-retention.md).
 - **Within the included allotment, the processor is never touched.** Only
   overage seats (active seats − `includedSponsoredSeats`) bill, as a quantity
   on the seat price (`syncSeatOverage` → `provider.syncSeatQuantity`). Overage
@@ -324,7 +398,10 @@ The provider's `parseWebhook` maps raw Paddle events to canonical kinds the
 handler dispatches on: `subscription.created/updated` → `subscription_upsert`,
 `subscription.canceled` → `subscription_deleted`, `transaction.completed` →
 `payment_succeeded` (`isRenewalCycle` from `origin === "subscription_recurring"`),
-`transaction.payment_failed` → `payment_failed`, anything else → `unhandled`.
+`transaction.payment_failed` → `payment_failed`, `adjustment.updated` with
+`action==="refund"` + a `rejected`/`reversed` status → `refund_rejected` (a
+passive `paddle_refund_rejected` error-log → Sentry Issue; NO state change — see
+the supersede invariant), anything else → `unhandled`.
 Paddle has **no `trial_will_end` equivalent** (trials lapse via a
 `subscription.updated`), so the canonical `trial_will_end` event exists but
 Paddle never emits it — the trial-ending reminder email does not fire on Paddle.
@@ -335,7 +412,11 @@ Paddle never emits it — the trial-ending reminder email does not fire on Paddl
   deliberately **excludes `trialing` rows** — Paddle fires
   `transaction.completed` for the $0 trial setup, which must NOT activate a
   trial (the `subscription.*` events own status; a 2026-06-16 incident showed a
-  trialing coach wrongly flipped to active without this guard).
+  trialing coach wrongly flipped to active without this guard). For a COACH
+  upsert, when the coach sub **transitions into PAID `active`**, the handler also
+  supersedes the coach's own personal consumer sub (refund unused remainder +
+  cancel immediately) — see the "coach plan supersedes their own personal
+  consumer sub" invariant above.
 - `subscription_deleted` → mark cancelled (stamping `cancelled_at` from the
   EVENT's `occurred_at`, not processing time, so a webhook replay can't rewrite
   it; **also pin `current_period_ends_at` to the access cutoff** —
@@ -410,6 +491,15 @@ Paddle never emits it — the trial-ending reminder email does not fire on Paddl
   `/coach/settings/billing`. Coach plan is selected at `/coach/onboarding`.
 - Both go through `provider.createCheckout` / `createPortalSession`, which
   return a hosted URL the client redirects to.
+- **Coach checkout/portal gating is symmetric (2026-07-01, BILL-3).** Both
+  routes require an approved coach profile (`coach_profiles.application_status
+  === "approved"`), returning a bare 404 (anti-enumeration) otherwise — the
+  portal route previously skipped this check that checkout already enforced.
+  An unset `PADDLE_COACH_*_PRICE_ID` on checkout returns the stable
+  `billing_unconfigured` code (503) with a generic message, matching the
+  consumer checkout route; the specific missing env var is logged server-side
+  only in `createCoachCheckoutSession` (`lib/coach/billing.ts`), never echoed
+  to the client.
 
 ### Paddle Retain (Paddle.js init for payment recovery)
 - `PaddleScript` ([components/billing/PaddleScript.tsx](../components/billing/PaddleScript.tsx))
@@ -604,7 +694,12 @@ Paddle never emits it — the trial-ending reminder email does not fire on Paddl
   documented in CLAUDE.md. Do not assume it is live.
 - **Coaches must not pay twice.** The bundle exists specifically so a coach paying
   for the practice platform isn't also charged $9.99/mo for the app they use with
-  clients.
+  clients. A coach who ALREADY had a personal consumer sub when they upgraded to a
+  coach plan is reconciled automatically: on the coach sub's transition into paid
+  `active`, `supersedeConsumerSubForCoach` cancels the personal sub and refunds
+  its unused prorated remainder (see the supersede invariant + webhook flow
+  above). This closes the gap where a coach kept an active — and duplicative —
+  personal `subscriptions` row after subscribing as a coach.
 
 ## Implemented by
 
@@ -614,12 +709,15 @@ Paddle never emits it — the trial-ending reminder email does not fire on Paddl
   resolver (Paddle-only; throws on a stale `BILLING_PROVIDER=stripe`)
 - `lib/billing/providers/paddle.ts` — the sole provider implementation: outbound
   seam (resolvePriceRef/ensureCustomer/checkout/portal/changePlan/cancel/pause/
-  resume/syncSeatQuantity) AND inbound `parseWebhook` (`Paddle-Signature` HMAC +
+  resume/syncSeatQuantity/`refundProratedRemainder` — prorated partial refund via
+  `POST /adjustments`) AND inbound `parseWebhook` (`Paddle-Signature` HMAC +
   event→canonical mapping, `classifyPaddlePrice`, `primaryPaddlePrice`,
   `pollSubscriptionChargeCompleted`)
 - `lib/billing/consumer.ts` — `changeConsumerPlan` (in-place monthly↔annual switch)
 - `app/api/webhooks/paddle/route.ts` — the only subscription writer; dispatches
-  on `CanonicalBillingEvent`, processor-neutral
+  on `CanonicalBillingEvent`, processor-neutral. Houses
+  `supersedeConsumerSubForCoach` (auto-cancel+refund of a coach's redundant
+  personal consumer sub on coach-sub activation)
 - `app/api/billing/{checkout,portal,change-plan,cancel,pause,resume}/route.ts` +
   `app/api/coach/billing/{checkout,portal,change-plan,cancel}/route.ts` —
   outbound routes, all via `getBillingProvider()`
@@ -634,3 +732,15 @@ Paddle never emits it — the trial-ending reminder email does not fire on Paddl
 ## Tests
 
 - `__tests__/` subscription/gating + webhook idempotency suites (jest)
+- `__tests__/lib/billing/refund-prorated.test.ts` — `refundProratedRemainder`
+  proration math + idempotency (already-refunded → null, not a throw)
+- `__tests__/app/api/webhooks/paddle.test.ts` — coach-plan supersede: fires
+  refund+cancel on transition into active; no-op while trialing / on renewal /
+  when the coach has no personal sub; `refund_rejected` is a passive alert (200,
+  no state change); a cancel failure after a successful refund still audits
+  `cancelSucceeded: false` (metadata `{refundedCents, cancelSucceeded}`) rather
+  than losing the outcome; webhook dedup reprocesses a `failed`/`received` prior
+  delivery and acks-but-alerts a `dead_letter` retry
+- `__tests__/lib/billing/paddle-webhook.test.ts` — `adjustment.updated` mapping:
+  rejected/reversed refund → `refund_rejected`; approved refund or a non-refund
+  adjustment → `unhandled` (no false alert)

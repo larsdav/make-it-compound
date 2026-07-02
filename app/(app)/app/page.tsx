@@ -19,6 +19,8 @@ import { upsertNetWorthSnapshot } from "@/app/(app)/actions";
 import { computeNetWorthFromAccounts } from "@/schemas/domain/account";
 import { WinOfWeekBanner } from "@/components/app/WinOfWeekBanner";
 import { NetWorthMilestoneBanner } from "@/components/app/NetWorthMilestoneBanner";
+import { OutstandingInvoiceBanner } from "@/components/app/OutstandingInvoiceBanner";
+import { dbListClientInvoices } from "@/lib/mutations/coach-payments";
 import { detectNetWorthMilestone } from "@/lib/milestones/net-worth";
 import { mondayOfThisWeek } from "@/lib/wins/detector";
 import { BudgetHealthScore } from "@/components/app/BudgetHealthScore";
@@ -32,7 +34,16 @@ import { parseGapReview } from "@/lib/budget-methods/method-change";
 import { setupGuardRedirect } from "@/lib/budget-methods/migration";
 import { getBudgetView } from "@/lib/budget-methods/household";
 import { BUDGET_METHOD_INFO, METHOD_ONBOARDING_PATH, IMPLEMENTED_METHODS, BUDGET_METHODS } from "@/lib/budget-methods/types";
-import { parseMethodData, parsePayYourselfFirstMethodData } from "@/lib/budget-methods/setup";
+import {
+  parseCustomMethodData,
+  parseEnvelopeMethodData,
+  parseFiftyThirtyTwentyMethodData,
+  parseMethodData,
+  parsePayYourselfFirstMethodData,
+  parseZeroBasedMethodData,
+  type BudgetSetupRow,
+} from "@/lib/budget-methods/setup";
+import { applyProfileTakeHome, resolveProfileTakeHomeCents } from "@/lib/budget-methods/income";
 import PlanAheadBucketBand from "@/components/budget/plan-ahead/PlanAheadBucketBand";
 import { trackEvent } from "@/lib/analytics/events";
 import ProactiveHint from "@/components/app/ProactiveHint";
@@ -133,20 +144,63 @@ export default async function AppDashboard({
     `SELECT amount_cents, category_id FROM budgets WHERE ${budgetSc.whereClause} AND month = ?`,
   ).bind(...budgetSc.binds, monthStart).all<{ amount_cents: number; category_id: string }>();
 
-  // Budget-method check (Sprint 2): one PK-indexed read. When the user is on
-  // a completed zero-based setup, the method's dashboard view renders below
-  // the stat strip. (Display keys off the setup row; the full resolver is
-  // for onboarding routing.)
+  // Budget-method check (Sprint 2): the setup row + the read-time income
+  // overlay (lib/budget-methods/income.ts) — the household-summed profile
+  // take-home wins over the stored setup income, so monthlyIncomeCents and
+  // payYourselfFirstData below are EFFECTIVE values and the hero can never
+  // contradict the method surfaces / pace alerts (which read via
+  // dbGetBudgetSetup). Row construction + overlay mirror dbGetBudgetSetup
+  // exactly; the query stays inline ONLY because the gap-review banner needs
+  // the RAW method_data string, which the shared helper doesn't expose.
   // NOTE: active = archived_at IS NULL AND cancelled_at IS NULL — archived
   // rows are method-change history; cancelled rows belong to a lapsed
   // subscription (cleared or expired by the reactivation lifecycle).
   // Household partner view (Gap 2): the setup row read here — and every
   // method surface it gates — belongs to the BUDGET OWNER. For solo users and
   // owners budgetOwnerId === userId, so nothing changes.
-  const budgetSetupP = env.DB_CORE
-    .prepare("SELECT budget_method, completed_at, method_data, monthly_income_cents FROM budget_setup WHERE user_id = ? AND archived_at IS NULL AND cancelled_at IS NULL LIMIT 1")
-    .bind(budgetView.budgetOwnerId)
-    .first<{ budget_method: string; completed_at: string | null; method_data: string | null; monthly_income_cents: number | null }>();
+  const budgetSetupP: Promise<(BudgetSetupRow & { rawMethodData: string | null }) | null> =
+    (async () => {
+      const [row, profileTakeHomeCents] = await Promise.all([
+        env.DB_CORE
+          .prepare(
+            `SELECT id, user_id, budget_method, setup_version, monthly_income_cents,
+                    method_data, completed_at, created_at, updated_at
+             FROM budget_setup WHERE user_id = ? AND archived_at IS NULL AND cancelled_at IS NULL LIMIT 1`,
+          )
+          .bind(budgetView.budgetOwnerId)
+          .first<{
+            id: string;
+            user_id: string;
+            budget_method: BudgetSetupRow["budgetMethod"];
+            setup_version: number;
+            monthly_income_cents: number | null;
+            method_data: string | null;
+            completed_at: string | null;
+            created_at: string;
+            updated_at: string;
+          }>(),
+        resolveProfileTakeHomeCents(env.DB_CORE, budgetView.budgetOwnerId),
+      ]);
+      if (!row) return null;
+      const setup = applyProfileTakeHome({
+        id:                    row.id,
+        userId:                row.user_id,
+        budgetMethod:          row.budget_method,
+        setupVersion:          row.setup_version,
+        monthlyIncomeCents:    row.monthly_income_cents,
+        incomeSource:          row.monthly_income_cents !== null ? "setup" : null,
+        methodData:            parseMethodData(row.method_data),
+        zeroBasedData:         parseZeroBasedMethodData(row.method_data),
+        fiftyThirtyTwentyData: parseFiftyThirtyTwentyMethodData(row.method_data),
+        customData:            parseCustomMethodData(row.method_data),
+        payYourselfFirstData:  parsePayYourselfFirstMethodData(row.method_data),
+        envelopeData:          parseEnvelopeMethodData(row.method_data),
+        completedAt:           row.completed_at,
+        createdAt:             row.created_at,
+        updatedAt:             row.updated_at,
+      }, profileTakeHomeCents);
+      return { ...setup, rawMethodData: row.method_data };
+    })();
 
   // Existing-user migration guard (migration 0089): role + the one-time
   // welcome-back prompt stamp, read alongside the setup row. One PK read.
@@ -200,6 +254,12 @@ export default async function AppDashboard({
 
   const coachNudgeDismissedP = env.KV_CACHE.get(`coach_nudge_dismissed:${userId}`).catch(() => null);
 
+  // Coach-issued invoices for the top-of-dashboard "you have an invoice" prompt
+  // (the discoverability surface — the notification/email link to a settings
+  // sub-page a client may never open). Client-scoped read; auto-hides when
+  // nothing is outstanding. Best-effort so it never blocks the hero.
+  const clientInvoicesP = dbListClientInvoices(userId).catch(() => []);
+
   const cachedCategoriesP = getCategoriesForScope(scope.userIds, env);
 
   const upcomingRecurringP = getRecurringForUser(userId, env, timezone);
@@ -249,11 +309,12 @@ export default async function AppDashboard({
     accountsRes, currentMonthTxns, budgetsRaw, goalsRes, snapshotsRes,
     cachedCategories, upcomingRecurring, winRow, winDismissedRaw,
     seededInsight, seededHealthScore, budgetSetupRow, migrationGuardRow,
+    clientInvoices,
   ] = await Promise.all([
     accountsResP, currentMonthTxnsP, budgetsRawP, goalsResP, snapshotsResP,
     cachedCategoriesP, upcomingRecurringP, winRowP, winDismissedRawP,
     seededInsightP, seededHealthScoreP, budgetSetupP.catch(() => null),
-    migrationGuardP,
+    migrationGuardP, clientInvoicesP,
   ]);
 
   // Universal setup fallback: a consumer with NO active budget_setup row
@@ -277,14 +338,14 @@ export default async function AppDashboard({
   // bounces completed setups back here, and the settings change flow is the
   // correct repair path (it archives the broken row properly).
   const methodUnsupported =
-    !!budgetSetupRow?.completed_at &&
-    !(BUDGET_METHODS as readonly string[]).includes(budgetSetupRow.budget_method);
+    !!budgetSetupRow?.completedAt &&
+    !(BUDGET_METHODS as readonly string[]).includes(budgetSetupRow.budgetMethod);
   if (methodUnsupported && budgetSetupRow) {
     captureException(new Error("budget_setup has unsupported method"), {
       source:      "app/dashboard",
       userId,
-      fingerprint: ["method_not_implemented", budgetSetupRow.budget_method],
-      extra:       { method: budgetSetupRow.budget_method },
+      fingerprint: ["method_not_implemented", budgetSetupRow.budgetMethod],
+      extra:       { method: budgetSetupRow.budgetMethod },
     });
   }
 
@@ -293,8 +354,8 @@ export default async function AppDashboard({
   trackEvent(env, "dashboard.viewed", {
     user_id: userId,
     method:
-      budgetSetupRow && (BUDGET_METHODS as readonly string[]).includes(budgetSetupRow.budget_method)
-        ? (budgetSetupRow.budget_method as (typeof BUDGET_METHODS)[number])
+      budgetSetupRow && (BUDGET_METHODS as readonly string[]).includes(budgetSetupRow.budgetMethod)
+        ? budgetSetupRow.budgetMethod
         : null,
     is_partner: scope.isShared && scope.ownerId !== null && scope.ownerId !== userId,
   });
@@ -308,7 +369,7 @@ export default async function AppDashboard({
   const justReactivated =
     Number.isFinite(reactivatedAtMs) && now.getTime() - reactivatedAtMs < 24 * 3_600_000;
   const reactivatedMethodName = (() => {
-    const raw = budgetSetupRow?.budget_method ?? migrationGuardRow?.last_active_method;
+    const raw = budgetSetupRow?.budgetMethod ?? migrationGuardRow?.last_active_method;
     return raw && (BUDGET_METHODS as readonly string[]).includes(raw)
       ? BUDGET_METHOD_INFO[raw as (typeof BUDGET_METHODS)[number]].name
       : null;
@@ -321,26 +382,28 @@ export default async function AppDashboard({
         .catch(() => null))
     : false;
 
-  const showPlanAhead = budgetSetupRow?.budget_method === "plan_ahead" && !!budgetSetupRow.completed_at;
-  const showZeroBased = budgetSetupRow?.budget_method === "zero_based" && !!budgetSetupRow.completed_at;
-  const showFiftyThirtyTwenty = budgetSetupRow?.budget_method === "fifty_thirty_twenty" && !!budgetSetupRow.completed_at;
-  const showCustom = budgetSetupRow?.budget_method === "custom" && !!budgetSetupRow.completed_at;
-  const showPayYourselfFirst = budgetSetupRow?.budget_method === "pay_yourself_first" && !!budgetSetupRow.completed_at;
-  const showEnvelope = budgetSetupRow?.budget_method === "envelope" && !!budgetSetupRow.completed_at;
+  const showPlanAhead = budgetSetupRow?.budgetMethod === "plan_ahead" && !!budgetSetupRow.completedAt;
+  const showZeroBased = budgetSetupRow?.budgetMethod === "zero_based" && !!budgetSetupRow.completedAt;
+  const showFiftyThirtyTwenty = budgetSetupRow?.budgetMethod === "fifty_thirty_twenty" && !!budgetSetupRow.completedAt;
+  const showCustom = budgetSetupRow?.budgetMethod === "custom" && !!budgetSetupRow.completedAt;
+  const showPayYourselfFirst = budgetSetupRow?.budgetMethod === "pay_yourself_first" && !!budgetSetupRow.completedAt;
+  const showEnvelope = budgetSetupRow?.budgetMethod === "envelope" && !!budgetSetupRow.completedAt;
 
   // Mid-method-change "Setup in progress" state (Sprint 5): the active setup
   // row exists but isn't complete — never a blank method section.
   const setupInProgressMethod =
-    budgetSetupRow && !budgetSetupRow.completed_at &&
-    (IMPLEMENTED_METHODS as readonly string[]).includes(budgetSetupRow.budget_method)
-      ? (budgetSetupRow.budget_method as (typeof IMPLEMENTED_METHODS)[number])
+    budgetSetupRow && !budgetSetupRow.completedAt &&
+    (IMPLEMENTED_METHODS as readonly string[]).includes(budgetSetupRow.budgetMethod)
+      ? (budgetSetupRow.budgetMethod as (typeof IMPLEMENTED_METHODS)[number])
       : null;
 
   // Post-restore gap review (Sprint 5): transactions dated between the
   // archive and the restore were mapped under the abandoned method — flag
   // them for manual review (never auto-remapped). Dismissible per restore.
-  const gapReview = budgetSetupRow?.completed_at
-    ? parseGapReview(budgetSetupRow.method_data)
+  // Reads the RAW method_data string — the gap_review marker isn't part of
+  // any method's parsed view.
+  const gapReview = budgetSetupRow?.completedAt
+    ? parseGapReview(budgetSetupRow.rawMethodData)
     : null;
   const dismissedHintsForGap = gapReview ? await dismissedHintsP : null;
   const showGapReview =
@@ -398,9 +461,12 @@ export default async function AppDashboard({
   // savings target). Showing the generic estimate beside the PYF section's
   // number put two different answers to "what can I spend?" on one screen.
   // The hero shows the method's number minus month-to-date spend instead.
+  // payYourselfFirstData is the OVERLAID view — available_to_spend_cents is
+  // recomputed from the effective income, matching the PYF dashboard and the
+  // pace alerts (never the stale stored value).
   const pyfHeroData =
-    budgetSetupRow?.budget_method === "pay_yourself_first" && budgetSetupRow.completed_at
-      ? parsePayYourselfFirstMethodData(budgetSetupRow.method_data)
+    budgetSetupRow?.budgetMethod === "pay_yourself_first" && budgetSetupRow.completedAt
+      ? budgetSetupRow.payYourselfFirstData
       : null;
   const pyfHero = pyfHeroData !== null && pyfHeroData.available_to_spend_cents > 0;
   const safeToSpend = pyfHero
@@ -511,6 +577,10 @@ export default async function AppDashboard({
         </div>
       )}
 
+      {/* ── Outstanding coach invoice (v1 coach payments) — the prominent
+            discoverability surface; renders nothing when nothing is due. ── */}
+      <OutstandingInvoiceBanner invoices={clientInvoices} />
+
       {/* ── Stat strip — the at-a-glance hero. Flushed first. ── */}
       <DashboardStatStrip
         netWorth={netWorth}
@@ -613,8 +683,8 @@ export default async function AppDashboard({
             like it does on /app/budget. ── */}
       {showPlanAhead && budgetSetupRow && (
         <PlanAheadBucketBand
-          data={parseMethodData(budgetSetupRow.method_data)}
-          monthlyIncomeCents={budgetSetupRow.monthly_income_cents}
+          data={budgetSetupRow.methodData}
+          monthlyIncomeCents={budgetSetupRow.monthlyIncomeCents}
         />
       )}
 

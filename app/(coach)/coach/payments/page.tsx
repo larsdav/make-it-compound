@@ -4,6 +4,7 @@ import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
 import { listConnectedCustomers } from "@/lib/coach/access";
 import { dbListCoachServices, dbListCoachInvoices } from "@/lib/mutations/coach-payments";
+import { coachCanUsePayments } from "@/lib/coach/payments-access";
 import PageShell from "@/components/app/PageShell";
 import PageHeader from "@/components/app/PageHeader";
 import Alert from "@/components/ui/Alert";
@@ -29,6 +30,13 @@ export default async function CoachPaymentsPage() {
     .bind(user.id)
     .first<{ role: string | null }>();
   if (profile?.role !== "coach" && profile?.role !== "admin") redirect("/app");
+
+  // Plan-tier gate (v1): client invoicing is a Pro-plan feature. A coach not on
+  // Pro (or with the feature killed) is bounced to billing with an upgrade hint;
+  // admins bypass the plan check so they can inspect the surface.
+  if (profile.role === "coach" && !(await coachCanUsePayments(user.id))) {
+    redirect("/coach/settings/billing?upgrade=payments");
+  }
 
   const [services, invoices, clients] = await Promise.all([
     dbListCoachServices(user.id),
@@ -61,7 +69,7 @@ export default async function CoachPaymentsPage() {
       </section>
 
       <section className="mb-10">
-        <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-3">Services &amp; retainers</h2>
+        <h2 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-3">Service &amp; Retainers</h2>
         <p className="text-xs text-gray-500 dark:text-ink-50/65 mb-4 leading-relaxed max-w-2xl">
           Save the packages you offer so you can bill them in one click. A recurring
           retainer auto-generates a fresh invoice each cycle and reminds your client —

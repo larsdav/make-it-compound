@@ -64,27 +64,10 @@ CREATE INDEX IF NOT EXISTS idx_webhook_events_flagged
 CREATE INDEX IF NOT EXISTS idx_webhook_events_received
   ON webhook_events(received_at DESC);
 
--- ── plaid_item_errors ───────────────────────────────────────────────────────
--- Error history per Plaid Item. Currently written by NOTHING — the retry
--- classifier this table was built to feed (lib/plaid/error-classifier.ts) was
--- deleted as dead code (zero call sites; the live path is classifyPlaidError
--- in lib/plaid.ts, which doesn't persist here). The table still participates
--- in the daily retention sweep (90 days, src/workers/cron/daily.ts) and is
--- kept in schema for a future classifier to write into — it is not otherwise
--- load-bearing today.
-CREATE TABLE IF NOT EXISTS plaid_item_errors (
-  id              TEXT PRIMARY KEY,
-  item_id         TEXT NOT NULL,
-  user_id         TEXT NOT NULL,
-  error_code      TEXT NOT NULL,
-  error_message   TEXT,
-  retry_decision  TEXT, -- 'retried','skipped','user_notified'
-  created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
-);
-CREATE INDEX IF NOT EXISTS idx_plaid_item_errors_item
-  ON plaid_item_errors(item_id, created_at DESC);
-CREATE INDEX IF NOT EXISTS idx_plaid_item_errors_user
-  ON plaid_item_errors(user_id, created_at DESC);
+-- (plaid_item_errors used to live here — error history for a retry
+-- classifier that was deleted as dead code with zero call sites. The table
+-- was DROPPED by migration 0116 on 2026-07-01; design any future Plaid
+-- error-history table against the then-current classifier instead.)
 
 -- ── email_events ────────────────────────────────────────────────────────────
 -- Resend/Postmark webhook events — for deliverability + analytics.

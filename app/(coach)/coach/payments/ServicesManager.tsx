@@ -120,7 +120,7 @@ export default function ServicesManager({
       )}
 
       <Card bordered className="p-6">
-        <h3 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-4">Add a service</h3>
+        <h3 className="text-sm font-bold text-brand-black dark:text-ink-50 mb-4">Add a Service</h3>
         <form onSubmit={handleSave} className="space-y-4 max-w-lg">
           <Input label="Name" value={name} onChange={(e) => setName(e.target.value)} required maxLength={120} placeholder="90-day program" />
           <Textarea label="Description (optional)" value={description} onChange={(e) => setDescription(e.target.value)} rows={2} maxLength={2000} />

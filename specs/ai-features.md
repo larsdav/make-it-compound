@@ -26,7 +26,10 @@ them safe and cheap.
   `mapUnmapped*` + custom `recategorizeRecentTransactions`,
   `upsertTransactionEmbeddings` (rows filtered) + `searchTransactions` (ids
   filtered — covers household partners and coach search), the health
-  narrative (route persists `fallbackNarrative`), `generateTeenSummary`
+  narrative (`generateHealthNarrative` now takes the score-owner's `userId`
+  and self-checks `isAiOptedOut` before any model call, returning
+  `fallbackNarrative` — its route caller keeps its own gate as
+  defense-in-depth), `generateTeenSummary`
   (gates on the link OWNER), `buildSessionBrief` (no suggested topics),
   bulk-outreach personalization (literal template), the monthly-report
   narrative and nudge subject (their `useAi` flags). The note summarizer is
@@ -39,7 +42,14 @@ them safe and cheap.
 - **User isolation in Vectorize is mandatory.** Every `env.VECTORIZE.query()` call
   MUST include `filter: { userId: { $eq: userId } }` (or `$in` over verified
   household member ids). There is no row-level security in Vectorize — the
-  filter is the only thing separating users.
+  filter is the only thing separating users. Pinned by behavioral tests
+  (`__tests__/lib/ai/embeddings.test.ts`) asserting every query carries the
+  filter and opted-out ids are dropped pre-query (audit 2026-07-01 AI-2).
+- **Account deletion purges the user's transaction embeddings.** The
+  `delete-ai-embeddings` workflow step collects the user's transaction ids
+  before the D1 wipe and calls `deleteTransactionEmbeddings` (best-effort —
+  a Vectorize failure logs, never blocks deletion). Detail:
+  [specs/data-lifecycle-and-retention.md](data-lifecycle-and-retention.md).
 - **Transaction embeddings carry method context (Gap 9).** The vector id is the
   ledger `transactions.id`; metadata is `{ userId, type:'transaction', merchant,
   category, amount, date }` plus, when known, `budgetMethod` /

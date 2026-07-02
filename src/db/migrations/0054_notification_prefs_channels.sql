@@ -1,6 +1,6 @@
 -- Migration 0054 — extend notification_preferences into the single source of
 -- truth for every notification channel.
--- Apply to: compound-notifs
+-- Apply to: compound-core
 --
 -- Background: the app had TWO disconnected preference stores —
 --   • profiles.notification_prefs (JSON) — edited by the settings page, but

@@ -164,8 +164,36 @@ export async function POST(req: NextRequest) {
   });
 
   if (record.isDuplicate) {
-    log.info("webhook_duplicate", { webhookType, webhookCode, itemId: item_id, eventId: record.eventId });
-    return NextResponse.json({ received: true, duplicate: true });
+    // Status-aware duplicate handling (2026-07-01 — the Plaid twin of the
+    // Paddle BILL-2 fix). Only a successfully-handled (`processed`) or
+    // in-flight (`processing`) prior delivery is a true duplicate. A row stuck
+    // at `failed` (the consumer's handler threw) or `received` (a prior
+    // attempt died between recording and enqueueing) must be REPROCESSED on
+    // Plaid's redelivery — short-circuiting on isDuplicate alone made a
+    // transient failure permanent. Re-enqueueing is safe: sync is
+    // cursor-idempotent, so a double trigger coalesces.
+    const priorStatus = record.existingStatus;
+    // Unknown status (helper predates the field / status read failed) keeps
+    // the conservative pre-2026-07-01 short-circuit rather than risking an
+    // unbounded reprocess loop.
+    if (priorStatus == null || priorStatus === "processed" || priorStatus === "processing") {
+      log.info("webhook_duplicate", { webhookType, webhookCode, itemId: item_id, eventId: record.eventId });
+      return NextResponse.json({ received: true, duplicate: true });
+    }
+    if (priorStatus === "dead_letter") {
+      // An operator explicitly gave up on this event. Acknowledge (200) so
+      // Plaid stops retrying, but alert distinctly (the err makes it a Sentry
+      // Issue) rather than silently reprocessing forever.
+      log.error("webhook_event_dead_letter_retry", {
+        webhookType, webhookCode, itemId: item_id, eventId: record.eventId,
+        err: new Error(`Plaid retried dead-lettered webhook event ${record.eventId} (${webhookType}/${webhookCode})`),
+        fingerprint: ["plaid", "webhook_event_dead_letter_retry"],
+      });
+      return NextResponse.json({ received: true, duplicate: true });
+    }
+    // `failed` / `received` → fall through and re-run the enqueue against the
+    // EXISTING row so the consumer's markEventProcessed/Failed update it in place.
+    log.warn("webhook_event_reprocessing", { webhookType, webhookCode, itemId: item_id, eventId: record.eventId, priorStatus });
   }
 
   log.info("webhook_received", { webhookType, webhookCode, itemId: item_id, eventId: record.eventId });

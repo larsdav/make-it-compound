@@ -38,6 +38,40 @@ second factor. A short-lived KV profile cache backs the per-request gate.
   not extended by activity. Cookie HMAC is keyed off `SESSION_TIMEOUT_SECRET`; if
   that secret is unset the check is **bypassed** (dev/test hatch), so prod MUST
   set it.
+  - **The absolute cap is anchored on the verified JWT, not the cookie
+    (2026-07-01, AUTH-2).** The cookie alone could not hold the 12h ceiling — a
+    client that deleted (or corrupted) `mic-activity` used to get a fresh cookie
+    with `issued = now`, resetting the absolute clock at will. The middleware
+    now derives `sessionStartMs` from the verified Supabase JWT's `amr` claims
+    (the EARLIEST auth-method timestamp = when the session actually signed in)
+    and passes it into `checkAndRefreshActivity`
+    (`lib/session-timeout.ts`). This anchor survives token refreshes (a later
+    `amr` entry, e.g. an MFA step-up, doesn't move it) but NOT a genuine
+    re-authentication (a new session has new `amr` timestamps ⇒ a new anchor).
+    When present it is authoritative for both the absolute-cap check AND the
+    `issued` of any minted/refreshed cookie; a **missing or malformed**
+    `mic-activity` cookie now re-mints ANCHORED at the real session start
+    instead of at `now` — deleting the cookie mid-session no longer resets the
+    clock. A **tampered signature** (`bad_signature`) is NOT re-minted — it
+    redirects to re-auth, same as an expired/over-cap session, since a bad HMAC
+    is a security signal, not routine corruption. Without a locally-verifiable
+    JWT on a given request (e.g. the token-refresh window), the check falls
+    back to the cookie's own signed `issued`, same as before the anchor existed.
+  - **The refreshed cookie is written on the FINAL middleware response
+    (2026-07-01).** `response` is re-created several times over the course of
+    the middleware (profile-header stamp, Supabase token refresh); a cookie set
+    on an earlier instance was silently dropped along with it, which left the
+    timeout controls never actually persisting on the common path. The
+    middleware now stashes the refreshed cookie value and sets it on `response`
+    immediately before the final return.
+  - **Deploying this anchor triggers a one-time re-auth wave.** Any session
+    whose real sign-in (`amr` earliest timestamp) is already >12h old at deploy
+    time will fail the anchored absolute-cap check on its very next request
+    (previously it would have kept riding a cookie whose `issued` never
+    advanced past a deleted-cookie reset) — expect a burst of
+    `session_timeout`/`max_session` redirects immediately after rollout as
+    those sessions catch up to the ceiling they were always supposed to have
+    hit.
 - **Step-up MFA gates destructive actions** (SOC2 CC6.x defense-in-depth on top
   of Supabase's session-long AAL2). Sensitive server actions / routes call
   `requireRecentMfa({ returnTo, maxAgeMs, userId })` and proceed only if the user passed
@@ -51,13 +85,40 @@ second factor. A short-lived KV profile cache backs the per-request gate.
   `stampStepUp(userId)` after every successful TOTP verify / enroll / recovery-code
   consumption; every caller passes the verified-session `userId`.
   **Currently enforced on:** account deletion, MFA factor removal, recovery-code
-  regeneration, session revocation, and data export. Adding a new destructive
+  regeneration, session revocation, data export, and the admin orphaned-item
+  actions (`revokeOrphan` — revokes a user's live Plaid items — and
+  `dismissOrphan`, both in `app/(admin)/admin/orphaned-items/actions.ts`;
+  added 2026-07-01, audit LIFE-6 — `assertAdmin` alone is not enough for a
+  destructive admin action). Adding a new destructive
   action means adding a `requireRecentMfa` gate — do not regress this set. Like
   the timeout secret, an unset `STEP_UP_SECRET`/`SESSION_TIMEOUT_SECRET` makes
   the gate **no-op** (dev/test), so prod MUST set one.
-- **Logout is server-side.** Logout invalidates the session server-side, not just
-  the client cookie, and broadcasts on `BroadcastChannel('mic-auth')` so other
-  open tabs unmount sensitive UI immediately.
+- **Logout is server-side — and scoped to THIS session only (2026-07-01).**
+  `POST /api/auth/sign-out` calls `supabase.auth.signOut({ scope: "local" })`:
+  the current session's refresh token is revoked server-side (not just the
+  cookie cleared), and the web broadcasts on `BroadcastChannel('mic-auth')` so
+  other open tabs unmount sensitive UI immediately. The mobile app's sign-out
+  (`mobile/stores/auth.ts`) passes the same explicit `scope: "local"`
+  (supabase-js DEFAULTS to `global`). Scope MUST NOT widen back to `global`:
+  the route is fired by every web logout including the IdleWatcher's automatic
+  120-min idle timeout, so global scope revoked every device's refresh tokens
+  — a laptop tab idling out logged the phone out. On its next cold start the
+  mobile app's token refresh got 400 `refresh_token_not_found`, auth-js
+  dropped the persisted session, and the user landed back on the email screen
+  (the Sentry `auth_session_dropped` events; root-caused 2026-07-01).
+- **All-devices sign-out is the explicit action, and it revokes by JWT.**
+  "Sign out everywhere else" (`revokeAllOtherSessionsAction` /
+  `POST /api/sessions/revoke-others`) revokes the user's other Supabase
+  sessions via `/logout?scope=others` keyed off the CALLER's token — the web
+  action uses the cookie client's own `signOut({ scope: "others" })`; the REST
+  route hands the raw Bearer token to `admin.auth.admin.signOut(jwt,
+  "others")`. That admin call's first parameter is a JWT — passing a user id
+  (the pre-2026-07-01 code) makes gotrue 401 and the revocation silently
+  no-ops. There is NO gotrue admin revoke-by-user-id, so any "sign out user X"
+  flow must hold a JWT for X — account deletion threads the caller's JWT into
+  `scheduleDeletion` for its global revoke, and the deletion workflow's
+  `revoke-sessions` step is an honest no-op (the final `deleteUser` destroys
+  all sessions).
 - **Refresh-token rotation is on.** Old tokens are invalidated after use.
 - **Turnstile verification splits by surface (changed 2026-06-23).**
   Cloudflare Turnstile is the human-verification challenge everywhere, but
@@ -93,6 +154,20 @@ second factor. A short-lived KV profile cache backs the per-request gate.
 - **All `/app/*` is protected.** Unauthenticated requests redirect to login.
   `/coach/*` and `/admin/*` return **404** (not 403) to unauthorized callers so
   routes can't be enumerated.
+- **The `/coach/*` admin-bypass and `/admin/*` both require FULL platform-admin
+  status — role AND `ADMIN_EMAIL` (2026-07-01, AUTH-1/LIFE-4).** A bare
+  `profiles.role === 'admin'` row is not sufficient for either surface; both
+  now call `isPlatformAdmin(user, env)` (`lib/auth/require-admin.ts`), which
+  requires the role AND the signed-in email to case-insensitively match
+  `ADMIN_EMAIL`. `/admin/*` in `middleware.ts` fails **CLOSED** when
+  `ADMIN_EMAIL` is unset (`isAdminEmail = adminEmail ? … : false`) — an
+  unset/typo'd value locks the platform admin out rather than (as before)
+  silently widening the gate to any `role='admin'` row. `schemas/env.ts` now
+  hard-requires `ADMIN_EMAIL` in production for exactly this reason (see
+  CLAUDE.md). The `/coach/*` admin-bypass (`lib/coach/access.ts`) uses the same
+  `isPlatformAdmin` check, closing the prior gap where an account with
+  `role='admin'` but a non-matching email could read any client's financials
+  via `/coach/clients/[id]`.
 
 ## Data model
 
@@ -353,7 +428,10 @@ second factor. A short-lived KV profile cache backs the per-request gate.
 - `lib/session-timeout.ts` — the `mic-activity` HMAC cookie (`COOKIE_NAME`),
   120-min idle + 12h absolute enforcement
 - `lib/auth/` — `getUser()`, `api-user.ts` (`getApiUser` — Bearer-first, then
-  cookie; bearer verified via lazily-imported `jwt-fast` / JWKS)
+  cookie; bearer verified via lazily-imported `jwt-fast` / JWKS);
+  `require-admin.ts` — `isPlatformAdmin` (role AND `ADMIN_EMAIL` match, fails
+  closed on an unset email), the single check `/admin/*`, the `/coach/*`
+  admin-bypass (`lib/coach/access.ts`), and `/api/admin/*` all share
 - `lib/subscription.ts` — KV profile cache + `invalidateProfileCache`
 - `lib/mfa/` — TOTP enroll/challenge/recovery
 - `lib/mfa/step-up.ts` — `requireRecentMfa` / `stampStepUp` /

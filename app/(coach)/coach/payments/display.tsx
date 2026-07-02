@@ -1,12 +1,11 @@
 import type { CoachInvoiceResponse } from "@/schemas/api/responses";
+import { formatCurrency } from "@/packages/shared/utils/currency";
 
-/** Format integer cents in the given currency (defaults USD). */
+/** Format integer cents in the given currency (defaults USD) — thin wrapper
+ *  over the shared cross-platform helper (packages/shared/utils/currency),
+ *  which already degrades gracefully on a malformed currency code. */
 export function formatMoney(cents: number, currency = "USD"): string {
-  try {
-    return new Intl.NumberFormat("en-US", { style: "currency", currency }).format(cents / 100);
-  } catch {
-    return `${(cents / 100).toFixed(2)} ${currency}`;
-  }
+  return formatCurrency(cents, { currency });
 }
 
 export function formatDate(iso: string | null): string {

@@ -146,7 +146,6 @@ Sharding: ledger is designed to split into two halves keyed by user; the
 |---|---|
 | `audit_log` | **Hash-chained, append-only.** Each row chains to the prior hash; a break is a SEV-1 tamper signal. Retained through account deletion by design; never edit/delete interior rows or recompute hashes. Legal erasures registered in `lib/audit-known-breaks.ts`. |
 | `webhook_events` | Inbound webhook idempotency/audit (Plaid, Paddle, Resend). |
-| `plaid_item_errors` | Plaid item error history (reauth, etc.). |
 | `email_events` | Resend delivery/open/bounce events (webhook source of truth). |
 | `email_send_counters` | Per-window send counts (plan-limit backstop). |
 | `cost_alert_history` | Cost-tripwire firings (Plaid per-account, household margin, home-value). |
@@ -229,7 +228,7 @@ profiles (core) ──1:N── accounts (core) ──1:N── transactions (LE
    ├──1:1── subscriptions (core)                │ split parent → transaction_splits (core)
    ├──1:1── budget_setup (core) ──1:N── per-method tables (core)
    ├──1:N── goals / debts / net_worth_snapshots (core)
-   ├──1:N── plaid_items (core) ──errors──► plaid_item_errors (AUDIT)
+   ├──1:N── plaid_items (core)
    ├──N:1── households (core) ──shares budget+sub──► household members
    └──coach_connections (core)──► coach_profiles (core)
                                   └──► session_notes / messages / action_items / proposals (SESSIONS)

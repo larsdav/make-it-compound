@@ -23,6 +23,19 @@ isolation is enforced at the routing layer by a Durable Object keyed on user id.
   fire-and-forget push dispatch after the in-app row insert + WebSocket fanout.
   It no-ops for users with no `device_tokens` — safe to call for web-only users.
   There is NO feature flag gating push (the old flag system was removed).
+  Two dedup modes (`NotifyInput.dedupeId`): **deterministic-id** (set) is
+  once-ever, keyed by `(user_id, id)`, survives read/dismiss —
+  `INSERT OR IGNORE`; **unread-duplicate** (unset, a fresh UUID) skips only
+  when an unread+undismissed row of the same `type` already exists.
+  **Deterministic-id mode gates the WebSocket fanout AND the FCM dispatch on
+  the insert's `meta.changes` (2026-07-01, NOTIF-4).** The
+  SELECT-then-`INSERT OR IGNORE` pair races: two concurrent `notify()` calls
+  with the same `dedupeId` can both miss the pre-check, but only one insert
+  actually writes a row. Both dispatches (`waitUntil`-wrapped WebSocket push +
+  native push) now run ONLY when `inserted.meta?.changes !== 0` — the losing
+  call returns the id without double-dispatching. Unread-duplicate mode is
+  deliberately untouched: its id is always a fresh UUID, so its insert always
+  writes and both dispatches always run as before.
 - **Consumer-worker callers MUST pass `env` into `notify()` (and
   `notificationExists`).** `notify(input, env?)` resolves the Worker env from
   the OpenNext request context (`getEnvAsync`) only when `env` is omitted —
@@ -108,6 +121,35 @@ isolation is enforced at the routing layer by a Durable Object keyed on user id.
   `/app/budget?cover=<categoryId>`, which auto-opens the cover modal.
   (Detail: [budgets-goals-debts.md](budgets-goals-debts.md); engine
   `lib/budget/threshold-alerts.ts`.)
+- **`coach_invoice` and `subscription_superseded` are always-on billing
+  notification types (2026-07-01).** Both are explicit `null`-gate cases in
+  `gateForNotificationType` (`lib/notification-prefs.ts`) — a user can't opt
+  out of being told an invoice arrived or that a redundant subscription was
+  auto-cancelled, same as `subscription_payment_failed`/`subscription_trial_ending`.
+  - **`coach_invoice`** — fires on invoice send/resend
+    (`dbSendCoachInvoice`, `lib/mutations/coach-payments.ts`), in-app + native
+    push + a `sendCoachInvoiceEmail` email. Deduped ONCE-EVER per invoice
+    (`dedupeId: coach_invoice:<invoiceId>`) so a new cycle's recurring
+    invoice still notifies while a prior cycle's is unread, and a manual
+    resend never double-posts the bell/push (it re-fires only the email).
+    `actionUrl` is always the internal `/app/settings/billing` — never the
+    coach's external pay link. Android channel: `coach-activity`. Full
+    behavior: [coach-payments.md](coach-payments.md).
+  - **`subscription_superseded`** — fires from
+    `supersedeConsumerSubForCoach` (`app/api/webhooks/paddle/route.ts`) when a
+    coach's coach-plan subscription becomes paid `active` and their redundant
+    personal consumer sub is refunded + cancelled. In-app + native push +
+    a queued `EMAIL_QUEUE` message carrying `cancelSucceeded: boolean` so
+    `src/workers/queue-consumer.ts` renders the matching template variant
+    (the cancel is guarded separately from the refund — a cancel failure
+    still notifies, with truthful "couldn't cancel" copy, under a DISTINCT
+    dedupeId `sub-supersede-cancel-failed-<ref>` vs the success dedupeId
+    `sub-superseded-<ref>`, so a later successful re-run still notifies
+    rather than being swallowed by the earlier failure notice). Android
+    channel: `account` (falls to the billing/lifecycle default — not
+    `coach-activity`, since this is a personal-sub billing event, not a
+    coach-relationship event). Full behavior:
+    [subscriptions-and-billing.md](subscriptions-and-billing.md).
 
 ## Data model
 
@@ -148,7 +190,23 @@ isolation is enforced at the routing layer by a Durable Object keyed on user id.
   unset) and prod are unaffected. Escape hatch: `ALLOW_DEV_OUTBOUND=true` on the
   dev worker. This does NOT touch Supabase magic-link/OTP auth mail (sent by
   Supabase, not `trackedSend`), so dev sign-in still works. Native push has the
-  same gate in `dispatchPushIfTokens`.
+  same gate in `dispatchPushIfTokens`. The suppressed-send log line keys the
+  address as `recipient` (`lib/email.ts`, `email_suppressed_non_prod`) — NOT
+  `to` — specifically so `lib/log.ts`'s `SENSITIVE_KEY` redactor (which matches
+  `email`/`recipient` but not `to`) catches and scrubs it.
+- **Every direct-fetch Resend sender MUST carry its own guard — the two
+  bypasses found 2026-07-01 (NOTIF-1/2) are the reason this is called out
+  explicitly.** `trackedSend`/`sendQueuedEmail` are guarded internally, but a
+  caller that posts to `api.resend.com` directly (bypassing both helpers) gets
+  no suppression for free. `src/workers/cron/meeting-cadence.ts`'s
+  `sendBriefEmail` (the pre-session-brief) now explicitly checks
+  `suppressOutboundMessaging(env.ENVIRONMENT)` before its direct fetch — see
+  [background-jobs-and-workers.md](background-jobs-and-workers.md). The
+  documented, deliberate exemptions from this rule are the two ADMIN-ONLY
+  alert senders — `src/workers/cron/alert-email.ts` and
+  `src/workers/cron/audit-integrity.ts` — which intentionally email
+  `ADMIN_ALERT_EMAIL` (an internal operator, not a user) from every
+  environment, since an admin needs to see a dev-worker cost/tamper alert too.
 
 ### Native push (FCM HTTP v1)
 - Register at `/api/devices/register` (`{ platform, token, appVersion? }`),
@@ -161,8 +219,9 @@ isolation is enforced at the routing layer by a Durable Object keyed on user id.
 - **Android channels (Gap 12):** `androidChannelForType` in
   `lib/notifications/push.ts` maps the type onto one of three channel ids —
   `budget-alerts` (budget thresholds, spending anomaly, recurring detected,
-  monthly report), `coach-activity` (coach message/connect/disconnect),
-  `account` (everything else: Plaid health, billing, security, lifecycle) —
+  monthly report), `coach-activity` (coach message/connect/disconnect,
+  `coach_invoice`), `account` (everything else: Plaid health, billing incl.
+  `subscription_superseded`, security, lifecycle) —
   sent as `android.notification.channel_id`. The mobile client creates the
   matching channels (plus legacy `default`) in
   `mobile/lib/push.ts registerForPushNotifications`; the two maps MUST stay
@@ -278,7 +337,9 @@ is NOT a new wrangler cron entry), fanned out as `daily_safe_to_spend` messages.
 - `lib/hooks/useNotificationStream.ts` — `useNotificationStream`
 - `lib/notifications.ts` — `notify()`; `lib/notifications/push.ts` —
   `dispatchPushIfTokens`
-- `lib/email/` + `lib/email/templates/` — Resend send paths
+- `lib/email.ts` — `trackedSend` + every typed send helper (the Resend send
+  paths); `lib/email/templates/` — HTML/text template renderers;
+  `lib/email/plan-limit.ts` — shared Resend plan-limit/kill-switch
 - `app/api/{notifications,devices,push}/*`, `app/api/webhooks/resend/route.ts`
 
 ## Tests

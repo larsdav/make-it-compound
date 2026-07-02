@@ -39,7 +39,7 @@ These are bound on **both** workers unless noted. Exact binding names matter —
 |---|---|---|
 | `DB_CORE` | `compound-core` | profiles, accounts, categories, subscriptions, budget setup + per-method tables, goals/debts, plaid_items, households, notification prefs, MFA, sessions |
 | `DB_LEDGER` | `compound-ledger` | transactions, monthly summaries, transfer pairs, account holdings (the shardable, fastest-growing data) |
-| `DB_AUDIT` | `compound-audit` | hash-chained `audit_log`, webhook_events, plaid_item_errors, email_events/counters, cost_alert_history, failed_webhooks |
+| `DB_AUDIT` | `compound-audit` | hash-chained `audit_log`, webhook_events, email_events/counters, cost_alert_history, failed_webhooks |
 | `DB_SESSIONS` | `compound-sessions` | coach↔client interaction: session_notes, client_invitations, action items, messages, goal proposals, meeting cadences, assignments |
 | `DB_CACHE` | `compound-cache` | merchant_intelligence (+audit), fund_metrics (+audit) — rebuildable derived data, kept out of core's 10 GB runway |
 | `DB_NOTIFS` | `compound-notifs` | the `notifications` feed (also mirrored in core for some reads) |

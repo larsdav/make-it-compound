@@ -18,8 +18,19 @@ deletion fully erases a user; bank disconnection erases that bank's data.
   (3) `cancel-billing` (**cancel any live processor subscription IMMEDIATELY**
   via `cancelBillingForUser` → `provider.cancelImmediately` — MUST precede the
   D1 wipe, see next bullet),
-  (4) `delete-ai-embeddings` (Vectorize, best-effort),
-  (5) `revoke-sessions` (Supabase global sign-out),
+  (4) `delete-ai-embeddings` (Vectorize, best-effort — collects the user's
+  transaction ids from the ledger WHILE THE ROWS STILL EXIST, then
+  `deleteTransactionEmbeddings` in ≤500-id chunks; a Vectorize failure logs to
+  Sentry and never aborts deletion. Known residue: vectors whose rows already
+  aged out to the R2 cold archive are unreachable by this id scan — tracked
+  follow-up, the archive cron doesn't purge vectors either),
+  (5) `revoke-sessions` (honest no-op since 2026-07-01 — gotrue can only
+  revoke sessions by JWT, never by user id, and no caller JWT exists here; the
+  old `admin.signOut(userId)` call always 401'd silently. Real lockout =
+  the middleware deletion gate live since `scheduleDeletion` — which DOES
+  revoke globally, using the caller's JWT threaded from `/api/account/delete`
+  — plus step 9's `deleteUser`, which destroys all sessions. Step retained so
+  the workflow shape/journal is unchanged),
   (6) `delete-r2-objects` (avatars/exports — BEFORE the D1 cascade so the keys
   are still readable off `profiles`/`coach_profiles`),
   (7) `delete-d1-data` (all transactions/accounts/financial data + the profile
@@ -27,9 +38,9 @@ deletion fully erases a user; bank disconnection erases that bank's data.
   (8) `remove-marketing-contact` (Resend),
   (9) `delete-supabase-auth` (point of no return — idempotent on retry),
   (10) `send-confirmation-email`.
-  Sessions are revoked at step 5 (not first): the workflow's durable retries
-  make ordering safe, and killing billing + Plaid before touching data is the
-  load-bearing part.
+  Session revocation actually happens at scheduling time (JWT-scoped global
+  sign-out in `scheduleDeletion`) and at step 9 (`deleteUser`); killing
+  billing + Plaid before touching data is the load-bearing ordering.
 - **Billing cancellation MUST precede the D1 wipe.** The `cancel-billing` step
   (step 3 above) cancels the consumer (`subscriptions.user_id`) AND coach
   (`coach_subscriptions.coach_id`) subscription at the processor BEFORE
@@ -77,7 +88,8 @@ deletion fully erases a user; bank disconnection erases that bank's data.
   user data lives + how it's erased + whether it's exported. Every user-keyed
   table in a non-core DB is an `explicit_d1` entry there: compound-sessions
   (`session_notes`, `client_invitations`, `coach_action_items`, `coach_messages`,
-  `coach_goal_proposals`, `coach_meeting_cadences`, `coach_assignments` — matched
+  `coach_goal_proposals`, `coach_meeting_cadences`, `coach_assignments`,
+  `coach_discussion_points` — matched
   on `coach_id OR client_id`/`accepted_by_user_id` so the row goes whether the
   deleted user was the coach or the client), compound-ledger (`transactions`,
   `transaction_monthly_summary`, `transfer_pairs`, `account_holdings`,
@@ -97,9 +109,54 @@ deletion fully erases a user; bank disconnection erases that bank's data.
   `delete-d1` — it captures the avatar key(s) off `profiles`/`coach_profiles`
   (deleted by the cascade) and lists+deletes the user-prefixed R2 namespaces
   (`archives/transactions/<id>/`, `exports/<id>/`, `reports/<id>/`) plus the
-  avatar object(s). After the D1 wipe, `removeMarketingContactForUser(email)`
-  (a `remove-marketing` step) drops the user from the Resend marketing audience
-  (GDPR erasure). Both are idempotent + best-effort.
+  avatar object(s). Since the 2026-07-01 storage segregation the prefix sweep
+  covers BOTH buckets — the private `compound-private` (current write target)
+  and the legacy public `compound-files` (pre-migration objects) — so erasure
+  is complete regardless of where an object was written. After the D1 wipe,
+  `removeMarketingContactForUser(email)` (a `remove-marketing` step) drops the
+  user from the Resend marketing audience (GDPR erasure). Both are idempotent +
+  best-effort.
+- **Sensitive artifacts live in the PRIVATE bucket (2026-07-01, LIFE-1).** The
+  public `compound-files` bucket is served BUCKET-WIDE at
+  assets.makeitcompound.com, so it may only ever hold public assets
+  (`avatars/`, `coach-avatars/`, `brand-logos/`). Monthly reports
+  (`reports/<userId>/`), GDPR exports (`exports/<userId>/`), and every cold
+  archive (`archives/*`) MUST be written to the private `compound-private`
+  bucket via `requirePrivateR2()` ([lib/r2-private.ts](../lib/r2-private.ts)),
+  which THROWS when the binding is missing — a sensitive object must never
+  quietly land in the public bucket. Reads probe private-first and fall back to
+  the legacy public location (`r2GetPrivate`/`r2HeadPrivate`/`r2ListPrivate`)
+  until the one-time object migration completes. Deploy prerequisite: create
+  `compound-private` + `compound-private-dev`, then migrate + delete the
+  non-avatar prefixes out of `compound-files`.
+- **A wipe is never left half-finished silently (2026-07-01, LIFE-2).** A
+  durable KV tombstone `deletion-pending:<userId>` (no TTL; `createdAt`
+  mirrored into list metadata) is written with a MUST-SUCCEED put at the top of
+  `deleteUserD1Rows` — if the put fails, the step fails and retries; the wipe
+  never runs uncovered. It is cleared only after `delete-supabase-auth` (both
+  the real and the idempotent `user_not_found` paths) — and `remove-marketing`
+  precedes that step, so a cleared tombstone implies both confirmed. The hourly
+  drain (`findDueDeletions`) lists the prefix and merges tombstones STALE for
+  >1 h into the due list (re-dispatching the workflow, which is idempotent per
+  step) with a `deletion_tombstones_stale` Sentry alert; fresh tombstones are
+  skipped as healthy in-flight runs. Without this, a `delete-auth` outage after
+  `delete-d1` left an unrecoverable ghost account (the drain selected only from
+  the already-deleted `profiles`).
+- **Deleting a sponsoring COACH preserves their clients' grace window
+  (2026-07-01, LIFE-3).** `sponsored_seats.coach_id` is `ON DELETE CASCADE`, so
+  the profile wipe would physically remove the rows the gate needs for the
+  14-day grace. `deleteUserD1Rows` therefore (a) captures the coach's active
+  seats into the deletion tombstone, (b) lapses them pre-wipe (`status='lapsed'`
+  + `ended_at`, per-client gate-cache bust, audited as `coach.seats_lapsed`
+  with `reason:"account_deletion"`), and (c) after the cascade re-creates one
+  `lapsed` grace-marker row per covered client with the ORIGINAL seat id +
+  `started_at`, anchored `coach_id = client_user_id` (the only FK-satisfiable
+  parent left; `INSERT OR IGNORE … WHERE EXISTS(profiles)` keeps retries
+  convergent), then busts gates again. Clients get the full grace +
+  `/app/sponsorship-ended` routing (the page tolerates a null coach name).
+- **The deleted user's own KV entries are busted in the same step (LIFE-7):**
+  `profile:<id>`, `sub-gate:<id>`, and `categories:<id>:v4` (which also busts
+  the wealth-building rollup) — best-effort, at the end of `deleteUserD1Rows`.
 - **Deleting a household OWNER must free their partners FIRST.** `households.owner_id`
   is FK `ON DELETE CASCADE` on `profiles(id)`, so deleting an owner's profile also
   deletes the `households` row — but `profiles.household_id` has NO FK (app-enforced),
@@ -123,7 +180,9 @@ deletion fully erases a user; bank disconnection erases that bank's data.
   archived + deleted at 90 days.
 - **Any code path that INTENDS to surface raw detail beyond 24 months MUST fall
   back to R2.** The pattern is `isArchivedMonth(month)` +
-  `loadFromArchive(R2, userId, month)`. CSV export
+  `loadFromArchive(env, userId, month)` — which probes the PRIVATE bucket first
+  and falls back to the legacy public location per the segregation invariant
+  above. CSV export
   (`app/api/transactions/export/route.ts`) and PDF export
   (`app/api/transactions/export-pdf/route.ts`) already do this; any new
   long-range reader must too.
@@ -160,15 +219,36 @@ deletion fully erases a user; bank disconnection erases that bank's data.
   per-table column allow-list. A regression test in
   `__tests__/lib/lifecycle/data-export.test.ts` asserts every post-Sprint-5 table
   is queried so a future SAR omission fails CI.
+- **Export CSV cells are formula-neutralized (2026-07-01, TXN-3).** Both CSV
+  emitters (the transaction export route and the GDPR export's `csvCell`)
+  prefix `'` to STRING cells starting with `=`, `+`, `-`, `@`, tab, or CR so a
+  merchant name / note like `=HYPERLINK(...)` can't execute when the file opens
+  in Excel/Sheets. Numeric columns (integer-cents-derived amounts) are exempt —
+  `-85.00` stays a number.
+- **External processor records are RETAINED, not erased (2026-07-01, LIFE-5).**
+  Paddle customer + transaction records survive account deletion as a
+  documented `retained` entry in the user-data registry
+  ([lib/lifecycle/user-data-registry.ts](../lib/lifecycle/user-data-registry.ts)):
+  Paddle is the merchant of record with statutory tax/financial-audit retention;
+  deletion cancels live subscriptions (`cancelBillingForUser`) and the D1-side
+  billing refs are erased by the cascade; erasure requests against Paddle's own
+  copy go through Paddle under its DPA. Every external system MUST have a
+  handled or `retained`-with-rationale registry entry — the registry test
+  enforces the shape.
 
 ## Retention schedule
 
 Runs nightly at **02:00 UTC** inside `runDailyCron` (`src/workers/cron/daily.ts`)
 — no separate retention worker.
 
+All `archives/*` targets below write to the **private `compound-private` bucket**
+(`R2_PRIVATE`, via `requirePrivateR2` — see the storage-segregation invariant);
+the sole exception is the audit-log archive, which prefers the object-locked
+bucket.
+
 | Action | Source | Target | Threshold |
 |---|---|---|---|
-| Archive + delete | `audit_log` | R2 NDJSON `archives/audit/<YYYY>/<MM>/` in the **object-locked `compound-audit` bucket** (`R2_AUDIT`, indefinite retention — immutable; falls back to `R2`/`compound-files` until the binding is deployed) | > 90 days |
+| Archive + delete | `audit_log` | R2 NDJSON `archives/audit/<YYYY>/<MM>/` in the **object-locked `compound-audit` bucket** (`R2_AUDIT`, indefinite retention — immutable; falls back to the private `compound-private` bucket — never the public one — until the binding is deployed) | > 90 days |
 | Archive + delete | `transactions` (compound-ledger) | R2 NDJSON + `transaction_monthly_summary` upsert | > 24 months |
 | Archive + delete | `webhook_events` (processed) | R2 NDJSON `archives/webhooks/<YYYY>/<MM>/` | > 90 days |
 | Flag for review | `webhook_events` (failed/dead_letter/received) | set `flagged_for_review_at` | > 90 days — NEVER deleted |

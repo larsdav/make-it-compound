@@ -18,6 +18,7 @@ import type {
   D1Database,
   KVNamespace,
   R2Bucket,
+  VectorizeIndex,
 } from "@cloudflare/workers-types";
 import { emitBudgetMethodAnalytics } from "./budget-method-events";
 import { checkCostThresholds } from "./cost-alerts";
@@ -51,6 +52,12 @@ interface DailyCronEnv {
    *  (transactions, webhooks, email-events, coach-access, session-notes).
    *  Writes go through requirePrivateR2, which throws when unbound. */
   R2_PRIVATE?: R2Bucket;
+  /** Transaction-embedding index — the archive sweep purges an archived row's
+   *  vector in the same pass that deletes the row (2026-07-01 follow-up:
+   *  without this, archived-transaction vectors accrued outside every purge
+   *  path — account deletion's id scan only sees LIVE ledger rows). Optional:
+   *  purge is best-effort and skipped when unbound. */
+  VECTORIZE?: VectorizeIndex;
   // Dedicated object-locked (indefinite-retention) bucket for the immutable
   // audit-log artifacts (chain-head anchors + the audit_log cold archive).
   // Optional: falls back to the private bucket until the binding is deployed
@@ -569,7 +576,6 @@ async function cleanupNotifications(env: DailyCronEnv): Promise<void> {
 //     never longer than a few weeks, so 365d is ample for ops debugging.
 //   • weekly_wins        (core, created_at) — surfaced win history; 2 years.
 //   • budget_health_scores (core, created_at) — weekly score history; 2 years.
-//   • plaid_item_errors  (audit, created_at) — per-error rows; 90 days.
 //   • merchant_intelligence_audit + fund_metrics_audit (cache, called_at) —
 //     enrichment call logs whose schema comments PROMISED "30-day retention via
 //     daily cron" but the deletion code was never written until now.
@@ -582,7 +588,6 @@ const LOG_RETENTION: ReadonlyArray<{
   { binding: "DB_CORE",  table: "notification_log",          column: "sent_at",    days: 365 },
   { binding: "DB_CORE",  table: "weekly_wins",               column: "created_at", days: 730 },
   { binding: "DB_CORE",  table: "budget_health_scores",      column: "created_at", days: 730 },
-  { binding: "DB_AUDIT", table: "plaid_item_errors",         column: "created_at", days: 90 },
   { binding: "DB_CACHE", table: "merchant_intelligence_audit", column: "called_at", days: 30 },
   { binding: "DB_CACHE", table: "fund_metrics_audit",        column: "called_at", days: 30 },
 ];
@@ -1180,7 +1185,24 @@ async function archiveOneUserMonth(
     await ledger.batch(summaryStmts);
   }
 
-  // 4. Delete the raw rows. FTS5 triggers cascade the index automatically.
+  // 4. Purge the rows' Vectorize embeddings BEFORE deleting the rows — once
+  //    the ledger rows are gone no purge path can reach these ids (account
+  //    deletion scans live rows only). Best-effort: a Vectorize failure logs
+  //    and the archive proceeds (retention must not stall on the vector
+  //    store), accepting a residue the next deletion attempt can't recover —
+  //    hence the log is error-level.
+  if (env.VECTORIZE) {
+    try {
+      const ids = rows.map((r) => r.id);
+      for (let i = 0; i < ids.length; i += 500) {
+        await env.VECTORIZE.deleteByIds(ids.slice(i, i + 500));
+      }
+    } catch (err) {
+      log.error("archive_vector_purge_failed", { userId, month, count: rows.length, err });
+    }
+  }
+
+  // 5. Delete the raw rows. FTS5 triggers cascade the index automatically.
   await deleteByIdsChunked(ledger, "transactions", rows.map((r) => r.id));
 
   return rows.length;

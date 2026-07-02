@@ -56,8 +56,18 @@ export async function register(): Promise<void> {
 export const onRequestError: NonNullable<
   typeof import("next/server").NextResponse extends never ? never : ((err: unknown, request: { path: string; method: string }, context: { routerKind: string; routePath: string; routeType: string }) => void | Promise<void>)
 > = (err, request, context) => {
+  // In production, Next.js replaces the real Server Components error with a
+  // generic masked message ("...omitted in production builds...") before it
+  // reaches this hook — `err.digest` is the only surviving pointer back to
+  // the original error. redact() in lib/log.ts collapses any Error to just
+  // { name, msg }, which would drop it, so pull it out as its own field.
+  const digest = typeof err === "object" && err !== null && "digest" in err
+    ? (err as { digest?: unknown }).digest
+    : undefined;
+
   log.error("next.onRequestError", {
     err,
+    digest:     typeof digest === "string" ? digest : undefined,
     path:       request.path,
     method:     request.method,
     routePath:  context.routePath,

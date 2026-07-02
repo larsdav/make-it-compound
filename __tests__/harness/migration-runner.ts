@@ -171,16 +171,14 @@ const ALREADY_APPLIED_RE = /duplicate column name|table .* already exists|index 
 // name (zero hits) and confirmed via a later migration's own comment that
 // the table was intentionally retired.
 //
-//   0019_mobile_push_feature_flag.sql — `INSERT INTO feature_flags (...)`.
-//   No file anywhere (migrations/, schema/) ever creates `feature_flags`.
-//   Migration 0088_method_change.sql's own comment confirms the retirement:
-//   "There is no feature_flags table — the gates were KV keys" (the KV-flag
-//   system fully replaced it). Zero reads/writes left in lib/, app/,
-//   src/workers/ (grepped before adding this entry). This INSERT is inert
-//   dead weight from before the table was dropped by hand.
-export const KNOWN_ORPHANED_STATEMENTS: ReadonlySet<string> = new Set([
-  "0019_mobile_push_feature_flag.sql",
-]);
+// EMPTY since 2026-07-01: the one entry this set ever held —
+// 0019_mobile_push_feature_flag.sql's `INSERT INTO feature_flags (...)`,
+// a table dropped out of band (migration 0088's own comment: "There is no
+// feature_flags table — the gates were KV keys") — was retired in place:
+// the INSERT is commented out in the migration file itself (a deliberate
+// no-op preserving filename history), so no orphaned statement remains.
+// If a NEW entry is ever needed, re-verify per the recipe above first.
+export const KNOWN_ORPHANED_STATEMENTS: ReadonlySet<string> = new Set([]);
 
 // Known MIS-ROUTED migration files: the `-- Apply to:` header names one DB,
 // but the statement body's real, live effect (per every other source of
@@ -215,10 +213,17 @@ export const KNOWN_ORPHANED_STATEMENTS: ReadonlySet<string> = new Set([
 //   see migrations-apply.test.ts's dedicated assertion, which fails loudly
 //   if this list is ever silently expanded/shrunk without a matching test
 //   update, so a future header fix doesn't just quietly go green.
-export const KNOWN_MISROUTED_FILES: ReadonlySet<string> = new Set([
-  "0054_notification_prefs_channels.sql",
-  "0056_notif_prefs_inapp_monthly_report.sql",
-]);
+// EMPTY since 2026-07-01: the two entries this set ever held —
+// 0054_notification_prefs_channels.sql + 0056_notif_prefs_inapp_monthly_report.sql,
+// whose headers said `compound-notifs` while their ALTERs belong to
+// compound-core — were FIXED: headers corrected to `-- Apply to:
+// compound-core`, and both filenames were backfilled into core's
+// schema_migrations on prod AND dev (verified via PRAGMA that every column
+// already exists there) so the next `npm run migrate` skips them instead of
+// re-running the ALTERs into a duplicate-column error. Their 8 statements
+// now route to compound-core, where the baseline snapshot already carries
+// the columns — they surface as ordinary already-applied skips.
+export const KNOWN_MISROUTED_FILES: ReadonlySet<string> = new Set([]);
 
 export interface SkippedStatement {
   file: string;

@@ -1,10 +1,28 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
 import { revokeOrphanedPlaidItems } from "@/lib/plaid/revoke";
+import { requireRecentMfa } from "@/lib/mfa/step-up";
 import { auditAction } from "@/lib/audit";
+
+/**
+ * Step-up MFA gate for the destructive admin actions below — same
+ * recently-verified-TOTP proof the user-facing destructive actions use
+ * (lib/mfa/step-up.ts). `assertAdmin` proves WHO the caller is; this proves
+ * the session at the keyboard passed MFA in the last few minutes, so a
+ * wandered-off admin laptop can't revoke live Plaid items. On a miss the
+ * server action redirects to /auth/mfa with a return path (the documented
+ * server-action pattern: throw redirect()).
+ */
+async function requireAdminStepUp(actorId: string): Promise<void> {
+  const stepUp = await requireRecentMfa({ returnTo: "/admin/orphaned-items", userId: actorId });
+  if (!stepUp.ok) {
+    redirect(stepUp.redirectTo ?? "/auth/mfa?reason=stepup");
+  }
+}
 
 async function assertAdmin(): Promise<string> {
   const supabase = await createClient();
@@ -34,6 +52,7 @@ async function assertAdmin(): Promise<string> {
  */
 export async function revokeOrphan(formData: FormData): Promise<void> {
   const actorId = await assertAdmin();
+  await requireAdminStepUp(actorId);
   const userId  = String(formData.get("userId") ?? "");
   if (!userId) throw new Error("Missing userId");
 
@@ -64,6 +83,9 @@ export async function revokeOrphan(formData: FormData): Promise<void> {
 /** Dismiss without revoking — the user is likely about to resubscribe. */
 export async function dismissOrphan(formData: FormData): Promise<void> {
   const actorId = await assertAdmin();
+  // Dismissing suppresses future orphan alerts for the user (a wrong dismiss
+  // leaves Plaid billing unwatched) — gate it like its destructive sibling.
+  await requireAdminStepUp(actorId);
   const userId  = String(formData.get("userId") ?? "");
   if (!userId) throw new Error("Missing userId");
 

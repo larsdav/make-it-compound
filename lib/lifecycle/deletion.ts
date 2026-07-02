@@ -410,6 +410,25 @@ export async function deleteUserVectorizeEmbeddings(userId: string): Promise<{ c
       after = batch[batch.length - 1]!;
       if (batch.length < 1000) break;
     }
+    // Rows already aged out to the R2 cold archive are gone from the ledger,
+    // so the scan above can't see them — but their vectors may still exist
+    // (the archive cron only started purging vectors on 2026-07-01). Pull the
+    // archived ids from the user's archive objects too, best-effort inside
+    // the same try (an R2 hiccup falls through to the outer catch and never
+    // blocks deletion; the live-row ids were the critical set).
+    try {
+      const { loadAllArchivedTransactions } = await import("@/lib/lifecycle/data-export");
+      const archived = await loadAllArchivedTransactions(
+        env as unknown as import("@/lib/r2-private").R2SplitEnv,
+        userId,
+      );
+      for (const row of archived) {
+        if (typeof row.id === "string" && row.id.length > 0) ids.push(row.id);
+      }
+    } catch (err) {
+      log.warn("vectorize_archived_id_scan_failed", { userId, err });
+    }
+
     if (ids.length === 0) return { count: 0 };
 
     const { deleteTransactionEmbeddings } = await import("@/lib/ai/embeddings");
@@ -613,6 +632,18 @@ export async function deleteUserD1Rows(userId: string): Promise<void> {
   // overwhelming non-coach majority (one indexed read).
   const freshSeats = await captureActiveSponsoredSeats(userId, env);
 
+  // Sponsored-CLIENT deletion (2026-07-01 follow-up): if this user was being
+  // sponsored, their seat row is about to cascade away with the wipe — capture
+  // the sponsoring coach ids now so seat OVERAGE can be re-synced afterwards.
+  // Without this the coach kept paying overage for a vanished client until the
+  // next sponsor/revoke event happened to reconcile it.
+  const sponsoringCoachIds = (
+    (await env.DB_CORE
+      .prepare("SELECT DISTINCT coach_id FROM sponsored_seats WHERE client_user_id = ? AND status = 'active'")
+      .bind(userId)
+      .all<{ coach_id: string }>()).results ?? []
+  ).map((r) => r.coach_id).filter((id) => id !== userId); // self-seat rows are the coach path above
+
   // Durable recovery tombstone BEFORE the first destructive statement. If
   // this KV put fails, the whole step fails (and retries) — the wipe must
   // never run without the marker that lets the hourly drain finish the
@@ -673,6 +704,24 @@ export async function deleteUserD1Rows(userId: string): Promise<void> {
   // partial wipe the fresh capture is empty while the tombstone still holds
   // the pre-wipe truth). Throws on D1 failure so the step retries.
   await restoreSponsorshipGraceMarkers(tombstone.sponsoredSeats ?? [], env);
+
+  // Re-sync each sponsoring coach's seat overage now that this client's seat
+  // row is gone (their billable active-seat count just dropped). Best-effort,
+  // mirroring the revoke flow's stance: a processor failure costs the COACH a
+  // cycle of overage, never blocks the deletion. Dynamic import — sponsorship
+  // pulls the billing provider in, which most deletions never need.
+  if (sponsoringCoachIds.length > 0) {
+    try {
+      const { syncSeatOverage } = await import("@/lib/coach/sponsorship");
+      for (const coachId of sponsoringCoachIds) {
+        await syncSeatOverage(coachId).catch((err) =>
+          log.error("seat_overage_sync_failed_on_client_delete", { coachId, deletedClientId: userId, err }),
+        );
+      }
+    } catch (err) {
+      log.error("seat_overage_sync_failed_on_client_delete", { deletedClientId: userId, err });
+    }
+  }
 
   // Bust the deleted user's own cached KV entries. Their sessions are revoked
   // and the auth user is about to be deleted, but a cached profile / gate /

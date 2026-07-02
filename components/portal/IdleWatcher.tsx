@@ -58,9 +58,15 @@ export default function IdleWatcher() {
               label: "Stay Signed In",
               // Triggering any activity already resets the timers, but the
               // user might click the toast directly without moving the mouse
-              // first. Fire a no-op fetch to refresh the server-side cookie.
+              // first. The ping refreshes the server-side mic-activity cookie
+              // itself (the route is outside the middleware matcher). A 401
+              // means the session is already past a hard cap — staying is not
+              // possible, so log out instead of silently resetting a client
+              // timer the server will bounce on the next navigation.
               onClick: () => {
-                void fetch("/api/auth/ping", { method: "GET" }).catch(() => { /* noop */ });
+                void fetch("/api/auth/ping", { method: "GET" })
+                  .then((r) => { if (r.status === 401) doLogout(); })
+                  .catch(() => { /* noop — offline; next navigation decides */ });
                 reset();
               },
             },

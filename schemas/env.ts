@@ -343,6 +343,24 @@ export const envSchema = requiredSchema.merge(optionalSchema).superRefine((env, 
     });
   }
 
+  // /admin (and the coach admin-bypass) fails CLOSED without ADMIN_EMAIL since
+  // the 2026-07-01 audit fix (LIFE-4): the middleware + admin layout + API
+  // gates all require role='admin' AND the email match, so an unset/typo'd
+  // value silently locks the platform admin out rather than (as before)
+  // widening the gate to any role='admin' row. Surface that at deploy instead
+  // of at the first locked-out /admin visit. NOT gated on signups — the admin
+  // account exists pre-launch.
+  if (isProd && !env.ADMIN_EMAIL) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["ADMIN_EMAIL"],
+      message:
+        "ADMIN_EMAIL is required in production — the /admin gates (middleware, layout, API) " +
+        "require the admin's email to MATCH it and fail closed when unset, so a missing value " +
+        "locks the platform admin out. Set it as a Worker secret on the main worker.",
+    });
+  }
+
   // Health check fails CLOSED without its secret: tokenMatches() returns false
   // for EVERY request when HEALTH_CHECK_SECRET is absent, so /api/health 404s to
   // ALL callers — including the uptime monitor + the CI post-deploy smoke test.

@@ -1,14 +1,6 @@
 import Card from "@/components/ui/Card";
 import type { CoachInvoiceResponse } from "@/schemas/api/responses";
-
-/** Format integer cents (defaults USD). */
-function formatMoney(cents: number, currency = "USD"): string {
-  try {
-    return new Intl.NumberFormat("en-US", { style: "currency", currency }).format(cents / 100);
-  } catch {
-    return `${(cents / 100).toFixed(2)} ${currency}`;
-  }
-}
+import { formatCurrency } from "@/packages/shared/utils/currency";
 
 function formatDate(iso: string | null): string {
   if (!iso) return "—";
@@ -48,7 +40,7 @@ export default function ClientInvoicesCard({ invoices }: { invoices: CoachInvoic
             <li key={inv.id} className="py-3 flex items-center justify-between gap-3">
               <div className="min-w-0">
                 <p className="text-sm font-medium text-brand-black dark:text-ink-50 tabular-nums">
-                  {formatMoney(inv.amountCents, inv.currency)}
+                  {formatCurrency(inv.amountCents, { currency: inv.currency })}
                   <span className="text-xs font-normal text-gray-500 dark:text-ink-50/60 ml-2">
                     from {inv.coachName ?? "your coach"}
                   </span>

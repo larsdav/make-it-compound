@@ -28,7 +28,7 @@ A first Plaid link pulls 24 months of history; a heavy spender can be 2,000+ nov
 
 ### 3. Activity-gated cron narratives
 
-The per-user crons (nudge, monthly-report) only spend an AI call to personalize copy for users who opened the app within 30 days, read from `active_sessions.last_active_at` (middleware-stamped). Inactive users still get the email — with deterministic templated copy. The weekly budget-health narrative is already lazy (generated on first dashboard read, not in the cron). All three per-user crons now cursor-paginate by `user_id` ([src/workers/cron/cursor.ts](../src/workers/cron/cursor.ts)) so the `BATCH` cap covers every eligible user across runs instead of re-processing the same first page.
+The per-user crons (nudge, monthly-report) only spend an AI call to personalize copy for users who opened the app within 30 days, read from `active_sessions.last_active_at` (middleware-stamped). Inactive users still get the email — with deterministic templated copy. The weekly budget-health narrative is already lazy (generated on first dashboard read, not in the cron). All three per-user crons now cursor-paginate by `user_id` (via the fanout producer, [src/workers/cron/fanout-producer.ts](../src/workers/cron/fanout-producer.ts)) so the `BATCH` cap covers every eligible user across runs instead of re-processing the same first page.
 
 Plus the email plan-limit gate ([src/workers/queue-consumer.ts](../src/workers/queue-consumer.ts)): deferrable digest/nudge mail is dropped at ≥95% of the Resend plan so we never tip into overage billing (transactional mail is unaffected — it uses the inline send path).
 

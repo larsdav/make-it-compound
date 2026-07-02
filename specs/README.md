@@ -89,6 +89,7 @@ Each domain spec uses this skeleton:
 | [subscriptions-and-billing.md](subscriptions-and-billing.md) | Consumer + coach Paddle billing, gating, household bundling |
 | [plaid-integration.md](plaid-integration.md) | Link, webhook-driven sync, balance cache, item health, revocation, cost |
 | [coach-platform.md](coach-platform.md) | Apply→approve, invitations, session notes, client limits, coach RLS/gating |
+| [coach-payments.md](coach-payments.md) | Coach invoicing (v1 track-only): services/retainers, invoice lifecycle, recurring generator, Pro-plan gate |
 | [transactions-and-categorization.md](transactions-and-categorization.md) | Transactions, splits, category rules, kind vs flow_role, auto-categorization |
 | [budgets-goals-debts.md](budgets-goals-debts.md) | Budgets, expected income, cover/reallocate, goals, debts, net worth |
 | [home-value-integration.md](home-value-integration.md) | Home-value (AVM) property valuation, provider abstraction, refresh cron, Plus gating |

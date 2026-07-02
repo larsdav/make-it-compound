@@ -8,6 +8,7 @@ import { toUserMessage } from "@/lib/errors";
 import { requireRequestUser } from "@/lib/auth/request-user";
 import { getHouseholdKey, getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import { invalidateRecurringCaches } from "@/lib/recurring";
+import { loadRulesForScope, matchRule } from "@/lib/categories/match-rule";
 import { resolveManualCategoryId } from "@/lib/transfers/auto-tag";
 import { canLearnRule, dbLearnCategoryRuleAndBackApply, dbBulkSetExcludedFromRate } from "@/lib/mutations";
 import { applyCategoryLinkForTransaction } from "@/lib/budget-methods/category-links";
@@ -211,6 +212,42 @@ export async function setTransactionExcludedFromRate(id: string, excluded: boole
 
 // ── Transactions (manual entry + bulk) ───────────────────────────────────────
 
+/**
+ * Ownership guard for manual-entry inputs (create + CSV/OFX import): every
+ * id in `ids` must exist in `table` under one of the household's user_ids.
+ * The manual forms offer HOUSEHOLD accounts/categories
+ * (getAccountsLiteForScope / getActiveCategoriesForScope), so validation is
+ * household-scoped to match. Without this, a forged request could attach
+ * rows to another user's account or a category id outside the caller's
+ * scope — the ids were previously written unchecked.
+ *
+ * `table` is a closed union literal (never user input), so the
+ * interpolation is safe; all values are bound.
+ */
+async function allIdsOwnedByScope(
+  env: Awaited<ReturnType<typeof getDbs>>["env"],
+  table: "accounts" | "categories",
+  ids: string[],
+  scopeUserIds: string[],
+): Promise<boolean> {
+  if (ids.length === 0) return true;
+  const found = new Set<string>();
+  // D1 caps bound params at 100 — chunk the id list, leaving headroom for
+  // the scope binds (same convention as apply-rules / cashflow exclusions).
+  const CHUNK = 90 - scopeUserIds.length;
+  const userPh = scopeUserIds.map(() => "?").join(",");
+  for (let i = 0; i < ids.length; i += CHUNK) {
+    const chunk = ids.slice(i, i + CHUNK);
+    const idPh = chunk.map(() => "?").join(",");
+    const { results } = await env.DB_CORE
+      .prepare(`SELECT id FROM ${table} WHERE id IN (${idPh}) AND user_id IN (${userPh})`)
+      .bind(...chunk, ...scopeUserIds)
+      .all<{ id: string }>();
+    for (const r of results ?? []) found.add(r.id);
+  }
+  return ids.every((id) => found.has(id));
+}
+
 export type TransactionInput = {
   date: string;
   name: string;
@@ -239,6 +276,16 @@ export async function createTransaction(input: TransactionInput) {
 
   if (!input.account_id || !uuidSchema.safeParse(input.account_id).success) {
     return { error: "Pick an account before saving the transaction." };
+  }
+
+  // Ownership guards (household-scoped, matching the pickers that feed the
+  // form). Stable codes for a future REST mirror — never rename.
+  const scope = await getHouseholdReadScope(user.id, env);
+  if (!(await allIdsOwnedByScope(env, "accounts", [input.account_id], scope.userIds))) {
+    return { error: "That account wasn't found. Pick one of your accounts.", code: "account_not_found" };
+  }
+  if (input.category_id && !(await allIdsOwnedByScope(env, "categories", [input.category_id], scope.userIds))) {
+    return { error: "That category wasn't found. Pick one of your categories.", code: "category_not_found" };
   }
 
   const amountCents = Math.round(parseFloat(input.amount || "0") * 100);
@@ -575,6 +622,20 @@ export async function splitTransaction(transactionId: string, splits: SplitInput
   if (!txn) return { error: "Transaction not found" };
   const ownerId = txn.user_id;
 
+  // Server-side integrity check (the split editor disables save until the
+  // legs balance, but the action must not trust the client): the legs'
+  // cents must sum EXACTLY to the parent's absolute amount, or the
+  // categorized total silently diverges from the real transaction. Stable
+  // code `splits_sum_mismatch` for a future REST mirror — never rename.
+  const splitCents = splits.map((s) => Math.round(parseFloat(s.amount || "0") * 100));
+  const sumCents = splitCents.reduce((a, b) => a + b, 0);
+  if (sumCents !== Math.abs(txn.amount_cents)) {
+    return {
+      error: "Split amounts must add up to the transaction total.",
+      code:  "splits_sum_mismatch",
+    };
+  }
+
   try {
     // transaction_splits lives in compound-core, keyed to the txn owner.
     await core
@@ -584,7 +645,7 @@ export async function splitTransaction(transactionId: string, splits: SplitInput
 
     const sign = txn.amount_cents < 0 ? -1 : 1;
     await core.batch(
-      splits.map((s) =>
+      splits.map((s, i) =>
         core
           .prepare(
             `INSERT INTO transaction_splits
@@ -596,7 +657,7 @@ export async function splitTransaction(transactionId: string, splits: SplitInput
             transactionId,
             ownerId,
             s.category_id || null,
-            Math.round(parseFloat(s.amount || "0") * 100) * sign,
+            splitCents[i]! * sign,
             s.note || null,
           ),
       ),
@@ -661,40 +722,62 @@ export async function importTransactions(rows: CsvRow[]) {
   if (!parsed.success) return { error: "Invalid import data" };
 
   const user = await requireRequestUser();
-  const { core, env } = await getDbs();
+  const { env } = await getDbs();
   const ledger = openWriteSession(ledgerForUser(user.id, env));
 
-  const rulesRes = await core
-    .prepare("SELECT id, pattern, match_type, category_id FROM category_rules WHERE user_id = ?")
-    .bind(user.id)
-    .all<{ id: string; pattern: string; match_type: string; category_id: string }>();
-  const rules = rulesRes.results ?? [];
-
-  function matchRule(name: string): string | null {
-    if (!rules.length) return null;
-    const label = name.toLowerCase();
-    for (const rule of rules) {
-      const p = rule.pattern.toLowerCase();
-      const m = rule.match_type === "exact" ? label === p : rule.match_type === "startsWith" ? label.startsWith(p) : label.includes(p);
-      if (m) return rule.category_id;
-    }
-    return null;
+  // Ownership guards (household-scoped, matching the import UI's account
+  // picker + category mapping). Stable codes for a future REST mirror.
+  const scope = await getHouseholdReadScope(user.id, env);
+  const accountIds = Array.from(new Set((rows as CsvRow[]).map((r) => r.account_id)));
+  if (!(await allIdsOwnedByScope(env, "accounts", accountIds, scope.userIds))) {
+    return { error: "That account wasn't found. Pick one of your accounts.", code: "account_not_found" };
   }
+  const explicitCategoryIds = Array.from(
+    new Set((rows as CsvRow[]).map((r) => r.category_id).filter((c): c is string => !!c)),
+  );
+  if (!(await allIdsOwnedByScope(env, "categories", explicitCategoryIds, scope.userIds))) {
+    return { error: "That category wasn't found. Pick one of your categories.", code: "category_not_found" };
+  }
+
+  // Canonical rule matching — the same loader + 4-pass matcher Plaid sync
+  // and "Apply rules" use (lib/categories/match-rule.ts): pattern_normalized
+  // keys, exact-amount binding, entity keys, pass-through gating, and
+  // household-scoped rules. A previous inline fork read raw
+  // pattern/match_type under user_id only and diverged from what sync
+  // writes — single source of truth, keep all three surfaces on matchRule.
+  const { householdId } = await getHouseholdKey(user.id, env);
+  const rules = await loadRulesForScope(env.DB_CORE, user.id, householdId);
 
   // Pre-resolve every row's category (explicit → rule → transfer auto-tag
   // → null) in parallel so we can pack the batch in a single .batch() call.
   // resolveManualCategoryId only touches the DB when the row is missing a
   // category AND looks transfer-shaped, so the average row stays cheap.
   const resolvedCategories = await Promise.all(
-    (rows as CsvRow[]).map((r) =>
-      resolveManualCategoryId(
+    (rows as CsvRow[]).map((r) => {
+      const cents = Math.round(parseFloat(r.amount || "0") * 100);
+      // Match against the SIGNED stored amount — exact-amount rules are
+      // learned from transactions.amount_cents (income negative).
+      const hit = r.category_id
+        ? null
+        : matchRule(
+            {
+              rawMerchant:          r.name,
+              amountCents:          r.is_income ? -cents : cents,
+              // Manual imports have no Plaid Enrich data at insert time; the
+              // daily Enrich drain backfills entity ids later.
+              entityId:             null,
+              counterpartyEntityId: null,
+            },
+            rules,
+          );
+      return resolveManualCategoryId(
         user.id,
         env,
-        r.category_id || matchRule(r.name) || null,
+        r.category_id || hit?.categoryId || null,
         r.name,
         null,
-      ),
-    ),
+      );
+    }),
   );
 
   try {

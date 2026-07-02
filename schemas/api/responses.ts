@@ -111,6 +111,51 @@ export const transactionsResponseSchema = z.object({
   nextCursor:   z.string().nullable(),
 });
 
+// ── Transfer pairs (suggested-transfer review) ──────────────────────────────
+//
+// Plaid sync + the heuristic pairing pass insert `transfer_pairs` rows as
+// status='suggested' for user review (lib/transfers/pairing.ts). GET
+// /api/transactions/transfer-pairs lists them; POST .../transfer-pairs/[pairId]
+// `{action: confirm|reject|unlink}` resolves one; POST .../transfer-pairs
+// `{txnId}` manually marks a single transaction as a transfer (half-pair).
+// Mirrors the web Server Actions in app/(app)/app/transactions/transfer-actions.ts.
+
+/** One leg of a pair — `name` is the same display-preference resolution as the
+ *  transactions list (Enrich-normalized merchant > raw merchant > description).
+ *  Null when the underlying transaction has been deleted. */
+export const transferPairLegSchema = z.object({
+  id:          z.string(),
+  date:        z.string(),
+  name:        z.string(),
+  accountId:   z.string(),
+  amountCents: z.number(),
+});
+export const suggestedTransferPairSchema = z.object({
+  id:          z.string(),
+  /** Absolute value — both legs match on |amount|. */
+  amountCents: z.number(),
+  detectedVia: z.enum(["plaid", "heuristic", "manual"]),
+  confidence:  z.enum(["high", "medium", "low"]),
+  createdAt:   z.string(),
+  outflow:     transferPairLegSchema.nullable(),
+  inflow:      transferPairLegSchema.nullable(),
+});
+export const transferPairsResponseSchema = z.object({
+  pairs: z.array(suggestedTransferPairSchema),
+});
+/** Confirm / reject / unlink / mark-as-transfer all return this. */
+export const transferPairMutationResponseSchema = z.object({ ok: z.literal(true) });
+
+// ── Forecast planned events (POST/DELETE /api/forecast/planned-events) ──────
+//
+// Write mirrors of the web createPlannedEvent/deletePlannedEvent Server
+// Actions (app/(app)/app/forecast/actions.ts). The events themselves ride the
+// GET /api/forecast payload (`plannedEvents` + per-week plannedExpenses/
+// plannedIncome — lib/forecast-build.ts is the shape source). Stable error
+// code on create: `event_cap_reached` (409) when the 100-event cap is hit.
+export const plannedEventCreateResponseSchema = z.object({ id: z.string() });
+export const plannedEventDeleteResponseSchema = z.object({ ok: z.literal(true) });
+
 // ── Budget bucket drill-down ────────────────────────────────────────────────
 //
 // "Tap a budget envelope / category / bucket → see the transactions inside it"
@@ -1502,6 +1547,23 @@ export const assignmentsResponseSchema = z.object({
   assignments: z.array(assignmentSchema),
 });
 
+/** Coach discussion point (migration 0115) — a session-prep 🔖 flag on one
+ *  client item. Coach-private (like session notes); `label`/`detail` are
+ *  display snapshots taken at flag time. */
+export const discussionPointSchema = z.object({
+  id:        z.string(),
+  itemType:  z.enum(["category", "transaction"]),
+  itemId:    z.string(),
+  label:     z.string(),
+  detail:    z.string().nullable(),
+  createdAt: z.string(),
+});
+
+/** GET/PUT/DELETE /api/coach/clients/[clientId]/discussion-points. */
+export const discussionPointsResponseSchema = z.object({
+  points: z.array(discussionPointSchema),
+});
+
 /** Client-side sponsorship state (folded into billing surfaces). */
 export const clientSponsorshipSchema = z.object({
   status:    z.enum(["active", "revoked", "lapsed"]),
@@ -1981,6 +2043,12 @@ export type TransactionResponse    = z.infer<typeof transactionSchema>;
 export type TransactionsResponse   = z.infer<typeof transactionsResponseSchema>;
 export type BucketTransactionRow          = z.infer<typeof bucketTransactionRowSchema>;
 export type BucketTransactionsResponse    = z.infer<typeof bucketTransactionsResponseSchema>;
+export type TransferPairLegResponse       = z.infer<typeof transferPairLegSchema>;
+export type SuggestedTransferPairResponse = z.infer<typeof suggestedTransferPairSchema>;
+export type TransferPairsResponse         = z.infer<typeof transferPairsResponseSchema>;
+export type TransferPairMutationResponse  = z.infer<typeof transferPairMutationResponseSchema>;
+export type PlannedEventCreateResponse    = z.infer<typeof plannedEventCreateResponseSchema>;
+export type PlannedEventDeleteResponse    = z.infer<typeof plannedEventDeleteResponseSchema>;
 export type CategoryResponse       = z.infer<typeof categorySchema>;
 export type CategoriesResponse     = z.infer<typeof categoriesResponseSchema>;
 export type CategoryRuleIssue      = z.infer<typeof categoryRuleIssueSchema>;
@@ -2119,6 +2187,8 @@ export type SponsorshipMutationResponse  = z.infer<typeof sponsorshipMutationRes
 export type ClientSponsorshipResponse    = z.infer<typeof clientSponsorshipSchema>;
 export type AssignmentResponse           = z.infer<typeof assignmentSchema>;
 export type AssignmentsResponse          = z.infer<typeof assignmentsResponseSchema>;
+export type DiscussionPointResponse      = z.infer<typeof discussionPointSchema>;
+export type DiscussionPointsResponse     = z.infer<typeof discussionPointsResponseSchema>;
 export type SessionPrepResponse          = z.infer<typeof sessionPrepResponseSchema>;
 export type CoachClientResponse          = z.infer<typeof coachClientSchema>;
 export type CoachClientsResponse         = z.infer<typeof coachClientsResponseSchema>;

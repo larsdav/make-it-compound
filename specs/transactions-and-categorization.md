@@ -32,6 +32,14 @@ be confused.
   pair re-appears every sync (the 2026-06-10 repeating-suggestion bug). Suppression
   is per-pair, not per-leg: a leg rejected against one counterparty may still pair
   with a different one.
+- **Transfer-pairing mutations bust the dashboard-aggregate cache themselves
+  (2026-07-01, TXN-1).** `confirmPair`/`unlinkPair`/`markAsTransferManual`
+  (`lib/transfers/pairing.ts`) each call `invalidateRecurringCaches(userId,
+  env)` internally — moving a transaction into/out of the transfer-exclusion
+  set changes cash-flow, so the caller (Server Action or REST mirror) MUST NOT
+  have to remember to bust it separately. `rejectPair` is the one exception:
+  it only writes `transfer_pairs` (never touches a transaction's
+  `category_id`), so no bust is needed there.
 - **Category cache invalidation is mandatory.** After any create/update/delete/
   archive of a category, call `invalidateCategoriesForUser(userId, env)`
   (KV `categories:<userId>:v4`). Active contract in CLAUDE.md.
@@ -91,6 +99,13 @@ be confused.
   are stored in `compound-core`; the ledger parent row is zeroed/nulled so totals
   don't double-count. The transactions page loads + attaches `splits[]` for the
   row's badge / breakdown / un-split UI.
+- **Split legs MUST sum to the parent's absolute amount (2026-07-01, TXN-5).**
+  `splitTransaction` (`app/(app)/_actions/transactions.ts`) rejects when
+  `Σ|split.amount_cents| !== abs(parent.amount_cents)` with stable code
+  `splits_sum_mismatch` — never rename (reserved for a future REST mirror; none
+  exists yet). Without this check, aggregations that count split legs in place
+  of the nulled parent could silently invent or vanish money from a client bug
+  or crafted call that saved unbalanced legs.
 - **Income is stored as negative cents** in the manual-create path (`POST
   /api/transactions`), matching the sign convention the aggregates expect.
 
@@ -124,7 +139,19 @@ be confused.
   `lib/mutations/category-rules.ts`; the "apply to uncategorized" engine is
   `lib/categories/apply-rules.ts` — Server Action and REST mirror both call it,
   and it uses the SAME `matchRule` logic as Plaid sync (a previous divergent
-  fork made "Apply rules" disagree with sync — don't re-fork it).
+  fork made "Apply rules" disagree with sync — don't re-fork it). The
+  uncategorized scan is bounded (`ORDER BY date DESC LIMIT 2000`) so a large
+  backlog can't blow the request budget.
+- **CSV/OFX import now uses the canonical rule matcher too (2026-07-01,
+  TXN-4).** `importTransactions` (`app/(app)/_actions/transactions.ts`) calls
+  `loadRulesForScope` + `matchRule` (`lib/categories/match-rule.ts`) — the same
+  helper Plaid sync and "Apply rules" use — instead of a hand-rolled inline
+  matcher. This closes a divergent fork that read raw `pattern`/`match_type`
+  scoped to `user_id` only, ignoring `pattern_normalized`, `amount_cents`
+  binding, entity keys, pass-through gating, and household-scoped rules (an
+  amount-bound rule could blanket every imported row from that merchant
+  regardless of amount). All three surfaces — Plaid sync, "Apply rules", and
+  import — must stay on this one matcher; never re-fork it again.
 - The categorize-time auto-learn ("make this a rule": entity-keyed vs legacy
   pattern-keyed rule upsert + household back-apply, payment-network amount
   binding) is shared in `lib/mutations/category-rule-learn.ts` (2026-06-12) —
@@ -144,6 +171,15 @@ be confused.
   (category/note); `DELETE` (manual-only); `POST /api/transactions/bulk`
   (`op: categorize|delete`). All mirror Server Actions in `app/(app)/_actions/transactions.ts`
   (re-exported via the `app/(app)/actions.ts` barrel).
+- **Manual create + CSV/OFX import validate `account_id`/`category_id` against
+  the household scope (2026-07-01).** Both the web action(s) in
+  `app/(app)/_actions/transactions.ts` and the REST create mirror
+  (`POST /api/transactions`) return stable codes `account_not_found` /
+  `category_not_found` (400) when the supplied id doesn't resolve within the
+  caller's household scope — rather than inserting a phantom row referencing
+  an id that isn't really the user's. (No cross-user data leak either way,
+  since every aggregate still filters by `user_id`/household scope — this is
+  about preventing orphaned/mismatched rows, not authz.)
 - **Assigning a category stamps `category_source='user'` + `ai_confidence='high'`,
   on EVERY path.** This holds for the Server Action, the single-transaction
   `PATCH /api/transactions/[id]`, and the `POST /api/transactions/bulk` mirror —
@@ -193,6 +229,16 @@ be confused.
   (jsPDF, lazy-loaded client-side). Export falls back to the R2 archive for months
   older than the hot window — see
   [data-lifecycle-and-retention.md](data-lifecycle-and-retention.md).
+- **CSV exports neutralize spreadsheet formula injection (2026-07-01, TXN-3).**
+  A text cell whose value starts with `=`, `+`, `-`, `@`, tab, or CR is
+  evaluated as a formula when the CSV opens in Excel/Sheets, so an
+  attacker-influenced `merchant_name` (Plaid-sourced) or a user-set note like
+  `=HYPERLINK(...)` could execute on the recipient's machine. Both CSV export
+  paths — `/api/transactions/export` and the GDPR data-export CSV
+  (`lib/lifecycle/data-export.ts`) — prefix such cells with a literal
+  apostrophe before quote-escaping. The numeric Amount column is exempt (it's
+  derived from integer cents and must stay numeric-parsable — its leading `-`
+  is a legitimate sign, not a formula trigger).
 
 ## Edge cases & rationale
 

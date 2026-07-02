@@ -488,7 +488,12 @@ export function ForecastClient({ payload }: { payload: ForecastPayload }) {
 function handleDelete(id: string, startTransition: (cb: () => void) => void) {
   startTransition(async () => {
     try {
-      const res = await deletePlannedEvent(id);
+      // Monthly events are occurrence-expanded into the forecast payload with
+      // synthetic ids (`<uuid>#2`, `<uuid>#3`, …) for the 2nd+ occurrence.
+      // Deleting any occurrence deletes the SERIES (there is no per-occurrence
+      // storage), so strip the suffix — the action's uuid check rejected the
+      // synthetic id with "Invalid id" (2026-07-01 audit follow-up).
+      const res = await deletePlannedEvent(id.split("#")[0]!);
       if (res?.error) toast.error(res.error);
       else toast.success("Removed");
     } catch {

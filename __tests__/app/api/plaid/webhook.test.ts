@@ -195,18 +195,59 @@ describe("payload validation", () => {
 // ── Idempotency ───────────────────────────────────────────────────────────────
 
 describe("idempotency", () => {
-  it("returns 200 with duplicate:true for an already-seen payload hash", async () => {
+  const dupePayload = JSON.stringify({
+    webhook_type: "TRANSACTIONS",
+    webhook_code: "SYNC_UPDATES_AVAILABLE",
+    item_id: "item-dupe",
+  });
+
+  // Status-aware duplicates (2026-07-01 — Plaid twin of the Paddle BILL-2 fix).
+  it.each(["processed", "processing", undefined] as const)(
+    "returns 200 duplicate:true and does NOT re-enqueue when the prior row is %s",
+    async (existingStatus) => {
+      isDuplicate = true;
+      recordWebhookEvent.mockImplementation(async () => ({
+        eventId: nextEventId,
+        isDuplicate,
+        existingStatus,
+      }));
+      const res = await post(dupePayload, { "plaid-verification": "any.token.here" });
+      expect(res.status).toBe(200);
+      const body = await res.json() as { duplicate: boolean };
+      expect(body.duplicate).toBe(true);
+      // Queue must NOT be called for true duplicates
+      expect(env.PLAID_QUEUE.send).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["failed", "received"] as const)(
+    "REPROCESSES (re-enqueues) a redelivery whose prior row is stuck at %s",
+    async (existingStatus) => {
+      isDuplicate = true;
+      recordWebhookEvent.mockImplementation(async () => ({
+        eventId: nextEventId,
+        isDuplicate,
+        existingStatus,
+      }));
+      const res = await post(dupePayload, { "plaid-verification": "any.token.here" });
+      expect(res.status).toBe(200);
+      // Falls through the duplicate branch and re-enqueues against the
+      // existing row — a transient failure must not become permanent.
+      expect(env.PLAID_QUEUE.send).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("acks a dead_letter redelivery without re-enqueueing (operator gave up)", async () => {
     isDuplicate = true;
-    const payload = JSON.stringify({
-      webhook_type: "TRANSACTIONS",
-      webhook_code: "SYNC_UPDATES_AVAILABLE",
-      item_id: "item-dupe",
-    });
-    const res = await post(payload, { "plaid-verification": "any.token.here" });
+    recordWebhookEvent.mockImplementation(async () => ({
+      eventId: nextEventId,
+      isDuplicate,
+      existingStatus: "dead_letter",
+    }));
+    const res = await post(dupePayload, { "plaid-verification": "any.token.here" });
     expect(res.status).toBe(200);
     const body = await res.json() as { duplicate: boolean };
     expect(body.duplicate).toBe(true);
-    // Queue must NOT be called for duplicates
     expect(env.PLAID_QUEUE.send).not.toHaveBeenCalled();
   });
 });
