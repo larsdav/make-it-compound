@@ -127,13 +127,31 @@ export async function upsertTransactionEmbeddings(
   );
 }
 
+/** Vectorize enforces a HARD cap of 100 ids per deleteByIds call —
+ *  `VECTOR_DELETE_ERROR (code = 40007): too many ids in payload; max id
+ *  count is 100` (2026-07-02 prod incident: a Plaid sync passed 114 removed
+ *  ids in one call). Every delete path must chunk to this. */
+export const VECTORIZE_DELETE_MAX_IDS = 100;
+
+/** deleteByIds in ≤100-id chunks. Sequential on purpose: callers are
+ *  best-effort by contract, so a mid-run failure leaves earlier chunks
+ *  deleted and the caller's retry re-deletes idempotently. */
+export async function deleteVectorsByIdChunked(
+  index: CompoundEnv["VECTORIZE"],
+  ids: string[],
+): Promise<void> {
+  for (let i = 0; i < ids.length; i += VECTORIZE_DELETE_MAX_IDS) {
+    await index.deleteByIds(ids.slice(i, i + VECTORIZE_DELETE_MAX_IDS));
+  }
+}
+
 /** Best-effort batch delete by transaction id. */
 export async function deleteTransactionEmbeddings(
   transactionIds: string[],
   env: CompoundEnv,
 ): Promise<void> {
   if (transactionIds.length === 0) return;
-  await env.VECTORIZE.deleteByIds(transactionIds);
+  await deleteVectorsByIdChunked(env.VECTORIZE, transactionIds);
 }
 
 // ── Transaction search (method-scoped, with unmapped fallback) ───────────────
@@ -280,7 +298,7 @@ export async function deleteSanityContent(
   env: CompoundEnv,
 ): Promise<void> {
   if (documentIds.length === 0) return;
-  await env.VECTORIZE.deleteByIds(documentIds);
+  await deleteVectorsByIdChunked(env.VECTORIZE, documentIds);
 }
 
 // ── Content search (Sanity index → tier-gated results) ───────────────────────

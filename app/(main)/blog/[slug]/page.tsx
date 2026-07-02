@@ -95,7 +95,7 @@ async function getPost(slug: string): Promise<Post | null> {
       "author": author->{ name, image }
     }`,
     { slug },
-    { cache: 'force-cache' }
+    { next: { revalidate: 3600 } }
   );
 }
 
@@ -106,7 +106,7 @@ async function getRelatedPosts(currentId: string, categoryTitles: string[]): Pro
         _id, title, slug, publishedAt
       }`,
       { currentId },
-      { cache: 'force-cache' }
+      { next: { revalidate: 3600 } }
     );
   }
   return client.fetch(
@@ -114,21 +114,21 @@ async function getRelatedPosts(currentId: string, categoryTitles: string[]): Pro
       _id, title, slug, publishedAt
     }`,
     { currentId, cats: categoryTitles },
-    { cache: 'force-cache' }
+    { next: { revalidate: 3600 } }
   );
 }
 
-export const revalidate = 3600;
-
-export async function generateStaticParams() {
-  if (!process.env.NEXT_PUBLIC_SANITY_PROJECT_ID || process.env.NEXT_PUBLIC_SANITY_PROJECT_ID === "placeholder") {
-    return [];
-  }
-  const slugs: { slug: { current: string } }[] = await client.fetch(
-    `*[_type == "post"]{ slug }`
-  );
-  return slugs.map(({ slug }) => ({ slug: slug.current }));
-}
+// This route MUST be dynamic — never static/ISR. The root layout reads
+// headers() (theme class + CSP nonce for the Paddle script), which throws
+// DynamicServerError in any static-generation render. The old
+// `revalidate = 3600` + generateStaticParams combo registered this route as
+// ISR-with-blocking-fallback whenever generateStaticParams returned [] (build
+// env missing NEXT_PUBLIC_SANITY_PROJECT_ID), so every runtime request did an
+// on-demand STATIC render and 500'd with digest DYNAMIC_SERVER_USAGE
+// (2026-07-02 incident: every blog post down). HTML caching is the CF edge's
+// job (s-maxage=300 in next.config.ts); data freshness is the per-fetch
+// `next: { revalidate: 3600 }` above — same effective behavior as before.
+export const dynamic = "force-dynamic";
 
 export async function generateMetadata({
   params,
@@ -140,7 +140,7 @@ export async function generateMetadata({
     await client.fetch(
       `*[_type == "post" && slug.current == $slug][0] { title, excerpt, mainImage }`,
       { slug },
-      { cache: 'force-cache' }
+      { next: { revalidate: 3600 } }
     );
 
   if (!post) return { title: "Post Not Found" };

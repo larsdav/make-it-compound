@@ -1193,10 +1193,9 @@ async function archiveOneUserMonth(
   //    hence the log is error-level.
   if (env.VECTORIZE) {
     try {
-      const ids = rows.map((r) => r.id);
-      for (let i = 0; i < ids.length; i += 500) {
-        await env.VECTORIZE.deleteByIds(ids.slice(i, i + 500));
-      }
+      // ≤100 ids per deleteByIds call — Vectorize's hard cap (error 40007).
+      const { deleteVectorsByIdChunked } = await import("@/lib/ai/embeddings");
+      await deleteVectorsByIdChunked(env.VECTORIZE, rows.map((r) => r.id));
     } catch (err) {
       log.error("archive_vector_purge_failed", { userId, month, count: rows.length, err });
     }

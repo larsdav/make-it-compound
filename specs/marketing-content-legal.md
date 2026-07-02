@@ -12,6 +12,17 @@ are the secondary self-serve path.
   "Make It Compound" (company) and "Compound" (app) coexist — never substitute one
   for the other. Forbidden: "Make It Compound App", "The Compound App",
   "MIC Compound".
+- **Marketing pages render dynamically — never static/ISR (2026-07-02).** The
+  root layout reads `headers()` (portal theme class + CSP nonce for the Paddle
+  script), which throws `DynamicServerError` in any static-generation render.
+  `/blog/[slug]` pins `export const dynamic = "force-dynamic"`; do NOT
+  re-introduce `generateStaticParams`/segment `revalidate` on it (or any route
+  under the root layout). The incident: with `generateStaticParams` returning
+  `[]` (build env without `NEXT_PUBLIC_SANITY_PROJECT_ID`), Next registered the
+  route as ISR-with-blocking-fallback and every runtime request did an
+  on-demand STATIC render → 500 `DYNAMIC_SERVER_USAGE` on every blog post.
+  Caching split: HTML at the CF edge (`s-maxage=300`, next.config.ts), Sanity
+  data via per-fetch `next: { revalidate: 3600 }`.
 - **The home page section order is fixed** (coach-first, as of 2026-05-25):
   1. Hero — "Your Clients' Real Numbers — Live, in One Dashboard." CTA `Apply
      as a Coach` (→ `/coaches/apply`), secondary `See a Live Client Dashboard →`

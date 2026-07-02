@@ -20,10 +20,12 @@ deletion fully erases a user; bank disconnection erases that bank's data.
   D1 wipe, see next bullet),
   (4) `delete-ai-embeddings` (Vectorize, best-effort — collects the user's
   transaction ids from the ledger WHILE THE ROWS STILL EXIST, then
-  `deleteTransactionEmbeddings` in ≤500-id chunks; a Vectorize failure logs to
-  Sentry and never aborts deletion. Known residue: vectors whose rows already
-  aged out to the R2 cold archive are unreachable by this id scan — tracked
-  follow-up, the archive cron doesn't purge vectors either),
+  `deleteTransactionEmbeddings`, which chunks deleteByIds to ≤100 ids/call —
+  Vectorize's hard cap (error 40007); a Vectorize failure logs to
+  Sentry and never aborts deletion. The old cold-archive residue is closed
+  (2026-07-01): archived-row ids are additionally pulled from the user's R2
+  archive objects (best-effort), and the archive cron now purges vectors at
+  archive time — see background-jobs-and-workers.md),
   (5) `revoke-sessions` (honest no-op since 2026-07-01 — gotrue can only
   revoke sessions by JWT, never by user id, and no caller JWT exists here; the
   old `admin.signOut(userId)` call always 401'd silently. Real lockout =

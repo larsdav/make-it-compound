@@ -358,6 +358,28 @@ describe("deleteTransactionEmbeddings", () => {
     await deleteTransactionEmbeddings([], env as never);
     expect(vectorizeDeleteByIds).not.toHaveBeenCalled();
   });
+
+  // Vectorize rejects deleteByIds payloads over 100 ids with
+  // VECTOR_DELETE_ERROR 40007 ("too many ids in payload; max id count is
+  // 100") — the 2026-07-02 prod incident was a Plaid sync passing 114 removed
+  // ids in one call. Every call the helper emits must stay ≤ the cap, with
+  // no id dropped or duplicated across chunks.
+  it("chunks deletes to Vectorize's 100-id per-call cap (114 ids → 100 + 14)", async () => {
+    const { env, vectorizeDeleteByIds } = makeEnv();
+    const ids = Array.from({ length: 114 }, (_, i) => `txn-${i}`);
+    await deleteTransactionEmbeddings(ids, env as never);
+    expect(vectorizeDeleteByIds).toHaveBeenCalledTimes(2);
+    const sizes = vectorizeDeleteByIds.mock.calls.map((c) => (c[0] as string[]).length);
+    expect(sizes).toEqual([100, 14]);
+    expect(vectorizeDeleteByIds.mock.calls.flatMap((c) => c[0] as string[])).toEqual(ids);
+  });
+
+  it("keeps an exactly-100-id delete in a single call", async () => {
+    const { env, vectorizeDeleteByIds } = makeEnv();
+    const ids = Array.from({ length: 100 }, (_, i) => `txn-${i}`);
+    await deleteTransactionEmbeddings(ids, env as never);
+    expect(vectorizeDeleteByIds).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("generateEmbedding — the underlying model call every embed path shares", () => {

@@ -364,9 +364,8 @@ export async function cancelBillingForUser(userId: string): Promise<{ cancelled:
   return { cancelled, skipped: 0 };
 }
 
-/** Vectorize deleteByIds batch size — conservative chunk so a heavy user's
- *  purge never trips a per-call id limit. */
-const VECTORIZE_DELETE_CHUNK = 500;
+// Vectorize delete chunking lives in deleteTransactionEmbeddings itself
+// (lib/ai/embeddings.ts, ≤100 ids/call — Vectorize's hard cap, error 40007).
 
 /**
  * Step 3: purge the user's transaction embeddings from Vectorize.
@@ -432,9 +431,7 @@ export async function deleteUserVectorizeEmbeddings(userId: string): Promise<{ c
     if (ids.length === 0) return { count: 0 };
 
     const { deleteTransactionEmbeddings } = await import("@/lib/ai/embeddings");
-    for (let i = 0; i < ids.length; i += VECTORIZE_DELETE_CHUNK) {
-      await deleteTransactionEmbeddings(ids.slice(i, i + VECTORIZE_DELETE_CHUNK), env);
-    }
+    await deleteTransactionEmbeddings(ids, env);
     log.info("vectorize_embeddings_deleted", { userId, count: ids.length });
     return { count: ids.length };
   } catch (err) {

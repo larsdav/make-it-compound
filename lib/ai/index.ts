@@ -22,6 +22,8 @@ export {
   searchContent,
   upsertTransactionEmbeddings,
   deleteTransactionEmbeddings,
+  deleteVectorsByIdChunked,
+  VECTORIZE_DELETE_MAX_IDS,
   searchTransactions,
 } from "./embeddings";
 export type {
