@@ -190,7 +190,11 @@ isolation is enforced at the routing layer by a Durable Object keyed on user id.
   unset) and prod are unaffected. Escape hatch: `ALLOW_DEV_OUTBOUND=true` on the
   dev worker. This does NOT touch Supabase magic-link/OTP auth mail (sent by
   Supabase, not `trackedSend`), so dev sign-in still works. Native push has the
-  same gate in `dispatchPushIfTokens`. The suppressed-send log line keys the
+  same gate in `dispatchPushIfTokens`, and Web Push has it in `fanoutWebPush`
+  (lib/push/fanout.ts, `environment` param) + the consumer's `maybeWebPush`
+  early-out (guarded 2026-07-01 — the push twin of the NOTIF-1 email bypass;
+  the prod-guard conventions test pins every `sendWebPush`/`fanoutWebPush`
+  caller). The suppressed-send log line keys the
   address as `recipient` (`lib/email.ts`, `email_suppressed_non_prod`) — NOT
   `to` — specifically so `lib/log.ts`'s `SENSITIVE_KEY` redactor (which matches
   `email`/`recipient` but not `to`) catches and scrubs it.

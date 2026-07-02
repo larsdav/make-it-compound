@@ -82,32 +82,45 @@
 >   (`payments_not_on_plan` rows, notification types, coach-payments spec
 >   cross-refs, "when built" language dropped).
 >
-> **New follow-ups discovered during remediation** (none block deploy):
-> 1. `app/api/plaid/webhook/route.ts` short-circuits on `isDuplicate` alone —
->    same class as BILL-2, for Plaid; worth the same status-aware treatment.
-> 2. The transaction-archive cron deletes ledger rows without purging their
->    Vectorize vectors, and deletion's id-scan can't reach already-archived
->    vectors — archived-transaction embeddings accrue outside any purge path.
-> 3. Deleting a sponsored CLIENT cascades their seat row without a
->    `syncSeatOverage` for the coach (overage billing reconciles only on the
->    next sponsor/revoke event).
-> 4. `/api/auth/ping` (IdleWatcher "Stay signed in") is outside the middleware
->    matcher, so it never refreshes `mic-activity` — now that the idle cap
->    actually persists, only real navigations extend the window.
-> 5. Migrations 0054/0056 say `-- Apply to: compound-notifs` but their
->    `notification_preferences` ALTERs belong to compound-core (column exists in
->    core; every call site reads DB_CORE). The SQL harness pins the discrepancy;
->    fixing the headers needs a deliberate migration-history decision, not a
->    drive-by edit.
-> 6. Migration 0019 INSERTs into `feature_flags`, a table no migration creates
->    (flags moved to KV) — harness skips it with a documented tolerance; the
->    dead insert could be removed the next time migrations are touched.
-> 7. Web forecast weekly list passes a synthetic `id#N` to `deletePlannedEvent`
->    for the ≥2nd occurrence of a monthly event → "Invalid id" (pre-existing
->    web-only bug found during PARITY-2).
-> 8. `plaid_item_errors` is written by nothing since the dead classifier was
->    deleted (retention cron still prunes it) — drop the table or repoint it
->    when convenient.
+> **Follow-ups discovered during remediation — ALL RESOLVED later the same day
+> (2026-07-01, second pass):**
+> 1. ~~Plaid webhook short-circuits on `isDuplicate` alone~~ — **fixed**: now
+>    status-aware like the Paddle route (`failed`/`received` re-enqueue,
+>    `dead_letter` acks + Sentry-alerts, unknown status keeps the conservative
+>    short-circuit); pinned by 6 new webhook tests.
+> 2. ~~Archived-transaction vectors accrue outside any purge path~~ — **fixed**
+>    both ways: `archiveOneUserMonth` purges each row's vector before deleting
+>    the row (best-effort, never stalls retention), and deletion's embedding
+>    purge additionally sweeps ids out of the user's existing
+>    `archives/transactions/` objects for pre-fix vectors.
+> 3. ~~Sponsored-client deletion skips `syncSeatOverage`~~ — **fixed**:
+>    `deleteUserD1Rows` captures sponsoring coach ids pre-wipe and re-syncs each
+>    coach's overage after the cascade (best-effort, revoke-flow stance).
+> 4. ~~`/api/auth/ping` never refreshes `mic-activity`~~ — **fixed**: the route
+>    refreshes the cookie itself (valid → slide `last_active` preserving
+>    `issued`; expired/over-cap/tampered → 401 and IdleWatcher now logs the tab
+>    out on 401 instead of silently resetting its client timer).
+> 5. ~~Migrations 0054/0056 headers say compound-notifs~~ — **fixed
+>    deliberately**: verified via PRAGMA on prod AND dev that compound-core
+>    already carries every column, backfilled both filenames into core's
+>    `schema_migrations` on prod + dev (`INSERT OR IGNORE`, verified), THEN
+>    corrected the headers to `compound-core`. The harness now pins the FIXED
+>    state (headers + routing) instead of tolerating the bug.
+> 6. ~~Migration 0019 INSERTs into never-created `feature_flags`~~ — **fixed**:
+>    the dead INSERT is commented out in place (file kept for
+>    `schema_migrations` history; now a deliberate no-op) and the harness
+>    orphaned-statement allowlist is empty again.
+> 7. ~~Forecast weekly delete passes synthetic `id#N`~~ — **fixed**: the client
+>    strips the occurrence suffix before calling `deletePlannedEvent` (deleting
+>    any occurrence deletes the series — there is no per-occurrence storage).
+> 8. ~~`plaid_item_errors` orphan table~~ — **dropped**: migration 0116
+>    (compound-audit) + removed from the schema snapshot, the retention sweep,
+>    and every architecture doc.
+>
+> Still genuinely outstanding (environment, not code): `mobile npx expo export`
+> fails in this dev environment on a nested react-native codegen artifact
+> (mobile tsc + all vitest suites pass) — re-run on the normal build machine
+> before the next store build.
 
 **Scope:** Full domain-by-domain audit of the web app (`app/`, `lib/`), the consumer
 worker (`src/workers/`), the mobile REST surface, and the six D1 databases — audited

@@ -98,6 +98,14 @@ runs off the request path so user requests never block.
   (`lib/r2-private.ts`) check `R2_PRIVATE` first and fall through to the
   public `R2` binding only on a miss, so reports/exports/archives written
   before the segregation stay reachable without a backfill job.
+- **The transactions archive purges each row's Vectorize embedding in the same
+  pass (2026-07-01).** `archiveOneUserMonth` deletes the archived ids from
+  `VECTORIZE` (≤500-id chunks, best-effort — a failure logs
+  `archive_vector_purge_failed` and never stalls retention) BEFORE deleting the
+  ledger rows: once the rows are gone, account deletion's live-row id scan can
+  no longer reach those vectors. Deletion additionally sweeps ids out of the
+  user's existing `archives/transactions/` objects for vectors that predate
+  this purge (see [data-lifecycle-and-retention.md](data-lifecycle-and-retention.md)).
 
 ## Components
 

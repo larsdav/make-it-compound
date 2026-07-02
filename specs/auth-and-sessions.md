@@ -309,6 +309,13 @@ second factor. A short-lived KV profile cache backs the per-request gate.
    [subscriptions-and-billing.md](subscriptions-and-billing.md).
 5. The `IdleWatcher` (client, mounted in every portal layout) shows a warning
    toast 1 minute before idle expiry and force-logs-out the tab on expiry.
+   Its "Stay Signed In" button hits `GET /api/auth/ping`, which sits OUTSIDE
+   the middleware matcher and therefore refreshes the `mic-activity` cookie
+   ITSELF (2026-07-01): a valid cookie slides `last_active` (preserving
+   `issued`); an expired/over-cap/tampered cookie returns 401 and IdleWatcher
+   logs the tab out — the button can never revive a session past a hard cap
+   (the middleware re-checks the JWT-anchored absolute cap on the next real
+   navigation regardless).
 
 ### MFA (TOTP)
 - Enroll at `/auth/mfa/enroll`; recovery codes at `/auth/mfa/recovery`; challenge
