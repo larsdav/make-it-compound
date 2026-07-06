@@ -26,6 +26,7 @@
 
 import type { D1Database, KVNamespace } from "@cloudflare/workers-types";
 import { getCachedGateRows } from "@/lib/subscription";
+import { isPlatformAdminById } from "@/lib/auth/require-admin";
 
 export type PlanTier = "base" | "plus";
 
@@ -52,8 +53,24 @@ interface TierEnv {
 
 /**
  * Resolve a user's effective feature tier. See file header for rules.
+ *
+ * Platform-admin override (2026-07-06): the single `ADMIN_EMAIL` founder account
+ * always resolves to 'plus' regardless of billing — the founder needs every
+ * Plus-gated feature even when their own consumer sub is cancelled/absent (they
+ * run on the middleware app-access bypass, not a paid row). Same single-account
+ * two-signal gate as that bypass; one extra indexed read, taken ONLY when the
+ * billing tier would otherwise be 'base', so paid Plus users never pay for it
+ * and non-admins are unaffected. Fails closed (→ 'base') on any error.
  */
 export async function resolvePlanTier(userId: string, env: TierEnv): Promise<PlanTier> {
+  const billingTier = await resolveBillingPlanTier(userId, env);
+  if (billingTier === "plus") return "plus";
+  if (await isPlatformAdminById(userId, env).catch(() => false)) return "plus";
+  return "base";
+}
+
+/** Billing-only tier (own sub → household owner → base), no admin override. */
+async function resolveBillingPlanTier(userId: string, env: TierEnv): Promise<PlanTier> {
   // Fast path — the gate cache (warmed by middleware) carries both tiers.
   if (env.KV_CACHE) {
     const cached = await getCachedGateRows(env.KV_CACHE, userId);

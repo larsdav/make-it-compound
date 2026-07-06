@@ -13,8 +13,6 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized, badRequest, serverError } from "@/lib/api-error";
 import { jsonPrivate } from "@/lib/http-cache";
 import { logger } from "@/lib/log";
-
-const log = logger.child({ module: "api.goals" });
 import { auditAction } from "@/lib/audit";
 import { goalCreateSchema } from "@/schemas/domain/goals";
 import { dbCreateGoal } from "@/lib/mutations";

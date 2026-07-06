@@ -51,6 +51,28 @@ consumer app and that households share one subscription.
 - **`/app/onboarding`, `/app/settings/billing`, `/app/reactivate`, and
   `/app/household-coverage-ended` are always reachable** even when gated, so
   users can finish setup, fix payment, or resubscribe without a redirect loop.
+- **Platform-admin billing bypass (middleware.ts, 2026-07-06; mirrored in
+  `/api/mobile/boot`, 2026-07-06).** The subscription gate itself never blocks
+  the platform admin: `isFounderAdmin`/`isPlatformAdmin` (same two-signal check
+  as the coach-gate bypass — `profiles.role='admin'` AND the verified session
+  email matching `ADMIN_EMAIL`, fail-closed on any error/unset env)
+  short-circuits the deny branch so a lapsed/cancelled personal `subscriptions`
+  row never locks the admin out of `/app/*`. This exists so the single platform
+  admin can cancel their own real Paddle subscription (stop future charges)
+  without losing app access once `current_period_ends_at` passes. It is
+  intentionally scoped to the one `ADMIN_EMAIL` account — there is no general
+  comp/lifetime-access flag on `subscriptions`, and this bypass must never be
+  widened to cover an arbitrary `role='admin'` row without the matching email.
+  **Both surfaces must carry this bypass in lockstep:** `middleware.ts` gates
+  the web `/app/*` routes; `app/api/mobile/boot/route.ts`'s own `gateForApp`
+  call is the equivalent gate for the native app (mobile never touches
+  middleware — `/api/*` is outside its matcher) and forces `gate: "allow"` for
+  the founder before returning. The mobile route computes `gate`/`gateReason`
+  independently of `resolvePlanTier`'s Plus-tier bypass below — a Plus-tier fix
+  alone does NOT unblock the app gate, both must be patched together (the
+  2026-07-06 bug: mobile boot picked up the tier bypass but not the gate
+  bypass, so the admin's own cancelled Paddle sub still walled the app with a
+  "Your Subscription Needs Attention" Paywall while web was unaffected).
 - **Coach plans bundle the consumer app.** An `active`/`trialing`
   `coach_subscriptions` row grants `/app/*` regardless of consumer-sub state.
   Coach trial expiry is honored the same way as a consumer trial. Marketing must
@@ -207,6 +229,15 @@ consumer app and that households share one subscription.
   owner's partner gets Plus — "partner included"); else 'base'. A non-granting
   Plus sub (cancelled/past_due) does NOT confer Plus. Coach-bundled / sponsored
   users are 'base' unless they buy Plus themselves.
+- **Platform-admin tier override (2026-07-06).** The single `ADMIN_EMAIL`
+  founder account always resolves to `'plus'` in `resolvePlanTier`, regardless of
+  billing — the founder needs every Plus-gated feature even when their own
+  consumer sub is cancelled/absent (they run on the middleware app-access bypass,
+  not a paid row). The check (`isPlatformAdminById`) is the same single-account
+  two-signal invariant as that bypass (`profiles.role='admin'` AND the row's email
+  matching `ADMIN_EMAIL`), taken ONLY when the billing tier would otherwise be
+  `'base'` (paid Plus users never pay for it) and fails closed to `'base'` on any
+  error. Scoped to the one admin account — never widen it.
 - **Read-time is cache-first, zero extra D1.** `plan_tier` is carried on the
   middleware-warmed gate KV cache (`GateRow`, on both the own `sub` and the
   `householdOwnerSub`), so `resolvePlanTier` is a single KV read on an

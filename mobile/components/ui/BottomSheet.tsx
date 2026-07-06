@@ -1,5 +1,5 @@
 import { useCallback, useEffect, type ReactNode } from "react";
-import { Keyboard, Modal, Platform, Pressable, useWindowDimensions, View, StyleSheet } from "react-native";
+import { Keyboard, Modal, Platform, Pressable, View, StyleSheet } from "react-native";
 import { Gesture, GestureDetector, GestureHandlerRootView } from "react-native-gesture-handler";
 import Animated, {
   runOnJS,
@@ -9,6 +9,8 @@ import Animated, {
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { colors } from "../../constants/colors";
+import { SHEET_MAX_WIDTH } from "../../constants/layout";
+import { useBreakpoint } from "../../hooks/useBreakpoint";
 import { bottomSheetSnaps, nearestSnapTarget, visibleSheetHeight } from "./bottomSheetGeometry";
 import { ToastOutlet } from "./Toast";
 
@@ -26,12 +28,24 @@ export interface BottomSheetProps {
  * Drag up past the first snap to expand; drag down past it to dismiss.
  */
 export function BottomSheet({ isOpen, onClose, children, snapPoints = [0.5, 0.9] }: BottomSheetProps) {
-  const { height: screenHeight } = useWindowDimensions();
+  const { width: windowWidth, height: screenHeight } = useBreakpoint();
   const insets = useSafeAreaInsets();
 
+  // On wide screens the sheet is capped and FLOATS centered above the bottom
+  // edge (all four corners rounded) instead of spanning edge-to-edge. On
+  // phones sheetWidth === windowWidth and nothing changes.
+  const sheetWidth = Math.min(windowWidth, SHEET_MAX_WIDTH);
+  const floating = sheetWidth < windowWidth;
+  const floatGap = floating ? 12 + insets.bottom : 0;
+
   // translateY is measured from the OPEN (tallest) position; the body is
-  // `fullHeight` tall and sits offscreen by that amount when closed.
-  const { fullHeight, halfY, closedY, snapTargets } = bottomSheetSnaps(screenHeight, snapPoints);
+  // `fullHeight` tall and sits offscreen by that amount when closed (plus the
+  // float gap, or a floating sheet's top would peek above the screen edge).
+  const { fullHeight, halfY, closedY, snapTargets } = bottomSheetSnaps(
+    screenHeight,
+    snapPoints,
+    floatGap,
+  );
 
   const translateY = useSharedValue(closedY);
   const dragStartY = useSharedValue(0);
@@ -126,12 +140,14 @@ export function BottomSheet({ isOpen, onClose, children, snapPoints = [0.5, 0.9]
               sheetStyle,
               {
                 position: "absolute",
-                left: 0,
-                right: 0,
-                bottom: 0,
+                left: (windowWidth - sheetWidth) / 2,
+                width: sheetWidth,
+                bottom: floatGap,
                 height: fullHeight,
                 borderTopLeftRadius: 20,
                 borderTopRightRadius: 20,
+                borderBottomLeftRadius: floating ? 20 : 0,
+                borderBottomRightRadius: floating ? 20 : 0,
                 backgroundColor: colors.surface,
                 overflow: "hidden",
               },
@@ -147,7 +163,11 @@ export function BottomSheet({ isOpen, onClose, children, snapPoints = [0.5, 0.9]
                   <View className="h-1.5 w-10 rounded-full bg-border" />
                 </View>
               </GestureDetector>
-              <View style={{ flex: 1, paddingBottom: insets.bottom }}>{children}</View>
+              {/* A floating sheet already clears the bottom safe area via its
+                  float gap — pad for aesthetics only, not the inset. */}
+              <View style={{ flex: 1, paddingBottom: floating ? 12 : insets.bottom }}>
+                {children}
+              </View>
             </Animated.View>
           </Animated.View>
           {/* Toasts shown while this sheet is open render here, INSIDE the

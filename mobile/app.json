@@ -131,7 +131,8 @@
         }
       ],
       "./plugins/withFirebaseNonModularHeaders",
-      "./plugins/withFirebaseNotificationMetadataFix"
+      "./plugins/withFirebaseNotificationMetadataFix",
+      "./plugins/withAndroidAdaptiveOrientation"
     ],
     "experiments": {
       "typedRoutes": true,

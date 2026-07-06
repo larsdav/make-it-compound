@@ -16,6 +16,7 @@
  *   if (!(await isPlatformAdmin(user, env))) return forbidden();
  */
 
+import type { D1Database } from "@cloudflare/workers-types";
 import type { CompoundEnv } from "@/lib/db/env";
 
 export async function isPlatformAdmin(
@@ -30,4 +31,26 @@ export async function isPlatformAdmin(
     .bind(user.id)
     .first<{ role: string }>();
   return profile?.role === "admin";
+}
+
+/**
+ * Same two-signal platform-admin invariant as `isPlatformAdmin`, but keyed by
+ * userId alone (no pre-fetched email) — for callers that only hold an id (e.g.
+ * the feature-tier resolver). Reads BOTH `role` and `email` from profiles and
+ * requires `role='admin'` AND the row's email matching `ADMIN_EMAIL`. Fails
+ * CLOSED when `ADMIN_EMAIL` is unset. Takes a minimal `{ DB_CORE }` so the
+ * edge/tier layers can pass their narrow env without importing CompoundEnv.
+ */
+export async function isPlatformAdminById(
+  userId: string,
+  env:    { DB_CORE: D1Database },
+): Promise<boolean> {
+  const adminEmail = process.env.ADMIN_EMAIL?.toLowerCase();
+  if (!adminEmail) return false;
+
+  const profile = await env.DB_CORE
+    .prepare("SELECT role, email FROM profiles WHERE id = ? LIMIT 1")
+    .bind(userId)
+    .first<{ role: string | null; email: string | null }>();
+  return profile?.role === "admin" && (profile.email?.toLowerCase() ?? null) === adminEmail;
 }

@@ -202,4 +202,31 @@ describe("GET /api/mobile/boot", () => {
     const json = await res.json() as Record<string, unknown>;
     expect(json.unreadCount).toBe(0);
   });
+
+  it("gate=allow for the founder admin even with a cancelled consumer sub and no coach sub", async () => {
+    const originalAdminEmail = process.env.ADMIN_EMAIL;
+    process.env.ADMIN_EMAIL = "a@test.com";
+    subMock.mockResolvedValue({
+      id: "s1", user_id: USER_A,
+      billing_customer_ref: null, billing_subscription_ref: null,
+      plan: "monthly", status: "cancelled",
+      trial_ends_at: null, current_period_ends_at: null,
+      cancelled_at: "2026-05-01T00:00:00Z",
+      created_at: "2026-01-01T00:00:00Z", updated_at: "2026-05-01T00:00:00Z",
+    });
+    // profiles lookups: the fanout's own profile read returns null; the
+    // isPlatformAdmin check's own `SELECT role FROM profiles` read must see
+    // role='admin' for the bypass to fire.
+    env.DB_CORE._stmt.first.mockImplementation(() => Promise.resolve({ role: "admin" }));
+    try {
+      const { GET } = await import("@/app/api/mobile/boot/route");
+      const json = await (await GET()).json() as Record<string, unknown>;
+      expect(json.gate).toBe("allow");
+      expect(json.gateReason).toBeNull();
+      expect(json.gateRedirect).toBeNull();
+    } finally {
+      if (originalAdminEmail === undefined) delete process.env.ADMIN_EMAIL;
+      else process.env.ADMIN_EMAIL = originalAdminEmail;
+    }
+  });
 });

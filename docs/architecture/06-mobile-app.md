@@ -149,6 +149,12 @@ password policy, or payoff math diverge between platforms.
   makeitcompound.com as plain text (no IAP, no checkout/portal links).
 - **UpdateGate kill switch:** reads `mobile:version:ios`/`mobile:version:android` from
   KV; unset = fail-open (nobody blocked).
+- **Adaptive layout (Android large screens, 2026-07-06):** width caps and the 600dp
+  threshold come from `mobile/constants/layout.ts` only; branch on size via
+  `useBreakpoint()` (window-based) and **never snapshot `Dimensions` at module scope**.
+  Phones lock portrait at runtime (`lib/orientation.ts`; the manifest lock is rewritten
+  to `unspecified` by `plugins/withAndroidAdaptiveOrientation.js`); iOS stays portrait
+  via app.json. Full conventions: `mobile/CLAUDE.md` §Adaptive layout.
 
 New-screen checklist: import types from `@compound/shared` → use `queryKeys` + `api.*` →
 `<Screen>` wrapper → skeleton / `ErrorState` / `EmptyState` / content states →

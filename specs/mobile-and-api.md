@@ -73,7 +73,7 @@ action has a parallel REST mirror backed by the same shared SQL helper.
 | `applyCategorizationRules` | `POST /api/category-rules/apply` — BOTH call `lib/categories/apply-rules.applyCategorizationRulesForUser` (same `matchRule` engine as Plaid sync; busts txn-derived caches; returns `{applied}`) |
 | rules page list (`/app/settings/rules`) | `GET /api/category-rules` — household rules + caller's pre-household solo rules, each annotated with the `lib/categories/rule-conflicts` analysis (`smart`, `fires`, `issues[]`) so mobile renders the same warnings. Shape `categoryRulesResponseSchema`. Mobile screen: `mobile/app/(app)/settings/rules.tsx` |
 | `getBudgets` | `GET /api/budget?month=YYYY-MM-01` — household-scoped read (uses `sharedResourceWhere`; returns shared budget rows for all household members). Each row carries the budgets row `id` + `rollover` flag (for the rollover toggle), `rolloverCents` + server-computed `spentCents` AND `previousMonthSpentCents` (transfer-excluded, refunds netted, floored at 0, income categories 0 — the SAME envelope math as the web budget page and `lib/budget/threshold-alerts.ts`, so mobile rows can never disagree with web rows or push alerts; prev-month drives the mobile MoM trend chip). Envelope math lives in `lib/budget/envelopes.ts`, shared with the coach client-budget mirror |
-| `upsertBudgets` | `PUT /api/budget` — user-scoped write (`ON CONFLICT(user_id, category_id, month)`; deliberate simple path — each member owns their own budget rows) |
+| `upsertBudgets` | `PUT /api/budget` — BOTH call the household-aware `dbUpsertBudgets` (`lib/mutations/budgets.ts`), which stamps `household_id` and merges onto the existing shared row (matching a legacy `household_id IS NULL` orphan by any member's `user_id`). Solo users take the simple `ON CONFLICT(user_id, category_id, month)` path. (2026-07-02: the REST mirror previously inlined the solo path unconditionally, so a partner's mobile save created a shadow `household_id IS NULL` row that never merged into the household budget — corrected to the shared writer, which also collapsed the action's per-row SELECT N+1 into one pre-fetch + batch.) |
 | `copyLastMonthBudget` | `POST /api/budget/copy-last-month` |
 | `coverFromCategory` | `POST /api/budget/cover` (stable error codes) |
 | `deleteBudget` | `DELETE /api/budget/[id]` |
@@ -102,6 +102,7 @@ action has a parallel REST mirror backed by the same shared SQL helper.
 | `requestExport` (data-export-actions.ts) | `POST /api/account/export` `{format: json\|csv}` — step-up gated (bearer header accepted, see auth-and-sessions.md); both call `lib/lifecycle/data-export.requestDataExport`. Download stays at `GET /api/account/export/[id]/download`. |
 | `getActiveSessionsForCurrentUser` / `revokeSessionAction` / `revokeAllOtherSessionsAction` (sessions-actions.ts) | `GET /api/sessions` · `DELETE /api/sessions/[id]` · `POST /api/sessions/revoke-others` — same `lib/sessions` helpers; revokes are step-up gated; `isCurrent` derives from the bearer token's `session_id` claim (`getApiCallerSid`). Stable codes: `step_up_required` \| `current_session`. |
 | `regenerateRecoveryCodesAction` / `getRecoveryCodeStatusAction` | `GET` / `POST /api/auth/recovery-codes` — POST requires aal2 + step-up; same `lib/mfa/recovery-codes` helpers. |
+| `removeAuthenticatorAction` (`settings/mfa-actions.ts`) | `POST /api/auth/mfa/unenroll` — removes the caller's verified TOTP factor(s); aal2 + step-up gated. Performs the unenroll SERVER-SIDE via the service-role admin API (a client-side `supabase.auth.mfa.unenroll` can't be gated). Codes: `step_up_required` \| `mfa_not_enrolled`. Mobile MUST call this (`api.auth.unenrollMfa`), never the Supabase client directly (2026-07-02 step-up-bypass fix — see auth-and-sessions.md). |
 | (no web action — new bearer infra) | `POST /api/auth/step-up` — mints the `x-mic-step-up` proof from a fresh `totp` amr claim. Codes: `mfa_not_enrolled` \| `mfa_required` \| `unavailable`. (Behavior: [auth-and-sessions.md](auth-and-sessions.md).) |
 | web /app/bills page (server-rendered) | `GET /api/bills` — `lib/recurring` bills + income; shape `billsResponseSchema` (carries `frequencyDays` so weekly/biweekly label identically to web; 2026-06-11 also `lastDate`/`anchorMonth`/`expectedCents` so mobile projects this month's occurrences with the shared `utils/bills.ts` math — same total as the web calendar). |
 | `markBillNotRecurring` / `undoMarkNotRecurring` / `setBillFrequency` (`app/bills/actions.ts`) + `snoozeStaleSubscription` (_actions/recurring.ts) | `POST /api/recurring/overrides` `{merchantKey, op: exclude\|clear\|set_frequency\|snooze_stale, frequencyMonths?\|frequencyDays?}` — same `lib/recurring-overrides` helpers (key normalized server-side) + `invalidateRecurringCaches`. `snooze_stale` (2026-06-12) requires `frequencyMonths` and dismisses the "Possibly cancelled" badge for one detection cycle (`setStaleSnoozed`). Stable code: `invalid_frequency`. Mobile surfaces it all as the RecurringOverrideSheet on bills + subscriptions rows (snooze button shows on stale merchants). |
@@ -221,6 +222,29 @@ Expo SDK 54 + RN 0.81.5 + `expo-router` + Supabase JS + `expo-notifications` +
 in `mobile/eas.json`. Uses the bundled design system (Inter font, theme
 tokens, Card/Button/ListRow/StatStrip/ScreenHeader primitives — `TextInput`s need
 explicit `fontFamily`). See memory `mobile-design-system`.
+
+### Adaptive layout & orientation (Android large screens, 2026-07-06)
+
+Android 16 ignores orientation/resizability restrictions on ≥600dp screens for
+apps targeting SDK 36 (the Expo SDK 54 default), so the client MUST render
+correctly on tablets/foldables. Invariants:
+
+- **Phones stay portrait; ≥600dp screens rotate.** The Android manifest lock is
+  rewritten to `unspecified` (`mobile/plugins/withAndroidAdaptiveOrientation.js`);
+  phones re-lock at runtime via `mobile/lib/orientation.ts` (policy keys off the
+  PHYSICAL screen so tablet split-screen never wrongly locks). app.json's
+  top-level `"orientation": "portrait"` MUST stay — it drives the iOS lock
+  (`ios.supportsTablet` stays `false`; iPad support is a deliberate non-goal
+  until the store listing is ready for it).
+- **Single-column content, capped and centered on wide screens.** All width
+  caps come from `mobile/constants/layout.ts` (content 672 = web `max-w-2xl`,
+  sheets 640); `Screen`, `BottomSheet`, `ActionSheet`, and `TabBar` apply them
+  centrally. Screens MUST NOT hardcode their own breakpoint numbers, and MUST
+  NOT snapshot `Dimensions` at module scope (use `useBreakpoint()`).
+- Tablet-optimized multi-column/two-pane layouts are a deliberate non-goal for
+  now (see `mobile/docs/web-parity-gaps.md`).
+- Plaid's `LinkActivity` portrait lock is inside the Plaid SDK — out of our
+  control; Android 16 ignores it on large screens.
 
 ## Pre-launch checklist (mobile)
 

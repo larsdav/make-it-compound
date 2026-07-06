@@ -48,6 +48,13 @@ export default function PayYourselfFirstFlowScreen() {
     setResumed(true);
     const d = setupState.data;
     if (d.monthlyIncomeCents !== null) setIncomeCents(d.monthlyIncomeCents);
+    // Income is read-only when synced from the (household-summed) profile
+    // take-home — skip the income step entirely (mirrors the web flow,
+    // PayYourselfFirstFlow.tsx) so a synced user is never stranded on a
+    // non-editable field. Start directly on the savings-target step.
+    if (d.incomeSyncedFromProfile && d.monthlyIncomeCents !== null && d.monthlyIncomeCents > 0) {
+      setStep(2);
+    }
     if (d.savingsTarget) {
       setTargetType(d.savingsTarget.type);
       if (d.savingsTarget.type === "percentage") setPct(d.savingsTarget.value);

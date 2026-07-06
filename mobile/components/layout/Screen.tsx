@@ -8,6 +8,7 @@ import {
   type ViewStyle,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { CONTENT_MAX_WIDTH } from "../../constants/layout";
 import { useColors, useTheme } from "../../contexts/ThemeContext";
 
 export interface ScreenProps {
@@ -17,7 +18,17 @@ export interface ScreenProps {
   keyboardAware?: boolean;
   /** Skip the top inset when the screen renders its own header. */
   edgeTop?: boolean;
+  /** Escape hatch: skip the wide-screen content-width cap. */
+  fullWidth?: boolean;
 }
+
+/** Centered content column: full width on phones, capped on wide screens so
+ *  single-column layouts don't stretch edge-to-edge on tablets/foldables. */
+const contentColumnStyle: ViewStyle = {
+  width: "100%",
+  maxWidth: CONTENT_MAX_WIDTH,
+  alignSelf: "center",
+};
 
 /** Standard screen wrapper: brand background, safe-area, optional scroll +
  *  keyboard avoidance. Every screen renders inside one of these. */
@@ -27,6 +38,7 @@ export function Screen({
   scrollable = false,
   keyboardAware = false,
   edgeTop = true,
+  fullWidth = false,
 }: ScreenProps) {
   const insets = useSafeAreaInsets();
   // Consuming the theme guarantees Screen re-renders on a light↔dark flip.
@@ -39,15 +51,19 @@ export function Screen({
   const colors = useColors();
 
   const inner = scrollable ? (
+    // The ScrollView stays full-bleed (gutter drags still scroll on wide
+    // screens); only its CONTENT container is capped and centered.
     <ScrollView
       className="flex-1"
-      contentContainerStyle={{ flexGrow: 1 }}
+      contentContainerStyle={[{ flexGrow: 1 }, fullWidth ? null : contentColumnStyle]}
       keyboardShouldPersistTaps="handled"
     >
       {children}
     </ScrollView>
-  ) : (
+  ) : fullWidth ? (
     children
+  ) : (
+    <View style={[{ flex: 1 }, contentColumnStyle]}>{children}</View>
   );
 
   const body = keyboardAware ? (
@@ -69,6 +85,9 @@ export function Screen({
         {
           backgroundColor: colors.background,
           paddingTop: edgeTop ? insets.top : 0,
+          // Landscape display-cutout/rounded-corner insets — 0 in portrait.
+          paddingLeft: insets.left,
+          paddingRight: insets.right,
         },
         style,
       ]}

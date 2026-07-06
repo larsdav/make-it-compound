@@ -68,6 +68,38 @@ root copy sits harmlessly behind it. **Any new component that renders a native
 `__tests__/components/toastOverModal.test.ts`. For form-style sheets, prefer an
 inline error (e.g. `AddHomeSheet`) over a toast anyway.
 
+## Adaptive layout & orientation (large screens, 2026-07-06)
+
+Android 16 ignores orientation/resizability restrictions on large screens
+(≥600dp smallest dimension — tablets, unfolded foldables) for apps targeting
+SDK 36, so the app must render correctly there. The adaptive foundation
+(Android-only; iOS stays phone-portrait via app.json):
+
+- **Constants live in `constants/layout.ts`** (`WIDE_SCREEN_MIN_DP` 600,
+  `CONTENT_MAX_WIDTH` 672 = web `max-w-2xl`, `SHEET_MAX_WIDTH` 640). Consume
+  via inline `style` — never re-hardcode the numbers as NativeWind
+  arbitrary-value classes.
+- **Branching on size:** `hooks/useBreakpoint.ts` (`{ width, height, isWide }`,
+  window-based so split-screen/foldable resizes just work). **Never snapshot
+  `Dimensions` at module scope** — it goes stale on fold/unfold/split-screen.
+- **Width caps are centralized:** `Screen` caps + centers its content column
+  (both plain and scrollable modes; `fullWidth` prop opts out), `BottomSheet`
+  floats centered at `SHEET_MAX_WIDTH` (all corners rounded + bottom gap;
+  the extra dismissal travel is `bottomSheetSnaps`'s `hiddenExtra` param),
+  `ActionSheet` and `TabBar`'s tab row are capped the same way. A surface
+  rendered OUTSIDE `Screen` (root overlays like `AppLock`, the auth welcome
+  screen) must cap its own content — same pattern, same constant.
+- **Orientation:** phones lock to portrait at RUNTIME
+  (`lib/orientation.ts` + `useAdaptiveOrientation` in `app/_layout.tsx`,
+  expo-screen-orientation); the policy keys off the PHYSICAL screen
+  (`Dimensions.get("screen")`), not the window, so tablet split-screen never
+  wrongly locks. The Android manifest lock is rewritten to `"unspecified"` by
+  `plugins/withAndroidAdaptiveOrientation.js` — app.json's top-level
+  `"orientation": "portrait"` must STAY (it drives iOS). Native change:
+  plugin + expo-screen-orientation only take effect in a fresh native build.
+- Plaid's `LinkActivity` carries its own portrait lock inside the SDK — not
+  ours to fix; Android 16 ignores it on large screens.
+
 ## Dark Mode
 
 The app uses the semantic token system in `constants/colors.ts`, resolved from

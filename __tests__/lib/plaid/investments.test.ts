@@ -205,8 +205,13 @@ describe("syncInvestmentHoldings — happy path", () => {
       }],
       [{ security_id: "sec-vtsax", ticker_symbol: "VTSAX", name: "Vanguard Total Stock", type: "etf" }],
     );
-    // Existing holding for this (account, security) → update path.
-    env.DB_LEDGER._stmt.first.mockResolvedValueOnce({ id: "existing-holding-id" });
+    // Existing holding for this (account, security) → update path. The sync now
+    // prefetches existing rows in one .all() query keyed by
+    // (internal account_id, plaid_security_id), so seed that instead of .first().
+    env.DB_LEDGER._stmt.all.mockResolvedValueOnce({
+      results: [{ id: "existing-holding-id", account_id: "local-acct-1", plaid_security_id: "sec-vtsax" }],
+      meta: {}, success: true,
+    });
 
     const stats = await syncInvestmentHoldings("item-1", env as unknown as Parameters<typeof syncInvestmentHoldings>[1]);
     expect(stats.added).toBe(0);

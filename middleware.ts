@@ -919,8 +919,26 @@ export async function middleware(request: NextRequest) {
     // checkout destination) and the coverage-ended/reaccept loop-avoidance
     // paths stay reachable via isPathAlwaysAllowed. Reaccept is still skipped so
     // a stale-version user can re-accept.
+    //
+    // Founder/admin billing bypass: the platform admin never gets locked out of
+    // /app/* by their own subscription state, so cancelling their real Paddle
+    // sub (to stop being charged) doesn't 404-loop them into /app/reactivate
+    // once current_period_ends_at passes. Same two-signal isPlatformAdmin check
+    // as the coach-gate bypass below (profiles.role='admin' AND the verified
+    // email matching ADMIN_EMAIL, fail-closed on any error/unset env) — only
+    // the single admin account ever pays the extra lookup.
+    let isFounderAdmin = false;
+    if (profile?.role === "admin") {
+      try {
+        const { getCloudflareContext } = await import("@opennextjs/cloudflare");
+        const ctx = await getCloudflareContext({ async: true });
+        isFounderAdmin = await isPlatformAdmin(user, ctx.env as unknown as CompoundEnv);
+      } catch {
+        isFounderAdmin = false;
+      }
+    }
     if (isAppRoute && !isReacceptRoute) {
-      if (!subGate.allow && !isPathAlwaysAllowed(pathname)) {
+      if (!isFounderAdmin && !subGate.allow && !isPathAlwaysAllowed(pathname)) {
         const redirectUrl = request.nextUrl.clone();
         redirectUrl.pathname = subGate.redirectTo;
         redirectUrl.search   = "";
