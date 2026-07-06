@@ -5,6 +5,7 @@ import type { BottomTabBarProps } from "@react-navigation/bottom-tabs";
 import * as Haptics from "expo-haptics";
 import { trackEvent } from "../../lib/analytics";
 import { useColors } from "../../contexts/ThemeContext";
+import { CONTENT_MAX_WIDTH } from "../../constants/layout";
 import { MIN_TOUCH_TARGET } from "../../constants/spacing";
 
 export type TabBarVariant = "consumer" | "coach";
@@ -44,65 +45,70 @@ export function TabBar({ state, navigation, variant }: BottomTabBarProps & { var
   if (typeof nestedIndex === "number" && nestedIndex > 0) return null;
 
   return (
+    // The outer bar spans the full screen (border/background edge-to-edge);
+    // on wide screens only the tab ROW is capped and centered so tabs don't
+    // stretch absurdly far apart.
     <View
-      className="flex-row border-t border-border bg-surface"
+      className="border-t border-border bg-surface"
       style={{ paddingBottom: insets.bottom }}
     >
-      {state.routes.map((route, index) => {
-        const config = tabs[route.name];
-        if (!config) return null; // hidden/nested routes don't get a tab
-        const focused = state.index === index;
+      <View className="w-full flex-row self-center" style={{ maxWidth: CONTENT_MAX_WIDTH }}>
+        {state.routes.map((route, index) => {
+          const config = tabs[route.name];
+          if (!config) return null; // hidden/nested routes don't get a tab
+          const focused = state.index === index;
 
-        return (
-          <Pressable
-            key={route.key}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: focused }}
-            accessibilityLabel={config.label}
-            className="flex-1 items-center justify-center py-2"
-            style={{ minHeight: MIN_TOUCH_TARGET + 6 }}
-            onPress={() => {
-              void Haptics.selectionAsync();
-              const event = navigation.emit({
-                type: "tabPress",
-                target: route.key,
-                canPreventDefault: true,
-              });
-              if (!focused && !event.defaultPrevented) {
-                trackEvent("dashboard_tab_switched", {
-                  from_tab: state.routes[state.index]?.name ?? "unknown",
-                  to_tab: route.name,
+          return (
+            <Pressable
+              key={route.key}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: focused }}
+              accessibilityLabel={config.label}
+              className="flex-1 items-center justify-center py-2"
+              style={{ minHeight: MIN_TOUCH_TARGET + 6 }}
+              onPress={() => {
+                void Haptics.selectionAsync();
+                const event = navigation.emit({
+                  type: "tabPress",
+                  target: route.key,
+                  canPreventDefault: true,
                 });
-                // If the target tab's nested stack has been left on a detail
-                // screen (e.g. a transaction opened from the dashboard), reset
-                // it to its root BEFORE focusing the tab — so switching to
-                // Transactions always lands on the list, never a stranded
-                // detail. (2026-06-22)
-                const nested = route.state as
-                  | { key?: string; index?: number }
-                  | undefined;
-                if (nested?.key && typeof nested.index === "number" && nested.index > 0) {
-                  navigation.dispatch({ ...StackActions.popToTop(), target: nested.key });
+                if (!focused && !event.defaultPrevented) {
+                  trackEvent("dashboard_tab_switched", {
+                    from_tab: state.routes[state.index]?.name ?? "unknown",
+                    to_tab: route.name,
+                  });
+                  // If the target tab's nested stack has been left on a detail
+                  // screen (e.g. a transaction opened from the dashboard), reset
+                  // it to its root BEFORE focusing the tab — so switching to
+                  // Transactions always lands on the list, never a stranded
+                  // detail. (2026-06-22)
+                  const nested = route.state as
+                    | { key?: string; index?: number }
+                    | undefined;
+                  if (nested?.key && typeof nested.index === "number" && nested.index > 0) {
+                    navigation.dispatch({ ...StackActions.popToTop(), target: nested.key });
+                  }
+                  navigation.navigate(route.name);
                 }
-                navigation.navigate(route.name);
-              }
-            }}
-          >
-            <Text className="text-lg" style={{ opacity: focused ? 1 : 0.45 }}>
-              {config.icon}
-            </Text>
-            <Text
-              className="font-sans text-[10px]"
-              style={{
-                color: focused ? colors.primary : colors.mutedForeground,
-                fontWeight: focused ? "600" : "400",
               }}
             >
-              {config.label}
-            </Text>
-          </Pressable>
-        );
-      })}
+              <Text className="text-lg" style={{ opacity: focused ? 1 : 0.45 }}>
+                {config.icon}
+              </Text>
+              <Text
+                className="font-sans text-[10px]"
+                style={{
+                  color: focused ? colors.primary : colors.mutedForeground,
+                  fontWeight: focused ? "600" : "400",
+                }}
+              >
+                {config.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
     </View>
   );
 }

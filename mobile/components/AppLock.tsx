@@ -5,6 +5,7 @@ import { useAuthStore } from "../stores/auth";
 import { useBiometrics } from "../hooks/useBiometrics";
 import { Button } from "./ui/Button";
 import { colors } from "../constants/colors";
+import { CONTENT_MAX_WIDTH } from "../constants/layout";
 
 /** Same key useBiometricLock writes — the toggle and the enforcement layer
  *  share it. Keep in lockstep with hooks/useBiometricLock.ts. */
@@ -111,7 +112,8 @@ export function AppLock({ children }: { children: ReactNode }) {
               <Text className="mt-2 text-center font-sans text-sm text-muted-foreground">
                 Unlock with {label} to see your money.
               </Text>
-              <View className="mt-6 w-full gap-3">
+              {/* Renders outside <Screen> — cap the button column on wide screens. */}
+              <View className="mt-6 w-full gap-3" style={{ maxWidth: CONTENT_MAX_WIDTH }}>
                 <Button onPress={() => void prompt()}>Unlock with {label}</Button>
                 <Button variant="ghost" onPress={() => void signOut()}>
                   Sign out

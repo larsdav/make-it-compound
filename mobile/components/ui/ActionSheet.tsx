@@ -1,5 +1,6 @@
 import { Modal, Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { SHEET_MAX_WIDTH } from "../../constants/layout";
 import { MIN_TOUCH_TARGET } from "../../constants/spacing";
 import { ToastOutlet } from "./Toast";
 
@@ -24,8 +25,8 @@ export function ActionSheet({ isOpen, onClose, title, actions }: ActionSheetProp
     <Modal visible={isOpen} transparent animationType="slide" onRequestClose={onClose}>
       <Pressable className="flex-1 justify-end bg-black/50" onPress={onClose}>
         <Pressable
-          className="mx-3 gap-2"
-          style={{ paddingBottom: insets.bottom + 12 }}
+          className="w-full gap-2 self-center px-3"
+          style={{ maxWidth: SHEET_MAX_WIDTH, paddingBottom: insets.bottom + 12 }}
           onPress={(e) => e.stopPropagation()}
         >
           <View className="overflow-hidden rounded-2xl bg-surface">

@@ -100,6 +100,12 @@ export default function FiftyThirtyTwentyFlowScreen() {
     setResumed(true);
     const d = setupState.data;
     if (d.monthlyIncomeCents !== null) setIncomeCents(d.monthlyIncomeCents);
+    // Income is read-only when synced from the (household-summed) profile
+    // take-home — skip the income step (mirrors the web flow) so a synced user
+    // is never stranded on a non-editable field.
+    if (d.incomeSyncedFromProfile && d.monthlyIncomeCents !== null && d.monthlyIncomeCents > 0) {
+      setStep(2);
+    }
     if (d.needsTargetPct + d.wantsTargetPct + d.savingsTargetPct === 100) {
       setPcts({ needs: d.needsTargetPct, wants: d.wantsTargetPct, savings: d.savingsTargetPct });
     }

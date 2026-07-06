@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Button } from "../../components/ui";
 import { colors } from "../../constants/colors";
 import { copy } from "../../constants/copy";
+import { CONTENT_MAX_WIDTH } from "../../constants/layout";
 import { MIN_TOUCH_TARGET } from "../../constants/spacing";
 
 export default function WelcomeScreen() {
@@ -28,7 +29,11 @@ export default function WelcomeScreen() {
         </Text>
         <View style={{ flex: 0.6 }} />
       </View>
-      <View className="gap-3 px-6" style={{ paddingBottom: insets.bottom + 24 }}>
+      {/* Renders outside <Screen>, so it caps its own width on wide screens. */}
+      <View
+        className="w-full gap-3 self-center px-6"
+        style={{ maxWidth: CONTENT_MAX_WIDTH, paddingBottom: insets.bottom + 24 }}
+      >
         <Button
           variant="primary"
           size="lg"

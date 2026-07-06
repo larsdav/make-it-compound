@@ -18,6 +18,7 @@ import { initSentry } from "../lib/sentry";
 import { queryClient } from "../lib/queryClient";
 import { initQueryPersister } from "../lib/queryPersist";
 import { useAuthStore } from "../stores/auth";
+import { useAdaptiveOrientation } from "../hooks/useAdaptiveOrientation";
 import { ThemeProvider, useTheme } from "../contexts/ThemeContext";
 import { ToastProvider } from "../components/ui/Toast";
 import { OfflineBanner } from "../components/ui/OfflineBanner";
@@ -60,6 +61,10 @@ function RootLayout() {
   // undefined = persister still bootstrapping; null = bootstrap failed
   // (memory-only mode); Persister = ready.
   const [persister, setPersister] = useState<Persister | null | undefined>(undefined);
+
+  // Portrait on phones, free rotation on ≥600dp screens (Android only —
+  // iOS keeps the static app.json portrait lock).
+  useAdaptiveOrientation();
 
   useEffect(() => {
     void initialize();

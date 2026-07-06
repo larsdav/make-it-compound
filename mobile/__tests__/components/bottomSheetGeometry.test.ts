@@ -36,6 +36,30 @@ describe("bottomSheetSnaps", () => {
     expect(s.halfY).toBe(0);
     expect(s.fullHeight).toBe(s.halfHeight);
   });
+
+  it("defaults hiddenExtra to 0 (phone edge-to-edge sheet: closed = body height)", () => {
+    const s = bottomSheetSnaps(SCREEN, [0.5, 0.9]);
+    expect(s.closedY).toBe(s.fullHeight);
+  });
+
+  it("adds hiddenExtra to the closed stop so a floating sheet fully hides", () => {
+    // The wide-screen floating sheet sits `gap` above the bottom edge; without
+    // the extra travel its top `gap` px would peek above the screen bottom at
+    // the closed position.
+    const GAP = 12 + 24; // 12 aesthetic + typical bottom inset
+    const s = bottomSheetSnaps(SCREEN, [0.5, 0.9], GAP);
+    expect(s.closedY).toBe(s.fullHeight + GAP);
+    // Open/half stops are unaffected — only the dismissal travel grows.
+    const flat = bottomSheetSnaps(SCREEN, [0.5, 0.9]);
+    expect(s.halfY).toBe(flat.halfY);
+    expect(s.fullHeight).toBe(flat.fullHeight);
+    expect(s.snapTargets).toEqual([0, s.halfY, s.closedY]);
+  });
+
+  it("keeps the dismissal signal consistent: nearestSnapTarget lands on the extended closedY", () => {
+    const s = bottomSheetSnaps(SCREEN, [0.5, 0.9], 36);
+    expect(nearestSnapTarget(s.closedY + 100, s.snapTargets)).toBe(s.closedY);
+  });
 });
 
 describe("visibleSheetHeight", () => {

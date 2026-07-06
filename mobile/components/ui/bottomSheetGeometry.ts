@@ -23,15 +23,22 @@ export interface SheetSnaps {
   snapTargets: [number, number, number];
 }
 
-/** Resolve the snap geometry for a screen height + ascending snap fractions. */
+/**
+ * Resolve the snap geometry for a screen height + ascending snap fractions.
+ *
+ * `hiddenExtra`: extra translateY needed to fully hide the body beyond its own
+ * height — the floating wide-screen sheet sits `bottom: gap` above the screen
+ * edge, so sliding by `fullHeight` alone would leave the top `gap` px peeking.
+ */
 export function bottomSheetSnaps(
   screenHeight: number,
   snapPoints: [number, number],
+  hiddenExtra = 0,
 ): SheetSnaps {
   const halfHeight = snapPoints[0] * screenHeight;
   const fullHeight = snapPoints[1] * screenHeight;
   const halfY = fullHeight - halfHeight;
-  const closedY = fullHeight;
+  const closedY = fullHeight + hiddenExtra;
   return { fullHeight, halfHeight, halfY, closedY, snapTargets: [0, halfY, closedY] };
 }
 

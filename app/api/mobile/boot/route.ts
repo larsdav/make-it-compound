@@ -26,6 +26,12 @@
  * Subscription gate is computed server-side using the same `gateForApp`
  * the middleware runs for the web. Mobile gets the same answer without
  * round-tripping through subscription tables itself.
+ *
+ * The single platform-admin (`ADMIN_EMAIL`) account always gets `gate: "allow"`
+ * here, mirroring `middleware.ts`'s `isFounderAdmin` bypass for web. This is a
+ * separate check from `resolvePlanTier`'s admin bypass below (planTier) — both
+ * must be kept in sync (see specs/subscriptions-and-billing.md § Platform-admin
+ * billing bypass).
  */
 
 import { NextResponse } from "next/server";
@@ -35,6 +41,7 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { ensureUserBootstrap } from "@/lib/auth/bootstrap";
 import { getSubscription } from "@/lib/subscription";
 import { resolvePlanTier } from "@/lib/billing/tier";
+import { isPlatformAdmin } from "@/lib/auth/require-admin";
 import { gateForApp, sponsorshipCovers } from "@/schemas/domain/subscription";
 import { countUnread } from "@/lib/notifications";
 import { getStaleLegalDocs } from "@/lib/legal/reaccept";
@@ -230,13 +237,21 @@ export async function GET() {
     }
   }
 
-  const gate = gateForApp(subForGate, {
+  const subGate = gateForApp(subForGate, {
     coachSubscription: coachSub,
     householdOwnerSubscription: householdOwnerSub,
     isHouseholdMember,
     sponsorCovered:    seatRow ? sponsorshipCovers(seatRow) : false,
     isSponsoredClient: !!seatRow,
   });
+
+  // Founder-admin bypass — mirrors middleware.ts's isFounderAdmin short-circuit
+  // for the web app-route gate. Without this, mobile boot returns the raw
+  // subGate verbatim and the admin's own (deliberately unpaid/cancelled)
+  // subscriptions row walls the app behind the Paywall, even though the admin
+  // is meant to have full access forever regardless of billing state.
+  const isFounderAdmin = await isPlatformAdmin(user, env).catch(() => false);
+  const gate = isFounderAdmin ? { allow: true as const } : subGate;
   const gateKind: "allow" | "redirect" =
     gate.allow ? "allow" : "redirect";
 

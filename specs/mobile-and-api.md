@@ -223,6 +223,29 @@ in `mobile/eas.json`. Uses the bundled design system (Inter font, theme
 tokens, Card/Button/ListRow/StatStrip/ScreenHeader primitives — `TextInput`s need
 explicit `fontFamily`). See memory `mobile-design-system`.
 
+### Adaptive layout & orientation (Android large screens, 2026-07-06)
+
+Android 16 ignores orientation/resizability restrictions on ≥600dp screens for
+apps targeting SDK 36 (the Expo SDK 54 default), so the client MUST render
+correctly on tablets/foldables. Invariants:
+
+- **Phones stay portrait; ≥600dp screens rotate.** The Android manifest lock is
+  rewritten to `unspecified` (`mobile/plugins/withAndroidAdaptiveOrientation.js`);
+  phones re-lock at runtime via `mobile/lib/orientation.ts` (policy keys off the
+  PHYSICAL screen so tablet split-screen never wrongly locks). app.json's
+  top-level `"orientation": "portrait"` MUST stay — it drives the iOS lock
+  (`ios.supportsTablet` stays `false`; iPad support is a deliberate non-goal
+  until the store listing is ready for it).
+- **Single-column content, capped and centered on wide screens.** All width
+  caps come from `mobile/constants/layout.ts` (content 672 = web `max-w-2xl`,
+  sheets 640); `Screen`, `BottomSheet`, `ActionSheet`, and `TabBar` apply them
+  centrally. Screens MUST NOT hardcode their own breakpoint numbers, and MUST
+  NOT snapshot `Dimensions` at module scope (use `useBreakpoint()`).
+- Tablet-optimized multi-column/two-pane layouts are a deliberate non-goal for
+  now (see `mobile/docs/web-parity-gaps.md`).
+- Plaid's `LinkActivity` portrait lock is inside the Plaid SDK — out of our
+  control; Android 16 ignores it on large screens.
+
 ## Pre-launch checklist (mobile)
 
 - [ ] Apply migration 0018 (`device_tokens`) to all D1 envs

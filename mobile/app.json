@@ -26,7 +26,7 @@
     },
     "ios": {
       "bundleIdentifier": "com.makeitcompound.app",
-      "buildNumber": "51",
+      "buildNumber": "52",
       "googleServicesFile": "./GoogleService-Info.plist",
       "supportsTablet": false,
       "infoPlist": {
@@ -66,7 +66,7 @@
     },
     "android": {
       "package": "com.makeitcompound.app",
-      "versionCode": 51,
+      "versionCode": 52,
       "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
@@ -131,7 +131,8 @@
         }
       ],
       "./plugins/withFirebaseNonModularHeaders",
-      "./plugins/withFirebaseNotificationMetadataFix"
+      "./plugins/withFirebaseNotificationMetadataFix",
+      "./plugins/withAndroidAdaptiveOrientation"
     ],
     "experiments": {
       "typedRoutes": true,

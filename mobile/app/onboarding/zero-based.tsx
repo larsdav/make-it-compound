@@ -68,6 +68,16 @@ export default function ZeroBasedFlowScreen() {
     if (setupState.data.monthlyIncomeCents !== null) {
       setIncomeCents(setupState.data.monthlyIncomeCents);
     }
+    // Income is read-only when synced from the (household-summed) profile
+    // take-home — skip the income step (mirrors the web flow) so a synced user
+    // is never stranded on a non-editable field.
+    if (
+      setupState.data.incomeSyncedFromProfile &&
+      setupState.data.monthlyIncomeCents !== null &&
+      setupState.data.monthlyIncomeCents > 0
+    ) {
+      setStep(2);
+    }
     if (setupState.data.categories.length > 0) {
       setDrafts(
         [...setupState.data.categories]

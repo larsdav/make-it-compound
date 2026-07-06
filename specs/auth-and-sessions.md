@@ -114,6 +114,18 @@ second factor. A short-lived KV profile cache backs the per-request gate.
   mobile app's token refresh got 400 `refresh_token_not_found`, auth-js
   dropped the persisted session, and the user landed back on the email screen
   (the Sentry `auth_session_dropped` events; root-caused 2026-07-01).
+  **Tripwire false-positive (fixed 2026-07-06):** the mobile diagnostic hook
+  (`mobile/lib/auth-diagnostics.ts`) that emits `auth_session_dropped` was
+  itself flooding Sentry after the scope fix — auth-js's
+  `_recoverAndRefresh` logs `'session is not valid'` even when storage held
+  NO session (only `_removeSession()` is null-guarded, not the debug line),
+  so every signed-out cold start fired a false event (~7.6k events, 95% with
+  an empty `auth_drop_status`, which is what "regressed" the resolved issue).
+  The hook now reports a validity-line drop only when the preceding
+  `'session from storage'` debug line actually carried a blob, and tags that
+  case `auth_drop_code: stored_blob_invalid` so it never aggregates with
+  server-rejection drops. Real drops (`removing the session`, with the
+  AuthError code/status) are unaffected.
 - **All-devices sign-out is the explicit action, and it revokes by JWT.**
   "Sign out everywhere else" (`revokeAllOtherSessionsAction` /
   `POST /api/sessions/revoke-others`) revokes the user's other Supabase

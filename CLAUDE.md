@@ -319,6 +319,27 @@ in the linked spec.
   when the prior row is `processed`/`processing`; `failed`/`received` events REPROCESS on retry
   (never treated as a permanent duplicate), and `dead_letter` is acked but raises a distinct
   Sentry alert. ([specs/subscriptions-and-billing.md](specs/subscriptions-and-billing.md))
+- **Platform-admin billing + tier bypass (2026-07-06; mobile gate fixed 2026-07-06).**
+  Paired founder overrides, all scoped to the single `ADMIN_EMAIL` account (same
+  two-signal `isPlatformAdmin`/`isPlatformAdminById` check as the coach-gate admin
+  bypass — never widen any of these to a bare `role='admin'` check): **(1)**
+  `middleware.ts`'s subscription gate never blocks the admin (`isFounderAdmin`
+  short-circuits the deny branch) so a cancelled/lapsed personal `subscriptions`
+  row can't lock the admin out of `/app/*`. **(2)** `resolvePlanTier`
+  ([lib/billing/tier.ts](lib/billing/tier.ts)) always returns `'plus'` for the
+  admin so every Plus-gated feature stays open even with no paid/granting sub —
+  the admin lookup runs only when the billing tier would otherwise be `'base'`,
+  fails closed on error. **(3)** `app/api/mobile/boot/route.ts` (the mobile
+  equivalent of `middleware.ts` — mobile never runs the web middleware) applies
+  the same `isPlatformAdmin` short-circuit to its own `gateForApp` result before
+  returning `gate`/`gateReason` to the native app. (2)/(3) are independent code
+  paths — a bypass added to one does NOT cover the other; (3) was missing
+  entirely until 2026-07-06, so the admin's cancelled Paddle subscription showed
+  a "Your Subscription Needs Attention" Paywall on mobile while web (which had
+  only (1) and (2)) stayed unaffected. Together the founder keeps full app access
+  + all Plus features on both clients with NO paid subscription. There is still
+  no general comp/lifetime flag on `subscriptions` — don't hand-edit that table.
+  ([specs/subscriptions-and-billing.md](specs/subscriptions-and-billing.md))
 - **R2 storage segregation (2026-07-01).** The public `compound-files` bucket (`R2` binding —
   `assets.makeitcompound.com` serves it bucket-wide) may ONLY ever hold avatars/coach-avatars/
   brand-logos. Reports, exports, and cold archives (audit-log, webhook_events, email_events,

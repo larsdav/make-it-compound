@@ -1,5 +1,18 @@
 # Mobile Sessions 1–3 Handoff (build complete)
 
+> **2026-07-06 method onboarding skips the synced income step (web parity).**
+> All four income-first method flows (`onboarding/pay-yourself-first.tsx`,
+> `fifty-thirty-twenty.tsx`, `envelope.tsx`, `zero-based.tsx`) now auto-advance
+> past the income step when `setupState.incomeSyncedFromProfile === true` and the
+> resolved income is > 0 — mirroring the web flow (`PayYourselfFirstFlow.tsx`,
+> which starts on step 2 when synced). Previously the income input rendered
+> read-only (correct) but the flow still opened ON that step, so a user whose
+> take-home is synced from their profile (esp. household-summed) could be stranded
+> on a non-editable field — read-only field, and older builds disabled the forward
+> button. **Needs an EAS rebuild to reach devices** (mobile TSX change).
+> `custom.tsx` (income is step 2, template-gated) was left as-is — not a hard
+> block there, deferred.
+
 > Session 2 (2026-06-10) is documented in the **Session 2** section at the
 > bottom; the Session-1 material below is preserved as written (still accurate
 > except where the Session-2 section supersedes it).
@@ -1952,3 +1965,46 @@ assign dropdown, fed `merchant` from `TransactionRow`) and mobile
 `components/MethodBucketCard.tsx` (action in the assign sheet, fed `merchant`
 from `transactions/[id].tsx`). The natural discovery point when a merchant
 lands in the wrong bucket. Nothing outstanding on this feature.
+
+# Adaptive large-screen support, Android (2026-07-06)
+
+Response to the Play Console Android-16 large-screen warning (orientation/
+resizability restrictions ignored on ≥600dp screens when targeting SDK 36).
+Scope: Android only, adaptive foundation (single-column layouts capped +
+centered, rotation on large screens) — NOT a tablet redesign; phones stay
+portrait; iOS untouched (`supportsTablet: false`, app.json portrait lock).
+Conventions: mobile/CLAUDE.md §Adaptive layout; spec: specs/mobile-and-api.md
+§Adaptive layout & orientation; deliberate non-goal row (multi-column/two-pane
++ iPad) added to web-parity-gaps.md.
+
+What shipped:
+- `constants/layout.ts` (600dp threshold, 672 content cap, 640 sheet cap) +
+  `hooks/useBreakpoint.ts` (window-based).
+- `Screen` caps + centers content (plain + scrollable modes, `fullWidth`
+  escape hatch) and now applies `insets.left/right` for landscape cutouts;
+  welcome screen + `AppLock` (outside `Screen`) cap their own columns.
+- `BottomSheet` floats centered at ≤640 on wide screens (all corners rounded,
+  `12 + insets.bottom` gap; `bottomSheetSnaps` grew a `hiddenExtra` param so
+  the dismissed sheet fully hides); `ActionSheet` + `TabBar` tab row capped.
+- Orientation: `expo-screen-orientation` (~9.0.9) + runtime policy in
+  `lib/orientation.ts` (`useAdaptiveOrientation` mounted in root `_layout`,
+  physical-screen-based, re-applies on fold/unfold) + config plugin
+  `plugins/withAndroidAdaptiveOrientation.js` rewriting MainActivity to
+  `screenOrientation="unspecified"` (registered in app.json).
+
+**Release gotchas:**
+- **Fresh NATIVE build required** (new native module + manifest change — an
+  EAS Update/JS reload is NOT enough). Bump `android.versionCode` when
+  shipping.
+- Verified: vitest (orientation policy, plugin manifest transform on a fake
+  manifest, extended sheet geometry, toast-over-modal still green), tsc,
+  `expo export`, and `expo config --type introspect` shows MainActivity
+  `screenOrientation: unspecified`. A real `expo prebuild` run was NOT done
+  (it would wipe the local `android/` signing config — see
+  local-android-build.md); the next prebuild/EAS build picks the plugin up.
+- **Emulator matrix still to run before release:** Pixel 9 API 36 (stays
+  portrait), Pixel Tablet API 36 (rotation, centered column, floating sheets,
+  split-screen), resizable-emulator foldable (fold/unfold re-lock), both
+  themes on tablet.
+- The Play warning won't fully clear: Plaid's `LinkActivity` keeps its own
+  in-SDK portrait lock (Android 16 ignores it on large screens; harmless).
