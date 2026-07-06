@@ -47,6 +47,10 @@ npx eas-cli submit --profile production --platform ios \
   --path ./ios/build/Compound-<N>-export/Compound.ipa --non-interactive
 ```
 
+**After any `npm install` — two mandatory steps before archiving:**
+1. `cd ios && pod install` — any new package with native iOS code needs its pod linked
+2. `rm -rf node_modules/react-native/node_modules/react-native` — npm always reinstalls the nested RN 0.86.0 peer-dep; Metro's expo-updates asset scan hits it and fails the archive with "Unable to determine event arguments for onModeChange"
+
 **Required xcodebuild flags — all four are non-negotiable:**
 - `DEVELOPMENT_TEAM=JQNRD4PU7B CODE_SIGN_STYLE=Automatic` — signing fails without these even when Xcode GUI has the team set
 - `SENTRY_ALLOW_FAILURE=true` — sentry-cli wraps the Metro bundle phase and exits non-zero (failing the archive) if `SENTRY_AUTH_TOKEN` is missing, which it always is in local shells
