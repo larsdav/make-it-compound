@@ -371,6 +371,18 @@ second factor. A short-lived KV profile cache backs the per-request gate.
   verified factor is sent to `/auth/mfa/enroll`; an enrolled-but-`aal1` session
   is sent to `/auth/mfa`; `aal2` proceeds. Disabled when
   `ENVIRONMENT === "development"`.
+- **Per-account MFA-enroll exemption (2026-07-07).** A user whose Supabase
+  `app_metadata` carries `mfa_exempt: true` skips ONLY the no-factor → enroll
+  mandate, in any environment. `app_metadata` is writable solely via the
+  service-role admin API (never by the user, unlike `user_metadata`), so the
+  flag is operator-stamped — it exists for app-store-review/demo accounts,
+  which cannot enroll TOTP. The exemption is NEVER a challenge bypass: an
+  exempt account that HAS a verified factor is still held at `/auth/mfa` by
+  both `completePostAuth` and the middleware gate, and the step-up gates on
+  destructive actions are untouched (they fail closed with `mfa_not_enrolled`
+  for a factorless exempt account). Mirrored on mobile in
+  `deriveMfaState` ([mobile/stores/auth.ts](../mobile/stores/auth.ts)) — it
+  suppresses `mfaEnrollRequired` only, never `mfaRequired`.
 - **Login-time MFA gate (mobile — parity, 2026-06-18).** The mobile app mirrors
   the web mandate client-side. `stores/auth.ts` `deriveMfaState(session)`
   synchronously reads the JWT `aal` claim + `session.user.factors` (sync to

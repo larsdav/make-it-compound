@@ -54,7 +54,12 @@ Admin is **double-gated** — `role='admin'` alone is insufficient
   revocation, data export, password change, and the admin orphaned-item
   revoke/dismiss actions — added 2026-07-01) within a **5-minute** window
   ([lib/mfa/step-up.ts](../../lib/mfa/step-up.ts)). New destructive actions MUST
-  add the gate.
+  add the gate. TOTP enrollment is mandatory at login in production on both
+  clients; a per-account `app_metadata.mfa_exempt` flag (service-role-only,
+  operator-stamped — used for app-store-review/demo accounts, added
+  2026-07-07) waives **forced enrollment only**: enrolled factors are still
+  challenged, and the step-up gates fail closed (`mfa_not_enrolled`) for a
+  factorless exempt account.
 - **Sessions:** HMAC-signed `mic-activity` cookie; **idle 120 min / absolute
   12 h** ([lib/session-timeout.ts](../../lib/session-timeout.ts)). Since
   2026-07-01 the absolute cap is anchored to the verified JWT's earliest `amr`

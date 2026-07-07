@@ -86,7 +86,13 @@ function deriveMfaState(session: Session | null): { challenge: boolean; enroll: 
   }
   if (aal === "aal2") return { challenge: false, enroll: false }; // fully satisfied
   const hasVerifiedFactor = (session.user.factors ?? []).some((f) => f.status === "verified");
-  return { challenge: hasVerifiedFactor, enroll: !hasVerifiedFactor };
+  // Per-account enrollment exemption — mirror of web completePostAuth
+  // (2026-07-07). `mfa_exempt: true` in Supabase app_metadata (service-role
+  // writable only, never by the user) marks store-review/demo accounts that
+  // cannot enroll TOTP. It skips ONLY forced enrollment: an exempt account
+  // that HAS a verified factor still owes the challenge this session.
+  const mfaExempt = session.user.app_metadata?.mfa_exempt === true;
+  return { challenge: hasVerifiedFactor, enroll: !hasVerifiedFactor && !mfaExempt };
 }
 
 export const useAuthStore = create<AuthState>((set) => ({

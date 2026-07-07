@@ -78,6 +78,33 @@ describe("GET /auth/confirm", () => {
     expect(res.url).toContain("/auth/mfa/enroll");
   });
 
+  it("skips the enroll redirect for an app_metadata.mfa_exempt account (store-review exemption)", async () => {
+    // Per-account exemption (2026-07-07): `mfa_exempt: true` can only be
+    // stamped via the service-role admin API — used for app-store-review/demo
+    // accounts that cannot enroll TOTP. No factor enrolled (default aal1/aal1
+    // mock) → lands in the app instead of /auth/mfa/enroll.
+    mockGetUser.mockResolvedValueOnce({
+      data: { user: { id: "u-demo", email: "demo@example.com", app_metadata: { mfa_exempt: true } } },
+    });
+    const res = await callRoute({ token_hash: "good", type: "magiclink" });
+    expect(res.url).toContain("/app");
+    expect(res.url).not.toContain("/auth/mfa");
+  });
+
+  it("still challenges an mfa_exempt account that HAS an enrolled factor", async () => {
+    // The exemption skips ONLY forced enrollment — it must never become an
+    // AAL2-challenge bypass for an already-protected account.
+    mockGetUser.mockResolvedValueOnce({
+      data: { user: { id: "u-demo", email: "demo@example.com", app_metadata: { mfa_exempt: true } } },
+    });
+    mockGetAuthenticatorAssuranceLevel.mockResolvedValue({
+      data: { currentLevel: "aal1", nextLevel: "aal2" },
+    });
+    const res = await callRoute({ token_hash: "good", type: "magiclink" });
+    expect(res.url).toContain("/auth/mfa");
+    expect(res.url).not.toContain("/auth/mfa/enroll");
+  });
+
   it("redirects to /app when session is already AAL2", async () => {
     mockGetAuthenticatorAssuranceLevel.mockResolvedValue({
       data: { currentLevel: "aal2", nextLevel: "aal2" },

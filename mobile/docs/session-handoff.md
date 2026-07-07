@@ -1,5 +1,17 @@
 # Mobile Sessions 1–3 Handoff (build complete)
 
+> **2026-07-07 per-account MFA-enroll exemption (store-review account).**
+> `deriveMfaState` (`stores/auth.ts`) now suppresses `mfaEnrollRequired` (never
+> `mfaRequired`) when the session's `app_metadata.mfa_exempt === true` —
+> service-role-stamped flag for the Apple/Google review account
+> (`makeitcompound.relapsing380@passmail.net`), which cannot enroll TOTP.
+> Web mirror is in `completePostAuth` (`lib/auth/post-login.ts`); spec:
+> specs/auth-and-sessions.md §MFA. **Needs a native rebuild/EAS update to reach
+> reviewers** — the store-submission binary must include this or the review
+> account hits the forced-TOTP-enrollment wall at first login. The account also
+> carries a manual comp Plus `subscriptions` row in prod (no Paddle), and needs
+> a PASSWORD set (reviewers can't receive magic links).
+
 > **2026-07-06 method onboarding skips the synced income step (web parity).**
 > All four income-first method flows (`onboarding/pay-yourself-first.tsx`,
 > `fifty-thirty-twenty.tsx`, `envelope.tsx`, `zero-based.tsx`) now auto-advance

@@ -265,7 +265,17 @@ export async function completePostAuth(
   // challenged below. Dev must not be an MFA-bypass path for an
   // already-protected account (security review 2026-06-25). This only skips the
   // no-factor → enroll redirect; it does NOT skip the AAL2 challenge.
-  const skipEnrollPrompt = process.env.ENVIRONMENT === "development";
+  //
+  // Per-account exemption (2026-07-07): `app_metadata.mfa_exempt === true` gets
+  // the same enroll-only skip in ANY env. app_metadata is writable solely via
+  // the Supabase service-role admin API (never by the user, unlike
+  // user_metadata), so the flag can only be stamped by an operator. Exists for
+  // store-review/demo accounts — Apple/Google reviewers cannot enroll TOTP.
+  // Like dev, it never skips the AAL2 challenge: an exempt account that HAS a
+  // factor is still challenged (here and by the middleware MFA gate).
+  const skipEnrollPrompt =
+    process.env.ENVIRONMENT === "development" ||
+    user?.app_metadata?.mfa_exempt === true;
 
   // Check current assurance level and enrolled factors. If this throws
   // (network drop, Supabase 5xx) we must NOT reject the whole route — the
