@@ -72,11 +72,47 @@ are the secondary self-serve path.
 
 `/`, `/about`, `/pricing`, `/for-coaches`, `/coaches/apply`, `/coaches/demo`,
 `/contact`, `/newsletter`, `/blog` + `/blog/[slug]`, `/resources`
-(+ `debt-payoff-calculator`, `loan-calculators`, `rent-vs-buy`), `/help` +
-`/help/[slug]`, `/signup`, `/login`.
+(+ `debt-payoff-calculator`, `loan-calculators`, `rent-vs-buy`,
+`compound-interest-calculator` — added 2026-07-07, growth WS-2; math in
+`lib/calculators/compound-interest.ts`, FAQPage JSON-LD mirrors the visible
+FAQ), `/compare` + `/compare/[ynab|monarch|mint]` (added 2026-07-07, growth
+WS-3 — content in `app/(main)/compare/data.ts` under its HONESTY RULES header:
+Compound claims must match the shipped product per docs/competitive-matrix.md,
+competitor claims hedged with an as-of date + trademark/pricing disclaimer,
+and every page keeps a real "choose them if" concession; FAQPage JSON-LD
+mirrors the visible FAQ), `/help` + `/help/[slug]`, `/signup`, `/login`.
+
+The sitemap (`app/sitemap.ts`) carries every route above plus the legal/trust
+pages and the public coach pages (`/c/[slug]` — approved AND accepting only,
+mirroring that page's robots rule; D1-queried at request time, best-effort).
 
 Legal/trust pages: `/terms`, `/privacy`, `/cookies`, `/disclaimer`, `/dpa`,
 `/subprocessors`, `/security`.
+
+## Gated resources & member testimonials (2026-07-07, growth WS-11)
+
+- **Email-gated lead magnet.** The Family Budget Starter Kit
+  (`/public/resources/Make_It_Compound_Family_Budget_Starter_Kit.xlsx` —
+  previously orphaned, linked nowhere) is offered via a featured callout on
+  `/resources`: `NewsletterSignup variant="bare"` posts to `/api/subscribe`
+  with `resource: "family-budget-starter-kit"` (schema-allowlisted). After the
+  normal capture (Turnstile + rate limits + Resend contact), the route emails
+  the download link via `trackedSend` (best-effort — a send failure never
+  fails the capture) AND returns `downloadUrl` for the immediate in-page
+  button. SOFT gate by design: the file URL stays public; capture is the
+  point, not DRM. New gated resources = add to the schema enum + the route's
+  `GATED_RESOURCES` map. All other resources stay open downloads.
+- **Member testimonials.** Submitted at `/app/share-your-story` (linked from
+  the Win-of-the-Week email; Server Action + `POST /api/testimonials` mirror →
+  `dbSubmitTestimonial`), one row per user (`testimonials`, migration 0121),
+  publication consent is a schema-enforced checkbox (`z.literal(true)`) and
+  the submit is audited. Admin reviews at `/admin/testimonials`
+  (approve/reject; reject-on-approved = unpublish). The homepage
+  `TestimonialsSection` renders APPROVED rows from D1 — behind the
+  `NEXT_PUBLIC_SHOW_TESTIMONIALS` master flag AND a ≥3-approved floor, never
+  placeholder copy. An approved row is locked from the user side (409
+  `testimonial_locked`); account deletion CASCADE-removes the quote, so
+  published social proof never outlives its author's consent.
 
 ## Newsletter signup (public capture)
 

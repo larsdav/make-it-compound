@@ -44,7 +44,7 @@ export interface BootstrapResult {
  *   tombstone) — duplicating it here would double-seed the first login.
  */
 export async function ensureUserBootstrap(
-  env: Pick<CompoundEnv, "DB_CORE">,
+  env: Pick<CompoundEnv, "DB_CORE"> & Partial<Pick<CompoundEnv, "KV_CACHE" | "ANALYTICS">>,
   user: { id: string; email: string | null },
   opts: { seedDefaultsOnCreate?: boolean } = {},
 ): Promise<BootstrapResult> {
@@ -75,12 +75,25 @@ export async function ensureUserBootstrap(
     }
   }
 
-  // NO trial bootstrap (2026-06-24): the consumer trial is now a CARD-REQUIRED
-  // Paddle trial. A new user has no `subscriptions` row until they start the
-  // trial via checkout (card taken, not charged until it ends) — the webhook
-  // creates the row. gateForApp blocks a no-sub user and the middleware routes
-  // them to /app/settings/billing to start the trial (card before onboarding).
-  // The local card-free `ensureSubscription` bootstrap was removed.
+  // Local card-free trial (restored 2026-07-07; removed during the 2026-06-24
+  // card-required era): create the TRIAL_DAYS trialing row when the user has
+  // none. Paddle Prices carry no trial anymore — checkout charges immediately,
+  // and its webhook overwrites this row via ON CONFLICT(user_id). Idempotent:
+  // an existing row of ANY status is never touched, so a cancelled/expired
+  // user can't re-trial. Failure here must never break login — the gate then
+  // routes the user to billing and the next login/boot retries.
+  try {
+    const { ensureSubscription } = await import("@/lib/subscription");
+    const trialCreated = await ensureSubscription(env, user.id);
+    if (trialCreated) {
+      try {
+        const { track } = await import("@/lib/analytics/track");
+        track(env, "trial_started", { userId: user.id, metadata: { surface: "local_bootstrap" } });
+      } catch { /* analytics is best-effort */ }
+    }
+  } catch (err) {
+    log.error("ensure_subscription_failed", { userId: user.id, err });
+  }
 
   return { profileCreated };
 }

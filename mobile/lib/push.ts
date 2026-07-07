@@ -83,6 +83,11 @@ export function androidChannelForType(type: string | undefined): string {
     case "coach_connected":
     case "coach_disconnected":
       return "coach-activity";
+    case "goal_completed":
+    case "goal_halfway":
+    case "debt_paid_off":
+    case "net_worth_milestone":
+      return "milestones";
     default:
       // Plaid health, billing, security, lifecycle, system.
       return "account";
@@ -168,6 +173,11 @@ export async function registerForPushNotifications(): Promise<boolean> {
         }),
         Notifications.setNotificationChannelAsync("coach-activity", {
           name: "Coach activity",
+          importance: Notifications.AndroidImportance.HIGH,
+          vibrationPattern: [0, 250, 250, 250],
+        }),
+        Notifications.setNotificationChannelAsync("milestones", {
+          name: "Milestones & celebrations",
           importance: Notifications.AndroidImportance.HIGH,
           vibrationPattern: [0, 250, 250, 250],
         }),
@@ -266,6 +276,13 @@ export function routeForPushData(data: Record<string, unknown> | null | undefine
       return "/(app)/subscriptions";
     case "monthly_report":
       return "/(app)/reports";
+    case "goal_completed":
+    case "goal_halfway":
+      return "/(app)/goals";
+    case "debt_paid_off":
+      return "/(app)/debts";
+    case "net_worth_milestone":
+      return "/(app)/net-worth";
     default:
       return null;
   }

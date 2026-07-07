@@ -66,15 +66,18 @@ export type SubscriptionRecord = z.infer<typeof subscriptionSchema>;
 
 // ── Trial constants ───────────────────────────────────────────────────────────
 
-// 14 days (was 34 until 2026-06-24; 7 before 2026-06-12). The trial is
-// CARD-REQUIRED and auto-converts, so conversion happens largely by inertia and
-// length is a COST lever, not a conversion one: every trial day bills Plaid
-// ~$0.30+/connected account for users who may never pay. 14 days roughly halves
-// that vs 34 and adds urgency, while a card-required auto-convert covers the
-// risk that a budgeter hasn't yet seen a full money cycle (they keep the app
-// and then see it). NOTE: the trial-email cadence (src/workers/cron/trial-emails.ts)
-// + the renewal reminder are END-anchored (N days before trial end), so they
-// track this value automatically — no email-timing change needed.
+// 14 days, CARD-FREE and tracked locally (restored 2026-07-07; the trial was
+// card-required + Paddle-managed 2026-06-24→2026-07-07, 34 days before that,
+// 7 before 2026-06-12). ensureUserBootstrap → ensureSubscription
+// (lib/subscription.ts) creates the local row on first login/boot: plan
+// 'free_trial', status 'trialing', no billing refs. Paddle Prices carry NO
+// trial — the first checkout charges immediately and its webhook overwrites
+// the local row. Length is still a COST lever (every trial day bills Plaid
+// ~$0.30+/connected account for users who may never pay), and with no card on
+// file conversion is an ACTIVE choice — the trial-email cadence
+// (src/workers/cron/trial-emails.ts) + the gateForApp expiry cut-off are the
+// conversion funnel. Emails are END-anchored (N days before trial_ends_at),
+// so they track this value automatically — no email-timing change needed.
 export const TRIAL_DAYS                = 14;
 export const TRIAL_REMINDER_DAYS_BEFORE = 3;
 
@@ -121,9 +124,11 @@ export function sponsorshipCovers(
  *   trialing | active  → allow
  *   past_due           → redirect to /app/settings/billing
  *   cancelled | paused → redirect to /pricing
- *   no row             → redirect to /app/settings/billing (the user hasn't
- *                        started their card-required Paddle trial yet — the
- *                        local card-free bootstrap was removed 2026-06-24)
+ *   no row             → redirect to /app/settings/billing (transient/legacy:
+ *                        ensureUserBootstrap creates the local free trial on
+ *                        first login, so a missing row means bootstrap hasn't
+ *                        run yet for this account or its insert failed —
+ *                        billing offers checkout either way)
  *
  * Coach bundling:
  *   An active or trialing coach_subscriptions row for the same user
@@ -226,11 +231,12 @@ export function gateForApp(
         : { allow: false, redirectTo, reason };
 
   if (!subscription) {
-    // No subscriptions row = the user hasn't started their card-required
-    // Paddle trial yet (the local card-free trial was removed 2026-06-24).
-    // Send them to billing to start it — NOT /pricing, whose CTAs target
-    // /signup and would loop an already-authenticated user. "Card before
-    // onboarding": the middleware applies this even on the onboarding route.
+    // A missing subscriptions row should be TRANSIENT: ensureUserBootstrap
+    // creates the local card-free trial on first login/boot (restored
+    // 2026-07-07). Reaching here means bootstrap hasn't run yet for this
+    // account or its insert failed — send them to billing (which offers
+    // checkout), NOT /pricing, whose CTAs target /signup and would loop an
+    // already-authenticated user. The next login/boot retries the bootstrap.
     return deny("/app/settings/billing", "no_subscription");
   }
   if (canAccessApp(subscription.status)) {
@@ -278,11 +284,12 @@ export function gateForApp(
 /** Paths that remain reachable even when gateForApp would otherwise block. */
 const ALWAYS_ALLOWED_PREFIXES = [
   "/app/settings/billing",
-  // NOTE: /app/onboarding is deliberately NOT here (2026-06-24). The trial is
-  // card-required and comes BEFORE onboarding, so a no-sub user must be routed
-  // to billing even from the onboarding route — the middleware sub-gate now
-  // runs on /app/onboarding too. (An onboarded/active user passes the gate, so
-  // dropping it from the always-allowed list never affects them.)
+  // NOTE: /app/onboarding is deliberately NOT here (2026-06-24, kept under
+  // the card-free local trial): a GATED user (expired trial, missing row)
+  // must be routed to billing even from the onboarding route — the middleware
+  // sub-gate runs on /app/onboarding too. A brand-new user passes the gate
+  // (bootstrap creates their trialing row before the first portal render),
+  // so this never affects the normal signup → onboarding flow.
   // A gated household member is redirected here — it must remain reachable
   // while gated or the redirect would loop.
   "/app/household-coverage-ended",

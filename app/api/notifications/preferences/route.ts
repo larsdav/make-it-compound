@@ -45,6 +45,7 @@ interface PrefsRow {
   budget_alert_threshold_pct:   number;
   weekly_digest_enabled:        number;
   daily_summary_enabled:        number;
+  milestones_enabled:           number;
 }
 
 const DEFAULTS: PrefsRow = {
@@ -65,6 +66,7 @@ const DEFAULTS: PrefsRow = {
   budget_alert_threshold_pct:   90,
   weekly_digest_enabled:        1,
   daily_summary_enabled:        1,
+  milestones_enabled:           1,
 };
 
 const SELECT_COLS =
@@ -75,7 +77,7 @@ const SELECT_COLS =
    inapp_monthly_report_enabled,
    newsletter_enabled, product_updates_enabled,
    inapp_budget_alerts_enabled, budget_alert_threshold_pct,
-   weekly_digest_enabled, daily_summary_enabled`;
+   weekly_digest_enabled, daily_summary_enabled, milestones_enabled`;
 
 function shape(row: PrefsRow) {
   return {
@@ -96,6 +98,7 @@ function shape(row: PrefsRow) {
     budgetAlertThresholdPct:   clampThresholdPct(row.budget_alert_threshold_pct ?? 90),
     weeklyDigestEnabled:       !!row.weekly_digest_enabled,
     dailySummaryEnabled:       !!row.daily_summary_enabled,
+    milestonesEnabled:         !!row.milestones_enabled,
   };
 }
 
@@ -130,6 +133,7 @@ const PatchSchema = z.object({
   budgetAlertThresholdPct:   z.number().int().min(50).max(100).optional(),
   weeklyDigestEnabled:       z.boolean().optional(),
   dailySummaryEnabled:       z.boolean().optional(),
+  milestonesEnabled:         z.boolean().optional(),
 }).strict();
 
 // camelCase API field → DB column. Booleans serialize to 0/1; nudgeFrequency
@@ -152,6 +156,7 @@ const COLUMN_MAP: Record<string, string> = {
   budgetAlertThresholdPct:   "budget_alert_threshold_pct",
   weeklyDigestEnabled:       "weekly_digest_enabled",
   dailySummaryEnabled:       "daily_summary_enabled",
+  milestonesEnabled:         "milestones_enabled",
 };
 
 export async function PATCH(req: NextRequest) {

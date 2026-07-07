@@ -10,14 +10,24 @@ const staticRoutes: MetadataRoute.Sitemap = [
   { url: `${SITE_URL}/resources/debt-payoff-calculator`, priority: 0.7, changeFrequency: "monthly" },
   { url: `${SITE_URL}/resources/rent-vs-buy`, priority: 0.7, changeFrequency: "monthly" },
   { url: `${SITE_URL}/resources/loan-calculators`, priority: 0.7, changeFrequency: "monthly" },
+  { url: `${SITE_URL}/resources/compound-interest-calculator`, priority: 0.7, changeFrequency: "monthly" },
+  { url: `${SITE_URL}/compare`, priority: 0.8, changeFrequency: "monthly" },
+  { url: `${SITE_URL}/compare/ynab`, priority: 0.8, changeFrequency: "monthly" },
+  { url: `${SITE_URL}/compare/monarch`, priority: 0.8, changeFrequency: "monthly" },
+  { url: `${SITE_URL}/compare/mint`, priority: 0.8, changeFrequency: "monthly" },
   { url: `${SITE_URL}/contact`, priority: 0.6, changeFrequency: "monthly" },
   { url: `${SITE_URL}/newsletter`, priority: 0.5, changeFrequency: "monthly" },
   { url: `${SITE_URL}/pricing`, priority: 0.95, changeFrequency: "monthly" },
   { url: `${SITE_URL}/for-coaches`, priority: 0.9, changeFrequency: "monthly" },
   { url: `${SITE_URL}/coaches/apply`, priority: 0.6, changeFrequency: "monthly" },
+  { url: `${SITE_URL}/coaches/demo`, priority: 0.6, changeFrequency: "monthly" },
+  { url: `${SITE_URL}/help`, priority: 0.5, changeFrequency: "weekly" },
+  { url: `${SITE_URL}/security`, priority: 0.3, changeFrequency: "yearly" },
   { url: `${SITE_URL}/privacy`, priority: 0.3, changeFrequency: "yearly" },
   { url: `${SITE_URL}/terms`, priority: 0.3, changeFrequency: "yearly" },
   { url: `${SITE_URL}/disclaimer`, priority: 0.3, changeFrequency: "yearly" },
+  { url: `${SITE_URL}/dpa`, priority: 0.2, changeFrequency: "yearly" },
+  { url: `${SITE_URL}/subprocessors`, priority: 0.2, changeFrequency: "yearly" },
   { url: `${SITE_URL}/cookies`, priority: 0.2, changeFrequency: "yearly" },
 ];
 
@@ -42,5 +52,28 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     // Sanity unavailable at build time — static routes still generated
   }
 
-  return [...staticRoutes, ...blogRoutes];
+  // Public coach landing pages (/c/[slug]) — only coaches who are approved AND
+  // accepting clients, mirroring the page's own robots rule (an accepting
+  // coach is indexed; a paused one is noindexed and doesn't belong here).
+  let coachRoutes: MetadataRoute.Sitemap = [];
+  try {
+    const { getEnvAsync } = await import("@/lib/cf-context");
+    const env = await getEnvAsync();
+    const { results } = await env.DB_CORE
+      .prepare(
+        "SELECT public_slug FROM coach_profiles " +
+        "WHERE application_status = 'approved' AND is_accepting_clients = 1 " +
+        "AND public_slug IS NOT NULL LIMIT 500",
+      )
+      .all<{ public_slug: string }>();
+    coachRoutes = (results ?? []).map(({ public_slug }) => ({
+      url: `${SITE_URL}/c/${public_slug}`,
+      priority: 0.6,
+      changeFrequency: "weekly" as const,
+    }));
+  } catch {
+    // D1 unavailable (e.g. build-time render) — other routes still generated
+  }
+
+  return [...staticRoutes, ...blogRoutes, ...coachRoutes];
 }

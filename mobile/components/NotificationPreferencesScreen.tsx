@@ -36,6 +36,7 @@ const GROUPS: { title: string; items: { key: BoolPref; label: string; hint?: str
       { key: "inappBudgetAlertsEnabled", label: "Budget Alerts", hint: "When a category nears or passes its envelope" },
       { key: "dailySummaryEnabled", label: "Daily Safe-to-Spend", hint: "Morning heads-up with what's safe to spend today" },
       { key: "weeklyDigestEnabled", label: "Weekly Digest", hint: "Sunday recap of your week with money" },
+      { key: "milestonesEnabled", label: "Milestones & Celebrations", hint: "Goals completed or halfway, debts paid off, net-worth milestones" },
       { key: "inappPlaidEnabled", label: "Bank Connection Issues", hint: "Reconnect needed / sync problems" },
       { key: "inappAnomalyEnabled", label: "Unusual Spending" },
       { key: "inappMonthlyReportEnabled", label: "Monthly Report Ready" },
@@ -234,10 +235,6 @@ export function NotificationPreferencesScreen() {
           onSelect={(v) => update.mutate({ budgetAlertThresholdPct: v })}
         />
 
-        <Text className="mt-4 px-4 font-sans text-xs text-muted-foreground">
-          Pushes pause automatically overnight (10pm–7am in your timezone), except urgent
-          security alerts.
-        </Text>
       </ScrollView>
     </Screen>
   );

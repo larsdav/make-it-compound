@@ -5,9 +5,12 @@
  * cheap range queries on `subscriptions.trial_ends_at` is much lighter than
  * three separate cron jobs and avoids triple-firing risk.
  *
- *   • Day 4 of 7 → ~3 days before trial_ends_at → "3 days left"
- *   • Day 6 of 7 → ~1 day  before trial_ends_at → "Last day"
- *   • Day 7       → trial ended today           → "Your trial has ended"
+ *   • ~3 days before trial_ends_at → "3 days left"   (stage key `day_4` —
+ *     the keys are legacy names from the 7-day-trial era; offsets are
+ *     END-anchored so they track TRIAL_DAYS automatically)
+ *   • ~1 day  before trial_ends_at → "Last day"      (`day_6`)
+ *   • trial ended today            → "Your trial has ended" (`day_7` — also
+ *     flips the expired LOCAL card-free trial row to `cancelled`)
  *
  * Dedup via `notification_log.notification_type` rows tagged
  * `trial_day_4` / `trial_day_6` / `trial_day_7`.
@@ -148,12 +151,13 @@ async function sendStage(env: TrialEmailEnv, stage: Stage): Promise<number> {
           )
           .run();
 
-        // VESTIGIAL (2026-06-24): this flip only ever touched LOCAL card-free
-        // trials (`billing_subscription_ref IS NULL`), which no longer exist —
-        // the trial is now a CARD-REQUIRED Paddle trial whose status Paddle
-        // owns (trial → active on auto-charge, or → cancelled if the user
-        // cancelled), so this clause matches nothing for the new flow. Kept as
-        // a harmless backstop for any legacy local-trial rows still in flight.
+        // LOAD-BEARING again (2026-07-07): the trial is card-free and lives
+        // entirely in D1, so nothing else ever moves an expired trial out of
+        // `trialing` — gateForApp enforces the cut-off at request time and
+        // this flip records it (the `cancelled` status also hands the user to
+        // the winback sequence). The `billing_subscription_ref IS NULL` guard
+        // keeps it off rows Paddle owns (paid checkouts), whose status only
+        // the webhook writes.
         if (stage === "day_7") {
           await env.DB_CORE
             .prepare(

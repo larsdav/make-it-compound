@@ -20,10 +20,8 @@ Coverage (46 tests at Session-3 exit; 137 tests across 20 files as of the
   derivation from the JWT `role` claim.
 - `__tests__/lib/api.test.ts` — ApiError shape, `{ error, code }` error
   contract, 204 handling, Sentry's 401 exemption, bearer header.
-- `__tests__/lib/push.test.ts` — push deep-link routing table. (The brief's
-  `isQuietHours` doesn't exist client-side — quiet hours are enforced
-  SERVER-side in `lib/notifications/push.ts`, so the routing table is the
-  testable client logic.)
+- `__tests__/lib/push.test.ts` — push deep-link routing table (the testable
+  client logic — send/no-send decisions live server-side).
 - `__tests__/components/bottomSheetGeometry.test.ts` — `BottomSheet` snap math
   (`components/ui/bottomSheetGeometry.ts`): snap-height derivation, nearest-snap
   selection, and the visible-content sizing invariant (at rest the content

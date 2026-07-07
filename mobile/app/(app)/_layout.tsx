@@ -25,9 +25,11 @@ import { Button, Skeleton } from "../../components/ui";
  *  we have no native IAP. So Compound subscriptions are purchased/managed on
  *  the web (makeitcompound.com); the app is login-only past this wall and the
  *  domain is shown as plain text, never a button that opens checkout. The
- *  `no_subscription` reason is a brand-new user who hasn't started the
- *  card-required trial on the web yet; past_due/cancelled point at web account
- *  management the same way. (If we later take Apple's External Link Account
+ *  `no_subscription` reason should be transient (the boot endpoint's
+ *  ensureUserBootstrap starts the 14-day card-free local trial BEFORE the
+ *  gate is computed, 2026-07-07) — kept for the rare bootstrap-failure case;
+ *  `trial_expired` is the normal post-trial state; past_due/cancelled point
+ *  at web account management the same way. (If we later take Apple's External Link Account
  *  entitlement / Google's External Content Links Program, this is where a
  *  single disclosed link would go — but NOT yet: post Epic-v.-Google the US
  *  external-link route is currently fee-free, but that waiver + the whole
@@ -38,23 +40,32 @@ import { Button, Skeleton } from "../../components/ui";
 function Paywall({ reason, isCoach = false }: { reason: string | null; isCoach?: boolean }) {
   const signOut = useAuthStore((s) => s.signOut);
 
-  // A brand-new consumer who hasn't started the web trial yet (vs. a lapsed
-  // sub). Coaches manage billing on the web regardless.
+  // no_subscription should be transient (boot starts the card-free trial
+  // before computing the gate, 2026-07-07) — kept for the bootstrap-failure
+  // case. trial_expired is the normal post-trial state. Coaches manage
+  // billing on the web regardless.
   const needsTrial = reason === "no_subscription" && !isCoach;
+  const trialEnded = reason === "trial_expired" && !isCoach;
 
   return (
     <Screen>
       <View className="flex-1 justify-center px-6">
         <Text className="text-5xl">{needsTrial ? "🌱" : "🔒"}</Text>
         <Text className="mt-4 font-sans text-2xl font-bold text-foreground">
-          {needsTrial ? "Finish Setting Up on the Web" : "Your Subscription Needs Attention"}
+          {needsTrial
+            ? "Finish Setting Up on the Web"
+            : trialEnded
+              ? "Your Free Trial Has Ended"
+              : "Your Subscription Needs Attention"}
         </Text>
         <Text className="mt-2 font-sans text-base text-muted-foreground">
           {needsTrial
-            ? "Compound subscriptions are managed on our website. Start your free trial at makeitcompound.com, then come back here and sign in to get going."
-            : reason === "past_due"
-              ? "Your last payment didn't go through. Update your payment method at makeitcompound.com, then return here."
-              : "An active subscription is required to use Compound. Manage your plan at makeitcompound.com, then return here."}
+            ? "Your free trial starts automatically when your account is set up — no card needed. If you keep seeing this, sign in once at makeitcompound.com, then come back here."
+            : trialEnded
+              ? "Everything you set up is saved. Choose a plan at makeitcompound.com to pick up right where you left off, then return here."
+              : reason === "past_due"
+                ? "Your last payment didn't go through. Update your payment method at makeitcompound.com, then return here."
+                : "An active subscription is required to use Compound. Manage your plan at makeitcompound.com, then return here."}
         </Text>
         <Text className="mt-4 font-sans text-base font-semibold text-foreground">
           makeitcompound.com
@@ -161,13 +172,14 @@ export default function AppLayout() {
     return <LegalReacceptScreen staleDocs={staleLegalDocs} />;
   }
 
-  // Subscription gate FIRST — "card before onboarding" (2026-06-24): the trial
-  // is card-required, so a no-sub consumer hits the start-trial Paywall before
-  // the wizard, mirroring the web middleware (which now runs its sub-gate ahead
-  // of the onboarding redirect). The Paywall branches on `gateReason`
-  // (no_subscription → start trial; past_due/cancelled → manage). Applies to
-  // coaches too (a lapsed coach sub → Paywall), but the consumer start-trial
-  // CTA is suppressed for them (`isCoach`) — coaches manage billing on web.
+  // Subscription gate FIRST (2026-06-24, kept under the 2026-07-07 card-free
+  // local trial): boot's ensureUserBootstrap starts the 14-day trial before
+  // the gate is computed, so a brand-new user passes straight through to
+  // onboarding — the Paywall now mostly serves expired trials (trial_expired)
+  // and lapsed subs, mirroring the web middleware. The Paywall branches on
+  // `gateReason`. Applies to coaches too (a lapsed coach sub → Paywall), but
+  // the consumer trial copy is suppressed for them (`isCoach`) — coaches
+  // manage billing on web.
   if (gate !== null && gate !== "allow") {
     return <Paywall reason={gateReason} isCoach={isCoach} />;
   }

@@ -838,10 +838,11 @@ export async function middleware(request: NextRequest) {
     // mic-onboarding-done is a 60 s cookie set by completeOnboarding() to
     // bridge the window where D1 replication lag might make the middleware
     // read a stale onboarding_completed_at = null from a read replica.
-    // Subscription gate decision, computed ONCE here so the onboarding gate can
-    // enforce "card before onboarding" (a no-sub consumer is sent to the
-    // card-required checkout BEFORE the wizard, 2026-06-24) and the dedicated
-    // sub-gate block below can reuse it.
+    // Subscription gate decision, computed ONCE here so the onboarding gate
+    // can route a GATED consumer (expired local trial / missing row — the
+    // bootstrap normally creates the 14-day card-free trial at first login,
+    // 2026-07-07) to billing BEFORE the wizard, and the dedicated sub-gate
+    // block below can reuse it.
     const subGate = gateForApp(subscription, {
       coachSubscription,
       householdOwnerSubscription: householdOwnerSub,
@@ -877,8 +878,8 @@ export async function middleware(request: NextRequest) {
         redirectUrl.search   = "";
         return NextResponse.redirect(redirectUrl);
       } else if (!subGate.allow) {
-        // Card before onboarding: a consumer who hasn't started their
-        // card-required trial goes to billing (checkout) first, not the wizard.
+        // A gated consumer (expired trial / missing row) goes to billing
+        // first, not the wizard — the wizard is pointless without app access.
         const redirectUrl = request.nextUrl.clone();
         redirectUrl.pathname = subGate.redirectTo;
         redirectUrl.search   = "";
@@ -912,13 +913,14 @@ export async function middleware(request: NextRequest) {
     }
 
     // ── Subscription gate ───────────────────────────────────────────────────
-    // Reuses the `subGate` decision computed above. Now ALSO runs on the
-    // onboarding route (card before onboarding, 2026-06-24): a no-sub user must
-    // be sent to the card-required checkout even from /app/onboarding, which is
-    // no longer in the always-allowed list. `/app/settings/billing` (the
-    // checkout destination) and the coverage-ended/reaccept loop-avoidance
-    // paths stay reachable via isPathAlwaysAllowed. Reaccept is still skipped so
-    // a stale-version user can re-accept.
+    // Reuses the `subGate` decision computed above. ALSO runs on the
+    // onboarding route (2026-06-24, kept under the 2026-07-07 card-free local
+    // trial): a gated user (expired trial / missing row) is sent to billing
+    // even from /app/onboarding, which is no longer in the always-allowed
+    // list. `/app/settings/billing` (the checkout destination) and the
+    // coverage-ended/reaccept loop-avoidance paths stay reachable via
+    // isPathAlwaysAllowed. Reaccept is still skipped so a stale-version user
+    // can re-accept.
     //
     // Founder/admin billing bypass: the platform admin never gets locked out of
     // /app/* by their own subscription state, so cancelling their real Paddle

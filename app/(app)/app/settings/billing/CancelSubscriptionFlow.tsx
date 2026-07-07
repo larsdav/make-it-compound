@@ -5,6 +5,12 @@
  *
  *   Step 1 — reason capture (required before anything is sent to the billing
  *            provider; the API stores it in compound-audit BEFORE the provider call).
+ *   Step 1.5 — targeted save offer branched on the reason (growth WS-6):
+ *            too_expensive → Plus→Base downgrade and/or monthly→annual switch
+ *            (both reuse /api/billing/change-plan — the webhook stays the
+ *            single subscriptions writer); not_using_enough → a human-coach
+ *            nudge into /app/find-a-coach. Other reasons skip straight to the
+ *            pause offer, exactly the pre-WS-6 flow.
  *   Step 2 — pause offer (1–3 months via /api/billing/pause).
  *   Step 3 — confirmation of the end date + what happens to data.
  *
@@ -23,12 +29,22 @@ import { useFocusTrap } from "@/lib/hooks/useFocusTrap";
 import Textarea from "@/components/ui/Textarea";
 import Select from "@/components/ui/Select";
 import Button from "@/components/ui/Button";
+import {
+  PRICE_MONTHLY_USD,
+  PRICE_ANNUAL_USD,
+  PRICE_ANNUAL_SAVINGS_PCT,
+} from "@/app/(main)/_home/pricing-constants";
 
-type Step = "reason" | "pause" | "confirm" | "done" | "paused";
+type Step = "reason" | "offer" | "pause" | "confirm" | "done" | "paused" | "saved";
 
 interface Props {
   /** Pre-formatted end-of-period date for display, if known. */
   endsAtFormatted: string | null;
+  /** Current billing cycle + tier — drive the reason-targeted save offers
+   *  (WS-6). Optional so older mount sites compile; without them the offer
+   *  step simply never shows. */
+  currentPlan?: "monthly" | "annual" | "free_trial" | "legacy_free" | null;
+  currentTier?: "base" | "plus" | null;
   /** Opener label — defaults to the billing page's quiet link text. */
   openerLabel?: string;
   /** "link" (billing page default) or "button" (the /app/settings/cancel
@@ -38,6 +54,8 @@ interface Props {
 
 export default function CancelSubscriptionFlow({
   endsAtFormatted,
+  currentPlan = null,
+  currentTier = null,
   openerLabel = "Cancel subscription",
   openerVariant = "link",
 }: Props) {
@@ -51,8 +69,17 @@ export default function CancelSubscriptionFlow({
   const [error, setError] = useState("");
   const [endsAt, setEndsAt] = useState<string | null>(endsAtFormatted);
   const [resumesAt, setResumesAt] = useState<string | null>(null);
+  const [savedKind, setSavedKind] = useState<"base" | "annual" | null>(null);
   const openerRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useFocusTrap(open, close);
+
+  // Reason-targeted save offers (WS-6). "Too expensive" gets the cheaper
+  // configurations of the thing they already have; "not using it enough" gets
+  // a human. Everything else goes straight to the pause offer.
+  const offerDowngrade = reason === "too_expensive" && currentTier === "plus";
+  const offerAnnual    = reason === "too_expensive" && currentPlan === "monthly";
+  const offerCoach     = reason === "not_using_enough";
+  const hasOffer       = offerDowngrade || offerAnnual || offerCoach;
 
   // Move focus into the dialog on open; restore to the opener on close.
   useEffect(() => {
@@ -67,7 +94,29 @@ export default function CancelSubscriptionFlow({
     setOpen(false);
     setStep("reason");
     setError("");
-    if (step === "done" || step === "paused") router.refresh();
+    if (step === "done" || step === "paused" || step === "saved") router.refresh();
+  }
+
+  /** Accept a save offer — reuses the billing page's change-plan endpoint;
+   *  the resulting Paddle webhook does the subscriptions write. */
+  async function acceptOffer(kind: "base" | "annual") {
+    setBusy(true);
+    setError("");
+    try {
+      const res = await fetch("/api/billing/change-plan", {
+        method:  "POST",
+        headers: { "Content-Type": "application/json" },
+        body:    JSON.stringify(kind === "base" ? { tier: "base" } : { plan: "annual" }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) throw new Error(data.error ?? "Could not update your plan.");
+      setSavedKind(kind);
+      setStep("saved");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not update your plan.");
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function submitPause() {
@@ -182,9 +231,100 @@ export default function CancelSubscriptionFlow({
                     variant="primary"
                     size="sm"
                     disabled={!reason}
-                    onClick={() => setStep("pause")}
+                    onClick={() => setStep(hasOffer ? "offer" : "pause")}
                   >
                     Continue
+                  </Button>
+                </div>
+              </>
+            )}
+
+            {step === "offer" && (
+              <>
+                <h2 id="cancel-flow-title" className="text-base font-bold text-brand-black dark:text-ink-50">
+                  {offerCoach ? "Would a real person help?" : "A cheaper way to stay"}
+                </h2>
+
+                {offerDowngrade && (
+                  <div className="rounded-xl border border-stone-200 dark:border-white/10 p-4 space-y-2">
+                    <p className="text-sm font-semibold text-brand-black dark:text-ink-50">
+                      Switch to Base — ${PRICE_MONTHLY_USD}/mo
+                    </p>
+                    <p className="text-xs text-gray-600 dark:text-ink-50/70 leading-relaxed">
+                      Keep your budget, bank sync, goals, and history. You&apos;d give up the
+                      Plus extras (Ask AI, live holdings, auto home values) — not your setup.
+                    </p>
+                    <Button type="button" variant="primary" size="sm" onClick={() => acceptOffer("base")} loading={busy}>
+                      Switch me to Base
+                    </Button>
+                  </div>
+                )}
+
+                {offerAnnual && (
+                  <div className="rounded-xl border border-stone-200 dark:border-white/10 p-4 space-y-2">
+                    <p className="text-sm font-semibold text-brand-black dark:text-ink-50">
+                      Switch to annual — ${PRICE_ANNUAL_USD}/yr
+                    </p>
+                    <p className="text-xs text-gray-600 dark:text-ink-50/70 leading-relaxed">
+                      Same everything, ~{PRICE_ANNUAL_SAVINGS_PCT}% less than paying monthly.
+                    </p>
+                    <Button type="button" variant="primary" size="sm" onClick={() => acceptOffer("annual")} loading={busy}>
+                      Switch me to annual
+                    </Button>
+                  </div>
+                )}
+
+                {offerCoach && (
+                  <div className="rounded-xl border border-stone-200 dark:border-white/10 p-4 space-y-2">
+                    <p className="text-sm font-semibold text-brand-black dark:text-ink-50">
+                      Talk to a coach — free to browse
+                    </p>
+                    <p className="text-xs text-gray-600 dark:text-ink-50/70 leading-relaxed">
+                      &ldquo;Not using it enough&rdquo; is usually a momentum problem, not an app
+                      problem. Vetted coaches on Compound offer intro calls — a real person who
+                      can see your numbers and get the budget working for you.
+                    </p>
+                    <Button
+                      type="button"
+                      variant="primary"
+                      size="sm"
+                      onClick={() => {
+                        setOpen(false);
+                        router.push("/app/find-a-coach");
+                      }}
+                    >
+                      Browse coaches
+                    </Button>
+                  </div>
+                )}
+
+                {error && <p className="text-sm text-rose-700 dark:text-rose-400" role="alert">{error}</p>}
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setStep("pause")}
+                    disabled={busy}
+                    className="px-4 py-2 min-h-11 rounded-lg text-sm font-medium text-gray-600 dark:text-ink-50/80 hover:bg-stone-100 dark:hover:bg-ink-750 disabled:opacity-50"
+                  >
+                    No thanks, continue cancelling
+                  </button>
+                </div>
+              </>
+            )}
+
+            {step === "saved" && (
+              <>
+                <h2 id="cancel-flow-title" className="text-base font-bold text-brand-black dark:text-ink-50">
+                  Done — you&apos;re staying
+                </h2>
+                <p className="text-sm text-gray-600 dark:text-ink-50/80 leading-relaxed">
+                  {savedKind === "base"
+                    ? <>You&apos;re on Base at ${PRICE_MONTHLY_USD}/mo from your next billing date. Everything you&apos;ve set up stays exactly as it is.</>
+                    : <>You&apos;re on the annual plan at ${PRICE_ANNUAL_USD}/yr. Everything you&apos;ve set up stays exactly as it is.</>}
+                </p>
+                <div className="flex justify-end">
+                  <Button type="button" variant="primary" size="sm" onClick={close}>
+                    Done
                   </Button>
                 </div>
               </>

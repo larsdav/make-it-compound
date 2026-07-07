@@ -22,12 +22,14 @@ import { unauthorized, notFound, badRequest } from "@/lib/api-error";
 import { auditAction } from "@/lib/audit";
 import { contributionSchema } from "@/schemas/domain/goals";
 import { getHouseholdKey, sharedResourceWhere } from "@/lib/household";
+import { celebrateGoalProgress } from "@/lib/celebrations";
 
 type GoalRow = {
   id:                   string;
   user_id:              string;
   household_id:         string | null;
   target_amount_cents:  number;
+  current_amount_cents: number;
   account_id:           string | null;
   archived_at:          string | null;
 };
@@ -43,7 +45,7 @@ async function loadGoalAndEntry(
 
   const goal = await env.DB_CORE
     .prepare(
-      `SELECT id, user_id, household_id, target_amount_cents, account_id, archived_at
+      `SELECT id, user_id, household_id, target_amount_cents, current_amount_cents, account_id, archived_at
        FROM goals WHERE id = ? AND ${scope.sql} LIMIT 1`,
     )
     .bind(goalId, ...scope.binds)
@@ -95,6 +97,16 @@ async function recomputeGoalTotal(
     )
     .bind(newTotal, completed ? "completed" : "active", goal.id, goal.user_id, goal.household_id ?? null)
     .run();
+
+  // Server-side celebration (WS-4). prev = the pre-edit cached total; the
+  // once-ever dedupe ids make this safe even if a concurrent write skews it.
+  void celebrateGoalProgress(env, {
+    goalId:      goal.id,
+    userId:      goal.user_id,
+    prevCents:   goal.current_amount_cents,
+    newCents:    newTotal,
+    targetCents: goal.target_amount_cents,
+  });
 
   return { newTotal, completed };
 }

@@ -249,7 +249,7 @@ export default function PricingPage() {
           </div>
 
           <p className="text-xs text-gray-500 text-center mt-6">
-            {TRIAL_DAYS} days free · card required, no charge until it ends · cancel anytime · choose Base or Plus at checkout
+            {TRIAL_DAYS} days free · no card required · cancel anytime · choose Base or Plus when you subscribe
           </p>
         </div>
       </section>

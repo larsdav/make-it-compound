@@ -15,7 +15,10 @@
  *   email.sent, email.delivered, email.delivery_delayed,
  *   email.opened, email.clicked, email.bounced, email.complained
  *
- * Bounce + complaint events are logged as warnings (no in-app notification).
+ * Bounce + complaint events are logged as warnings (no in-app notification)
+ * AND — since 2026-07-07 — written to the KV suppression list
+ * (lib/email/bounce-suppression.ts): PERMANENT bounces suppress deferrable
+ * digest mail for 90d, complaints for 365d. Transient bounces never suppress.
  */
 
 import { NextResponse, type NextRequest } from "next/server";
@@ -23,6 +26,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { Resend } from "resend";
 import { createAdminClient } from "@/lib/auth/admin";
 import { getEnvAsync } from "@/lib/cf-context";
+import { markEmailSuppressed } from "@/lib/email/bounce-suppression";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "api.webhooks.resend" });
@@ -265,14 +269,31 @@ export async function POST(req: NextRequest): Promise<Response> {
     }
   }
 
-  // Bounce / complaint → log only (no in-app notification).
+  // Bounce / complaint → warn log + KV suppression mark. The consumer's
+  // sendQueuedEmail skips MARKETING_TYPES to suppressed addresses on both
+  // providers; transactional mail is unaffected. Only PERMANENT bounces
+  // suppress — transient (full mailbox, greylist) is normal churn. Resend's
+  // payload carries the SES-style classification at data.bounce.type; an
+  // absent/unknown type is treated as transient (fail open, log it).
   if (event.type === "email.bounced" || event.type === "email.complained") {
+    const bounceType = (event.data?.bounce as { type?: string } | undefined)?.type;
     log.warn("email_deliverability_event", {
       eventType:  event.type,
       emailId:    event.data?.email_id,
       recipient,
       subject:    event.data?.subject,
+      bounceType: bounceType ?? null,
     });
+    const isComplaint = event.type === "email.complained";
+    const isPermanentBounce = typeof bounceType === "string" && bounceType.toLowerCase() === "permanent";
+    if (recipient && (isComplaint || isPermanentBounce)) {
+      await markEmailSuppressed(
+        env.KV_CACHE,
+        recipient,
+        isComplaint ? "complaint" : "bounce",
+        event.created_at,
+      );
+    }
   }
 
   // Contact change (e.g. hosted topic-unsubscribe) → reconcile the in-app

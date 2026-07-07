@@ -69,6 +69,12 @@ export type NotificationType =
   | "budget_threshold_over"
   | "coach_message"
   | "coach_invoice"
+  // Milestone celebrations (WS-4, migration 0119) — gated by the
+  // milestones_enabled preference; once-ever via deterministic dedupe ids.
+  | "goal_completed"
+  | "goal_halfway"
+  | "debt_paid_off"
+  | "net_worth_milestone"
   | "system";
 
 export interface Notification {

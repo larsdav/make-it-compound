@@ -7,6 +7,8 @@ import PasswordRequirements from "@/components/auth/PasswordRequirements";
 import Input from "@/components/ui/Input";
 import Button from "@/components/ui/Button";
 import Alert from "@/components/ui/Alert";
+import Select from "@/components/ui/Select";
+import { HDYHAU_OPTIONS } from "@/lib/attribution";
 import { passwordMeetsPolicy } from "@/lib/auth/password-policy";
 import { logClientError } from "@/lib/log-client";
 import { TRIAL_DAYS } from "@/schemas/domain/subscription";
@@ -30,6 +32,7 @@ export default function SignupForm() {
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [newsletter, setNewsletter] = useState(false);
+  const [hdyhau, setHdyhau] = useState("");
   const siteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
   const [captchaToken, setCaptchaToken] = useState<string | null>(() =>
     !siteKey ? "dev" : null,
@@ -61,10 +64,11 @@ export default function SignupForm() {
       siteKey && captchaToken && captchaToken !== "dev" ? { captchaToken } : {};
 
     try {
+      const attribution = hdyhau ? { hdyhau } : {};
       const result =
         mode === "password"
-          ? await signupWithPassword({ email, password, redirectTo, newsletter, ...captcha })
-          : await requestSignupMagicLink({ email, redirectTo, newsletter, ...captcha });
+          ? await signupWithPassword({ email, password, redirectTo, newsletter, ...attribution, ...captcha })
+          : await requestSignupMagicLink({ email, redirectTo, newsletter, ...attribution, ...captcha });
 
       if (result?.error) {
         setErrorMsg(result.error);
@@ -170,6 +174,20 @@ export default function SignupForm() {
         />
       )}
 
+      <Select
+        label="How did you hear about us? (optional)"
+        value={hdyhau}
+        onChange={(e) => setHdyhau(e.target.value)}
+        disabled={status === "loading"}
+      >
+        <option value="">Select one…</option>
+        {HDYHAU_OPTIONS.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </Select>
+
       <label className="flex items-start gap-2.5 cursor-pointer select-none">
         <input
           type="checkbox"
@@ -208,7 +226,7 @@ export default function SignupForm() {
       </button>
 
       <p className="text-xs text-gray-500 text-center">
-        {TRIAL_DAYS} days free · card required, no charge until it ends · cancel anytime
+        {TRIAL_DAYS} days free · no card required · cancel anytime
       </p>
     </form>
   );

@@ -288,6 +288,19 @@ score, and coach views.
 
 ## Edge cases & rationale
 
+- **Milestone celebrations (2026-07-07, growth WS-4).** Every goal seam that
+  flips `status='completed'` (contribute route, contribution-edit recompute,
+  round-up route + web round-up action) also fires `celebrateGoalProgress`
+  ([lib/celebrations.ts](../lib/celebrations.ts)) — bell + push for completion
+  and the 50% crossing, once-ever per goal via deterministic dedupe ids, gated
+  by `milestones_enabled`. Debt payments (pay + payment-edit routes) fire
+  `celebrateDebtPaidOff` when a manual debt's balance crosses to 0. NOTE:
+  transaction-links and bucket target-links increment
+  `goals.current_amount_cents` WITHOUT flipping status (pre-existing) — they
+  deliberately don't celebrate either; if link-driven completion is ever
+  added, route it through the same helper. Full contract:
+  [notifications-and-realtime.md](notifications-and-realtime.md) §Milestone
+  celebrations.
 - **Market-data fallback chain.** Projection cards try Yahoo, then FMP
   `/stable/profile` if Yahoo is empty. Without `FMP_API_KEY`, Yahoo failures
   surface as "data unavailable" — they must never throw into the page.

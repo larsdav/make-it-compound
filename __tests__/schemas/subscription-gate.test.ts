@@ -73,7 +73,7 @@ describe("gateForApp", () => {
     }
   });
 
-  it("redirects missing subscription to /app/settings/billing (start card-required trial)", () => {
+  it("redirects missing subscription to /app/settings/billing (bootstrap missing/failed — billing offers checkout)", () => {
     const r = gateForApp(null);
     expect(r.allow).toBe(false);
     if (!r.allow) {
@@ -261,9 +261,11 @@ describe("isPathAlwaysAllowed", () => {
     expect(isPathAlwaysAllowed("/app/settings/billing")).toBe(true);
   });
 
-  it("onboarding is NOT always-allowed (card before onboarding, 2026-06-24)", () => {
-    // A no-sub user must start the card-required trial before the wizard, so the
-    // sub gate runs on /app/onboarding too — it's no longer always-allowed.
+  it("onboarding is NOT always-allowed (2026-06-24, kept under the card-free local trial)", () => {
+    // A GATED user (expired trial / missing row) is routed to billing before
+    // the wizard, so the sub gate runs on /app/onboarding too — it's not
+    // always-allowed. A brand-new user passes the gate (bootstrap creates
+    // their trialing row), so the normal signup flow is unaffected.
     expect(isPathAlwaysAllowed("/app/onboarding")).toBe(false);
     expect(isPathAlwaysAllowed("/app/onboarding/step-2")).toBe(false);
   });

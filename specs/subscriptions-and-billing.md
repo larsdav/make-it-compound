@@ -147,20 +147,36 @@ consumer app and that households share one subscription.
   live in `app/(main)/_home/pricing-constants.ts`. The active provider is the
   billing truth — displayed amounts MUST match the live Paddle price the
   `PADDLE_*_PRICE_ID` env var points to.
-- **The consumer trial is a CARD-REQUIRED, Paddle-managed `TRIAL_DAYS` = 14-day
-  trial** (2026-06-24 — was a local card-FREE trial; length was 34 since
-  2026-06-12, 7 before). The trial lives on the Paddle Price: a new subscription
-  starts `trialing` with the card on file and AUTO-CHARGES when the trial ends
-  unless the user cancels. There is **NO local trial bootstrap** anymore
-  (`ensureSubscription` was removed) — a new user has NO `subscriptions` row
-  until the trial's first webhook lands; the webhook is the single writer.
-  - **Card BEFORE onboarding.** A no-sub authenticated user fails `gateForApp`
-    (`no_subscription`) and is routed to `/app/settings/billing` (start the
-    card-required trial). The web middleware now runs its sub-gate AHEAD of the
-    onboarding redirect (and on `/app/onboarding`, which is no longer
-    always-allowed); the mobile `(app)/_layout` runs the Paywall before the
-    onboarding redirect. The mobile Paywall's `no_subscription` branch opens a
-    Paddle checkout (`api.billing.checkout`) since mobile has no native checkout.
+- **The consumer trial is a 14-day CARD-FREE, locally-tracked trial**
+  (restored 2026-07-07; it was card-required + Paddle-managed
+  2026-06-24→2026-07-07; length was 34 since 2026-06-12, 7 before).
+  `ensureUserBootstrap` → `ensureSubscription` (lib/subscription.ts) creates
+  the row on first login (web `completePostAuth`) AND first boot (mobile
+  `/api/mobile/boot` — same shared helper, no parity drift): plan
+  `free_trial`, status `trialing`, `trial_ends_at = now + TRIAL_DAYS`, NO
+  billing refs. `trial_started` fires on creation
+  (`surface: local_bootstrap`). Idempotent — an existing row of ANY status is
+  never touched, so cancelled/expired users can't re-trial; creation busts
+  the gate cache.
+  - **Paddle Prices carry NO trial** — checkout charges immediately and the
+    webhook's `ON CONFLICT(user_id)` upsert overwrites the local trial row;
+    the webhook remains the single writer of every PAID state (the local
+    bootstrap only ever creates the pre-checkout trial row).
+  - **Expiry is enforced by `gateForApp`** (authoritative, request-time:
+    `trialing` + past `trial_ends_at` → deny `trial_expired` →
+    `/app/settings/billing`), and the day-7 trial-email cron flips the
+    expired row to `cancelled` (guarded `billing_subscription_ref IS NULL`,
+    so it never touches Paddle-owned rows) — which also hands the user to
+    the winback sequence.
+  - **Gate order (2026-06-24, retained).** The web middleware runs its
+    sub-gate AHEAD of the onboarding redirect (and on `/app/onboarding`,
+    which is not always-allowed); the mobile `(app)/_layout` runs the
+    Paywall before the onboarding redirect. A brand-new user passes the gate
+    (bootstrap created their trial before the gate is computed), so this
+    only routes expired-trial / missing-row users to billing. The mobile
+    Paywall stays store-safe text-only (no checkout link); its
+    `trial_expired` branch shows "trial ended — choose a plan on the web"
+    copy.
   - **Correlation anchor: `profiles.billing_customer_ref`** (migration 0108).
     Paddle does NOT reliably copy a checkout's transaction `custom_data` onto the
     subscription, so the checkout stamps the customer ref on PROFILES (always
@@ -316,10 +332,10 @@ $12/mo·$120/yr to **$9.99/mo·$99/yr**; Plus launched at **$16.99/mo·$169/yr**
 `PRICE_PLUS_ANNUAL_USD`) and MUST match the Paddle products behind the four
 `PADDLE_*_PRICE_ID` env vars. Surfaces that render the two tiers: the marketing
 **`/pricing`** page (Base vs Plus two-card grid, feature split mirrors the
-server gate) and the in-app card-required trial wall **`/app/settings/billing`**
-(`CheckoutButtons` offers Base AND Plus × monthly/annual — the only place a new
-user can START a Plus trial; the `UpgradeToPlus` paywall is the in-app upgrade
-path for a base user hitting a Plus feature). Other consumer-price mentions
+server gate) and the in-app subscribe wall **`/app/settings/billing`**
+(`CheckoutButtons` offers Base AND Plus × monthly/annual — the only place a
+user can subscribe to Plus directly; the `UpgradeToPlus` paywall is the in-app
+upgrade path for a base user hitting a Plus feature). Other consumer-price mentions
 (home, `/for-coaches`, `/contact`, coach `/c/[slug]`) import the constants or
 were swept to $9.99.
 
@@ -635,8 +651,22 @@ Paddle never emits it — the trial-ending reminder email does not fire on Paddl
   `CancelSubscriptionFlow`. Users with nothing cancellable bounce back to
   billing.
 - UI: `CancelSubscriptionFlow` (opened from `/app/settings/cancel`) — reason
-  capture → pause offer → confirmation. Portal cancel still works but captures
-  no reason.
+  capture → **reason-targeted save offer (2026-07-07, growth WS-6)** → pause
+  offer → confirmation. Portal cancel still works but captures no reason.
+  - **The offer step branches on the step-1 reason** and only renders when an
+    offer applies: `too_expensive` → Plus→Base downgrade (only when
+    `plan_tier='plus'`) and/or monthly→annual switch (only when
+    `plan='monthly'`), both accepted via the existing
+    `POST /api/billing/change-plan` (single-writer preserved — the webhook does
+    the row write); `not_using_enough` → a human-coach nudge that closes the
+    dialog into `/app/find-a-coach`. All other reasons skip straight to the
+    pause step (the pre-WS-6 flow, unchanged). An accepted plan/tier offer
+    lands on a "you're staying" confirmation and refreshes the page; offer
+    acceptance is observable via change-plan's existing audit/analytics (no
+    new event vocabulary). The pre-cancellation page passes
+    `currentPlan`/`currentTier` from the subscriptions row; local free-trial
+    rows never reach this flow (no `billing_subscription_ref` → bounced at
+    the pre-cancellation screen).
 - **Reason is stored BEFORE the processor call.** `POST /api/billing/cancel`
   validates `{ reason, details? }` (Zod, `lib/billing/cancellation.ts`), writes
   a hash-chained `subscription.cancel_requested` row to compound-audit via
@@ -670,7 +700,7 @@ Paddle never emits it — the trial-ending reminder email does not fire on Paddl
   members and deletion-scheduled accounts are excluded. The +1/+7 day stages
   also send a native push to users with registered device tokens (Gap 12 —
   day 7 reuses the AI observation as the push body; day 30 is deliberately
-  email-only; quiet-hours suppressed, not deferred).
+  email-only).
 - **Account deletion cancels the processor subscription immediately.** Distinct
   from in-app cancel (which schedules cancel-at-period-end and keeps the data):
   the account-deletion workflow's `cancel-billing` step (`cancelBillingForUser`

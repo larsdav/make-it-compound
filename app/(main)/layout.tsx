@@ -3,6 +3,7 @@ import Header from "@/components/layout/Header";
 import Footer from "@/components/layout/Footer";
 import CookieBanner from "@/components/layout/CookieBanner";
 import ForceLightTheme from "@/components/layout/ForceLightTheme";
+import AttributionCapture from "@/components/marketing/AttributionCapture";
 
 export const metadata: Metadata = {
   manifest: "/manifest.json",
@@ -16,6 +17,7 @@ export default function MainLayout({
   return (
     <>
       <ForceLightTheme />
+      <AttributionCapture />
       <Header />
       {/* tabIndex=-1 makes <main> programmatically focusable so the
           skip-link in <Header> actually moves keyboard focus here. Without

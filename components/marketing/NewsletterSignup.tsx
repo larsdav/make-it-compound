@@ -5,31 +5,42 @@ import { Turnstile } from "@marsidev/react-turnstile";
 import { logClientError } from "@/lib/log-client";
 
 /**
- * Public marketing newsletter signup — posts to /api/subscribe (ConvertKit).
+ * Public marketing newsletter signup — posts to /api/subscribe (Resend
+ * marketing layer; consolidated off ConvertKit 2026-06-23).
  *
- * One component, three layouts so every marketing surface shares the same
+ * One component, four layouts so every marketing surface shares the same
  * capture logic, Turnstile handling, and success/error states:
  *   • variant="footer"  — compact, dark-on-dark for the site footer
  *   • variant="inline"  — a self-contained card for resources/blog bands
- *   • variant="hero"     — full-width band for the home page + /newsletter
+ *   • variant="hero"    — full-width band for the home page + /newsletter
+ *   • variant="bare"    — just the light-styled form, no heading (embed in
+ *     your own card — the gated-resource callout uses this)
+ *
+ * Gated resources (growth WS-11): pass `resource` to deliver a lead magnet —
+ * the API emails the download link and returns it, and the success state shows
+ * an immediate download button.
  *
  * Turnstile: this is OUR own verified route (not a Supabase auth call), so the
  * server redeems the token via lib/turnstile.ts. We mirror SignupForm — emit
  * the "dev" sentinel when no site key is configured so dev/preview still work.
  */
 
-type Variant = "footer" | "inline" | "hero";
+type Variant = "footer" | "inline" | "hero" | "bare";
 type Status = "idle" | "loading" | "done" | "error";
 
 interface Props {
-  /** ConvertKit audience tag. Marketing site captures consumers by default. */
+  /** Resend contact `audience` property. Marketing site captures consumers by default. */
   audience?: "consumer" | "coach";
-  /** Stored as the CK `signup_source` field — where the form lives. */
+  /** Stored as the Resend `signup_source` contact property — where the form lives. */
   source: string;
   variant?: Variant;
   /** Headline + sub copy for the hero/inline variants. */
   heading?: string;
   subheading?: string;
+  /** Email-gated lead magnet slug (see subscribeRequestSchema allowlist). */
+  resource?: string;
+  /** Submit-button label override (e.g. "Send me the kit"). */
+  buttonLabel?: string;
   className?: string;
 }
 
@@ -39,10 +50,13 @@ export default function NewsletterSignup({
   variant = "inline",
   heading = "Money tips that actually compound",
   subheading = "Occasional, practical emails on budgeting, coaching, and building wealth. No spam, unsubscribe anytime.",
+  resource,
+  buttonLabel = "Subscribe",
   className = "",
 }: Props) {
   const dark = variant === "footer";
   const [status, setStatus] = useState<Status>("idle");
+  const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState("");
   const siteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
   const [captchaToken, setCaptchaToken] = useState<string | null>(() =>
@@ -66,6 +80,7 @@ export default function NewsletterSignup({
           email,
           audience,
           signupSource: source,
+          ...(resource ? { resource } : {}),
           ...(captchaToken && captchaToken !== "dev" ? { captchaToken } : {}),
         }),
       });
@@ -75,6 +90,8 @@ export default function NewsletterSignup({
         setStatus("error");
         return;
       }
+      const body = (await res.json().catch(() => ({}))) as { downloadUrl?: string };
+      setDownloadUrl(body.downloadUrl ?? null);
       setStatus("done");
     } catch (err) {
       logClientError("newsletter.subscribe_failed", err, { module: "marketing.newsletter" });
@@ -95,11 +112,21 @@ export default function NewsletterSignup({
         role="status"
       >
         <p className={`font-semibold ${dark ? "text-paper" : "text-brand-black"} mb-0.5`}>
-          You&apos;re on the list 🎉
+          {downloadUrl ? "It's on its way 🎉" : "You're on the list 🎉"}
         </p>
         <p className={`text-sm ${dark ? "text-paper/70" : "text-gray-600"} leading-relaxed`}>
-          Thanks for subscribing — we&apos;ll be in touch. Unsubscribe anytime.
+          {downloadUrl
+            ? "We emailed you a copy — or grab it right now:"
+            : "Thanks for subscribing — we'll be in touch. Unsubscribe anytime."}
         </p>
+        {downloadUrl && (
+          <a
+            href={downloadUrl}
+            className="inline-block mt-3 bg-brand-green dark:bg-pine-deep text-white font-bold px-5 py-2.5 rounded-xl hover:bg-emerald-800 transition-colors text-sm"
+          >
+            Download now →
+          </a>
+        )}
       </div>
     );
   }
@@ -129,7 +156,7 @@ export default function NewsletterSignup({
           className={inputClasses}
         />
         <button type="submit" disabled={status === "loading" || !captchaToken} className={buttonClasses}>
-          {status === "loading" ? "Subscribing…" : "Subscribe"}
+          {status === "loading" ? "Sending…" : buttonLabel}
         </button>
       </div>
 
@@ -160,8 +187,8 @@ export default function NewsletterSignup({
     </form>
   );
 
-  // ── Footer: just the form (heading handled by the footer column) ────────────
-  if (variant === "footer") {
+  // ── Footer / bare: just the form (heading handled by the surrounding UI) ────
+  if (variant === "footer" || variant === "bare") {
     return <div className={className}>{form}</div>;
   }
 

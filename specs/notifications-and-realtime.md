@@ -196,7 +196,14 @@ isolation is enforced at the routing layer by a Durable Object keyed on user id.
   `email_send_counters` when configured; inline `trackEmailSend()` defers to it.
   Cloudflare sends never hit that webhook and intentionally do NOT bump the
   counter — it tracks Resend plan usage for the plan-limit gate; Cloudflare
-  volume is visible via the `email.sent` metric (`label2="cloudflare"`).
+  volume is visible via the `email.sent` metric (`label2="cloudflare"`) and
+  the `email_cf_sent:<YYYY-MM>` KV counter the cost-alert cron reads.
+- **Bounces/complaints suppress digest mail (2026-07-07).** The webhook writes
+  a KV mark ([lib/email/bounce-suppression.ts](../lib/email/bounce-suppression.ts))
+  on permanent bounces (90d) and complaints (365d); the consumer skips
+  MARKETING_TYPES to marked addresses on BOTH providers. Transient bounces
+  and transactional mail are unaffected; all reads/writes fail open. Detail:
+  [background-jobs-and-workers.md](background-jobs-and-workers.md).
 - **Outbound suppressed off-prod.** Both send paths (`trackedSend` on the main
   worker, the consumer's `sendQueuedEmail` Resend call) short-circuit when
   `suppressOutboundMessaging()` ([lib/prod-guard.ts](../lib/prod-guard.ts)) is
@@ -262,17 +269,20 @@ isolation is enforced at the routing layer by a Durable Object keyed on user id.
   `deliverNotification` (`src/workers/push-delivery.ts`) — the path every
   fanout cron uses (bill reminders, weekly digest, daily Safe-to-Spend, …) —
   now fans out to the live DO, Web Push, AND native push (`maybeNativePush` →
-  `dispatchPushIfTokens`), each independently best-effort + quiet-hours-gated.
+  `dispatchPushIfTokens`), each independently best-effort.
   Before this, cron-originated notifications reached open tabs + web push but
   never a registered device (only the main worker's `notify()` did FCM). No
   double-send risk: no path runs both `notify()` and `deliverNotification`.
   Requires `FCM_SERVICE_ACCOUNT_JSON` on the CONSUMER worker (no-op without it).
+- **No quiet hours (removed 2026-07-07):** pushes send whenever their event
+  fires, regardless of the recipient's local time. The former 22:00–07:00
+  quiet-hours gate (`lib/push/quiet-hours.ts` + its urgent-type bypass) was
+  deleted; per-channel pref toggles are the only send/no-send controls.
 - **Winback push complement (Gap 12):** the day-1 and day-7 winback stages
   also send a native push directly via `dispatchPushIfTokens` from the
   consumer cron (day 7 reuses the AI observation as the body; day 30 is
-  email-only by design). Suppressed — not deferred — during the recipient's
-  local quiet hours (`isQuietHours`, profile timezone); requires
-  `FCM_SERVICE_ACCOUNT_JSON` on the CONSUMER worker (no-op without it).
+  email-only by design). Requires `FCM_SERVICE_ACCOUNT_JSON` on the CONSUMER
+  worker (no-op without it).
 
 ### Web push
 - VAPID: `/api/push/vapid`, `/api/push/subscribe`; `/api/notifications/token`.
@@ -331,14 +341,61 @@ is NOT a new wrangler cron entry), fanned out as `daily_safe_to_spend` messages.
   notification settings), a `system`-type notification row with
   `metadata.subtype = "daily_safe_to_spend"`, deterministic id
   `daily_sts_<sha(user|day)>` + INSERT OR IGNORE, push (`deliverNotification`)
-  only on first insert. The push is quiet-hours-gated (22:00–07:00 local) so the
-  "morning" summary never lands overnight.
+  only on first insert.
 - The prefs wire field `dailySummaryEnabled` is `.optional()` in the shared
   schema (same forward-compat reason as `weeklyDigestEnabled`).
 - **Frequency note:** default ON to match the opt-out model, but a daily push is
-  the most frequent channel — the per-day dedup, the no-activity skip, and quiet
-  hours are the guards that keep it from feeling spammy. If it ever proves too
+  the most frequent channel — the per-day dedup and the no-activity skip are
+  the guards that keep it from feeling spammy. If it ever proves too
   aggressive, flip the column default OFF rather than removing the feature.
+
+## Milestone celebrations (2026-07-07, growth WS-4)
+
+Server-side bell + push for the product's highest-emotion moments — previously
+client-only (the goals confetti, the net-worth banner), so a user not looking
+at the screen never saw them. Four `NotificationType`s (migration 0119 CHECK
+rebuild): `goal_completed`, `goal_halfway`, `debt_paid_off`,
+`net_worth_milestone`.
+
+- **One master pref** `milestones_enabled` (migration 0120, opt-out default ON,
+  toggle on both platforms; wire field `milestonesEnabled` is `.optional()` in
+  the shared schema). Gated inside `notify()` via `gateForNotificationType`.
+- **Once-ever dedupe** via deterministic ids: `goal-complete-<goalId>`,
+  `goal-halfway-<goalId>`, `debt-paidoff-<debtId>`, `networth-<rungCents>` — a
+  re-crossing after a withdrawal/charge can never re-fire.
+- **Goal seams** call `celebrateGoalProgress`
+  ([lib/celebrations.ts](../lib/celebrations.ts)) fire-and-forget after the
+  status flip: the contribute route, the contribution-edit recompute, the
+  round-up route, and the web round-up action. The pure decision
+  (`goalCelebrationFor`) fires `completed` on crossing the target and
+  `halfway` on crossing 50% upward short of completion. Recipient = the
+  ACTING user. Link-driven goal increments (transaction-links,
+  bucket target-links) deliberately do NOT celebrate — they also don't flip
+  goal status today (pre-existing behavior).
+- **Debt seams** call `celebrateDebtPaidOff` from the pay route + the
+  payment-edit route when the balance crosses to exactly 0 (manual debts only —
+  account-linked debts derive their balance live and have no payment seam).
+- **Net-worth ladder crossings** come from the Monday 09:00 cron
+  ([src/workers/cron/net-worth-milestones.ts](../src/workers/cron/net-worth-milestones.ts)):
+  recompute household net worth via the canonical `loadHouseholdNetWorth`,
+  compare against snapshot history with `detectNetWorthMilestone`, notify on
+  LADDER rungs only — all-time highs stay banner-only (a rising month would
+  push weekly). Candidates = users with a snapshot touched in the last 90
+  days; household members qualify independently.
+- **Android channel `milestones`** on both maps (server
+  `lib/notifications/push.ts` + mobile `mobile/lib/push.ts`, created at
+  registration); mobile tap-routing: goals / debts / net-worth screens.
+- Milestone pushes go out whenever they fire — including the Monday 09:00 UTC
+  net-worth cron, which lands overnight US time. Celebrations are rare and
+  once-ever; the user-level off-switch is the `milestones_enabled` toggle.
+  (This matches the platform-wide rule since 2026-07-07: no quiet hours on any
+  push.)
+- **Migration 0119 also fixed a latent bug:** the CHECK constraint hadn't been
+  rebuilt since 0077, so `coach_message`, `coach_invoice`, and
+  `subscription_superseded` bell/push inserts were silently failing the
+  constraint inside notify()'s catch (emails unaffected). The constraint is
+  now back in lockstep with `lib/types/db.ts` (and `src/db/schema/notifs.sql`
+  carries a lockstep note).
 
 ## Edge cases & rationale
 

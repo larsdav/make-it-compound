@@ -41,6 +41,7 @@ export default async function NotificationsSettingsPage() {
     budgetAlertThresholdPct:   p.budgetAlertThresholdPct,
     weeklyDigestEnabled:       p.weeklyDigestEnabled,
     dailySummaryEnabled:       p.dailySummaryEnabled,
+    milestonesEnabled:         p.milestonesEnabled,
   };
 
   return (

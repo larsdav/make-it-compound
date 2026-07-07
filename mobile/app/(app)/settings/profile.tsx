@@ -15,7 +15,7 @@ import { colors } from "@/constants/colors";
 import { MIN_TOUCH_TARGET } from "@/constants/spacing";
 
 /** Common US zones first (the product is US-only today), device zone added
- *  dynamically. Timezone drives month boundaries + push quiet hours. */
+ *  dynamically. Timezone drives month boundaries. */
 const TIMEZONES = [
   "America/New_York",
   "America/Chicago",
@@ -272,7 +272,7 @@ export default function ProfileSettingsScreen() {
 
         <Text className="mb-1 mt-5 font-sans text-sm font-medium text-foreground">Timezone</Text>
         <Text className="mb-2 font-sans text-xs text-muted-foreground">
-          Sets your budgeting month and notification quiet hours.
+          Sets your budgeting month.
         </Text>
         {zones.map((tz) => (
           <Pressable

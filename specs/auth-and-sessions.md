@@ -201,10 +201,12 @@ second factor. A short-lived KV profile cache backs the per-request gate.
   and **must run BEFORE `recordSignIn`** — `active_sessions` FKs to
   `profiles(id)`, so a mobile-first signup with no profile row otherwise fails
   the session insert with `FOREIGN KEY constraint failed` and lands on the
-  subscription wall (the 2026-06-17 mobile-signup incident). **No subscription
-  row is created here** — a new user has no `subscriptions` row until they
-  start the card-required Paddle trial via checkout; the webhook creates the
-  row (`ensureSubscription` was removed). Default category/rule seeding is
+  subscription wall (the 2026-06-17 mobile-signup incident). **The 14-day
+  card-free local trial row is created here too** (`ensureSubscription`,
+  restored 2026-07-07): plan `free_trial`, no billing refs; Paddle Prices
+  carry no trial, so the first checkout charges immediately and its webhook
+  overwrites the row (single writer of paid state). `trial_started` fires on
+  creation. Default category/rule seeding is
   web-only-every-login (the `dismissed_default_rules` tombstone re-seed);
   mobile seeds once on profile creation (`seedDefaultsOnCreate`). A user stuck
   pre-fix self-heals on their next app open.
@@ -273,6 +275,13 @@ second factor. A short-lived KV profile cache backs the per-request gate.
    not-yet-onboarded user to `/onboarding/complete` rather than `/(app)`.
 6. If an invite cookie is present, `/auth/callback` consumes it and redeems the
    coach/household invitation (see [coach-platform.md](coach-platform.md)).
+   Household invitations expire 7 days after send; invites entering their last
+   48h get ONE reminder email to the invitee from the daily cron
+   (`remindExpiringHouseholdInvites`, src/workers/cron/daily.ts — growth
+   WS-7). Because the DB stores only the token's sha256 hash, the reminder
+   ROTATES the token and carries a fresh link that supersedes the original
+   email's (same expiry; `reminder_sent_at`, migration 0118, dedupes; fires
+   `household.invite_reminder_sent`).
 
 ### Sign-in (password — optional, 2026-06-12)
 1. Magic link remains the DEFAULT; a password is an optional second door a
@@ -290,6 +299,32 @@ second factor. A short-lived KV profile cache backs the per-request gate.
      already-registered email returns the same
      success-shaped response (anti-enumeration). Signup is a web-only
      surface (mobile has no account-creation screen).
+   - **Signup attribution (2026-07-07, growth WS-1):** first-touch marketing
+     attribution is stamped ONCE per account into `signup_attribution`
+     (compound-core, migration 0117) by `completePostAuth` — only when
+     `ensureUserBootstrap` reports first profile creation, never updated
+     afterwards. Two sources, both cookies: `mic_attrib`, written CLIENT-side
+     by `AttributionCapture` (marketing + auth layouts — client-side because
+     marketing HTML is edge-cached, so middleware must not set per-visitor
+     cookies there; captures utm_source/medium/campaign, gclid/msclkid/
+     fbclid/ttclid inference, external referrer HOST, landing path;
+     "first NON-direct touch" — a signal-less direct visit sets nothing).
+     The `mic_attrib` write is CONSENT-GATED (2026-07-07): the first touch is
+     computed immediately but parked in sessionStorage (`mic_attrib_pending`)
+     until the cookie banner's Accept (localStorage `mic-cookie-consent`,
+     shared via `lib/cookie-consent.ts`; the banner also renders on the auth
+     layout so direct-to-/signup ad landings have a consent path) — no
+     accept, no cookie. And
+     the HttpOnly `mic_signup_hdyhau` (optional "how did you hear about us"
+     select on /signup; the signup actions accept only `HDYHAU_OPTIONS`
+     values). The client-writable `mic_attrib` is UNTRUSTED input —
+     `parseAttributionCookie` (lib/attribution.ts) re-sanitizes and
+     length-caps every field; hostnames only, never full referrer URLs.
+     Fires `signup_attributed` (no PII); both cookies are cleared once
+     consumed; erasure rides the profiles ON DELETE CASCADE. Both cookies
+     are disclosed on /cookies. Mobile: n/a (signup is web-only, and the
+     mobile-first bootstrap path has no cookies — such accounts simply have
+     no attribution row).
    - **Changing an existing password requires the CURRENT password.**
      Whether one exists is tracked in `user_metadata.has_password`, stamped
      by every set path (`setPasswordAction`, `signupWithPassword`, the

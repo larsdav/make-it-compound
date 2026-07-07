@@ -60,8 +60,8 @@ export async function POST(req: NextRequest) {
 
   // Reuse the billing customer if we already created one for this user.
   const env = await getEnvAsync();
-  // Read the prior customer ref from PROFILES (always exists) — a brand-new
-  // card-required-trial user has no subscriptions row yet (migration 0108).
+  // Read the prior customer ref from PROFILES (always exists) — a local-trial
+  // user's subscriptions row carries no billing refs yet (migration 0108).
   const existingProfile = await env.DB_CORE
     .prepare("SELECT billing_customer_ref FROM profiles WHERE id = ? LIMIT 1")
     .bind(user.id)
@@ -89,12 +89,12 @@ export async function POST(req: NextRequest) {
         .run();
     }
 
-    // The trial is now CARD-REQUIRED and lives on the Paddle Price (the local
-    // card-free trial was removed 2026-06-24) — a new subscription created from
-    // a trial Price starts in `trialing` with the card on file, charged when the
-    // trial ends. `grantTrialDays` stays omitted (Paddle models trials on the
-    // Price, not per-checkout). The webhook stamps trial_ends_at from the
-    // subscription's first billing period.
+    // Paddle Prices carry NO trial (2026-07-07 — the 14-day trial is card-free
+    // and tracked locally by ensureSubscription): a subscription created from
+    // checkout starts PAID, charged immediately, and its webhook overwrites
+    // the local trial row via ON CONFLICT(user_id). `grantTrialDays` stays
+    // omitted (Paddle models trials on the Price, not per-checkout — and our
+    // Prices define none).
     const { url } = await provider.createCheckout({
       kind:          "consumer",
       priceRef:      priceId,

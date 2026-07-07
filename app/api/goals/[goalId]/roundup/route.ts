@@ -26,6 +26,7 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { getHouseholdKey, sharedResourceWhere } from "@/lib/household";
 import { auditAction } from "@/lib/audit";
 import { unauthorized, badRequest, notFound, serverError } from "@/lib/api-error";
+import { celebrateGoalProgress } from "@/lib/celebrations";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "api.goals.roundup" });
@@ -109,6 +110,15 @@ export async function POST(
     resourceId:   goalId,
     success:      true,
     metadata:     { source: "roundup", amount_cents: amountCents, completed },
+  });
+
+  // Server-side celebration (WS-4): bell + push for completion/halfway.
+  void celebrateGoalProgress(env, {
+    goalId,
+    userId:      user.id,
+    prevCents:   goal.current_amount_cents,
+    newCents:    newTotal,
+    targetCents: goal.target_amount_cents,
   });
 
   return NextResponse.json({ completed, newTotal });

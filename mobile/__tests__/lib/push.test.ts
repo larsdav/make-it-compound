@@ -1,9 +1,8 @@
 /**
  * Push deep-link routing — server notifications carry the WEB actionUrl in
  * data.url; routeForPushData maps web paths (and notification types) onto
- * mobile routes. Quiet hours are enforced SERVER-side (lib/notifications/
- * push.ts in the web repo), so there is no client isQuietHours to test —
- * this file covers the routing table instead.
+ * mobile routes. Send/no-send decisions live server-side, so the routing
+ * table is the testable client logic.
  */
 
 import { describe, expect, it, vi } from "vitest";

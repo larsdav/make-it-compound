@@ -305,16 +305,15 @@ in the linked spec.
   ([lib/billing](lib/billing)) — outbound SDK + inbound `parseWebhook → CanonicalBillingEvent`;
   never reach a processor SDK directly. **Paddle is the SOLE provider** (Stripe removed
   2026-06-16; `getBillingProvider()` THROWS on `BILLING_PROVIDER=stripe`). Paddle provider
-  ([lib/billing/providers/paddle.ts](lib/billing/providers/paddle.ts)) built but UNVERIFIED
-  live — prod cutover gated ([docs/billing-provider-paddle-findings.md](docs/billing-provider-paddle-findings.md)).
+  ([lib/billing/providers/paddle.ts](lib/billing/providers/paddle.ts)) is LIVE and verified
+  in production (2026-07-07; historical cutover findings: [docs/billing-provider-paddle-findings.md](docs/billing-provider-paddle-findings.md)).
   Single-writer: `/api/webhooks/paddle` is the only writer of `subscriptions`/`coach_subscriptions`;
   ref cols stay `billing_*_ref`. **Coach plan supersedes the coach's own personal consumer sub:**
   on a coach sub's transition into paid `active`, the webhook auto-cancels + prorated-refunds
   (`provider.refundProratedRemainder` → `cancelImmediately`) the coach's redundant personal
   `subscriptions` row (never while trialing / on renewal; the resulting cancel webhook does the
   DB write — no hand-edit; the cancel is guarded separately from the refund, so a cancel failure
-  after a successful refund still notifies/audits with truthful copy — see the spec). The new
-  `POST /adjustments` refund path is UNVERIFIED live — sandbox-test before cutover. **Webhook
+  after a successful refund still notifies/audits with truthful copy — see the spec). **Webhook
   dedup is status-aware (2026-07-01):** a duplicate delivery only short-circuits as a true no-op
   when the prior row is `processed`/`processing`; `failed`/`received` events REPROCESS on retry
   (never treated as a permanent duplicate), and `dead_letter` is acked but raises a distinct
@@ -401,7 +400,13 @@ in the linked spec.
   mail (Supabase's SMTP, not our code), the marketing audience (Contacts/Topics/broadcasts — no CF
   equivalent), and attachments (CF caps at 5 MiB). Cloudflare sends do NOT bump
   `email_send_counters` (that counter = Resend plan usage) and skip the Resend plan-limit gate;
-  don't widen `via:"cloudflare"` to user-facing mail without revisiting the split.
+  don't widen `via:"cloudflare"` to user-facing mail without revisiting the split. **Bounce
+  suppression:** the Resend webhook KV-marks permanent bounces (90d) / complaints (365d)
+  ([lib/email/bounce-suppression.ts](lib/email/bounce-suppression.ts)); `sendQueuedEmail` skips
+  digest types to marked addresses on both providers (fails open; transactional exempt).
+  **Health tripwires:** the cost-alert cron watches the CF path via soft KV counters
+  (`email_cf_sent:<month>` 80%-of-3k warning; `email_cf_failed:<day>` ≥10/2d = split broken,
+  everything silently on the Resend fallback).
   ([specs/background-jobs-and-workers.md](specs/background-jobs-and-workers.md) §Email provider split +
   [specs/notifications-and-realtime.md](specs/notifications-and-realtime.md) §Email)
 - **Product analytics via `track()`.** New actions get a `CompoundEvent` + `track()` at the
@@ -600,7 +605,7 @@ RESEND_TOPIC_PRODUCT_UPDATES_ID=     # Resend Topic id ("Product Updates"). wran
 # in the Resend dashboard.
 
 # Billing provider — Paddle is the SOLE provider (Stripe removed 2026-06-16)
-BILLING_PROVIDER=                    # Optional. Unset = paddle. The only accepted value is "paddle"; getBillingProvider() THROWS on "stripe" (fails loud rather than mis-billing). The Paddle provider (lib/billing/providers/paddle.ts) is built but UNVERIFIED against a live account — sandbox-test before the prod cutover (Default Payment Link config + seat charge-before-grant; see docs/billing-provider-paddle-findings.md).
+BILLING_PROVIDER=                    # Optional. Unset = paddle. The only accepted value is "paddle"; getBillingProvider() THROWS on "stripe" (fails loud rather than mis-billing). The Paddle provider (lib/billing/providers/paddle.ts) is live and verified in production (2026-07-07). Historical cutover notes (Default Payment Link config + seat charge-before-grant): docs/billing-provider-paddle-findings.md.
 PADDLE_API_KEY=                      # Bearer token for the Paddle Billing REST API
 PADDLE_ENV=                          # "sandbox" (default) | "production" — selects api base URL
 PADDLE_WEBHOOK_SECRET=               # Notification-destination secret; verifies the Paddle-Signature HMAC on /api/webhooks/paddle (lib/billing/providers/paddle.ts)

@@ -81,6 +81,17 @@ interface Alert {
 // email-queue kill switch). The plan-limit module is plain TS — no Next.js
 // imports — so it's safe in the cron worker.
 const RESEND_USAGE_THRESHOLD  = 0.80;      // 80% of plan
+/** Cloudflare Email Sending included monthly quota on Workers Paid (then
+ *  $0.35/1k — cheap, so the 80% warning is informational, not a kill
+ *  switch). Update if the CF plan terms change. */
+const CF_EMAIL_INCLUDED_QUOTA    = 3_000;
+const CF_EMAIL_USAGE_THRESHOLD   = 0.80;
+/** Cloudflare send failures (today + yesterday, KV counters bumped by
+ *  sendQueuedEmail's fallback path) above this trip an alert. Every failure
+ *  already fell back to Resend, so delivery is intact — the alert exists so
+ *  a silently 100%-broken Cloudflare path (bad binding, quota, beta
+ *  breakage) gets noticed instead of quietly billing Resend forever. */
+const CF_EMAIL_FAILURES_THRESHOLD = 10;
 const PLAID_ITEM_TRIPWIRES    = [500, 1_000, 2_000];
 const PLAID_ITEMS_PER_USER    = 5;
 /**
@@ -154,6 +165,49 @@ async function checkEmailUsage(env: CostAlertEnv, alerts: Alert[]): Promise<void
       observed:  pct,
       subject:   `Resend usage at ${Math.round(pct * 100)}% of plan`,
       body:      `<p>You've sent <strong>${count.toLocaleString()}</strong> emails this month against a plan limit of ${planLimit.toLocaleString()}. At ${Math.round(pct * 100)}% utilization, plan to upgrade Resend before the cap.</p>`,
+    });
+  }
+}
+
+/**
+ * Cloudflare Email Sending health + usage (provider split 2026-07-07).
+ * Reads the soft KV counters bumped by the consumer's sendQueuedEmail:
+ * `email_cf_sent:<YYYY-MM>` (digest sends that went out via Cloudflare) and
+ * `email_cf_failed:<YYYY-MM-DD>` (Cloudflare failures that fell back to
+ * Resend). Two tripwires: 80% of the included 3k/mo quota (informational —
+ * overage is only $0.35/1k), and a failure count that means the Cloudflare
+ * path is broken and everything is silently riding the Resend fallback.
+ */
+async function checkCloudflareEmail(env: CostAlertEnv, alerts: Alert[]): Promise<void> {
+  const month = currentPeriodMonth();
+  const sent = Number((await env.KV_CACHE.get(`email_cf_sent:${month}`)) ?? "0");
+  const pct = sent / CF_EMAIL_INCLUDED_QUOTA;
+  writeMetric(env, "cost.cf_email_sends", { value: sent, value2: Math.round(pct * 100) });
+  if (pct >= CF_EMAIL_USAGE_THRESHOLD) {
+    alerts.push({
+      metric:    "cf_email_usage_pct",
+      threshold: CF_EMAIL_USAGE_THRESHOLD,
+      observed:  pct,
+      subject:   `Cloudflare email usage at ${Math.round(pct * 100)}% of included quota`,
+      body:      `<p>The consumer worker has sent <strong>${sent.toLocaleString()}</strong> digest emails via Cloudflare Email Sending this month against the ${CF_EMAIL_INCLUDED_QUOTA.toLocaleString()} included on Workers Paid. Past the quota Cloudflare bills $0.35/1,000 — roughly <strong>$${Math.max(0, ((sent - CF_EMAIL_INCLUDED_QUOTA) / 1000) * 0.35).toFixed(2)}</strong> of overage so far. No action needed beyond awareness; this is still ~60% cheaper than Resend overage.</p>`,
+    });
+  }
+
+  const today     = new Date();
+  const yesterday = new Date(today.getTime() - 24 * 60 * 60 * 1000);
+  const [fToday, fYesterday] = await Promise.all([
+    env.KV_CACHE.get(`email_cf_failed:${today.toISOString().slice(0, 10)}`),
+    env.KV_CACHE.get(`email_cf_failed:${yesterday.toISOString().slice(0, 10)}`),
+  ]);
+  const failures = Number(fToday ?? "0") + Number(fYesterday ?? "0");
+  writeMetric(env, "cost.cf_email_failures", { value: failures });
+  if (failures >= CF_EMAIL_FAILURES_THRESHOLD) {
+    alerts.push({
+      metric:    "cf_email_failures",
+      threshold: CF_EMAIL_FAILURES_THRESHOLD,
+      observed:  failures,
+      subject:   `Cloudflare email path failing — ${failures} fallbacks in 2 days`,
+      body:      `<p><strong>${failures}</strong> digest sends failed on Cloudflare Email Sending in the last two days and fell back to Resend. Nothing was lost — but the split isn't doing its job and every fallback burns Resend plan volume. Check the consumer worker logs for <code>email_cf_send_failed_falling_back</code> (likely causes: E_DAILY_LIMIT_EXCEEDED while the new sender ramps, an unbound EMAIL_SEND binding after a config change, or a beta API change).</p>`,
     });
   }
 }
@@ -927,6 +981,7 @@ export async function checkCostThresholds(env: CostAlertEnv): Promise<void> {
   await Promise.allSettled([
     checkPlaidItems(env, alerts),
     checkEmailUsage(env, alerts),
+    checkCloudflareEmail(env, alerts),
     checkUsersOverItemThreshold(env, alerts),
     checkHouseholdPlaidCost(env, alerts),
     checkHouseholdMargin(env, alerts),

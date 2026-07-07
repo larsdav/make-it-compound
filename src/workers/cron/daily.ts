@@ -21,6 +21,7 @@ import type {
   VectorizeIndex,
 } from "@cloudflare/workers-types";
 import { emitBudgetMethodAnalytics } from "./budget-method-events";
+import { sendOnboardingAbandonedNudges } from "./onboarding-nudge";
 import { checkCostThresholds } from "./cost-alerts";
 import { checkCronHeartbeats } from "./heartbeat";
 import { sendAdminAlert } from "./alert-email";
@@ -33,6 +34,8 @@ import { runFundMetricsDrainCron } from "./fund-metrics-drain";
 import { runVectorizeBackfillCron } from "./vectorize-backfill";
 import { withTimeout } from "@/lib/resilience";
 import { requirePrivateR2 } from "@/lib/r2-private";
+import { sha256Hex } from "@/lib/crypto";
+import { trackEvent } from "@/lib/analytics/events";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "cron.daily" });
@@ -73,6 +76,9 @@ interface DailyCronEnv {
   // activation reminders all enqueue one message per affected user and
   // are processed by handleFanoutBatch in the consumer worker.
   FANOUT_QUEUE: import("@cloudflare/workers-types").Queue<unknown>;
+  // Email queue — the household-invite expiry reminder enqueues one message
+  // per pending invite; rendered + sent by sendQueuedEmail in this worker.
+  EMAIL_QUEUE: import("@cloudflare/workers-types").Queue<unknown>;
   // Account-scoped CF API token (D1:Read). Optional — size check is skipped
   // if not configured.
   CLOUDFLARE_API_TOKEN?: string;
@@ -194,6 +200,10 @@ export async function runDailyCron(env: DailyCronEnv): Promise<void> {
     // household.invite_expired, migration.abandoned — sliding one-day
     // windows so each row fires exactly once.
     emitBudgetMethodAnalytics(env),
+    // 48h-before-expiry reminder to pending household invitees (growth WS-7).
+    remindExpiringHouseholdInvites(env),
+    // "Finish your setup" email for onboarding abandoned 24–48h ago (WS-5).
+    sendOnboardingAbandonedNudges(env),
   ]);
 
   const fulfilled = results.filter((r) => r.status === "fulfilled").length;
@@ -523,6 +533,94 @@ async function notifyUpcomingBills(env: DailyCronEnv): Promise<void> {
   } catch (err) {
     log.error("notify_upcoming_bills_failed", { err });
   }
+}
+
+// ── Household-invite expiry reminder (growth plan WS-7) ─────────────────────
+//
+// Pending invitations expire 7 days after send (lib/household.ts). Invites
+// entering their last 48h get ONE reminder email to the invitee. The DB
+// stores only the token's sha256 hash, so the original link can't be
+// re-rendered — instead the reminder ROTATES the token (same strength, same
+// expiry) and carries the fresh link; the copy says it replaces the earlier
+// one. Ordering is deliberate: enqueue FIRST, then rotate+stamp — if the
+// enqueue fails nothing is stamped and tomorrow retries; if the rotate fails
+// after a successful enqueue the reminder's link is dead but the ORIGINAL
+// still works and tomorrow re-sends (worst case a duplicate email, never a
+// dead end). `reminder_sent_at` (migration 0118) is the one-shot dedup.
+
+const INVITE_REMINDER_WINDOW_H = 48;
+
+async function remindExpiringHouseholdInvites(env: DailyCronEnv): Promise<void> {
+  const now = new Date();
+  const windowEnd = new Date(now.getTime() + INVITE_REMINDER_WINDOW_H * 3_600_000);
+
+  let rows: Array<{
+    id: string;
+    invited_email: string;
+    invited_by: string;
+    expires_at: string;
+    owner_name: string | null;
+    owner_email: string | null;
+  }>;
+  try {
+    const res = await env.DB_CORE
+      .prepare(
+        `SELECT hi.id, hi.invited_email, hi.invited_by, hi.expires_at,
+                p.full_name AS owner_name, p.email AS owner_email
+         FROM household_invitations hi
+         JOIN profiles p ON p.id = hi.invited_by
+         WHERE hi.accepted_at IS NULL
+           AND hi.reminder_sent_at IS NULL
+           AND hi.expires_at > ?
+           AND hi.expires_at <= ?
+         LIMIT 200`,
+      )
+      .bind(now.toISOString(), windowEnd.toISOString())
+      .all<{
+        id: string;
+        invited_email: string;
+        invited_by: string;
+        expires_at: string;
+        owner_name: string | null;
+        owner_email: string | null;
+      }>();
+    rows = res.results ?? [];
+  } catch (err) {
+    log.error("invite_reminder_scan_failed", { err });
+    return;
+  }
+
+  let sent = 0;
+  for (const row of rows) {
+    try {
+      const rawToken = crypto.randomUUID().replace(/-/g, "");
+      const tokenHash = await sha256Hex(rawToken);
+      const ownerLabel = (row.owner_name || row.owner_email || "Your partner").trim();
+
+      await env.EMAIL_QUEUE.send({
+        type:      "household_invite_reminder",
+        email:     row.invited_email,
+        ownerName: ownerLabel,
+        token:     rawToken,
+        expiresAt: row.expires_at,
+      });
+
+      await env.DB_CORE
+        .prepare(
+          `UPDATE household_invitations
+           SET token = ?, reminder_sent_at = ?
+           WHERE id = ? AND accepted_at IS NULL`,
+        )
+        .bind(tokenHash, now.toISOString(), row.id)
+        .run();
+
+      trackEvent(env, "household.invite_reminder_sent", { owner_id: row.invited_by });
+      sent++;
+    } catch (err) {
+      log.error("invite_reminder_failed", { inviteId: row.id, err });
+    }
+  }
+  if (sent > 0) log.info("invite_reminders_sent", { count: sent });
 }
 
 // ── Notifications retention ─────────────────────────────────────────────────

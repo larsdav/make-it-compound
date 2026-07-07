@@ -12,8 +12,7 @@
  *   • direct `daily_summary_enabled` pref check (migration 0110)
  *   • a `system`-type notification row with metadata.subtype = "daily_safe_to_spend"
  *   • deterministic id (user|day) + INSERT OR IGNORE for idempotency
- *   • push only on the first insert; deliverNotification quiet-hours-gates it
- *     (22:00–07:00 local) so the "morning" push never lands overnight.
+ *   • push only on the first insert, via deliverNotification.
  *
  * Skipped when the user has no month activity yet (no income and no spend) —
  * a Safe-to-Spend figure built from zero data is noise, and a hollow daily

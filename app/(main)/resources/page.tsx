@@ -169,6 +169,17 @@ const individualResources: Resource[] = [
     icon: Icon.dollar,
   },
   {
+    title: "Compound Interest Calculator",
+    desc: "Project your money's growth with monthly contributions, any rate, up to 60 years — and find the crossover year where compounding starts out-earning your deposits.",
+    format: "Interactive Calculator",
+    tag: "Investing",
+    tagVariant: "green",
+    href: "/resources/compound-interest-calculator",
+    ctaLabel: "Use the calculator",
+    coachUse: "Coaches: the fastest way to show a hesitant client why starting this year beats starting perfect.",
+    icon: Icon.trending,
+  },
+  {
     title: "Investment Starter Guide",
     desc: "A step-by-step guide to opening your first investment account, choosing index funds, and setting up automatic contributions.",
     format: "PDF",
@@ -248,6 +259,35 @@ export default function Resources() {
         headline="Free Tools for Coaches and Their Clients"
         subtitle="Practice templates, client handouts, calculators, and guides — built for financial coaches running real practices, and for anyone trying to take control of their own money."
       />
+
+      {/* ── Featured lead magnet (email-gated — growth WS-11) ── */}
+      <section className="py-12 lg:py-16 bg-white">
+        <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="bg-brand-cream rounded-3xl p-8 lg:p-12 lg:flex lg:items-center lg:gap-10">
+            <div className="lg:flex-1 mb-6 lg:mb-0">
+              <p className="text-xs font-bold uppercase tracking-widest text-gold-deep mb-2">
+                Free download
+              </p>
+              <h2 className="text-2xl lg:text-3xl font-bold text-brand-black mb-3">
+                The Family Budget Starter Kit
+              </h2>
+              <p className="text-sm text-gray-600 leading-relaxed">
+                A ready-to-use spreadsheet with a monthly budget, category tracker, and a
+                simple savings plan — the fastest way to get a household budget on paper
+                this week. Tell us where to send it and it&apos;s yours.
+              </p>
+            </div>
+            <div className="lg:w-96 shrink-0">
+              <NewsletterSignup
+                variant="bare"
+                source="starter-kit"
+                resource="family-budget-starter-kit"
+                buttonLabel="Send me the kit"
+              />
+            </div>
+          </div>
+        </div>
+      </section>
 
       <ResourceTabs
         coachesContent={<CoachesPanel />}

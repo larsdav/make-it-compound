@@ -33,6 +33,7 @@ import { runMeetingCadenceCron } from "./cron/meeting-cadence";
 import { runStaleItemDetector } from "./cron/stale-items";
 import { runDormantAccountSweep, type DormantAccountsEnv } from "./cron/dormant-accounts";
 import { runWeeklyScoreCron } from "./cron/weekly-score";
+import { runNetWorthMilestonesCron } from "./cron/net-worth-milestones";
 import { runNudgeCron } from "./cron/nudge";
 import { runWinsCron } from "./cron/wins";
 import { runWeeklyDigestCron } from "./cron/weekly-digest";
@@ -51,6 +52,7 @@ import { writeMetric } from "@/lib/analytics/metric";
 import { suppressOutboundMessaging } from "@/lib/prod-guard";
 import { resendPlanLimit, EMAIL_PLAN_STOP_FRACTION } from "@/lib/email/plan-limit";
 import { sendViaCloudflare, isCfRecipientSuppressed } from "@/lib/email/cloudflare-send";
+import { getEmailSuppression } from "@/lib/email/bounce-suppression";
 
 const log = logger.child({ module: "queue-consumer" });
 
@@ -193,6 +195,15 @@ type EmailQueueMessage =
   // these only explain what happened.
   | { type: "household_owner_cancelled"; userId: string; ownerName: string }
   | { type: "household_access_restored"; userId: string; ownerName: string }
+  // Household-invite expiry reminder (daily cron, growth WS-7). Carries the
+  // invitee's email (they have no account → no userId) + the ROTATED raw
+  // token — the DB keeps only the hash, so the reminder mints a fresh link
+  // that supersedes the original email's.
+  | { type: "household_invite_reminder"; email: string; ownerName: string; token: string; expiresAt: string }
+  // Onboarding-abandonment nudge (daily cron, growth WS-5) — setup started
+  // but incomplete 24–48h later. Transactional; CTA = /app (the middleware
+  // onboarding gate resumes the wizard from there).
+  | { type: "onboarding_nudge"; userId: string; firstName: string }
   // Annual-renewal reminder (Terms §10b ARL compliance) — transactional, no
   // unsubscribe header by design.
   | { type: "renewal_reminder"; userId: string; firstName: string; renewsAt: string; amountUsd: number }
@@ -375,6 +386,9 @@ const consumerWorker = {
         } else if (dayOfWeek === 1) {                  // Monday
           jobs.push(runStaleItemDetector(env));
           jobs.push(runWeeklyScoreCron(env));
+          // Off-screen net-worth ladder crossings (WS-4) — bell + push,
+          // once-ever per rung; the dashboard banner stays the on-screen half.
+          jobs.push(runNetWorthMilestonesCron(env as unknown as import("@/lib/db/env").CompoundEnv));
           // Dormant broken-connection sweep (needs_reauth > 90d on active subs).
           // Detect-only unless PLAID_DORMANT_PRUNE_ENABLED='true'; the revoke
           // stays admin-confirmed via /admin/orphaned-items.
@@ -987,6 +1001,21 @@ async function sendQueuedEmail(msg: EmailQueueMessage, env: ConsumerEnv): Promis
   // as Resend spend. Transactional mail (renewal_reminder, bank/coach/household
   // lifecycle notices) is exempt — it's required and low-volume. Best-effort:
   // a KV failure must never block a send (fail-open).
+  // Bounce/complaint suppression (fed by the Resend webhook via KV,
+  // lib/email/bounce-suppression.ts). A hard-bounced or complaining address
+  // gets NO more deferrable digest mail on EITHER provider — repeated sends
+  // to known-bad addresses is pure reputation damage. Transactional
+  // lifecycle mail on this queue is exempt (required + low-volume). Fails
+  // open: a KV error never blocks a send.
+  if (MARKETING_TYPES.has(msg.type)) {
+    const suppression = await getEmailSuppression(env.KV_CACHE, recipient);
+    if (suppression) {
+      log.warn("email_bounce_suppressed_skip", { type: msg.type, kind: suppression.kind });
+      writeMetric(env, "email.bounce_suppressed", { label1: msg.type, label2: suppression.kind });
+      return;
+    }
+  }
+
   if (MARKETING_TYPES.has(msg.type)) {
     const day = new Date().toISOString().slice(0, 10);
     const capKey = `email_daily:${recipient}:${day}`;
@@ -1056,6 +1085,7 @@ async function sendQueuedEmail(msg: EmailQueueMessage, env: ConsumerEnv): Promis
         .put(marker, "1", { expirationTtl: 60 * 60 * 48 })
         .catch((err) => log.warn("email_cf_marker_write_failed", { err }));
       writeMetric(env, "email.sent", { label1: msg.type, label2: "cloudflare" });
+      bumpSoftKvCounter(env, `email_cf_sent:${new Date().toISOString().slice(0, 7)}`, 60 * 60 * 24 * 45);
       bumpDailyMarketingCounter(env, recipient);
       return;
     } catch (err) {
@@ -1066,6 +1096,7 @@ async function sendQueuedEmail(msg: EmailQueueMessage, env: ConsumerEnv): Promis
       }
       log.warn("email_cf_send_failed_falling_back", { err, type: msg.type });
       writeMetric(env, "email.cf_send_failed", { label1: msg.type });
+      bumpSoftKvCounter(env, `email_cf_failed:${new Date().toISOString().slice(0, 10)}`, 60 * 60 * 24 * 3);
       // Falling back onto the Resend plan — re-apply the gate we skipped.
       if (await emailPlanLimitReached(env)) {
         log.warn("email_plan_limit_skip", { type: msg.type });
@@ -1139,11 +1170,21 @@ const MARKETING_DAILY_CAP = 3;
  */
 function bumpDailyMarketingCounter(env: ConsumerEnv, recipient: string): void {
   const day = new Date().toISOString().slice(0, 10);
-  const capKey = `email_daily:${recipient}:${day}`;
+  bumpSoftKvCounter(env, `email_daily:${recipient}:${day}`, 60 * 60 * 48);
+}
+
+/**
+ * Increment a KV counter key. Non-atomic read-modify-write (KV has no INCR)
+ * — a lost race under-counts by one, fine for soft caps and cost-alert
+ * tripwires, never for billing. Fire-and-forget; never throws. Also feeds
+ * the Cloudflare-email usage/failure counters the cost-alert cron reads
+ * (`email_cf_sent:<YYYY-MM>`, `email_cf_failed:<YYYY-MM-DD>`).
+ */
+function bumpSoftKvCounter(env: ConsumerEnv, key: string, ttlSeconds: number): void {
   void (async () => {
-    const sent = Number((await env.KV_CACHE.get(capKey)) ?? "0");
-    await env.KV_CACHE.put(capKey, String(sent + 1), { expirationTtl: 60 * 60 * 48 });
-  })().catch((err) => log.warn("email_daily_counter_bump_failed", { err }));
+    const current = Number((await env.KV_CACHE.get(key)) ?? "0");
+    await env.KV_CACHE.put(key, String(current + 1), { expirationTtl: ttlSeconds });
+  })().catch((err) => log.warn("kv_counter_bump_failed", { err, key }));
 }
 
 async function lookupUserEmail(env: ConsumerEnv, userId: string): Promise<string | null> {
@@ -1311,6 +1352,7 @@ ${footerHtml}
   </td></tr>
   <tr><td>
     <p style="margin:0;font-size:14px;color:#5B7567;line-height:1.65">Small wins compound. Keep it going — we'll be watching for your next one.</p>
+    <p style="margin:10px 0 0;font-size:13px;color:#5B7567;line-height:1.6">Proud of this one? <a href="${siteUrl}/app/share-your-story" style="color:#0E5A41;font-weight:600">Share your story</a> — with your OK, it could land on our homepage.</p>
   </td></tr>
 </table>`,
           unsubFooter(msg.unsubToken, "wins", siteUrl),
@@ -1482,24 +1524,48 @@ ${footerHtml}
       return {
         subject: `Your Compound trial ends ${dateStr}`,
         html: wrap(
-          `<p style="margin:0 0 16px;font-size:15px;color:#5B7567;line-height:1.6">Your free trial ends on <strong>${escapeHtml(dateStr)}</strong>. Your card on file will be charged then to keep your budget and connected accounts active — no action needed. If you'd rather not continue, you can cancel anytime before that date.</p>`
-          + `<div style="text-align:center">${btn(`${siteUrl}/app/settings/billing`, "Manage subscription")}</div>`,
+          `<p style="margin:0 0 16px;font-size:15px;color:#5B7567;line-height:1.6">Your free trial ends on <strong>${escapeHtml(dateStr)}</strong>. Subscribe before then to keep your budget and connected accounts active — everything you've set up is saved either way.</p>`
+          + `<div style="text-align:center">${btn(`${siteUrl}/app/settings/billing`, "Choose your plan")}</div>`,
         ),
       };
     }
     case "trial_email": {
-      // Card-required trial (2026-06-24): the card is already on file, so these
-      // are "you'll be charged unless you cancel" reminders, not "pick a plan".
+      // Card-FREE local trial (2026-07-07): no card on file, nothing charges
+      // automatically — these are "choose a plan to keep access" nudges, and
+      // day 7 confirms the trial ended with the setup saved.
       const ctaUrl = `${siteUrl}/app/settings/billing`;
-      const ctaLabel = "Manage subscription";
+      const ctaLabel = msg.stage === "day_7" ? "Choose your plan" : "Keep my access";
       const body = msg.stage === "day_4"
-        ? `Three days left in your free trial — your card will be charged when it ends unless you cancel before then.`
+        ? `Three days left in your free trial. Subscribe before it ends to keep your budget and connected accounts active — no interruption, no starting over.`
         : msg.stage === "day_6"
-        ? `Your trial ends tomorrow — you'll be charged then unless you cancel. Cancel anytime from your billing settings.`
-        : `Your trial has ended. If you didn't cancel, you're all set as a member — manage your subscription anytime.`;
+        ? `Your free trial ends tomorrow. Subscribe today to keep your access — your budget and accounts are set up and ready to keep working for you.`
+        : `Your free trial has ended, but everything you set up is saved. Choose a plan to pick up right where you left off.`;
       return {
         subject: msg.subject,
         html: wrap(`<p>Hey ${escapeHtml(msg.firstName)},</p><p>${body}</p><p><a href="${ctaUrl}" style="display:inline-block;padding:12px 20px;background:#0E5A41;color:#fff;text-decoration:none;border-radius:12px;font-weight:600">${ctaLabel}</a></p>`),
+      };
+    }
+    case "onboarding_nudge":
+      return {
+        subject: "Your budget is almost ready",
+        html: wrap(
+          `<p>Hey ${escapeHtml(msg.firstName)},</p>`
+          + `<p style="margin:0 0 16px;font-size:15px;color:#5B7567;line-height:1.6">You started setting up your budget but didn't quite finish — everything you entered is saved, and you're only a few minutes from a working plan for your money.</p>`
+          + `<div style="text-align:center">${btn(`${siteUrl}/app`, "Pick up where you left off")}</div>`,
+        ),
+      };
+    case "household_invite_reminder": {
+      const expiresStr = new Date(msg.expiresAt).toLocaleDateString("en-US", {
+        weekday: "long", month: "long", day: "numeric", timeZone: "UTC",
+      });
+      const inviteUrl = `${siteUrl}/signup?household_invite=${msg.token}`;
+      return {
+        subject: `Reminder: ${msg.ownerName} invited you to their household on Compound`,
+        html: wrap(
+          `<p style="margin:0 0 16px;font-size:15px;color:#5B7567;line-height:1.6">${escapeHtml(msg.ownerName)} invited you to share their household on Compound — one budget, both of you on the same financial page. The invitation expires <strong>${escapeHtml(expiresStr)}</strong>.</p>`
+          + `<div style="text-align:center">${btn(inviteUrl, "Accept invitation →")}</div>`
+          + `<p style="margin:20px 0 0;font-size:12px;color:#A8B5AF;text-align:center;line-height:1.6">This fresh link replaces the one in the original email. If you weren't expecting this, you can safely ignore it — the invitation simply expires.</p>`,
+        ),
       };
     }
     default: {
@@ -1646,8 +1712,8 @@ async function handleInternalPush(request: Request, env: ConsumerEnv, ctx: Execu
   // worker, which already called us inside its own waitUntil. Best-effort: a
   // VAPID misconfig or push outage must never fail the notify() write.
   // Web Push fan-out to CLOSED tabs (the DO broadcast above reached open ones).
-  // Shared helper applies the VAPID + quiet-hours gating; runs in waitUntil so
-  // the crypto + push round-trips never delay the 200 back to the main worker.
+  // Shared helper applies the VAPID gating; runs in waitUntil so the crypto +
+  // push round-trips never delay the 200 back to the main worker.
   if (body.notification) {
     const n = body.notification;
     const userId = body.userId;

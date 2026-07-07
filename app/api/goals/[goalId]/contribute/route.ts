@@ -17,6 +17,7 @@ import { unauthorized, notFound, badRequest } from "@/lib/api-error";
 import { auditAction } from "@/lib/audit";
 import { contributionSchema } from "@/schemas/domain/goals";
 import { getHouseholdKey, sharedResourceWhere } from "@/lib/household";
+import { celebrateGoalProgress } from "@/lib/celebrations";
 
 export async function POST(
   req:  NextRequest,
@@ -88,6 +89,16 @@ export async function POST(
     resourceId:   goalId,
     success:      true,
     metadata:     { contribution_id: contribId, amount, completed },
+  });
+
+  // Server-side celebration (WS-4): completion/halfway bell + push — the
+  // client confetti only fires if someone's looking at the screen.
+  void celebrateGoalProgress(env, {
+    goalId,
+    userId:      user.id,
+    prevCents:   goal.current_amount_cents,
+    newCents:    newTotal,
+    targetCents: goal.target_amount_cents,
   });
 
   return NextResponse.json({

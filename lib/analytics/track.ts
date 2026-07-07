@@ -63,6 +63,9 @@ export type CompoundEvent =
   | "health_score_viewed"
   | "win_banner_dismissed"
   | "insight_dismissed"
+  // Member story submitted for homepage social proof (growth WS-11) — fired
+  // by both the Server Action and the REST mirror.
+  | "testimonial_submitted"
   // Billing
   | "trial_started"
   | "subscription_started"
@@ -80,6 +83,10 @@ export type CompoundEvent =
   | "magic_link_sent"
   | "login_completed"
   | "logout"
+  // First-touch marketing attribution, stamped once at first profile creation
+  // (lib/auth/post-login.ts). Metadata = sanitized source/medium/campaign +
+  // referrer HOST + the self-reported hdyhau answer — never a full URL.
+  | "signup_attributed"
   // Reports / email
   | "report_viewed"
   | "nudge_email_opened"
@@ -110,6 +117,7 @@ export type MethodAwareEvent =
   | "onboarding.method_selected"
   | "onboarding.step_completed"
   | "onboarding.abandoned"
+  | "onboarding.nudge_sent"
   | "onboarding.completed"
   // Method change + restore (Sprint 5)
   | "method.changed"
@@ -120,6 +128,7 @@ export type MethodAwareEvent =
   | "household.invite_sent"
   | "household.invite_accepted"
   | "household.invite_expired"
+  | "household.invite_reminder_sent"
   | "household.partner_removed"
   | "household.partner_left"
   // Coach-client

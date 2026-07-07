@@ -26,9 +26,24 @@ export const subscribeRequestSchema = z.object({
   // closed in production when the secret is configured. Length-capped to a
   // sane ceiling — real tokens are ~500-1500 chars.
   captchaToken: z.string().min(1).max(4000).optional(),
+  // Email-gated lead magnet to deliver after capture (growth WS-11). Allowlist
+  // — the route maps the slug to a file and emails the link.
+  resource:     z.enum(["family-budget-starter-kit"]).optional(),
 });
 
 export type SubscribeRequest = z.infer<typeof subscribeRequestSchema>;
+
+// ── POST /api/testimonials (share your story — growth WS-11) ─────────────────
+
+export const testimonialSubmitSchema = z.object({
+  quote:        z.string().trim().min(20, "Tell us a little more — at least 20 characters.").max(400),
+  displayName:  z.string().trim().min(2).max(60),
+  /** Optional context line shown under the name, e.g. "Paid off $8k of debt". */
+  contextLabel: z.string().trim().max(80).optional(),
+  // The form's consent checkbox — must be literally true (publication consent).
+  consent:      z.literal(true),
+});
+export type TestimonialSubmit = z.infer<typeof testimonialSubmitSchema>;
 
 export const subscribeResponseSchema = z.object({
   success: z.literal(true),

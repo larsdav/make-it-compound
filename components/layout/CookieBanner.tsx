@@ -3,8 +3,7 @@
 import { useSyncExternalStore } from "react";
 import Link from "next/link";
 import Button from "@/components/ui/Button";
-
-const CONSENT_KEY = "mic-cookie-consent";
+import { CONSENT_KEY, hasCookieConsent } from "@/lib/cookie-consent";
 
 // Subscribe to localStorage's `storage` event so cross-tab consent changes
 // propagate. The server snapshot is always "consented" so the banner does
@@ -14,7 +13,7 @@ function subscribe(cb: () => void): () => void {
   window.addEventListener("storage", cb);
   return () => window.removeEventListener("storage", cb);
 }
-const getSnapshot       = () => localStorage.getItem(CONSENT_KEY) === "1";
+const getSnapshot       = () => hasCookieConsent();
 const getServerSnapshot = () => true;
 
 export default function CookieBanner() {

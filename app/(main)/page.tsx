@@ -299,37 +299,43 @@ function HowItWorksSection() {
 }
 
 // ── 5. Testimonials ──────────────────────────────────────────────────────────
-// Gated by NEXT_PUBLIC_SHOW_TESTIMONIALS=true. Replace TESTIMONIALS with real
-// quotes before enabling — the placeholder data below must never go live.
+// Gated by NEXT_PUBLIC_SHOW_TESTIMONIALS=true (master flag). Real quotes come
+// from D1 (growth WS-11): members submit at /app/share-your-story (linked from
+// the Win-of-the-Week email), the admin approves at /admin/testimonials, and
+// the section renders once there are 3+ approved — never placeholder copy.
 
-interface Testimonial {
-  quote:    string;
-  name:     string;
-  title:    string;
-  location: string;
-}
+async function TestimonialsSection() {
+  let rows: Array<{ quote: string; display_name: string; context_label: string | null }> = [];
+  try {
+    const { getEnvAsync } = await import("@/lib/cf-context");
+    const env = await getEnvAsync();
+    const res = await env.DB_CORE
+      .prepare(
+        `SELECT quote, display_name, context_label FROM testimonials
+         WHERE status = 'approved' ORDER BY reviewed_at DESC LIMIT 6`,
+      )
+      .all<{ quote: string; display_name: string; context_label: string | null }>();
+    rows = res.results ?? [];
+  } catch {
+    // Build-time render / D1 blip — social proof is additive, never a 500.
+  }
+  if (rows.length < 3) return null;
 
-const TESTIMONIALS: Testimonial[] = [
-  // Replace with real coach quotes before setting NEXT_PUBLIC_SHOW_TESTIMONIALS=true
-];
-
-function TestimonialsSection() {
-  if (TESTIMONIALS.length === 0) return null;
   return (
     <section className="py-20 lg:py-28 bg-white">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <SectionHeading
-          eyebrow="Coaches on Compound"
-          title="What Coaches Are Saying"
+          eyebrow="Members on Compound"
+          title="What People Are Saying"
           goldAccent
         />
         <div className="mt-14 grid grid-cols-1 md:grid-cols-3 gap-6">
-          {TESTIMONIALS.map(({ quote, name, title, location }) => (
-            <Card key={name} className="p-7 flex flex-col gap-5">
+          {rows.map(({ quote, display_name, context_label }) => (
+            <Card key={display_name + quote.slice(0, 24)} className="p-7 flex flex-col gap-5">
               <p className="text-gray-700 leading-relaxed flex-1">&ldquo;{quote}&rdquo;</p>
               <div>
-                <p className="font-semibold text-brand-black text-sm">{name}</p>
-                <p className="text-xs text-gray-500">{title} · {location}</p>
+                <p className="font-semibold text-brand-black text-sm">{display_name}</p>
+                <p className="text-xs text-gray-500">{context_label ?? "Compound member"}</p>
               </div>
             </Card>
           ))}
@@ -547,7 +553,7 @@ function IndividualsSection() {
             </Heading>
             <p className="text-sm text-gray-500 leading-relaxed max-w-xl">
               Compound is a serious budgeting app on its own. Start a {TRIAL_DAYS}-day free
-              trial — card required, no charge until it ends, no coach required.
+              trial — no card required, no coach required.
             </p>
           </div>
           <div className="shrink-0">

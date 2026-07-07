@@ -12,12 +12,14 @@ import {
 } from "@/app/(main)/_home/pricing-constants";
 
 /**
- * Card-required trial / reactivation checkout. Offers BOTH tiers — Base and
- * Plus — so a new user can start a Plus trial here (the in-app UpgradeToPlus
- * paywall is the OTHER entry point, for a base user hitting a Plus feature).
- * Posts { plan, tier } to /api/billing/checkout → provider-hosted checkout.
- * Display prices come from the shared pricing-constants (single source of
- * truth, mirrored to the Paddle products).
+ * Subscribe / reactivation checkout (charges immediately — Paddle Prices
+ * carry no trial since 2026-07-07; the 14-day free trial is card-free and
+ * local, so users typically land here when it ends). Offers BOTH tiers —
+ * Base and Plus — so a user can subscribe to Plus directly (the in-app
+ * UpgradeToPlus paywall is the OTHER entry point, for a base user hitting a
+ * Plus feature). Posts { plan, tier } to /api/billing/checkout →
+ * provider-hosted checkout. Display prices come from the shared
+ * pricing-constants (single source of truth, mirrored to the Paddle products).
  */
 type Tier = "base" | "plus";
 type Plan = "monthly" | "annual";

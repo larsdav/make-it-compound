@@ -3,6 +3,9 @@
 
 export { dbSaveOnboardingAnswers } from "./onboarding";
 
+export { dbSubmitTestimonial } from "./testimonials";
+export type { SubmitTestimonialResult } from "./testimonials";
+
 export {
   PLANNED_EVENT_CAP,
   plannedEventCreateSchema,

@@ -8,6 +8,12 @@ import { redeemInvitation } from "@/lib/coach/invitations";
 import { redeemHouseholdInvitation } from "@/lib/household";
 import { getEnvAsync } from "@/lib/cf-context";
 import { track } from "@/lib/analytics/track";
+import {
+  ATTRIBUTION_COOKIE,
+  HDYHAU_COOKIE,
+  parseAttributionCookie,
+  isHdyhauValue,
+} from "@/lib/attribution";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "auth.post-login" });
@@ -51,6 +57,7 @@ export async function completePostAuth(
     // because active_sessions has a FK → profiles(id). On first sign-in the
     // profile row must exist before we insert into active_sessions or D1
     // will reject the insert with a FK constraint error.
+    let profileCreated = false;
     try {
       const env = await getEnvAsync();
       // Profile row + free-trial subscription. Shared with the mobile boot
@@ -58,7 +65,7 @@ export async function completePostAuth(
       // can't drift between the two transports. seedDefaultsOnCreate:false —
       // web seeds defaults on EVERY login further down (re-seeds undismissed
       // defaults), so letting the helper also seed would double-seed.
-      await ensureUserBootstrap(env, { id: user.id, email: user.email ?? null }, { seedDefaultsOnCreate: false });
+      ({ profileCreated } = await ensureUserBootstrap(env, { id: user.id, email: user.email ?? null }, { seedDefaultsOnCreate: false }));
 
       // Backfill / refresh the denormalized email (migration 0073) for any
       // existing row whose stored email is missing or stale. Cheap idempotent
@@ -257,6 +264,55 @@ export async function completePostAuth(
       }
     } catch (err) {
       log.error("household_invite_redemption_failed", { userId: user.id, err });
+    }
+
+    // Signup attribution (growth plan WS-1) — one-shot stamp on FIRST profile
+    // creation only. `mic_attrib` is written client-side at the visitor's
+    // first marketing touch (AttributionCapture); `mic_signup_hdyhau` by the
+    // signup actions. Both best-effort: a magic link opened in a different
+    // browser simply yields no row. Cookies are cleared once consumed so a
+    // later signup on a shared browser can't inherit them.
+    try {
+      if (profileCreated) {
+        const cookieStore = await cookies();
+        const attrib = parseAttributionCookie(cookieStore.get(ATTRIBUTION_COOKIE)?.value);
+        const rawHdyhau = cookieStore.get(HDYHAU_COOKIE)?.value;
+        const hdyhau = rawHdyhau && isHdyhauValue(rawHdyhau) ? rawHdyhau : null;
+        if (attrib || hdyhau) {
+          const env = await getEnvAsync();
+          await env.DB_CORE
+            .prepare(
+              "INSERT OR IGNORE INTO signup_attribution " +
+              "(user_id, utm_source, utm_medium, utm_campaign, referrer_host, landing_path, hdyhau, first_touch_at) " +
+              "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            )
+            .bind(
+              user.id,
+              attrib?.source ?? null,
+              attrib?.medium ?? null,
+              attrib?.campaign ?? null,
+              attrib?.referrerHost ?? null,
+              attrib?.landingPath ?? null,
+              hdyhau,
+              attrib?.firstTouchAt ?? null,
+            )
+            .run();
+          track(env, "signup_attributed", {
+            userId: user.id,
+            metadata: {
+              ...(attrib?.source       ? { source:   attrib.source }       : {}),
+              ...(attrib?.medium       ? { medium:   attrib.medium }       : {}),
+              ...(attrib?.campaign     ? { campaign: attrib.campaign }     : {}),
+              ...(attrib?.referrerHost ? { referrer: attrib.referrerHost } : {}),
+              ...(hdyhau               ? { hdyhau }                        : {}),
+            },
+          });
+          if (attrib)    cookieStore.set(ATTRIBUTION_COOKIE, "", { path: "/", maxAge: 0 });
+          if (rawHdyhau) cookieStore.set(HDYHAU_COOKIE,      "", { path: "/", maxAge: 0 });
+        }
+      }
+    } catch (err) {
+      log.error("signup_attribution_stamp_failed", { userId: user.id, err });
     }
   }
 

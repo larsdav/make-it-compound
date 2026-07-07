@@ -1,8 +1,9 @@
 /**
  * Subscription helpers — server-side only.
  *
- *   • getSubscription(userId)    — D1 read of the current row (null until the
- *     user starts a card-required Paddle trial; the webhook creates the row).
+ *   • getSubscription(userId)    — D1 read of the current row.
+ *   • ensureSubscription(env, userId) — local card-free trial bootstrap
+ *     (restored 2026-07-07): creates the TRIAL_DAYS trialing row when absent.
  *   • gateForApp(subscription)   — pure function (re-exported from
  *     schemas/domain/subscription).
  *
@@ -15,6 +16,7 @@ import { createSession } from "@/lib/db";
 
 export { gateForApp, isPathAlwaysAllowed } from "@/schemas/domain/subscription";
 export type { GateDecision } from "@/schemas/domain/subscription";
+import { TRIAL_DAYS } from "@/schemas/domain/subscription";
 
 export interface Subscription {
   id: string;
@@ -262,12 +264,48 @@ const SELECT_COLS =
   "trial_ends_at, current_period_ends_at, cancelled_at, " +
   "cancel_at_period_end, cancel_at, created_at, updated_at";
 
-// The local card-free `ensureSubscription` trial bootstrap was REMOVED
-// 2026-06-24: the consumer trial is now a CARD-REQUIRED Paddle trial. A new
-// user has NO subscriptions row until the trial's first webhook lands; the
-// webhook is the single writer of the row (see app/api/webhooks/paddle). A
-// no-sub user is blocked by gateForApp and routed to /app/settings/billing to
-// start the card-required trial (card before onboarding).
+/**
+ * Local card-free trial bootstrap (RESTORED 2026-07-07; removed 2026-06-24
+ * during the card-required era). Creates the TRIAL_DAYS free-trial
+ * `subscriptions` row for a user who has none — no card, no Paddle: the row
+ * lives entirely in D1 (plan 'free_trial', no billing refs). Paddle Prices
+ * carry NO trial anymore, so the first checkout charges immediately and its
+ * webhook overwrites this row via ON CONFLICT(user_id) — the webhook stays
+ * the single writer of every PAID state; this helper only ever creates the
+ * pre-checkout trial row. Expiry is enforced by gateForApp (authoritative,
+ * request-time) plus the day-7 trial-email cron flip to `cancelled` (its
+ * `billing_subscription_ref IS NULL` guard keeps it off Paddle-owned rows).
+ *
+ * INSERT OR IGNORE on the user_id unique index → idempotent, safe on every
+ * login/boot; an existing row of ANY status is never touched, so a cancelled
+ * or expired user can't re-trial. Returns true only when THIS call created
+ * the row (callers fire `trial_started` on that signal). Busts the gate
+ * cache on creation so a user sitting at a cached billing-wall deny isn't
+ * stuck behind the 60s gate TTL.
+ */
+export async function ensureSubscription(
+  env: {
+    DB_CORE:   import("@cloudflare/workers-types").D1Database;
+    KV_CACHE?: KVNamespace;
+  },
+  userId: string,
+): Promise<boolean> {
+  const now = new Date();
+  const trialEnds = new Date(now.getTime() + TRIAL_DAYS * 86_400_000);
+  const result = await env.DB_CORE
+    .prepare(
+      `INSERT OR IGNORE INTO subscriptions
+         (id, user_id, plan, status, trial_ends_at, created_at, updated_at)
+       VALUES (?, ?, 'free_trial', 'trialing', ?, ?, ?)`,
+    )
+    .bind(crypto.randomUUID(), userId, trialEnds.toISOString(), now.toISOString(), now.toISOString())
+    .run();
+  const created = ((result.meta as { changes?: number } | undefined)?.changes ?? 0) > 0;
+  if (created && env.KV_CACHE) {
+    await invalidateGateCache(env.KV_CACHE, userId).catch(() => {});
+  }
+  return created;
+}
 
 export async function getSubscription(userId: string): Promise<Subscription | null> {
   const env = await getEnvAsync();

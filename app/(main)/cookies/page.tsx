@@ -10,7 +10,7 @@ export const metadata: Metadata = {
     "How Make It Compound uses cookies and similar technologies on its website.",
 };
 
-const LAST_UPDATED = "June 9, 2026";
+const LAST_UPDATED = "July 7, 2026";
 const CONTACT_EMAIL = "hello@makeitcompound.com";
 
 const cookieRows = [
@@ -31,6 +31,20 @@ const cookieRows = [
     provider: "Make It Compound",
     purpose: "Signed step-up verification marker gating sensitive account actions — strictly necessary",
     duration: "Short-lived",
+  },
+  {
+    name: "mic_attrib",
+    provider: "Make It Compound",
+    purpose:
+      "First-party attribution — remembers which marketing link or referring site first brought you here (campaign tags, referrer domain, landing page). Set only after you accept the cookie banner. No personal information; never shared with third parties",
+    duration: "90 days",
+  },
+  {
+    name: "mic_signup_hdyhau",
+    provider: "Make It Compound",
+    purpose:
+      "Holds your optional “how did you hear about us” answer from the signup form until your account is confirmed",
+    duration: "7 days",
   },
   {
     name: "__cf_bm",
@@ -122,12 +136,26 @@ export default function Cookies() {
               without affecting site functionality.
             </p>
 
-            <h3>Analytics Cookies</h3>
+            <h3>Analytics &amp; Attribution Cookies</h3>
             <p>
-              We do <strong>not</strong> currently set any analytics or advertising
+              We do <strong>not</strong> set any advertising or cross-site tracking
               cookies. Site traffic measurement uses Cloudflare Web Analytics, which
               is cookieless (see Section 5), and product analytics inside the app is
               collected server-side without cookies.
+            </p>
+            <p>
+              We set one first-party attribution cookie (<code>mic_attrib</code>)
+              that remembers which marketing link or referring website first brought
+              you to us — for example a campaign tag on the link you clicked, or the
+              domain of the site that linked here. It contains no personal
+              information, does not track you across other sites, and is never
+              shared with anyone; we use it only to learn which of our marketing
+              efforts work. This cookie is <strong>not set until you choose
+              &ldquo;Accept&rdquo; on our cookie banner</strong>. If you choose to
+              answer the optional &ldquo;how did you
+              hear about us&rdquo; question when signing up, that answer is held
+              briefly in a second cookie (<code>mic_signup_hdyhau</code>) until your
+              account is confirmed.
             </p>
 
             <h3>Third-Party Cookies</h3>
@@ -251,9 +279,13 @@ export default function Cookies() {
               access the Site from the EU, UK, Switzerland, or another
               jurisdiction that requires prior consent for non-essential
               cookies (for example, ePrivacy Directive countries), the
-              analytics and embedded-vendor cookies described in the table
+              embedded-vendor cookies described in the table
               above are <strong>not</strong> set until you choose to interact
               with the corresponding tool (e.g., load the Calendly widget).
+              The first-party attribution cookie (<code>mic_attrib</code>) is
+              not set until you accept our cookie banner, stores no personal
+              data and no cross-site identifiers, and can be blocked or
+              deleted at any time.
               You may control or block any cookie
               using the browser instructions in Section 4. If you have a
               specific request to confirm or remove cookies set by your visit,

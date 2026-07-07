@@ -36,6 +36,7 @@ export interface NotificationPrefs {
   budgetAlertThresholdPct:   number;
   weeklyDigestEnabled:       boolean;
   dailySummaryEnabled:       boolean;
+  milestonesEnabled:         boolean;
 }
 
 interface Props {
@@ -62,8 +63,9 @@ const SECTIONS: Section[] = [
   {
     title: "Coaching & Summaries",
     toggles: [
-      { key: "dailySummaryEnabled",       label: "Daily Safe-to-Spend (In-App + Push)", description: "A morning heads-up with what's safe to spend today. Pauses overnight and on days with no activity." },
+      { key: "dailySummaryEnabled",       label: "Daily Safe-to-Spend (In-App + Push)", description: "A morning heads-up with what's safe to spend today. Skips days with no activity." },
       { key: "weeklyDigestEnabled",       label: "Weekly Digest (In-App + Push)", description: "Sunday recap of your week with money — spend vs last week, top category, budget health, and your win." },
+      { key: "milestonesEnabled",         label: "Milestones & Celebrations (In-App + Push)", description: "The moments worth celebrating — a goal completed or halfway there, a debt paid off, a net-worth milestone crossed." },
       { key: "emailWinsEnabled",          label: "Weekly Win (Email)",       description: "A Friday celebration email when you hit a real milestone. No win, no email." },
       { key: "emailMonthlyReportEnabled", label: "Monthly Report (Email)",   description: "Your month in numbers, delivered on the 1st." },
       { key: "inappMonthlyReportEnabled", label: "Monthly Report (In-App)",  description: "A bell notification on the 1st when your previous month's report is ready." },

@@ -151,6 +151,23 @@ runs off the request path so user requests never block.
     also prefer Cloudflare (sends to the VERIFIED admin destination address
     are free + quota-exempt on any plan) with the original Resend REST call
     as fallback — they no-op only when NEITHER provider is configured.
+  - **Bounce/complaint suppression (2026-07-07).** The Resend webhook writes
+    a KV suppression mark ([lib/email/bounce-suppression.ts](../lib/email/bounce-suppression.ts),
+    key `email_bounce:<lowercased address>`) on PERMANENT bounces (90d TTL)
+    and spam complaints (365d) — transient bounces never suppress.
+    `sendQueuedEmail` checks it for MARKETING_TYPES only and skips
+    (`email.bounce_suppressed` metric); transactional lifecycle mail on the
+    queue is exempt (required + low-volume). Everything fails OPEN — a KV
+    error never blocks a send. Both workers share the KV namespace, so the
+    main-worker webhook's mark gates the consumer's sends.
+  - **Cloudflare email health tripwires (cost-alerts cron).** The Cloudflare
+    digest path bumps soft KV counters (`email_cf_sent:<YYYY-MM>`,
+    `email_cf_failed:<YYYY-MM-DD>`; non-atomic, under-counting is fine);
+    `checkCloudflareEmail` in [cost-alerts.ts](../src/workers/cron/cost-alerts.ts)
+    alerts at 80% of the included 3k/mo quota (informational — overage is
+    $0.35/1k) and at ≥10 Cloudflare failures across today+yesterday (means
+    the split is broken and everything is silently riding the Resend
+    fallback). Standard once-per-month per (metric, threshold) dedup.
   - **An unknown email type skips, it does not dead-letter (2026-07-01,
     WORK-7).** `renderEmail`'s type switch has a `default` branch that logs
     `email_no_body` and returns an empty `{subject:"", html:""}` instead of
@@ -174,8 +191,15 @@ runs off the request path so user requests never block.
 ### Crons (`src/workers/cron/`)
 - `daily.ts` — `runDailyCron` at **02:00 UTC**: `archiveOldTransactions`,
   retention sweeps, `checkD1Sizes`, Plaid orphan detection,
-  `notifyCoachesWithoutSubscription`, cost checks. (One pass, no separate retention
-  worker.)
+  `notifyCoachesWithoutSubscription`, cost checks, plus two growth emails
+  (2026-07-07): `remindExpiringHouseholdInvites` (WS-7 — pending invites
+  entering their last 48h get ONE reminder; the token is ROTATED because the
+  DB stores only its hash, so the reminder carries a fresh link that
+  supersedes the original; `reminder_sent_at`, migration 0118, dedupes) and
+  `sendOnboardingAbandonedNudges` (WS-5 — "finish your setup" email for
+  budget setups incomplete 24–48h after creation; once per user ever via a
+  `notification_log` marker; transactional, never via Cloudflare Email
+  Sending). (One pass, no separate retention worker.)
   - **D1 ANALYZE is targeted + tiered (2026-06-24, cost).** A whole-DB `ANALYZE;`
     re-samples every index on every table and D1 won't authorize
     `PRAGMA analysis_limit` to cap it, so `refreshD1QueryPlanner` now ANALYZEs
@@ -304,9 +328,8 @@ runs off the request path so user requests never block.
   `cancelled`), unsubscribed (`product_updates_enabled = 0`),
   household-covered, and deletion-scheduled users excluded. The +1d/+7d
   stages also send a native-push complement via `dispatchPushIfTokens`
-  (Gap 12 — day 7 reuses the AI observation; no day-30 push; suppressed
-  during local quiet hours; no-op unless `FCM_SERVICE_ACCOUNT_JSON` is set
-  on the consumer worker). The same 09:00 UTC dispatcher also invokes
+  (Gap 12 — day 7 reuses the AI observation; no day-30 push; no-op unless
+  `FCM_SERVICE_ACCOUNT_JSON` is set on the consumer worker). The same 09:00 UTC dispatcher also invokes
   `POST /api/jobs/recurring-invoices` (bearer-gated, `JOBS_TRIGGER_SECRET`)
   over the `MAIN_APP` service binding — the coach recurring-invoice generator
   runs on the MAIN worker (it uses `getEnvAsync` + the shared

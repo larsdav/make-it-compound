@@ -89,6 +89,11 @@ export function androidChannelForType(type: string): string {
     case "coach_connected":
     case "coach_disconnected":
       return "coach-activity";
+    case "goal_completed":
+    case "goal_halfway":
+    case "debt_paid_off":
+    case "net_worth_milestone":
+      return "milestones";
     default:
       // Plaid health, billing, security, lifecycle, system.
       return "account";

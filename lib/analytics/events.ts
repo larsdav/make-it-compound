@@ -70,6 +70,12 @@ export const methodEventSchemas = {
     last_completed_step: z.number().int().min(0).nullable(),
     hours_since_started: z.number().min(0),
   }),
+  // Fired by the daily cron when the "finish your setup" nudge email goes out
+  // (same 24–48h window as onboarding.abandoned; once per user ever — growth
+  // WS-5, src/workers/cron/onboarding-nudge.ts).
+  "onboarding.nudge_sent": z.object({
+    user_id: uuid,
+  }),
   "onboarding.completed": z.object({
     user_id:             uuid,
     method:              budgetMethod,
@@ -118,6 +124,11 @@ export const methodEventSchemas = {
   }),
   // Fired by the daily cron for invites that expired in the last day.
   "household.invite_expired": z.object({
+    owner_id: uuid,
+  }),
+  // Fired by the daily cron when the 48h-before-expiry reminder goes out to a
+  // pending invitee (token rotated + fresh link emailed — growth WS-7).
+  "household.invite_reminder_sent": z.object({
     owner_id: uuid,
   }),
   // null days_as_household = join date unknowable (no accepted invitation

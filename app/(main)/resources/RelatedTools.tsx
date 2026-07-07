@@ -8,7 +8,11 @@ import Link from "next/link";
  * on-page signal that they're a topical group.
  */
 
-export type ToolSlug = "debt-payoff-calculator" | "rent-vs-buy" | "loan-calculators";
+export type ToolSlug =
+  | "debt-payoff-calculator"
+  | "rent-vs-buy"
+  | "loan-calculators"
+  | "compound-interest-calculator";
 
 interface Tool {
   slug: ToolSlug;
@@ -48,6 +52,16 @@ const TOOLS: Tool[] = [
       </svg>
     ),
   },
+  {
+    slug: "compound-interest-calculator",
+    title: "Compound Interest Calculator",
+    blurb: "See what time and steady contributions do — and the year growth overtakes your deposits.",
+    icon: (
+      <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" />
+      </svg>
+    ),
+  },
 ];
 
 const HubCard = (
@@ -78,7 +92,7 @@ export default function RelatedTools({ current }: { current: ToolSlug }) {
     <section className="bg-white py-16 lg:py-20">
       <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
         <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-6">Related free tools</p>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {others.map((t) => (
             <Link
               key={t.slug}

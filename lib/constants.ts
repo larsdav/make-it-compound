@@ -21,11 +21,14 @@ export const NAV_LINKS = [
 export const FOOTER_RESOURCE_LINKS = [
   { label: "Coach Client Intake Template",   href: "/resources/coach-client-intake.pdf" },
   { label: "First Coaching Session Agenda",  href: "/resources/coach-first-session-agenda.pdf" },
-  { label: "Compound vs Mint / YNAB / Monarch", href: "/resources/compound-vs-alternatives.pdf" },
+  // Repointed from the static PDF to the indexable comparison hub (WS-3) —
+  // the PDF stays downloadable from /compare.
+  { label: "Compound vs Mint / YNAB / Monarch", href: "/compare" },
   { label: "How to Price Your Coaching",     href: "/resources/coach-pricing-guide.pdf" },
   { label: "Debt Payoff Calculator",         href: "/resources/debt-payoff-calculator" },
   { label: "Rent vs. Buy Calculator",        href: "/resources/rent-vs-buy" },
   { label: "APR, APY & Loan Cost Calculator", href: "/resources/loan-calculators" },
+  { label: "Compound Interest Calculator",   href: "/resources/compound-interest-calculator" },
   { label: "Investment Starter Guide",       href: "/resources/investment-starter-guide.pdf" },
   { label: "Retirement Checklist",           href: "/resources/retirement-readiness-checklist.pdf" },
   { label: "Credit Score Roadmap",           href: "/resources/credit-score-roadmap.pdf" },

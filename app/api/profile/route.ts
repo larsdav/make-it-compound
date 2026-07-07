@@ -97,8 +97,8 @@ const patchSchema = z.object({
   notificationPrefs:  z.record(z.string().max(60), z.boolean())
                         .refine((v) => Object.keys(v).length <= 50, { message: "Too many notification keys" })
                         .optional(),
-  // IANA timezone — drives month boundaries + push quiet hours. Validated
-  // against Intl so an unknown zone can't poison date math downstream.
+  // IANA timezone — drives month boundaries. Validated against Intl so an
+  // unknown zone can't poison date math downstream.
   preferredTimezone:  z.string().max(64).nullable().optional().refine(
     (tz) => {
       if (tz === null || tz === undefined) return true;

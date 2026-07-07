@@ -33,12 +33,14 @@ export default async function CancelSettingsPage() {
   const [sub, profile, coachConn] = await Promise.all([
     env.DB_CORE
       .prepare(
-        `SELECT status, current_period_ends_at, billing_subscription_ref, cancel_at_period_end
+        `SELECT status, plan, plan_tier, current_period_ends_at, billing_subscription_ref, cancel_at_period_end
          FROM subscriptions WHERE user_id = ? LIMIT 1`,
       )
       .bind(user.id)
       .first<{
         status: string;
+        plan: "monthly" | "annual" | "free_trial" | "legacy_free";
+        plan_tier: "base" | "plus" | null;
         current_period_ends_at: string | null;
         billing_subscription_ref: string | null;
         cancel_at_period_end: number | null;
@@ -122,6 +124,8 @@ export default async function CancelSettingsPage() {
       <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3">
         <CancelSubscriptionFlow
           endsAtFormatted={endsAtFormatted}
+          currentPlan={sub.plan}
+          currentTier={sub.plan_tier ?? "base"}
           openerLabel="Continue to cancel"
           openerVariant="button"
         />

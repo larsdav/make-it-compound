@@ -9,6 +9,7 @@ import { getHouseholdKey, sharedResourceWhere } from "@/lib/household";
 import { uuid as uuidSchema } from "@/schemas/primitives";
 import { flushBookmark } from "@/lib/db/server-session";
 import { dbApplyRoundupToGoal, dbCreateGoal } from "@/lib/mutations";
+import { celebrateGoalProgress } from "@/lib/celebrations";
 import { getDbs } from "./shared";
 
 /**
@@ -62,6 +63,16 @@ export async function applyRoundupToGoal(input: { goal_id: string; amount_cents:
     success:      true,
     metadata:     { source: "roundup", amount_cents: input.amount_cents, completed },
   });
+
+  // Server-side celebration (WS-4): bell + push for completion/halfway.
+  void celebrateGoalProgress(env, {
+    goalId:      input.goal_id,
+    userId:      user.id,
+    prevCents:   goal.current_amount_cents,
+    newCents:    newTotal,
+    targetCents: goal.target_amount_cents,
+  });
+
   await flushBookmark(core);
   revalidatePath("/app/goals");
   revalidatePath("/app");

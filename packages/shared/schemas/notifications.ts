@@ -38,6 +38,9 @@ export const notificationPreferencesSchema = z.object({
   /** Daily Safe-to-Spend summary (migration 0110). Optional for the same
    *  forward-compat reason as weeklyDigestEnabled. */
   dailySummaryEnabled:       z.boolean().optional(),
+  /** Milestone celebrations — goal completed/halfway, debt paid off,
+   *  net-worth ladder (migration 0120). Optional for forward-compat. */
+  milestonesEnabled:         z.boolean().optional(),
 });
 export type NotificationPreferences = z.infer<typeof notificationPreferencesSchema>;
 

@@ -1,7 +1,7 @@
 "use server";
 
 import { z } from "zod";
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
 import { rateLimitKv } from "@/lib/rate-limit";
@@ -14,9 +14,31 @@ import { isSupabaseCaptchaError, CAPTCHA_RETRY_MESSAGE } from "@/lib/turnstile";
 import { track } from "@/lib/analytics/track";
 import { subscribeToNewsletter } from "@/lib/marketing/audience";
 import { signupsEnabled, SIGNUPS_CLOSED_MESSAGE } from "@/lib/signups";
+import { HDYHAU_COOKIE, HDYHAU_COOKIE_MAX_AGE_S, isHdyhauValue } from "@/lib/attribution";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "auth.sign-in.actions" });
+
+/**
+ * Stash the optional "how did you hear about us" answer in an HttpOnly cookie
+ * (the invite-token cookie pattern) so it survives the email-confirmation
+ * round-trip; completePostAuth consumes it at first profile creation.
+ * Allowlisted values only; best-effort — never blocks the signup.
+ */
+async function stashHdyhau(hdyhau: string | undefined): Promise<void> {
+  if (!hdyhau || !isHdyhauValue(hdyhau)) return;
+  try {
+    (await cookies()).set(HDYHAU_COOKIE, hdyhau, {
+      httpOnly: true,
+      secure:   true,
+      sameSite: "lax",
+      path:     "/",
+      maxAge:   HDYHAU_COOKIE_MAX_AGE_S,
+    });
+  } catch {
+    // best-effort — never block signup
+  }
+}
 
 /**
  * Self-serve signup: send a magic link to a new email. Unlike requestMagicLink
@@ -27,7 +49,7 @@ const log = logger.child({ module: "auth.sign-in.actions" });
  * Same rate limits as sign-in. Returns silently on rate-limit to avoid
  * leaking which emails were attempted.
  */
-export async function requestSignupMagicLink(input: { email: string; redirectTo: string; captchaToken?: string; newsletter?: boolean }) {
+export async function requestSignupMagicLink(input: { email: string; redirectTo: string; captchaToken?: string; newsletter?: boolean; hdyhau?: string }) {
   // Pre-launch: self-serve account creation is closed in production.
   if (!signupsEnabled()) return { error: SIGNUPS_CLOSED_MESSAGE };
 
@@ -112,6 +134,7 @@ export async function requestSignupMagicLink(input: { email: string; redirectTo:
   log.info("signup_otp_accepted");
   // Anonymous by design — we don't know the userId yet and the email is PII.
   track(env, "magic_link_sent", { metadata: { surface: "signup" } });
+  await stashHdyhau(input.hdyhau);
   // Opt-in marketing subscribe (unchecked-by-default box on the signup form).
   // Best-effort + awaited so it actually runs in the request context — the
   // helper swallows its own errors and no-ops in dev/unconfigured.
@@ -144,6 +167,7 @@ export async function signupWithPassword(input: {
   redirectTo: string;
   captchaToken?: string;
   newsletter?: boolean;
+  hdyhau?: string;
 }) {
   // Pre-launch: self-serve account creation is closed in production.
   if (!signupsEnabled()) return { error: SIGNUPS_CLOSED_MESSAGE };
@@ -231,6 +255,7 @@ export async function signupWithPassword(input: {
 
   log.info("signup_password_accepted");
   track(env, "magic_link_sent", { metadata: { surface: "signup_password" } });
+  await stashHdyhau(input.hdyhau);
   // Opt-in marketing subscribe (unchecked-by-default box on the signup form).
   if (input.newsletter) {
     try { await subscribeToNewsletter({ email, audience: "consumer", source: "signup" }); }

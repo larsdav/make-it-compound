@@ -317,7 +317,7 @@ web `tsc` + full jest (2,425 tests) + eslint on changed files all green.
 | `GET /api/budget` (extended) | Rows now carry `rolloverCents` + `spentCents` (same envelope math as web budget page / threshold-alerts: transfer-excluded, refunds netted, floored, income cats 0). Test updated. |
 | `GET /api/coach/mine` | Connected coach or `{coach:null}`; directory-style privacy reduction. Shape `coachMineResponseSchema`. |
 | `POST /api/analytics/event` | Client `track()` seam; explicit CLIENT_EVENTS allowlist (no forging billing/coach funnel events); stamps `surface:"mobile"`; 60/min/user. |
-| `PATCH /api/profile` (extended) | Accepts `preferredTimezone` (Intl-validated); GET returns it. Drives month boundaries + quiet hours. |
+| `PATCH /api/profile` (extended) | Accepts `preferredTimezone` (Intl-validated); GET returns it. Drives month boundaries. |
 | Stripe webhook | `invoice.payment_failed` now also fires `notify(subscription_payment_failed)` → bell + WS + **native push**, deduped per invoice. Plaid `ITEM_LOGIN_REQUIRED` already notified (no change needed). |
 
 New wire types live in root `schemas/api/responses.ts`. **packages/shared was
@@ -330,7 +330,7 @@ fold these re-exports into `packages/shared/types/` when it next opens.
 The brief specified an Expo-push design (expo push tokens, `users` columns,
 new register endpoint, queue consumer changes). **The repo already has a
 complete FCM pipeline** (`device_tokens` table, `/api/devices/register`,
-`notify()` → `lib/notifications/push.ts` FCM HTTP v1, quiet-hours gate,
+`notify()` → `lib/notifications/push.ts` FCM HTTP v1,
 per-type preference gating), so per the running-code-precedence rule the
 existing architecture was used instead — none of the brief's schema/queue
 changes were needed:
@@ -585,7 +585,8 @@ routes share it.
 - **Tests are vitest** per the brief, scoped to `mobile/` only (root stays
   jest); `@testing-library/react-native` NOT installed until component tests
   begin. The brief's `isQuietHours` test is replaced by `routeForPushData`
-  (quiet hours are server-side).
+  (send/no-send decisions are server-side; quiet hours were later removed
+  entirely, 2026-07-07).
 - **PrivacyInfo.xcprivacy:** authoritative copy lives in `app.json >
   ios.privacyManifests` (CNG: `expo prebuild` regenerates `ios/`); the file
   at `ios/PrivacyInfo.xcprivacy` is the human-readable reference. Keep both
@@ -1518,11 +1519,12 @@ Face-ID copy in Session 3).
   vitest push suite extended.
 - **Winback push complement (server)** — `src/workers/cron/winback.ts` sends
   a native push alongside the day-1 and day-7 emails (day 7 reuses the AI
-  observation as the body; day 30 deliberately email-only). Quiet-hours
-  SUPPRESSED (not deferred) via profile timezone; dedup rides the existing
-  notification_log stage guard; requires `FCM_SERVICE_ACCOUNT_JSON` on the
-  CONSUMER worker (no-op without — CLAUDE.md env + mobile checklist note
-  updated). Mobile reactivation screens remain web-only (IAP non-goal).
+  observation as the body; day 30 deliberately email-only). Dedup rides the
+  existing notification_log stage guard; requires `FCM_SERVICE_ACCOUNT_JSON`
+  on the CONSUMER worker (no-op without — CLAUDE.md env + mobile checklist
+  note updated). Mobile reactivation screens remain web-only (IAP non-goal).
+  (The quiet-hours suppression it originally shipped with was removed
+  platform-wide 2026-07-07.)
 - **Offline handling** — `lib/queryClient.ts` now wires React Query's
   `onlineManager` to NetInfo (it otherwise believes RN is permanently
   online), queries are `networkMode:"offlineFirst"` (serve cache, pause
@@ -2020,3 +2022,40 @@ What shipped:
   themes on tablet.
 - The Play warning won't fully clear: Plaid's `LinkActivity` keeps its own
   in-SDK portrait lock (Android 16 ignores it on large screens; harmless).
+
+# Card-free local trial restored (2026-07-07)
+
+The consumer trial is 14 days, CARD-FREE, and tracked locally again (the
+2026-06-24 card-required Paddle trial is gone; Paddle Prices carry no trial —
+checkout charges immediately). Spec: specs/subscriptions-and-billing.md
+§Invariants (trial bullet).
+
+Mobile impact (parity handled in the same change — no client API drift):
+- `/api/mobile/boot` already shares `ensureUserBootstrap`, which now creates
+  the trialing row (plan `free_trial`, no billing refs) BEFORE the gate is
+  computed — a brand-new mobile login passes straight to onboarding instead
+  of the Paywall. No boot response-shape change; `gate`/`gateReason` codes
+  unchanged.
+- Paywall (`(app)/_layout.tsx`): `no_subscription` copy rewritten (trial now
+  starts automatically; branch kept for the bootstrap-failure case) and a new
+  `trial_expired` branch added ("trial ended — choose a plan on the web").
+  Still store-safe text-only: no checkout link, domain as plain text.
+- Settings → Subscription already renders `free_trial`/"Trial ends {date}"
+  correctly — no change needed.
+- Copy-only JS changes → an EAS Update is enough (no native rebuild).
+
+# Milestone celebrations (2026-07-07, growth WS-4)
+
+Four new notification types (`goal_completed`, `goal_halfway`,
+`debt_paid_off`, `net_worth_milestone`) — server seams + weekly net-worth
+cron; spec: specs/notifications-and-realtime.md §Milestone celebrations.
+
+Mobile changes (all JS — an EAS Update suffices; the `milestones` Android
+channel is created in registerForPushNotifications at next app start):
+- `mobile/lib/push.ts`: `milestones` channel added to BOTH the per-type map
+  and channel creation (lockstep with the server's androidChannelForType);
+  tap-routing sends goal types → goals, debt_paid_off → debts,
+  net_worth_milestone → net-worth.
+- Notification settings screen: new "Milestones & Celebrations" toggle
+  (`milestonesEnabled`, optional in the shared schema → older builds degrade
+  gracefully, `?? true`).

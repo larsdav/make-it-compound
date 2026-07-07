@@ -6,8 +6,8 @@
 -- Safe-to-Spend figure (lib/budget/safe-to-spend.ts) — the daily-return
 -- engagement hook. Default ON (opt-out model, like every other channel in
 -- notification_preferences); the fanout handler checks this column directly
--- before writing, then quiet-hours-gates the push (same pattern as the weekly
--- digest + bill reminders). A user with no month activity yet gets nothing.
+-- before writing (same pattern as the weekly digest + bill reminders). A
+-- user with no month activity yet gets nothing.
 --
 -- Behavioral contract: specs/notifications-and-realtime.md §Daily summary.
 --

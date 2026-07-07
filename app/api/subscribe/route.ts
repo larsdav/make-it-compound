@@ -29,11 +29,22 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { apiError, rateLimited } from "@/lib/api-error";
 import { verifyTurnstileToken } from "@/lib/turnstile";
 import { subscribeToNewsletter } from "@/lib/marketing/audience";
+import { trackedSend, emailChrome, emailBtn } from "@/lib/email";
+import { SITE_URL } from "@/lib/constants";
 import { track } from "@/lib/analytics/track";
 import type { AnalyticsEngineDataset, KVNamespace } from "@cloudflare/workers-types";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "api.subscribe" });
+
+/** Email-gated lead magnets (growth WS-11). Slug → public file + email title.
+ *  The file URL itself stays public (soft gate); the schema allowlists slugs. */
+const GATED_RESOURCES: Record<string, { file: string; title: string }> = {
+  "family-budget-starter-kit": {
+    file:  "/resources/Make_It_Compound_Family_Budget_Starter_Kit.xlsx",
+    title: "Family Budget Starter Kit",
+  },
+};
 
 export async function POST(request: NextRequest) {
   const ip = getClientIp(request.headers);
@@ -57,7 +68,7 @@ export async function POST(request: NextRequest) {
   const parsed = await validateBody(request, subscribeRequestSchema);
   if (!parsed.ok) return parsed.response;
 
-  const { email, firstName, audience, signupSource, captchaToken } = parsed.data;
+  const { email, firstName, audience, signupSource, captchaToken, resource } = parsed.data;
 
   // Verify the human-challenge token before doing anything that costs money or
   // sends mail. Fails closed in production when TURNSTILE_SECRET_KEY is set;
@@ -95,6 +106,32 @@ export async function POST(request: NextRequest) {
   track({ ANALYTICS: analytics }, "newsletter_subscribed", {
     metadata: { audience, source: signupSource ?? "unknown" },
   });
+
+  // Gated-resource delivery (growth WS-11): email the download link — so the
+  // address is real and the copy survives their inbox — and ALSO return it for
+  // the immediate in-page link (a soft gate: capture is the point, not DRM).
+  // Best-effort — a send failure must never fail the capture; the contact is
+  // already in the audience. trackedSend suppresses itself on deployed dev.
+  const gated = resource ? GATED_RESOURCES[resource] : undefined;
+  if (gated) {
+    const downloadUrl = `${SITE_URL}${gated.file}`;
+    try {
+      await trackedSend({
+        to:      email,
+        subject: `Your ${gated.title} is inside`,
+        html: emailChrome(
+          `<h1 style="margin:0 0 14px;font-size:22px;font-weight:700;color:#11281F;letter-spacing:-0.3px">Your ${gated.title}</h1>
+          <p style="margin:0 0 22px;font-size:15px;color:#5B7567;line-height:1.65">
+            Here's the download you asked for — open it in Excel or Google Sheets and make it yours. When the spreadsheet starts feeling like homework, Compound does this automatically.
+          </p>
+          <div style="text-align:center">${emailBtn(downloadUrl, "Download the kit →", "gold")}</div>`,
+        ).trim(),
+      });
+    } catch (err) {
+      log.warn("gated_resource_email_failed", { resource, err });
+    }
+    return NextResponse.json({ success: true, downloadUrl });
+  }
 
   return NextResponse.json({ success: true });
 }

@@ -28,6 +28,7 @@ import { unauthorized, notFound, badRequest } from "@/lib/api-error";
 import { auditAction } from "@/lib/audit";
 import { debtPaymentSchema } from "@/schemas/domain/debt";
 import { getHouseholdKey, sharedResourceWhere } from "@/lib/household";
+import { celebrateDebtPaidOff } from "@/lib/celebrations";
 
 type DebtRow = {
   id:            string;
@@ -114,6 +115,15 @@ export async function PATCH(
     resourceId:   debtId,
     success:      true,
     metadata:     { payment_id: paymentId, edited_amount: amount, paid_off: paidOff },
+  });
+
+  // Server-side celebration (WS-4) — an edit can also bring a debt to zero.
+  // (DELETE only raises the balance, so no hook there.)
+  void celebrateDebtPaidOff(env, {
+    debtId,
+    userId:           user.id,
+    prevBalanceCents: debt.balance_cents,
+    newBalanceCents:  newBalance,
   });
 
   return NextResponse.json({ paymentId, newBalance, paidOff });

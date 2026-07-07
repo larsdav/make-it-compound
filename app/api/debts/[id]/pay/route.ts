@@ -18,6 +18,7 @@ import { unauthorized, notFound, badRequest } from "@/lib/api-error";
 import { auditAction } from "@/lib/audit";
 import { debtPaymentSchema } from "@/schemas/domain/debt";
 import { getHouseholdKey, sharedResourceWhere } from "@/lib/household";
+import { celebrateDebtPaidOff } from "@/lib/celebrations";
 
 export async function POST(
   req:  NextRequest,
@@ -90,6 +91,15 @@ export async function POST(
     resourceId:   debtId,
     success:      true,
     metadata:     { payment_id: paymentId, amount, paid_off: paidOff },
+  });
+
+  // Server-side celebration (WS-4): a debt hitting zero is one of the biggest
+  // moments in the product — bell + push, once ever per debt.
+  void celebrateDebtPaidOff(env, {
+    debtId,
+    userId:           user.id,
+    prevBalanceCents: debt.balance_cents,
+    newBalanceCents:  newBalance,
   });
 
   return NextResponse.json({

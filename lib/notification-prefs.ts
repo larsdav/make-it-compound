@@ -42,6 +42,9 @@ export interface NotificationPrefsRow {
   weeklyDigestEnabled:         boolean;
   /** Daily Safe-to-Spend summary, bell + push (migration 0110). */
   dailySummaryEnabled:         boolean;
+  /** Milestone celebrations — goal completed/halfway, debt paid off,
+   *  net-worth ladder rungs (migration 0120). */
+  milestonesEnabled:           boolean;
 }
 
 /** All channels enabled — used as the fallback for a missing row or a read error. */
@@ -63,6 +66,7 @@ export const DEFAULT_NOTIFICATION_PREFS: NotificationPrefsRow = {
   budgetAlertThresholdPct:   90,
   weeklyDigestEnabled:       true,
   dailySummaryEnabled:       true,
+  milestonesEnabled:         true,
 };
 
 interface RawPrefsRow {
@@ -83,6 +87,7 @@ interface RawPrefsRow {
   budget_alert_threshold_pct:   number;
   weekly_digest_enabled:        number;
   daily_summary_enabled:        number;
+  milestones_enabled:           number;
 }
 
 const SELECT_COLS =
@@ -93,7 +98,7 @@ const SELECT_COLS =
    inapp_monthly_report_enabled,
    newsletter_enabled, product_updates_enabled,
    inapp_budget_alerts_enabled, budget_alert_threshold_pct,
-   weekly_digest_enabled, daily_summary_enabled`;
+   weekly_digest_enabled, daily_summary_enabled, milestones_enabled`;
 
 function hydrate(r: RawPrefsRow): NotificationPrefsRow {
   return {
@@ -116,6 +121,7 @@ function hydrate(r: RawPrefsRow): NotificationPrefsRow {
     budgetAlertThresholdPct:   clampThresholdPct(r.budget_alert_threshold_pct),
     weeklyDigestEnabled:       !!r.weekly_digest_enabled,
     dailySummaryEnabled:       !!r.daily_summary_enabled,
+    milestonesEnabled:         !!r.milestones_enabled,
   };
 }
 
@@ -173,6 +179,13 @@ export function gateForNotificationType(
     case "budget_threshold_warning":
     case "budget_threshold_over":
       return (p) => p.inappBudgetAlertsEnabled;
+    // Milestone celebrations (WS-4) — one master toggle covers goal
+    // completed/halfway, debt paid off, and net-worth ladder crossings.
+    case "goal_completed":
+    case "goal_halfway":
+    case "debt_paid_off":
+    case "net_worth_milestone":
+      return (p) => p.milestonesEnabled;
     // Always-on — required to operate the account or a security signal the
     // user can't opt out of:
     case "unusual_activity":

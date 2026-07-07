@@ -56,7 +56,11 @@ dashboard queries depend on those positions.
 
 **Auth:** `magic_link_sent` (sign-in + signup actions, anonymous,
 metadata.surface), `login_completed` (`lib/auth/post-login.ts`), `logout`
-(`app/api/auth/sign-out`).
+(`app/api/auth/sign-out`), `signup_attributed` (`lib/auth/post-login.ts`,
+fires once per account at first profile creation; metadata = sanitized
+utm source/medium/campaign + referrer host + the self-reported
+"how did you hear about us" value from `lib/attribution.ts` — never a full
+URL; backing table `signup_attribution`, migration 0117).
 
 **Plaid:** `plaid_connected` (+account count), `plaid_reconnected` (idempotent
 re-link of an existing item), `plaid_connection_failed` (exchange/persist
@@ -159,8 +163,9 @@ fund names and zero-based group names are allowlisted against the presets in
 - **Household:** `household.invite_sent` / `invite_accepted` /
   `partner_removed` / `partner_left` fire inside `lib/household.ts`
   (`createHouseholdInvitation`, `redeemHouseholdInvitation`,
-  `removeHouseholdMember` with `removedBy` owner/self); `invite_expired` =
-  daily cron.
+  `removeHouseholdMember` with `removedBy` owner/self); `invite_expired` and
+  `invite_reminder_sent` (48h-before-expiry reminder, token rotated) = daily
+  cron.
 - **Coach:** `coach.client_method_changed` (client budget-method override
   route), `coach.session_prep_generated` (session-prep route — covers cached,
   generated, and failed), `coach.nudge_sent` (setup-nudge route, incl.
@@ -226,7 +231,11 @@ fund names and zero-based group names are allowlisted against the presets in
 trigger timestamp so each row fires exactly once — `onboarding.abandoned`
 (setup incomplete, created 24–48h ago), `household.invite_expired` (expired
 in the last day), `migration.abandoned` (prompted 7–8 days ago, no completed
-setup). A missed cron night drops that night's events.
+setup). A missed cron night drops that night's events. `onboarding.nudge_sent`
+(src/workers/cron/onboarding-nudge.ts) fires when the companion "finish your
+setup" email actually goes out — same window, but once per user ever
+(notification_log dedupe), so nudge→completion conversion is queryable
+against `onboarding.completed`.
 
 **Dashboard queries:** [lib/analytics/queries.ts](../lib/analytics/queries.ts)
 defines 7 typed SQL builders for the CF Analytics Engine SQL API (onboarding

@@ -32,7 +32,6 @@
 
 import type { Ai, D1Database, Queue } from "@cloudflare/workers-types";
 import { dispatchPushIfTokens } from "@/lib/notifications/push";
-import { isQuietHours } from "@/lib/push/quiet-hours";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "cron.winback" });
@@ -65,7 +64,6 @@ interface Candidate {
   full_name:          string | null;
   last_active_method: string | null;
   ai_opt_out:         number;
-  preferred_timezone: string | null;
 }
 
 const PAGE = 500;
@@ -93,7 +91,7 @@ async function pickCandidates(env: WinbackEnv, stage: Stage, cursor: string): Pr
   const nowIso = new Date().toISOString();
   const { results } = await env.DB_CORE
     .prepare(
-      `SELECT s.user_id, p.full_name, p.last_active_method, p.ai_opt_out, p.preferred_timezone
+      `SELECT s.user_id, p.full_name, p.last_active_method, p.ai_opt_out
        FROM subscriptions s
        JOIN profiles p ON p.id = s.user_id
        LEFT JOIN notification_preferences np ON np.user_id = s.user_id
@@ -213,12 +211,11 @@ async function sendStage(env: WinbackEnv, stage: Stage): Promise<number> {
 
         // Native-push complement (Gap 12) for users who still have the app
         // installed: day 1 + day 7 only (a day-30 push reads as spam), no-op
-        // without device tokens / the FCM secret, and suppressed (not
-        // deferred) during the recipient's local night — the email is the
-        // durable channel; the push is best-effort and never re-tried. Dedup
-        // comes free: notification_log already guarantees one pass per
+        // without device tokens / the FCM secret — the email is the durable
+        // channel; the push is best-effort and never re-tried. Dedup comes
+        // free: notification_log already guarantees one pass per
         // (user, stage). Day 7 reuses the AI observation as the push body.
-        if (stage !== "day_30" && !isQuietHours(c.preferred_timezone, new Date())) {
+        if (stage !== "day_30") {
           await dispatchPushIfTokens(
             c.user_id,
             {
