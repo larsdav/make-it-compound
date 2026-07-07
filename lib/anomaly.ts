@@ -79,6 +79,7 @@ async function recordAndAlert(ctx: AnomalyContext): Promise<void> {
     await trackedSend({
       from: `${SITE_NAME} Security <${process.env.RESEND_FROM_EMAIL ?? "noreply@makeitcompound.com"}>`,
       to: adminEmail,
+      via: "cloudflare",
       subject,
       html: `
 <!DOCTYPE html>

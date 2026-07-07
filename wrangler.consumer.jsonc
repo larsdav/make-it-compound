@@ -56,6 +56,14 @@
       "id": "e6226dc1b7db4a2598157d118eb2fde8"
     }
   ],
+  // Cloudflare Email Sending (beta) — carries the deferrable digest mail
+  // (MARKETING_TYPES in sendQueuedEmail: monthly_report, win_of_week,
+  // mid_month_nudge, reengage, winback) with KV idempotency + Resend
+  // fallback, plus the admin-alert senders (alert-email.ts,
+  // audit-integrity.ts). See lib/email/cloudflare-send.ts.
+  "send_email": [
+    { "name": "EMAIL_SEND" }
+  ],
   "queues": {
     "producers": [
       { "binding": "PLAID_QUEUE",        "queue": "compound-plaid-queue" },
@@ -329,6 +337,12 @@
       ],
       "kv_namespaces": [
         { "binding": "KV_CACHE", "id": "040c65e78fb24701be58b52d2d39008f" }
+      ],
+      // Same account-level Email Sending as prod (onboarding is per-zone).
+      // Digest sends are suppressed on dev by suppressOutboundMessaging;
+      // the admin-alert senders are the documented exemption.
+      "send_email": [
+        { "name": "EMAIL_SEND" }
       ],
       "queues": {
         "producers": [

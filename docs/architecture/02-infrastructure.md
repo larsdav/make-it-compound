@@ -68,6 +68,7 @@ query D1 by id over the REST API).
 | `ANALYTICS` | Analytics Engine | `compound_events` (`_dev`) | Product + ops event metrics |
 | `ASSETS` | Assets | `.open-next/assets` | Static assets (main worker only) |
 | `CONSUMER` / `MAIN_APP` | Service | the other worker | Cross-worker calls (see §1) |
+| `EMAIL_SEND` | Email Sending | zone `makeitcompound.com` | Cloudflare Email Sending (beta, both workers) — digest mail + admin alerts with Resend fallback; see the provider split in [specs/background-jobs-and-workers.md](../../specs/background-jobs-and-workers.md) |
 
 ### Queue producer bindings (main + consumer both produce)
 

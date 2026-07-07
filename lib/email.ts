@@ -63,6 +63,16 @@ interface TrackedSendInput {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   attachments?: Array<{ filename: string; content: string | any }>;
   idempotencyKey?: string;
+  /**
+   * "cloudflare" routes through the Email Sending binding (EMAIL_SEND) with
+   * an automatic Resend fallback on any failure. Reserved for ADMIN-ONLY
+   * alert mail (sends to the verified admin address are free + quota-exempt
+   * on Cloudflare). User-facing transactional mail stays on Resend — do not
+   * widen this without revisiting the provider split (2026-07-07).
+   * Incompatible with `attachments` (binding payload shape differs) — such
+   * sends fall back to Resend.
+   */
+  via?: "cloudflare";
 }
 
 /**
@@ -85,9 +95,36 @@ export async function trackedSend(input: TrackedSendInput): Promise<void> {
     return;
   }
 
-  const resend     = await createResendClient();
   const fromDomain = input.from ?? process.env.RESEND_FROM_EMAIL ?? "noreply@makeitcompound.com";
   const text       = input.text ?? htmlToText(input.html);
+
+  // Cloudflare path — admin-only alerts. Any failure (binding absent, beta
+  // hiccup, quota, suppressed recipient) falls through to Resend below so an
+  // alert is never lost to the cheaper provider. Skips the Resend send
+  // counter on success: that counter tracks Resend plan usage.
+  if (input.via === "cloudflare" && !input.attachments) {
+    try {
+      const { sendViaCloudflare } = await import("@/lib/email/cloudflare-send");
+      const env = await getEnvAsync();
+      if (env.EMAIL_SEND) {
+        const bare  = fromDomain.match(/<([^>]+)>/)?.[1] ?? fromDomain;
+        const name  = fromDomain.includes("<") ? (fromDomain.split("<")[0] ?? "").trim() || SITE_NAME : SITE_NAME;
+        await sendViaCloudflare(env.EMAIL_SEND, {
+          to: input.to,
+          from: { email: bare, name },
+          subject: input.subject,
+          html: input.html,
+          text,
+          headers: input.headers,
+        });
+        return;
+      }
+    } catch (err) {
+      log.warn("cf_email_failed_falling_back_to_resend", { err, subject: input.subject });
+    }
+  }
+
+  const resend = await createResendClient();
 
   const { error } = await resend.emails.send(
     {
@@ -767,6 +804,7 @@ export async function sendAdminCoachApplicationEmail(input: {
 
   await trackedSend({
     to:      adminEmail,
+    via:     "cloudflare",
     subject: `New coach application — ${input.applicantName}`,
     idempotencyKey: `admin-coach-application/${input.applicantEmail}/${new Date().toISOString().slice(0, 10)}`,
     html: emailChrome(

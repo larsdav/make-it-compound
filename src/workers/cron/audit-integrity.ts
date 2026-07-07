@@ -28,6 +28,10 @@ import {
   type AnchorBreak,
 } from "@/lib/audit";
 import { logger } from "@/lib/log";
+import {
+  sendViaCloudflare,
+  type CloudflareEmailSender,
+} from "@/lib/email/cloudflare-send";
 
 const log = logger.child({ module: "cron.audit-integrity" });
 
@@ -42,6 +46,9 @@ export interface AuditIntegrityEnv {
   R2_AUDIT?:          R2Bucket;
   RESEND_API_KEY?:    string;
   ADMIN_ALERT_EMAIL?: string;
+  /** Cloudflare Email Sending — preferred provider for this alert (free to
+   *  the verified admin address); Resend is the fallback. */
+  EMAIL_SEND?:        CloudflareEmailSender;
 }
 
 // Bounded scan. audit_log is archived at 90 days, so this verifies the hot
@@ -127,8 +134,8 @@ async function sendIntegrityAlert(
   scanned:      number,
   anchorBroken: AnchorBreak[] = [],
 ): Promise<void> {
-  if (!env.RESEND_API_KEY || !env.ADMIN_ALERT_EMAIL) {
-    log.warn("integrity_alert_skipped", { reason: "missing RESEND_API_KEY or ADMIN_ALERT_EMAIL" });
+  if (!env.ADMIN_ALERT_EMAIL || (!env.RESEND_API_KEY && !env.EMAIL_SEND)) {
+    log.warn("integrity_alert_skipped", { reason: "missing email provider or ADMIN_ALERT_EMAIL" });
     return;
   }
   const sample = broken.slice(0, 20).map((id) => `<li><code>${id}</code></li>`).join("");
@@ -144,6 +151,33 @@ async function sendIntegrityAlert(
   const subject = anchorBroken.length > 0
     ? `[SECURITY] Audit-log ANCHOR check FAILED — possible DB rewrite (${anchorBroken.length})`
     : `[SECURITY] Audit-log integrity check FAILED — ${chainCount} broken row(s)`;
+  const html =
+    `<div style="font-family:system-ui,sans-serif;max-width:560px;margin:0 auto;padding:24px">` +
+    `<h2 style="color:#b91c1c">Audit-log integrity check failed</h2>` +
+    (chainCount > 0
+      ? `<p><strong>${chainCount}</strong> of <strong>${scanned}</strong> scanned audit_log rows did not reconcile against the in-DB hash chain (a historical row was deleted or edited in place).</p><p>First broken row id(s):</p><ul>${sample}</ul>`
+      : `<p>The in-DB hash chain re-verified cleanly, but an external anchor failed — see below.</p>`) +
+    anchorSection +
+    `<p style="font-size:12px;color:#94a3b8;margin-top:24px;border-top:1px solid #e2e8f0;padding-top:12px">Sent by the daily audit-integrity cron. Re-alerts once per day until clean. Preserve evidence before any remediation — see SECURITY.md §4.</p>` +
+    `</div>`;
+
+  // Cloudflare first (free to the verified admin address), Resend fallback —
+  // a SEV-1 tamper signal must survive either provider being down.
+  if (env.EMAIL_SEND) {
+    try {
+      await sendViaCloudflare(env.EMAIL_SEND, {
+        to: env.ADMIN_ALERT_EMAIL,
+        subject,
+        html,
+      });
+      return;
+    } catch (err) {
+      log.warn("cf_send_failed_falling_back_to_resend", { err });
+    }
+  }
+  if (!env.RESEND_API_KEY) {
+    throw new Error("Integrity alert failed: Cloudflare send failed and RESEND_API_KEY is unset");
+  }
   const res = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: {
@@ -154,15 +188,7 @@ async function sendIntegrityAlert(
       from:    "Compound <hello@makeitcompound.com>",
       to:      [env.ADMIN_ALERT_EMAIL],
       subject,
-      html:
-        `<div style="font-family:system-ui,sans-serif;max-width:560px;margin:0 auto;padding:24px">` +
-        `<h2 style="color:#b91c1c">Audit-log integrity check failed</h2>` +
-        (chainCount > 0
-          ? `<p><strong>${chainCount}</strong> of <strong>${scanned}</strong> scanned audit_log rows did not reconcile against the in-DB hash chain (a historical row was deleted or edited in place).</p><p>First broken row id(s):</p><ul>${sample}</ul>`
-          : `<p>The in-DB hash chain re-verified cleanly, but an external anchor failed — see below.</p>`) +
-        anchorSection +
-        `<p style="font-size:12px;color:#94a3b8;margin-top:24px;border-top:1px solid #e2e8f0;padding-top:12px">Sent by the daily audit-integrity cron. Re-alerts once per day until clean. Preserve evidence before any remediation — see SECURITY.md §4.</p>` +
-        `</div>`,
+      html,
     }),
   });
   if (!res.ok) {

@@ -121,10 +121,36 @@ runs off the request path so user requests never block.
     Resend dedups for 24h), so a retry is a no-op. It also enforces a per-recipient
     daily ceiling on NON-transactional mail (`MARKETING_DAILY_CAP` = 3, KV counter
     `email_daily:<recipient>:<day>`) — caps fan-out/activity storms and protects
-    deliverability; transactional lifecycle notices are exempt. The Resend plan
+    deliverability; transactional lifecycle notices are exempt (the ceiling is
+    per-recipient volume, so BOTH providers bump it). The Resend plan
     limit + 95% kill switch are single-sourced in
     [lib/email/plan-limit.ts](../lib/email/plan-limit.ts) (shared with the
     cost-alert cron's 80% warning).
+  - **Email provider split (2026-07-07).** The five deferrable digest types
+    (`MARKETING_TYPES`: `monthly_report`, `win_of_week`, `mid_month_nudge`,
+    `reengage`, `winback`) send via the **Cloudflare Email Sending binding**
+    (`EMAIL_SEND` in wrangler.consumer.jsonc; wrapper
+    [lib/email/cloudflare-send.ts](../lib/email/cloudflare-send.ts)) when it's
+    bound — 3k/mo included on Workers Paid then $0.35/1k vs Resend's $0.90/1k
+    overage. Invariants: **(1)** the binding has no server-side idempotency,
+    so the Cloudflare path keeps its own KV dedup marker
+    (`email_sent_cf:<same key as the Resend Idempotency-Key>`, 48h TTL) —
+    checked before send, written after; **(2)** ANY Cloudflare send failure
+    falls through to the unchanged Resend path (delivery never regresses on
+    the beta product), EXCEPT `E_RECIPIENT_SUPPRESSED` (prior hard bounce /
+    spam report) which drops the message rather than burning Resend
+    reputation on a known-bad address; **(3)** Cloudflare-routed sends skip
+    the Resend plan-limit gate AND `bumpEmailCounter` — `email_send_counters`
+    tracks Resend plan usage only — but the gate re-applies on fallback;
+    **(4)** everything else on the queue (billing lifecycle, bank warnings,
+    coach/household notices, trial emails) stays on Resend; **(5)** metrics:
+    Cloudflare successes write `email.sent` with `label2="cloudflare"`, plus
+    `email.dedup_cf` / `email.cf_send_failed` / `email.cf_suppressed`. The
+    admin-alert senders ([alert-email.ts](../src/workers/cron/alert-email.ts)
+    `sendAdminAlert`, [audit-integrity.ts](../src/workers/cron/audit-integrity.ts))
+    also prefer Cloudflare (sends to the VERIFIED admin destination address
+    are free + quota-exempt on any plan) with the original Resend REST call
+    as fallback — they no-op only when NEITHER provider is configured.
   - **An unknown email type skips, it does not dead-letter (2026-07-01,
     WORK-7).** `renderEmail`'s type switch has a `default` branch that logs
     `email_no_body` and returns an empty `{subject:"", html:""}` instead of

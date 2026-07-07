@@ -80,6 +80,13 @@
 			"remote": true
 		}
 	],
+	// Cloudflare Email Sending (beta) — carries admin-only alerts from the
+	// main worker (anomaly, admin coach-application). Domain onboarded:
+	// makeitcompound.com. Falls back to Resend on failure (lib/email.ts
+	// trackedSend via:"cloudflare"). See lib/email/cloudflare-send.ts.
+	"send_email": [
+		{ "name": "EMAIL_SEND" }
+	],
 	// Producers only. Consumers live in the separate consumer worker —
 	// see wrangler.consumer.jsonc. CF allows one consumer per queue.
 	"queues": {
@@ -394,6 +401,12 @@
 					"id": "040c65e78fb24701be58b52d2d39008f",
 					"remote": true
 				}
+			],
+			// Same account-level Email Sending as prod (domain onboarding is
+			// per-zone, not per-env). Dev sends are suppressed by
+			// suppressOutboundMessaging anyway, except admin alerts.
+			"send_email": [
+				{ "name": "EMAIL_SEND" }
 			],
 			// Dev queues are fully separated from prod — dev events never
 			// drain into the prod consumer and vice versa. Drained by

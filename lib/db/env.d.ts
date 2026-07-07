@@ -20,6 +20,7 @@ import type {
   ImagesBinding,
   Workflow,
 } from "@cloudflare/workers-types";
+import type { CloudflareEmailSender } from "@/lib/email/cloudflare-send";
 
 export interface CompoundEnv {
   // D1
@@ -67,6 +68,12 @@ export interface CompoundEnv {
   // Vectorize + Workers AI
   VECTORIZE: VectorizeIndex;
   AI: Ai;
+
+  /** Cloudflare Email Sending binding (`send_email` in wrangler.jsonc).
+   *  Admin-only alerts route here (trackedSend via:"cloudflare") with a
+   *  Resend fallback. Optional so a deploy without the binding degrades to
+   *  Resend-only. */
+  EMAIL_SEND?: CloudflareEmailSender;
 
   // Cloudflare Images binding — used for avatar resize/WebP conversion.
   // Configured in wrangler.jsonc under `images.binding`.

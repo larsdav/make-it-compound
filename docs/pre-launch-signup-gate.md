@@ -1,9 +1,9 @@
-# Pre-launch signup gate — how to open it at launch
+# Signup gate — runtime open/close switch
 
 **Status:** Self-serve account creation (consumer signup + coach application) is
-**CLOSED in production** while we wait for the Paddle billing cutover. This is a
-runtime flag, not a code state — opening it at launch is a one-line config change,
-no deploy required.
+**OPEN in production** — `SIGNUPS_ENABLED=true` was set on the prod worker at
+launch (2026-07-07). This is a runtime flag, not a code state — re-closing it in
+an emergency is a one-line config change, no deploy required (set it to `false`).
 
 ## TL;DR — to open signups
 
@@ -28,10 +28,10 @@ Logic lives in [lib/signups.ts](../lib/signups.ts) (`signupsEnabled()`):
    with `NODE_ENV=production` and only `ENVIRONMENT` distinguishes the prod
    worker from the deployed dev worker.
 
-So today, with the var unset: **prod = closed, dev/CI/jest/demo-seed = open.**
-At launch, setting `SIGNUPS_ENABLED=true` on prod opens it. Later you can delete
-the var entirely (prod would revert to closed-by-default) — so the explicit
-`true` is what you want to keep set once launched.
+Today `SIGNUPS_ENABLED=true` is set on prod, so: **prod = open,
+dev/CI/jest/demo-seed = open** (unset there, non-prod default). Deleting the var
+from prod would revert it to closed-by-default — so keep the explicit `true` set
+now that we're launched.
 
 ## What the flag controls (everything flips together — no orphan surfaces)
 

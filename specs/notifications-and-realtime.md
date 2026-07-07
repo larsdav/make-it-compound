@@ -173,15 +173,30 @@ isolation is enforced at the routing layer by a Durable Object keyed on user id.
 2. Open pages with a matching `<RealtimeMount>` receive `mic:invalidate`, debounce,
    and `router.refresh()`.
 
-### Email (Resend)
-- Transactional: magic link, welcome, bank connected, bank re-auth required,
-  unusual activity, account deletion confirmation, data export ready, billing
-  (renewed / payment failed / trial ending), coach approved/activation. All have
-  plain-text fallbacks.
+### Email (Resend + Cloudflare Email Sending — provider split 2026-07-07)
+- Transactional (Resend): magic link, welcome, bank connected, bank re-auth
+  required, unusual activity, account deletion confirmation, data export ready,
+  billing (renewed / payment failed / trial ending), coach approved/activation.
+  All have plain-text fallbacks.
+- **Cloudflare Email Sending** (`EMAIL_SEND` binding, both workers; wrapper
+  [lib/email/cloudflare-send.ts](../lib/email/cloudflare-send.ts)) carries two
+  categories, ALWAYS with a Resend fallback on failure: **(1)** the consumer
+  queue's five deferrable digest types (detail + invariants:
+  [background-jobs-and-workers.md](background-jobs-and-workers.md) §Email
+  provider split), **(2)** admin-only alert mail (anomaly/security alerts via
+  `trackedSend({via:"cloudflare"})`, `sendAdminCoachApplicationEmail`, the
+  consumer's `sendAdminAlert` + audit-integrity alert) — sends to the verified
+  admin destination address are free + quota-exempt. `via:"cloudflare"` is
+  reserved for ADMIN-ONLY mail; do not widen it to user-facing transactional
+  sends without revisiting the split. Supabase auth mail and the marketing
+  audience (Resend Contacts/Topics/broadcasts) are Resend-only by design.
 - Main worker sends inline; consumer worker sends from the email queue. `RESEND_*`
   secrets on BOTH workers.
 - `/api/webhooks/resend` (Svix-signed) becomes source of truth for
   `email_send_counters` when configured; inline `trackEmailSend()` defers to it.
+  Cloudflare sends never hit that webhook and intentionally do NOT bump the
+  counter — it tracks Resend plan usage for the plan-limit gate; Cloudflare
+  volume is visible via the `email.sent` metric (`label2="cloudflare"`).
 - **Outbound suppressed off-prod.** Both send paths (`trackedSend` on the main
   worker, the consumer's `sendQueuedEmail` Resend call) short-circuit when
   `suppressOutboundMessaging()` ([lib/prod-guard.ts](../lib/prod-guard.ts)) is
@@ -342,8 +357,10 @@ is NOT a new wrangler cron entry), fanned out as `daily_safe_to_spend` messages.
 - `lib/notifications.ts` — `notify()`; `lib/notifications/push.ts` —
   `dispatchPushIfTokens`
 - `lib/email.ts` — `trackedSend` + every typed send helper (the Resend send
-  paths); `lib/email/templates/` — HTML/text template renderers;
-  `lib/email/plan-limit.ts` — shared Resend plan-limit/kill-switch
+  paths); `lib/email/cloudflare-send.ts` — Cloudflare Email Sending wrapper
+  (digests + admin alerts, Resend fallback); `lib/email/templates/` —
+  HTML/text template renderers; `lib/email/plan-limit.ts` — shared Resend
+  plan-limit/kill-switch
 - `app/api/{notifications,devices,push}/*`, `app/api/webhooks/resend/route.ts`
 
 ## Tests

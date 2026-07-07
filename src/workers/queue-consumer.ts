@@ -50,6 +50,7 @@ import { logger } from "@/lib/log";
 import { writeMetric } from "@/lib/analytics/metric";
 import { suppressOutboundMessaging } from "@/lib/prod-guard";
 import { resendPlanLimit, EMAIL_PLAN_STOP_FRACTION } from "@/lib/email/plan-limit";
+import { sendViaCloudflare, isCfRecipientSuppressed } from "@/lib/email/cloudflare-send";
 
 const log = logger.child({ module: "queue-consumer" });
 
@@ -75,6 +76,10 @@ interface ConsumerEnv {
   AI: Ai;
   VECTORIZE: VectorizeIndex;
   NOTIFICATION_HUB: DurableObjectNamespace;
+  /** Cloudflare Email Sending (`send_email` in wrangler.consumer.jsonc).
+   *  Carries MARKETING_TYPES digests (KV-idempotent, Resend fallback) and the
+   *  admin-alert senders. Optional — absent binding degrades to Resend-only. */
+  EMAIL_SEND?: import("@/lib/email/cloudflare-send").CloudflareEmailSender;
   // Vars
   CLOUDFLARE_ACCOUNT_ID: string;
   DB_CORE_ID: string;
@@ -943,24 +948,35 @@ async function sendQueuedEmail(msg: EmailQueueMessage, env: ConsumerEnv): Promis
     return;
   }
 
-  // Resend plan-limit gate. Everything on this queue is a digest / nudge /
-  // re-engagement email — deferrable, not transactional (magic-link,
-  // billing, deletion go through the inline trackedSend path, NOT here). At
-  // >= 95% of the plan's monthly send allowance we DROP these so we don't
-  // tip into Resend overage billing on non-critical mail. The cost-alert
-  // cron already emails the admin at 80%, so this is the hard backstop.
-  if (await emailPlanLimitReached(env)) {
-    log.warn("email_plan_limit_skip", { type: msg.type });
-    writeMetric(env, "email.plan_limit_skipped", { label1: msg.type });
-    return;
-  }
-
   // For marketing emails, fetch the user's DB unsubscribe token so we can
   // set RFC 8058 List-Unsubscribe headers (used by email clients' one-click
   // unsubscribe button) and populate the reengage footer. Transactional
   // types (bank warnings, trial emails) skip this — CAN-SPAM prohibits
   // List-Unsubscribe on required transactional mail.
   const MARKETING_TYPES = new Set(["reengage", "mid_month_nudge", "win_of_week", "monthly_report", "winback"]);
+
+  // Provider split (2026-07-07): the deferrable digest types go out via the
+  // Cloudflare Email Sending binding when it's bound ($0.35/1k past the
+  // included 3k/mo vs Resend's $0.90/1k overage) with a KV idempotency marker
+  // (the binding has no server-side Idempotency-Key) and a fall-through to
+  // the Resend path below on any failure. Everything else on this queue —
+  // billing lifecycle, bank warnings, coach/household notices — stays on
+  // Resend (established reputation; low volume).
+  const viaCloudflare = MARKETING_TYPES.has(msg.type) && !!env.EMAIL_SEND;
+
+  // Resend plan-limit gate. Everything on this queue is a digest / nudge /
+  // re-engagement email — deferrable, not transactional (magic-link,
+  // billing, deletion go through the inline trackedSend path, NOT here). At
+  // >= 95% of the plan's monthly send allowance we DROP these so we don't
+  // tip into Resend overage billing on non-critical mail. The cost-alert
+  // cron already emails the admin at 80%, so this is the hard backstop.
+  // Cloudflare-routed sends skip it here (they don't consume the Resend
+  // plan) — the gate re-applies if the send falls back to Resend below.
+  if (!viaCloudflare && (await emailPlanLimitReached(env))) {
+    log.warn("email_plan_limit_skip", { type: msg.type });
+    writeMetric(env, "email.plan_limit_skipped", { label1: msg.type });
+    return;
+  }
 
   // Per-recipient daily ceiling on NON-transactional mail. Each email type
   // dedups independently (producer notification_log), but nothing caps the
@@ -1006,10 +1022,62 @@ async function sendQueuedEmail(msg: EmailQueueMessage, env: ConsumerEnv): Promis
   const unsubUrl = unsubToken
     ? `${siteUrl}/unsubscribe?token=${encodeURIComponent(unsubToken)}&channel=product_updates`
     : null;
+  const unsubHeaders = unsubUrl
+    ? {
+        "List-Unsubscribe": `<${unsubUrl}>`,
+        "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+      }
+    : undefined;
 
-  // Always call Resend through the same path. Plain HTML — Resend dynamic
-  // templates are optional and the body we generate is self-contained.
-  // 15s timeout guards against a hung Resend API stalling the queue batch.
+  // Cloudflare attempt for digest types. The binding has no server-side
+  // idempotency, so a KV marker keyed on the same value the Resend path
+  // sends as Idempotency-Key makes a Queue retry after a successful-but-
+  // unobserved send a no-op instead of a duplicate email. Any send failure
+  // falls through to the Resend path below — EXCEPT a suppressed recipient
+  // (prior hard bounce / spam report): re-sending to a bad address via
+  // Resend just burns reputation on the second provider too.
+  if (viaCloudflare && env.EMAIL_SEND) {
+    const idemKey = emailIdempotencyKey(msg, recipient);
+    const marker = `email_sent_cf:${idemKey}`;
+    const alreadySent = await env.KV_CACHE.get(marker).catch(() => null);
+    if (alreadySent) {
+      writeMetric(env, "email.dedup_cf", { label1: msg.type });
+      return;
+    }
+    try {
+      await sendViaCloudflare(env.EMAIL_SEND, {
+        to: recipient,
+        subject,
+        html,
+        text: htmlToText(html),
+        headers: unsubHeaders,
+      });
+      await env.KV_CACHE
+        .put(marker, "1", { expirationTtl: 60 * 60 * 48 })
+        .catch((err) => log.warn("email_cf_marker_write_failed", { err }));
+      writeMetric(env, "email.sent", { label1: msg.type, label2: "cloudflare" });
+      bumpDailyMarketingCounter(env, recipient);
+      return;
+    } catch (err) {
+      if (isCfRecipientSuppressed(err)) {
+        log.warn("email_cf_recipient_suppressed", { type: msg.type });
+        writeMetric(env, "email.cf_suppressed", { label1: msg.type });
+        return;
+      }
+      log.warn("email_cf_send_failed_falling_back", { err, type: msg.type });
+      writeMetric(env, "email.cf_send_failed", { label1: msg.type });
+      // Falling back onto the Resend plan — re-apply the gate we skipped.
+      if (await emailPlanLimitReached(env)) {
+        log.warn("email_plan_limit_skip", { type: msg.type });
+        writeMetric(env, "email.plan_limit_skipped", { label1: msg.type });
+        return;
+      }
+    }
+  }
+
+  // Resend path. Plain HTML — Resend dynamic templates are optional and the
+  // body we generate is self-contained. 15s timeout guards against a hung
+  // Resend API stalling the queue batch.
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 15_000);
   let res: Response;
@@ -1031,12 +1099,7 @@ async function sendQueuedEmail(msg: EmailQueueMessage, env: ConsumerEnv): Promis
         subject,
         html,
         text: htmlToText(html),
-        ...(unsubUrl && {
-          headers: {
-            "List-Unsubscribe": `<${unsubUrl}>`,
-            "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
-          },
-        }),
+        ...(unsubHeaders && { headers: unsubHeaders }),
       }),
       signal: controller.signal,
     });
@@ -1058,20 +1121,30 @@ async function sendQueuedEmail(msg: EmailQueueMessage, env: ConsumerEnv): Promis
   );
 
   // Bump the per-recipient daily marketing counter that gates the ceiling
-  // above. Non-atomic read-modify-write (KV has no INCR) — good enough for a
-  // soft cap; a lost race just lets one extra through. 2-day TTL self-expires.
+  // above (also bumped by the Cloudflare path — the cap is per-recipient
+  // volume, not per-provider spend).
   if (MARKETING_TYPES.has(msg.type)) {
-    const day = new Date().toISOString().slice(0, 10);
-    const capKey = `email_daily:${recipient}:${day}`;
-    void (async () => {
-      const sent = Number((await env.KV_CACHE.get(capKey)) ?? "0");
-      await env.KV_CACHE.put(capKey, String(sent + 1), { expirationTtl: 60 * 60 * 48 });
-    })().catch((err) => log.warn("email_daily_counter_bump_failed", { err }));
+    bumpDailyMarketingCounter(env, recipient);
   }
 }
 
 /** Max non-transactional (marketing/digest) emails to one recipient per day. */
 const MARKETING_DAILY_CAP = 3;
+
+/**
+ * Bump the per-recipient daily marketing counter that gates
+ * MARKETING_DAILY_CAP. Non-atomic read-modify-write (KV has no INCR) — good
+ * enough for a soft cap; a lost race just lets one extra through. 2-day TTL
+ * self-expires. Fire-and-forget.
+ */
+function bumpDailyMarketingCounter(env: ConsumerEnv, recipient: string): void {
+  const day = new Date().toISOString().slice(0, 10);
+  const capKey = `email_daily:${recipient}:${day}`;
+  void (async () => {
+    const sent = Number((await env.KV_CACHE.get(capKey)) ?? "0");
+    await env.KV_CACHE.put(capKey, String(sent + 1), { expirationTtl: 60 * 60 * 48 });
+  })().catch((err) => log.warn("email_daily_counter_bump_failed", { err }));
+}
 
 async function lookupUserEmail(env: ConsumerEnv, userId: string): Promise<string | null> {
   if (!env.SUPABASE_SERVICE_ROLE_KEY || !env.NEXT_PUBLIC_SUPABASE_URL) return null;
