@@ -23,6 +23,7 @@
 
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
+import { apiError, badRequest } from "@/lib/api-error";
 import { verifyJobsTrigger } from "@/lib/queue/auth";
 import {
   lookupAuthUserForDeletion,
@@ -63,17 +64,16 @@ export async function POST(req: NextRequest) {
     return new NextResponse(null, { status: 404 });
   }
 
-  let body: z.infer<typeof BodySchema>;
+  let raw: unknown;
   try {
-    body = BodySchema.parse(await req.json());
-  } catch (err) {
-    return NextResponse.json(
-      { error: "bad_request", detail: err instanceof Error ? err.message : "invalid body" },
-      { status: 400 },
-    );
+    raw = await req.json();
+  } catch {
+    return badRequest("Invalid JSON");
   }
+  const parsed = BodySchema.safeParse(raw);
+  if (!parsed.success) return badRequest("Invalid body", parsed.error.flatten());
 
-  const { step, userId, email } = body;
+  const { step, userId, email } = parsed.data;
 
   try {
     switch (step) {
@@ -122,6 +122,6 @@ export async function POST(req: NextRequest) {
     // Log the detail server-side; never return the raw error message in the
     // response body (it can carry internal identifiers / SQL fragments).
     log.error("step_failed", { step, userId, err });
-    return NextResponse.json({ error: "step_failed", step }, { status: 500 });
+    return apiError(500, "Deletion step failed", { code: "step_failed", extra: { step } });
   }
 }
