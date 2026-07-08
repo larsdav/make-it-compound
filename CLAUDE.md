@@ -704,10 +704,11 @@ SENTRY_AUTH_TOKEN=                   # BUILD-TIME ONLY — @sentry/nextjs source
   API/validation/error rules and [specs/00-architecture.md](specs/00-architecture.md)
   for stack conventions.)
 - Run `npm audit` before every production deployment — resolve all high/critical.
-- Tests are **jest** (not vitest); `e2e/` is Playwright. Shared-package utils
-  tests run in root jest (`npx jest packages/shared`); mobile verification is
-  `cd mobile && npx tsc --noEmit && npx expo export --platform ios` (no mobile
-  test suite yet — Session 2 adds one).
+- Tests are **jest** (not vitest) at the root; `e2e/` is Playwright. Shared-package
+  utils tests run in root jest (`npx jest packages/shared`). The **mobile suite is
+  vitest** (`mobile/__tests__/`, own config — mobile is not a workspace); mobile
+  verification is `cd mobile && npx tsc --noEmit && npx vitest run && npx expo
+  export --platform ios`.
 - **Documentation & specs must never lag the code.** A change ships with its doc
   and spec updates in the SAME change — a change that leaves any doc/spec
   describing old behavior is incomplete. On every change, sweep:
@@ -735,9 +736,9 @@ SENTRY_AUTH_TOKEN=                   # BUILD-TIME ONLY — @sentry/nextjs source
 - [ ] Account deletion flow tested end to end — database verified clean after
 - [ ] Plaid webhook signature validation confirmed working
 - [ ] Anomaly detection alerts confirmed sending to admin email
-- [ ] robots.txt configured — `/app/*` routes set to noindex
+- [x] robots.txt configured — `/app/*` routes set to noindex (`app/robots.ts`: prod disallows `/app`, `/coach`, `/admin`, `/studio`, `/auth`, `/api`; non-prod workers disallow everything)
 - [ ] Privacy Policy and Terms of Service live and linked from footer and login page
-- [ ] All `[PLACEHOLDER]` markers resolved — `grep -rn "\[PLACEHOLDER" app/ components/ public/`
+- [ ] All `[PLACEHOLDER]` markers resolved — `grep -rn "\[PLACEHOLDER" app/ components/ public/` (use plain grep, not ripgrep — rg skips the hidden `public/.well-known/` dir where the remaining markers live: Apple TEAMID + Android SHA-256)
 - [ ] Pricing constants in `app/(main)/_home/pricing-constants.ts` + `lib/coach/plans.ts` match the Paddle Dashboard products + price IDs
 - [ ] **Mobile parity confirmed** — any new/changed web behavior is mirrored in the REST surface + `mobile/` (or explicitly deferred in `mobile/docs/session-handoff.md`)
 - [x] Better Stack uptime monitors configured (health probe prod + dev; functional monitors homepage/login/pricing)
