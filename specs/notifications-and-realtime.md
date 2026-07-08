@@ -259,9 +259,13 @@ isolation is enforced at the routing layer by a Durable Object keyed on user id.
   reap: the `UNIQUE(user_id, platform, token)` index is unchanged, but register
   deletes a prior owner's row for the token on re-registration (the migration
   file is historical/immutable — the current behavior lives here). The `0019`
-  retention-job TODO in that migration is still unbuilt; the reap frees a token
-  only on the next register, which the mobile `signOut` unregister now partially
-  covers for idle logout.
+  retention-job TODO in that migration is DELIBERATELY unbuilt (accepted
+  2026-07-08): three inline paths already bound accumulation — every push
+  fan-out deletes `UNREGISTERED`/`INVALID_ARGUMENT` rows, register steals the
+  token from a prior owner, and the mobile `signOut` unregister covers idle
+  logout — so a cron would only reap rows of users who never receive another
+  push. Revisit if `device_tokens` row counts ever become a real cost/size
+  signal; until then this is a documented non-goal, not forgotten debt.
 - Transport: FCM HTTP v1 (Android native + iOS via FCM→APNs proxy). Auth via
   `FCM_SERVICE_ACCOUNT_JSON` (base64 or raw). Dispatch in `lib/notifications/push.ts`.
 - Every `notify()` push carries `data.type` (the NotificationType) — the
