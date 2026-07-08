@@ -33,7 +33,7 @@ import { allLedgerShards, ledgerForUser } from "@/lib/db/ledger";
 import { runFundMetricsDrainCron } from "./fund-metrics-drain";
 import { runVectorizeBackfillCron } from "./vectorize-backfill";
 import { withTimeout } from "@/lib/resilience";
-import { requirePrivateR2 } from "@/lib/r2-private";
+import { requirePrivateR2, r2GetPrivate } from "@/lib/r2-private";
 import { sha256Hex } from "@/lib/crypto";
 import { trackEvent } from "@/lib/analytics/events";
 import { logger } from "@/lib/log";
@@ -1048,16 +1048,24 @@ async function archiveCancelledCoachSessionNotes(env: DailyCronEnv): Promise<voi
 //   2. Pull up to MAX_GROUPS (user_id, month) tuples that have rows
 //      older than the cutoff
 //   3. For each group:
-//        - Fetch the raw rows
-//        - Compute (and INSERT OR REPLACE) the per-category summary
-//        - Stream NDJSON to R2 at archives/transactions/<userId>/<month>.ndjson
-//        - DELETE the raw rows (FTS5 triggers cascade automatically)
+//        - Fetch the live D1 rows
+//        - READ the existing R2 archive and UNION it with the live rows
+//          (deduped by id) — the R2 key is deterministic, so writing the
+//          live rows alone would clobber anything a prior run archived there
+//        - Compute (and INSERT OR REPLACE) the per-category summary from the
+//          MERGED set
+//        - Stream the merged NDJSON to R2 at
+//          archives/transactions/<userId>/<month>.ndjson.gz
+//        - DELETE the (live) raw rows (FTS5 triggers cascade automatically)
 //
-// Idempotency: R2 key is deterministic (overwrites are fine; a partial
-// run will be picked up on the next cron tick). Summary upsert uses
-// INSERT OR REPLACE keyed on (user_id, month, category_key). The DELETE
-// runs against an explicit list of ids so it can't race a concurrent
-// sync that just landed new rows for an old date.
+// Idempotency: the R2 key is deterministic, but the write is read-modify-write
+// (union with the existing object), NOT a blind overwrite — a backdated txn
+// landing in an already-archived-and-deleted month, or a partial
+// (non-transactional) delete, must never destroy previously-archived rows.
+// Summary upsert uses INSERT OR REPLACE keyed on (user_id, month,
+// category_key), recomputed from the merged set. The DELETE runs against an
+// explicit list of ids so it can't race a concurrent sync that just landed new
+// rows for an old date.
 
 function archiveCutoffMonth(now: Date = new Date()): string {
   // first day of the month TRANSACTION_HOT_WINDOW_MONTHS months ago
@@ -1072,7 +1080,7 @@ interface ArchiveGroup {
   month:   string; // YYYY-MM
 }
 
-interface RawTxn {
+export interface RawTxn {
   id:                string;
   user_id:           string;
   account_id:        string;
@@ -1086,6 +1094,92 @@ interface RawTxn {
   plaid_transaction_id: string | null;
   is_manual:         number;
   created_at:        string;
+}
+
+/** Per-category rollup persisted to transaction_monthly_summary. Plaid sign
+ *  convention: positive amount_cents = outflow (spend), negative = inflow
+ *  (income); income_cents stores the positive magnitude so report code never
+ *  has to flip signs. */
+interface CategorySummary {
+  txn_count:    number;
+  total_cents:  number;
+  spend_cents:  number;
+  income_cents: number;
+}
+
+/**
+ * Union previously-archived rows with the live D1 rows for the SAME
+ * (user, month), deduped by transaction id — the live D1 row wins on conflict
+ * (it is the fresher copy of an edited/re-categorized transaction). Rows that
+ * exist ONLY in the prior archive are preserved: the R2 key is deterministic,
+ * so writing the live rows alone would permanently destroy every row a
+ * previous run archived there (the backdated-into-an-archived-month and
+ * partial-delete data-loss paths, LIFE). Output is sorted date-descending for
+ * deterministic bytes; the read side re-sorts regardless.
+ */
+export function mergeArchivedTxns(existing: RawTxn[], current: RawTxn[]): RawTxn[] {
+  const byId = new Map<string, RawTxn>();
+  for (const r of existing) byId.set(r.id, r);
+  for (const r of current) byId.set(r.id, r); // live D1 row wins on conflict
+  return Array.from(byId.values()).sort((a, b) =>
+    a.date < b.date ? 1 : a.date > b.date ? -1 : 0,
+  );
+}
+
+/** Fold rows into per-category summary buckets keyed by category_id (null →
+ *  "__uncat__"). Computed from the MERGED archive set so the permanent
+ *  aggregate reflects every transaction ever archived for the month, not just
+ *  the rows currently live in D1. */
+export function summarizeByCategory(rows: RawTxn[]): Map<string, CategorySummary> {
+  const buckets = new Map<string, CategorySummary>();
+  for (const r of rows) {
+    const key = r.category_id ?? "__uncat__";
+    const b = buckets.get(key) ?? { txn_count: 0, total_cents: 0, spend_cents: 0, income_cents: 0 };
+    b.txn_count   += 1;
+    b.total_cents += r.amount_cents;
+    if (r.amount_cents > 0) b.spend_cents  += r.amount_cents;
+    else                    b.income_cents += -r.amount_cents;
+    buckets.set(key, b);
+  }
+  return buckets;
+}
+
+/**
+ * Read the existing NDJSON archive for a (user, month), if any, so the nightly
+ * sweep can MERGE rather than clobber. Mirrors the export read side
+ * (app/api/transactions/export loadFromArchive): probes the gzipped key then
+ * the legacy uncompressed key, each private-bucket-first with a legacy
+ * public-bucket fallback, and decompresses when the object carries
+ * Content-Encoding: gzip. A GET miss (first archive for the month) returns []
+ * → the merge is a no-op and the write behaves exactly like a fresh archive.
+ * Malformed lines are skipped, never fatal — one bad row must not block the
+ * month's archive.
+ */
+async function readArchivedTxns(env: DailyCronEnv, userId: string, month: string): Promise<RawTxn[]> {
+  const gzKey  = `archives/transactions/${userId}/${month}.ndjson.gz`;
+  const rawKey = `archives/transactions/${userId}/${month}.ndjson`;
+  let obj = await r2GetPrivate(env, gzKey);
+  if (!obj) obj = await r2GetPrivate(env, rawKey);
+  if (!obj) return [];
+  const text = obj.httpMetadata?.contentEncoding === "gzip"
+    ? await new Response(
+        // Workers + DOM stream types disagree at the edges; the runtime
+        // contract (R2 body → DecompressionStream → text) is correct.
+        (obj.body as unknown as ReadableStream).pipeThrough(
+          new DecompressionStream("gzip") as unknown as ReadableWritablePair<Uint8Array, Uint8Array>,
+        ) as unknown as ReadableStream,
+      ).text()
+    : await obj.text();
+  const out: RawTxn[] = [];
+  for (const line of text.split("\n")) {
+    if (!line) continue;
+    try {
+      out.push(JSON.parse(line) as RawTxn);
+    } catch {
+      // skip malformed archive line — never fail the archive on one bad row
+    }
+  }
+  return out;
 }
 
 async function archiveOldTransactions(env: DailyCronEnv): Promise<void> {
@@ -1232,44 +1326,34 @@ async function archiveOneUserMonth(
 
   if (!rows || rows.length === 0) return 0;
 
-  // 1. Write to R2 as gzipped NDJSON — the PRIVATE bucket (plaintext
-  //    transaction history must never land in the publicly-served bucket,
-  //    LIFE-1). Key is deterministic — re-running overwrites cleanly, and a
-  //    half-finished archive is recovered on the next tick. Read sides
-  //    (transaction export routes + the GDPR export) probe `.gz` first and
-  //    fall back to the legacy public-bucket location for pre-migration
-  //    objects.
-  const ndjson = rows.map((r) => JSON.stringify(r)).join("\n");
+  // 1. Read the EXISTING archive for this (user, month) and UNION it with the
+  //    live D1 rows (read-modify-write). The R2 key is deterministic, so a
+  //    blind overwrite would DESTROY every row a previous run archived here —
+  //    which happens whenever a backdated transaction lands in an
+  //    already-archived-and-deleted month, or a prior run's non-transactional
+  //    delete only partially completed. Deduped by id, live D1 row winning.
+  const existing = await readArchivedTxns(env, userId, month);
+  const merged = mergeArchivedTxns(existing, rows);
+
+  // 2. Write the MERGED set to R2 as gzipped NDJSON — the PRIVATE bucket
+  //    (plaintext transaction history must never land in the publicly-served
+  //    bucket, LIFE-1). Read sides (transaction export routes + the GDPR
+  //    export) probe `.gz` first and fall back to the legacy public-bucket
+  //    location for pre-migration objects.
+  const ndjson = merged.map((r) => JSON.stringify(r)).join("\n");
   const key = `archives/transactions/${userId}/${month}.ndjson.gz`;
   await putGzippedNdjson(requirePrivateR2(env), key, ndjson, {
     userId,
     month,
-    rowCount: String(rows.length),
+    rowCount: String(merged.length),
     archivedAt: new Date().toISOString(),
   });
 
-  // 2. Compute per-category summary. Plaid sign convention: positive =
-  //    outflow (spend), negative = inflow (income). income_cents is stored
-  //    as the positive magnitude so report code doesn't have to flip signs.
-  interface Bucket {
-    txn_count:   number;
-    total_cents: number;
-    spend_cents: number;
-    income_cents: number;
-  }
-  const buckets = new Map<string, Bucket>();
-  for (const r of rows) {
-    const key = r.category_id ?? "__uncat__";
-    const b = buckets.get(key) ?? { txn_count: 0, total_cents: 0, spend_cents: 0, income_cents: 0 };
-    b.txn_count   += 1;
-    b.total_cents += r.amount_cents;
-    if (r.amount_cents > 0) b.spend_cents  += r.amount_cents;
-    else                    b.income_cents += -r.amount_cents;
-    buckets.set(key, b);
-  }
-
-  // 3. Upsert summary rows. INSERT OR REPLACE because a re-run after
-  //    partial failure must converge on the same final state.
+  // 3. Recompute the per-category summary from the MERGED set (never the live
+  //    D1 rows alone) so a backdated-month re-run can't shrink the "kept
+  //    forever" aggregate to just the newly-inserted rows. INSERT OR REPLACE
+  //    keyed on (user_id, month, category_key) converges on the full total.
+  const buckets = summarizeByCategory(merged);
   const summaryStmts = Array.from(buckets.entries()).map(([categoryKey, b]) =>
     ledger
       .prepare(

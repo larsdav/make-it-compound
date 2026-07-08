@@ -86,9 +86,27 @@ export async function runStaleItemDetector(env: StaleItemEnv): Promise<void> {
     for (const row of results) {
       const days = daysSince(row.last_active_at);
       const decision = classify(days);
-      await executeDecision(env, row, decision);
-      await writeAudit(env, row.user_id, { decision, days, itemId: row.plaid_item_id });
-      pageCounts[decision]++;
+      try {
+        await executeDecision(env, row, decision);
+        await writeAudit(env, row.user_id, { decision, days, itemId: row.plaid_item_id });
+        pageCounts[decision]++;
+      } catch (err) {
+        // Isolate one bad user: executeDecision can throw on EMAIL_QUEUE.send or
+        // its D1 writes (notification_log / plaid_orphaned_items). Without this
+        // guard a single transient/poison failure propagates out of the keyset
+        // loop and aborts the whole sweep, stranding every later stale item —
+        // and because the scan re-runs from cursor="" each week ordered by
+        // item_id, a reliably-failing early row would block the same point every
+        // run, so the avoidable Plaid cost this cron exists to catch accrues
+        // indefinitely. Mirrors the per-user try/catch in trial-emails /
+        // winback sendStage.
+        log.error("stale_item_user_failed", {
+          userId: row.user_id,
+          itemId: row.plaid_item_id,
+          decision,
+          err,
+        });
+      }
     }
 
     totals.reengage += pageCounts.reengage;

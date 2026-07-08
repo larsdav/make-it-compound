@@ -437,11 +437,17 @@ so web and mobile can't drift).
   `components/coach/discussionPointsSync.ts`)
 - `app/(coach)/*` — coach pages; `app/(coach)/layout.tsx` — gating
 - `app/api/coach/*` — connect, disconnect, billing, avatar, client briefs/exports
-- `app/api/coaches/directory/route.ts` — public directory (avatar fallback).
+- `app/api/coaches/directory/route.ts` — in-app directory API (avatar fallback).
   Non-personalized payload → results KV-cached shared across users (~10min, keyed
   by specialty/cursor/limit) via `lib/coach/directory-cache.ts`; busted by
   `invalidateCoachDirectoryCache(env)` on application approval +
   `is_accepting_clients` toggle.
+- `app/(main)/coaches/page.tsx` — PUBLIC indexable directory (2026-07-07,
+  growth WS-10/D3a): approved + accepting coaches WITH a `public_slug`, cards
+  link to `/c/[slug]`. Consent = the same `is_accepting_clients` flag that
+  already indexes the coach's landing page — toggling off removes the coach
+  from BOTH surfaces at once. Marketing-layout RSC (edge-cached, no session
+  read); D1 read fails soft to an empty state at build time.
 
 ## Tests
 

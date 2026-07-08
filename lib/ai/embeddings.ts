@@ -19,6 +19,10 @@ import type { CompoundEnv } from "@/lib/db/env";
 import type { BudgetMethod } from "@/lib/budget-methods/types";
 import { aiRunGatewayOpts } from "./gateway";
 import { filterAiOptedOut } from "./opt-out";
+import { aiBudgetExhausted, recordAiCalls } from "./budget";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "ai.embeddings" });
 
 const EMBEDDING_MODEL = "@cf/baai/bge-base-en-v1.5";
 
@@ -28,6 +32,24 @@ interface EmbeddingModelResponse {
 
 /** bge accepts up to 100 texts per call — batch to cut round-trips. */
 const EMBED_BATCH = 100;
+
+/**
+ * Per-sync ceiling on transactions embedded in one upsert call. Mirrors
+ * categorize's DEFAULT_MAX_PER_SYNC (specs/ai-features.md cost guards): a
+ * first Plaid link pulls months of history, and without a ceiling one sync
+ * fans out into unbounded embedding inference. The tail beyond the cap is
+ * left un-embedded — re-covered by the daily backfill / a later mapping
+ * refresh; semantic search over it is simply unavailable until then.
+ * Override with AI_EMBED_MAX_PER_SYNC.
+ */
+const DEFAULT_EMBED_MAX_PER_SYNC = 400;
+
+function resolveEmbedMaxPerSync(): number {
+  const raw = (globalThis as { process?: { env?: Record<string, string | undefined> } })
+    .process?.env?.AI_EMBED_MAX_PER_SYNC;
+  const n = raw ? Number(raw) : NaN;
+  return Number.isFinite(n) && n > 0 ? n : DEFAULT_EMBED_MAX_PER_SYNC;
+}
 
 /** Generate a 768-dim embedding for arbitrary text. */
 export async function generateEmbedding(text: string, env: CompoundEnv): Promise<number[]> {
@@ -107,6 +129,31 @@ export async function upsertTransactionEmbeddings(
   const allowedSet = new Set(allowed);
   inputs = inputs.filter((t) => allowedSet.has(t.userId));
   if (inputs.length === 0) return;
+
+  // Cost guard 1 — global daily AI-call breaker. Embeddings are a
+  // background/shared surface (specs/ai-features.md); when the day's ceiling
+  // is hit, skip embedding entirely. Fail-open: every caller is best-effort
+  // (`void … .catch`), so a skipped upsert never breaks the Plaid sync — the
+  // rows are re-embedded by the daily backfill / a later mapping refresh.
+  if (await aiBudgetExhausted(env)) {
+    log.warn("budget_exhausted_skip_upsert", { skipped: inputs.length });
+    return;
+  }
+
+  // Cost guard 2 — per-sync volume cap. A first Plaid link pulls months of
+  // history; without a ceiling one sync fans out into unbounded embedding
+  // calls. Cap the embedded set (input order); the tail is left un-embedded.
+  const maxPerSync = resolveEmbedMaxPerSync();
+  if (inputs.length > maxPerSync) {
+    log.info("embed_per_sync_cap_applied", { total: inputs.length, embedded: maxPerSync });
+    inputs = inputs.slice(0, maxPerSync);
+  }
+
+  // Record the projected model-call count (one per EMBED_BATCH) against the
+  // daily budget before firing, so a burst of concurrent syncs converges on
+  // the cap rather than all reading a stale pre-burst counter.
+  await recordAiCalls(env, Math.ceil(inputs.length / EMBED_BATCH));
+
   const values = await generateEmbeddings(inputs.map((t) => transactionEmbeddingText(t)), env);
   await env.VECTORIZE.upsert(
     inputs.map((t, i) => ({
@@ -197,6 +244,16 @@ export async function searchTransactions(
   ids = await filterAiOptedOut(ids, env);
   if (ids.length === 0) return [];
   const limit = opts.limit ?? 20;
+
+  // Cost guard — global daily AI-call breaker. Search is a shared AI surface
+  // (specs/ai-features.md); when the ceiling is hit, skip the query embedding
+  // and return no smart matches — the deterministic fallback the search route
+  // already renders as an empty result. Fail-open on unavailable KV.
+  if (await aiBudgetExhausted(env)) {
+    log.warn("budget_exhausted_skip_search");
+    return [];
+  }
+  await recordAiCalls(env, 1);
 
   const vec = await generateEmbedding(query, env);
 

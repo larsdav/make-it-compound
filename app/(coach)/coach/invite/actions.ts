@@ -239,11 +239,15 @@ export async function resendCoachInvite(formData: FormData): Promise<InviteResul
   }
 
   const env = await getEnvAsync();
+  // Defense-in-depth (API-1): re-scope the re-read to the calling coach even
+  // though resendInvitation() already verified ownership — an unscoped SELECT
+  // here would be able to return (and email) another coach's invited address.
+  // Mirrors the REST twin POST /api/coach/invites/[invitationId]/resend.
   const invitation = await env.DB_SESSIONS
     .prepare(
-      "SELECT invited_email, personal_message FROM client_invitations WHERE id = ? LIMIT 1",
+      "SELECT invited_email, personal_message FROM client_invitations WHERE id = ? AND coach_id = ? LIMIT 1",
     )
-    .bind(invitationId)
+    .bind(invitationId, coach.userId)
     .first<{ invited_email: string; personal_message: string | null }>();
 
   if (!invitation?.invited_email) {

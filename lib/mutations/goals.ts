@@ -24,11 +24,18 @@ export async function dbApplyRoundupToGoal(
   },
   amountCents: number,
 ): Promise<{ completed: boolean; newTotal: number }> {
-  const rawTotal  = goal.current_amount_cents + amountCents;
-  const newTotal  = Math.min(Math.max(rawTotal, 0), goal.target_amount_cents);
-  const completed = newTotal >= goal.target_amount_cents;
+  // Pre-read snapshot drives the status flag (unchanged from prior behavior);
+  // the running total itself is incremented atomically in SQL below.
+  const preNewTotal = Math.min(Math.max(goal.current_amount_cents + amountCents, 0), goal.target_amount_cents);
+  const preStatus   = preNewTotal >= goal.target_amount_cents ? "completed" : "active";
 
-  await db.batch([
+  // Atomic running-total update — increment off the CURRENT row value IN SQL
+  // (clamped to [0, target]) rather than the pre-read snapshot, so two
+  // concurrent round-ups each advance the total instead of both starting from
+  // the same number and one being lost (stale-read TOCTOU). Mirrors
+  // POST /api/goals/[goalId]/contribute; RETURNING hands back the post-update
+  // total.
+  const batchResults = await db.batch<{ current_amount_cents: number }>([
     db.prepare(
       `INSERT INTO savings_goal_contributions
          (id, goal_id, user_id, household_id, amount_cents, note)
@@ -38,12 +45,18 @@ export async function dbApplyRoundupToGoal(
       amountCents, "Round-up savings (weekly)",
     ),
     db.prepare(
-      `UPDATE goals SET current_amount_cents = ?,
+      `UPDATE goals SET
+         current_amount_cents = MAX(0, MIN(current_amount_cents + ?, target_amount_cents)),
          status = ?,
          updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-       WHERE id = ?`,
-    ).bind(newTotal, completed ? "completed" : "active", goal.id),
+       WHERE id = ?
+       RETURNING current_amount_cents`,
+    ).bind(amountCents, preStatus, goal.id),
   ]);
+
+  const updatedRow = batchResults[1]?.results?.[0] ?? null;
+  const newTotal   = updatedRow?.current_amount_cents ?? preNewTotal;
+  const completed  = newTotal >= goal.target_amount_cents;
 
   return { completed, newTotal };
 }

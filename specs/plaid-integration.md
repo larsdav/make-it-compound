@@ -194,7 +194,13 @@ entitlement-lapsed users.
   `isEntitledToApp` ([lib/billing/entitlement.ts](../lib/billing/entitlement.ts)) —
   the same coach/household/sponsored-seat coverage logic the middleware gate
   uses — so a member riding another bundle is skipped. Reactivation clears the
-  stamp + `needsPlaidReconnect` already prompts a reconnect.
+  stamp + `needsPlaidReconnect` already prompts a reconnect. Since 2026-07-07
+  `isEntitledToApp` also carries the founder-admin override
+  (`isPlatformAdminById`, fail-closed), so the reaper never revokes the single
+  `ADMIN_EMAIL` account over its cancelled personal sub — the gap that let the
+  inline webhook revoke sever the founder's four live banks on 2026-07-06
+  (spec detail: [subscriptions-and-billing.md](subscriptions-and-billing.md)
+  §Platform-admin billing bypass).
 - **Self-reported health.** Each run writes its result `{scanned, skipped,
   warned, revoked, failed, at}` to KV `metrics:reaperHealth` (no TTL — a dead
   reaper must leave a STALE record, not a vanishing one). The consumer's

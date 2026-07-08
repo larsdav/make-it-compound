@@ -257,6 +257,18 @@ async function pushToConsumer(payload: { userId: string; notification: Notificat
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ notification: payload.notification }),
     });
+    // Web Push to CLOSED browser tabs — the DO broadcast above only reaches
+    // OPEN ones. The main worker gets this via the CONSUMER binding →
+    // handleInternalPush → maybeWebPush; the direct-DO path (taken only ON the
+    // consumer, where NOTIFICATION_HUB is bound) previously stopped at the DO,
+    // so consumer-originated notify() calls (Plaid-sync budget/anomaly/reauth/
+    // recurring alerts, the net-worth-milestone cron) never reached a
+    // browser-push-opted-in web user with no tab open. Native FCM is dispatched
+    // separately by notify(); this adds only the missing closed-tab web-push
+    // channel. Runs regardless of the DO outcome (mirrors handleInternalPush —
+    // closed-tab push shouldn't hinge on the open-tab broadcast). Best-effort,
+    // VAPID- + dev-suppression-gated (never throws).
+    await maybeConsumerWebPush(env, payload.userId, payload.notification);
     if (!res.ok && res.status !== 404) {
       throw new Error(`push returned ${res.status}`);
     }
@@ -312,6 +324,46 @@ async function pushToConsumer(payload: { userId: string; notification: Notificat
   });
   if (!res.ok && res.status !== 404) {
     throw new Error(`push returned ${res.status}`);
+  }
+}
+
+/**
+ * Web Push fan-out for notify() calls executing ON the consumer worker — the
+ * `if (hub)` branch of pushToConsumer. That branch reaches OPEN tabs via the
+ * NotificationHub DO but, unlike the main worker's handleInternalPush, used to
+ * stop there — so consumer-originated notifications never reached CLOSED
+ * browser tabs. This mirrors src/workers/push-delivery.maybeWebPush using the
+ * lib-level primitives directly (so lib/ needn't import from src/workers/).
+ * VAPID- and dev-suppression-gated — fanoutWebPush re-checks both, so an
+ * unconfigured or non-prod worker is a silent no-op. Never throws: a push
+ * problem must not bubble into the notify() write path.
+ */
+async function maybeConsumerWebPush(env: CompoundEnv, userId: string, n: Notification): Promise<void> {
+  try {
+    const { vapidFromEnv } = await import("@/lib/push/web-push");
+    const { fanoutWebPush } = await import("@/lib/push/fanout");
+    // The VAPID private key + subject and the ENVIRONMENT suppression var live
+    // on the consumer runtime env but aren't declared on CompoundEnv (they're
+    // consumer-only secrets); read them through a structural cast, the same
+    // pattern pushToConsumer uses for NOTIFICATION_HUB.
+    const penv = env as unknown as {
+      VAPID_PUBLIC_KEY?: string;
+      VAPID_PRIVATE_KEY?: string;
+      VAPID_SUBJECT?: string;
+      ADMIN_ALERT_EMAIL?: string;
+      ENVIRONMENT?: string;
+    };
+    const vapid = vapidFromEnv(penv);
+    if (!vapid) return;
+    await fanoutWebPush(
+      env.DB_NOTIFS,
+      vapid,
+      userId,
+      { title: n.title, body: n.body ?? undefined, url: n.action_url ?? "/app", tag: n.id },
+      penv.ENVIRONMENT,
+    );
+  } catch (err) {
+    log.warn("consumer_web_push_failed", { userId, err });
   }
 }
 

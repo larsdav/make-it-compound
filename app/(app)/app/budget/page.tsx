@@ -161,7 +161,7 @@ export default async function BudgetPage({
       : null;
 
   // Categories from KV cache. Budgets + spend stay in D1 (per-month data).
-  const [rawBudgetsRes, spendRowsRes, allCategories, prevSpendRowsRes, prevBudgetsRes, links, linkBuckets] = await Promise.all([
+  const [rawBudgetsRes, spendRowsRes, allCategories, prevSpendRowsRes, prevBudgetsRes, links, linkBuckets, splitRowsCurr, splitRowsPrev] = await Promise.all([
     env.DB_CORE
       .prepare(
         `SELECT id, user_id, amount_cents, category_id, rollover, rollover_cents
@@ -203,6 +203,14 @@ export default async function BudgetPage({
     linkMethod
       ? listAssignableBuckets(env, methodCtx.budgetOwnerId, linkMethod).catch(() => [])
       : Promise.resolve([] as { id: string; name: string }[]),
+    // Split shares (current + previous month): a split parent's category_id is
+    // NULLed and its per-category amounts live in transaction_splits, so the
+    // direct spend sums above miss them. Load once here — the previous-month
+    // shares feed BOTH the rollover snapshot below AND the displayed prev-month
+    // spend. One-off parents are dropped so their shares don't count against
+    // envelopes, matching the direct-row exclusion.
+    loadSplitsInRange(env, scope.userIds, monthStart, monthEnd, { excludeOneOffs: true }),
+    loadSplitsInRange(env, scope.userIds, prevMonthStart, prevMonthEnd, { excludeOneOffs: true }),
   ]);
 
   // Full list (archived included) — resolution of existing budget rows.
@@ -244,6 +252,17 @@ export default async function BudgetPage({
     if (row.category_id) {
       prevSpendByCatLocal[row.category_id] = (prevSpendByCatLocal[row.category_id] ?? 0) + row.amount_cents;
     }
+  }
+  // Fold previous-month split shares in too (transfer- and income-excluded,
+  // matching the displayed prevSpendByCat below) so the rollover leftover nets
+  // the same spend the user actually saw. Without this, a category whose
+  // prior-month spend came via splits under-counts `spent`, over-states
+  // `leftover`, and the inflated carry is PERSISTED into budgets.rollover_cents.
+  for (const row of splitRowsPrev) {
+    if (!row.category_id) continue;
+    if (transferIds.includes(row.category_id)) continue;
+    if (catById.get(row.category_id)?.is_income) continue;
+    prevSpendByCatLocal[row.category_id] = (prevSpendByCatLocal[row.category_id] ?? 0) + row.amount_cents;
   }
   const rolloverCredit: Record<string, number> = {};
   // First — prefer persisted snapshots on the current-month budget rows.
@@ -305,16 +324,15 @@ export default async function BudgetPage({
   const spendRows = spendRowsRes.results ?? [];
   const prevSpendRows = prevSpendRowsRes.results ?? [];
 
-  // Splits: pull category-attributed shares of any split parent in the
-  // current + previous month so they show up in spendByCat instead of
-  // vanishing under the nulled parent row. One-off parents are dropped —
-  // their shares must not count against envelopes, matching the direct-row
-  // exclusion above.
+  // Split shares were loaded once in the fan-out above (splitRowsCurr /
+  // splitRowsPrev). The previous-month shares are already folded into the
+  // rollover snapshot; the current-month shares fold into spendByCat below so
+  // they show up instead of vanishing under the nulled parent row.
   //
   // The targets, dismissed-hints, and (live month) upcoming-reserved reads
-  // below are independent of the splits and of each other — issue them all
-  // here and await at their use sites, so the page pays one round of
-  // latency instead of four serialized stages.
+  // below are independent of each other — issue them all here and await at
+  // their use sites, so the page pays one round of latency instead of
+  // serialized stages.
   const targetsPromise = loadCategoryTargets(env.DB_CORE, budgetScope.sql, budgetScope.binds);
   const dismissedHintsPromise = getDismissedHints(user.id, env);
   const upcomingPromise = viewingCurrentMonth
@@ -324,10 +342,6 @@ export default async function BudgetPage({
         dbGetPaySchedule(env.DB_CORE, user.id),
       ])
     : null;
-  const [splitRowsCurr, splitRowsPrev] = await Promise.all([
-    loadSplitsInRange(env, scope.userIds, monthStart, monthEnd, { excludeOneOffs: true }),
-    loadSplitsInRange(env, scope.userIds, prevMonthStart, prevMonthEnd, { excludeOneOffs: true }),
-  ]);
 
   // Refunds: a return appears as a NEGATIVE row in an expense category
   // (e.g. -$50 in Shopping). Letting it reduce the category total nets

@@ -31,7 +31,11 @@ export async function nudgeClient(
   // Reuses the coach-access check so admins-via-bypass + non-connected
   // coaches both bounce. Returns 404-equivalent here as a soft error.
   const access = await assertCoachAccess(user.id, customerId);
-  if (!access.ok) return { ok: false, error: "Client not connected" };
+  // Refuse the platform-admin bypass for this side-effecting action: admin
+  // bypass is read-only, so an admin must not emit a coach-relationship nudge
+  // email to an arbitrary user. Matches the REST twin (POST
+  // /api/coach/clients/[clientId]/nudge) and the comment above.
+  if (!access.ok || access.isAdminBypass) return { ok: false, error: "Client not connected" };
 
   const env = await getEnvAsync();
 

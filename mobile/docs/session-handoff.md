@@ -2023,6 +2023,27 @@ What shipped:
 - The Play warning won't fully clear: Plaid's `LinkActivity` keeps its own
   in-SDK portrait lock (Android 16 ignores it on large screens; harmless).
 
+# Compound Wrapped (2026-07-07, growth WS-14) — mobile screen is a follow-up
+
+Server side complete: `GET /api/wrapped?year=` returns the full
+`AnnualWrapped` stats object (lib/reports/annual.ts) and
+`GET /api/wrapped/card?year=&amounts=1` returns the share PNG. A mobile
+Wrapped screen should render the stats natively and share the card via the
+native share sheet (fetch the PNG → `Share.share`). The December push arrives
+as `system` + `metadata.subtype "wrapped"` with actionUrl `/app/wrapped` —
+add a routing case for the subtype when the screen ships (until then it
+falls to the default route). Web page: /app/wrapped.
+
+# Referral program (2026-07-07, growth WS-9) — mobile screen is a follow-up
+
+The server side is complete: `GET /api/referrals` returns
+`{ code, url, pendingCount, rewardedCount, rewardedThisYear, cap }` (web
+surface: /app/settings/refer). A mobile "Refer a Friend" screen should ride
+that mirror with the NATIVE SHARE SHEET (`Share.share({ message: url })`) —
+the share sheet is the whole point of doing it on mobile. Entry point:
+settings list. Reward notifications arrive as `system` pushes with
+`metadata.subtype = "referral_reward"`; no client changes required for those.
+
 # Card-free local trial restored (2026-07-07)
 
 The consumer trial is 14 days, CARD-FREE, and tracked locally again (the

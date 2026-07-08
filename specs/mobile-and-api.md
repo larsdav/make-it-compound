@@ -58,6 +58,7 @@ action has a parallel REST mirror backed by the same shared SQL helper.
 |---|---|
 | `createAccount` | `POST /api/accounts` |
 | `submitTestimonial` (`app/(app)/app/share-your-story/actions.ts`) | `POST /api/testimonials` — both call `lib/mutations/testimonials.dbSubmitTestimonial`; stable code `testimonial_locked` (409) when an approved story is edited client-side. No mobile screen yet (web-parity-gaps: email-link-driven one-shot) |
+| (read) referral code + stats (`/app/settings/refer`) | `GET /api/referrals` — `{ code, url, pendingCount, rewardedCount, rewardedThisYear, cap }` via `lib/referrals.getReferralStats`. Mobile "Refer a Friend" screen (native share sheet) is a planned follow-up riding this mirror — see session-handoff |
 | `renameAccount` / `updateAccount` | `PATCH /api/accounts/[id]` (name-only vs full body) |
 | `deleteAccount` | `DELETE /api/accounts/[id]` |
 | (read) accounts list | `GET /api/accounts` — 2026-06-11: rows carry `lastSyncedAt` (`plaid_items.last_synced_at`) so the mobile “Synced X ago” stamp matches the web accounts page (`balanceUpdatedAt` moves on the balance-cache cadence and must not drive that label) |

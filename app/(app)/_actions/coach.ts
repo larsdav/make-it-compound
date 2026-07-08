@@ -18,14 +18,11 @@ export async function updateCoachingNotes(clientId: string, notes: string) {
   if (!uuidSchema.safeParse(clientId).success) return { error: "Invalid id" };
   if (!z.string().max(10000).safeParse(notes).success) return { error: "Notes too long" };
 
-  const user = await requireRequestUser();
+  // Two-signal platform-admin gate (role='admin' AND email==ADMIN_EMAIL) —
+  // never a bare role read, matching the sibling admin mutations in this file
+  // and the enforce-in-review contract in CLAUDE.md.
+  await requireAdmin();
   const { core } = await getDbs();
-
-  const profile = await core
-    .prepare("SELECT role FROM profiles WHERE id = ? LIMIT 1")
-    .bind(user.id)
-    .first<{ role: string }>();
-  if (profile?.role !== "admin") return { error: "Unauthorized" };
 
   const stored = notes ? encryptNote(notes) : null;
 

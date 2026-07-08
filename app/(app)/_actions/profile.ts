@@ -15,8 +15,10 @@ import { getDbs } from "./shared";
 
 export async function saveTimezone(timezone: string): Promise<void> {
   // Basic IANA format check — we trust the browser's Intl output, but never
-  // write an arbitrary string from the client into the DB.
-  if (!/^[A-Za-z_]+\/[A-Za-z_\/+\-]+$|^UTC$/.test(timezone)) return;
+  // write an arbitrary string from the client into the DB. The post-slash class
+  // must allow digits: valid zones like "Etc/GMT+5" / "Etc/GMT-14" contain them,
+  // and dropping them silently left those users on the UTC/default fallback.
+  if (!/^[A-Za-z_]+\/[A-Za-z0-9_\/+\-]+$|^UTC$/.test(timezone)) return;
   const user = await requireRequestUser();
   const { core, env } = await getDbs();
   await core

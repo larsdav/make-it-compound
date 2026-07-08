@@ -55,9 +55,12 @@ jest.mock("@/lib/coach/sponsorship", () => ({
 }));
 
 // Lifecycle side effects — stubbed so the test surface stays on DB state.
+// Hoisted like the other spies so tests can assert they were (not) called.
+const applyCancellationLifecycle = jest.fn().mockResolvedValue(undefined);
+const applyReactivationLifecycle = jest.fn().mockResolvedValue({ expired: false, needsPlaidReconnect: false });
 jest.mock("@/lib/billing/cancellation-lifecycle", () => ({
-  applyCancellationLifecycle:  jest.fn().mockResolvedValue(undefined),
-  applyReactivationLifecycle:  jest.fn().mockResolvedValue({ expired: false, needsPlaidReconnect: false }),
+  applyCancellationLifecycle:  (...a: unknown[]) => applyCancellationLifecycle(...a),
+  applyReactivationLifecycle:  (...a: unknown[]) => applyReactivationLifecycle(...a),
 }));
 
 const writeAuditLog = jest.fn().mockResolvedValue(undefined);
@@ -91,7 +94,11 @@ const base = (eventType: string) => ({ eventId: `evt_${eventType}_${Math.random(
 
 interface SqlLog { sql: string; binds: unknown[] }
 
-function instrumentCore(): SqlLog[] {
+function instrumentCore(opts: {
+  // Row returned for the coach_subscriptions read isEntitledToApp performs in
+  // the subscription_deleted bundled-access guard (null = no coach bundle).
+  coachSubRow?: { status: string; trial_ends_at: string | null } | null;
+} = {}): SqlLog[] {
   const log: SqlLog[] = [];
   const stmt = env.DB_CORE._stmt;
   let lastSql = "";
@@ -105,7 +112,7 @@ function instrumentCore(): SqlLog[] {
     if (lastSql.includes("FROM subscriptions") && lastSql.includes("billing_subscription_ref")) {
       return { user_id: "u-1" };
     }
-    if (lastSql.includes("FROM coach_subscriptions")) return null;
+    if (lastSql.includes("FROM coach_subscriptions")) return opts.coachSubRow ?? null;
     if (lastSql.includes("FROM profiles") && lastSql.includes("role = 'admin'")) return { id: "admin-1" };
     return null;
   });
@@ -451,6 +458,56 @@ describe("POST /api/webhooks/paddle", () => {
     expect(env.EMAIL_QUEUE.send).toHaveBeenCalledWith(
       expect.objectContaining({ type: "subscription_cancelled", userId: "u-1" }),
     );
+  });
+
+  it("still marks the row cancelled but SKIPS revoke/lifecycle/email when the user keeps bundled access (coach-plan supersede)", async () => {
+    // The supersede scenario: the coach's personal consumer sub is cancelled
+    // while their ACTIVE coach plan bundles the app. isEntitledToApp must see
+    // the coach bundle and the handler must skip the churn side effects —
+    // otherwise the coach's banks are severed and their budget is stamped
+    // cancelled with nothing to ever un-stamp it.
+    const coreLog = instrumentCore({ coachSubRow: { status: "active", trial_ends_at: null } });
+    instrumentAudit();
+    parseWebhook.mockResolvedValue({ ...base("subscription.canceled"), kind: "subscription_deleted",
+      subscription: sub({ status: "cancelled", subscriptionRef: "sub_gone", cancelledAt: "2026-06-15T00:00:00Z" }) } as CanonicalBillingEvent);
+    const res = await post();
+    expect(res.status).toBe(200);
+    // Single-writer contract intact: the subscriptions row IS marked cancelled…
+    const cancelWrite = coreLog.find((r) => r.sql.includes("UPDATE subscriptions") && r.sql.includes("'cancelled'"));
+    expect(cancelWrite).toBeDefined();
+    // …but none of the churn side effects fire for a still-entitled user.
+    expect(revokeAllUserPlaidItems).not.toHaveBeenCalled();
+    expect(applyCancellationLifecycle).not.toHaveBeenCalled();
+    expect(env.EMAIL_QUEUE.send).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: "subscription_cancelled" }),
+    );
+  });
+
+  it("drops (acks + alerts, no write) a subscription_upsert whose price classifies as 'unknown'", async () => {
+    const coreLog = instrumentCore();
+    instrumentAudit();
+    parseWebhook.mockResolvedValue({ ...base("subscription.updated"), kind: "subscription_upsert", created: false,
+      subscription: sub({ productKind: "unknown", plan: null, priceRef: "pri_unconfigured" }) } as CanonicalBillingEvent);
+    const res = await post();
+    // Acked (200, so the processor stops retrying) but never misfiled as a
+    // consumer row with a defaulted plan/tier.
+    expect(res.status).toBe(200);
+    expect(coreLog.find((r) => r.sql.includes("INSERT INTO subscriptions"))).toBeUndefined();
+    expect(coreLog.find((r) => r.sql.includes("coach_subscriptions"))).toBeUndefined();
+  });
+
+  it("drops a subscription_deleted whose price classifies as 'unknown' instead of guessing a table", async () => {
+    const coreLog = instrumentCore();
+    instrumentAudit();
+    parseWebhook.mockResolvedValue({ ...base("subscription.canceled"), kind: "subscription_deleted",
+      subscription: sub({ productKind: "unknown", plan: null, priceRef: "pri_unconfigured", status: "cancelled" }) } as CanonicalBillingEvent);
+    const res = await post();
+    expect(res.status).toBe(200);
+    // Neither table is written — in particular the customer-ref fallback must
+    // NOT cancel the same customer's personal consumer row.
+    expect(coreLog.find((r) => r.sql.includes("UPDATE subscriptions"))).toBeUndefined();
+    expect(coreLog.find((r) => r.sql.includes("UPDATE coach_subscriptions"))).toBeUndefined();
+    expect(revokeAllUserPlaidItems).not.toHaveBeenCalled();
   });
 
   it("stores cancel_at_period_end and alerts the admin on a scheduled cancellation", async () => {

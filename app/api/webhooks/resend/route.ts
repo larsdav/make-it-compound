@@ -41,12 +41,16 @@ const log = logger.child({ module: "api.webhooks.resend" });
  * skipped, and any failure just leaves the local toggle until the next change.
  */
 /**
- * Resolve an app user id from an email. Primary path is an INDEXED D1 lookup on
- * profiles.email (migration 0073, idx_profiles_email — login-maintained), which
- * is O(1) and has no row ceiling. Falls back to the Supabase admin listUsers
- * scan only on a miss (covers the brief lag between a Supabase email change and
- * the user's next login). The bare scan that this replaces loaded up to 1000
- * users into memory on EVERY webhook event and silently broke past 1000 users.
+ * Resolve an app user id from an email. Primary path is an INDEXED D1 lookup:
+ * `WHERE LOWER(email) = ?` is satisfied by the EXPRESSION index
+ * idx_profiles_email_lower ON profiles(LOWER(email)) (migration 0123), so it
+ * seeks rather than scans and has no row ceiling. (A plain index on the raw
+ * column — idx_profiles_email, migration 0073 — cannot serve a LOWER(email)
+ * predicate; before 0123 this query fell back to a full table scan of
+ * profiles.) Falls back to the Supabase admin listUsers scan only on a miss
+ * (covers the brief lag between a Supabase email change and the user's next
+ * login). The bare scan that this replaces loaded up to 1000 users into memory
+ * on EVERY webhook event and silently broke past 1000 users.
  */
 async function resolveUserIdByEmail(
   db: import("@cloudflare/workers-types").D1Database,
@@ -97,7 +101,7 @@ async function reconcileMarketingPrefs(
     return t ? t.subscription === "opt_in" : null;
   };
 
-  // Resolve the app user by email via the indexed profiles.email lookup.
+  // Resolve the app user by email via the indexed LOWER(email) lookup.
   const userId = await resolveUserIdByEmail(db, email);
   if (!userId) return; // newsletter-only subscriber — no local prefs to sync
 

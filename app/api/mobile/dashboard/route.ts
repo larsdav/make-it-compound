@@ -199,12 +199,29 @@ export async function GET() {
     // the helper skips re-reading them; it still resolves upcoming bills,
     // earmarked goals, and the PYF override (which also yields budgetMethod for
     // the engagement event below, sparing a second budget_setup read).
+    // Safe-to-Spend is a degradable bonus — the schema marks safeToSpendCents/
+    // safePerDayCents/safeToSpendSource optional ("hide the card when absent").
+    // Isolate it so a transient failure in its several D1 reads (recurring /
+    // goals / earmarked) can't blank the entire home aggregate, mirroring how
+    // GET /api/mobile/boot isolates every best-effort read.
     const sts = await computeSafeToSpend(user.id, env, {
       scope,
       timezone: profileRow?.preferred_timezone ?? null,
       totals: { totalIncomeCents: totalIncome, totalSpentCents: totalSpent },
+    }).catch((err) => {
+      log.warn("safe_to_spend_failed", { userId: user.id, err });
+      return null;
     });
-    const daysLeft = sts.daysLeft;
+    // Days left including today, in the profile timezone's month — derived from
+    // the month boundaries (same formula as computeSafeToSpend) so it survives
+    // an STS failure, since daysLeft is a required response field.
+    const lastDayOfMonth = Number(monthEnd.slice(8, 10));
+    const todayDayOfMonth = new Intl.DateTimeFormat("en-CA", {
+      timeZone: profileRow?.preferred_timezone ?? "UTC",
+      day:      "2-digit",
+    }).format(new Date());
+    const daysLeft = Math.max(1, lastDayOfMonth - Number(todayDayOfMonth) + 1);
+    const budgetMethod = sts?.budgetMethod ?? null;
 
     const body = {
       month:              monthStart,
@@ -214,9 +231,11 @@ export async function GET() {
       totalIncomeCents:   totalIncome,
       totalBudgetedCents: totalBudgeted,
       savedCents:         totalIncome - totalSpent,
-      safeToSpendCents:   sts.safeToSpendCents,
-      safePerDayCents:    sts.safePerDayCents,
-      safeToSpendSource:  sts.safeToSpendSource,
+      // Omitted entirely when STS failed — the client hides the card (the
+      // schema marks these three optional for exactly this degrade path).
+      safeToSpendCents:   sts?.safeToSpendCents,
+      safePerDayCents:    sts?.safePerDayCents,
+      safeToSpendSource:  sts?.safeToSpendSource,
       topCategories,
       recentTransactions: (recentTxns.results ?? []).map((r) => ({
         id:           r.id,
@@ -254,8 +273,8 @@ export async function GET() {
     trackEvent(env, "dashboard.viewed", {
       user_id: user.id,
       method:
-        sts.budgetMethod && (BUDGET_METHODS as readonly string[]).includes(sts.budgetMethod)
-          ? (sts.budgetMethod as (typeof BUDGET_METHODS)[number])
+        budgetMethod && (BUDGET_METHODS as readonly string[]).includes(budgetMethod)
+          ? (budgetMethod as (typeof BUDGET_METHODS)[number])
           : null,
       is_partner: scope.isShared && scope.ownerId !== null && scope.ownerId !== user.id,
     });

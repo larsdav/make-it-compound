@@ -213,7 +213,16 @@ export async function PATCH(
     args.push(categoryId);
   }
   if (notes !== undefined)      { sets.push("notes = ?");       args.push(notes); }
-  if (excludedFromRate !== undefined) { sets.push("excluded_from_rate = ?"); args.push(excludedFromRate ? 1 : 0); }
+  if (excludedFromRate !== undefined) {
+    // Expense-only invariant (spec: transactions-and-categorization.md — "the
+    // flag is expense-only (income can't be marked)"). Guard the FLAG per-column
+    // via CASE, NOT the whole WHERE clause: this UPDATE can also carry a category
+    // or note change, and those ARE valid on an income row, so a `WHERE ... AND
+    // amount_cents > 0` would wrongly drop the whole edit. Mirrors
+    // dbBulkSetExcludedFromRate's `amount_cents > 0` guard for single-row PATCH.
+    sets.push("excluded_from_rate = CASE WHEN amount_cents > 0 THEN ? ELSE excluded_from_rate END");
+    args.push(excludedFromRate ? 1 : 0);
+  }
   sets.push("updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')");
   args.push(id, ...sc.binds);
 

@@ -106,6 +106,24 @@ async function handleSubscriptionUpsert(c: CanonicalSubscriptionData, isCreated:
     return;
   }
 
+  // Unclassified price ('unknown'): the sub's plan price id matched NO
+  // configured PADDLE_*_PRICE_ID. Writing it through the consumer branch would
+  // misfile a coach sub as a consumer row (plan defaulted to 'monthly', tier
+  // 'base') and silently mask the config error, so drop it loudly instead —
+  // the event is acked, and once the env is fixed Paddle's next event for the
+  // sub (or a manual replay) upserts it correctly.
+  if (c.productKind !== "consumer") {
+    log.error("unclassified_subscription_price", {
+      subscriptionRef: c.subscriptionRef,
+      priceRef:        c.priceRef,
+      status:          c.status,
+      // Stable Issue grouping: every occurrence is the same operational
+      // problem — a live price id with no matching PADDLE_*_PRICE_ID env.
+      fingerprint: ["billing", "unclassified_subscription_price"],
+    });
+    return;
+  }
+
   const customerId = c.customerRef;
   const plan       = c.plan ?? "monthly";
   const status     = c.status;
@@ -219,6 +237,16 @@ async function handleSubscriptionUpsert(c: CanonicalSubscriptionData, isCreated:
   // Fan out to household members — they ride on this (owner's) consumer sub.
   const { invalidateHouseholdGateCaches } = await import("@/lib/subscription");
   await invalidateHouseholdGateCaches(env, userId);
+
+  // Referral reward (growth WS-9): the referee's consumer sub turning PAID
+  // active is the qualification moment (D2 — never trial start; the local
+  // card-free trial produces no Paddle events at all). Idempotent inside —
+  // only a `pending` referrals row transitions, so renewals/updates and
+  // duplicate deliveries re-entering here are no-ops. Never throws.
+  if (status === "active") {
+    const { grantReferralRewardIfEligible } = await import("@/lib/referrals");
+    await grantReferralRewardIfEligible(env, userId);
+  }
 
   // Reactivation: the user resubscribed after a full cancellation (the local
   // row was `cancelled`; this event flips it back to active/trialing —
@@ -451,6 +479,23 @@ async function handleSubscriptionDeleted(c: CanonicalSubscriptionData) {
     return;
   }
 
+  // Same unclassified-price guard as handleSubscriptionUpsert. Without it an
+  // unclassifiable event (price env unset/rotated) falls into the consumer
+  // branch below, where the customer-ref FALLBACK lookup could mark the same
+  // customer's personal consumer row cancelled for what was actually a coach
+  // event — a coach commonly holds both under one Paddle customer. Drop +
+  // alert instead of guessing which table the ref belongs to.
+  if (c.productKind !== "consumer") {
+    log.error("unclassified_subscription_price", {
+      subscriptionRef: c.subscriptionRef,
+      priceRef:        c.priceRef,
+      status:          c.status,
+      event:           "subscription_deleted",
+      fingerprint: ["billing", "unclassified_subscription_price"],
+    });
+    return;
+  }
+
   // Pin current_period_ends_at to the access cutoff. gateForApp grants a
   // `cancelled` user access until current_period_ends_at; on an IMMEDIATE cancel
   // Paddle nulls the billing period (c.currentPeriodEndsAt = null), so fall back
@@ -496,6 +541,31 @@ async function handleSubscriptionDeleted(c: CanonicalSubscriptionData) {
 
   if (subRow?.user_id) {
     track(env, "subscription_cancelled", { userId: subRow.user_id });
+
+    // Bundled-access guard: when this personal sub's cancellation leaves the
+    // user still entitled to /app/* through ANOTHER coverage source — chiefly
+    // the coach-plan supersede (supersedeConsumerSubForCoach cancels the
+    // coach's now-redundant personal sub while their coach plan bundles the
+    // app), but equally a household member riding the owner's sub or a
+    // coach-sponsored seat, or the founder-admin override inside
+    // isEntitledToApp (2026-07-07; the 2026-07-06 incident revoked all four
+    // of the founder's live banks here) — the account is NOT churning.
+    // Severing their bank connections, stamping budget_setup.cancelled_at,
+    // and emailing "your
+    // subscription was cancelled" would tear down an account that keeps full
+    // access — and nothing would ever un-stamp the budget, because the
+    // reactivation lifecycle only runs on a consumer-sub cancelled→active
+    // transition that never comes for a bundled user. The `subscriptions` row
+    // itself was already marked cancelled above (the webhook stays the single
+    // writer); only the churn side effects are skipped. ownSub is passed as
+    // null so the just-cancelled sub itself can never satisfy the check —
+    // only the OTHER coverage sources count. An error here propagates so the
+    // event is marked failed and retried (the whole handler is idempotent).
+    const { isEntitledToApp } = await import("@/lib/billing/entitlement");
+    if (await isEntitledToApp(env, subRow.user_id, null)) {
+      log.info("subscription_cancelled_still_entitled", { userId: subRow.user_id });
+      return;
+    }
 
     // Revoke all Plaid Items — stop paying Plaid per-Item for a cancelled
     // customer. Local rows stay; only the bank connection is severed.

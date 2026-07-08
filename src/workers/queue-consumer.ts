@@ -34,6 +34,7 @@ import { runStaleItemDetector } from "./cron/stale-items";
 import { runDormantAccountSweep, type DormantAccountsEnv } from "./cron/dormant-accounts";
 import { runWeeklyScoreCron } from "./cron/weekly-score";
 import { runNetWorthMilestonesCron } from "./cron/net-worth-milestones";
+import { runWrappedCron } from "./cron/wrapped";
 import { runNudgeCron } from "./cron/nudge";
 import { runWinsCron } from "./cron/wins";
 import { runWeeklyDigestCron } from "./cron/weekly-digest";
@@ -97,6 +98,13 @@ interface ConsumerEnv {
   PLAID_WEBHOOK_SECRET: string;
   DATA_ENCRYPTION_KEY: string;
   RESEND_API_KEY: string;
+  /** Svix signing secret for /api/webhooks/resend. When set, the Resend webhook
+   *  is the SINGLE source of truth for email_send_counters (it bumps once per
+   *  `email.sent` delivery for the whole Resend account, INCLUDING these
+   *  consumer sends), so bumpEmailCounter must skip its local increment to
+   *  avoid double-counting — mirrors trackEmailSend in lib/email.ts. Must be
+   *  provisioned on the consumer worker (wrangler secret put, both envs). */
+  RESEND_WEBHOOK_SECRET?: string;
   /** Optional from-address for marketing/lifecycle mail, sent from the
    *  dedicated marketing subdomain once verified (e.g. "Compound
    *  <hello@news.makeitcompound.com>"). Falls back to the root domain. */
@@ -204,6 +212,9 @@ type EmailQueueMessage =
   // but incomplete 24–48h later. Transactional; CTA = /app (the middleware
   // onboarding gate resumes the wizard from there).
   | { type: "onboarding_nudge"; userId: string; firstName: string }
+  // Compound Wrapped year-in-review (late-December cron, growth WS-14).
+  // Gated on email_wins_enabled at enqueue; carries the wins unsub channel.
+  | { type: "wrapped"; userId: string; firstName: string; year: number; unsubToken: string }
   // Annual-renewal reminder (Terms §10b ARL compliance) — transactional, no
   // unsubscribe header by design.
   | { type: "renewal_reminder"; userId: string; firstName: string; renewsAt: string; amountUsd: number }
@@ -380,6 +391,14 @@ const consumerWorker = {
         ];
         if (dayOfMonth === 1) {
           jobs.push(runMonthlyReportCron(env));
+        }
+        // Compound Wrapped (WS-14): late-December year-in-review. Daily
+        // attempts Dec 26–31 — the per-user once-ever `wrapped-<year>` dedupe
+        // turns repeats into free retries for anyone missed earlier.
+        if (fireDate.getUTCMonth() === 11 && fireDate.getUTCDate() >= 26) {
+          jobs.push(
+            runWrappedCron(env as unknown as Parameters<typeof runWrappedCron>[0]),
+          );
         }
         if (dayOfWeek === 0) {                         // Sunday
           jobs.push(runWeeklyDigestCron(env));         // "your week with money"
@@ -681,6 +700,14 @@ async function processPlaidWebhook(msg: PlaidQueueMessage, env: ConsumerEnv): Pr
   // Other products would land here too once wired (e.g. INVESTMENTS_TRANSACTIONS
   // would route to a separate sync function — see CLAUDE.md TODO).
   const w = msg as Exclude<PlaidQueueMessage, { kind: "initial_link" } | { kind: "vectorize_reindex_user" }>;
+  // The webhook route threads the recorded webhook_events id into every
+  // PLAID_QUEUE message (app/api/plaid/webhook/route.ts) precisely so this
+  // primary hot-path consumer can resolve the event's status. Without the
+  // markPlaidEvent* cascade below the row stays 'received' forever and the
+  // */30 reconciliation cron re-enqueues EVERY webhook for a redundant second
+  // sync. Both remaining message shapes carry webhookEventId? (undefined for
+  // older in-flight messages → the marking is skipped, same as before).
+  const webhookEventId = w.webhookEventId;
 
   const item = await env.DB_CORE
     .prepare("SELECT user_id FROM plaid_items WHERE item_id = ? LIMIT 1")
@@ -688,26 +715,56 @@ async function processPlaidWebhook(msg: PlaidQueueMessage, env: ConsumerEnv): Pr
     .first<{ user_id: string }>();
   if (!item) {
     await writeAudit(env, null, "plaid_item_not_found", { itemId: w.itemId });
+    // Orphaned Item — a retry can never succeed. Resolve the event so
+    // reconciliation stops re-enqueueing it (mirrors lib/queue/worker.ts's
+    // plaid_item_not_found skip, which markEventProcessed's the row).
+    if (webhookEventId) {
+      await markPlaidEventProcessed(env, webhookEventId).catch((err) =>
+        log.warn("plaid_webhook_event_mark_failed", { webhookEventId, stage: "orphan", err }),
+      );
+    }
     return;
   }
 
-  if (w.webhookType === "TRANSACTIONS") {
-    const interesting = ["SYNC_UPDATES_AVAILABLE", "INITIAL_UPDATE", "HISTORICAL_UPDATE", "DEFAULT_UPDATE"];
-    if (!interesting.includes(w.webhookCode)) return;
-    await runSyncForItem(w.itemId, item.user_id, env, w.webhookCode);
-    return;
+  if (webhookEventId) {
+    await markPlaidEventProcessing(env, webhookEventId).catch((err) =>
+      log.warn("plaid_webhook_event_mark_failed", { webhookEventId, stage: "processing", err }),
+    );
   }
-
-  if (w.webhookType === "HOLDINGS") {
-    if (w.webhookCode !== "DEFAULT_UPDATE" && w.webhookCode !== "HISTORICAL_UPDATE") return;
-    await runHoldingsSyncForItem(w.itemId, item.user_id, env, w.webhookCode);
-    return;
-  }
-
-  if (w.webhookType === "RECURRING_TRANSACTIONS") {
-    if (w.webhookCode !== "DEFAULT_UPDATE" && w.webhookCode !== "HISTORICAL_UPDATE") return;
-    await runRecurringSyncForItem(w.itemId, item.user_id, env, w.webhookCode);
-    return;
+  try {
+    if (w.webhookType === "TRANSACTIONS") {
+      const interesting = ["SYNC_UPDATES_AVAILABLE", "INITIAL_UPDATE", "HISTORICAL_UPDATE", "DEFAULT_UPDATE"];
+      if (interesting.includes(w.webhookCode)) {
+        await runSyncForItem(w.itemId, item.user_id, env, w.webhookCode);
+      }
+    } else if (w.webhookType === "HOLDINGS") {
+      if (w.webhookCode === "DEFAULT_UPDATE" || w.webhookCode === "HISTORICAL_UPDATE") {
+        await runHoldingsSyncForItem(w.itemId, item.user_id, env, w.webhookCode);
+      }
+    } else if (w.webhookType === "RECURRING_TRANSACTIONS") {
+      if (w.webhookCode === "DEFAULT_UPDATE" || w.webhookCode === "HISTORICAL_UPDATE") {
+        await runRecurringSyncForItem(w.itemId, item.user_id, env, w.webhookCode);
+      }
+    }
+    // Success — including a no-op uninteresting code — resolves the event so
+    // the reconciliation backstop leaves it alone. Swallow a mark failure: the
+    // sync already advanced the cursor, so re-running it (what a throw here
+    // would trigger via message.retry) is worse than the rare re-enqueue.
+    if (webhookEventId) {
+      await markPlaidEventProcessed(env, webhookEventId).catch((err) =>
+        log.warn("plaid_webhook_event_mark_failed", { webhookEventId, stage: "processed", err }),
+      );
+    }
+  } catch (err) {
+    // Record the failure for the admin review list, then re-throw so
+    // handlePlaidBatch retries via the Cloudflare Queue (its own retry/backoff/
+    // DLQ owns the actual retry — markEventFailed is bookkeeping only).
+    if (webhookEventId) {
+      await markPlaidEventFailed(env, webhookEventId, err instanceof Error ? err.message : String(err)).catch((mErr) =>
+        log.warn("plaid_webhook_event_mark_failed", { webhookEventId, stage: "failed", err: mErr }),
+      );
+    }
+    throw err;
   }
 }
 
@@ -822,6 +879,38 @@ async function runSyncForItem(
     });
     throw err;
   }
+}
+
+// ── webhook_events lifecycle (PLAID_QUEUE hot path) ──────────────────────────
+//
+// The shared helpers in lib/queue/webhook-events.ts resolve `env` via
+// getCloudflareContext, which is unavailable on this raw consumer worker (every
+// consumer DB op takes env explicitly — see the file header). These run the
+// SAME UPDATEs against env.DB_AUDIT so the PRIMARY webhook path can mark its
+// event processed/failed in place, exactly like lib/queue/worker.ts does on the
+// reconciliation path. Without them a row stays 'received' after a successful
+// hot-path sync and the */30 reconciliation cron re-enqueues EVERY webhook for
+// a redundant second sync. Keep the SQL in sync with lib/queue/webhook-events.ts.
+
+async function markPlaidEventProcessing(env: ConsumerEnv, eventId: string): Promise<void> {
+  await env.DB_AUDIT
+    .prepare(`UPDATE webhook_events SET status = 'processing', last_attempt_at = ? WHERE id = ?`)
+    .bind(new Date().toISOString(), eventId)
+    .run();
+}
+
+async function markPlaidEventProcessed(env: ConsumerEnv, eventId: string): Promise<void> {
+  await env.DB_AUDIT
+    .prepare(`UPDATE webhook_events SET status = 'processed', processed_at = ?, last_error = NULL WHERE id = ?`)
+    .bind(new Date().toISOString(), eventId)
+    .run();
+}
+
+async function markPlaidEventFailed(env: ConsumerEnv, eventId: string, error: string): Promise<void> {
+  await env.DB_AUDIT
+    .prepare(`UPDATE webhook_events SET status = 'failed', last_attempt_at = ?, last_error = ?, attempts = attempts + 1 WHERE id = ?`)
+    .bind(new Date().toISOString(), error, eventId)
+    .run();
 }
 
 // ── Billing queue consumer ────────────────────────────────────────────────────
@@ -1058,21 +1147,29 @@ async function sendQueuedEmail(msg: EmailQueueMessage, env: ConsumerEnv): Promis
       }
     : undefined;
 
-  // Cloudflare attempt for digest types. The binding has no server-side
-  // idempotency, so a KV marker keyed on the same value the Resend path
-  // sends as Idempotency-Key makes a Queue retry after a successful-but-
-  // unobserved send a no-op instead of a duplicate email. Any send failure
-  // falls through to the Resend path below — EXCEPT a suppressed recipient
-  // (prior hard bounce / spam report): re-sending to a bad address via
-  // Resend just burns reputation on the second provider too.
+  // Provider-agnostic idempotency marker (2026-07-07). A Queue retry after a
+  // successful-but-unobserved send must be a no-op regardless of WHICH provider
+  // delivered. The marker used to be CF-only and written only on CF success, so
+  // a CF-failure → Resend-fallback-success → lost-ack → retry re-sent via CF (a
+  // SECOND email; Resend's own Idempotency-Key can't dedup a cross-provider CF
+  // send). This single marker is checked before EITHER send and written after
+  // EITHER succeeds. The legacy `email_sent_cf:` key is still READ (never
+  // written) so in-flight retries from the prior build still dedup.
+  const idemKey = emailIdempotencyKey(msg, recipient);
+  const sentMarker = `email_sent:${idemKey}`;
+  const alreadySent =
+    (await env.KV_CACHE.get(sentMarker).catch(() => null)) ??
+    (await env.KV_CACHE.get(`email_sent_cf:${idemKey}`).catch(() => null));
+  if (alreadySent) {
+    writeMetric(env, "email.dedup", { label1: msg.type });
+    return;
+  }
+
+  // Cloudflare attempt for digest types. Any send failure falls through to the
+  // Resend path below — EXCEPT a suppressed recipient (prior hard bounce / spam
+  // report): re-sending to a bad address via Resend just burns reputation on
+  // the second provider too.
   if (viaCloudflare && env.EMAIL_SEND) {
-    const idemKey = emailIdempotencyKey(msg, recipient);
-    const marker = `email_sent_cf:${idemKey}`;
-    const alreadySent = await env.KV_CACHE.get(marker).catch(() => null);
-    if (alreadySent) {
-      writeMetric(env, "email.dedup_cf", { label1: msg.type });
-      return;
-    }
     try {
       await sendViaCloudflare(env.EMAIL_SEND, {
         to: recipient,
@@ -1081,9 +1178,7 @@ async function sendQueuedEmail(msg: EmailQueueMessage, env: ConsumerEnv): Promis
         text: htmlToText(html),
         headers: unsubHeaders,
       });
-      await env.KV_CACHE
-        .put(marker, "1", { expirationTtl: 60 * 60 * 48 })
-        .catch((err) => log.warn("email_cf_marker_write_failed", { err }));
+      await markEmailSent(env, sentMarker);
       writeMetric(env, "email.sent", { label1: msg.type, label2: "cloudflare" });
       bumpSoftKvCounter(env, `email_cf_sent:${new Date().toISOString().slice(0, 7)}`, 60 * 60 * 24 * 45);
       bumpDailyMarketingCounter(env, recipient);
@@ -1142,6 +1237,10 @@ async function sendQueuedEmail(msg: EmailQueueMessage, env: ConsumerEnv): Promis
     throw new Error(`Resend failed ${res.status}: ${await res.text()}`);
   }
 
+  // Write the provider-agnostic marker so a Queue retry after this send is a
+  // no-op — including the CF-fallback path (viaCloudflare send failed, this
+  // Resend send succeeded), the exact cross-provider double-send this guards.
+  await markEmailSent(env, sentMarker);
   writeMetric(env, "email.sent", { label1: msg.type });
 
   // Bump the monthly send counter so the admin cost dashboard sees the
@@ -1157,6 +1256,18 @@ async function sendQueuedEmail(msg: EmailQueueMessage, env: ConsumerEnv): Promis
   if (MARKETING_TYPES.has(msg.type)) {
     bumpDailyMarketingCounter(env, recipient);
   }
+}
+
+/**
+ * Write the provider-agnostic sent marker (48h TTL) so a Queue retry after a
+ * successful-but-unobserved send is a true no-op regardless of which provider
+ * (Cloudflare or Resend) delivered. Best-effort: a KV write failure only risks
+ * one duplicate on a retry, never blocks the send.
+ */
+async function markEmailSent(env: ConsumerEnv, marker: string): Promise<void> {
+  await env.KV_CACHE
+    .put(marker, "1", { expirationTtl: 60 * 60 * 48 })
+    .catch((err) => log.warn("email_sent_marker_write_failed", { err }));
 }
 
 /** Max non-transactional (marketing/digest) emails to one recipient per day. */
@@ -1232,6 +1343,13 @@ async function emailPlanLimitReached(env: ConsumerEnv): Promise<boolean> {
 }
 
 async function bumpEmailCounter(env: ConsumerEnv): Promise<void> {
+  // When the Resend webhook is configured, /api/webhooks/resend is the source
+  // of truth for email_send_counters — it bumps once per `email.sent` Svix
+  // delivery for the WHOLE Resend account (including these consumer sends),
+  // dedup'd by svix-id. Skip the local increment so the count isn't doubled
+  // (which would trip emailPlanLimitReached's 0.95 stop early and drop queued
+  // lifecycle mail). Mirrors trackEmailSend in lib/email.ts.
+  if (env.RESEND_WEBHOOK_SECRET) return;
   const month = new Date().toISOString().slice(0, 7);
   await env.DB_AUDIT
     .prepare(
@@ -1545,6 +1663,21 @@ ${footerHtml}
         html: wrap(`<p>Hey ${escapeHtml(msg.firstName)},</p><p>${body}</p><p><a href="${ctaUrl}" style="display:inline-block;padding:12px 20px;background:#0E5A41;color:#fff;text-decoration:none;border-radius:12px;font-weight:600">${ctaLabel}</a></p>`),
       };
     }
+    case "wrapped":
+      return {
+        subject: `Your ${msg.year} Wrapped is ready 🎁`,
+        html: wrap(
+          `<p>Hey ${escapeHtml(msg.firstName)},</p>`
+          + heroCard(
+              `Your ${msg.year}, Compounded`,
+              "A year of small money decisions, added up — months on budget, debt paid down, goals hit, and how far your net worth moved.",
+              "🎁",
+            )
+          + `<div style="text-align:center;margin-top:18px">${btn(`${siteUrl}/app/wrapped`, "Open my Wrapped →")}</div>`
+          + `<p style="margin:20px 0 0;font-size:13px;color:#5B7567;line-height:1.6;text-align:center">There's a share card too — it shows your milestones, never your balances, unless you say otherwise.</p>`,
+          unsubFooter(msg.unsubToken, "wins", siteUrl),
+        ),
+      };
     case "onboarding_nudge":
       return {
         subject: "Your budget is almost ready",

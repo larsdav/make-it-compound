@@ -3,7 +3,7 @@ import { Pressable, ScrollView, Text, View } from "react-native";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
 import type { Goal } from "@compound/shared";
-import { formatCurrency } from "@compound/shared";
+import { formatCurrency, parseApiDate } from "@compound/shared";
 import { api } from "../lib/api";
 import { queryKeys } from "../constants/queryKeys";
 import { queryClient } from "../lib/queryClient";
@@ -55,7 +55,9 @@ export function GoalFormSheet({ isOpen, onClose, goal }: GoalFormSheetProps) {
     setEmoji(goal?.emoji ?? EMOJI_CHOICES[0] ?? "🎯");
     setTargetCents(goal?.targetAmount ?? null);
     setHasDate(Boolean(goal?.targetDate));
-    setTargetDate(goal?.targetDate ? new Date(goal.targetDate) : new Date());
+    // targetDate is a wire "YYYY-MM-DD" — parse as LOCAL (never new Date(str),
+    // which is UTC midnight and shows/re-saves a day early in US zones).
+    setTargetDate(goal?.targetDate ? parseApiDate(goal.targetDate) : new Date());
     setAccountId(goal?.accountId ?? null);
   }, [isOpen, goal]);
 

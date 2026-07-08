@@ -151,13 +151,15 @@ async function sendStage(env: TrialEmailEnv, stage: Stage): Promise<number> {
           )
           .run();
 
-        // LOAD-BEARING again (2026-07-07): the trial is card-free and lives
-        // entirely in D1, so nothing else ever moves an expired trial out of
-        // `trialing` — gateForApp enforces the cut-off at request time and
-        // this flip records it (the `cancelled` status also hands the user to
-        // the winback sequence). The `billing_subscription_ref IS NULL` guard
-        // keeps it off rows Paddle owns (paid checkouts), whose status only
-        // the webhook writes.
+        // The trial is card-free and lives entirely in D1, so this flip is how
+        // an expired trial leaves `trialing` — gateForApp enforces the cut-off
+        // at request time and the `cancelled` status hands the user to the
+        // winback sequence. The `billing_subscription_ref IS NULL` guard keeps
+        // it off rows Paddle owns (paid checkouts), whose status only the
+        // webhook writes. NOTE this same-day path is one-shot (fires only on the
+        // offset-0 day, and is skipped once `alreadySent` is true), so
+        // sweepExpiredCardFreeTrials() below is the idempotent backstop that
+        // reconciles any row this flip missed.
         if (stage === "day_7") {
           await env.DB_CORE
             .prepare(
@@ -184,11 +186,70 @@ async function sendStage(env: TrialEmailEnv, stage: Stage): Promise<number> {
   return sent;
 }
 
+/**
+ * Idempotent backstop: flip EVERY expired card-free (`billing_subscription_ref
+ * IS NULL`) trial that is NOT covered by a household owner from `trialing` to
+ * `cancelled`. The per-stage day_7 flip in sendStage only fires on the single
+ * calendar day the trial ends and only when the email path runs (it's skipped
+ * once `alreadySent` is true, and never re-selected after that day), so a missed
+ * cron day, a transient UPDATE failure after the notification_log insert, or a
+ * member who was household-covered on day 7 whose coverage LATER ends leaves the
+ * row stuck `trialing` with a past `trial_ends_at` forever. Every engagement
+ * producer (weekly-score / wins / nudge / monthly-report / weekly-digest /
+ * daily-safe-to-spend) scans `status IN ('active','trialing')` with no
+ * `trial_ends_at` guard, so a stuck row keeps getting mail/push after the user
+ * churned. Running this on every daily cron reconciles those stranded rows.
+ *
+ * Coverage is re-evaluated here (not snapshotted) so a member is flipped only
+ * once their owner's sub is no longer active/non-expired-trialing — the SAME
+ * household-bundling rule pickCandidates / gateForApp use. Rows Paddle owns
+ * (paid checkouts, non-null ref) are never touched. Idempotent: already
+ * `cancelled` rows don't match `status = 'trialing'`.
+ */
+export async function sweepExpiredCardFreeTrials(env: TrialEmailEnv): Promise<number> {
+  const nowIso = new Date().toISOString();
+  const res = await env.DB_CORE
+    .prepare(
+      `UPDATE subscriptions
+       SET status       = 'cancelled',
+           cancelled_at = strftime('%Y-%m-%dT%H:%M:%fZ','now'),
+           updated_at   = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+       WHERE status = 'trialing'
+         AND billing_subscription_ref IS NULL
+         AND trial_ends_at IS NOT NULL
+         AND trial_ends_at < ?
+         AND NOT EXISTS (
+           SELECT 1
+           FROM profiles p
+           JOIN households h     ON h.id = p.household_id AND h.owner_id <> p.id
+           JOIN subscriptions os ON os.user_id = h.owner_id
+           WHERE p.id = subscriptions.user_id
+             AND (
+               os.status = 'active'
+               OR (os.status = 'trialing' AND os.trial_ends_at > ?)
+             )
+         )`,
+    )
+    .bind(nowIso, nowIso)
+    .run();
+  return res.meta?.changes ?? 0;
+}
+
 export async function runTrialEmailSequence(env: TrialEmailEnv): Promise<void> {
   const [d4, d6, d7] = await Promise.all([
     sendStage(env, "day_4"),
     sendStage(env, "day_6"),
     sendStage(env, "day_7"),
   ]);
-  log.info("sequence_complete", { day_4: d4, day_6: d6, day_7: d7 });
+  // Reconcile any expired card-free trials the one-shot day_7 flip missed
+  // (transient failure, skipped cron day, or a household member whose coverage
+  // lapsed after their own trial ended). Best-effort — a failure here just
+  // retries on the next daily run.
+  let swept = 0;
+  try {
+    swept = await sweepExpiredCardFreeTrials(env);
+  } catch (err) {
+    log.error("expired_trial_sweep_failed", { err });
+  }
+  log.info("sequence_complete", { day_4: d4, day_6: d6, day_7: d7, trials_swept: swept });
 }

@@ -397,6 +397,32 @@ rebuild): `goal_completed`, `goal_halfway`, `debt_paid_off`,
   now back in lockstep with `lib/types/db.ts` (and `src/db/schema/notifs.sql`
   carries a lockstep note).
 
+## Compound Wrapped (2026-07-07, growth WS-14)
+
+Year-in-review, delivered late December, computed at READ time (nothing
+persisted): [lib/reports/annual.ts](../lib/reports/annual.ts)
+(`computeAnnualWrapped` — household-scoped, same canonical
+transfer/reward-exclusion + ledger-seam patterns as the monthly report;
+savings rate here = tracked income vs tracked spend, clamped 0–100).
+
+- **Surfaces:** `/app/wrapped` (previous year through January, current year
+  otherwise; hidden below `MIN_WRAPPED_MONTHS = 3` active months) +
+  `GET /api/wrapped?year=` (mobile mirror — screen deferred, session-handoff)
+  + `GET /api/wrapped/card` (Satori share image, authenticated).
+- **Share card is privacy-safe by DEFAULT:** dollar figures render only with
+  the explicit `amounts=1` opt-in — the default card shows counts and
+  percentages, never balances. This default is load-bearing, not polish.
+- **Cron** ([src/workers/cron/wrapped.ts](../src/workers/cron/wrapped.ts)):
+  the 09:00 dispatcher fires it daily **Dec 26–31**; per-user once-ever
+  dedupe (`wrapped-<year>`, `system` type + `metadata.subtype "wrapped"`)
+  turns the repeats into free retries. Gates: active/trialing sub +
+  onboarding completed, ≥3 active months in the year (cheap ledger count —
+  the full aggregation only runs when the page is opened), in-app/push via
+  `milestones_enabled`, and the email leg additionally via
+  `email_wins_enabled` with the wins unsubscribe channel (Wrapped is the
+  year-scale win email; type `wrapped` on the email queue, Resend path —
+  NOT added to the Cloudflare MARKETING_TYPES split).
+
 ## Edge cases & rationale
 
 - **`pushInvalidate` is post-commit only** — pushing before commit would refresh

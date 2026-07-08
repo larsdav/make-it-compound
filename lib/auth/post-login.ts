@@ -14,6 +14,7 @@ import {
   parseAttributionCookie,
   isHdyhauValue,
 } from "@/lib/attribution";
+import { REFERRAL_COOKIE } from "@/lib/referrals";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "auth.post-login" });
@@ -313,6 +314,26 @@ export async function completePostAuth(
       }
     } catch (err) {
       log.error("signup_attribution_stamp_failed", { userId: user.id, err });
+    }
+
+    // Referral stamp (growth WS-9) — /r/<code> parked the code in an HttpOnly
+    // cookie; consume it on FIRST profile creation only (an existing user
+    // clicking a friend's link can't be referred — the cookie is still
+    // cleared). Best-effort: the reward itself is granted later by the Paddle
+    // webhook on the referee's first paid charge.
+    try {
+      const cookieStore = await cookies();
+      const refCode = cookieStore.get(REFERRAL_COOKIE)?.value;
+      if (refCode) {
+        cookieStore.set(REFERRAL_COOKIE, "", { path: "/", maxAge: 0 });
+        if (profileCreated) {
+          const env = await getEnvAsync();
+          const { recordPendingReferral } = await import("@/lib/referrals");
+          await recordPendingReferral(env, { code: refCode, refereeUserId: user.id });
+        }
+      }
+    } catch (err) {
+      log.error("referral_stamp_failed", { userId: user.id, err });
     }
   }
 

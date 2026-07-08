@@ -21,7 +21,7 @@ import { AUTH_RATE_LIMIT_WINDOW_MS } from "@/lib/constants";
  * passed the magic-link / OTP step but the MFA gate at /auth/mfa is
  * blocking them at aal1<aal2. This path is the lost-device fallback.
  *
- * On success:
+ * On success (EVERY TOTP factor deleted):
  *   1. Mark the code consumed (single-use, atomic).
  *   2. Delete the user's TOTP factor via admin API — the lost device is
  *      presumed compromised. (Decision from session: "Force MFA re-enroll".)
@@ -29,6 +29,13 @@ import { AUTH_RATE_LIMIT_WINDOW_MS } from "@/lib/constants";
  *      retired together; the user gets a fresh set after re-enrolling.
  *   4. Return ok=true. The page redirects to /auth/mfa/enroll where the
  *      user sets up a new factor and gets new recovery codes.
+ *
+ * If step 2 fails (transient admin-API/network error) the factor is STILL
+ * enrolled, so we must NOT run steps 3–4: wiping the remaining recovery codes
+ * while the TOTP factor survives would strand the user enrolled-but-code-less
+ * (the middleware keeps pinning them at /auth/mfa with no way to verify AND no
+ * code left to redeem — a permanent lockout). Instead we keep the remaining
+ * codes, skip step-up, and return ok=false so they can retry once it clears.
  */
 const inputSchema = z.object({
   code: z.string().min(1).max(64),
@@ -75,7 +82,10 @@ export async function redeemRecoveryCodeAction(
 
   // Delete every TOTP factor on the account via admin API. The user must
   // re-enroll after this, which is the whole point of the "lost device"
-  // recovery flow: the old factor is presumed compromised.
+  // recovery flow: the old factor is presumed compromised. Track whether the
+  // wipe fully succeeded — we may only retire the remaining recovery codes
+  // (the sole other way back in) once the factor is actually gone.
+  let factorsCleared = true;
   try {
     const admin = createAdminClient();
     // `admin.auth.admin.mfa.*` is the service-role MFA management API —
@@ -87,11 +97,27 @@ export async function redeemRecoveryCodeAction(
       await admin.auth.admin.mfa.deleteFactor({ userId: user.id, id: f.id });
     }
   } catch (err) {
-    // If admin deletion fails the user could in theory be stuck — log it
-    // loudly and still report success so the user can try the next page.
-    // The middleware re-checks AAL on every request so the user will hit
-    // /auth/mfa again until the factor is actually gone.
+    // Admin deletion failed — the factor is still enrolled. Bail out BEFORE
+    // wiping the remaining recovery codes: doing so would leave the user
+    // enrolled-but-code-less and permanently locked out (middleware keeps
+    // pinning them at /auth/mfa with the factor present and no code to redeem).
+    // The one code they just spent is gone, but their other codes survive so
+    // they can retry once this transient admin-API/network glitch clears.
+    factorsCleared = false;
     log.error("mfa_delete_factor_failed", { err });
+  }
+
+  if (!factorsCleared) {
+    void auditAction({
+      userId: user.id,
+      action: "auth.mfa_recovery_code_used",
+      success: false,
+      metadata: { ip, reason: "factor_delete_failed" },
+    });
+    return {
+      ok: false,
+      error: "Couldn't remove your old authenticator. Please try again in a moment.",
+    };
   }
 
   // Retire the remaining codes — a fresh batch is issued during re-enroll.

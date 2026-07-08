@@ -234,6 +234,13 @@ runs off the request path so user requests never block.
   (coach/household/sponsored-seat, some cross-DB).
 - `weekly-score.ts` — weekly budget-health score (narrative is LAZY, not generated
   here).
+- `wrapped.ts` — Compound Wrapped year-in-review delivery (WS-14): the 09:00
+  dispatcher fires it daily **Dec 26–31**; once-ever `wrapped-<year>` dedupe
+  makes repeats free retries. Cheap activity gate only (distinct-months ledger
+  count) — the full aggregation (lib/reports/annual.ts) runs when the user
+  opens /app/wrapped. Full contract:
+  [notifications-and-realtime.md](notifications-and-realtime.md) §Compound
+  Wrapped.
 - `nudge.ts` — mid-month nudge. The headline budget figure is **method-aware**
   (sourced from the resolved setup's `method_data`, not the legacy `budgets`
   table, which is Plan-Ahead-only): PYF → available-to-spend, envelope → funded

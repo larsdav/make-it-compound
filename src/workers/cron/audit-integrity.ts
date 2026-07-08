@@ -13,8 +13,13 @@
  * re-alerts once per day (KV-deduped on the date) until the chain is clean
  * again, so an investigator keeps getting nagged until it's resolved.
  *
- * The verification is read-only and bounded (MAX_ROWS) so it never blows the
- * worker CPU budget. The result is also stashed in KV for the /admin dashboard.
+ * The verification is read-only. It walks the ENTIRE 90-day D1 hot window each
+ * run — keyset-paginated by (created_at, id) — so a targeted edit/deletion of a
+ * RECENT row is caught next-day, not weeks later when it finally ages into an
+ * oldest-N slice. A per-run row ceiling (MAX_ROWS) bounds CPU/memory; if the hot
+ * window ever exceeds it, the run verifies the oldest MAX_ROWS and fires a
+ * distinct COVERAGE alert so the gap is loud, never silent. The result is also
+ * stashed in KV for the /admin dashboard.
  */
 
 import type { D1Database, KVNamespace, R2Bucket } from "@cloudflare/workers-types";
@@ -51,22 +56,71 @@ export interface AuditIntegrityEnv {
   EMAIL_SEND?:        CloudflareEmailSender;
 }
 
-// Bounded scan. audit_log is archived at 90 days, so this verifies the hot
-// window oldest-first (chain validation must start from the window boundary).
-const MAX_ROWS = 10_000;
+// Full-window scan. audit_log is archived at 90 days (AUDIT_RETENTION_DAYS), so
+// the D1 hot window is the last ~90 days; we walk ALL of it in (created_at, id)
+// order, not just the oldest slice. Two safety bounds keep one cron invocation
+// from blowing the worker's CPU/memory budget:
+//   • PAGE_SIZE — rows per D1 query (keeps each result set small).
+//   • MAX_ROWS  — hard ceiling on rows accumulated + hashed per run. Sized to
+//     cover the realistic hot window with headroom; if the window ever exceeds
+//     it the run verifies the oldest MAX_ROWS and fires a COVERAGE alert
+//     (windowComplete:false). Raising the ceiling or moving to a multi-day KV
+//     cursor is the durable follow-up when that alert starts firing.
+const PAGE_SIZE = 5_000;
+const MAX_ROWS  = 50_000;
 
-export async function checkAuditChainIntegrity(env: AuditIntegrityEnv): Promise<void> {
+export async function checkAuditChainIntegrity(
+  env: AuditIntegrityEnv,
+  opts: { maxRows?: number; pageSize?: number } = {},
+): Promise<void> {
+  const maxRows  = opts.maxRows  ?? MAX_ROWS;
+  const pageSize = opts.pageSize ?? PAGE_SIZE;
   try {
-    const { results = [] } = await env.DB_AUDIT
-      .prepare(
-        `SELECT ${AUDIT_CHAIN_COLUMNS}
-         FROM audit_log
-         WHERE row_hash IS NOT NULL
-         ORDER BY created_at ASC
-         LIMIT ?`,
-      )
-      .bind(MAX_ROWS)
-      .all<AuditChainRow>();
+    // Keyset-paginate the ENTIRE hot window in (created_at, id) order. The id
+    // tiebreak makes the cursor a stable total order even when many rows share
+    // a created_at; verifyAuditChainRows is order-independent (it validates
+    // membership in a branching DAG), so the tiebreak is purely for correct
+    // pagination — it does not affect which rows are flagged.
+    const results: AuditChainRow[] = [];
+    let cursorCreatedAt = "";
+    let cursorId        = "";
+    let truncated       = false;
+    for (;;) {
+      const remaining = maxRows - results.length;
+      if (remaining <= 0) break;
+      const limit = Math.min(pageSize, remaining);
+      const { results: page = [] } = await env.DB_AUDIT
+        .prepare(
+          `SELECT ${AUDIT_CHAIN_COLUMNS}
+             FROM audit_log
+            WHERE row_hash IS NOT NULL
+              AND (created_at > ?1 OR (created_at = ?1 AND id > ?2))
+            ORDER BY created_at ASC, id ASC
+            LIMIT ?3`,
+        )
+        .bind(cursorCreatedAt, cursorId, limit)
+        .all<AuditChainRow>();
+      results.push(...page);
+      if (page.length < limit) break; // reached the end of the hot window
+      const last = page[page.length - 1]!;
+      cursorCreatedAt = last.created_at;
+      cursorId        = last.id;
+      if (results.length >= maxRows) {
+        // Hit the per-run ceiling — is there at least one more row beyond it?
+        // If so the most-RECENT rows go unverified this run (coverage gap).
+        const more = await env.DB_AUDIT
+          .prepare(
+            `SELECT 1 AS x FROM audit_log
+              WHERE row_hash IS NOT NULL
+                AND (created_at > ?1 OR (created_at = ?1 AND id > ?2))
+              LIMIT 1`,
+          )
+          .bind(cursorCreatedAt, cursorId)
+          .first<{ x: number }>();
+        truncated = more != null;
+        break;
+      }
+    }
 
     const { ok: chainOk, broken } = await verifyAuditChainRows(results);
     const checkedAt = new Date().toISOString();
@@ -92,7 +146,7 @@ export async function checkAuditChainIntegrity(env: AuditIntegrityEnv): Promise<
     await env.KV_CACHE
       .put(
         "metrics:auditChainIntegrity",
-        JSON.stringify({ ok, brokenCount: broken.length, anchorBrokenCount: anchorBroken.length, scanned: results.length, checkedAt }),
+        JSON.stringify({ ok, brokenCount: broken.length, anchorBrokenCount: anchorBroken.length, scanned: results.length, windowComplete: !truncated, checkedAt }),
         { expirationTtl: 60 * 60 * 36 },
       )
       .catch((err) => log.warn("kv_put_integrity_failed", { err }));
@@ -111,7 +165,27 @@ export async function checkAuditChainIntegrity(env: AuditIntegrityEnv): Promise<
           .catch(() => undefined);
       }
     } else {
-      log.info("audit_chain_ok", { scanned: results.length, anchors: env.R2_AUDIT ? "verified" : "skipped" });
+      log.info("audit_chain_ok", { scanned: results.length, windowComplete: !truncated, anchors: env.R2_AUDIT ? "verified" : "skipped" });
+    }
+
+    // Coverage alert — the scan hit the per-run row ceiling before reaching the
+    // end of the hot window, so the most-RECENT audit rows were NOT chain-
+    // verified this run. This is a control-COVERAGE failure, distinct from a
+    // tamper signal (the scanned portion may be perfectly intact), so it uses
+    // its own copy + dedup key. Re-alert at most once per day until coverage is
+    // restored (raise MAX_ROWS or move to a multi-day cursor).
+    if (truncated) {
+      log.error("audit_chain_scan_truncated", { scanned: results.length, maxRows });
+      const coverageKey = `audit:coverage_alert:${dateUtc}`;
+      const alreadyWarned = await env.KV_CACHE.get(coverageKey).catch(() => null);
+      if (!alreadyWarned) {
+        await sendScanCoverageAlert(env, results.length, maxRows).catch((err) =>
+          log.warn("coverage_alert_send_failed", { err }),
+        );
+        await env.KV_CACHE
+          .put(coverageKey, "1", { expirationTtl: 60 * 60 * 25 })
+          .catch(() => undefined);
+      }
     }
 
     // Record today's anchor LAST — after verification — so the pinned head
@@ -134,10 +208,6 @@ async function sendIntegrityAlert(
   scanned:      number,
   anchorBroken: AnchorBreak[] = [],
 ): Promise<void> {
-  if (!env.ADMIN_ALERT_EMAIL || (!env.RESEND_API_KEY && !env.EMAIL_SEND)) {
-    log.warn("integrity_alert_skipped", { reason: "missing email provider or ADMIN_ALERT_EMAIL" });
-    return;
-  }
   const sample = broken.slice(0, 20).map((id) => `<li><code>${id}</code></li>`).join("");
   // An anchor break is the more severe signal — it means a head we pinned
   // EXTERNALLY (R2) no longer resolves in the DB, i.e. a whole-DB rewrite that
@@ -161,22 +231,34 @@ async function sendIntegrityAlert(
     `<p style="font-size:12px;color:#94a3b8;margin-top:24px;border-top:1px solid #e2e8f0;padding-top:12px">Sent by the daily audit-integrity cron. Re-alerts once per day until clean. Preserve evidence before any remediation — see SECURITY.md §4.</p>` +
     `</div>`;
 
-  // Cloudflare first (free to the verified admin address), Resend fallback —
-  // a SEV-1 tamper signal must survive either provider being down.
+  await deliverAlertEmail(env, subject, html);
+}
+
+/**
+ * Shared alert delivery: Cloudflare first (free to the verified admin address),
+ * Resend fallback — a SEV-1 tamper/coverage signal must survive either provider
+ * being down. No-ops (with a warning) when no provider or ADMIN_ALERT_EMAIL is
+ * configured.
+ */
+async function deliverAlertEmail(
+  env:     AuditIntegrityEnv,
+  subject: string,
+  html:    string,
+): Promise<void> {
+  if (!env.ADMIN_ALERT_EMAIL || (!env.RESEND_API_KEY && !env.EMAIL_SEND)) {
+    log.warn("integrity_alert_skipped", { reason: "missing email provider or ADMIN_ALERT_EMAIL" });
+    return;
+  }
   if (env.EMAIL_SEND) {
     try {
-      await sendViaCloudflare(env.EMAIL_SEND, {
-        to: env.ADMIN_ALERT_EMAIL,
-        subject,
-        html,
-      });
+      await sendViaCloudflare(env.EMAIL_SEND, { to: env.ADMIN_ALERT_EMAIL, subject, html });
       return;
     } catch (err) {
       log.warn("cf_send_failed_falling_back_to_resend", { err });
     }
   }
   if (!env.RESEND_API_KEY) {
-    throw new Error("Integrity alert failed: Cloudflare send failed and RESEND_API_KEY is unset");
+    throw new Error("Audit alert failed: Cloudflare send failed and RESEND_API_KEY is unset");
   }
   const res = await fetch("https://api.resend.com/emails", {
     method: "POST",
@@ -194,4 +276,26 @@ async function sendIntegrityAlert(
   if (!res.ok) {
     throw new Error(`Resend failed ${res.status}: ${await res.text()}`);
   }
+}
+
+/**
+ * Coverage alert — the daily scan could not reach the end of the hot window
+ * (hit the per-run MAX_ROWS ceiling), so the most-recent audit rows were left
+ * unverified this run. Distinct from a tamper alert: the scanned rows may be
+ * intact; this flags a shrinking verification window that must be widened.
+ */
+async function sendScanCoverageAlert(
+  env:     AuditIntegrityEnv,
+  scanned: number,
+  maxRows: number,
+): Promise<void> {
+  const subject = `[SECURITY] Audit-log integrity scan INCOMPLETE — only oldest ${scanned} rows verified`;
+  const html =
+    `<div style="font-family:system-ui,sans-serif;max-width:560px;margin:0 auto;padding:24px">` +
+    `<h2 style="color:#b45309">Audit-log integrity scan could not cover the full hot window</h2>` +
+    `<p>The daily chain check verified the oldest <strong>${scanned}</strong> rows (its per-run ceiling of <strong>${maxRows}</strong>), but the 90-day hot window holds more — so the most RECENT audit rows were <strong>not</strong> chain-verified this run.</p>` +
+    `<p>This is a coverage gap, not (yet) a tamper signal. Raise the scan ceiling (MAX_ROWS) or move the check to a multi-day cursor so the entire window is verified daily again.</p>` +
+    `<p style="font-size:12px;color:#94a3b8;margin-top:24px;border-top:1px solid #e2e8f0;padding-top:12px">Sent by the daily audit-integrity cron. Re-alerts once per day until coverage is restored.</p>` +
+    `</div>`;
+  await deliverAlertEmail(env, subject, html);
 }

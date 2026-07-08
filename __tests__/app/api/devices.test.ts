@@ -7,6 +7,7 @@
  *   3. Happy path → ok + correct SQL with caller's user_id bound first
  *   4. Cross-user safety: unregister scopes DELETE to (user_id, token), not token alone
  *   5. Upsert bumps last_seen_at on conflict
+ *   6. Register reaps the same token from any OTHER user (exclusive ownership)
  */
 
 import { NextRequest } from "next/server";
@@ -100,21 +101,25 @@ describe("POST /api/devices/register", () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true });
 
-    expect(calls).toHaveLength(1);
-    expect(calls[0]!.sql).toMatch(/INSERT INTO device_tokens/);
-    expect(calls[0]!.sql).toMatch(/ON CONFLICT\(user_id, platform, token\)/);
-    expect(calls[0]!.sql).toMatch(/last_seen_at = strftime/);
+    // Two statements now run in one atomic batch: [0] the cross-user reap,
+    // [1] the upsert (the reap is covered by its own test below).
+    expect(calls).toHaveLength(2);
+    const insert = calls[1]!;
+    expect(insert.sql).toMatch(/INSERT INTO device_tokens/);
+    expect(insert.sql).toMatch(/ON CONFLICT\(user_id, platform, token\)/);
+    expect(insert.sql).toMatch(/last_seen_at = strftime/);
     // bindings: (id, user_id, platform, token, app_version)
-    expect(calls[0]!.bindings[1]).toBe(USER_A);
-    expect(calls[0]!.bindings[2]).toBe("android");
-    expect(calls[0]!.bindings[4]).toBe("1.0.0");
+    expect(insert.bindings[1]).toBe(USER_A);
+    expect(insert.bindings[2]).toBe("android");
+    expect(insert.bindings[4]).toBe("1.0.0");
   });
 
   it("accepts a null appVersion when omitted", async () => {
     const { POST } = await import("@/app/api/devices/register/route");
     const res = await POST(makeReq({ platform: "ios", token: "t".repeat(64) }));
     expect(res.status).toBe(200);
-    expect(calls[0]!.bindings[4]).toBeNull();
+    // app_version is bound on the upsert (calls[1]), not the reap (calls[0]).
+    expect(calls[1]!.bindings[4]).toBeNull();
   });
 
   it("binds the authenticated user_id, ignoring any user_id in the body", async () => {
@@ -125,8 +130,34 @@ describe("POST /api/devices/register", () => {
       token:    "t".repeat(64),
       user_id:  USER_B, // attempt to forge — must be ignored
     }));
-    expect(calls[0]!.bindings[1]).toBe(USER_A);
+    expect(calls[1]!.bindings[1]).toBe(USER_A);
     expect(calls[0]!.bindings).not.toContain(USER_B);
+    expect(calls[1]!.bindings).not.toContain(USER_B);
+  });
+
+  it("reaps the same token from any OTHER user before upserting (exclusive ownership)", async () => {
+    const { POST } = await import("@/app/api/devices/register/route");
+    const token = "shared-token-" + "z".repeat(52);
+    const res = await POST(makeReq({ platform: "ios", token }));
+    expect(res.status).toBe(200);
+
+    // Reap + claim run as ONE atomic batch: reap first, then upsert.
+    expect(env.DB_CORE.batch).toHaveBeenCalledTimes(1);
+    expect(calls).toHaveLength(2);
+
+    const reap = calls[0]!;
+    expect(reap.sql).toMatch(/DELETE FROM device_tokens/);
+    // By token, excluding the caller — and deliberately NOT scoped by platform
+    // (the leak is per physical token, so ownership is exclusive per token).
+    expect(reap.sql).toMatch(/WHERE token = \? AND user_id <> \?/);
+    expect(reap.sql).not.toMatch(/platform/);
+    expect(reap.bindings).toEqual([token, USER_A]);
+
+    // The claim keeps the caller as owner and stores the same token.
+    const insert = calls[1]!;
+    expect(insert.sql).toMatch(/INSERT INTO device_tokens/);
+    expect(insert.bindings[1]).toBe(USER_A);
+    expect(insert.bindings[3]).toBe(token);
   });
 });
 

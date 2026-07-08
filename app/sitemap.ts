@@ -19,6 +19,7 @@ const staticRoutes: MetadataRoute.Sitemap = [
   { url: `${SITE_URL}/newsletter`, priority: 0.5, changeFrequency: "monthly" },
   { url: `${SITE_URL}/pricing`, priority: 0.95, changeFrequency: "monthly" },
   { url: `${SITE_URL}/for-coaches`, priority: 0.9, changeFrequency: "monthly" },
+  { url: `${SITE_URL}/coaches`, priority: 0.8, changeFrequency: "weekly" },
   { url: `${SITE_URL}/coaches/apply`, priority: 0.6, changeFrequency: "monthly" },
   { url: `${SITE_URL}/coaches/demo`, priority: 0.6, changeFrequency: "monthly" },
   { url: `${SITE_URL}/help`, priority: 0.5, changeFrequency: "weekly" },

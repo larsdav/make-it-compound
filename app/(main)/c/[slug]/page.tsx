@@ -208,6 +208,10 @@ export default async function PublicCoachLandingPage({
       </section>
 
       <p className="text-xs text-gray-400 text-center">
+        <Link href="/coaches" className="underline hover:text-brand-green">
+          Browse all coaches
+        </Link>
+        {" · "}
         Compound is a private budgeting app from{" "}
         <Link href="/" className="underline">Make It Compound</Link>.{" "}
         Already have an account?{" "}

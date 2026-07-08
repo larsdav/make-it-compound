@@ -67,10 +67,14 @@ export async function syncInvestmentHoldings(
   }
 
   // 1. Load item + token.
+  // `disconnected` is TERMINAL (2026-06-22 disconnect fix) — Plaid keeps
+  // delivering already-queued HOLDINGS webhooks for minutes after /item/remove
+  // (indefinitely if removal failed/returned ITEM_NOT_FOUND), so a removed Item
+  // must never sync. Mirrors syncRecurringStreams (recurring.ts).
   const item = await env.DB_CORE
     .prepare(
       `SELECT id, user_id, item_id, access_token_encrypted
-       FROM plaid_items WHERE item_id = ? LIMIT 1`,
+       FROM plaid_items WHERE item_id = ? AND status != 'disconnected' LIMIT 1`,
     )
     .bind(plaidItemId)
     .first<PlaidItemRow>();
@@ -263,12 +267,14 @@ export async function syncInvestmentHoldings(
   if (writes.length > 0) await ledger.batch(writes);
 
   // Stamp the item as synced so the admin dashboard reflects fresh data.
+  // Carry the same `status != 'disconnected'` guard so a terminal Item is
+  // never re-stamped as freshly synced (matches the load guard above).
   await env.DB_CORE
     .prepare(
       `UPDATE plaid_items SET
          last_synced_at = ?,
          updated_at     = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-       WHERE item_id = ?`,
+       WHERE item_id = ? AND status != 'disconnected'`,
     )
     .bind(now, plaidItemId)
     .run();

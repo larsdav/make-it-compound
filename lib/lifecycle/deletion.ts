@@ -741,24 +741,26 @@ export async function deleteUserD1Rows(userId: string): Promise<void> {
 /**
  * Step 5b: delete every R2 object owned by the user. R2 has NO cross-DB
  * cascade, so transaction cold-archives (plaintext financial NDJSON), generated
- * data-export files, monthly-report PDFs/JSON, and the avatar object(s) all
- * survive a D1-only wipe. MUST run BEFORE deleteUserD1Rows so the avatar keys
- * (stored on profiles / coach_profiles, single objects each) are still
- * readable. Idempotent: a missing object / empty prefix is not an error.
+ * data-export files, monthly-report PDFs/JSON, the cancelled-coach session-notes
+ * archive, and the single-key avatar / coach brand-logo objects all survive a
+ * D1-only wipe. MUST run BEFORE deleteUserD1Rows so the single keys (stored on
+ * profiles / coach_profiles) are still readable. Idempotent: a missing object /
+ * empty prefix is not an error.
  */
 export async function deleteUserR2Objects(userId: string): Promise<{ deleted: number }> {
   const env = await getEnvAsync();
   const r2 = env.R2 as unknown as R2Bucket;
   let deleted = 0;
 
-  // Avatar objects are single keys recorded on the profile rows — capture them
-  // before deleteUserD1Rows wipes those rows. Avatars live in the PUBLIC
-  // bucket only (they're the served assets).
+  // Single-key objects recorded on the profile rows — capture them before
+  // deleteUserD1Rows wipes those rows. Avatars AND the coach brand logo live in
+  // the PUBLIC bucket only (they're the served assets), so they're deleted from
+  // `r2` (env.R2) below.
   const [profile, coachProfile] = await Promise.all([
     env.DB_CORE.prepare("SELECT avatar_r2_key FROM profiles WHERE id = ? LIMIT 1").bind(userId).first<{ avatar_r2_key: string | null }>().catch(() => null),
-    env.DB_CORE.prepare("SELECT avatar_r2_key FROM coach_profiles WHERE id = ? LIMIT 1").bind(userId).first<{ avatar_r2_key: string | null }>().catch(() => null),
+    env.DB_CORE.prepare("SELECT avatar_r2_key, brand_logo_r2_key FROM coach_profiles WHERE id = ? LIMIT 1").bind(userId).first<{ avatar_r2_key: string | null; brand_logo_r2_key: string | null }>().catch(() => null),
   ]);
-  const singleKeys = [profile?.avatar_r2_key, coachProfile?.avatar_r2_key]
+  const singleKeys = [profile?.avatar_r2_key, coachProfile?.avatar_r2_key, coachProfile?.brand_logo_r2_key]
     .filter((k): k is string => typeof k === "string" && k.length > 0);
   for (const key of singleKeys) {
     await r2.delete(key);
@@ -770,10 +772,14 @@ export async function deleteUserR2Objects(userId: string): Promise<{ deleted: nu
   // legacy public bucket — sweep BOTH so erasure is complete. R2 lists ≤1000
   // keys/call and deletes ≤1000 keys/call — paginate. Keep this list in sync
   // with every place we write a user-keyed R2 object (data-export.ts,
-  // reports/monthly.ts, the daily transaction-archive cron).
+  // reports/monthly.ts, the daily transaction-archive cron, and the daily
+  // cancelled-coach session-notes archive cron). The session-notes archive is
+  // keyed on coach_id, which equals userId when a coach deletes their own
+  // account — so their own archived notes are swept here.
   const sweepBuckets: R2Bucket[] = env.R2_PRIVATE ? [env.R2_PRIVATE as unknown as R2Bucket, r2] : [r2];
   for (const prefix of [
     `archives/transactions/${userId}/`,
+    `archives/session-notes/${userId}/`,
     `exports/${userId}/`,
     `reports/${userId}/`,
   ]) {

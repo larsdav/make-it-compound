@@ -15,7 +15,10 @@
  *   1. IP rate limit: 5 calls/minute. Mash-the-button defense.
  *   2. Per-user daily cap (PLAID_REFRESH_DAILY_PER_USER, default 10).
  *      Each authenticated user can trigger N refreshes per 24h regardless
- *      of how many devices they sign in from.
+ *      of how many devices they sign in from. Evaluated LAST (after the
+ *      cooldown + global breaker) so it is only consumed on the path that
+ *      actually calls Plaid — a cooldown cache-hit or a breaker trip makes
+ *      no billable call and must not burn the user's quota.
  *   3. Per-Item cooldown (PLAID_REFRESH_COOLDOWN_MIN, default 5). If the
  *      Item's balances were refreshed within the cooldown window, we
  *      RETURN SUCCESS WITHOUT calling Plaid — the user sees up-to-date
@@ -104,20 +107,6 @@ export async function POST(req: NextRequest) {
     return rateLimited(retryAfter, "Too many refresh attempts. Try again in a minute.");
   }
 
-  // Layer 2 — per-user daily cap.
-  const perUserCap = envInt("PLAID_REFRESH_DAILY_PER_USER", PER_USER_DAILY_DEFAULT);
-  const userLimit = kvBinding
-    ? await rateLimitKv(kvBinding, `plaid-refresh:user:${user.id}`, perUserCap, 24 * 60 * 60 * 1000)
-    : rateLimit(`plaid-refresh:user:${user.id}`, perUserCap, 24 * 60 * 60 * 1000);
-  if (!userLimit.allowed) {
-    const retryAfter = Math.max(1, Math.ceil((userLimit.resetAt - Date.now()) / 1000));
-    return apiError(
-      429,
-      `You've used today's ${perUserCap} balance refreshes. Cached balances are still accurate — they refresh automatically when transactions sync.`,
-      { code: "user_daily_cap", headers: { "Retry-After": String(retryAfter) } },
-    );
-  }
-
   const parsed = await validateBody(req, schema);
   if (!parsed.ok) return parsed.response;
   const { itemId } = parsed.data;
@@ -177,6 +166,25 @@ export async function POST(req: NextRequest) {
         { code: "global_daily_cap", headers: { "Retry-After": "3600" } },
       );
     }
+  }
+
+  // Layer 2 — per-user daily cap. Evaluated LAST, only on the path that
+  // actually calls Plaid. The cooldown skip (Layer 3) and the global breaker
+  // (Layer 4) both return WITHOUT a billable call, and rateLimit(Kv) consumes a
+  // token on every invocation — so checking the cap earlier burned a user's
+  // whole daily quota on cache-hits/breaker-trips that cost nothing. Consuming
+  // it here ties the 10/day quota to real $0.12 Plaid calls.
+  const perUserCap = envInt("PLAID_REFRESH_DAILY_PER_USER", PER_USER_DAILY_DEFAULT);
+  const userLimit = kvBinding
+    ? await rateLimitKv(kvBinding, `plaid-refresh:user:${user.id}`, perUserCap, 24 * 60 * 60 * 1000)
+    : rateLimit(`plaid-refresh:user:${user.id}`, perUserCap, 24 * 60 * 60 * 1000);
+  if (!userLimit.allowed) {
+    const retryAfter = Math.max(1, Math.ceil((userLimit.resetAt - Date.now()) / 1000));
+    return apiError(
+      429,
+      `You've used today's ${perUserCap} balance refreshes. Cached balances are still accurate — they refresh automatically when transactions sync.`,
+      { code: "user_daily_cap", headers: { "Retry-After": String(retryAfter) } },
+    );
   }
 
   // All gates passed — call Plaid.

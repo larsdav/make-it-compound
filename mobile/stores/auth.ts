@@ -95,6 +95,44 @@ function deriveMfaState(session: Session | null): { challenge: boolean; enroll: 
   return { challenge: hasVerifiedFactor, enroll: !hasVerifiedFactor && !mfaExempt };
 }
 
+/**
+ * Best-effort: tell the server to drop THIS install's push token so a device
+ * the user just signed out of stops receiving their (financial) notifications,
+ * and — on a shared/handed-down phone — the token is freed for the next user.
+ * Defense-in-depth for the cross-user `device_tokens` leak; the authoritative
+ * fix is the reassign-reap on POST /api/devices/register (a token is a
+ * per-install id, so ownership is exclusive). MUST run BEFORE
+ * supabase.auth.signOut — the DELETE needs the bearer.
+ *
+ * Mirrors registerForPushNotifications' platform branch so it targets the SAME
+ * token that was registered: Android's device push token IS the FCM token, but
+ * iOS registered the RN-Firebase FCM token (its raw APNs token is rejected by
+ * FCM v1). Native modules are imported dynamically and every step is swallowed,
+ * so this never loads native code in tests / Expo Go and never blocks sign-out.
+ */
+async function unregisterThisDeviceToken(): Promise<void> {
+  try {
+    const Constants = (await import("expo-constants")).default;
+    if (Constants.appOwnership === "expo") return; // Expo Go: no native push
+    const { Platform } = await import("react-native");
+    let token: string | null;
+    if (Platform.OS === "ios") {
+      const { default: messaging } = await import("@react-native-firebase/messaging");
+      token = await messaging().getToken();
+    } else {
+      const Notifications = await import("expo-notifications");
+      token = (await Notifications.getDevicePushTokenAsync()).data as string;
+    }
+    if (!token) return;
+    const { api } = await import("../lib/api");
+    await api.devices.unregister(token);
+  } catch {
+    // Never block sign-out on push cleanup (offline, permission denied,
+    // simulator, Expo Go, token rotation). The reassign-reap on the next
+    // user's register is the backstop that closes the cross-user leak.
+  }
+}
+
 export const useAuthStore = create<AuthState>((set) => ({
   session: null,
   boot: null,
@@ -141,6 +179,10 @@ export const useAuthStore = create<AuthState>((set) => ({
   },
 
   signOut: async () => {
+    // Best-effort push-token cleanup BEFORE revoking the session — the
+    // unregister DELETE needs the bearer, which is gone after signOut. Fully
+    // self-contained + swallowed (see unregisterThisDeviceToken); never blocks.
+    await unregisterThisDeviceToken();
     try {
       // scope "local" — sign out THIS device only. supabase-js defaults to
       // "global", which revokes every refresh token the user has (their web

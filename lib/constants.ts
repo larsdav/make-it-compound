@@ -32,6 +32,7 @@ export const FOOTER_RESOURCE_LINKS = [
   { label: "Investment Starter Guide",       href: "/resources/investment-starter-guide.pdf" },
   { label: "Retirement Checklist",           href: "/resources/retirement-readiness-checklist.pdf" },
   { label: "Credit Score Roadmap",           href: "/resources/credit-score-roadmap.pdf" },
+  { label: "Find a Financial Coach",         href: "/coaches" },
 ];
 
 export const SOCIAL_LINKS = {

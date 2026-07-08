@@ -39,6 +39,24 @@ interface RawSessionNote {
 const SELECT_COLS =
   "id, coach_id, client_id, note, session_date, created_at, updated_at";
 
+/**
+ * Read a note body, degrading gracefully on a decrypt failure. For the
+ * coaching_notes domain decrypt() does NOT throw — it returns the raw
+ * `enc:v<N>:…` ciphertext unchanged (wrong key after a rotation, or corrupt/
+ * tampered data). Surfacing that verbatim would show the coach unreadable
+ * gibberish, so substitute a clear, safe placeholder instead. The prefix test
+ * mirrors isEncrypted()/PREFIX_RE in lib/encryption (kept local so this module's
+ * unit tests can mock @/lib/encryption without also stubbing isEncrypted).
+ */
+const ENC_CIPHERTEXT_RE = /^enc:v\d+:/;
+export const NOTE_DECRYPT_FAILED =
+  "This note could not be decrypted. Please contact support.";
+
+function readNoteBody(ciphertext: string): string {
+  const body = decryptSessionNote(ciphertext);
+  return ENC_CIPHERTEXT_RE.test(body) ? NOTE_DECRYPT_FAILED : body;
+}
+
 export async function listSessionNotes(
   coachId: string,
   clientId: string,
@@ -64,7 +82,7 @@ export async function listSessionNotes(
 
   return (results ?? []).map((row) => ({
     ...row,
-    note: decryptSessionNote(row.note),
+    note: readNoteBody(row.note),
   }));
 }
 
@@ -81,7 +99,7 @@ export async function getSessionNote(
     .bind(coachId, noteId)
     .first<RawSessionNote>();
   if (!row) return null;
-  return { ...row, note: decryptSessionNote(row.note) };
+  return { ...row, note: readNoteBody(row.note) };
 }
 
 /**

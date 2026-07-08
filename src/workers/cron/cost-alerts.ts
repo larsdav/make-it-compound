@@ -42,6 +42,7 @@ import { logger } from "@/lib/log";
 import { writeMetric } from "@/lib/analytics/metric";
 import { resendPlanLimit } from "@/lib/email/plan-limit";
 import { decryptAccountMask } from "@/lib/encryption";
+import { isEntitledToApp, type OwnSubRow } from "@/lib/billing/entitlement";
 
 const log = logger.child({ module: "cron.cost-alerts" });
 
@@ -386,14 +387,17 @@ async function checkHouseholdMargin(env: CostAlertEnv, alerts: Alert[]): Promise
  *
  * Alerts the admin only when *new* orphans appear today.
  */
-async function detectOrphanedPlaidItems(env: CostAlertEnv, alerts: Alert[]): Promise<void> {
+export async function detectOrphanedPlaidItems(env: CostAlertEnv, alerts: Alert[]): Promise<void> {
   const today = new Date().toISOString().slice(0, 10);
   // Store Plaid's external `item_id` (NOT the internal pi.id) so this matches
   // the stale-items detector — the orphan-resolution revoke matches on either,
-  // but keeping both detectors consistent avoids future drift.
+  // but keeping both detectors consistent avoids future drift. Pull the extra
+  // sub columns so we can re-check entitlement below without a second read.
   const res = await env.DB_CORE
     .prepare(
-      `SELECT pi.item_id AS plaid_item_id, pi.user_id, s.status AS subscription_status
+      `SELECT pi.item_id AS plaid_item_id, pi.user_id,
+              s.status AS subscription_status, s.trial_ends_at,
+              s.current_period_ends_at, s.entitlement_lost_at
        FROM plaid_items pi
        JOIN subscriptions s ON s.user_id = pi.user_id
        WHERE pi.status = 'active'
@@ -403,12 +407,40 @@ async function detectOrphanedPlaidItems(env: CostAlertEnv, alerts: Alert[]): Pro
            WHERE poi.plaid_item_id = pi.item_id AND poi.resolved_at IS NULL
          )`,
     )
-    .all<{ plaid_item_id: string; user_id: string; subscription_status: string }>();
+    .all<{
+      plaid_item_id: string; user_id: string; subscription_status: string;
+      trial_ends_at: string | null; current_period_ends_at: string | null;
+      entitlement_lost_at: string | null;
+    }>();
   const candidates = res.results ?? [];
   if (candidates.length === 0) return;
 
+  // A cancelled/paused OWN subscription does NOT make the Item an orphan: the
+  // owner may still be fully entitled to the app via coach / household-owner /
+  // sponsored-seat coverage (a sponsored-seat client's personal sub is commonly
+  // lapsed while the coach pays; a member who cancelled after joining a
+  // household still rides the owner's sub). Filing those as orphans would
+  // mislead an admin into revoking a live, entitled bank connection. Re-check
+  // with the reaper's centralized isEntitledToApp — the SAME gate logic — rather
+  // than re-deriving entitlement in SQL here, which is exactly the drift
+  // checkReaperHealth's note warns against.
+  const orphans: typeof candidates = [];
+  for (const c of candidates) {
+    const ownSub: OwnSubRow = {
+      status:                 c.subscription_status as OwnSubRow["status"],
+      trial_ends_at:          c.trial_ends_at,
+      current_period_ends_at: c.current_period_ends_at,
+      entitlement_lost_at:    c.entitlement_lost_at,
+    };
+    const entitled = await isEntitledToApp(env, c.user_id, ownSub).catch(() => false);
+    if (!entitled) orphans.push(c);
+  }
+
+  writeMetric(env, "cost.plaid_orphans", { value: orphans.length });
+  if (orphans.length === 0) return;
+
   let inserted = 0;
-  for (const row of candidates) {
+  for (const row of orphans) {
     const id = `${row.plaid_item_id}-${today}`;
     const result = await env.DB_CORE
       .prepare(
@@ -421,7 +453,6 @@ async function detectOrphanedPlaidItems(env: CostAlertEnv, alerts: Alert[]): Pro
     if ((result.meta?.changes ?? 0) > 0) inserted++;
   }
 
-  writeMetric(env, "cost.plaid_orphans", { value: candidates.length });
   if (inserted > 0) {
     alerts.push({
       metric:    "plaid_orphans_detected",

@@ -70,7 +70,12 @@ are the secondary self-serve path.
 
 ## Marketing routes
 
-`/`, `/about`, `/pricing`, `/for-coaches`, `/coaches/apply`, `/coaches/demo`,
+`/`, `/about`, `/pricing`, `/for-coaches`, `/coaches` (PUBLIC coach directory
+— added 2026-07-07, growth WS-10/D3a: lists approved + `is_accepting_clients`
+coaches WITH a `public_slug`, the same consent that indexes their `/c/[slug]`
+page — a paused coach drops off both together; ItemList JSON-LD; the gated
+in-app `/app/find-a-coach` directory stays separate), `/coaches/apply`,
+`/coaches/demo`,
 `/contact`, `/newsletter`, `/blog` + `/blog/[slug]`, `/resources`
 (+ `debt-payoff-calculator`, `loan-calculators`, `rent-vs-buy`,
 `compound-interest-calculator` — added 2026-07-07, growth WS-2; math in

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
+import { parseApiDate } from "@compound/shared";
 import { api } from "@/lib/api";
 import { queryKeys } from "@/constants/queryKeys";
 import { queryClient } from "@/lib/queryClient";
@@ -47,7 +48,10 @@ export default function PayScheduleScreen() {
     const s = schedule.data.schedule;
     if (!s) return;
     setFrequency(s.frequency);
-    setAnchorDate(new Date(s.anchorDate));
+    // anchorDate is a wire "YYYY-MM-DD" — parse as LOCAL (never new Date(str),
+    // which is UTC midnight and shows/re-saves the payday a day early in US
+    // zones, misaligning the budget's expected-income pay periods).
+    setAnchorDate(parseApiDate(s.anchorDate));
     setAmountCents(s.amountCents);
   }, [schedule.data, seeded]);
 

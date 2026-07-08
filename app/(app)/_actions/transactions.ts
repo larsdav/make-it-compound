@@ -11,6 +11,8 @@ import { invalidateRecurringCaches } from "@/lib/recurring";
 import { loadRulesForScope, matchRule } from "@/lib/categories/match-rule";
 import { resolveManualCategoryId } from "@/lib/transfers/auto-tag";
 import { canLearnRule, dbLearnCategoryRuleAndBackApply, dbBulkSetExcludedFromRate, dbCreateManualTransaction } from "@/lib/mutations";
+import { normalizeMerchant } from "@/lib/merchants/normalize";
+import { isMultiCategoryRetailer } from "@/lib/merchants/variable-spend";
 import { applyCategoryLinkForTransaction } from "@/lib/budget-methods/category-links";
 import { uuid as uuidSchema } from "@/schemas/primitives";
 import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
@@ -178,7 +180,15 @@ export async function setTransactionExcludedFromRate(id: string, excluded: boole
   try {
     res = await ledger
       .prepare(
-        `UPDATE transactions SET excluded_from_rate = ?,
+        // Expense-only invariant: income can never be marked a one-off (spec:
+        // transactions-and-categorization.md — "the flag is expense-only";
+        // mirrors dbBulkSetExcludedFromRate's `amount_cents > 0` guard). Guard
+        // the FLAG per-row via CASE rather than the WHERE clause so an in-scope
+        // income row still matches (updated_at bumps → changes>0) and therefore
+        // does NOT fall into the 0-changes branch below and misfire the
+        // cross-household anomaly signal on the caller's OWN row.
+        `UPDATE transactions SET
+           excluded_from_rate = CASE WHEN amount_cents > 0 THEN ? ELSE excluded_from_rate END,
            updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
          WHERE id = ? AND ${sc.whereClause}`,
       )
@@ -444,15 +454,30 @@ export async function bulkUpdateTransactionCategory(ids: string[], category_id: 
       const { householdId } = await getHouseholdKey(user.id, env);
       const { results: distinctEntities } = await ledger
         .prepare(
-          `SELECT DISTINCT merchant_entity_id, counterparty_entity_id
+          // One representative merchant label per (entity, counterparty) tuple
+          // so the everything-store guard below can normalize it. Every row for
+          // a given merchant_entity_id is the same Plaid entity, so any label
+          // normalizes to the same rule-key verdict; MIN(COALESCE(...)) just
+          // makes the pick deterministic.
+          `SELECT merchant_entity_id, counterparty_entity_id,
+                  MIN(COALESCE(merchant_name, name)) AS merchant_label
            FROM transactions
            WHERE id IN (${placeholders}) AND ${sc.whereClause}
-             AND merchant_entity_id IS NOT NULL`,
+             AND merchant_entity_id IS NOT NULL
+           GROUP BY merchant_entity_id, counterparty_entity_id`,
         )
         .bind(...ids, ...sc.binds)
-        .all<{ merchant_entity_id: string; counterparty_entity_id: string | null }>();
+        .all<{ merchant_entity_id: string; counterparty_entity_id: string | null; merchant_label: string | null }>();
 
       for (const e of distinctEntities ?? []) {
+        // Everything-stores (Amazon/eBay/Etsy/Walmart/Target) never get a
+        // blanket rule (2026-06-18 contract) — one "Amazon → Groceries"
+        // correction would mislabel every future Amazon order. The row updates
+        // above already stuck; we just refuse to GENERALIZE them, mirroring the
+        // single-row learner (lib/mutations/category-rule-learn.ts, which guards
+        // the same isMultiCategoryRetailer set before its entity-keyed write).
+        if (isMultiCategoryRetailer(normalizeMerchant(e.merchant_label))) continue;
+
         const cpForUnique = e.counterparty_entity_id ?? "";
         const existing = householdId
           ? await core

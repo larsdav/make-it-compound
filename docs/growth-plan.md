@@ -46,12 +46,26 @@ is the working assumption), qualification trigger (first *paid* charge, never
 trial start), and abuse caps. See WS-9 for the proposed defaults — approve or
 amend before build.
 
+**DECIDED 2026-07-07:** give-a-month-get-a-month — BOTH sides get one free
+billing cycle via a 100%-off-one-cycle Paddle discount on the referee's first
+PAID charge (never trial start); an annual subscriber's reward is a prorated
+(1/12-of-annual) discount applied to their next renewal. Cap: **12
+reward-months per referrer per year** ("refer 12 friends, use Compound free"
+is the headline; worst case = one free sub per referrer). Self-referral
+blocked (same user/household), every grant audited.
+
 ### D3. Coach directory public + affiliate (shapes WS-10)
 
 Making the directory public is low-risk (coaches already opt into public
 indexing via `acceptingClients` on `/c/[slug]`). The affiliate/rev-share layer
 is a business-model decision — defer it; ship attribution first so the choice
 is informed.
+
+**DECIDED 2026-07-07:** directory goes PUBLIC at `/coaches`, reusing the
+existing `acceptingClients` consent (the same flag that already makes a
+coach's `/c/[slug]` page indexable), with a heads-up email to coaches before
+launch. Affiliate/rev-share: **deferred until WS-1 attribution shows real
+signup volume via coach pages** — no payout plumbing on a guess.
 
 ### P0. Paddle sandbox verification pass — RESOLVED 2026-07-07
 
@@ -307,7 +321,13 @@ details field already lands in the audit row)
 
 ## Phase 3 — Bigger builds (target: weeks 6–10)
 
-### WS-9: Referral program (give-a-month / get-a-month) — ~2–3 weeks
+### WS-9: Referral program (give-a-month / get-a-month) — SHIPPED 2026-07-07
+(migration 0122; /r/[code] → mic_ref cookie → post-auth stamp → webhook grant
+on first paid charge; provider.applyReferralDiscount = one-time Paddle
+discount, 100% monthly / 8.33% annual, next billing period; cap 12/yr; share
+surface at /app/settings/refer + GET /api/referrals; terms §10c. Follow-ups:
+sandbox-test the Paddle discount call before promoting the program; mobile
+refer screen rides the REST mirror; optional winback-email referral line)
 
 Blocked on D2 (reward-mechanics sign-off).
 
@@ -360,7 +380,10 @@ Blocked on D2 (reward-mechanics sign-off).
   history").
 - **Spec**: `specs/transactions-and-categorization.md`.
 
-### WS-10: Public coach directory — ~3–4 days (affiliate deferred per D3)
+### WS-10: Public coach directory — SHIPPED 2026-07-07
+(public /coaches under existing acceptingClients consent; ItemList JSON-LD;
+sitemap + footer + /c/[slug] backlink; founder to-do: send the heads-up email
+to coaches before/at deploy; affiliate deferred per D3b)
 
 - Public route (e.g. `app/(main)/coaches/page.tsx` — note `/coaches/apply` and
   `/coaches/demo` already live under that prefix) listing `acceptingClients`
@@ -399,7 +422,13 @@ The largest and riskiest item; sketch only, full design doc required first:
 
 ## Phase 4 — Seasonal / later (fall 2026)
 
-### WS-14: "Compound Wrapped" year-in-review — ~2–3 weeks, build Oct–Nov, ship late Dec
+### WS-14: "Compound Wrapped" year-in-review — SHIPPED EARLY 2026-07-07
+(built ahead of season so it's in place: lib/reports/annual.ts + /app/wrapped
++ GET /api/wrapped + privacy-safe share card (amounts opt-in per render) +
+Dec 26–31 cron with once-ever dedupe, milestones/wins pref gates. Deferred:
+mobile screen (REST-ready, session-handoff), AI-written narrative copy
+(deterministic copy shipped). The cron self-arms — nothing to do in December
+beyond enjoying it.)
 
 Dual-purpose: the year's strongest retention moment AND the only organic-viral
 mechanism in the product. All the primitives exist: monthly-report aggregation

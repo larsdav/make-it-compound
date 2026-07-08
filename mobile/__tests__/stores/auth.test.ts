@@ -24,6 +24,22 @@ vi.mock("../../lib/supabase", () => ({
   },
 }));
 
+// signOut now best-effort unregisters THIS device's push token before revoking
+// the session (closes the shared-device cross-user leak). Mock the API client
+// plus the native modules its token lookup dynamically imports, so the node
+// test never loads RN/Expo native source (per the vitest config). Platform is
+// "android", whose device push token IS the FCM token (expo-notifications).
+const unregisterMock = vi.fn().mockResolvedValue({ ok: true });
+const getDevicePushTokenMock = vi.fn().mockResolvedValue({ data: "fcm-token-xyz" });
+vi.mock("../../lib/api", () => ({
+  api: { devices: { unregister: (...args: unknown[]) => unregisterMock(...args) } },
+}));
+vi.mock("expo-constants", () => ({ default: { appOwnership: null } }));
+vi.mock("react-native", () => ({ Platform: { OS: "android" } }));
+vi.mock("expo-notifications", () => ({
+  getDevicePushTokenAsync: (...args: unknown[]) => getDevicePushTokenMock(...args),
+}));
+
 /** Unsigned JWT with the given payload — deriveIsCoach only base64-decodes. */
 function tokenWithPayload(payload: Record<string, unknown>): string {
   const b64 = Buffer.from(JSON.stringify(payload)).toString("base64url");
@@ -49,6 +65,8 @@ beforeEach(() => {
     isCoach: false,
   });
   signOutMock.mockClear();
+  unregisterMock.mockClear();
+  getDevicePushTokenMock.mockClear();
 });
 
 describe("auth store", () => {
@@ -94,6 +112,31 @@ describe("auth store", () => {
     signOutMock.mockRejectedValueOnce(new Error("network down"));
     useAuthStore.getState().setSession(sessionWithRole("customer"));
     await expect(useAuthStore.getState().signOut()).rejects.toThrow("network down");
+    expect(useAuthStore.getState().session).toBeNull();
+  });
+
+  it("unregisters this device's push token (with the bearer) BEFORE revoking the session", async () => {
+    useAuthStore.getState().setSession(sessionWithRole("customer"));
+    await useAuthStore.getState().signOut();
+
+    // Android's device push token IS the FCM token — dropped server-side so the
+    // device stops receiving this user's notifications (and the token is freed
+    // for the next user on a shared/handed-down phone).
+    expect(unregisterMock).toHaveBeenCalledWith("fcm-token-xyz");
+    // ...and it must run BEFORE supabase.auth.signOut, which revokes the bearer
+    // the unregister DELETE authenticates with.
+    expect(unregisterMock.mock.invocationCallOrder[0]!).toBeLessThan(
+      signOutMock.mock.invocationCallOrder[0]!,
+    );
+    expect(signOutMock).toHaveBeenCalledWith({ scope: "local" });
+  });
+
+  it("still signs out and clears state when the push-token unregister fails", async () => {
+    unregisterMock.mockRejectedValueOnce(new Error("offline"));
+    useAuthStore.getState().setSession(sessionWithRole("customer"));
+    await useAuthStore.getState().signOut();
+    // Push cleanup is fully swallowed — never blocks sign-out.
+    expect(signOutMock).toHaveBeenCalledTimes(1);
     expect(useAuthStore.getState().session).toBeNull();
   });
 });

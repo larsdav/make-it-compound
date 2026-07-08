@@ -73,12 +73,21 @@ export async function POST(
     .first<GoalRow>();
   if (!goal || goal.archived_at) return notFound("Goal not found");
 
-  const rawTotal  = goal.current_amount_cents + amountCents;
-  const newTotal  = Math.min(Math.max(rawTotal, 0), goal.target_amount_cents);
-  const completed = newTotal >= goal.target_amount_cents;
+  // Pre-read snapshot drives the status flag (unchanged from prior behavior);
+  // the running total itself is incremented atomically in SQL below.
+  const preNewTotal = Math.min(Math.max(goal.current_amount_cents + amountCents, 0), goal.target_amount_cents);
+  const preStatus   = preNewTotal >= goal.target_amount_cents ? "completed" : "active";
 
+  let newTotal:  number;
+  let completed: boolean;
   try {
-    await env.DB_CORE.batch([
+    // Atomic running-total update — increment off the CURRENT row value IN SQL
+    // (clamped to [0, target]) rather than the pre-read snapshot, so two
+    // concurrent round-ups each advance the total instead of both starting from
+    // the same number and one being lost (stale-read TOCTOU). Mirrors
+    // POST /api/goals/[goalId]/contribute; RETURNING hands back the post-update
+    // total so the response/celebration reflect the true stored value.
+    const batchResults = await env.DB_CORE.batch([
       env.DB_CORE
         .prepare(
           `INSERT INTO savings_goal_contributions
@@ -91,13 +100,18 @@ export async function POST(
         ),
       env.DB_CORE
         .prepare(
-          `UPDATE goals SET current_amount_cents = ?,
+          `UPDATE goals SET
+             current_amount_cents = MAX(0, MIN(current_amount_cents + ?, target_amount_cents)),
              status = ?,
              updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-           WHERE id = ?`,
+           WHERE id = ?
+           RETURNING current_amount_cents`,
         )
-        .bind(newTotal, completed ? "completed" : "active", goalId),
+        .bind(amountCents, preStatus, goalId),
     ]);
+    const updatedRow = (batchResults[1]?.results?.[0] ?? null) as { current_amount_cents: number } | null;
+    newTotal  = updatedRow?.current_amount_cents ?? preNewTotal;
+    completed = newTotal >= goal.target_amount_cents;
   } catch (err) {
     log.error("batch_failed", { goalId, err });
     return serverError();

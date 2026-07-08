@@ -66,6 +66,12 @@ export type CompoundEvent =
   // Member story submitted for homepage social proof (growth WS-11) — fired
   // by both the Server Action and the REST mirror.
   | "testimonial_submitted"
+  // Referral program (growth WS-9): anonymous landing hit (/r/[code],
+  // metadata.code), pending referral stamped at referee first profile
+  // creation (userId = referrer), reward granted on first paid charge.
+  | "referral_link_visited"
+  | "referral_created"
+  | "referral_rewarded"
   // Billing
   | "trial_started"
   | "subscription_started"

@@ -116,8 +116,13 @@ function toService(r: ServiceRow): CoachServiceResponse {
  * draft/sent/paid/void/refunded.
  */
 function toInvoice(r: InvoiceRow): CoachInvoiceResponse {
+  // Compare INSTANTS, not strings: due_at may carry a numeric UTC offset
+  // (issueCoachInvoiceSchema permits `datetime({ offset: true })`, stored
+  // verbatim), and a lexical compare against a 'Z' now-string is not
+  // chronological for offset dates (e.g. '…T18:00+05:00' > '…T14:00Z' though
+  // 13:00Z < 14:00Z). Parsing both to epoch ms is offset-correct.
   const overdue =
-    r.status === "sent" && r.due_at != null && r.due_at < nowIso();
+    r.status === "sent" && r.due_at != null && new Date(r.due_at).getTime() < Date.now();
   return {
     id:           r.id,
     coachId:      r.coach_id,
@@ -136,8 +141,6 @@ function toInvoice(r: InvoiceRow): CoachInvoiceResponse {
     createdAt:    r.created_at,
   };
 }
-
-const nowIso = () => new Date().toISOString();
 
 /** Format integer cents in the invoice's currency — the shared cross-platform
  *  helper (packages/shared/utils/currency) already degrades gracefully on an
@@ -580,7 +583,17 @@ export async function dbGetClientInvoice(
   return row ? toInvoice(row) : null;
 }
 
-/** Client's own invoice list (settings screen), newest first. */
+/**
+ * Client's own invoice list (settings screen + dashboard banner), newest first.
+ *
+ * Excludes `draft` (coach work-in-progress the coach hasn't committed to
+ * sending — e.g. an orphan draft from a recurring send that failed) and `void`
+ * (a bill the coach cancelled) so the client only ever sees issued/terminal
+ * states (sent/overdue/paid/refunded), per the spec's client-discoverability
+ * contract (specs/coach-payments.md §Client discoverability + invariant 5).
+ * The COACH list (`dbListCoachInvoices`) stays unfiltered — a coach must see
+ * their own drafts and voids.
+ */
 export async function dbListClientInvoices(clientUserId: string): Promise<CoachInvoiceResponse[]> {
   const env = await getEnvAsync();
   const { results } = await env.DB_CORE
@@ -589,7 +602,7 @@ export async function dbListClientInvoices(clientUserId: string): Promise<CoachI
               cp.display_name AS coach_name
          FROM coach_invoices i
          LEFT JOIN coach_profiles cp ON cp.id = i.coach_id
-        WHERE i.client_user_id = ?
+        WHERE i.client_user_id = ? AND i.status NOT IN ('draft', 'void')
         ORDER BY i.created_at DESC`,
     )
     .bind(clientUserId)

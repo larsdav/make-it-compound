@@ -73,6 +73,22 @@ consumer app and that households share one subscription.
   2026-07-06 bug: mobile boot picked up the tier bypass but not the gate
   bypass, so the admin's own cancelled Paddle sub still walled the app with a
   "Your Subscription Needs Attention" Paywall while web was unaffected).
+  **Fourth site — churn teardown (`isEntitledToApp`, 2026-07-07):** the three
+  sites above keep the founder's ACCESS open, but the churn-TEARDOWN deciders
+  route through `isEntitledToApp` (`lib/billing/entitlement.ts`) — the
+  `subscription_deleted` webhook's bundled-access guard, the daily entitlement
+  reaper, and the cost-alerts orphan detector. Until 2026-07-07 that check had
+  NO founder override, so on 2026-07-06 the founder's own cancelled personal
+  sub tore down their account for real: the inline webhook revoke called Plaid
+  `/item/remove` on all four of their live bank Items (tokens irrecoverably
+  dead — banks had to be re-linked) and ran the cancellation lifecycle.
+  `isEntitledToApp` now ends with an `isPlatformAdminById` short-circuit (same
+  two-signal check; runs only when the gate would otherwise deny; fails CLOSED
+  on error/unset `ADMIN_EMAIL`), which covers all three teardown callers at
+  the single seam. On the consumer worker (cost-alerts) `ADMIN_EMAIL` may be
+  absent from `process.env`; there the override degrades to a false negative
+  in the detect-only `plaid_orphaned_items` list (admin-confirmed before any
+  revoke) — never an automatic revocation.
 - **Coach plans bundle the consumer app.** An `active`/`trialing`
   `coach_subscriptions` row grants `/app/*` regardless of consumer-sub state.
   Coach trial expiry is honored the same way as a consumer trial. Marketing must
@@ -109,7 +125,15 @@ consumer app and that households share one subscription.
   template variant. The resulting
   Paddle `subscription.canceled` webhook (when the cancel succeeds) is what marks
   the `subscriptions` row cancelled — the supersede path NEVER hand-edits that
-  row (webhook stays the single writer). Best-effort + idempotent: every
+  row (webhook stays the single writer). **That resulting cancel webhook runs
+  the `subscription_deleted` bundled-access guard (2026-07-07):** because the
+  coach's active coach bundle still entitles them, the handler marks the row
+  cancelled but SKIPS the churn side effects — no `revokeAllUserPlaidItems`
+  (the coach's banks stay connected), no `applyCancellationLifecycle` (their
+  budget is NOT stamped cancelled, household members are NOT emailed
+  `household_owner_cancelled`), and no generic `subscription_cancelled` email
+  (the supersede's own `subscription_superseded` notice is the truthful one).
+  Best-effort + idempotent: every
   processor step is idempotent so a webhook retry is safe (the refund no-ops on
   Paddle's already-adjusted / amount-over-remaining / invalid-status codes); a
   failure never fails the webhook. The coach gets an in-app
@@ -142,6 +166,17 @@ consumer app and that households share one subscription.
   table. A coach price never lands in `subscriptions` and vice-versa. On a
   multi-item subscription the seat add-on price classifies as `unknown` so
   `primaryPaddlePrice()` skips it and the PLAN item is the one classified.
+  **A subscription whose PLAN price classifies as `unknown` (its price id
+  matches no configured `PADDLE_*_PRICE_ID` — env unset/rotated) is DROPPED,
+  never guessed (2026-07-07):** both `subscription_upsert` and
+  `subscription_deleted` ack the event (200) with no DB write and raise an
+  `unclassified_subscription_price` error log (stable Sentry fingerprint
+  `["billing", "unclassified_subscription_price"]`). Previously an unknown
+  upsert fell through to the consumer branch (misfiling a coach sub as a
+  consumer row with plan defaulted to `monthly`, tier `base`), and an unknown
+  delete could cancel the SAME customer's personal consumer row via the
+  customer-ref fallback. Once the env is fixed, Paddle's next event for the
+  sub (or a manual replay of the acked event) writes it correctly.
 - **Prices/caps have a single source of truth.** Coach tiers + client caps are
   defined ONCE in `lib/coach/plans.ts` (`COACH_PLANS`). Consumer display prices
   live in `app/(main)/_home/pricing-constants.ts`. The active provider is the
@@ -470,7 +505,21 @@ Paddle never emits it — the trial-ending reminder email does not fire on Paddl
   `c.currentPeriodEndsAt ?? cancelled_at` — since `gateForApp` grants a cancelled
   user access until that date, an IMMEDIATE cancel where Paddle nulls the billing
   period must cut access NOW instead of lingering at a stale future period-end;
-  fixed 2026-06-24), **and** call
+  fixed 2026-06-24). **Bundled-access guard (2026-07-07):** after the row write,
+  the handler checks `isEntitledToApp(env, userId, null)` (`ownSub` pinned to
+  null so the just-cancelled sub itself can never satisfy the check — only the
+  OTHER coverage sources count: active coach bundle, household-owner sub,
+  sponsored seat). When the user REMAINS entitled — chiefly the coach-plan
+  supersede's own cancel webhook, but equally a household member or seat-covered
+  client dropping a redundant personal sub — the churn side effects below are
+  ALL skipped (no Plaid revoke, no cancellation lifecycle, no
+  `subscription_cancelled` email; the supersede path already sends its own
+  truthful notice) and only the row write + `track()` happen. The founder
+  account also always passes this check via `isEntitledToApp`'s platform-admin
+  override (2026-07-07 — see §Platform-admin billing bypass), so the admin
+  cancelling their own personal sub never triggers the teardown. An error in
+  the entitlement check propagates so the event is marked `failed` and retried.
+  Only when the user is NOT otherwise entitled, call
   `revokeAllUserPlaidItems(userId, reason)` to stop paying Plaid per-item for a
   cancelled customer, then run `applyCancellationLifecycle`
   (`lib/billing/cancellation-lifecycle.ts`, Gap 5): stamp
@@ -531,6 +580,49 @@ Paddle never emits it — the trial-ending reminder email does not fire on Paddl
 - `trial_will_end` (canonical) → send trial-ending reminder. **Not emitted on
   Paddle** (no equivalent event) — present for the interface + a future
   provider.
+
+### Referral program (2026-07-07, growth WS-9; D2 decided)
+
+Give-a-month-get-a-month. Data: `referral_codes` (one shareable code per
+user) + `referrals` (one row per REFEREE ever — UNIQUE referee_user_id;
+statuses `pending → rewarded | capped`, stamped never deleted) — migration
+0122, compound-core. Flow:
+
+- **Share**: `/app/settings/refer` (nav entry; `getReferralStats`) +
+  `GET /api/referrals` REST mirror (mobile screen deferred — session-handoff).
+  Codes are 8 chars from an unambiguous alphabet (`lib/referrals.ts`).
+- **Land**: `GET /r/[code]` validates and parks the code in the HttpOnly
+  `mic_ref` cookie (90d), then redirects to `/signup`. Deliberately does NOT
+  seed `mic_attrib` (that cookie is consent-gated behind the banner); fires
+  anonymous `referral_link_visited`.
+- **Stamp**: `completePostAuth` consumes `mic_ref` on FIRST profile creation
+  only (`recordPendingReferral` — self-referrals + unknown codes silently
+  dropped; the cookie is cleared even for existing users). Fires
+  `referral_created`.
+- **Grant**: the Paddle webhook's consumer-subscription upsert calls
+  `grantReferralRewardIfEligible(env, userId)` whenever status lands
+  `active` — the first PAID charge is the qualification moment (never trial
+  start; the local card-free trial produces no Paddle events). Idempotent:
+  the row is CLAIMED `pending → rewarded` first (concurrent deliveries lose
+  on `meta.changes = 0`), then discounts apply via
+  **`provider.applyReferralDiscount(ref, plan)`** — a one-time,
+  non-recurring Paddle percentage discount (100% monthly / 8.33% annual)
+  attached `effective_from: next_billing_period`. Provider-side state only —
+  the webhook remains the sole writer of `subscriptions` rows. The referee
+  side always applies (they hold the live sub that just paid); the referrer
+  side applies only if they have an active paid Paddle sub at grant time
+  (recorded in `referrer_discount_applied`; a local-trial/lapsed referrer
+  misses that side and the notification says so). Over-cap
+  (`REFERRAL_ANNUAL_CAP = 12` rewarded/rolling year) → status `capped`, no
+  discounts, row kept for audit.
+- **Comms**: `notify()` both sides (type `system` + `metadata.subtype
+  "referral_reward"` — no notifications CHECK migration; NOT gated by the
+  milestones pref), audit `referral.rewarded`, analytics
+  `referral_rewarded`. Legal: a drafted §10c referral-program clause is
+  PENDING founder review — Terms content is hash-pinned to the re-acceptance
+  system (`__tests__/lib/legal/content-hash.test.ts`), so adding it means a
+  terms-version bump + all-user re-accept; until then the refer page carries
+  inline program conditions.
 
 ### Checkout / portal
 - Consumer: `/api/billing/checkout`, `/api/billing/portal`.

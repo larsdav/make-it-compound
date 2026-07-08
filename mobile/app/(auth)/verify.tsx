@@ -44,6 +44,10 @@ export default function VerifyScreen() {
   const [captchaToken, setCaptchaToken] = useState<string | null>(
     turnstileEnabled ? null : TURNSTILE_DEV_TOKEN,
   );
+  // Bumped to force the widget to re-issue a token once a resend consumes the
+  // current single-use one — without this the button stays disabled until
+  // Turnstile auto-expires (~5 min), not when the 60s cooldown elapses.
+  const [captchaReset, setCaptchaReset] = useState(0);
 
   const inputs = useRef<(TextInput | null)[]>([]);
   const [digits, setDigits] = useState<string[]>(Array(CODE_LENGTH).fill(""));
@@ -190,8 +194,13 @@ export default function VerifyScreen() {
       email,
       options: { emailRedirectTo: "compound://auth/verify", captchaToken: captchaForSupabase },
     });
-    // The token is single-use; clear it so the next resend re-solves.
-    if (turnstileEnabled) setCaptchaToken(null);
+    // The token is single-use; clear it AND force the widget to re-issue a
+    // fresh one (turnstile.reset) so the button re-enables when the 60s
+    // cooldown elapses — not minutes later when Turnstile auto-expires.
+    if (turnstileEnabled) {
+      setCaptchaToken(null);
+      setCaptchaReset((n) => n + 1);
+    }
     if (error) {
       Sentry.captureException(error);
       toast.show({ message: "Couldn't resend the link. Try again in a minute.", variant: "error" });
@@ -261,6 +270,7 @@ export default function VerifyScreen() {
         {turnstileEnabled && (
           <View className="mt-8 w-full">
             <Turnstile
+              resetSignal={captchaReset}
               onToken={setCaptchaToken}
               onExpire={() => setCaptchaToken(null)}
               onError={() => setCaptchaToken(null)}

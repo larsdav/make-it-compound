@@ -300,13 +300,19 @@ export default function TransactionDetailScreen() {
           </Card>
         ) : null}
 
-        {/* Flag (one-off — excluded from budget categories + savings rate) */}
-        <Button
-          variant="secondary"
-          onPress={() => update.mutate({ excludedFromRate: !t.excludedFromRate })}
-        >
-          {t.excludedFromRate ? "Count this in my budget again" : "Mark as a one-off (kept out of budget)"}
-        </Button>
+        {/* Flag (one-off — excluded from budget categories + savings rate).
+            Expense-only: the flag is meaningless on income (income can't be
+            marked), and dropping an income row from the savings-rate window
+            corrupts the rate. Mirrors the web TransactionRow gate
+            (t.amount_cents > 0); income is amountCents < 0. */}
+        {t.amountCents > 0 ? (
+          <Button
+            variant="secondary"
+            onPress={() => update.mutate({ excludedFromRate: !t.excludedFromRate })}
+          >
+            {t.excludedFromRate ? "Count this in my budget again" : "Mark as a one-off (kept out of budget)"}
+          </Button>
+        ) : null}
 
         {/* Delete — manual transactions only (Plaid-synced rows are immutable),
             and owner-only: a household member can edit a sibling's metadata

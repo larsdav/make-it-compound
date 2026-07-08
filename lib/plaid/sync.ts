@@ -1323,8 +1323,25 @@ async function applyAccountBalances(
   // one round-trip per (page × account). Typical Plaid Item has 3-5
   // accounts; 10-page sync was previously 30-50 sequential UPDATEs.
   const stmts = balances.map((b) => {
-    const current = b.balances.current ?? 0;
+    const current = b.balances.current;
     const available = b.balances.available ?? null;
+    const availableCents = available === null ? null : Math.round(available * 100);
+    // Plaid's `current` is nullable (documented — some brokerage/liability rows
+    // in the accounts[] snapshot). current_balance_cents is canonical for every
+    // displayed balance + net worth (specs/plaid-integration.md), so when Plaid
+    // omits it we must NOT clobber the last-known-good value with 0 — skip the
+    // column entirely and only refresh available + the sync timestamps.
+    if (current == null) {
+      return env.DB_CORE
+        .prepare(
+          `UPDATE accounts SET
+             available_balance_cents = ?,
+             balance_updated_at      = ?,
+             updated_at              = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+           WHERE user_id = ? AND plaid_account_id = ?`,
+        )
+        .bind(availableCents, now, userId, b.account_id);
+    }
     return env.DB_CORE
       .prepare(
         `UPDATE accounts SET
@@ -1336,7 +1353,7 @@ async function applyAccountBalances(
       )
       .bind(
         Math.round(current * 100),
-        available === null ? null : Math.round(available * 100),
+        availableCents,
         now,
         userId,
         b.account_id,

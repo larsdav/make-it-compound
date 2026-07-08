@@ -40,6 +40,7 @@ import {
   dbVoidCoachInvoice,
   dbSendCoachInvoice,
   dbListCoachInvoices,
+  dbListClientInvoices,
 } from "@/lib/mutations/coach-payments";
 import { COACH_PAYMENT_ERROR_CODES } from "@/lib/api/errors";
 
@@ -297,5 +298,62 @@ describe("dbListCoachInvoices — read-time overdue derivation", () => {
     const sql = (env.DB_CORE.prepare as jest.Mock).mock.calls.at(-1)?.[0] as string;
     expect(sql).toMatch(/i\.client_user_id = \?/);
     expect(stmt.bind).toHaveBeenCalledWith("c1", "u1");
+  });
+});
+
+// ── overdue by INSTANT, not lexical string, for offset due dates (audit #29) ──
+// issueCoachInvoiceSchema permits `datetime({ offset: true })` and the value is
+// stored verbatim, so a numeric-offset due_at must be compared chronologically.
+describe("read-time overdue — non-Z offset due dates", () => {
+  afterEach(() => jest.useRealTimers());
+
+  it("flags a numeric-offset due_at that is chronologically past due (lexical compare would miss it)", async () => {
+    // now = 14:00Z. due = 18:00+05:00 = 13:00Z → an hour overdue. The old
+    // lexical compare read '…T18:00:00+05:00' > '…T14:00:00.000Z' → NOT overdue.
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date("2026-07-07T14:00:00.000Z"));
+    stmt.all.mockResolvedValueOnce({
+      results: [invoiceRow({ status: "sent", due_at: "2026-07-07T18:00:00+05:00" })],
+      meta: {}, success: true,
+    });
+    const rows = await dbListCoachInvoices("c1");
+    expect(rows[0]?.status).toBe("overdue");
+  });
+
+  it("does NOT flag a numeric-offset due_at still in the future (lexical compare would over-flag it)", async () => {
+    // now = 14:00Z. due = 13:00-05:00 = 18:00Z → 4h away. The old lexical
+    // compare read '…T13:00:00-05:00' < '…T14:00:00.000Z' → wrongly overdue.
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date("2026-07-07T14:00:00.000Z"));
+    stmt.all.mockResolvedValueOnce({
+      results: [invoiceRow({ status: "sent", due_at: "2026-07-07T13:00:00-05:00" })],
+      meta: {}, success: true,
+    });
+    const rows = await dbListCoachInvoices("c1");
+    expect(rows[0]?.status).toBe("sent");
+  });
+});
+
+// ── dbListClientInvoices — client projection hides drafts + voids (audit #30) ─
+describe("dbListClientInvoices — client projection", () => {
+  it("filters draft + void out of the query, scoped to the client", async () => {
+    stmt.all.mockResolvedValueOnce({ results: [], meta: {}, success: true });
+    await dbListClientInvoices("u1");
+    const sql = (env.DB_CORE.prepare as jest.Mock).mock.calls.at(-1)?.[0] as string;
+    expect(sql).toMatch(/i\.client_user_id = \?/);
+    expect(sql).toMatch(/i\.status NOT IN \('draft',\s*'void'\)/);
+    expect(stmt.bind).toHaveBeenCalledWith("u1");
+  });
+
+  it("maps the client-visible rows through toInvoice (sent → overdue derivation intact)", async () => {
+    stmt.all.mockResolvedValueOnce({
+      results: [
+        invoiceRow({ id: "i-sent", status: "sent", due_at: "2020-01-01T00:00:00.000Z" }),
+        invoiceRow({ id: "i-paid", status: "paid" }),
+      ],
+      meta: {}, success: true,
+    });
+    const rows = await dbListClientInvoices("u1");
+    expect(rows.map((r) => r.status)).toEqual(["overdue", "paid"]);
   });
 });

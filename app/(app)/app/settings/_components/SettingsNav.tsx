@@ -19,6 +19,7 @@ const ITEMS: Item[] = [
   // /app/settings/budget route redirects there.
   { href: "/app/settings/coach",         label: "Coach",         match: "prefix" },
   { href: "/app/settings/billing",       label: "Billing",       match: "prefix" },
+  { href: "/app/settings/refer",         label: "Refer a Friend", match: "prefix" },
   { href: "/app/settings/categories",    label: "Categories",    match: "prefix" },
   { href: "/app/settings/rules",         label: "Rules",         match: "prefix" },
   { href: "/app/settings/auto-categorize", label: "Never Auto-Categorize", match: "prefix" },

@@ -43,7 +43,7 @@ export interface Subscription {
 // Middleware reads both `subscriptions` and `coach_subscriptions` on every
 // authenticated portal request to call gateForApp(). At ~100 page loads /
 // user / day, 10k MAU = 2M D1 reads/day just for gating. Cache the gate
-// inputs for 60s; invalidate explicitly on every write (Paddle webhook
+// inputs for 5 min (GATE_CACHE_TTL=300); invalidate explicitly on every write (Paddle webhook
 // branches + billing helpers). The cache key is keyed only to userId, so
 // rolling over a row to a fresh subscription_id still hits the same key.
 
@@ -135,7 +135,7 @@ export async function invalidateGateCache(
     await kv.delete(gateCacheKey(userId));
     log.info("gate_cache_invalidated", { userId });
   } catch {
-    // Non-fatal — stale entry will TTL out in <60s.
+    // Non-fatal — stale entry will TTL out in <=5 min (GATE_CACHE_TTL=300).
   }
 }
 
@@ -219,7 +219,7 @@ export async function invalidateProfileCache(
     await kv.delete(profileCacheKey(userId));
     log.info("profile_cache_invalidated", { userId });
   } catch {
-    // Non-fatal — stale entry TTLs out in <=30s.
+    // Non-fatal — stale entry TTLs out in <=5 min (PROFILE_CACHE_TTL=300).
   }
 }
 
@@ -228,7 +228,7 @@ export async function invalidateProfileCache(
  * every member of it. Household members ride on the owner's subscription
  * (gateForApp household bundling), so any change to the owner's consumer sub
  * must bust the members' cached gate rows too, or they'd see stale access for
- * up to 60s. Call this instead of `invalidateGateCache` from every path that
+ * up to 5 min. Call this instead of `invalidateGateCache` from every path that
  * writes a CONSUMER `subscriptions` row (Paddle webhooks). Coach-sub writes
  * stay on `invalidateGateCache` — coach bundling is unrelated to households.
  */
@@ -281,7 +281,7 @@ const SELECT_COLS =
  * or expired user can't re-trial. Returns true only when THIS call created
  * the row (callers fire `trial_started` on that signal). Busts the gate
  * cache on creation so a user sitting at a cached billing-wall deny isn't
- * stuck behind the 60s gate TTL.
+ * stuck behind the 5-min gate TTL.
  */
 export async function ensureSubscription(
   env: {

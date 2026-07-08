@@ -22,6 +22,7 @@ import {
 import { ledgerForUser } from "@/lib/db/ledger";
 import { getCashflowExcludedCategoryIdsForUsers, budgetSpendExclusionClause } from "@/lib/categories/system";
 import { getCategoriesForScope } from "@/lib/categories-cache";
+import { loadSplitsInRange } from "@/lib/transactions/splits";
 import type { BudgetsResponse } from "@/schemas/api/responses";
 
 interface BudgetRow {
@@ -90,7 +91,7 @@ export async function getBudgetEnvelopes(
   const spendSql = `SELECT category_id, amount_cents FROM transactions
        WHERE ${tSc.whereClause} AND date >= ? AND date <= ?${xSc.sql}`;
 
-  const [res, spendRes, prevSpendRes, categories] = await Promise.all([
+  const [res, spendRes, prevSpendRes, categories, splitRowsCurr, splitRowsPrev] = await Promise.all([
     env.DB_CORE
       .prepare(
         `SELECT id, category_id, month, amount_cents, rollover, rollover_cents
@@ -107,11 +108,33 @@ export async function getBudgetEnvelopes(
       .bind(...tSc.binds, previous.start, previous.end, ...xSc.binds)
       .all<{ category_id: string | null; amount_cents: number }>(),
     getCategoriesForScope(readScope.userIds, env),
+    // Split shares: a split parent's category_id is NULLed and its per-category
+    // amounts live in transaction_splits, so the direct spend sums above miss
+    // them. Fold them in exactly like the web budget page (excludeOneOffs so a
+    // one-off split doesn't count against an envelope) — GET /api/budget, the
+    // page, and threshold alerts must never diverge (specs/budgets-goals-debts.md).
+    loadSplitsInRange(env, readScope.userIds, current.start, current.end, { excludeOneOffs: true }),
+    loadSplitsInRange(env, readScope.userIds, previous.start, previous.end, { excludeOneOffs: true }),
   ]);
 
   const incomeIds = new Set(categories.filter((c) => c.is_income).map((c) => c.id));
   const spendByCat = netSpendByCategory(spendRes.results ?? [], incomeIds);
   const prevSpendByCat = netSpendByCategory(prevSpendRes.results ?? [], incomeIds);
+  // Add split shares (transfer- and income-excluded, mirroring the page) so a
+  // category that received split spend reads the same on mobile/coach as web.
+  // The per-row Math.max floor below applies to the combined total.
+  for (const row of splitRowsCurr) {
+    if (!row.category_id) continue;
+    if (transferIds.includes(row.category_id)) continue;
+    if (incomeIds.has(row.category_id)) continue;
+    spendByCat.set(row.category_id, (spendByCat.get(row.category_id) ?? 0) + row.amount_cents);
+  }
+  for (const row of splitRowsPrev) {
+    if (!row.category_id) continue;
+    if (transferIds.includes(row.category_id)) continue;
+    if (incomeIds.has(row.category_id)) continue;
+    prevSpendByCat.set(row.category_id, (prevSpendByCat.get(row.category_id) ?? 0) + row.amount_cents);
+  }
 
   return {
     month: monthStart,

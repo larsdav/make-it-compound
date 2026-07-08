@@ -127,7 +127,13 @@ export async function POST(req: NextRequest) {
       )
       .bind(
         id, user.id, householdId, c.name, c.icon ?? null, c.color ?? null,
-        c.isIncome ? 1 : 0,
+        // Derive is_income from the RESOLVED kind — keeps the two columns in
+        // lockstep, matching the web createCategory action (resolveCategoryKind)
+        // and the PATCH mirror. Binding the RAW isIncome flag could persist a
+        // row whose kind and is_income disagree (e.g. a mobile-created
+        // { kind:"income" } category with no isIncome flag), which the money-
+        // classification aggregates that read is_income would then misclassify.
+        kind === "income" ? 1 : 0,
         kind,
         c.flowRole ?? null,
       )

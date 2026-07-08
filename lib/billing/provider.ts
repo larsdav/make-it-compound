@@ -258,6 +258,18 @@ export interface BillingProvider {
    */
   changePlan(subscriptionRef: string, newPlanPriceRef: string): Promise<void>;
 
+  /**
+   * Apply the referral give-a-month reward to a subscription's NEXT billing
+   * period (growth WS-9, D2): a ONE-TIME (non-recurring) percentage discount —
+   * 100% for a monthly plan, a prorated 1/12 (~8.33%) for annual. Provider-side
+   * state only; the webhook remains the sole writer of local subscription rows.
+   * NOT idempotent at the processor (applying twice stacks another free cycle),
+   * so callers must gate via their own claim (lib/referrals' pending→rewarded
+   * transition). Throws on processor failure — the caller records the missed
+   * side rather than silently swallowing it.
+   */
+  applyReferralDiscount(subscriptionRef: string, plan: "monthly" | "annual"): Promise<void>;
+
   /** Pause billing (void invoices) until `resumesAt`; access is gated meanwhile. */
   pauseCollection(subscriptionRef: string, resumesAt: Date): Promise<void>;
 

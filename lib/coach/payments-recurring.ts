@@ -106,11 +106,30 @@ interface SeriesRow {
   pay_link_url:       string | null;
 }
 
-/** Add one interval to an ISO timestamp, calendar-correct (UTC). */
-function addInterval(iso: string, interval: "month" | "year"): number {
+/** Days in a given UTC month (`monthZeroBased` may be 0-11; day 0 of the NEXT
+ *  month is the last day of this one). */
+function daysInUTCMonth(year: number, monthZeroBased: number): number {
+  return new Date(Date.UTC(year, monthZeroBased + 1, 0)).getUTCDate();
+}
+
+/**
+ * Add one interval to an ISO timestamp, calendar-correct (UTC) and month-end
+ * SAFE. A naive `setUTCMonth(+1)` overflows a short target month — Jan 31 + 1mo
+ * would roll to Mar 3, skipping February entirely and, via the due check below,
+ * a whole billing cycle (the coach under-bills that retainer by a month). A
+ * naive `setUTCFullYear(+1)` overflows Feb 29 → Mar 1 the same way. Both are
+ * avoided by moving to the 1st before bumping the field, then clamping the day
+ * to the target month's last valid day: Jan 31 + 1mo = Feb 28/29, Mar 31 + 1mo
+ * = Apr 30, Feb 29 + 1yr = Feb 28. The time-of-day is preserved. Exported for
+ * the month-end unit tests.
+ */
+export function addInterval(iso: string, interval: "month" | "year"): number {
   const d = new Date(iso);
+  const day = d.getUTCDate();
+  d.setUTCDate(1); // park on the 1st so bumping the month/year can't overflow
   if (interval === "month") d.setUTCMonth(d.getUTCMonth() + 1);
   else d.setUTCFullYear(d.getUTCFullYear() + 1);
+  d.setUTCDate(Math.min(day, daysInUTCMonth(d.getUTCFullYear(), d.getUTCMonth())));
   return d.getTime();
 }
 

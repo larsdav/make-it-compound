@@ -31,6 +31,7 @@ import type { CompoundEnv } from "@/lib/db/env";
 import { ledgerForUser } from "@/lib/db/ledger";
 import { isTransientD1Error } from "@/lib/db/session-db";
 import { getCategoriesForScope } from "@/lib/categories-cache";
+import { loadSplitsInRange } from "@/lib/transactions/splits";
 import {
   getHouseholdReadScope,
   householdScopeSql,
@@ -158,7 +159,7 @@ export async function checkBudgetThresholds(userId: string, env: CompoundEnv): P
     const transferIds = await getCashflowExcludedCategoryIdsForUsers(scope.userIds, env);
     const xSc = budgetSpendExclusionClause(transferIds);
 
-    const [budgetsRes, spendRes, categories] = await Promise.all([
+    const [budgetsRes, spendRes, categories, splitRows] = await Promise.all([
       env.DB_CORE
         .prepare(
           `SELECT category_id, amount_cents, rollover_cents
@@ -174,6 +175,11 @@ export async function checkBudgetThresholds(userId: string, env: CompoundEnv): P
         .bind(...tSc.binds, monthStart, monthEnd, ...xSc.binds)
         .all<SpendRow>(),
       getCategoriesForScope(scope.userIds, env),
+      // Split shares live in transaction_splits under a NULL-category parent, so
+      // the direct spend sum above misses them. Fold them in like the budget
+      // page (excludeOneOffs) or a category pushed to/over its envelope purely
+      // by splits never crosses here — the three surfaces must never diverge.
+      loadSplitsInRange(env, scope.userIds, monthStart, monthEnd, { excludeOneOffs: true }),
     ]);
 
     const budgets = budgetsRes.results ?? [];
@@ -186,6 +192,13 @@ export async function checkBudgetThresholds(userId: string, env: CompoundEnv): P
     const spendByCat: Record<string, number> = {};
     for (const row of spendRes.results ?? []) {
       if (!row.category_id) continue;
+      if (catById.get(row.category_id)?.is_income) continue;
+      spendByCat[row.category_id] = (spendByCat[row.category_id] ?? 0) + row.amount_cents;
+    }
+    // Split shares (transfer- and income-excluded, mirroring the budget page).
+    for (const row of splitRows) {
+      if (!row.category_id) continue;
+      if (transferIds.includes(row.category_id)) continue;
       if (catById.get(row.category_id)?.is_income) continue;
       spendByCat[row.category_id] = (spendByCat[row.category_id] ?? 0) + row.amount_cents;
     }

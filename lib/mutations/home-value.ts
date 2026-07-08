@@ -11,7 +11,7 @@
  */
 
 import type { D1Queryable } from "@/lib/db/server-session";
-import { encryptHomeValueAddress, decryptHomeValueAddress } from "@/lib/encryption";
+import { encryptHomeValueAddress, decryptHomeValueAddress, isEncrypted } from "@/lib/encryption";
 import type { HomeValueEstimate } from "@/lib/home-value";
 
 export type HomeValueEstimateSource = "initial" | "auto" | "manual_refresh";
@@ -89,7 +89,14 @@ export async function dbGetHomeValueAddress(
     .bind(accountId, userId)
     .first<{ home_value_address_encrypted: string }>();
   if (!row?.home_value_address_encrypted) return null;
-  return decryptHomeValueAddress(row.home_value_address_encrypted);
+  const address = decryptHomeValueAddress(row.home_value_address_encrypted);
+  // A decrypt failure for this non-sensitive domain does NOT throw — decrypt()
+  // returns the raw `enc:v<N>:…` ciphertext unchanged (wrong key after a botched
+  // rotation, or corrupt/tampered data). Hide the address rather than leaking
+  // gibberish or re-sending ciphertext to the AVM provider; every caller already
+  // treats null as "not linked / unavailable".
+  if (isEncrypted(address)) return null;
+  return address;
 }
 
 /**

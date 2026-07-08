@@ -536,6 +536,30 @@ export class PaddleBillingProvider implements BillingProvider {
     return { refundedCents };
   }
 
+  // Referral give-a-month reward (growth WS-9): mint a one-time,
+  // non-recurring percentage discount (100% = the whole next monthly cycle
+  // free; annual gets the prorated 1/12 — the D2 decision) and attach it
+  // effective from the next billing period. Not checkout-enabled — it can
+  // only ever be attached server-side here.
+  async applyReferralDiscount(subscriptionRef: string, plan: "monthly" | "annual"): Promise<void> {
+    const discount = await paddleApi<{ id: string }>("/discounts", {
+      method: "POST",
+      body: JSON.stringify({
+        description:          `Referral reward — give-a-month (${plan})`,
+        type:                 "percentage",
+        amount:               plan === "monthly" ? "100" : "8.33",
+        recur:                false,
+        enabled_for_checkout: false,
+      }),
+    });
+    await paddleApi(`/subscriptions/${subscriptionRef}`, {
+      method: "PATCH",
+      body: JSON.stringify({
+        discount: { id: discount.id, effective_from: "next_billing_period" },
+      }),
+    });
+  }
+
   // Switch the plan price in place. Paddle PATCH replaces items[], so we GET the
   // current items, swap the PLAN item's price (keeping the seat add-on + its
   // quantity), and PATCH. Active sub → prorate immediately (charge/credit the

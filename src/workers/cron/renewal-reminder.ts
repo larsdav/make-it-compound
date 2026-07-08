@@ -18,7 +18,7 @@
  */
 
 import type { D1Database, Queue } from "@cloudflare/workers-types";
-import { PRICE_ANNUAL_USD } from "@/app/(main)/_home/pricing-constants";
+import { PRICE_ANNUAL_USD, PRICE_PLUS_ANNUAL_USD } from "@/app/(main)/_home/pricing-constants";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "cron.renewal-reminder" });
@@ -35,6 +35,21 @@ interface Candidate {
   user_id:                string;
   full_name:              string | null;
   current_period_ends_at: string;
+  plan_tier:              string;
+}
+
+/**
+ * Renewal amount for the ARL disclosure, by feature tier. `plan_tier` is
+ * ORTHOGONAL to `plan` (the billing cycle) — a Compound Plus annual sub renews
+ * at PRICE_PLUS_ANNUAL_USD ($169), a Base annual at PRICE_ANNUAL_USD ($99). The
+ * disclosure law (Cal. Bus. & Prof. Code §17602) requires the amount that will
+ * ACTUALLY be charged, so the notice must track the subscriber's tier rather
+ * than a single catalog constant (a hardcoded $99 understated every Plus annual
+ * renewal by $70). `plan_tier` is NOT NULL DEFAULT 'base', so anything other
+ * than 'plus' maps to the Base price.
+ */
+export function renewalAmountUsd(planTier: string | null | undefined): number {
+  return planTier === "plus" ? PRICE_PLUS_ANNUAL_USD : PRICE_ANNUAL_USD;
 }
 
 export async function runRenewalReminderCron(env: RenewalReminderEnv): Promise<void> {
@@ -47,7 +62,7 @@ export async function runRenewalReminderCron(env: RenewalReminderEnv): Promise<v
   for (;;) {
     const { results } = await env.DB_CORE
       .prepare(
-        `SELECT s.user_id, p.full_name, s.current_period_ends_at
+        `SELECT s.user_id, p.full_name, s.current_period_ends_at, s.plan_tier
          FROM subscriptions s
          JOIN profiles p ON p.id = s.user_id
          WHERE s.plan = 'annual'
@@ -85,7 +100,7 @@ export async function runRenewalReminderCron(env: RenewalReminderEnv): Promise<v
           userId:     c.user_id,
           firstName,
           renewsAt:   c.current_period_ends_at,
-          amountUsd:  PRICE_ANNUAL_USD,
+          amountUsd:  renewalAmountUsd(c.plan_tier),
         });
 
         await env.DB_CORE

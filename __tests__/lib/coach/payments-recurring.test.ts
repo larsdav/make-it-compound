@@ -49,6 +49,7 @@ jest.mock("@/lib/coach/payments-access", () => ({
 
 import {
   runRecurringInvoiceGenerator,
+  addInterval,
   RUN_LOCK_KEY,
   RUN_LOCK_TTL_SECONDS,
 } from "@/lib/coach/payments-recurring";
@@ -158,6 +159,32 @@ describe("runRecurringInvoiceGenerator", () => {
     stmt.first.mockResolvedValueOnce({ x: 1 });
     const due = await runRecurringInvoiceGenerator(NOW);
     expect(due.generated).toBe(1);
+  });
+
+  // ── Month-end anchor: the next cycle must land in the very next month, never
+  //    skip a short one (Jan 31 → Feb 28, not Mar 3). Regression for audit #12.
+  it("does NOT skip February for a series anchored on Jan 31 (bills on the clamped month-end)", async () => {
+    // Anchor Jan 31 → next due clamps to Feb 28. Before the fix addInterval
+    // returned Mar 3, so at Feb 28 the series looked NOT due and February's
+    // invoice was silently skipped.
+    stmt.all.mockResolvedValueOnce({
+      results: [seriesRow({ last_issued_at: "2026-01-31T00:00:00.000Z" })],
+      meta: {}, success: true,
+    });
+    stmt.first.mockResolvedValueOnce({ x: 1 }); // connection active
+    const res = await runRecurringInvoiceGenerator(Date.parse("2026-02-28T12:00:00.000Z"));
+    expect(res.generated).toBe(1);
+    expect(dbIssueCoachInvoice).toHaveBeenCalled();
+  });
+
+  it("is not yet due the day before the clamped month-end anchor (Jan 31 anchor, Feb 27)", async () => {
+    stmt.all.mockResolvedValueOnce({
+      results: [seriesRow({ last_issued_at: "2026-01-31T00:00:00.000Z" })],
+      meta: {}, success: true,
+    });
+    const res = await runRecurringInvoiceGenerator(Date.parse("2026-02-27T12:00:00.000Z"));
+    expect(res.generated).toBe(0);
+    expect(dbIssueCoachInvoice).not.toHaveBeenCalled();
   });
 
   it("counts a failed issue without generating, and continues", async () => {
@@ -322,5 +349,38 @@ describe("runRecurringInvoiceGenerator", () => {
     expect(res).toEqual({ seriesChecked: 1, generated: 1, resumed: 0, failed: 0 });
     // Lock was never acquired, so there is nothing to release.
     expect(env.KV_CACHE.delete).not.toHaveBeenCalled();
+  });
+});
+
+// ── addInterval — calendar-correct + month-end SAFE (audit #12) ───────────────
+describe("addInterval", () => {
+  const iso = (ms: number) => new Date(ms).toISOString();
+
+  it("clamps Jan 31 + 1 month to Feb 28 in a non-leap year (not Mar 3)", () => {
+    expect(iso(addInterval("2026-01-31T00:00:00.000Z", "month"))).toBe("2026-02-28T00:00:00.000Z");
+  });
+
+  it("clamps Jan 31 + 1 month to Feb 29 in a leap year", () => {
+    expect(iso(addInterval("2028-01-31T00:00:00.000Z", "month"))).toBe("2028-02-29T00:00:00.000Z");
+  });
+
+  it("clamps Mar 31 + 1 month to Apr 30 (30-day target month)", () => {
+    expect(iso(addInterval("2026-03-31T00:00:00.000Z", "month"))).toBe("2026-04-30T00:00:00.000Z");
+  });
+
+  it("rolls Dec 31 + 1 month across the year boundary to Jan 31", () => {
+    expect(iso(addInterval("2026-12-31T00:00:00.000Z", "month"))).toBe("2027-01-31T00:00:00.000Z");
+  });
+
+  it("leaves a mid-month day (and the time-of-day) intact", () => {
+    expect(iso(addInterval("2026-06-15T09:30:00.000Z", "month"))).toBe("2026-07-15T09:30:00.000Z");
+  });
+
+  it("clamps Feb 29 + 1 year to Feb 28 in the following non-leap year", () => {
+    expect(iso(addInterval("2028-02-29T00:00:00.000Z", "year"))).toBe("2029-02-28T00:00:00.000Z");
+  });
+
+  it("adds a plain year unchanged for a non-month-end anchor", () => {
+    expect(iso(addInterval("2026-06-01T00:00:00.000Z", "year"))).toBe("2027-06-01T00:00:00.000Z");
   });
 });

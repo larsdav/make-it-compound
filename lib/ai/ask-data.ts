@@ -162,15 +162,25 @@ async function goals(userId: string, env: CompoundEnv): Promise<string | null> {
 
 async function debts(userId: string, env: CompoundEnv): Promise<string | null> {
   try {
+    // Household-scoped exactly like GET /api/debts and the sibling goals()
+    // fetcher — debts are household-shared (0010). A user_id-only WHERE dropped
+    // the partner's debts from the answer, contradicting the /app/debts screen.
+    // Qualify the shared-resource clause to the `d.` alias so the LEFT JOIN
+    // can't make household_id/user_id ambiguous.
+    const { householdId } = await getHouseholdKey(userId, env);
+    const scope = sharedResourceWhere(householdId, userId);
+    const where = scope.sql
+      .replace(/\buser_id\b/g, "d.user_id")
+      .replace(/\bhousehold_id\b/g, "d.household_id");
     const res = await env.DB_CORE
       .prepare(
         `SELECT d.name, d.type, d.balance_cents, d.apr_basis_points, d.min_payment_cents,
                 d.account_id, a.current_balance_cents AS account_balance_cents
          FROM debts d
          LEFT JOIN accounts a ON a.id = d.account_id
-         WHERE d.user_id = ?`,
+         WHERE ${where}`,
       )
-      .bind(userId)
+      .bind(...scope.binds)
       .all<{ name: string; type: string; balance_cents: number; apr_basis_points: number; min_payment_cents: number; account_id: string | null; account_balance_cents: number | null }>();
     const rows = (res.results ?? [])
       .map((d) => ({

@@ -86,9 +86,11 @@ export const USER_DATA_LOCATIONS: UserDataLocation[] = [
   // ── R2 objects (no cascade) — erased by deleteUserR2Objects (a `delete-r2`
   //    workflow step). Transaction archives ARE folded into the export. ────────
   { store: "r2", name: "archives/transactions/<userId>/", deletion: "step", exported: true,  note: "cold transaction archive (>24mo); merged into the export via loadAllArchivedTransactions" },
+  { store: "r2", name: "archives/session-notes/<coachId>/", deletion: "step", exported: false, note: "cold cancelled-coach session-notes archive (>90d, private bucket; AES-256-GCM ciphertext). Keyed on coach_id, so a self-deleting coach's own prefix is swept by deleteUserR2Objects. Known residue: a client's discussion content embedded in the coach-keyed NDJSON blob cannot be individually removed after archival (global DATA_ENCRYPTION_KEY, not per-user) — it is erased only when the coach's own account is deleted or the archive ages out." },
   { store: "r2", name: "exports/<userId>/",               deletion: "step", exported: false, note: "the generated export files themselves" },
   { store: "r2", name: "reports/<userId>/",               deletion: "step", exported: false, note: "monthly-report JSON/PDF" },
   { store: "r2", name: "avatars/<key> (profiles + coach_profiles)", deletion: "step", exported: false, note: "avatar objects; keys captured off the profile rows before the D1 wipe" },
+  { store: "r2", name: "coach-brand-logos/<coachId>-<ts>.webp (coach_profiles.brand_logo_r2_key)", deletion: "step", exported: false, note: "coach brand-logo object (public bucket); single key captured off coach_profiles before the D1 wipe, alongside the avatar keys" },
 
   // ── External systems — erased by their own deletion steps. ──────────────────
   { store: "external", name: "Resend marketing contact",   deletion: "step", exported: false, note: "removeMarketingContactForUser (remove-marketing step)" },

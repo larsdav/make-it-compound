@@ -13,6 +13,7 @@
 
 import type { D1Database } from "@cloudflare/workers-types";
 import { gateForApp, sponsorshipCovers } from "@/schemas/domain/subscription";
+import { isPlatformAdminById } from "@/lib/auth/require-admin";
 
 type SubStatus = "trialing" | "active" | "past_due" | "cancelled" | "paused";
 
@@ -27,6 +28,9 @@ export interface OwnSubRow {
  * True when the user would currently pass the /app/* gate via ANY coverage
  * source. The reaper calls this AFTER its cheap own-sub pre-filter to avoid
  * revoking a user still covered by a coach/household/sponsored-seat bundle.
+ * The single ADMIN_EMAIL founder account is always entitled (override below),
+ * so the churn-teardown paths built on this check never tear down the
+ * founder's account over their cancelled/absent personal sub.
  */
 export async function isEntitledToApp(
   env: { DB_CORE: D1Database },
@@ -92,13 +96,30 @@ export async function isEntitledToApp(
     .catch(() => null);
   if (seat) sponsorCovered = sponsorshipCovers(seat, now);
 
-  return gateForApp(sub, {
+  const allowed = gateForApp(sub, {
     coachSubscription: coachSub,
     householdOwnerSubscription: householdOwnerSub,
     isHouseholdMember,
     sponsorCovered,
     now,
   }).allow;
+  if (allowed) return true;
+
+  // Platform-admin override (2026-07-07) — the FOURTH founder-bypass site,
+  // alongside middleware.ts (web access), resolvePlanTier (Plus tier), and
+  // /api/mobile/boot (mobile access). Those three keep the founder's ACCESS
+  // open, but every churn-TEARDOWN decision routes through this function —
+  // the Paddle webhook's cancellation handler, the entitlement reaper, and
+  // the cost-alerts orphan detector — and on 2026-07-06 the founder's
+  // cancelled personal sub revoked all four of their live Plaid items here.
+  // Same single-account two-signal check (role='admin' AND profiles.email =
+  // ADMIN_EMAIL) as the other sites; runs ONLY when the gate would otherwise
+  // deny, so non-admins never pay the extra read; fails CLOSED (→ not
+  // entitled) on error, matching resolvePlanTier. On the consumer worker
+  // (cost-alerts) ADMIN_EMAIL may be absent from process.env — there the
+  // override degrades to a false negative in the DETECT-ONLY orphan list
+  // (admin-confirmed before any revoke), never an automatic revocation.
+  return isPlatformAdminById(userId, env).catch(() => false);
 }
 
 /**

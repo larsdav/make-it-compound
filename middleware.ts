@@ -608,19 +608,21 @@ export async function middleware(request: NextRequest) {
     let sponsorCovered    = false;
     let isSponsoredClient = false;
     // Distinguishes "profile genuinely null" (new row, etc.) from "the lookup
-    // threw" (D1 blip, binding race). The onboarding/coach/admin gates below
-    // must fail OPEN on a thrown lookup — otherwise a transient D1 error
-    // bounces a fully-onboarded user back into the onboarding wizard (or 404s
-    // a real coach) mid-session. The sub + legal-reaccept gates already treat
-    // null as "not stale"/allow, so this only changes the onboarding-style
-    // gates that would otherwise fail INTO a redirect.
+    // threw" (D1 blip, binding race). The onboarding/sub/coach/admin gates
+    // below must fail OPEN on a thrown lookup — otherwise a transient D1 error
+    // bounces a fully-onboarded user back into the onboarding wizard, redirects
+    // a paying subscriber to /app/settings/billing (gateForApp(null) DENIES
+    // with no_subscription — it does NOT treat null as allow), or 404s a real
+    // coach, all mid-session. Only the legal-reaccept gate is naturally safe
+    // (getStaleLegalDocs treats a null/missing profile as "not stale"), so
+    // every redirect-style gate carries a !profileLookupFailed guard.
     let profileLookupFailed = false;
     try {
       const { getCloudflareContext } = await import("@opennextjs/cloudflare");
       const ctx = await getCloudflareContext({ async: true });
       const env = ctx.env as unknown as { DB_CORE: D1Database; KV_CACHE: import("@cloudflare/workers-types").KVNamespace };
 
-      // Try the 60s KV cache for subscription gate rows first. Profile is
+      // Try the 5-min KV cache for subscription gate rows first. Profile is
       // never cached — it's used to drive header-stamped state on every
       // request, and onboarding/deletion bits change synchronously with
       // user action so cache invalidation is messier than it's worth.
@@ -643,7 +645,7 @@ export async function middleware(request: NextRequest) {
         coach_agreement_version: string | null;
       };
 
-      // Profile: served from the 30s KV cache when present, else a single
+      // Profile: served from the 5-min KV cache when present, else a single
       // indexed read. The common-read shape is stamped onto x-mic-profile
       // below so /app/* pages don't re-fetch these columns. Kept in the same
       // Promise.all as the gate reads so a double cache-miss is still one
@@ -654,7 +656,7 @@ export async function middleware(request: NextRequest) {
           // optional CachedProfile fields to null so the shape satisfies
           // ProfileShape; getStaleLegalDocs treats null as "not stale", so an
           // old cache entry never false-triggers the re-acceptance gate — it
-          // simply waits out the 30s TTL, then reads real versions from D1.
+          // simply waits out the 5-min TTL, then reads real versions from D1.
           Promise.resolve({
             ...cachedProfile,
             terms_version:           cachedProfile.terms_version ?? null,
@@ -673,7 +675,7 @@ export async function middleware(request: NextRequest) {
 
       // Only hit D1 for sub/coachSub when the KV gate cache missed. The fresh
       // values are written back to KV after the read so the next request
-      // in the 60s window short-circuits the D1 hop entirely.
+      // in the 5-min window short-circuits the D1 hop entirely.
       const gateReads: Promise<unknown>[] = [];
       if (!cachedGate) {
         gateReads.push(
@@ -940,7 +942,14 @@ export async function middleware(request: NextRequest) {
       }
     }
     if (isAppRoute && !isReacceptRoute) {
-      if (!isFounderAdmin && !subGate.allow && !isPathAlwaysAllowed(pathname)) {
+      // Fail OPEN on a lookup failure, matching the onboarding (above) and
+      // coach (below, 503) gates: `subscription` stays null when the D1 read
+      // threw, and gateForApp(null) denies with no_subscription — without this
+      // guard a transient D1 blip would flash a billing redirect at an active
+      // paying subscriber. A genuine no-sub user's read returns a null ROW
+      // (not a throw), so they are still correctly denied; the (app) layout's
+      // own sub re-read backstops the rare open-through here.
+      if (!isFounderAdmin && !profileLookupFailed && !subGate.allow && !isPathAlwaysAllowed(pathname)) {
         const redirectUrl = request.nextUrl.clone();
         redirectUrl.pathname = subGate.redirectTo;
         redirectUrl.search   = "";

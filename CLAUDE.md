@@ -313,12 +313,24 @@ in the linked spec.
   (`provider.refundProratedRemainder` → `cancelImmediately`) the coach's redundant personal
   `subscriptions` row (never while trialing / on renewal; the resulting cancel webhook does the
   DB write — no hand-edit; the cancel is guarded separately from the refund, so a cancel failure
-  after a successful refund still notifies/audits with truthful copy — see the spec). **Webhook
+  after a successful refund still notifies/audits with truthful copy — see the spec).
+  **`subscription_deleted` is bundled-access-guarded (2026-07-07):** after the row write it checks
+  `isEntitledToApp(env, userId, null)` (own sub excluded) and, when the user is still covered
+  (coach bundle / household / sponsored seat), SKIPS Plaid revoke + `applyCancellationLifecycle` +
+  the generic cancellation email — so the supersede cancel never severs the coach's banks or
+  stamps their budget cancelled. **Unknown-classified prices** (`productKind==='unknown'`) are
+  dropped + Sentry-alerted by BOTH sub handlers, never misfiled into either table. **Referral
+  rewards (2026-07-07, growth WS-9)** are granted BY the webhook when a referred consumer sub
+  turns paid-`active` (`grantReferralRewardIfEligible` — claim-first idempotent) and applied as
+  provider-side one-time discounts via `provider.applyReferralDiscount`; the webhook stays the
+  sole `subscriptions` writer. Sandbox-test the discount call before relying on it in prod
+  ([specs/subscriptions-and-billing.md](specs/subscriptions-and-billing.md) §Referral program). **Webhook
   dedup is status-aware (2026-07-01):** a duplicate delivery only short-circuits as a true no-op
   when the prior row is `processed`/`processing`; `failed`/`received` events REPROCESS on retry
   (never treated as a permanent duplicate), and `dead_letter` is acked but raises a distinct
   Sentry alert. ([specs/subscriptions-and-billing.md](specs/subscriptions-and-billing.md))
-- **Platform-admin billing + tier bypass (2026-07-06; mobile gate fixed 2026-07-06).**
+- **Platform-admin billing + tier bypass (2026-07-06; mobile gate fixed 2026-07-06;
+  churn teardown fixed 2026-07-07).**
   Paired founder overrides, all scoped to the single `ADMIN_EMAIL` account (same
   two-signal `isPlatformAdmin`/`isPlatformAdminById` check as the coach-gate admin
   bypass — never widen any of these to a bare `role='admin'` check): **(1)**
@@ -331,12 +343,20 @@ in the linked spec.
   fails closed on error. **(3)** `app/api/mobile/boot/route.ts` (the mobile
   equivalent of `middleware.ts` — mobile never runs the web middleware) applies
   the same `isPlatformAdmin` short-circuit to its own `gateForApp` result before
-  returning `gate`/`gateReason` to the native app. (2)/(3) are independent code
-  paths — a bypass added to one does NOT cover the other; (3) was missing
-  entirely until 2026-07-06, so the admin's cancelled Paddle subscription showed
-  a "Your Subscription Needs Attention" Paywall on mobile while web (which had
-  only (1) and (2)) stayed unaffected. Together the founder keeps full app access
-  + all Plus features on both clients with NO paid subscription. There is still
+  returning `gate`/`gateReason` to the native app. **(4)** `isEntitledToApp`
+  ([lib/billing/entitlement.ts](lib/billing/entitlement.ts)) — the churn-TEARDOWN
+  decider behind the Paddle webhook's cancellation guard, the daily entitlement
+  reaper, and the cost-alerts orphan detector — ends with the same
+  `isPlatformAdminById` short-circuit, so a founder cancellation never revokes
+  their Plaid items or runs the cancellation lifecycle. (1)–(4) are independent
+  code paths — a bypass added to one does NOT cover the others; (3) was missing
+  until 2026-07-06 (the admin's cancelled Paddle sub showed a "Your Subscription
+  Needs Attention" Paywall on mobile while web stayed unaffected), and (4) until
+  2026-07-07 (the 2026-07-06 incident: the cancellation webhook's inline revoke
+  called Plaid `/item/remove` on all four of the founder's live bank Items —
+  tokens irrecoverably dead, banks re-linked by hand). Together the founder keeps
+  full app access + all Plus features on both clients with NO paid subscription,
+  and the teardown paths never treat the founder as churned. There is still
   no general comp/lifetime flag on `subscriptions` — don't hand-edit that table.
   ([specs/subscriptions-and-billing.md](specs/subscriptions-and-billing.md))
 - **R2 storage segregation (2026-07-01).** The public `compound-files` bucket (`R2` binding —

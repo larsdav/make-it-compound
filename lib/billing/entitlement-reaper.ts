@@ -12,7 +12,9 @@
  *
  * For each candidate it re-checks entitlement with the SAME logic as the
  * middleware gate (isEntitledToApp — covers coach/household/sponsored-seat
- * coverage) so a user still covered by another source is never revoked. Timing
+ * coverage plus the founder-admin override, so the ADMIN_EMAIL account's
+ * cancelled personal sub never reaps their banks — the 2026-07-06 incident)
+ * so a user still covered by another source is never revoked. Timing
  * comes from `entitlement_lost_at` (migration 0103, set-once on the webhook
  * transition) with a trial_ends_at fallback. Grace is per-status: terminal
  * states reap fast, recoverable dunning waits out the provider's retry cycle.
