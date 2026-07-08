@@ -52,7 +52,16 @@ function DebtRow({ debt, onPress }: { debt: Debt; onPress: () => void }) {
               {apr > 0 ? ` · ${apr.toFixed(2)}% APR` : ""}
             </Text>
           </View>
-          {paidOff ? <Badge label="Paid Off 🎉" variant="success" /> : null}
+          {/* Freedom-classification chip mirrors the web list: an explicit
+              override shows "Crush it" (forced into the countdown) or
+              "Good debt" (carried on purpose); paid-off wins the slot. */}
+          {paidOff ? (
+            <Badge label="Paid Off 🎉" variant="success" />
+          ) : debt.treatment === "payoff" ? (
+            <Badge label="Crush it" variant="danger" />
+          ) : debt.treatment === "strategic" ? (
+            <Badge label="Good debt" variant="success" />
+          ) : null}
         </View>
         <View className="mt-3">
           <BudgetProgressBar spentCents={paidCents} budgetedCents={debt.originalBalanceCents} />

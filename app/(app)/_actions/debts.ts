@@ -10,6 +10,7 @@ import { getHouseholdKey, sharedResourceWhere, getHouseholdReadScope, householdS
 import { uuid as uuidSchema } from "@/schemas/primitives";
 import { flushBookmark } from "@/lib/db/server-session";
 import { dbCreateDebt } from "@/lib/mutations";
+import { normalizeDebtTreatment } from "@/lib/mutations/debts";
 import { getDbs } from "./shared";
 
 // ── Debts ────────────────────────────────────────────────────────────────────
@@ -65,12 +66,6 @@ const debtSchema = z.object({
   treatment: z.enum(["auto", "payoff", "strategic", ""]).optional(),
 });
 
-// "" and "auto" both mean "no override" → store NULL so only an explicit
-// payoff/strategic choice ever persists.
-function debtTreatmentValue(treatment: string | undefined): string | null {
-  return treatment === "payoff" || treatment === "strategic" ? treatment : null;
-}
-
 export async function createDebt(input: DebtInput) {
   if (!debtSchema.safeParse(input).success) return { error: "Invalid input" };
   const user = await requireRequestUser();
@@ -95,7 +90,7 @@ export async function createDebt(input: DebtInput) {
       payoffStrategy:       input.payoff_strategy || "avalanche",
       accountId:            input.account_id || null,
       startingBalanceCents,
-      treatment:            debtTreatmentValue(input.treatment),
+      treatment:            normalizeDebtTreatment(input.treatment),
     });
   } catch (err) {
     return { error: toUserMessage(err) };
@@ -160,7 +155,7 @@ export async function updateDebt(id: string, input: DebtInput) {
         input.payoff_strategy || "avalanche",
         input.account_id || null,
         startingBalanceCents,
-        debtTreatmentValue(input.treatment),
+        normalizeDebtTreatment(input.treatment),
         id,
         ...scope.binds,
       )

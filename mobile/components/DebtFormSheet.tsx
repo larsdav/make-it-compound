@@ -27,7 +27,7 @@ export interface DebtFormSheetProps {
   /** Present = edit mode (PATCH); absent = create (POST). */
   debt?: Pick<
     Debt,
-    "id" | "name" | "type" | "balanceCents" | "originalBalanceCents" | "aprBasisPoints" | "minPaymentCents" | "payoffStrategy"
+    "id" | "name" | "type" | "balanceCents" | "originalBalanceCents" | "aprBasisPoints" | "minPaymentCents" | "payoffStrategy" | "treatment"
   > | null;
 }
 
@@ -40,6 +40,7 @@ export function DebtFormSheet({ isOpen, onClose, debt }: DebtFormSheetProps) {
   const [minPaymentCents, setMinPaymentCents] = useState<number | null>(null);
   const [aprText, setAprText] = useState("");
   const [strategy, setStrategy] = useState<"avalanche" | "snowball">("avalanche");
+  const [treatment, setTreatment] = useState<"auto" | "payoff" | "strategic">("auto");
 
   useEffect(() => {
     if (!isOpen) return;
@@ -50,6 +51,7 @@ export function DebtFormSheet({ isOpen, onClose, debt }: DebtFormSheetProps) {
     setMinPaymentCents(debt?.minPaymentCents ?? null);
     setAprText(debt ? (debt.aprBasisPoints / 100).toFixed(2) : "");
     setStrategy(debt?.payoffStrategy ?? "avalanche");
+    setTreatment(debt?.treatment ?? "auto");
   }, [isOpen, debt]);
 
   const aprBasisPoints = Math.round(Number.parseFloat(aprText || "0") * 100);
@@ -66,6 +68,8 @@ export function DebtFormSheet({ isOpen, onClose, debt }: DebtFormSheetProps) {
         aprBasisPoints: aprValid ? aprBasisPoints : 0,
         minPaymentCents: minPaymentCents ?? 0,
         payoffStrategy: strategy,
+        // Server stores "auto" as NULL (no override) — same as the web action.
+        treatment,
       };
       return debt ? api.debts.update(debt.id, body) : api.debts.create(body);
     },
@@ -169,6 +173,43 @@ export function DebtFormSheet({ isOpen, onClose, debt }: DebtFormSheetProps) {
             </Pressable>
           ))}
         </View>
+        <Text className="mb-1 mt-4 font-sans text-sm font-medium text-foreground">
+          Freedom classification
+        </Text>
+        <View className="flex-row flex-wrap gap-2">
+          {(
+            [
+              { value: "auto", label: "Automatic" },
+              { value: "payoff", label: "Crush it" },
+              { value: "strategic", label: "Good debt" },
+            ] as const
+          ).map((t) => (
+            <Pressable
+              key={t.value}
+              accessibilityRole="button"
+              accessibilityState={{ selected: treatment === t.value }}
+              onPress={() => setTreatment(t.value)}
+              className="items-center justify-center rounded-full px-4"
+              style={{
+                minHeight: MIN_TOUCH_TARGET - 8,
+                backgroundColor: treatment === t.value ? colors.primary : colors.surface,
+                borderWidth: 1,
+                borderColor: treatment === t.value ? colors.primary : colors.border,
+              }}
+            >
+              <Text
+                className="font-sans text-sm font-medium"
+                style={{ color: treatment === t.value ? colors.onPrimary : colors.foreground }}
+              >
+                {t.label}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+        <Text className="mt-1 font-sans text-xs text-muted-foreground">
+          How your freedom date treats this debt. Automatic classifies high-rate debt as
+          &ldquo;crush it&rdquo; and mortgages as &ldquo;good debt.&rdquo;
+        </Text>
         <View className="mt-5 pb-8">
           <Button
             onPress={() => save.mutate()}

@@ -460,6 +460,11 @@ export const debtSchema = z.object({
   aprBasisPoints:       z.number(),
   minPaymentCents:      z.number(),
   payoffStrategy:       debtPayoffStrategySchema,
+  /** Freedom-classification override (migration 0074): null = automatic
+   *  (classify by type + APR), "payoff" = forced into the debt-free
+   *  countdown, "strategic" = carried on purpose. Optional so an older
+   *  server build's response still parses. */
+  treatment:            z.enum(["payoff", "strategic"]).nullable().optional(),
   accountId:            z.string().nullable(),
   createdAt:            z.string(),
 });

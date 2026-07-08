@@ -18,6 +18,7 @@ import { jsonPrivate } from "@/lib/http-cache";
 import { auditAction } from "@/lib/audit";
 import { getHouseholdKey, sharedResourceWhere } from "@/lib/household";
 import { dbCreateDebt } from "@/lib/mutations";
+import { normalizeDebtTreatment } from "@/lib/mutations/debts";
 import { resolveDebtBalanceCents } from "@/lib/debts";
 import { logger } from "@/lib/log";
 import type { DebtResponse } from "@/schemas/api/responses";
@@ -33,6 +34,7 @@ interface DebtRow {
   apr_basis_points:       number;
   min_payment_cents:      number;
   payoff_strategy:        string;
+  treatment:              string | null;
   account_id:             string | null;
   account_balance_cents:  number | null;
   created_at:             string;
@@ -55,6 +57,7 @@ function serialize(d: DebtRow): DebtResponse {
     aprBasisPoints:       d.apr_basis_points,
     minPaymentCents:      d.min_payment_cents,
     payoffStrategy:       d.payoff_strategy as DebtResponse["payoffStrategy"],
+    treatment:            d.treatment as DebtResponse["treatment"] ?? null,
     accountId:            d.account_id,
     createdAt:            d.created_at,
   };
@@ -76,7 +79,7 @@ export async function GET() {
       .prepare(
         `SELECT d.id, d.name, d.type, d.balance_cents, d.original_balance_cents,
                 d.apr_basis_points, d.min_payment_cents, d.payoff_strategy,
-                d.account_id, d.created_at,
+                d.treatment, d.account_id, d.created_at,
                 a.current_balance_cents AS account_balance_cents
          FROM debts d
          LEFT JOIN accounts a ON a.id = d.account_id
@@ -108,6 +111,9 @@ const createSchema = z.object({
   minPaymentCents:       z.number().int().min(1).max(1_000_000_00),
   payoffStrategy:        z.enum(["avalanche", "snowball"]).default("avalanche"),
   accountId:             z.string().uuid().nullable().optional(),
+  // Freedom-classification override (migration 0074). "auto"/null = no
+  // override (stored NULL); mirrors the web createDebt action's field.
+  treatment:             z.enum(["auto", "payoff", "strategic"]).nullable().optional(),
 });
 
 export async function POST(req: NextRequest) {
@@ -156,6 +162,7 @@ export async function POST(req: NextRequest) {
       payoffStrategy:       d.payoffStrategy,
       accountId:            d.accountId ?? null,
       startingBalanceCents,
+      treatment:            normalizeDebtTreatment(d.treatment),
     });
   } catch (err) {
     log.error("post_failed", { userId: user.id, name: d.name, err });

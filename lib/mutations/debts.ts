@@ -8,6 +8,19 @@
 import type { D1Queryable } from "@/lib/db/server-session";
 
 /**
+ * Normalize a freedom-classification input (migration 0074) for storage.
+ * "" and "auto" both mean "no override" → NULL, so only an explicit
+ * payoff/strategic choice ever persists. Single normalizer for the web
+ * Server Action and both REST routes — keep them agreeing on what "auto"
+ * means.
+ */
+export function normalizeDebtTreatment(
+  treatment: string | null | undefined,
+): "payoff" | "strategic" | null {
+  return treatment === "payoff" || treatment === "strategic" ? treatment : null;
+}
+
+/**
  * Insert a new debt. Returns the generated UUID.
  *
  * Single writer for both the web Server Action and the REST mirror.

@@ -611,6 +611,8 @@ export const api = {
       minPaymentCents: number;
       payoffStrategy?: "avalanche" | "snowball";
       accountId?: string | null;
+      /** Freedom-classification override; "auto"/null clears it (stored NULL). */
+      treatment?: "auto" | "payoff" | "strategic" | null;
     }) => request<{ id: string }>("/api/debts", { method: "POST", body: body as Json }),
     update: (id: string, patch: Json) =>
       request<Json>(`/api/debts/${id}`, { method: "PATCH", body: patch }),

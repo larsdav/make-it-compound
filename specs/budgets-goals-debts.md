@@ -229,6 +229,18 @@ score, and coach views.
   partner-created debt invisible to the other spouse (POST) or 404s a partner who
   can SEE the debt but tries to edit it (PATCH/DELETE) — the 2026-06-29 DRY-1/DRY-2
   fix, pinned by `__tests__/app/api/debts-household-scope.test.ts`.
+- **The `treatment` override (0074) and the account-link snapshot ride EVERY
+  debt writer, web and REST alike (2026-07-08).** Both the Server Actions and
+  the REST mirror accept `treatment` (`"auto"|"payoff"|"strategic"`); the shared
+  `normalizeDebtTreatment` ([lib/mutations/debts.ts](../lib/mutations/debts.ts))
+  stores `"auto"`/null as NULL so only an explicit payoff/strategic choice
+  persists (REST previously omitted the field — mobile could never set/clear the
+  freedom-classification override). Setting/changing `accountId` on ANY writer
+  re-snapshots `starting_balance_cents` from that account's current balance, and
+  unlinking clears it — `PATCH /api/debts/[id]` previously skipped the
+  recompute, leaving the snapshot anchored to the previous account's balance.
+  `GET /api/debts` list rows include `treatment` (optional on the wire for older
+  builds).
 - **Three writers of the `debt_payments` / `savings_goal_contributions`
   ledgers:** manual entry (the pay/contribute routes), merchant auto-links
   (`transaction_links`, 0057 — applied at Plaid sync, never reversed), and

@@ -17,6 +17,7 @@ import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized, badRequest, notFound, serverError } from "@/lib/api-error";
 import { getHouseholdKey, sharedResourceWhere } from "@/lib/household";
+import { normalizeDebtTreatment } from "@/lib/mutations/debts";
 import { resolveDebtBalanceCents } from "@/lib/debts";
 import { logger } from "@/lib/log";
 
@@ -102,6 +103,9 @@ const patchSchema = z.object({
   minPaymentCents:       z.number().int().min(1).max(1_000_000_00).optional(),
   payoffStrategy:        z.enum(["avalanche", "snowball"]).optional(),
   accountId:             z.string().uuid().nullable().optional(),
+  // Freedom-classification override (migration 0074). "auto"/null = clear
+  // the override (stored NULL); mirrors the web updateDebt action's field.
+  treatment:             z.enum(["auto", "payoff", "strategic"]).nullable().optional(),
 });
 
 const COLUMN_BY_KEY: Record<keyof z.infer<typeof patchSchema>, string> = {
@@ -113,6 +117,7 @@ const COLUMN_BY_KEY: Record<keyof z.infer<typeof patchSchema>, string> = {
   minPaymentCents:       "min_payment_cents",
   payoffStrategy:        "payoff_strategy",
   accountId:             "account_id",
+  treatment:             "treatment",
 };
 
 export async function PATCH(
@@ -131,19 +136,31 @@ export async function PATCH(
   const parsed = patchSchema.safeParse(body);
   if (!parsed.success) return badRequest("Invalid body", parsed.error.flatten());
 
-  const entries = Object.entries(parsed.data).filter(([, v]) => v !== undefined);
+  // "auto" and null both mean "clear the override" → store NULL (same
+  // normalization as the web action + POST).
+  const data = { ...parsed.data };
+  if (data.treatment !== undefined) data.treatment = normalizeDebtTreatment(data.treatment);
+
+  const entries = Object.entries(data).filter(([, v]) => v !== undefined);
   if (entries.length === 0) return badRequest("At least one field is required");
 
   const env = await getEnvAsync();
 
   // Same ownership check as POST — accountId can be re-pointed via PATCH
   // and we won't allow a debt to be re-bound to another user's account.
-  if (parsed.data.accountId) {
+  // Also snapshot the account's balance while we're here: whenever the patch
+  // (re)links an account the snapshot must re-anchor to THAT account's current
+  // balance, and an explicit unlink (accountId: null) clears it — mirroring
+  // the web updateDebt action and POST. Without this a relink left
+  // starting_balance_cents anchored to the previous account's balance.
+  let startingBalanceCents: number | null = null;
+  if (data.accountId) {
     const owns = await env.DB_CORE
-      .prepare("SELECT 1 AS ok FROM accounts WHERE id = ? AND user_id = ? LIMIT 1")
-      .bind(parsed.data.accountId, user.id)
-      .first<{ ok: number }>();
+      .prepare("SELECT current_balance_cents FROM accounts WHERE id = ? AND user_id = ? LIMIT 1")
+      .bind(data.accountId, user.id)
+      .first<{ current_balance_cents: number | null }>();
     if (!owns) return badRequest("Account not found");
+    startingBalanceCents = owns.current_balance_cents != null ? Math.abs(owns.current_balance_cents) : null;
   }
 
   // Household-shared (migration 0010): scope the UPDATE to the household, not
@@ -157,6 +174,10 @@ export async function PATCH(
   for (const [k, v] of entries) {
     sets.push(`${COLUMN_BY_KEY[k as keyof typeof COLUMN_BY_KEY]} = ?`);
     args.push(v ?? null);
+  }
+  if (data.accountId !== undefined) {
+    sets.push("starting_balance_cents = ?");
+    args.push(startingBalanceCents);
   }
   sets.push("updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')");
   args.push(id, ...scope.binds);
