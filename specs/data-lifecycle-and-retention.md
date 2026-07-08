@@ -108,13 +108,27 @@ deletion fully erases a user; bank disconnection erases that bank's data.
   core).
 - **R2 objects + the marketing contact are erased too.** The deletion sequence
   runs `deleteUserR2Objects(userId)` (a `delete-r2` workflow step) BEFORE
-  `delete-d1` — it captures the avatar key(s) off `profiles`/`coach_profiles`
-  (deleted by the cascade) and lists+deletes the user-prefixed R2 namespaces
-  (`archives/transactions/<id>/`, `exports/<id>/`, `reports/<id>/`) plus the
-  avatar object(s). Since the 2026-07-01 storage segregation the prefix sweep
+  `delete-d1` — it captures the single-key objects off
+  `profiles`/`coach_profiles` (deleted by the cascade): the avatar key(s) AND
+  the coach brand-logo (`coach_profiles.brand_logo_r2_key`,
+  `coach-brand-logos/<coachId>-<ts>.webp`, public bucket) — and lists+deletes
+  the user-prefixed R2 namespaces (`archives/transactions/<id>/`,
+  `archives/session-notes/<id>/`, `exports/<id>/`, `reports/<id>/`) plus the
+  single-key objects. Since the 2026-07-01 storage segregation the prefix sweep
   covers BOTH buckets — the private `compound-private` (current write target)
   and the legacy public `compound-files` (pre-migration objects) — so erasure
-  is complete regardless of where an object was written. After the D1 wipe,
+  is complete regardless of where an object was written. The
+  `archives/session-notes/<id>/` prefix is keyed on `coach_id`, so a
+  self-deleting COACH's own cancelled-coach note archive is swept here.
+  **Residual client-side limitation (documented):** a CLIENT's discussion
+  content embedded inside a coach-keyed session-notes NDJSON blob is NOT removed
+  on the client's own deletion — it is erased only when the COACH's account is
+  deleted (the sweep above) or the archive ages out. True per-record
+  crypto-shredding isn't possible because `DATA_ENCRYPTION_KEY` is global, not
+  per-user. Both the session-notes prefix and the coach brand-logo key are now
+  registered in `USER_DATA_LOCATIONS`
+  ([lib/lifecycle/user-data-registry.ts](../lib/lifecycle/user-data-registry.ts)).
+  After the D1 wipe,
   `removeMarketingContactForUser(email)` (a `remove-marketing` step) drops the
   user from the Resend marketing audience (GDPR erasure). Both are idempotent +
   best-effort.
@@ -264,8 +278,20 @@ bucket.
 2. Group by `(user_id, month)` — up to 200 groups per cron invocation (bounded so
    the worker CPU budget is never blown; a first-time backlog drains over several
    ticks).
-3. Per group: stream NDJSON to R2 → upsert `transaction_monthly_summary` →
-   `DELETE` raw rows from D1. FTS5 triggers cascade automatically.
+3. Per group (`archiveOneUserMonth`, read-modify-write): **GET the existing R2
+   archive object** for this `(user, month)` and **UNION it with the live D1
+   rows** — deduped by transaction id, the live D1 row winning on conflict —
+   then write the union back as gzipped NDJSON; recompute
+   `transaction_monthly_summary` from the **UNION** (never the current-D1 rows
+   alone); `DELETE` the raw rows from D1. FTS5 triggers cascade automatically.
+   The R2 write is **NOT a blind overwrite** (2026-07-08): the archive key is
+   deterministic, so a backdated transaction landing in an
+   already-archived-and-deleted month — or a prior run whose non-transactional
+   delete only partially completed — would otherwise DESTROY every row a
+   previous run archived there, and would shrink the "kept forever" summary to
+   just the newly-inserted rows. This is what now upholds the recoverability
+   invariant above (in-app browsing is hot-window-only, but Export reads the
+   archive, and the per-category summary persists).
 
 ## D1 size monitoring + 10 GB ceiling
 

@@ -14,7 +14,7 @@ Four layers keep AI spend bounded. All degrade gracefully — every AI feature h
 
 ### 1. Global daily AI-call circuit breaker — [lib/ai/budget.ts](../lib/ai/budget.ts)
 
-A single KV counter (`ai:calls:<YYYY-MM-DD>`, 25h TTL) tracks model calls per UTC day. At the `AI_DAILY_CALL_CAP` ceiling (default 50,000), `withAiBudget()` returns the feature's deterministic fallback **without** calling the model. This is the AI analogue of the Plaid balance-refresh global breaker — a hard backstop against a runaway loop, retry storm, or prompt-injection-amplified fan-out. Fails OPEN if KV is unavailable (dev). Wired into: insights, health-narrative, anomaly-narration, forecast-narrative, reengage, teen-summary, session-brief, and categorize (which also records its per-batch call count).
+A single KV counter (`ai:calls:<YYYY-MM-DD>`, 25h TTL) tracks model calls per UTC day. At the `AI_DAILY_CALL_CAP` ceiling (default 50,000), `withAiBudget()` returns the feature's deterministic fallback **without** calling the model. This is the AI analogue of the Plaid balance-refresh global breaker — a hard backstop against a runaway loop, retry storm, or prompt-injection-amplified fan-out. Fails OPEN if KV is unavailable (dev). Wired into: insights, health-narrative, anomaly-narration, forecast-narrative, reengage, teen-summary, session-brief, and categorize (which also records its per-batch call count); plus semantic transaction search + transaction-embedding upsert ([lib/ai/embeddings.ts](../lib/ai/embeddings.ts)), which honor the same breaker via a direct `aiBudgetExhausted()` check + `recordAiCalls()` and count toward `AI_DAILY_CALL_CAP` (2026-07-08 — previously omitted).
 
 ### 1b. Per-user daily gate (interactive surfaces) — [lib/ai/budget.ts](../lib/ai/budget.ts)
 
@@ -25,6 +25,8 @@ The five new Claude-tier features run on open Workers AI models pinned in [lib/a
 ### 2. Per-sync categorization volume cap — [lib/ai/categorize.ts](../lib/ai/categorize.ts)
 
 A first Plaid link pulls 24 months of history; a heavy spender can be 2,000+ novel transactions. `categorizePlaidTransactions` caps the AI'd set at `AI_CATEGORIZE_MAX_PER_SYNC` (default 400), recent-first ([lib/plaid/sync.ts](../lib/plaid/sync.ts) sorts by date desc). The older tail is left uncategorized (`category_id NULL`) — rules/PFC still apply, and the user can re-categorize on view. Stops a backfill fanning out into hundreds of model calls in one sync.
+
+A parallel per-sync cap governs embeddings: `upsertTransactionEmbeddings` ([lib/ai/embeddings.ts](../lib/ai/embeddings.ts)) caps the embedded set at `AI_EMBED_MAX_PER_SYNC` (default 400, input order) after the global-breaker check. The dropped tail is re-covered by the nightly vectorize-backfill cron (`src/workers/cron/vectorize-backfill.ts`, ≤500 txns/run until the KV completion flag `vectorize_method_backfill_complete`), so no transaction is permanently left un-embedded.
 
 ### 3. Activity-gated cron narratives
 

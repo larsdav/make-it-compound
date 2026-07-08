@@ -224,7 +224,15 @@ drains.
     transactions-page recategorize, the PYF flag) resolve the transaction's
     owner within the household (`resolveHouseholdTxnOwner`) and stamp the row
     under it; bucket validation stays owner-scoped. Income is already
-    household-summed via the take-home overlay — never re-sum it. **v1
+    household-summed via the take-home overlay — never re-sum it. **Reads
+    mirror the same split (2026-07-08):** `resolveTransactionMappings`
+    ([lib/budget-methods/mapping.ts](../lib/budget-methods/mapping.ts)) — the
+    per-transaction display-chip + Vectorize-embedding resolver — reads
+    STRUCTURE (buckets / custom snapshot) under `getBudgetOwnerId` but the
+    MAPPING ROWS across `getHouseholdReadScope().userIds`, so a partner's
+    own-stamped mapping row resolves its chip/embedding instead of coming back
+    empty (mirrors `compute*SpendForUsers`); it was the one read path that had
+    been documented but not wired household-aware. **v1
     limitation:** bucket→goal/debt auto-apply (`target-links.ts`) stays
     owner-scoped, so a partner's own transaction counts in the bucket but does
     not auto-credit a linked goal/debt. Single-subject callers (coach detail,
@@ -1389,7 +1397,7 @@ queue. Implementation: `lib/merchants/variable-spend.ts`
   preference equal to the default stores NO row (revert-to-default deletes any
   override). Effective set = `(defaults ∪ abstain) − auto`, resolved against the
   `normalizeMerchant` key.
-- **Three enforcement points.** (1) Every `mapUnmapped*` partitions its unmapped
+- **Four enforcement points.** (1) Every `mapUnmapped*` partitions its unmapped
   list through `partitionAbstained` BEFORE rules/links/AI — abstained merchants
   are never auto-mapped. (2) `dbLearnMappingRuleAndBackApply` refuses to learn a
   rule or back-apply for an abstained merchant — a manual assign of one Amazon
@@ -1399,7 +1407,14 @@ queue. Implementation: `lib/merchants/variable-spend.ts`
   refuses a blanket `category_rule` for the hardcoded `isMultiCategoryRetailer`
   set and returns `false` so "Apply to all" can message honestly — the web
   transactions row hides the offer for those merchants, mobile says variety
-  stores are skipped. (Note: enforcement (3) keys off the hardcoded default
+  stores are skipped. (4) The web bulk-categorize Server Action
+  `bulkUpdateTransactionCategory` (`app/(app)/_actions/transactions.ts`) writes
+  one entity-keyed `category_rule` per distinct merchant in the selection but
+  `continue`s past any whose `normalizeMerchant` label hits
+  `isMultiCategoryRetailer` — the bulk row updates still stick, they just don't
+  GENERALIZE (mirrors (3); 2026-07-08 — previously this bulk path wrote a
+  blanket entity-keyed rule for everything-stores with no guard). (Note:
+  enforcement (3)/(4) key off the hardcoded default
   list only — the per-user override table governs the budget-bucket layer, not
   ledger category_rules.)
 - **Best-effort reads.** An override-load failure in the mapping hot path falls
@@ -1928,6 +1943,9 @@ needed: households + `profiles.household_id` already exist):
   `sharedBudgetOwnerName`) · `app/(app)/app/settings/budget-method/page.tsx`
   (managed-by-owner message)
 - Owner-stamped mapping writes: `app/api/{zero-based,fifty-thirty-twenty,custom}/mappings/route.ts`
+- Household-aware mapping READS: `lib/budget-methods/mapping.ts`
+  (`resolveTransactionMappings` — structure under `getBudgetOwnerId`, mapping
+  rows across `getHouseholdReadScope().userIds`)
 - `owner_only` guards: `app/api/budget-method/{change,restore,initialize}/route.ts`
   + every `app/api/onboarding/*` write route ·
   `app/(app)/app/onboarding/method/page.tsx` (partner redirect)
@@ -2205,7 +2223,9 @@ Per-surface behavior (web page + REST mirror + mobile screen ship together):
 - **Transactions (`/app/transactions` · GET /api/transactions · mobile
   list).** Mapping-table methods (zero-based / 50/30/20 / custom / envelope)
   show a per-row method-bucket chip resolved via
-  `resolveTransactionMappings` keyed on the budget OWNER. Plan-ahead
+  `resolveTransactionMappings` — structure keyed on the budget OWNER, mapping
+  rows read across the household (see the §Method SPEND read-split invariant),
+  so a partner's own row still resolves its chip. Plan-ahead
   (inference-only) and PYF (no transaction metadata, by design) show
   nothing. Wire: optional `methodBucket` + `methodBucketId` (the assignment
   TARGET — zero-based category id / envelope id / custom bucket id / the

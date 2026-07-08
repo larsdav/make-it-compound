@@ -107,6 +107,12 @@ runs off the request path so user requests never block.
   no longer reach those vectors. Deletion additionally sweeps ids out of the
   user's existing `archives/transactions/` objects for vectors that predate
   this purge (see [data-lifecycle-and-retention.md](data-lifecycle-and-retention.md)).
+  `archiveOneUserMonth` also MERGES with the existing R2 archive object before
+  writing (read-modify-write: union the live D1 rows with the stored ones,
+  deduped by id) rather than blind-overwriting the deterministic key — so a
+  backdated txn into an already-archived month can't destroy prior rows (detail:
+  [data-lifecycle-and-retention.md](data-lifecycle-and-retention.md) §Archive
+  job behavior).
 
 ## Components
 
@@ -133,9 +139,15 @@ runs off the request path so user requests never block.
     [lib/email/cloudflare-send.ts](../lib/email/cloudflare-send.ts)) when it's
     bound — 3k/mo included on Workers Paid then $0.35/1k vs Resend's $0.90/1k
     overage. Invariants: **(1)** the binding has no server-side idempotency,
-    so the Cloudflare path keeps its own KV dedup marker
-    (`email_sent_cf:<same key as the Resend Idempotency-Key>`, 48h TTL) —
-    checked before send, written after; **(2)** ANY Cloudflare send failure
+    so the queue keeps a provider-AGNOSTIC KV dedup marker
+    (`email_sent:<same key as the Resend Idempotency-Key>`, 48h TTL, 2026-07-07)
+    — checked before EITHER provider send and written after EITHER succeeds, so
+    a Queue retry that lands on a different provider than the first attempt
+    can't emit a second copy (Resend's own 24h Idempotency-Key can't dedup a
+    cross-provider retry); the legacy `email_sent_cf:<same key>` marker is
+    still READ for in-flight-retry back-compat. This also gives Resend-only
+    lifecycle types a 48h KV dedup layered on top of Resend's 24h
+    Idempotency-Key; **(2)** ANY Cloudflare send failure
     falls through to the unchanged Resend path (delivery never regresses on
     the beta product), EXCEPT `E_RECIPIENT_SUPPRESSED` (prior hard bounce /
     spam report) which drops the message rather than burning Resend
@@ -217,6 +229,12 @@ runs off the request path so user requests never block.
   alerts on households whose cost reaches their net subscription revenue, i.e.
   the ones actually LOSING money, not just the big ones; cost model + net-revenue
   denominator overridable via `PLAID_COST_PER_ACCOUNT`/`NET_REVENUE_PER_SUB_USD`),
+  `detectOrphanedPlaidItems` (files active Items whose owner's sub is
+  cancelled/paused into `plaid_orphaned_items` — now RE-CHECKS `isEntitledToApp`
+  (coach / household-owner / sponsored-seat coverage) before filing, 2026-07-08,
+  so a still-entitled owner's live bank connection is never surfaced for
+  revocation; the `cost.plaid_orphans` metric counts the post-entitlement-filter
+  set, not the raw cancelled/paused candidate count),
   `detectZeroAccountItems` (subscription-agnostic daily sweep for active Plaid
   Items with zero accounts — re-link zombie husks billed for nothing, files them
   into `plaid_orphaned_items` status `'zero_accounts'`; closes the gap where the

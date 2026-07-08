@@ -99,7 +99,11 @@ them safe and cheap.
   `session-note-summary.ts`) and Financial Q&A (`financial-qa.ts` + `/api/chat/
   financial`) were DELETED 2026-06-01 — do not resurrect them by name.
 - **Cost guards are layered and fail OPEN.** Background/shared surfaces run under
-  the global daily breaker (`withAiBudget`, `AI_DAILY_CALL_CAP`); interactive
+  the global daily breaker (`withAiBudget`, `AI_DAILY_CALL_CAP`) — or, for
+  transaction-embedding upsert + semantic search
+  ([lib/ai/embeddings.ts](../lib/ai/embeddings.ts)), the SAME breaker via the
+  lower-level `aiBudgetExhausted()` / `recordAiCalls()` primitives plus a
+  per-sync embed cap `AI_EMBED_MAX_PER_SYNC` (2026-07-08); interactive
   per-user surfaces (Ask) additionally run under the per-user daily gate
   (`withUserBudget` / `userBudgetExhausted`, `AI_USER_DAILY_CALL_CAP` default 50)
   — both in [lib/ai/budget.ts](../lib/ai/budget.ts). A tripped gate serves the
