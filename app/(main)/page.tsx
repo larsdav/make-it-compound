@@ -10,6 +10,8 @@ import Heading from "@/components/ui/Heading";
 import {
   PRICE_MONTHLY_USD,
   PRICE_ANNUAL_USD,
+  PRICE_PLUS_MONTHLY_USD,
+  PRICE_PLUS_ANNUAL_USD,
   TRIAL_DAYS,
   COACH_TIERS,
 } from "./_home/pricing-constants";
@@ -558,28 +560,71 @@ function PricingSection() {
 // ── Individuals (secondary — intentionally demoted to page bottom) ───────────
 
 function IndividualsSection() {
+  // Spec (marketing-content-legal.md §home section order, item 10): the
+  // secondary Individuals block is a Base vs Plus TWO-CARD trial CTA —
+  // compact mirrors of the /pricing Individuals grid (same prices, same
+  // signup targets), not the full feature comparison (that lives on /pricing).
   return (
-    <section className="py-10 lg:py-12 bg-stone-50 border-t border-stone-200">
+    <section className="py-12 lg:py-16 bg-stone-50 border-t border-stone-200">
       <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex flex-col sm:flex-row items-start sm:items-center gap-6 justify-between">
-          <div>
-            <p className="text-xs font-bold text-gray-400 uppercase tracking-widest mb-1">
-              Just for Me?
+        <div className="mb-8">
+          <p className="text-xs font-bold text-gray-400 uppercase tracking-widest mb-1">
+            Just for Me?
+          </p>
+          <Heading level={2} className="mb-2">
+            Use Compound Without a Coach.
+          </Heading>
+          <p className="text-sm text-gray-500 leading-relaxed max-w-xl">
+            Compound is a serious budgeting app on its own. Start a {TRIAL_DAYS}-day free
+            trial — no card required, no coach required.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-stretch">
+          {/* Base */}
+          <div className="bg-white rounded-2xl p-6 shadow-sm border-2 border-stone-100 flex flex-col">
+            <h3 className="text-lg font-bold text-brand-black mb-1">Base</h3>
+            <p className="text-sm text-gray-500 mb-4">Everything you need to run your money.</p>
+            <p className="mb-1">
+              <span className="text-3xl font-bold text-brand-black">${PRICE_MONTHLY_USD}</span>
+              <span className="text-gray-500 text-sm ml-1">/mo</span>
             </p>
-            <Heading level={2} className="mb-2">
-              Use Compound Without a Coach.
-            </Heading>
-            <p className="text-sm text-gray-500 leading-relaxed max-w-xl">
-              Compound is a serious budgeting app on its own. Start a {TRIAL_DAYS}-day free
-              trial — no card required, no coach required.
-            </p>
+            <p className="text-xs text-gray-500 mb-5">or ${PRICE_ANNUAL_USD}/year</p>
+            <Link
+              href="/signup"
+              className="mt-auto block text-center py-3 bg-stone-100 text-brand-black rounded-xl font-semibold text-sm hover:bg-stone-200 transition-colors"
+            >
+              Start Free Trial
+            </Link>
           </div>
-          <div className="shrink-0">
-            <Button href="/signup" variant="secondary" size="md">
-              Try It Free
-            </Button>
+
+          {/* Plus */}
+          <div className="bg-gradient-deep-evergreen rounded-2xl p-6 shadow-sm border-2 border-transparent relative flex flex-col">
+            <span className="absolute -top-3 left-6 bg-gradient-gold text-ink text-xs font-bold px-3 py-1 rounded-full">
+              Most features
+            </span>
+            <h3 className="text-lg font-bold text-paper mb-1">Plus</h3>
+            <p className="text-sm text-paper/70 mb-4">Base, plus AI, investing, and tax tools.</p>
+            <p className="mb-1">
+              <span className="text-3xl font-bold text-paper">${PRICE_PLUS_MONTHLY_USD}</span>
+              <span className="text-paper/70 text-sm ml-1">/mo</span>
+            </p>
+            <p className="text-xs text-gold-light mb-5">or ${PRICE_PLUS_ANNUAL_USD}/year</p>
+            <Link
+              href="/signup?tier=plus"
+              className="mt-auto block text-center py-3 bg-gold text-white rounded-xl font-semibold text-sm hover:bg-gold-light hover:text-ink transition-colors"
+            >
+              Start Free Trial
+            </Link>
           </div>
         </div>
+
+        <p className="text-xs text-gray-500 text-center mt-6">
+          {TRIAL_DAYS} days free · no card required · cancel anytime ·{" "}
+          <Link href="/pricing" className="underline hover:text-brand-green transition-colors">
+            see the full comparison
+          </Link>
+        </p>
       </div>
     </section>
   );

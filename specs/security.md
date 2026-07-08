@@ -43,6 +43,17 @@ past incident — weakening one re-opens that hole.
   call `requireRecentMfa` and proceed only if a TOTP challenge was passed within
   the step-up window. New destructive actions MUST add the gate. Full mechanism
   (cookies, secrets, flow) in [auth-and-sessions.md](auth-and-sessions.md).
+- **Mandatory MFA is enforced server-side on the REST/bearer surface too
+  (2026-07-08).** `getApiUser` blocks a caller who HAS a verified TOTP factor
+  but presents an `aal1` token on a data route — the same rule the web
+  middleware applies before `/app`, extended to `/api/*` (which middleware
+  excludes). This closes the gap where a stolen-password `aal1` token, minted
+  directly against the public anon key, could read all financial data despite
+  enrolled MFA. Factorless (incl. `mfa_exempt`) accounts are unaffected; block
+  is fail-OPEN on lookup error; rollout is staged via `MFA_API_ENFORCEMENT`
+  (`off`|`log`|`enforce`). The `allowAal1` carve-out set is frozen by
+  [__tests__/security/api-mfa-gate.test.ts](../__tests__/security/api-mfa-gate.test.ts).
+  Full mechanism in [auth-and-sessions.md](auth-and-sessions.md).
 - **All `/api/*` input is Zod-validated.** The canonical idiom is the
   `validateBody` / `validateQuery` helpers in [lib/validate.ts](../lib/validate.ts)
   (which wrap `schema.safeParse` and return the `apiError()` response on failure) —

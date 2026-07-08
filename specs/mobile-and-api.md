@@ -22,6 +22,15 @@ action has a parallel REST mirror backed by the same shared SQL helper.
 - **Mobile authenticates via `Authorization: Bearer <supabase-jwt>`**, verified
   through the JWKS path in `lib/auth/api-user.ts` (ES256 — NOT HS256). Web uses
   cookies. Both resolve to the same verified `user_id`.
+- **`getApiUser` also enforces the MFA mandate server-side (2026-07-08).** An
+  enrolled caller presenting an `aal1` token on a data route is denied (returns
+  null → the route's normal 401), closing the bearer-surface gap where a
+  stolen-password `aal1` token could read data despite enrolled TOTP. Compliant
+  mobile sessions are always `aal2` (the `(app)/_layout` gate challenges before
+  any data screen), so they never hit this; a rare `aal1` mobile session is
+  already sitting on the challenge screen, so no mobile client change was
+  needed. Staged via `MFA_API_ENFORCEMENT` (`off`|`log`|`enforce`); full
+  mechanism in [auth-and-sessions.md](auth-and-sessions.md).
 - **Every consumer Server Action has a REST mirror, both calling the same
   `lib/mutations/` helper** — no duplicated SQL. The Server Action and the API
   route both `openWriteSession` + `flushBookmark`; cache invalidation +

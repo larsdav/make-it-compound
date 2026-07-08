@@ -1,7 +1,9 @@
 "use server";
 
 import { createClient } from "@/lib/auth/server";
+import { getEnvAsync } from "@/lib/cf-context";
 import { requireRecentMfa } from "@/lib/mfa/step-up";
+import { invalidateMfaEnrollment } from "@/lib/auth/mfa-enrollment-cache";
 import { auditAction } from "@/lib/audit";
 
 /**
@@ -48,6 +50,15 @@ export async function removeAuthenticatorAction(): Promise<
     if (error) {
       return { ok: false, error: "Could not remove the authenticator. Please try again." };
     }
+  }
+
+  // Factor removed — bust the /api MFA-gate enrollment cache (best-effort) so
+  // the account isn't treated as enrolled after it's gone.
+  try {
+    const env = await getEnvAsync();
+    await invalidateMfaEnrollment(env.KV_CACHE, user.id);
+  } catch {
+    // Non-fatal — the cache TTL clears it within 5 min regardless.
   }
 
   void auditAction({

@@ -187,9 +187,8 @@ export default function PricingPage() {
             </Heading>
             <p className="text-gray-600 leading-relaxed max-w-xl mx-auto">
               Compound is a serious budgeting app on its own — no coach required.
-              Start a {TRIAL_DAYS}-day free trial on either plan; a card is
-              required, but you&rsquo;re not charged until the trial ends and you
-              can cancel anytime before then.
+              Start a {TRIAL_DAYS}-day free trial — no card required; pick Base
+              or Plus when you subscribe.
             </p>
           </div>
 

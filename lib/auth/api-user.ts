@@ -19,30 +19,95 @@
  *   cron calls don't pay the cookie-refresh cost on every request). The
  *   header isn't set on API requests, so we always do a real auth check.
  *
+ * ── Server-side MFA gate (2026-07-08, closes the bearer-surface MFA gap) ──
+ *   The web app is aal2-gated by middleware before any /app page renders;
+ *   mobile is aal2-gated client-side before any data screen renders. The
+ *   REST surface was the one transport with NO server-side assurance check,
+ *   so a first-factor-only (aal1) token — from a stolen password or phished
+ *   magic link against the public anon key — could read every /api/* resource
+ *   despite the account having mandatory TOTP enrolled. getApiUser now mirrors
+ *   the web middleware's rule (block when the caller HAS a verified factor but
+ *   is only aal1) for every data route. See `assertApiMfa` below and
+ *   specs/auth-and-sessions.md / specs/security.md.
+ *
  * Usage:
  *
  *     const user = await getApiUser();
  *     if (!user) return apiError(401, "Unauthorized");
- *     // user.id is the verified caller
+ *     // user.id is the verified caller, at aal2 (or a factorless account)
+ *
+ *   Routes that legitimately serve a pre-challenge aal1 caller (the MFA
+ *   challenge/enroll/step-up/recovery surfaces) pass `{ allowAal1: true }`.
+ *   The set of such routes is frozen by
+ *   __tests__/security/api-mfa-gate.test.ts.
  */
 
 import { createClient } from "@/lib/auth/server";
 import { headers } from "next/headers";
+import { logger } from "@/lib/log";
 // NOTE: jwt-fast is imported lazily inside getApiUser to avoid pulling
 // `jose` (ESM) into Jest's module graph for every test that imports a
 // route handler. jose is fine at runtime; only the test loader trips.
+
+const log = logger.child({ module: "auth.api-user" });
 
 export interface ApiUser {
   id:    string;
   email: string;
 }
 
+export interface GetApiUserOptions {
+  /**
+   * Skip the /api MFA gate for a route that legitimately serves an aal1
+   * (pre-MFA-challenge) caller — e.g. an MFA challenge/enroll/step-up/recovery
+   * surface. EVERY data route must leave this false. The allowlist of routes
+   * permitted to set it is frozen by __tests__/security/api-mfa-gate.test.ts.
+   */
+  allowAal1?: boolean;
+}
+
+type Aal = "aal1" | "aal2";
+
 /**
- * Returns the verified Supabase user for the current API request, or null
- * if unauthenticated. Bearer header takes precedence over cookie — a
- * client that sends a valid Bearer token is authoritative.
+ * The /api MFA gate's rollout phase, from `MFA_API_ENFORCEMENT`:
+ *   - "off"     (default): gate is fully inert — no enrollment lookup, no log.
+ *   - "log":    Phase 0 — compute the verdict and log a would-block, but never
+ *               deny (observe real aal1 traffic before enforcing).
+ *   - "enforce": Phase 1 — deny an enrolled aal1 caller on a data route.
+ * Any unrecognized value is treated as "off" (fail-safe: never block on a typo).
  */
-export async function getApiUser(): Promise<ApiUser | null> {
+function mfaGateMode(): "off" | "log" | "enforce" {
+  const v = (process.env.MFA_API_ENFORCEMENT ?? "").trim().toLowerCase();
+  return v === "enforce" || v === "log" ? v : "off";
+}
+
+/** Decode the `aal` claim from a JWT locally (no signature check, no network) —
+ *  the token was already signature-verified by getUser()/verifyAccessTokenString
+ *  upstream; here we only need the claim value. */
+function decodeAalClaim(jwt: string): Aal | undefined {
+  try {
+    const payload = jwt.split(".")[1];
+    if (!payload) return undefined;
+    const json = atob(payload.replace(/-/g, "+").replace(/_/g, "/"));
+    const aal = (JSON.parse(json) as { aal?: string }).aal;
+    return aal === "aal2" ? "aal2" : aal === "aal1" ? "aal1" : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+interface Resolved {
+  user:      ApiUser;
+  aal:       Aal;
+  /** Enrollment known cheaply from the cookie-path getUser() `factors`; null on
+   *  the bearer path (the token doesn't carry it → resolve via the KV cache). */
+  enrolled:  boolean | null;
+  transport: "bearer" | "cookie";
+}
+
+/** Identity + assurance level, or null if unauthenticated. Preserves the
+ *  bearer-wins / bad-bearer-does-not-fall-through contract exactly. */
+async function resolveApiIdentity(): Promise<Resolved | null> {
   // 1. Bearer header path — for mobile / non-browser clients.
   try {
     const h = await headers();
@@ -52,11 +117,16 @@ export async function getApiUser(): Promise<ApiUser | null> {
       if (token) {
         const { verifyAccessTokenString } = await import("@/lib/auth/jwt-fast");
         const fast = await verifyAccessTokenString(token);
-        if (fast) return { id: fast.id, email: fast.email };
-        // Token present but invalid (expired, bad signature, etc.) →
-        // do NOT silently fall through to cookie. Refuse so the client
-        // surfaces the error and refreshes its token cleanly.
-        return null;
+        // Token present but invalid (expired, bad signature, etc.) → do NOT
+        // silently fall through to cookie. Refuse so the client surfaces the
+        // error and refreshes its token cleanly.
+        if (!fast) return null;
+        return {
+          user:      { id: fast.id, email: fast.email },
+          aal:       fast.aal === "aal2" ? "aal2" : "aal1",
+          enrolled:  null,
+          transport: "bearer",
+        };
       }
     }
   } catch {
@@ -67,7 +137,80 @@ export async function getApiUser(): Promise<ApiUser | null> {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return null;
-  return { id: user.id, email: user.email ?? "" };
+
+  // aal from the local session token (cheap; getSession reads the cookie, no
+  // network); enrolled straight off the user object getUser() already returned.
+  let aal: Aal = "aal1";
+  try {
+    const { data: { session } } = await supabase.auth.getSession();
+    if (session?.access_token && decodeAalClaim(session.access_token) === "aal2") aal = "aal2";
+  } catch {
+    // Can't read the session token → treat as aal1; the enrolled check below
+    // (and fail-open) governs whether that actually blocks anything.
+  }
+  const factors = (user as { factors?: Array<{ status?: string; factor_type?: string }> }).factors;
+  const enrolled = Array.isArray(factors)
+    ? factors.some((f) => f.factor_type === "totp" && f.status === "verified")
+    : null;
+
+  return { user: { id: user.id, email: user.email ?? "" }, aal, enrolled, transport: "cookie" };
+}
+
+/**
+ * Returns the verified Supabase user for the current API request, or null if
+ * unauthenticated OR blocked by the /api MFA gate in enforce mode. Bearer
+ * header takes precedence over cookie — a client that sends a valid Bearer
+ * token is authoritative.
+ *
+ * On an MFA block the return is `null`, so every existing call site
+ * (`if (!user) return unauthorized()`) denies with its normal 401 — the fix
+ * needs no per-route change. The block is distinguished in logs
+ * (`mfa_api_blocked`), and mobile never reaches a data route at aal1 (its
+ * layout redirects to the challenge screen first), so no client change is
+ * required for correct UX.
+ */
+export async function getApiUser(opts: GetApiUserOptions = {}): Promise<ApiUser | null> {
+  const resolved = await resolveApiIdentity();
+  if (!resolved) return null;
+
+  const mode = mfaGateMode();
+  // Fast, allocation-free exits for the overwhelmingly common cases: gate off,
+  // a carve-out route, or an already-aal2 caller (every compliant web + mobile
+  // session). No enrollment lookup happens on any of these paths.
+  if (mode === "off" || opts.allowAal1 || resolved.aal === "aal2") {
+    return resolved.user;
+  }
+
+  // aal1, non-carve-out, gate active. Determine enrollment.
+  let enrolled: boolean;
+  try {
+    if (resolved.enrolled !== null) {
+      enrolled = resolved.enrolled; // cookie path — free off getUser()
+    } else {
+      const { getEnvAsync } = await import("@/lib/cf-context");
+      const { isMfaEnrolled } = await import("@/lib/auth/mfa-enrollment-cache");
+      const env = await getEnvAsync();
+      enrolled = await isMfaEnrolled(env.KV_CACHE, resolved.user.id);
+    }
+  } catch (err) {
+    // Fail-open: never deny because the enrollment lookup couldn't run — the
+    // identity is already verified. Matches the web gate's transient-failure
+    // posture (middleware fails the sub/onboarding gates OPEN too).
+    log.warn("mfa_gate_lookup_failed", { userId: resolved.user.id, transport: resolved.transport, err });
+    return resolved.user;
+  }
+
+  // A legitimately factorless account is aal1 by design — allow (identical to
+  // the web middleware, which only blocks when nextLevel === "aal2").
+  if (!enrolled) return resolved.user;
+
+  // Enrolled but presenting aal1 on a data route — the exact gap this closes.
+  if (mode === "enforce") {
+    log.warn("mfa_api_blocked", { userId: resolved.user.id, transport: resolved.transport });
+    return null;
+  }
+  log.warn("mfa_api_would_block", { userId: resolved.user.id, transport: resolved.transport });
+  return resolved.user;
 }
 
 /**

@@ -375,6 +375,17 @@ in the linked spec.
   `onboarding_completed_at`, `deletion_scheduled_at`, `full_name`, `preferred_timezone`,
   `avatar_r2_key`, `household_id`) MUST call `invalidateProfileCache(env.KV_CACHE, userId)`
   (KV `profile:<userId>`, 300s). ([specs/auth-and-sessions.md](specs/auth-and-sessions.md))
+- **REST/bearer MFA gate (2026-07-08).** `getApiUser` ([lib/auth/api-user.ts](lib/auth/api-user.ts))
+  enforces mandatory TOTP on `/api/*` (which middleware excludes): an ENROLLED caller
+  presenting an `aal1` token on a data route is blocked (returns null → the route's normal
+  401), mirroring the web middleware. Factorless/`mfa_exempt` accounts pass; `aal2` is the
+  zero-cost hot path; fail-OPEN on lookup error. Bearer enrollment via
+  `mfa_enrolled:<userId>` KV cache (`lib/auth/mfa-enrollment-cache.ts`) — bust it
+  (`invalidateMfaEnrollment`) on EVERY factor write (enroll action, recovery redemption,
+  REST + web unenroll). Any new route serving a pre-challenge `aal1` caller passes
+  `getApiUser({allowAal1:true})` AND is added to the frozen allowlist in
+  `__tests__/security/api-mfa-gate.test.ts`. Rollout via `MFA_API_ENFORCEMENT`
+  (off→log→enforce). ([specs/auth-and-sessions.md](specs/auth-and-sessions.md))
 - **Category-cache invalidation.** After any category create/update/delete/archive call
   `invalidateCategoriesForUser(userId, env)` (KV `categories:<userId>:v4`,
   [lib/categories-cache.ts](lib/categories-cache.ts)).
@@ -610,6 +621,7 @@ TURNSTILE_SECRET_KEY=               # Cloudflare Turnstile secret. Verification 
 NEXT_PUBLIC_TURNSTILE_SITE_KEY=     # Matching client widget key. Empty/unset disables the widget (dev); the client then sends the sentinel captchaToken="dev", which the server rejects in prod.
 SESSION_TIMEOUT_SECRET=             # HMAC key for the `mic-activity` idle/absolute session-timeout cookie (lib/session-timeout.ts). If UNSET the timeout check is BYPASSED — must be set in prod. `openssl rand -hex 32`.
 STEP_UP_SECRET=                     # HMAC key for the `mic-mfa-step` step-up cookie (lib/mfa/step-up.ts) gating destructive actions (account delete, MFA/recovery changes, session revoke, data export). Falls back to SESSION_TIMEOUT_SECRET; if BOTH unset the step-up gate is a no-op — set in prod. `openssl rand -hex 32`. (Behavior: specs/auth-and-sessions.md.)
+MFA_API_ENFORCEMENT=                # /api MFA-gate rollout phase (lib/auth/api-user.ts), closing the bearer-surface MFA gap (an enrolled account's aal1 token could read /api/* data despite mandatory TOTP). "off" (default/unset/typo — fully inert) | "log" (Phase 0: compute + log `mfa_api_would_block`, never deny) | "enforce" (Phase 1: deny an enrolled aal1 caller on data routes → getApiUser returns null → normal 401). Factorless/mfa_exempt accounts unaffected; fail-OPEN on any lookup error. Read directly (also declared in schemas/env.ts for typo visibility). ROLLOUT: deploy with "log", watch tail for a clean window (no legit would-blocks), then set "enforce". Set on the MAIN worker (mobile hits it via /api/*; the consumer worker serves no user data routes). (Behavior: specs/auth-and-sessions.md.)
 
 # Resend
 RESEND_API_KEY=                     # Resend API key. Must be set on BOTH workers — the main worker sends transactional emails inline (welcome, billing, Plaid), the consumer worker sends from the email queue.

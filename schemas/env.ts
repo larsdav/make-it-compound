@@ -141,6 +141,13 @@ const optionalSchema = z.object({
   // OPEN (you can't take payments before you can take signups). See CLAUDE.md.
   SIGNUPS_ENABLED:                    z.string().optional(),
 
+  // /api MFA gate rollout phase (lib/auth/api-user.ts). Unset/anything else =
+  // "off" (inert). "log" = Phase 0, compute + log a would-block but never deny;
+  // "enforce" = Phase 1, deny an enrolled aal1 caller on data routes. Read
+  // directly in lib/auth/api-user.ts; declared here for documentation + typo
+  // visibility. See specs/auth-and-sessions.md.
+  MFA_API_ENFORCEMENT:                z.enum(["off", "log", "enforce"]).optional(),
+
   // Paddle billing — the sole payment provider (Stripe removed 2026-06-16).
   // Optional at the field level, but the superRefine below HARD-REQUIRES the
   // core four (API key, webhook secret, consumer monthly + annual price IDs) in

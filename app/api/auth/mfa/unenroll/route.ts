@@ -24,8 +24,10 @@
 import { NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { getApiUser } from "@/lib/auth/api-user";
+import { getEnvAsync } from "@/lib/cf-context";
 import { createAdminClient } from "@/lib/auth/admin";
 import { requireRecentMfa } from "@/lib/mfa/step-up";
+import { invalidateMfaEnrollment } from "@/lib/auth/mfa-enrollment-cache";
 import { auditAction } from "@/lib/audit";
 import { unauthorized, apiError, serverError } from "@/lib/api-error";
 import { logger } from "@/lib/log";
@@ -89,6 +91,15 @@ export async function POST() {
         log.error("delete_failed", { userId: user.id, factorId: f.id, err: delErr });
         return apiError(500, "Could not remove the authenticator. Please try again.");
       }
+    }
+
+    // Factors removed — bust the /api MFA-gate enrollment cache (best-effort)
+    // so the now-factorless account isn't treated as enrolled.
+    try {
+      const env = await getEnvAsync();
+      await invalidateMfaEnrollment(env.KV_CACHE, user.id);
+    } catch {
+      // Non-fatal — the cache TTL clears it within 5 min regardless.
     }
 
     void auditAction({

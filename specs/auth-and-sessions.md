@@ -445,6 +445,48 @@ second factor. A short-lived KV profile cache backs the per-request gate.
   to acknowledge saved recovery codes before entering the app. The challenge
   screen is `(auth)/mfa`; both the magic-link (`verify.tsx`) and password
   (`login.tsx`) sign-in paths flow through the gate.
+- **Server-side MFA gate on the REST/bearer surface (2026-07-08).** The web
+  mandate is enforced by middleware (before any `/app` page) and the mobile
+  mandate client-side (before any data screen) — but `/api/*` is excluded from
+  middleware, and both clients' gates are pre-request UI checks, not server
+  enforcement. So a first-factor-only (`aal1`) access token — mintable directly
+  against the public Supabase anon key with a stolen password / phished magic
+  link, never touching our clients — could read every `/api/*` resource despite
+  the account having TOTP enrolled. `getApiUser` ([lib/auth/api-user.ts](../lib/auth/api-user.ts))
+  now closes this: it applies the SAME rule as the web middleware — block when
+  the caller HAS a verified factor but presents `aal1` — to every data route.
+  - **Decision logic (mirrors `nextLevel === 'aal2' && currentLevel !== 'aal2'`).**
+    `aal2` callers pass with zero extra work (the hot path — every compliant web +
+    mobile session). A FACTORLESS `aal1` caller passes (legitimately aal1 — nothing
+    to challenge), so `mfa_exempt` store-review accounts need no special-casing
+    (they're factorless → pass). Only an ENROLLED `aal1` caller on a
+    non-carve-out route is blocked.
+  - **Enrollment signal.** Cookie path reads `user.factors` free off the
+    `getUser()` it already does. Bearer path (the token carries `aal` but not
+    enrollment) resolves via `isMfaEnrolled`
+    ([lib/auth/mfa-enrollment-cache.ts](../lib/auth/mfa-enrollment-cache.ts)) —
+    KV `mfa_enrolled:<userId>` (300s), lazy admin `listFactors` backfill on miss,
+    busted on every factor write (enroll action, recovery redemption, REST +
+    web unenroll). The lookup runs ONLY for `aal1` requests (rare/suspicious);
+    `aal2` never pays it.
+  - **On block, `getApiUser` returns `null`,** so every existing call site
+    (`if (!user) return unauthorized()`) denies with its normal 401 — no
+    per-route change. Mobile never reaches a data route at `aal1` (its
+    `(app)/_layout` redirects to the challenge screen first), so no client change
+    is needed for correct UX.
+  - **Carve-outs** for routes that legitimately serve a pre-challenge `aal1`
+    caller pass `getApiUser({ allowAal1: true })`. The allowlist is EMPTY today
+    (every `/api/auth/mfa` route is itself `aal2`-gated) and frozen by
+    [__tests__/security/api-mfa-gate.test.ts](../__tests__/security/api-mfa-gate.test.ts)
+    so a data route can't silently exempt itself.
+  - **Rollout via `MFA_API_ENFORCEMENT`** (`off` default | `log` | `enforce`).
+    `off` = fully inert (no lookup, no log). `log` = Phase 0: compute the verdict
+    and log `mfa_api_would_block`, but never deny — observe real `aal1` traffic
+    first. `enforce` = Phase 1: deny. **Fail-open** everywhere: any lookup error
+    returns the user (never deny because enrollment couldn't be determined —
+    identity is already verified), matching the middleware sub/onboarding gates'
+    transient-failure posture. Ship `log`, watch for a clean window with no
+    legitimate would-blocks, then flip to `enforce`.
 
 ## Edge cases & rationale
 

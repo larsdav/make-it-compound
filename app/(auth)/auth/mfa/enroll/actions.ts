@@ -4,6 +4,7 @@ import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
 import { issueRecoveryCodes } from "@/lib/mfa/recovery-codes";
 import { stampStepUp } from "@/lib/mfa/step-up";
+import { invalidateMfaEnrollment } from "@/lib/auth/mfa-enrollment-cache";
 import { auditAction } from "@/lib/audit";
 
 /**
@@ -39,6 +40,10 @@ export async function issueRecoveryCodesAction(): Promise<
   // factor — stamp the step-up cookie so they don't get re-challenged on
   // the very next sensitive action.
   await stampStepUp(user.id);
+
+  // The user now HAS a verified factor — bust the /api MFA-gate enrollment
+  // cache so a straggler aal1 bearer request is re-evaluated against truth.
+  await invalidateMfaEnrollment(env.KV_CACHE, user.id);
 
   // SOC2 CC7.2 — record the factor enrollment itself (the removal counterpart
   // auth.mfa_removed is already logged, so without this the trail was

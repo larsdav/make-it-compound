@@ -7,6 +7,7 @@ import { createAdminClient } from "@/lib/auth/admin";
 import { getEnvAsync } from "@/lib/cf-context";
 import { consumeRecoveryCode, deleteAllRecoveryCodes } from "@/lib/mfa/recovery-codes";
 import { stampStepUp } from "@/lib/mfa/step-up";
+import { invalidateMfaEnrollment } from "@/lib/auth/mfa-enrollment-cache";
 import { auditAction } from "@/lib/audit";
 import { logger } from "@/lib/log";
 
@@ -122,6 +123,11 @@ export async function redeemRecoveryCodeAction(
 
   // Retire the remaining codes — a fresh batch is issued during re-enroll.
   await deleteAllRecoveryCodes(env.DB_CORE, user.id);
+
+  // Every TOTP factor was just deleted (the lost-device wipe) — the account is
+  // now factorless until re-enroll. Bust the /api MFA-gate enrollment cache so
+  // it stops treating an aal1 session for this user as "enrolled → block".
+  await invalidateMfaEnrollment(env.KV_CACHE, user.id);
 
   // Recovery-code consumption proves device ownership the same way TOTP
   // does — stamp step-up so the user can hit sensitive actions during
