@@ -35,9 +35,32 @@ broken items are surfaced for manual re-auth rather than auto-revoked.
   permanent (safe — sync is cursor-idempotent, double triggers coalesce);
   `dead_letter` is acked with a distinct Sentry alert instead of reprocessing
   forever. Mirrors the Paddle webhook's BILL-2 fix.
+  **The primary queue consumer advances the row's status in place
+  (2026-07-08):** the webhook route threads the `webhook_events` id into every
+  `PLAID_QUEUE` message, and the hot-path consumer
+  (`src/workers/queue-consumer.ts`) marks it `processing` → `processed` (or
+  `failed`) as it syncs — mirroring the reconciliation-path
+  [lib/queue/worker.ts](../lib/queue/worker.ts). Before this the primary path
+  left the row `received` forever, so the every-30-min reconcile cron
+  (`reenqueueStuckEvents`) re-enqueued EVERY already-synced webhook for a
+  redundant second sync (older in-flight messages without the id skip the
+  marking, same as before).
 - **Balance UI reads the cache, not Plaid.** `accounts.current_balance_cents` +
   `accounts.balance_updated_at` are canonical for any displayed balance.
   Dashboard, accounts, coach view, and admin view all read these columns.
+- **A null Plaid `current` preserves the last-known-good balance, never 0
+  (2026-07-08).** Plaid documents `balances.current` as nullable (some
+  brokerage/liability rows in the `accounts[]` snapshot). Because
+  `current_balance_cents` is canonical for every displayed balance AND net
+  worth, `applyAccountBalances` ([lib/plaid/sync.ts](../lib/plaid/sync.ts))
+  OMITS the column from the UPDATE when Plaid returns a null `current`
+  (refreshing only `available_balance_cents` + the sync timestamps) instead of
+  clobbering the stored value with 0 — so a nullable-current account no longer
+  flips to $0 and drags net worth down. The `/api/plaid/exchange` re-link
+  **repoint** path applies the same rule (omits `current_balance_cents` when
+  `balances.current` is null, keeping the repointed row's last-known-good);
+  only a brand-new account row seeds 0 (the column is `NOT NULL`) until the
+  first sync reports a value.
 - **Broken items are never auto-revoked.** A user may re-auth later. The nightly
   job only *surfaces* stale-error items; revocation is explicit (cancel/delete/
   admin action).
@@ -121,7 +144,14 @@ broken items are surfaced for manual re-auth rather than auto-revoked.
   against resurrection: all sync entry points (`initialSync` / `incrementalSync`
   / `syncOnePage` in [lib/plaid/sync.ts](../lib/plaid/sync.ts)) early-out to a
   no-op when `loadItem` returns a `disconnected` row (no re-ingest of removed
-  transactions, no status flip), AND every `status='active'`/`'needs_reauth'`
+  transactions, no status flip); the sibling-product sync entry points do the
+  same — `syncRecurringStreams`
+  ([lib/plaid/recurring.ts](../lib/plaid/recurring.ts)) and
+  `syncInvestmentHoldings` ([lib/plaid/investments.ts](../lib/plaid/investments.ts),
+  2026-07-08) both pin `AND status != 'disconnected'` on their item-load SELECT
+  AND their `last_synced_at` UPDATE, so a HOLDINGS/RECURRING webhook still in
+  Plaid's queue can't revive a removed Item. AND every
+  `status='active'`/`'needs_reauth'`
   write — the four sync completers (incl. `finalizeSync`, which runs with no
   item-load), `markNeedsReauth`, and the webhook's `handleItemError` /
   `flagItemNeedsReauth` — carries `AND status != 'disconnected'`. Reconnecting a

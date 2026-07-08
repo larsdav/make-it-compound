@@ -144,8 +144,18 @@ score, and coach views.
   the budget page — `budgetSpendExclusionClause` (transfers AND user-flagged
   one-offs, 2026-06-12) — or the alert contradicts the row. GET `/api/budget`
   (`lib/budget/envelopes.ts`) uses the same clause; the three surfaces must
-  never diverge. The budget page additionally drops split shares of one-off
-  parents (`loadSplitsInRange(..., { excludeOneOffs: true })`). Gating + the configurable
+  never diverge. **All three fold split shares (2026-07-08):** a split parent's
+  `category_id` is NULLed and its per-category amounts live in
+  `transaction_splits`, so the direct spend sums miss them — each surface adds
+  them back via `loadSplitsInRange(..., { excludeOneOffs: true })` (transfer-
+  and income-excluded, so a one-off split never counts against an envelope).
+  The budget page, GET `/api/budget` (`lib/budget/envelopes.ts`, current AND
+  previous month) and the threshold-alert detector
+  (`lib/budget/threshold-alerts.ts`) now ALL do this — no longer the page
+  alone. The persisted rollover snapshot (`budgets.rollover_cents`) likewise
+  nets prior-month split shares into its leftover computation, so a category
+  whose prior-month spend arrived via splits no longer under-counts `spent`,
+  over-states `leftover`, and over-credits the carry. Gating + the configurable
   threshold live in `notification_preferences`
   (`inapp_budget_alerts_enabled`, `budget_alert_threshold_pct`). Delivery detail:
   [notifications-and-realtime.md](notifications-and-realtime.md).

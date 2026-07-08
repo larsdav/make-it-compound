@@ -79,7 +79,16 @@ be confused.
   budget page only). Spending charts, analytics, cash-flow aggregates, and
   income math still COUNT one-offs — only target-vs-actual surfaces ignore
   them; the savings rate / FI base keep their own `excluded_from_rate = 0`
-  filter. The flag is expense-only (income can't be marked). Flipping the flag
+  filter. The flag is expense-only — income can never be marked a one-off, now
+  enforced server-side on EVERY write path (2026-07-08): the bulk helper
+  `dbBulkSetExcludedFromRate` AND both single-row writers — the
+  `setTransactionExcludedFromRate` Server Action and `PATCH
+  /api/transactions/[id]` — guard the column with `excluded_from_rate = CASE
+  WHEN amount_cents > 0 THEN ? ELSE excluded_from_rate END` (a per-COLUMN guard,
+  not a WHERE filter, so an in-scope income row still bumps `updated_at` and so
+  doesn't fall into the 0-changes branch and misfire the cross-household anomaly
+  signal on the caller's own row). Previously only the bulk helper enforced it;
+  the two single-row paths were unguarded. Flipping the flag
   on a PAST month's transaction does not recompute materialized envelope
   `carry_in` snapshots or persisted budget `rollover_cents` — surfaced, never
   auto-healed. **Envelope exception — "explicit mapping wins" (2026-06-16):**
