@@ -465,6 +465,19 @@ account-level catastrophe), the gaps are:
 - **compound-notifs / compound-cache:** disposable (30-day retention /
   rebuildable from Plaid Enrich).
 
+### Recreating a database from schema files
+
+If a DB must be rebuilt from source (not a Time Travel restore), recreate it by
+exec'ing its base `src/db/schema/<db>.sql` file and THEN running the migrations
+(`npm run migrate` / `:dev`) — the **run-migrations** path. Do NOT use the
+mark-applied-without-running shortcut (`migrate:seed`): for `compound-core` it
+leaves `accounts.home_value_*` + `idx_accounts_home_value_autosync` **absent**,
+because migration 0082 rebuilds `accounts` via `INSERT INTO accounts_new SELECT
+* FROM accounts`, and that `SELECT *` blocks folding 0106's columns into
+`core.sql` (the one allow-listed drift in `__tests__/db/schema-drift.test.ts`).
+The run-migrations recreate replays 0082's rebuild → 0106's ALTER and yields the
+full 22-column `accounts`; `migrate:seed` does not.
+
 ### Re-importing transactions from Plaid (ledger lost)
 
 1. Restore/recreate the `compound-ledger` schema

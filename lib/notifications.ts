@@ -355,6 +355,12 @@ async function maybeConsumerWebPush(env: CompoundEnv, userId: string, n: Notific
     };
     const vapid = vapidFromEnv(penv);
     if (!vapid) return;
+    // Guard at the call site per the prod-guard convention (the established
+    // idiom __tests__/conventions/prod-guard.test.ts enforces): a deployed
+    // non-prod worker must never push to real browsers. fanoutWebPush
+    // re-checks with the same value, so this is a visible, idempotent gate.
+    const { suppressOutboundMessaging } = await import("@/lib/prod-guard");
+    if (suppressOutboundMessaging(penv.ENVIRONMENT)) return;
     await fanoutWebPush(
       env.DB_NOTIFS,
       vapid,

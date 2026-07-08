@@ -13,12 +13,23 @@ writes data, and the cache layer that sits in front of D1.
 maintenance, and timeouts. Its work, **in order**:
 
 ```
- 1. Generate a per-request CSP nonce (crypto.randomUUID) and set the full CSP
-    (with nonce) on BOTH the forwarded request header AND the eventual response.
+ 1. Generate a per-request CSP nonce (crypto.randomUUID). NON-marketing paths
+    get the full CSP (with nonce) on BOTH the forwarded request header AND the
+    eventual response.
     └ The request-header copy is REQUIRED: Next reads the nonce off the incoming
       CSP to stamp framework <script> tags; if they diverge, 'strict-dynamic'
       blocks every chunk. (This nonce is also why /app/* can't be statically
       rendered — see the CSP memory.)
+    └ STATIC MARKETING EXCEPTION (2026-07-07): paths in isMarketingCspPath
+      (home, pricing, compare, blog, help, resources, budgeting-methods,
+      legal, …) skip the request-header nonce entirely — that stamp is what
+      forced every marketing page into per-request dynamic SSR — and their
+      responses carry the nonce-free buildMarketingCsp() policy instead, so
+      they can be prerendered/ISR'd (incl. the /coaches ISR directory and
+      /thank-you — a prerendered body under a nonce'd CSP would have all its
+      scripts blocked). /c/[slug], /r/[code], /signup stay on the nonce tier
+      (request-time by design + coach-authored content). Contract:
+      specs/security.md §Security headers.
 
  2. Health-probe short-circuit (x-health-token path) — skip everything else.
 

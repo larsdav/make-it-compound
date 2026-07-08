@@ -51,7 +51,16 @@ permit — is a drop-in `providers/*.ts` file, not a feature rewrite. (Mirrors t
 - **The address is PII → stored encrypted** (`home_value_address` domain,
   [lib/encryption.ts](../lib/encryption.ts)). Never store the raw address. The
   domain is deliberately NON-sensitive (decrypt failure degrades — hides the
-  address — rather than throwing mid net-worth read).
+  address — rather than throwing mid net-worth read). This now holds across ALL
+  read paths (2026-07-08): `dbGetHomeValueAddress`
+  ([lib/mutations/home-value.ts](../lib/mutations/home-value.ts)) AND the
+  accounts-list display helpers (`safeAddress` in
+  [app/api/accounts/route.ts](../app/api/accounts/route.ts) +
+  [app/(app)/app/accounts/page.tsx](../app/(app)/app/accounts/page.tsx)) guard
+  with `isEncrypted()` and return `null` instead of leaking `enc:v1:…`
+  ciphertext. The `isEncrypted()` check (not a try/catch) is what hides it — this
+  domain's `decrypt()` returns the ciphertext unchanged on a bad key rather than
+  throwing.
 - **The address is a plain, always-editable property attribute** (2026-06-25
   report: a manually-valued home had NO way to edit its address). It lives in
   the same `home_value_address_encrypted` column whether or not the AVM link is

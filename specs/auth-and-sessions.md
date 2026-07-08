@@ -382,6 +382,18 @@ second factor. A short-lived KV profile cache backs the per-request gate.
   there. After the user re-verifies, the cookie is re-stamped and the original
   action proceeds. Server actions throw `redirect(...)`; route handlers return
   `NextResponse.redirect()`.
+- **Recovery-code redemption fails SAFE (2026-07-08).**
+  `redeemRecoveryCodeAction` ([app/(auth)/auth/mfa/recovery/actions.ts](../app/(auth)/auth/mfa/recovery/actions.ts))
+  is the lost-device path: consume one code → delete EVERY TOTP factor via the
+  service-role admin API (the lost device is presumed compromised) → retire the
+  remaining codes + `stampStepUp`. If the admin factor-deletion THROWS (transient
+  admin-API/network glitch) the factor is still enrolled, so the action BAILS
+  before retiring the remaining codes — it keeps them, does NOT stamp step-up,
+  and returns `ok:false`. Wiping the codes while the factor survives would strand
+  the user enrolled-but-code-less (the middleware keeps pinning them at
+  `/auth/mfa` with no way to verify AND no code left to redeem — a permanent
+  lockout); the one code they just spent is gone, but their other codes survive
+  for a retry once the glitch clears.
 - **Step-up flow (bearer/mobile — added 2026-06-10).** Bearer clients can't
   carry the HttpOnly cookie, so the proof travels as the `x-mic-step-up`
   header instead:
@@ -489,11 +501,15 @@ second factor. A short-lived KV profile cache backs the per-request gate.
   one extra hop.
 - **Middleware gates fail OPEN on a *thrown* profile lookup, except admin.**
   A D1 blip on the profile read sets `profileLookupFailed` (distinct from
-  "profile is null"); the onboarding and coach gates skip rather than bounce a
-  fully-onboarded user into onboarding or 404 a real coach (the `(app)`/`(coach)`
-  layouts re-read role and fail closed as the backstop). The **admin** gate
-  still fails closed — highest-privilege surface, the role+`ADMIN_EMAIL`
-  invariant must hold even during a blip.
+  "profile is null"); the onboarding, coach, AND subscription gates skip rather
+  than bounce a fully-onboarded user into onboarding, 404 a real coach, or wall a
+  paying subscriber. The subscription case matters because `gateForApp(null)`
+  DENIES with `no_subscription` — it does NOT treat null as allow — so the deny
+  branch is guarded by `!profileLookupFailed` too (added consistent with the
+  onboarding/coach gates); every redirect-style gate now carries that guard, and
+  the `(app)`/`(coach)` layouts re-read role/subscription and fail closed as the
+  backstop. The **admin** gate still fails closed — highest-privilege surface,
+  the role+`ADMIN_EMAIL` invariant must hold even during a blip.
 
 ## Implemented by
 

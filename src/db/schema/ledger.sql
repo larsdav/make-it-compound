@@ -1,6 +1,9 @@
 -- compound-ledger D1 schema (current shard)
--- Holds: transactions only. Highest-volume table — access goes through the
--- lib/db/ledger.ts seam (ledgerForUser; user-hash BUCKET_MAP when sharded).
+-- Holds: transactions (+ transactions_fts full-text index), the permanent
+-- transaction_monthly_summary aggregate, transfer_pairs, account_holdings,
+-- and recurring_streams. transactions is the highest-volume table — access
+-- goes through the lib/db/ledger.ts seam (ledgerForUser; user-hash BUCKET_MAP
+-- when sharded).
 --
 -- Cross-DB FKs are NOT enforced by D1. user_id, account_id, category_id all
 -- reference compound-core; integrity is maintained by the app layer.
@@ -205,4 +208,40 @@ CREATE UNIQUE INDEX IF NOT EXISTS uniq_account_holdings_account_symbol
 CREATE INDEX IF NOT EXISTS idx_account_holdings_plaid_security
   ON account_holdings(account_id, plaid_security_id)
   WHERE plaid_security_id IS NOT NULL;
+
+-- ── recurring_streams (migrations 0062 + 0063) ─────────────────────────────
+-- Plaid Recurring Transactions streams (outflow/inflow subscriptions + bills)
+-- cached per user. Enriches the heuristic recurring detector in
+-- lib/recurring.ts. merchant_entity_id added by 0063 for entity-keyed lookups.
+CREATE TABLE IF NOT EXISTS recurring_streams (
+  id                   TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
+  user_id              TEXT NOT NULL,
+  account_id           TEXT NOT NULL,           -- our internal accounts.id
+  plaid_stream_id      TEXT NOT NULL,           -- Plaid's stable stream_id
+  stream_type          TEXT NOT NULL CHECK (stream_type IN ('outflow', 'inflow')),
+  merchant_name        TEXT,
+  description          TEXT NOT NULL,
+  status               TEXT NOT NULL,           -- MATURE | EARLY_DETECTION | UNKNOWN | TOMBSTONED
+  frequency            TEXT NOT NULL,           -- WEEKLY | BIWEEKLY | SEMI_MONTHLY | MONTHLY | ANNUALLY | UNKNOWN
+  average_amount_cents INTEGER NOT NULL DEFAULT 0,
+  last_amount_cents    INTEGER NOT NULL DEFAULT 0,
+  pfc_primary          TEXT,
+  pfc_detailed         TEXT,
+  first_date           TEXT,                    -- YYYY-MM-DD
+  last_date            TEXT,                    -- YYYY-MM-DD
+  next_date            TEXT,                    -- YYYY-MM-DD, may be null
+  raw_json             TEXT,
+  merchant_entity_id   TEXT,                    -- Plaid Enrich entity (migration 0063) — preferred rule key
+  created_at           TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at           TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS recurring_streams_user_type_idx
+  ON recurring_streams (user_id, stream_type);
+CREATE UNIQUE INDEX IF NOT EXISTS recurring_streams_plaid_id_idx
+  ON recurring_streams (user_id, plaid_stream_id);
+CREATE INDEX IF NOT EXISTS recurring_streams_account_idx
+  ON recurring_streams (account_id);
+CREATE INDEX IF NOT EXISTS recurring_streams_entity_idx
+  ON recurring_streams (user_id, merchant_entity_id)
+  WHERE merchant_entity_id IS NOT NULL;
 

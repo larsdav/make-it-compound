@@ -18,8 +18,11 @@ consumer app but runs separate billing, RLS surfaces, and role logic.
   routes can't be enumerated.
 - **Session notes are a hard privacy boundary.** `session_notes` are
   coach-private, encrypted at rest (AES-256-GCM via `encryptSessionNote` /
-  `decryptSessionNote`). RLS: owning coach CRUD + admin SELECT, **no client policy
-  at all**. Admins browsing `/coach/clients/[id]` do NOT see the notes panel and
+  `decryptSessionNote`); a read that can't decrypt (wrong key after a botched
+  rotation, corrupt/tampered ciphertext) degrades to a safe placeholder ("This
+  note could not be decrypted. Please contact support.") and never surfaces the
+  raw `enc:v1:…` ciphertext. RLS: owning coach CRUD + admin SELECT, **no client
+  policy at all**. Admins browsing `/coach/clients/[id]` do NOT see the notes panel and
   `/coach/clients/[id]/notes` 404s for them — admin bypass does not cross this
   boundary. The mobile REST mirrors (`/api/coach/clients/[clientId]/notes`
   GET/POST + `/notes/[noteId]` PATCH/DELETE, plus the latest-note preview in
@@ -44,13 +47,15 @@ consumer app but runs separate billing, RLS surfaces, and role logic.
   client-side counts.
 - **Every `client_invitations` read/write is coach_id-scoped (2026-07-01,
   API-1).** `resendInvitation` (`lib/coach/invitations.ts`) verifies ownership
-  via `WHERE id = ? AND coach_id = ?` before refreshing the token. The REST
-  mirror (`POST /api/coach/invites/[invitationId]/resend`) re-reads the
-  invitation afterward (to fetch the invited email + personal message for the
-  reminder send) — that re-read MUST bind `coach_id = ?` too, or a coach could
-  resend, and thereby exfiltrate the invited email address of, another coach's
-  invitation. Never add a second `client_invitations` lookup that trusts a
-  prior call's ownership check instead of re-scoping itself.
+  via `WHERE id = ? AND coach_id = ?` before refreshing the token. BOTH the REST
+  mirror (`POST /api/coach/invites/[invitationId]/resend`) AND the web Server
+  Action twin (`resendCoachInvite`, `app/(coach)/coach/invite/actions.ts`)
+  re-read the invitation afterward (to fetch the invited email + personal message
+  for the reminder send) — that re-read MUST bind `coach_id = ?` too (both now
+  do, `WHERE id = ? AND coach_id = ?`), or a coach could resend, and thereby
+  exfiltrate the invited email address of, another coach's invitation. Never add
+  a second `client_invitations` lookup that trusts a prior call's ownership check
+  instead of re-scoping itself.
 - **The canonical connection code is `profiles.coach_connection_code`**
   (`MIC-XXXXXX`). `coach_profiles.connection_code` is DEAD — migration 0070 nulled
   it but couldn't drop it; reads of that column silently return NULL. Never read it.

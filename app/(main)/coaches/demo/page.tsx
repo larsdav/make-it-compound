@@ -4,7 +4,7 @@ import Heading from "@/components/ui/Heading";
 import { fmtCents as fmt, fmtCentsRound as fmtWhole } from "@/lib/format";
 
 export const metadata: Metadata = {
-  title: "Live demo — a coach's client view | Compound for Coaches",
+  title: "Coach Demo — Live Client View",
   description:
     "See exactly what a financial coach sees inside Compound: a sample client's live budget, accounts, goals, session notes, and AI session brief. No signup required.",
   alternates: { canonical: "/coaches/demo" },

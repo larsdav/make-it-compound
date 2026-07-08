@@ -7,6 +7,7 @@ import RelatedTools from "../RelatedTools";
 import { resourceBreadcrumb } from "../breadcrumb";
 import { TRIAL_DAYS } from "@/schemas/domain/subscription";
 import Heading from "@/components/ui/Heading";
+import { SITE_URL } from "@/lib/constants";
 
 export const metadata: Metadata = {
   title: "Rent vs. Buy Calculator — The Honest Version",
@@ -17,13 +18,47 @@ export const metadata: Metadata = {
     title: "Rent vs. Buy — The Honest Calculator | Make It Compound",
     description:
       "Compare 30 years of renting vs. buying with property tax, maintenance, closing costs, appreciation, and the opportunity cost of your down payment all in.",
+    url: `${SITE_URL}/resources/rent-vs-buy`,
+    siteName: "Make It Compound",
+    images: [{ url: "/og-image.png", width: 1200, height: 630, alt: "Make It Compound" }],
   },
+};
+
+// Visible FAQ below mirrors this exactly — JSON-LD must match on-page content.
+const FAQ = [
+  {
+    q: "How long do I need to stay in a home for buying to make sense?",
+    a: "There's no universal number, but most of the math shifts toward buying somewhere between years 5 and 7 — long enough for accumulated equity and appreciation to outweigh the round-trip cost of closing costs on both ends. Sell sooner than that and renting is often the cheaper path.",
+  },
+  {
+    q: "Does this calculator include the opportunity cost of my down payment?",
+    a: "Yes. Money tied up in a down payment and closing costs isn't earning a market return elsewhere, so the calculator credits the renting scenario with what that same money could have earned invested — it's one of the factors most calculators quietly leave out.",
+  },
+  {
+    q: "What if home prices or rent grow faster or slower than I expect?",
+    a: "The result is only as good as the appreciation and rent-growth assumptions you enter, since neither is knowable in advance. Try a low, moderate, and high growth scenario for each to see how sensitive your answer is, rather than trusting a single projection.",
+  },
+  {
+    q: "Is renting ever the better financial choice, even long-term?",
+    a: "It can be, especially in high-price, high-property-tax markets or for anyone likely to move within a few years. Renting also avoids maintenance costs and ties up less cash — the calculator exists because the honest answer depends on your numbers, not a rule of thumb.",
+  },
+];
+
+const faqJsonLd = {
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  mainEntity: FAQ.map(({ q, a }) => ({
+    "@type": "Question",
+    name: q,
+    acceptedAnswer: { "@type": "Answer", text: a },
+  })),
 };
 
 export default function RentVsBuyPage() {
   return (
     <>
       <JsonLd data={resourceBreadcrumb("Rent vs. Buy Calculator", "rent-vs-buy")} />
+      <JsonLd data={faqJsonLd} />
       <PageHero
         eyebrow="Free Tool"
         headline="Rent vs. Buy — The Honest Version"
@@ -70,6 +105,23 @@ export default function RentVsBuyPage() {
             Run your real numbers above. Then compare the &ldquo;net cost&rdquo; lines —
             whichever ends lower is the option that built more wealth for the same monthly spend.
           </p>
+        </div>
+      </section>
+
+      {/* ── FAQ (visible mirror of the FAQPage JSON-LD) ── */}
+      <section className="bg-brand-cream py-16 lg:py-20">
+        <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8">
+          <Heading level={2} className="mb-8">
+            Rent vs. Buy, Answered
+          </Heading>
+          <div className="space-y-6">
+            {FAQ.map(({ q, a }) => (
+              <div key={q} className="bg-white rounded-2xl shadow-sm p-6">
+                <h3 className="font-bold text-brand-black mb-2">{q}</h3>
+                <p className="text-sm text-gray-600 leading-relaxed">{a}</p>
+              </div>
+            ))}
+          </div>
         </div>
       </section>
 

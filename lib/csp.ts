@@ -29,9 +29,44 @@
  *
  * @param nonce Per-request base64 nonce. When provided it is added to
  *   script-src as 'nonce-<value>'. Omitted only by callers that don't render
- *   Next scripts (none today) — always pass it for portal/marketing HTML.
+ *   Next scripts (none today) — always pass it for portal HTML.
  */
 export function buildCsp(nonce?: string): string {
+  return buildCspInternal({ nonce });
+}
+
+/**
+ * Nonce-free CSP for the static marketing zone (app/(main) minus the
+ * D1-backed/UGC surfaces — see isMarketingCspPath in middleware.ts).
+ *
+ * WHY IT EXISTS: the per-request nonce in the request CSP header is what
+ * forces EVERY matched route into per-request dynamic rendering (Next reads
+ * the nonce during render → per-request entropy → no static/ISR). That cost
+ * is necessary for /app|/coach|/admin (dynamic anyway, session-bearing) but
+ * was silently defeating the `revalidate` ISR declared on marketing pages
+ * and inflating TTFB on every crawler hit (2026-07-07 SEO audit).
+ *
+ * TRUST MODEL TRADEOFF: without a nonce there is no strict-dynamic trust
+ * root, so this variant swaps to the classic compatible policy —
+ * script-src 'self' 'unsafe-inline' + the third-party host allowlist
+ * ('strict-dynamic' must be dropped too: browsers ignore 'unsafe-inline'
+ * when strict-dynamic/nonce/hash are present). That is a weaker policy,
+ * accepted ONLY for the static marketing zone: those pages render no
+ * session data and no free-form user-generated content (coach BIOS on
+ * /c/[slug] and the /r/[code] referral handler deliberately KEEP the nonce
+ * CSP — they're per-request dynamic regardless, so the strong policy costs
+ * them nothing; /signup is force-dynamic on the nonce tier for the same
+ * reason). CRITICAL INVARIANT: any route that can serve a PRERENDERED body
+ * must be on this marketing policy — a nonce'd response CSP over a cached
+ * static body advertises a nonce the body's script tags don't carry, and
+ * strict-dynamic then blocks every script on the page. All non-script-src
+ * directives are identical to the portal CSP.
+ */
+export function buildMarketingCsp(): string {
+  return buildCspInternal({ marketing: true });
+}
+
+function buildCspInternal({ nonce, marketing }: { nonce?: string; marketing?: boolean }): string {
   // Derive consumer URLs from the same env var the WebSocket client reads, so
   // changing CONSUMER_WORKER_URL in wrangler.jsonc keeps the CSP in sync
   // without a code change. Falls back to the canonical custom domain.
@@ -50,8 +85,10 @@ export function buildCsp(nonce?: string): string {
     "script-src": [
       // Per-request nonce is the trust root under strict-dynamic. First so it
       // reads cleanly; Next.js parses 'nonce-…' out of this directive.
+      // The marketing variant has no nonce, so it drops strict-dynamic and
+      // relies on 'self' + 'unsafe-inline' + the host allowlist below.
       ...(nonce ? [`'nonce-${nonce}'`] : []),
-      "'strict-dynamic'",
+      ...(marketing ? ["'self'", "'unsafe-inline'"] : ["'strict-dynamic'"]),
       "'unsafe-eval'",
       // Fallback allowlist for browsers that don't support strict-dynamic.
       // Under strict-dynamic these are ignored by compliant browsers — they

@@ -5,6 +5,8 @@ import PageHero from "@/components/layout/PageHero";
 import Avatar from "@/components/ui/Avatar";
 import { client, urlFor } from "@/lib/sanity";
 import Heading from "@/components/ui/Heading";
+import JsonLd from "@/components/seo/JsonLd";
+import { SITE_URL } from "@/lib/constants";
 
 export const metadata: Metadata = {
   alternates: { canonical: "/blog" },
@@ -85,8 +87,27 @@ export default async function Blog() {
   const posts = await getPosts();
   const [featured, ...rest] = posts as [typeof posts[0], ...typeof posts];
 
+  const blogLd = {
+    "@context": "https://schema.org",
+    "@type": "Blog",
+    name: "Make It Compound Blog",
+    url: `${SITE_URL}/blog`,
+    publisher: {
+      "@type": "Organization",
+      name: "Make It Compound",
+      url: SITE_URL,
+    },
+    blogPost: posts.map((p) => ({
+      "@type": "BlogPosting",
+      headline: p.title,
+      url: `${SITE_URL}/blog/${p.slug.current}`,
+      ...(p.publishedAt && { datePublished: p.publishedAt }),
+    })),
+  };
+
   return (
     <>
+      <JsonLd data={blogLd} />
       {/* ── Hero ── */}
       <PageHero
         eyebrow="Blog"

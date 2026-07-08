@@ -3,6 +3,7 @@ import Link from "next/link";
 import JsonLd from "@/components/seo/JsonLd";
 import Heading from "@/components/ui/Heading";
 import { TRIAL_DAYS } from "@/schemas/domain/subscription";
+import { SITE_URL } from "@/lib/constants";
 import {
   PRICE_MONTHLY_USD as MONTHLY_USD,
   PRICE_ANNUAL_USD  as ANNUAL_USD,
@@ -15,8 +16,8 @@ import {
 import { COACH_SEAT_OVERAGE_USD } from "@/lib/coach/plans";
 
 export const metadata: Metadata = {
-  title: "Pricing — Compound for Coaches",
-  description: "Coach plans from $79/mo with sponsored client seats included — your plan covers your clients' app subscriptions. Your subscription also covers your own Compound app and gives you read-only access to every client.",
+  title: "Pricing — Individuals & Coaches",
+  description: "Compound plans for every budget: individuals start at $9.99/mo, coaches from $79/mo with sponsored client seats included. Free trial on every plan.",
   alternates: { canonical: "/pricing" },
 };
 
@@ -327,6 +328,49 @@ export default function PricingPage() {
               availability: "https://schema.org/InStock",
             })),
           },
+        }}
+      />
+      <JsonLd
+        data={{
+          "@context": "https://schema.org",
+          "@type": "Product",
+          name: "Compound",
+          description: "Personal budgeting app with automatic transaction categorization, six budgeting methods, and net-worth tracking.",
+          brand: { "@type": "Organization", name: "Make It Compound" },
+          offers: [
+            {
+              "@type": "Offer",
+              name: "Base — Monthly",
+              price: String(MONTHLY_USD),
+              priceCurrency: "USD",
+              url: `${SITE_URL}/pricing`,
+              availability: "https://schema.org/InStock",
+            },
+            {
+              "@type": "Offer",
+              name: "Base — Annual",
+              price: String(ANNUAL_USD),
+              priceCurrency: "USD",
+              url: `${SITE_URL}/pricing`,
+              availability: "https://schema.org/InStock",
+            },
+            {
+              "@type": "Offer",
+              name: "Plus — Monthly",
+              price: String(PLUS_MONTHLY_USD),
+              priceCurrency: "USD",
+              url: `${SITE_URL}/pricing`,
+              availability: "https://schema.org/InStock",
+            },
+            {
+              "@type": "Offer",
+              name: "Plus — Annual",
+              price: String(PLUS_ANNUAL_USD),
+              priceCurrency: "USD",
+              url: `${SITE_URL}/pricing`,
+              availability: "https://schema.org/InStock",
+            },
+          ],
         }}
       />
       <JsonLd

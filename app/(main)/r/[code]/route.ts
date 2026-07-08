@@ -28,6 +28,10 @@ export async function GET(
 ) {
   const { code } = await ctx.params;
   const res = NextResponse.redirect(new URL("/signup", req.url));
+  // Referral URLs are per-person share links — never search results. Google
+  // can index a redirect's source URL when it treats the hop as significant,
+  // so mark it explicitly.
+  res.headers.set("x-robots-tag", "noindex");
 
   try {
     const env = await getEnvAsync();

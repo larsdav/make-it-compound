@@ -9,7 +9,7 @@ import { SITE_URL } from "@/lib/constants";
 export const metadata: Metadata = {
   title: "Find a Financial Coach",
   description:
-    "Browse vetted financial coaches on Make It Compound — real humans who see your actual numbers (read-only, fully logged) and help you make a budget stick. Every coach is application-reviewed before listing.",
+    "Browse vetted financial coaches who see your real numbers (read-only, fully logged) and help your budget stick. Every coach is reviewed before listing.",
   alternates: { canonical: "/coaches" },
 };
 

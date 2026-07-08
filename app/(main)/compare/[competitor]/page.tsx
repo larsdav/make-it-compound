@@ -28,7 +28,13 @@ export async function generateMetadata(
     title: c.metaTitle,
     description: c.metaDescription,
     alternates: { canonical: `/compare/${c.slug}` },
-    openGraph: { title: c.metaTitle, description: c.metaDescription },
+    openGraph: {
+      title: c.metaTitle,
+      description: c.metaDescription,
+      url: `${SITE_URL}/compare/${c.slug}`,
+      siteName: "Make It Compound",
+      images: [{ url: "/og-image.png", width: 1200, height: 630, alt: "Make It Compound" }],
+    },
   };
 }
 

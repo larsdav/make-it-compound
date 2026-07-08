@@ -120,6 +120,22 @@ flow) would use the transaction-mode pooler; DDL would use the direct connection
   `wrangler.consumer.jsonc`). Add each new ledger shard's `*_ID` here too.
 - **Tables migrated between DBs** leave a drop companion (e.g. `0021b`, `0050b`) —
   apply both halves to the right DBs.
+- **Base schema files stay in lockstep with migrations (drift guard).** The six
+  `src/db/schema/*.sql` files are BOTH the documented base schema and the DR
+  runbook's recreate source, so a migration that adds a table/column/index MUST
+  fold it back into the matching base file — otherwise a
+  mark-applied-without-running (`migrate:seed`) recreate ships without it →
+  runtime "no such column/table". They are now reconciled to migrations-applied
+  state and pinned by `__tests__/db/schema-drift.test.ts`, which replays every
+  migration on top of the base file and fails on any add-direction drift, naming
+  the exact missing object. **One allow-listed exception:** `accounts.home_value_*`
+  (+ `idx_accounts_home_value_autosync`, migration 0106) is deliberately NOT
+  folded into `core.sql` — migration 0082 rebuilds `accounts` via `INSERT INTO
+  accounts_new SELECT * FROM accounts`, so a post-0106 (22-column) snapshot in
+  the base file would break replaying 0082. The run-migrations recreate still
+  yields the full 22-column `accounts` (0082 rebuild → 0106 ALTER); only
+  `migrate:seed` lacks them. Remove the allow-list entry only once 0082's
+  `SELECT *` is made column-explicit (a note lives in `core.sql`'s accounts table).
 
 ## Implemented by
 

@@ -5,7 +5,7 @@ import Heading from "@/components/ui/Heading";
 export const metadata: Metadata = {
   title: "Security & Trust",
   description:
-    "How Compound protects financial data: field-level AES-256-GCM encryption, per-user data isolation, magic-link auth, audit logging, a client-visible access log, and SOC 2-certified infrastructure.",
+    "How Compound protects financial data: AES-256-GCM encryption, per-user data isolation, magic-link auth, audit logging, and SOC 2-certified infrastructure.",
   alternates: { canonical: "/security" },
 };
 

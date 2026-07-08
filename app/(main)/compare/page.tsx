@@ -4,9 +4,9 @@ import PageHero from "@/components/layout/PageHero";
 import { COMPARISONS, COMPARISON_SLUGS } from "./data";
 
 export const metadata: Metadata = {
-  title: "Compare Make It Compound to YNAB, Monarch & Mint",
+  title: "Compound vs YNAB, Monarch, Mint & More",
   description:
-    "Honest, feature-by-feature comparisons of Make It Compound against YNAB, Monarch Money, and Mint — including the cases where the other app is the right choice.",
+    "Honest, feature-by-feature comparisons of Compound against YNAB, Monarch, Mint, EveryDollar & Copilot Money — plus when the other app wins.",
   alternates: { canonical: "/compare" },
 };
 

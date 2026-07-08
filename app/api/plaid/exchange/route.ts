@@ -380,6 +380,12 @@ export async function POST(req: NextRequest) {
       repointed++;
       repointedAccountIds.push(existingId);
       if (match.oldItemId && match.oldItemId !== itemRowId) vacatedItemIds.add(match.oldItemId);
+      // Plaid documents `balances.current` as nullable (some loan/investment
+      // rows). Like applyAccountBalances (lib/plaid/sync.ts), a null current
+      // must NOT clobber the repointed account's last-known-good
+      // current_balance_cents with 0 — omit the column and only refresh
+      // available + the timestamps.
+      const currentIsNull = a.balances.current == null;
       stmts.push(
         env.DB_CORE
           .prepare(
@@ -391,20 +397,22 @@ export async function POST(req: NextRequest) {
                plaid_item_id           = ?,
                plaid_account_id        = ?,
                is_manual               = 0,
-               current_balance_cents   = ?,
+               ${currentIsNull ? "" : "current_balance_cents   = ?,"}
                available_balance_cents = ?,
                balance_updated_at      = ?,
                updated_at              = strftime('%Y-%m-%dT%H:%M:%fZ','now')
              WHERE id = ? AND user_id = ?`,
           )
           .bind(
-            itemRowId,
-            a.account_id,
-            Math.round((a.balances.current ?? 0) * 100),
-            a.balances.available != null ? Math.round(a.balances.available * 100) : null,
-            new Date().toISOString(),
-            existingId,
-            user.id,
+            ...[
+              itemRowId,
+              a.account_id,
+              ...(currentIsNull ? [] : [Math.round((a.balances.current as number) * 100)]),
+              a.balances.available != null ? Math.round(a.balances.available * 100) : null,
+              new Date().toISOString(),
+              existingId,
+              user.id,
+            ],
           ),
       );
     } else {
@@ -423,6 +431,10 @@ export async function POST(req: NextRequest) {
             a.mask ? encryptAccountMask(a.mask) : null,
             PLAID_TYPE_TO_DB(a.type), PLAID_SUBTYPE_TO_DB(a.subtype),
             institutionName, institutionId,
+            // Brand-new row: there is no last-known-good to preserve and the
+            // column is NOT NULL, so a null Plaid `current` can only seed the
+            // 0 default; the first sync that reports a real value replaces it
+            // (applyAccountBalances skips the column only on null).
             Math.round((a.balances.current ?? 0) * 100),
             a.balances.available != null ? Math.round(a.balances.available * 100) : null,
             a.account_id, itemRowId, new Date().toISOString(),

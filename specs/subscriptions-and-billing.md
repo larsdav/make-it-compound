@@ -222,7 +222,15 @@ consumer app and that households share one subscription.
     cadence + renewal reminder are END-anchored, so they track it automatically.
     The day-7 trial-emails status flip is now VESTIGIAL (it only ever touched
     local `billing_subscription_ref IS NULL` rows, which no longer exist; Paddle
-    owns status).
+    owns status). **Daily reconciliation backstop (2026-07-08,
+    `sweepExpiredCardFreeTrials` in `src/workers/cron/trial-emails.ts`):** any
+    remaining LOCAL card-free trial (`billing_subscription_ref IS NULL`) that is
+    past `trial_ends_at` and not household-covered is idempotently flipped
+    `trialing → cancelled` every day, independent of the one-shot day-7 email
+    path — so a row the email flip missed (transient D1 error, cron gap, or a
+    household coverage that later lapsed) self-heals within a day instead of
+    receiving engagement mail/pushes indefinitely. Household coverage is
+    re-evaluated each run; the sweep never touches Paddle-backed rows.
   - **14 days is a deliberate cost lever** — every trial day bills Plaid per
     connected account, so a shorter trial halves that vs 34 and adds urgency;
     the card-required auto-convert covers the "hasn't seen a full money cycle"
@@ -299,7 +307,11 @@ consumer app and that households share one subscription.
   base unless a Plus checkout stamps them. Migration 0107 one-time UPDATEs every
   pre-existing subscriber to 'plus' (goodwill — they predate the split). The Zod
   record + `Subscription` interface default tier to 'base' so a pre-0107 read or
-  a column-omitting caller parses safely.
+  a column-omitting caller parses safely. **Backfill scope, for the record
+  (2026-07-08):** 0107's UPDATE was UNCONDITIONAL — every row regardless of
+  status (not just active/trialing) — so migration 0109 (which targeted
+  `plan_tier IS NULL` rows) is a documented no-op kept for history; its comment
+  was rewritten to say so. There are no NULL `plan_tier` rows.
 - **Buying Plus (outbound).** `POST /api/billing/checkout` accepts an optional
   `tier: 'plus'`; `resolvePriceRef({kind:'consumer', plan, tier})` →
   `PADDLE_PLUS_*_PRICE_ID`. An empty placeholder env resolves to null →

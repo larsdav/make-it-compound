@@ -197,7 +197,12 @@ isolation is enforced at the routing layer by a Durable Object keyed on user id.
   Cloudflare sends never hit that webhook and intentionally do NOT bump the
   counter — it tracks Resend plan usage for the plan-limit gate; Cloudflare
   volume is visible via the `email.sent` metric (`label2="cloudflare"`) and
-  the `email_cf_sent:<YYYY-MM>` KV counter the cost-alert cron reads.
+  the `email_cf_sent:<YYYY-MM>` KV counter the cost-alert cron reads. The
+  webhook's hosted-unsubscribe reconciliation (`contact.updated`/`created`)
+  resolves the app user by an INDEXED `WHERE LOWER(email) = ?` lookup
+  (`resolveUserIdByEmail`, backed by the expression index
+  `idx_profiles_email_lower`, migration 0123) — a seek, not the pre-0123
+  full-table scan / 1000-user admin-list ceiling.
 - **Bounces/complaints suppress digest mail (2026-07-07).** The webhook writes
   a KV mark ([lib/email/bounce-suppression.ts](../lib/email/bounce-suppression.ts))
   on permanent bounces (90d) and complaints (365d); the consumer skips
@@ -237,6 +242,26 @@ isolation is enforced at the routing layer by a Durable Object keyed on user id.
 ### Native push (FCM HTTP v1)
 - Register at `/api/devices/register` (`{ platform, token, appVersion? }`),
   unregister at `/api/devices/unregister` (idempotent, by token).
+- **Token ownership is exclusive per install (2026-07-08).** A push token is a
+  per-INSTALL identifier, so `POST /api/devices/register` first REAPS the same
+  token from any OTHER user (`DELETE FROM device_tokens WHERE token = ? AND
+  user_id <> ?`, batched atomically with the upsert) before claiming it for the
+  caller — closing the shared/handed-down-device leak where a token re-registered
+  under a second account left a row under BOTH, delivering the prior user's push
+  content (budget/anomaly/coach messages) to whoever now holds the phone. The
+  reap is NOT platform-scoped (the leak is per physical token); it mirrors the
+  Web-Push endpoint reassign in `lib/push/subscriptions.ts`. Mobile `signOut`
+  ALSO best-effort unregisters the current device token first
+  (`unregisterThisDeviceToken`, `mobile/stores/auth.ts`) as defense-in-depth —
+  self-contained + swallowed, never blocks logout. Migration
+  `0018_device_tokens`'s header comment ("Same physical device on a different
+  account is a different row") is now behaviorally SUPERSEDED by this app-level
+  reap: the `UNIQUE(user_id, platform, token)` index is unchanged, but register
+  deletes a prior owner's row for the token on re-registration (the migration
+  file is historical/immutable — the current behavior lives here). The `0019`
+  retention-job TODO in that migration is still unbuilt; the reap frees a token
+  only on the next register, which the mobile `signOut` unregister now partially
+  covers for idle logout.
 - Transport: FCM HTTP v1 (Android native + iOS via FCM→APNs proxy). Auth via
   `FCM_SERVICE_ACCOUNT_JSON` (base64 or raw). Dispatch in `lib/notifications/push.ts`.
 - Every `notify()` push carries `data.type` (the NotificationType) — the

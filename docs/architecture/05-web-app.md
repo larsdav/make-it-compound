@@ -110,8 +110,18 @@ web and mobile can never diverge in behavior. New `/api/*` routes return the
 - Built with `opennextjs-cloudflare build` → `.open-next/` (the worker + assets); the
   incremental cache is R2-backed (`NEXT_INC_CACHE_R2_BUCKET`).
 - `next.config.ts` / `open-next.config.ts` hold caching, image, and runtime config.
-- The per-request CSP **nonce** in middleware forces dynamic rendering app-wide (no
-  static/ISR/PPR while the nonce is in the header — see `csp-nonce-forces-dynamic`).
+- The per-request CSP **nonce** in middleware forces dynamic rendering on every route
+  it is applied to (no static/ISR/PPR while the nonce is in the request header — see
+  `csp-nonce-forces-dynamic`). Since 2026-07-07 the static marketing zone
+  (`isMarketingCspPath` in middleware.ts) is EXEMPT: those routes get a nonce-free
+  marketing CSP (`buildMarketingCsp`, [lib/csp.ts](../../lib/csp.ts)) so they can be
+  prerendered/ISR'd — the `revalidate` exports on marketing pages are live again.
+  Portal/auth/UGC routes (`/app`, `/coach`, `/admin`, `/auth`, `/c/[slug]`,
+  `/r/[code]`, `/signup`, `/checkout`, `/share`) keep the nonce and stay
+  per-request dynamic; anything prerenderable (incl. the `/coaches` ISR
+  directory and `/thank-you`) MUST be on the marketing tier or its cached
+  body's scripts get blocked by a nonce'd CSP. Contract: [specs/security.md](../../specs/security.md)
+  §Security headers.
 - The profiler shows the worker is **CPU-bound, not D1-bound** — slow RSC = render CPU +
   cold start, not query latency (`perf-worker-cpu-bound`).
 - Known dev gotcha: Next 16 `isAbsoluteUrl is not a function` in the browser bundle can

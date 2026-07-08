@@ -9,6 +9,12 @@ export const metadata: Metadata = {
   alternates: { canonical: "/coaches/apply" },
 };
 
+// ISR so the signupsEnabled() branch below re-evaluates in the worker (where
+// SIGNUPS_ENABLED actually exists) instead of baking the build-time value
+// forever. Bounds the SIGNUPS_ENABLED kill-switch's UI lag on this page to
+// ≤1h; server-side enforcement in actions.ts stays immediate regardless.
+export const revalidate = 3600;
+
 export default function CoachApplyPage() {
   // Pre-launch: coach applications are closed. Show a "coming soon" state.
   if (!signupsEnabled()) {

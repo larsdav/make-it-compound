@@ -40,7 +40,12 @@ invoice each cycle and reminds**, it does not run a processor subscription.
 
 5. **`overdue` is derived at read time, never stored.** A `sent` invoice with
    `due_at < now` reads as `overdue`; the stored status stays `sent`. No cron, no
-   column. Only `draft`/`sent`/`paid`/`void`/`refunded` are ever persisted.
+   column. Only `draft`/`sent`/`paid`/`void`/`refunded` are ever persisted. The
+   comparison is by INSTANT (`new Date(due_at).getTime() < Date.now()`), never a
+   lexical ISO-string compare — `due_at` may carry a numeric UTC offset
+   (`issueCoachInvoiceSchema` permits `datetime({ offset: true })`, stored
+   verbatim), so a string compare against a `Z` now-string would not be
+   chronological; parsing both to epoch ms is offset-correct.
 
 6. **Services soft-delete, never hard-delete.** Archiving sets `archived_at`
    (invoices reference the service for history). Archive is idempotent.
@@ -127,7 +132,12 @@ invoice each cycle and reminds**, it does not run a processor subscription.
   `MAIN_APP`): master kill-switch off → no-op. Else acquire the cross-run KV
   lock (below); query the latest invoice per (coach, client, recurring,
   non-archived service) via `MAX(i.issued_at)` GROUP BY. Per series: skip if
-  last status `void`; skip if `addInterval(last_issued_at, interval) > now`;
+  last status `void`; skip if `addInterval(last_issued_at, interval) > now`
+  (the interval math is calendar-correct + month-end SAFE — it parks on the 1st
+  before bumping the month/year, then CLAMPS the day to the target month's last
+  valid day, so a day-29–31 anchor never overflows a shorter month and skips a
+  whole billing cycle: Jan 31 +1mo = Feb 28/29, Mar 31 +1mo = Apr 30, Feb 29
+  +1yr = Feb 28);
   skip if coach not Pro (memoized per coach, re-checked every run via
   `coachCanUsePayments` — not just the kill-switch); skip if connection
   inactive; else **check for an orphan draft first** (below) and resume it if
@@ -162,8 +172,16 @@ invoice each cycle and reminds**, it does not run a processor subscription.
     an unlocked overlap that does occur. Advisory only (KV get→put isn't
     atomic) — collapses the realistic seconds-apart double-fire, not a
     theoretical same-millisecond race.
-- **Client discoverability** — a `sent`/`overdue` invoice surfaces (a) on the
-  dashboard via `OutstandingInvoiceBanner` (not dismissible), (b) in
+- **Client discoverability** — the CLIENT invoice projection
+  (`dbListClientInvoices`) EXCLUDES `draft` (coach WIP / an orphan draft from a
+  failed recurring send) and `void` (coach-cancelled) via `status NOT IN
+  ('draft','void')`, so a client only ever sees issued/terminal states
+  (`sent`/`overdue`/`paid`/`refunded`); the COACH list (`dbListCoachInvoices`)
+  stays UNFILTERED (a coach must see their own drafts + voids). This complements
+  the single-writer boundary (invariant 2) — the client neither writes invoice
+  state nor discovers a bill the coach hasn't committed to sending. A
+  `sent`/`overdue` invoice surfaces (a) on
+  the dashboard via `OutstandingInvoiceBanner` (not dismissible), (b) in
   settings/billing via `ClientInvoicesCard` (read-only, `sent`→"Due", Pay links
   out), (c) the send notification + email. All three reach MOBILE too
   (2026-07-01): the banner + card have RN mirrors (same names, banner on the

@@ -77,9 +77,9 @@ export const COMPARISONS: Record<string, Comparison> = {
   ynab: {
     slug: "ynab",
     name: "YNAB",
-    metaTitle: "Compound vs YNAB (2026) — An Honest Comparison",
+    metaTitle: "Compound vs YNAB — Honest Comparison",
     metaDescription:
-      "YNAB vs Make It Compound, feature by feature: envelope budgeting, AI categorization, subscription detection, price, and the human-coach layer YNAB doesn't have. Honest verdict included.",
+      "YNAB vs Compound, feature by feature: envelope budgeting, AI categorization, price, and the human-coach layer YNAB doesn't have. Honest verdict inside.",
     heroEyebrow: "Compound vs YNAB",
     heroHeadline: "YNAB's Budgeting Engine, Without the Homework",
     heroSubtitle:
@@ -144,9 +144,9 @@ export const COMPARISONS: Record<string, Comparison> = {
   monarch: {
     slug: "monarch",
     name: "Monarch Money",
-    metaTitle: "Compound vs Monarch Money (2026) — An Honest Comparison",
+    metaTitle: "Compound vs Monarch Money (2026)",
     metaDescription:
-      "Monarch Money vs Make It Compound: budgeting depth, AI features, price, household sharing, and the coach layer Monarch doesn't have. With an honest 'choose Monarch if' section.",
+      "Monarch Money vs Compound: budgeting depth, AI features, price, household sharing, and the coach layer Monarch doesn't have. Honest verdict inside.",
     heroEyebrow: "Compound vs Monarch",
     heroHeadline: "A Tracker Shows You the Past. A Plan Changes the Future.",
     heroSubtitle:
@@ -210,9 +210,9 @@ export const COMPARISONS: Record<string, Comparison> = {
   mint: {
     slug: "mint",
     name: "Mint",
-    metaTitle: "The Best Mint Alternative in 2026 — Life After Mint",
+    metaTitle: "The Best Mint Alternative in 2026",
     metaDescription:
-      "Mint shut down — here's what its refugees actually need: import your Mint history (CSV), bank sync, budgets that do more than categorize the past, and subscription tracking. An honest look at Compound as a Mint replacement.",
+      "Mint shut down — here's what its refugees actually need: Mint history import (CSV), bank sync, budgets that do more than track the past, and subscription alerts.",
     heroEyebrow: "Life after Mint",
     heroHeadline: "Mint Is Gone. Your Money Still Needs a Home.",
     heroSubtitle:
@@ -267,6 +267,146 @@ export const COMPARISONS: Record<string, Comparison> = {
     ],
     disclaimer:
       "Mint and Credit Karma are trademarks of Intuit Inc. Make It Compound is not affiliated with or endorsed by Intuit. Details reflect public information as of July 2026.",
+  },
+
+  everydollar: {
+    slug: "everydollar",
+    name: "EveryDollar",
+    metaTitle: "Compound vs EveryDollar (2026)",
+    metaDescription:
+      "EveryDollar vs Make It Compound: zero-based budgeting, bank sync, AI categorization, six budget methods, and a human coach EveryDollar doesn't offer.",
+    heroEyebrow: "Compound vs EveryDollar",
+    heroHeadline: "The Same Zero-Based Idea, Without the Free Tier's Paywall",
+    heroSubtitle:
+      "EveryDollar popularized zero-based budgeting for millions of Ramsey fans. Here's where Compound matches it, where bank sync and AI take the manual work off your plate, and where EveryDollar's free tier is still the right call.",
+    verdict:
+      "If you want Dave Ramsey's exact zero-based method, don't mind manual entry (or paying for Premium to sync your bank), and value Ramsey's Baby Steps framework, EveryDollar delivers it well. Choose Compound if you want that same zero-based option with bank sync included at every price point, five other budget methods to choose from, AI categorization, and a real 1:1 human financial coach — not a Premium group call.",
+    themLabel: "EveryDollar",
+    rows: [
+      { feature: "Bank sync", compound: COMPOUND.sync, them: "Premium only ($17.99/mo or $79.99/yr) — the free tier is 100% manual transaction entry" },
+      { feature: "Budgeting method", compound: COMPOUND.budget, them: "One method: strict zero-based, \"give every dollar a job\" — no alternative if it isn't the right fit" },
+      { feature: "Transaction categorization", compound: COMPOUND.ai, them: "Manual — no AI or ML-assisted categorization" },
+      { feature: "Subscription detection", compound: COMPOUND.subs, them: "No dedicated subscription-detection surface" },
+      { feature: "Net worth & investments", compound: COMPOUND.networth, them: "None — EveryDollar is budgeting only, with no net-worth or investment tracking" },
+      { feature: "Debt payoff", compound: COMPOUND.goals, them: "Debt snowball tracker tied to Ramsey's Baby Steps framework — smallest-to-largest only, no avalanche option" },
+      { feature: "Household", compound: COMPOUND.household, them: "Spouse-only budget sharing (one shared budget per Household) — no support for sharing beyond a spouse" },
+      { feature: "Human coach option", compound: COMPOUND.coach, them: "Live group coaching calls with Ramsey coaches (a Premium perk) — one-to-many, not a 1:1 client-coach platform" },
+      { feature: "Import your history", compound: COMPOUND.imports, them: "No import — EveryDollar doesn't accept CSV, QFX, or OFX bank-statement files" },
+      { feature: "Price", compound: COMPOUND.price, them: "Free (manual) or Premium at $17.99/mo / $79.99/yr, 14-day trial" },
+      { feature: "Free trial", compound: COMPOUND.trial, them: "14 days on Premium — the free tier has no time limit at all" },
+    ],
+    sections: [
+      {
+        heading: "The same zero-based idea — minus the free tier's paywall on bank sync",
+        paragraphs: [
+          "Zero-based is one of Compound's first-class budget methods too — give every dollar a job, allocate to zero, track category by category, the same math EveryDollar built its whole product around. The difference is what it costs to get there: EveryDollar's free tier is manual-entry only, and bank sync is a Premium add-on. Compound includes Plaid bank sync at every price point, plus AI categorization layered under your own rules, so the budget stays current without hand-entering every transaction.",
+          "And if zero-based isn't the fit for everyone in your household, Compound doesn't force the choice: envelope with rollover, 50/30/20, pay-yourself-first, and a coach-built custom plan are all available too — switch later without starting your history over.",
+        ],
+      },
+      {
+        heading: "One method for everyone, or a coach who builds yours",
+        paragraphs: [
+          "EveryDollar's Premium tier bundles live group coaching calls with Ramsey-trained coaches — real people, but a one-to-many class, not someone who works from your actual numbers. Compound's coach option is 1:1: a vetted directory, in-app messaging, and a coach who can see your real budget (read-only, every access logged) and adjust it with you directly. A coach is optional either way — but only one of these is built to scale down to just you.",
+        ],
+      },
+    ],
+    chooseThem: [
+      "You want a genuinely free budgeting app and don't mind manual entry — EveryDollar's free tier never expires, needs no credit card, and covers zero-based budgeting with unlimited categories.",
+      "You're already committed to Dave Ramsey's Baby Steps and want an app built specifically around that framework, debt snowball included.",
+    ],
+    faq: [
+      {
+        q: "Does Compound do zero-based budgeting like EveryDollar?",
+        a: "Yes. Zero-based is a first-class budget method in Compound — give every dollar a job, allocate to zero, and track category by category. Unlike EveryDollar, it's one of several methods, so you can switch to envelope, 50/30/20, or pay-yourself-first later without losing your history.",
+      },
+      {
+        q: "Is Compound's bank sync free, unlike EveryDollar's?",
+        a: "Yes — Plaid bank sync is included at every Compound price point, including the base plan. EveryDollar gates bank sync behind its Premium tier ($17.99/mo or $79.99/yr); its free tier is manual entry only.",
+      },
+      {
+        q: "Can I move my EveryDollar data into Compound?",
+        a: "Export your tracked transactions as CSV from EveryDollar (it has a \"Download as CSV\" option at the bottom of a monthly budget) and import that file into Compound (Transactions → Import). QFX and OFX files from your bank work too.",
+      },
+      {
+        q: "Does Compound have a debt snowball like EveryDollar's Baby Steps?",
+        a: "Yes — Compound's debt tools support both the snowball and avalanche strategies (EveryDollar's Baby Steps framework is snowball-only), with payment logging and interest-paid tracking.",
+      },
+      {
+        q: "Is Compound cheaper than EveryDollar Premium?",
+        a: `Compound Base is $${PRICE_MONTHLY_USD}/mo or $${PRICE_ANNUAL_USD}/yr and includes bank sync. EveryDollar Premium is $17.99/mo or $79.99/yr for the same sync — EveryDollar's free manual-entry tier is the only way to pay less, and it can't connect a bank at all.`,
+      },
+    ],
+    disclaimer:
+      "EveryDollar is a registered trademark of Lampo Licensing, LLC, d/b/a Ramsey Solutions. Make It Compound is not affiliated with or endorsed by Ramsey Solutions. Competitor details and prices reflect public information as of July 2026 and may have changed — always check everydollar.com for current pricing.",
+  },
+
+  copilot: {
+    slug: "copilot",
+    name: "Copilot Money",
+    metaTitle: "Compound vs Copilot Money (2026)",
+    metaDescription:
+      "Copilot Money vs Make It Compound: ML categorization, bank sync, budget methods, Android support, and a human-coach layer Copilot doesn't have.",
+    heroEyebrow: "Compound vs Copilot Money",
+    heroHeadline: "Copilot's Polish — Without Leaving Half Your Household on the Bench",
+    heroSubtitle:
+      "Copilot Money is the design-led favorite for Apple households. Here's how Compound compares for anyone who isn't all-in on iPhone and Mac — plus the real reasons Copilot still wins for some people.",
+    verdict:
+      "If your whole household lives on iPhone and Mac and you want a beautifully designed tracker with strong ML categorization, Copilot Money is genuinely good at that. Choose Compound if anyone in your household is on Android, you want a real budget method instead of a smart tracking layer, or you want a human financial coach — Copilot offers none of those.",
+    themLabel: "Copilot Money",
+    rows: [
+      { feature: "Bank sync", compound: COMPOUND.sync, them: "Bank sync on every paid tier — there's no free tier at all" },
+      { feature: "Budgeting method", compound: COMPOUND.budget, them: "A smart, rules-based monthly budget layered on top of tracking — no named method, and no choice of one" },
+      { feature: "Transaction categorization", compound: COMPOUND.ai, them: "ML-based auto-categorization — one of the app's most-praised features" },
+      { feature: "Subscription detection", compound: COMPOUND.subs, them: "Automatic recurring-transaction detection with a dedicated monthly review" },
+      { feature: "Net worth & investments", compound: COMPOUND.networth, them: "Real-time net worth plus investment performance and index benchmarking — a genuine strength" },
+      { feature: "Household", compound: COMPOUND.household, them: "Account sharing with a partner via a magic-link invite — not a distinct household billing model" },
+      { feature: "Human coach option", compound: COMPOUND.coach, them: "None" },
+      { feature: "Platforms", compound: "Web, iOS, and Android", them: "iPhone, iPad, and Mac, plus a web app added December 2025 — still no Android app" },
+      { feature: "Price", compound: COMPOUND.price, them: "$13/mo, or $95/yr (about $7.92/mo effective)" },
+      { feature: "Free trial", compound: COMPOUND.trial, them: "About 1 month via the App Store" },
+    ],
+    sections: [
+      {
+        heading: "Beautiful tracking is not a budget method",
+        paragraphs: [
+          "Copilot's design and its ML-based categorization are legitimately excellent — reviewers single both out, and they're real reasons people love it. But underneath the polish, its budget is a smart rules layer on top of transaction tracking, not a named method you choose. Compound treats the method itself as the product: zero-based, envelope with rollover, 50/30/20, pay-yourself-first, or a coach-built custom plan, each with its own dashboard and its own math, and AI categorization doing the same tedious sorting work Copilot's ML does.",
+        ],
+      },
+      {
+        heading: "The device your family actually uses",
+        paragraphs: [
+          "Copilot added a web app in December 2025, but the product is still built Apple-first — iPhone, iPad, and Mac — with no Android app. If one partner carries an Android phone, they're locked out of the native app entirely. Compound runs on web, iOS, and Android from one household subscription, plus offers something Copilot doesn't build toward at all: an optional human financial coach who can see your real budget and help you act on it.",
+        ],
+      },
+    ],
+    chooseThem: [
+      "Your whole household is on iPhone and Mac and you want the most polished, design-led tracking experience available — Copilot's interface and ML categorization are genuinely excellent.",
+      "You mainly want automatic net worth and investment tracking with less emphasis on a structured monthly budget.",
+    ],
+    faq: [
+      {
+        q: "Does Copilot Money work on Android?",
+        a: "No. Copilot is built for iPhone, iPad, and Mac; it added a web app in December 2025 but still has no native Android app. Compound runs on web, iOS, and Android from one subscription.",
+      },
+      {
+        q: "Is Compound cheaper than Copilot Money?",
+        a: `Compound Base is $${PRICE_MONTHLY_USD}/mo or $${PRICE_ANNUAL_USD}/yr. Copilot is $13/mo or $95/yr (about $7.92/mo billed annually) — Compound is cheaper monthly and close annually, and one Compound subscription covers your whole household.`,
+      },
+      {
+        q: "Does Compound have Copilot's AI categorization?",
+        a: "Yes — Compound layers AI categorization under your own rules, plus spending-anomaly alerts and semantic transaction search, which Copilot doesn't have.",
+      },
+      {
+        q: "Can my household use Compound if we're split between iPhone and Android?",
+        a: "Yes — Compound is a single app on web, iOS, and Android, with one household subscription and a genuinely shared budget. Copilot's native app excludes Android entirely.",
+      },
+      {
+        q: "Does Compound track net worth and investments like Copilot?",
+        a: "Yes — investment accounts sync with holdings and projections, and net worth includes manual property and vehicle assets. Copilot's net-worth and investment-benchmarking tools are a real strength of that app; Compound covers the same ground plus budget methods and a coach option.",
+      },
+    ],
+    disclaimer:
+      "Copilot Money is a trademark of Copilot Money, Inc. Make It Compound is not affiliated with or endorsed by Copilot Money. Competitor details and prices reflect public information as of July 2026 and may have changed — always check copilot.money for current pricing.",
   },
 };
 

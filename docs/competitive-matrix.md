@@ -140,3 +140,42 @@ coach-first beta sequencing works: coaches evaluate the coaching workflow
 Professionals does for $49-plus-$9-a-client, Compound does flat-rate — and adds
 messaging, AI session briefs, a compliance-grade audit trail, and a directory
 that sends you clients."*
+
+## Additional Consumer Competitors: EveryDollar & Copilot Money
+Added 2026-07-08 to support the `/compare/everydollar` and `/compare/copilot`
+pages (growth WS-3 follow-up). Same inventory method as above — the Compound
+column is from the codebase; EveryDollar and Copilot columns are from each
+product's own pricing/help-center pages plus 2026 press reviews, cross-checked
+against at least two sources per claim. Unverifiable claims were omitted rather
+than guessed, per this doc's methodology.
+
+| Feature | Compound | EveryDollar (Free / Premium) | Copilot Money | Notes |
+|---------|----------|-------------------------------|---------------|-------|
+| Budgeting method | ✅ Six first-class methods (zero-based, envelope, 50/30/20, pay-yourself-first, a coach-built custom plan, and a simple three-bucket option) | 🟡 Zero-based only — the entire product is built around one method | 🟡 A smart, rules-based monthly budget on top of tracking — no named method, no choice of one | EveryDollar is Ramsey Solutions' signature zero-based system with no alternative; Copilot's "budget" is closer to a categorization/tracking layer than a distinct method. |
+| Bank sync | ✅ Plaid, included at every price point | 🟡 Premium only ($17.99/mo or $79.99/yr) — the free tier is 100% manual entry | ✅ Included on its only (paid) tier — no free tier at all | EveryDollar's defining free-tier limitation is no bank connection whatsoever. |
+| Platforms | ✅ Web, iOS, Android | ✅ Web, iOS, Android | 🟡 iPhone, iPad, and Mac, plus a web app added December 2025 — still no Android app | Copilot remains Apple-ecosystem-first three-plus years after launch; Android users are excluded from the native app entirely. |
+| Transaction categorization | ✅ Llama 3.1 guided-JSON categorization layered under user rules | ❌ Manual only | ✅ ML-based auto-categorization — a frequently-cited strength in reviews | Copilot's categorization quality is a real differentiator for that app; EveryDollar has none. |
+| Net worth & investments | ✅ Net worth incl. manual property/vehicle assets, milestones, investment holdings + projections | ❌ None — EveryDollar is budgeting only | ✅ Real-time net worth (incl. a property-address input) plus investment performance and index benchmarking | Copilot's net-worth/investment surface is a genuine strength of that app, comparable to Compound's. |
+| Debt payoff | ✅ Snowball or avalanche strategy, payment logging, interest-paid tracking | 🟡 Debt snowball tracker tied to Ramsey's Baby Steps framework — snowball only, no avalanche | ❌ Debt balances appear in net worth; no dedicated payoff planner found | — |
+| Household / shared budget | ✅ One subscription covers the household — a genuinely shared budget | 🟡 Spouse-only budget sharing (one shared Household budget); no support for sharing beyond a spouse | 🟡 Account sharing with a partner via a magic-link invite; not a distinct household billing model | Neither competitor's sharing model matches Compound's one-subscription-per-household billing. |
+| Human coach / advisor layer | ✅ Vetted coach directory, in-app messaging, coach-guided budgets, compliance exports (1:1) | 🟡 Live group coaching calls with Ramsey coaches, a Premium perk — one-to-many, not per-client | ❌ None | EveryDollar's "coaching" is a group Q&A bundled into Premium, not an individualized client-coach platform; Copilot has nothing comparable. |
+| Import your history | ✅ CSV, QFX, OFX | ❌ No import — EveryDollar doesn't accept CSV/QFX/OFX bank-statement files (it can only export CSV) | 🟡 [verify] — no dedicated bank-statement import feature found; onboarding is Plaid-based | — |
+| Price | $9.99/mo or $99/yr (Base) | Free (manual) or Premium $17.99/mo / $79.99/yr | $13/mo or $95/yr (~$7.92/mo effective) | Sources: EveryDollar help center + 2026 press reviews (thepennyhoarder, others); Copilot's own pricing page + 2026 press reviews (thepennyhoarder, Forbes Advisor). |
+| Free trial | 14 days | 14 days (Premium only); free tier never expires | About 1 month via the App Store | — |
+
+**EveryDollar** (Lampo Licensing, LLC, d/b/a Ramsey Solutions) is a free-to-use,
+zero-based-only budgeting app relaunched January 2026 with a new "Margin
+Finder" feature. Its free tier is fully manual (no bank sync, no import);
+Premium ($17.99/mo or $79.99/yr, 14-day trial) adds bank sync, budget insights,
+paycheck planning, and live group coaching from Ramsey coaches. Debt payoff is
+built around Ramsey's Baby Steps framework (snowball only). There is no
+professional-coach platform — the "coaching" is a one-to-many Premium perk, not
+a per-client relationship — and household sharing is limited to one spouse.
+
+**Copilot Money** (Copilot Money, Inc.) is a design-led, Apple-ecosystem-first
+tracker/budgeting app — iPhone, iPad, and Mac natively, plus a web app added
+December 2025 — with no Android app and no international bank support (US
+banks only via Plaid). Priced at $13/mo or $95/yr with a roughly one-month free
+trial, it has no free tier. Its ML-based categorization and real-time net
+worth/investment tracking are frequently cited strengths; it has no
+budget-method choice and no coach/advisor layer.

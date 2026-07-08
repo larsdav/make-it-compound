@@ -6,6 +6,8 @@
 --   • coach_messages             threaded in-app messaging (mig 0030)
 --   • coach_goal_proposals       coach-drafted goal proposals (mig 0031)
 --   • coach_meeting_cadences     per-pair meeting schedule (mig 0032)
+--   • coach_assignments          between-session homework (mig 0102)
+--   • coach_discussion_points    pinned client review items (mig 0115)
 --
 -- Lives separately from compound-core so coach interaction tables — which
 -- grow linearly with engagement — never compete with core's 10 GB budget.
@@ -172,3 +174,22 @@ CREATE INDEX IF NOT EXISTS idx_coach_assignments_coach_client
   ON coach_assignments(coach_id, client_id, status);
 CREATE INDEX IF NOT EXISTS idx_coach_assignments_client
   ON coach_assignments(client_id, status);
+
+-- ── coach_discussion_points (migration 0115) ────────────────────────────────
+-- Coach-pinned client review items (a category or a specific transaction) to
+-- raise in the next session. One row per (coach, client, item) — re-pinning
+-- the same item is idempotent via the unique index.
+CREATE TABLE IF NOT EXISTS coach_discussion_points (
+  id         TEXT PRIMARY KEY,
+  coach_id   TEXT NOT NULL,
+  client_id  TEXT NOT NULL,
+  item_type  TEXT NOT NULL CHECK (item_type IN ('category', 'transaction')),
+  item_id    TEXT NOT NULL,
+  label      TEXT NOT NULL,
+  detail     TEXT,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS idx_discussion_points_client
+  ON coach_discussion_points (coach_id, client_id, created_at);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_discussion_points_item
+  ON coach_discussion_points (coach_id, client_id, item_type, item_id);

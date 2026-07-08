@@ -126,3 +126,27 @@ CREATE TABLE IF NOT EXISTS failed_webhooks (
 CREATE INDEX IF NOT EXISTS idx_failed_webhooks_notified
   ON failed_webhooks(admin_notified, failed_at) WHERE admin_notified = 0;
 
+-- ── budget_reallocations ────────────────────────────────────────────────────
+-- Append-only audit log of inter-category fund moves ("cover from another
+-- category"). The budgets table reflects the post-move amounts; this table
+-- records the move itself for history + auditability. Moved from compound-core
+-- to compound-audit by migrations 0021 + 0021b (2026-05-28) to keep it beside
+-- the other audit records and off core's 10 GB budget.
+CREATE TABLE IF NOT EXISTS budget_reallocations (
+  id                TEXT PRIMARY KEY,
+  user_id           TEXT NOT NULL,
+  household_id      TEXT,
+  month             TEXT NOT NULL,
+  from_category_id  TEXT NOT NULL,
+  to_category_id    TEXT NOT NULL,
+  amount_cents      INTEGER NOT NULL CHECK (amount_cents > 0),
+  note              TEXT,
+  created_at        TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS idx_budget_reallocations_scope_month
+  ON budget_reallocations(COALESCE(household_id, user_id), month);
+CREATE INDEX IF NOT EXISTS idx_budget_reallocations_to_category
+  ON budget_reallocations(to_category_id, month);
+CREATE INDEX IF NOT EXISTS idx_budget_reallocations_from_category
+  ON budget_reallocations(from_category_id, month);
+

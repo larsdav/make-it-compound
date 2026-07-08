@@ -15,7 +15,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
-import { decryptAccountMask, decryptHomeValueAddress, encryptHomeValueAddress } from "@/lib/encryption";
+import { decryptAccountMask, decryptHomeValueAddress, encryptHomeValueAddress, isEncrypted } from "@/lib/encryption";
 import { invalidateAccountsForUser } from "@/lib/accounts-cache";
 import { auditAction } from "@/lib/audit";
 import { unauthorized, badRequest, serverError } from "@/lib/api-error";
@@ -28,10 +28,16 @@ import { dbCreateAccount } from "@/lib/mutations";
 const log = logger.child({ module: "api.accounts" });
 
 // Decrypt a property's stored address; a malformed row must never fail the
-// whole list response, so fall back to null.
+// whole list response, so fall back to null. decrypt() does NOT throw for the
+// home_value_address domain — on failure it returns the stored ciphertext —
+// so the isEncrypted check (not the try/catch) is what actually hides a
+// failed decrypt instead of leaking `enc:v1:…` into the address field.
 function safeAddress(enc: string | null): string | null {
   if (!enc) return null;
-  try { return decryptHomeValueAddress(enc); } catch { return null; }
+  try {
+    const addr = decryptHomeValueAddress(enc);
+    return isEncrypted(addr) ? null : addr;
+  } catch { return null; }
 }
 
 interface AccountRow {

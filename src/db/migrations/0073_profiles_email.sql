@@ -14,8 +14,11 @@
 --
 -- Nullable: Supabase is still the source of truth; this is a convenience
 -- mirror that may briefly lag (e.g. an email change in Supabase before the
--- user's next login). Not unique-constrained for the same reason — we never
--- look users up by this column, we only read it for human identification.
+-- user's next login). Not unique-constrained for the same reason.
+-- (Comment updated 2026-07-08: originally "we never look users up by this
+-- column" — the Resend bounce/complaint webhook now DOES resolve users by
+-- LOWER(email), backed by the expression index in migration 0123; lag/dupes
+-- are acceptable there because suppression is best-effort per address.)
 
 ALTER TABLE profiles ADD COLUMN email TEXT;
 

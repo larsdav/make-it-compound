@@ -6,6 +6,7 @@ import { getRequestProfile, type RequestProfile } from "@/lib/auth/request-profi
 import PortalSidebar from "@/components/portal/PortalSidebar";
 import NotificationsBellMount from "@/components/portal/NotificationsBell";
 import { ThemeProvider, type Theme } from "@/components/portal/ThemeProvider";
+import PortalThemeScript from "@/components/portal/PortalThemeScript";
 import IdleWatcher from "@/components/portal/IdleWatcher";
 import { logger } from "@/lib/log";
 
@@ -63,6 +64,9 @@ export default async function AdminLayout({
 
   return (
     <ThemeProvider initialTheme={initialTheme}>
+      {/* Pre-paint dark-class stamp — replaces the root layout's headers()-based
+          html class (removed 2026-07-08; it forced the whole app dynamic). */}
+      <PortalThemeScript />
       <IdleWatcher />
       <div className="min-h-screen flex bg-stone-50 dark:bg-ink-900">
         <PortalSidebar

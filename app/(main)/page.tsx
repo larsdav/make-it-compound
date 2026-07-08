@@ -16,19 +16,24 @@ import {
 import { COACH_SEAT_OVERAGE_USD } from "@/lib/coach/plans";
 import { signupsEnabled } from "@/lib/signups";
 import { PaddleScript } from "@/components/billing/PaddleScript";
+import PaddleRetainScripts from "@/components/billing/PaddleRetainScripts";
+import { SITE_URL } from "@/lib/constants";
 
 export const metadata: Metadata = {
   title: {
     absolute: "Compound — the budgeting app built for financial coaches",
   },
   description:
-    "Compound is the budgeting app built for financial coaches, advisors, and planners. Walk into every session already knowing where your client stands. Free trial for individuals too.",
+    "Compound is the budgeting app built for financial coaches, advisors, and planners. Walk into every session already knowing where your client stands.",
   alternates: { canonical: "/" },
   openGraph: {
     type: "website",
     title: "Compound — the budgeting app for coaches",
     description:
       "Live, read-only view of every client's budget and transactions. Built for coaches, advisors, and financial planners.",
+    url: SITE_URL,
+    siteName: "Make It Compound",
+    images: [{ url: "/og-image.png", width: 1200, height: 630, alt: "Make It Compound" }],
   },
 };
 
@@ -44,6 +49,11 @@ export default async function Home() {
 
   return (
     <>
+      {/* Literal paddle.js + ProfitWell loader tags (moved out of the root
+          layout 2026-07-07) — the homepage is the public page Paddle's Retain
+          snippet checker greps, and PaddleScript below reuses the
+          window.Paddle global these set (no double load). */}
+      <PaddleRetainScripts />
       <PaddleScript token={paddleToken} environment={paddleEnv} />
       <HeroSection />
       <SocialProofBar />
@@ -425,7 +435,15 @@ function FeatureSplitSection() {
                 return (
                   <li key={f} className={`flex items-start gap-3 ${isPrimary ? "text-gray-900" : "text-gray-600"}`}>
                     <span className={`mt-0.5 shrink-0 ${isPrimary ? "text-brand-green" : "text-gray-400"}`} aria-hidden="true">✓</span>
-                    <span className={isPrimary ? "font-semibold" : ""}>{f}</span>
+                    <span className={isPrimary ? "font-semibold" : ""}>
+                      {f === "Six budgeting methods — envelope, zero-based, 50/30/20, pay-yourself-first, and more" ? (
+                        <Link href="/budgeting-methods" className="underline decoration-dotted underline-offset-2 hover:text-brand-green">
+                          {f}
+                        </Link>
+                      ) : (
+                        f
+                      )}
+                    </span>
                   </li>
                 );
               })}

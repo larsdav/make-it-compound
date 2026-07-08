@@ -112,7 +112,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
   const { heading, body } = await handleUnsubscribe(token, channel);
   return new NextResponse(renderHtml(heading, body), {
     status: 200,
-    headers: { "content-type": "text/html; charset=utf-8" },
+    headers: { "content-type": "text/html; charset=utf-8", "x-robots-tag": "noindex, nofollow" },
   });
 }
 
@@ -131,6 +131,6 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   const { heading, body } = await handleUnsubscribe(token, parseChannel(channelRaw));
   return new NextResponse(renderHtml(heading, body), {
     status: 200,
-    headers: { "content-type": "text/html; charset=utf-8" },
+    headers: { "content-type": "text/html; charset=utf-8", "x-robots-tag": "noindex, nofollow" },
   });
 }

@@ -7,6 +7,7 @@ import RelatedTools from "../RelatedTools";
 import { resourceBreadcrumb } from "../breadcrumb";
 import { TRIAL_DAYS } from "@/schemas/domain/subscription";
 import Heading from "@/components/ui/Heading";
+import { SITE_URL } from "@/lib/constants";
 
 export const metadata: Metadata = {
   title: "Compound Interest Calculator — See What Time Does to Money",
@@ -17,6 +18,9 @@ export const metadata: Metadata = {
     title: "Compound Interest Calculator | Make It Compound",
     description:
       "Project your money's growth with monthly contributions, any rate, up to 60 years — and find the year compounding starts out-earning your paycheck.",
+    url: `${SITE_URL}/resources/compound-interest-calculator`,
+    siteName: "Make It Compound",
+    images: [{ url: "/og-image.png", width: 1200, height: 630, alt: "Make It Compound" }],
   },
 };
 

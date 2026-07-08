@@ -158,6 +158,32 @@ broken items are surfaced for manual re-auth rather than auto-revoked.
   husk for the admin orphaned-items sweep; it never blocks the link. Before this
   fix a user who retried Link N times accumulated N−1 zombie Items (the admin
   active-Item count diverged from the accounts the user actually saw).
+- **Re-link/duplicate ingest dedup is id-first, then tuple (2026-07-08).**
+  `upsertTransactions` ([lib/plaid/sync.ts](../lib/plaid/sync.ts)) dedups a
+  batch against existing rows in the batch's date window in this order:
+  1. **Known `plaid_transaction_id` → always the `INSERT … ON CONFLICT`
+     upsert path**, even when the row's (date|amount|merchant) tuple drifted —
+     Plaid moves `date` when `authorized_date` lands late and fills
+     `merchant_name` after enrichment catches up on a fresh Item. This check
+     MUST run before the tuple lookup: without it a re-delivered id can
+     tuple-match an unrelated stale pending row and queue a promotion that
+     adopts an id another row already holds → `UNIQUE constraint failed:
+     transactions.plaid_transaction_id`, which fails the whole D1 batch and
+     wedges the Item's sync permanently (the 2026-07-08 founder re-link
+     incident).
+  2. New id whose tuple matches an existing **pending** row → pending→posted
+     **promotion** (existing row adopts the new id). Promotions are verified
+     against a direct id-existence query first (the window fetch can miss a
+     row whose date moved across the window edge); colliding promotions are
+     dropped with a `pending_promotion_id_collision_skipped` warn — a
+     promotion must never violate the `plaid_transaction_id` UNIQUE index.
+  3. New id whose tuple matches an existing **posted** row → re-link
+     duplicate, skipped.
+  Known limitation: the tuple is exact-match, so a re-linked Item's backfill
+  row that arrives with a shifted date or un-enriched merchant name slips past
+  step 3 and duplicates history, and a removed Item's stale pending rows are
+  never promoted once tuples drift. Cleanup of such rows is a manual/admin
+  operation.
   - **Zero-account zombie sweep (2026-06-24).** If that best-effort revoke
     fails, the husk would previously go unmonitored for an ACTIVE, subscribed
     owner (the stale-items + orphan detectors only gate on inactive/cancelled

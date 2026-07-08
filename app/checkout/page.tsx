@@ -12,10 +12,15 @@
  * vars, so it must be dynamically rendered.
  */
 
+import type { Metadata } from "next";
 import { CheckoutClient } from "./CheckoutClient";
 import { safeReturnPath } from "./safe-return";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = {
+  robots: { index: false, follow: false },
+};
 
 export default async function CheckoutPage({
   searchParams,

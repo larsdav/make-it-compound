@@ -13,6 +13,16 @@ export const metadata: Metadata = {
   description: `Create your Make It Compound account — ${TRIAL_DAYS}-day free trial. No card required.`,
 };
 
+// Deliberately per-request dynamic. With the root layout now static-friendly
+// (2026-07-08) this page would otherwise prerender at BUILD time, where
+// (1) signupsEnabled() bakes to "open" — neutering the SIGNUPS_ENABLED
+// emergency kill-switch's UI (server-side enforcement would still block, but
+// the form would keep rendering), and (2) the prerendered body would be served
+// under middleware's nonce'd response CSP (this is NOT a marketing-CSP path —
+// see isMarketingCspPath), whose strict-dynamic would block every script,
+// killing Turnstile and the form. Dynamic keeps both request-time.
+export const dynamic = "force-dynamic";
+
 // Cookies for the invite-token round-trip (mic_invite_token,
 // mic_household_invite) are written by middleware.ts when the request
 // hits `/signup?invite=...` or `/signup?household_invite=...`. Server

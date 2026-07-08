@@ -28,6 +28,8 @@ import type { CompoundEnv } from "@/lib/db/env";
 import { ledgerForUser } from "@/lib/db/ledger";
 import { normalizeMerchant } from "@/lib/merchants/normalize";
 import { resolveClientBudgetMethod } from "@/lib/budget-methods/resolve";
+import { getBudgetOwnerId } from "@/lib/budget-methods/household";
+import { getHouseholdReadScope } from "@/lib/household";
 import { dbGetCustomClientSetup } from "@/lib/budget-methods/custom/setup";
 import type { BudgetMethod, FiftyThirtyTwentyBucket } from "@/lib/budget-methods/types";
 
@@ -73,6 +75,21 @@ function chunk<T>(items: T[], size: number): T[][] {
  * internal re-resolution — outside an RSC render React.cache can't dedupe
  * it, so the resolver would otherwise re-read budget_setup +
  * coach_connections per call.
+ *
+ * Household split (Gap 2 §Method SPEND): the caller's `userId` is used for TWO
+ * distinct scopes that diverge in a household, so both are resolved INSIDE the
+ * function (callers pass a single id — the budget OWNER on the display path,
+ * the TRANSACTION owner on the sync/embedding path — and still get correct
+ * results):
+ *   • method STRUCTURE (custom snapshot, plan_ahead fixed bills) is read under
+ *     the budget OWNER (`getBudgetOwnerId`);
+ *   • per-transaction MAPPING ROWS are stamped under the transaction owner
+ *     (`resolveHouseholdTxnOwner`), so they are looked up across the whole
+ *     household member set (`getHouseholdReadScope().userIds`) — exactly how
+ *     `compute*SpendForUsers` filters them — otherwise a partner-stamped row
+ *     never matches when the owner id is passed.
+ * Solo users: owner === userId and the member set is `[userId]`, so behavior
+ * is unchanged.
  */
 export async function resolveTransactionMappings(
   env: CompoundEnv,
@@ -88,6 +105,23 @@ export async function resolveTransactionMappings(
     : await resolveClientBudgetMethod(env, userId);
   if (!method) return out;
 
+  // ownerId  → structure reads (custom snapshot, plan_ahead fixed bills).
+  // memberIds → per-transaction mapping-row lookups (rows are stamped under the
+  //   transaction owner, so a household partner's row lives under THEIR user_id,
+  //   not the budget owner's). Both helpers are KV/React-cached, so this is
+  //   effectively free on the display path (already resolved for the page's
+  //   MethodPageContext). Solo: ownerId === userId, memberIds === [userId].
+  const [ownerId, scope] = await Promise.all([
+    getBudgetOwnerId(env, userId),
+    getHouseholdReadScope(userId, env),
+  ]);
+  const memberIds = scope.userIds;
+  const memberPh = memberIds.map(() => "?").join(",");
+  // Keep total bound params under D1's ~100 limit now that the member set
+  // (≤ MAX_HOUSEHOLD_MEMBERS, defensively bounded by the scope query's LIMIT 20)
+  // shares each statement with the transaction-id list.
+  const idChunk = Math.max(1, IN_CHUNK - memberIds.length);
+
   // Default every id to "method known, not mapped" — per-method lookups
   // below overwrite the mapped ones.
   for (const id of transactionIds) {
@@ -100,7 +134,7 @@ export async function resolveTransactionMappings(
       // user's fixed bills — identical to the dashboard's day-to-day split.
       const { results: bills } = await env.DB_CORE
         .prepare("SELECT id, merchant_name FROM fixed_bills WHERE user_id = ?")
-        .bind(userId)
+        .bind(ownerId)
         .all<{ id: string; merchant_name: string }>();
       const billByMerchant = new Map<string, string>();
       for (const b of bills ?? []) {
@@ -108,6 +142,11 @@ export async function resolveTransactionMappings(
         if (norm) billByMerchant.set(norm, b.id);
       }
 
+      // Fixed bills are the OWNER's (above); the transaction rows belong to the
+      // caller `userId`, which is the transaction owner on the only path that
+      // reaches plan_ahead (sync/embedding — the display callers gate plan_ahead
+      // out). No display caller passes the owner id with a partner's txn here,
+      // so this read stays user-scoped.
       const ledger = ledgerForUser(userId, env);
       for (const ids of chunk(transactionIds, IN_CHUNK)) {
         const ph = ids.map(() => "?").join(",");
@@ -132,16 +171,16 @@ export async function resolveTransactionMappings(
     }
 
     case "zero_based": {
-      for (const ids of chunk(transactionIds, IN_CHUNK)) {
+      for (const ids of chunk(transactionIds, idChunk)) {
         const ph = ids.map(() => "?").join(",");
         const { results } = await env.DB_CORE
           .prepare(
             `SELECT m.id, m.transaction_id, m.category_id, c.name
              FROM zero_based_transaction_mappings m
              JOIN zero_based_categories c ON c.id = m.category_id
-             WHERE m.user_id = ? AND m.transaction_id IN (${ph})`,
+             WHERE m.user_id IN (${memberPh}) AND m.transaction_id IN (${ph})`,
           )
-          .bind(userId, ...ids)
+          .bind(...memberIds, ...ids)
           .all<{ id: string; transaction_id: string; category_id: string; name: string }>();
         for (const r of results ?? []) {
           out.set(r.transaction_id, { method, bucketOrCategory: r.name, methodSpecificId: r.id, bucketOrCategoryId: r.category_id });
@@ -151,15 +190,15 @@ export async function resolveTransactionMappings(
     }
 
     case "fifty_thirty_twenty": {
-      for (const ids of chunk(transactionIds, IN_CHUNK)) {
+      for (const ids of chunk(transactionIds, idChunk)) {
         const ph = ids.map(() => "?").join(",");
         const { results } = await env.DB_CORE
           .prepare(
             `SELECT id, transaction_id, bucket
              FROM fifty_thirty_twenty_mappings
-             WHERE user_id = ? AND transaction_id IN (${ph})`,
+             WHERE user_id IN (${memberPh}) AND transaction_id IN (${ph})`,
           )
-          .bind(userId, ...ids)
+          .bind(...memberIds, ...ids)
           .all<{ id: string; transaction_id: string; bucket: FiftyThirtyTwentyBucket }>();
         for (const r of results ?? []) {
           out.set(r.transaction_id, {
@@ -177,19 +216,19 @@ export async function resolveTransactionMappings(
       // Bucket names come from the client's SNAPSHOT, never the live
       // template — archived buckets still resolve so historical mappings
       // stay labelled.
-      const setup = await dbGetCustomClientSetup(env.DB_CORE, userId);
+      const setup = await dbGetCustomClientSetup(env.DB_CORE, ownerId);
       const bucketNames = new Map<string, string>(
         (setup?.snapshot.buckets ?? []).map((b) => [b.id, b.name]),
       );
-      for (const ids of chunk(transactionIds, IN_CHUNK)) {
+      for (const ids of chunk(transactionIds, idChunk)) {
         const ph = ids.map(() => "?").join(",");
         const { results } = await env.DB_CORE
           .prepare(
             `SELECT id, transaction_id, bucket_id
              FROM custom_method_mappings
-             WHERE user_id = ? AND transaction_id IN (${ph})`,
+             WHERE user_id IN (${memberPh}) AND transaction_id IN (${ph})`,
           )
-          .bind(userId, ...ids)
+          .bind(...memberIds, ...ids)
           .all<{ id: string; transaction_id: string; bucket_id: string }>();
         for (const r of results ?? []) {
           out.set(r.transaction_id, {
@@ -215,16 +254,16 @@ export async function resolveTransactionMappings(
       // Envelope names resolve through the bucket row even when soft-deleted
       // (historical mappings stay labelled — "Archived envelope" only when
       // the row is gone entirely, which never happens by contract).
-      for (const ids of chunk(transactionIds, IN_CHUNK)) {
+      for (const ids of chunk(transactionIds, idChunk)) {
         const ph = ids.map(() => "?").join(",");
         const { results } = await env.DB_CORE
           .prepare(
             `SELECT m.id, m.transaction_id, m.envelope_id, b.name
              FROM envelope_transaction_mappings m
              JOIN envelope_buckets b ON b.id = m.envelope_id
-             WHERE m.user_id = ? AND m.transaction_id IN (${ph})`,
+             WHERE m.user_id IN (${memberPh}) AND m.transaction_id IN (${ph})`,
           )
-          .bind(userId, ...ids)
+          .bind(...memberIds, ...ids)
           .all<{ id: string; transaction_id: string; envelope_id: string; name: string }>();
         for (const r of results ?? []) {
           out.set(r.transaction_id, { method, bucketOrCategory: r.name, methodSpecificId: r.id, bucketOrCategoryId: r.envelope_id });

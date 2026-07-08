@@ -8,7 +8,7 @@ import { getStaleLegalDocs } from "@/lib/legal/reaccept";
 import { verifyAccessTokenFast } from "@/lib/auth/jwt-fast";
 import { isPlatformAdmin } from "@/lib/auth/require-admin";
 import type { CompoundEnv } from "@/lib/db/env";
-import { buildCsp } from "@/lib/csp";
+import { buildCsp, buildMarketingCsp } from "@/lib/csp";
 import { timingSafeEqualStr } from "@/lib/crypto";
 import { logger } from "@/lib/log";
 
@@ -37,6 +37,35 @@ let maintenanceClearInIsolate = false;
  */
 const AUTH_PATHS = ["/auth/callback", "/auth/confirm", "/auth/mfa", "/api/auth/"];
 
+/** Static marketing zone — the app/(main) routes that carry no session data
+ *  and no user-generated content. These get the nonce-FREE marketing CSP
+ *  (lib/csp.ts buildMarketingCsp) and, critically, NO nonce on the forwarded
+ *  request header — the request-header nonce is what forces per-request
+ *  dynamic rendering, which was silently defeating the `revalidate` ISR these
+ *  pages declare and inflating TTFB on every crawler hit (2026-07-07 SEO
+ *  audit). Deliberately EXCLUDED (they keep the strong nonce CSP because they
+ *  are per-request dynamic anyway, and /c renders coach-authored bios):
+ *  /c/[slug], /r/[code], /signup (force-dynamic — signups kill-switch + the
+ *  invite-cookie flow stay request-time), and every other non-(main) surface
+ *  (/checkout, /share, auth, portal). /coaches (directory) and /thank-you ARE
+ *  in the static set: both prerender (coaches is ISR revalidate=300 with a
+ *  build-safe D1 try/catch), and a prerendered body served under a nonce'd
+ *  response CSP would have its scripts blocked — static routes MUST use the
+ *  nonce-free policy. */
+const MARKETING_EXACT = new Set([
+  "/", "/about", "/contact", "/cookies", "/delete-account", "/disclaimer",
+  "/dpa", "/for-coaches", "/newsletter", "/pricing", "/privacy", "/security",
+  "/subprocessors", "/terms", "/coaches", "/coaches/apply", "/coaches/demo",
+  "/thank-you",
+]);
+const MARKETING_PREFIXES = ["/blog", "/help", "/resources", "/compare", "/budgeting-methods"];
+function isMarketingCspPath(pathname: string): boolean {
+  return (
+    MARKETING_EXACT.has(pathname) ||
+    MARKETING_PREFIXES.some((p) => pathname === p || pathname.startsWith(`${p}/`))
+  );
+}
+
 /** Sets the CSP response header and the Reporting-Endpoints header that maps
  *  the CSP `report-to` group to our same-origin violation collector.
  *
@@ -46,9 +75,17 @@ const AUTH_PATHS = ["/auth/callback", "/auth/confirm", "/auth/mfa", "/api/auth/"
  *  `request.headers` upstream (see the top of middleware()) before the
  *  NextResponse.next({ request }) that forwards those headers to the renderer.
  *  Without the request-header copy, the response nonce and the script-tag
- *  nonces diverge and 'strict-dynamic' blocks every chunk. */
-function applyCsp(response: NextResponse, nonce: string): NextResponse {
-  response.headers.set("Content-Security-Policy", buildCsp(nonce));
+ *  nonces diverge and 'strict-dynamic' blocks every chunk.
+ *
+ *  Pass `nonce: null` for static-marketing-zone responses: they get the
+ *  nonce-free marketing CSP so the page stays statically renderable (a nonce'd
+ *  response CSP over a statically-cached body would advertise a nonce the
+ *  body's script tags don't carry, and strict-dynamic would block every chunk). */
+function applyCsp(response: NextResponse, nonce: string | null): NextResponse {
+  response.headers.set(
+    "Content-Security-Policy",
+    nonce === null ? buildMarketingCsp() : buildCsp(nonce),
+  );
   response.headers.set("Reporting-Endpoints", 'csp-endpoint="/api/csp-report"');
   return response;
 }
@@ -121,10 +158,19 @@ export async function middleware(request: NextRequest) {
   // NextResponse.next({ request }) below — guarantees every code path forwards
   // the same nonce the response will advertise. crypto.randomUUID() is
   // available on the Workers runtime; we strip dashes for a compact token.
+  //
+  // STATIC MARKETING EXCEPTION: the nonce on the REQUEST header is what forces
+  // per-request dynamic rendering (Next reads it during render). The static
+  // marketing zone (isMarketingCspPath above) skips the request-header stamp so
+  // those pages can be prerendered/ISR'd; their responses get the nonce-free
+  // marketing CSP via applyCsp(response, null) at the marketing short-circuit.
+  const isMarketingPage = isMarketingCspPath(pathname);
   const cspNonce = crypto.randomUUID().replace(/-/g, "");
-  // Forward the full CSP (with nonce) on the request so the App Router
-  // renderer extracts the nonce from the script-src directive.
-  request.headers.set("Content-Security-Policy", buildCsp(cspNonce));
+  if (!isMarketingPage) {
+    // Forward the full CSP (with nonce) on the request so the App Router
+    // renderer extracts the nonce from the script-src directive.
+    request.headers.set("Content-Security-Policy", buildCsp(cspNonce));
+  }
 
   // ── /studio production guard ────────────────────────────────────────────
   // SECURITY: /studio is the embedded Sanity Studio. Dev-only. We return
@@ -322,7 +368,10 @@ export async function middleware(request: NextRequest) {
   const isAuthArea =
     pathname === "/login" || pathname.startsWith("/auth/") || isAuthEndpoint;
   if (!isAppRoute && !isAdminRoute && !isCoachRoute && !isAuthArea) {
-    return applyCsp(NextResponse.next({ request }), cspNonce);
+    // Static marketing pages get the nonce-free CSP (null) so prerendered/ISR
+    // bodies stay valid; other public surfaces (/c, /coaches, /r, /checkout,
+    // /share, …) keep the per-request nonce policy — see isMarketingCspPath.
+    return applyCsp(NextResponse.next({ request }), isMarketingPage ? null : cspNonce);
   }
 
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;

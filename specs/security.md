@@ -82,6 +82,26 @@ hash-chained (migration 0006) and integrity-checked by `audit-integrity` cron.
 parent orphans its descendant (rule 2); an in-place edit fails recomputation
 (rule 1). Either trips the daily cron as a SEV-1 tamper signal.
 
+**Chain-coverage boundary (documented 2026-07-08).** The canonical hash payload
+(`canonicalRowPayload`, identical in `lib/audit.ts` + `lib/audit-core.ts`)
+covers `id, user_id, action, resource_type, resource_id, success, metadata,
+created_at`. `ip_address` and `user_agent` are stored but deliberately NOT
+chain-covered — treat them as best-effort request context, never as
+tamper-evident forensic attribution (an insider with `compound-audit` write
+access could rewrite them without tripping the verifier). This is a conscious
+trade-off: widening the payload now would need a versioned hash scheme (a
+retroactive add breaks every historical `row_hash` and fires the SEV-1 alert).
+If versioning is ever introduced, cover these two fields in the new scheme.
+
+**Integrity-cron coverage (2026-07-08).** The daily check walks the ENTIRE
+90-day hot window via `(created_at, id)` keyset pagination (previously: only
+the oldest 10k rows, leaving recent rows unverified at any real volume),
+bounded by a per-run `MAX_ROWS` ceiling (50k). If the window ever exceeds the
+ceiling, it verifies the oldest `MAX_ROWS` and fires a distinct
+`[SECURITY] audit-log integrity scan INCOMPLETE` admin alert
+(`windowComplete:false`) so silent truncation of the tamper-detection window
+is impossible — raise `MAX_ROWS` when that alert appears.
+
 **External anchoring (whole-DB-rewrite defense).** The in-DB chain alone cannot
 catch a rewrite of the ENTIRE table — a wholesale rewrite re-chains consistently
 and would re-verify clean. So the integrity cron also pins the chain HEAD outside
@@ -125,19 +145,45 @@ Strict-Transport-Security, X-Content-Type-Options, X-Frame-Options,
 Content-Security-Policy (violations → `/api/csp-report`), Referrer-Policy,
 Permissions-Policy.
 
-**CSP `script-src` trust model (MUST NOT regress).** `script-src` is
-`'nonce-<per-request>' 'strict-dynamic' 'unsafe-eval' <host-fallback>` — built
-in [lib/csp.ts](../lib/csp.ts), applied per request in
-[middleware.ts](../middleware.ts). The **per-request nonce is the trust root**:
-middleware generates one nonce, sets the CSP carrying it on BOTH `request.headers`
-(so Next.js stamps `nonce="…"` onto every framework `<script>`, static *and*
-dynamic) and the response header. `'unsafe-inline'` is intentionally absent.
-`experimental.sri` (next.config.ts) is belt-and-suspenders only — it emits
-`integrity=` on STATIC output, so it cannot be the sole trust root for the
-dynamically-rendered `/app/*` surface. A prior "no-nonce, SRI-only" variant
-(taken to unlock PPR) blocked every chunk on `/app/*` in prod; PPR is off
-(`cacheComponents:false`) so the nonce stays. **Do not remove the nonce while
-any `/app/*` route renders dynamically.**
+**CSP `script-src` trust model (MUST NOT regress) — two tiers since 2026-07-07.**
+Both built in [lib/csp.ts](../lib/csp.ts), applied per request in
+[middleware.ts](../middleware.ts):
+
+- **Portal/auth/UGC tier (`buildCsp(nonce)`)** — everything except the static
+  marketing zone: `/app`, `/coach`, `/admin`, `/auth`, `/login`, `/signup`,
+  `/checkout`, `/share`, and the public surfaces that render coach-authored
+  free-form content or must stay request-time (`/c/[slug]` coach bios,
+  `/r/[code]`, `/signup` — force-dynamic so the SIGNUPS_ENABLED kill-switch
+  UI and Turnstile stay request-time).
+  `script-src` is `'nonce-<per-request>' 'strict-dynamic' 'unsafe-eval'
+  <host-fallback>`. The **per-request nonce is the trust root**: middleware
+  generates one nonce, sets the CSP carrying it on BOTH `request.headers`
+  (so Next.js stamps `nonce="…"` onto every framework `<script>`) and the
+  response header. `'unsafe-inline'` is intentionally absent.
+  `experimental.sri` (next.config.ts) is belt-and-suspenders only — it emits
+  `integrity=` on STATIC output, so it cannot be the sole trust root for the
+  dynamically-rendered `/app/*` surface. A prior "no-nonce, SRI-only" variant
+  (taken to unlock PPR) blocked every chunk on `/app/*` in prod; PPR is off
+  (`cacheComponents:false`) so the nonce stays. **Do not remove the nonce
+  while any `/app/*` route renders dynamically.**
+- **Static marketing tier (`buildMarketingCsp()`)** — the `app/(main)` routes
+  with no session data and no user-generated content (`isMarketingCspPath` in
+  middleware.ts: home, pricing, compare, blog, help, resources,
+  budgeting-methods, legal, …). These get NO nonce on the forwarded request
+  header — the request-header nonce is what forced every page into
+  per-request dynamic rendering, defeating marketing ISR and inflating
+  crawler TTFB (2026-07-07 SEO audit). `script-src` is `'self'
+  'unsafe-inline' 'unsafe-eval' <host-allowlist>` (no `strict-dynamic` —
+  browsers ignore `'unsafe-inline'` when a nonce/hash/strict-dynamic is
+  present). This is a deliberately weaker policy accepted ONLY because these
+  pages render no session data and no free-form UGC; **never add a
+  UGC-rendering or session-reading route to `isMarketingCspPath`** —
+  `/c/[slug]` and `/r/[code]` stay on the nonce tier by design (per-request
+  dynamic anyway, so the strong policy costs them nothing). The inverse
+  invariant is just as hard: **any route that can serve a PRERENDERED body
+  MUST be on the marketing tier** (`/coaches` ISR directory, `/thank-you`) —
+  a nonce'd response CSP over a cached static body blocks every script on
+  the page. All non-script directives are identical across tiers.
 
 ## Health check
 

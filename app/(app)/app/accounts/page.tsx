@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { getRequestUser } from "@/lib/auth/request-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { ledgerForUser } from "@/lib/db/ledger";
-import { decryptAccountMask, decryptHomeValueAddress } from "@/lib/encryption";
+import { decryptAccountMask, decryptHomeValueAddress, isEncrypted } from "@/lib/encryption";
 import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import AccountsManager from "./AccountsManager";
 import PageShell from "@/components/app/PageShell";
@@ -208,10 +208,16 @@ export default async function AccountsPage() {
   }
 
   // Decrypt a property's stored address; a malformed/foreign-keyed row must
-  // never 500 the whole accounts page, so fall back to null.
+  // never 500 the whole accounts page, so fall back to null. decrypt() does
+  // NOT throw for the home_value_address domain — on failure it returns the
+  // stored ciphertext — so the isEncrypted check (not the try/catch) is what
+  // hides a failed decrypt instead of leaking `enc:v1:…` into the UI.
   const safeAddress = (enc: string | null): string | null => {
     if (!enc) return null;
-    try { return decryptHomeValueAddress(enc); } catch { return null; }
+    try {
+      const addr = decryptHomeValueAddress(enc);
+      return isEncrypted(addr) ? null : addr;
+    } catch { return null; }
   };
 
   const list = accounts.map((a) => ({

@@ -86,6 +86,24 @@ CREATE TABLE IF NOT EXISTS profiles (
   -- AI processing opt-out (migration 0090; Privacy Policy §9). When 1, every
   -- AI surface serves its deterministic fallback (lib/ai/opt-out.ts).
   ai_opt_out              INTEGER NOT NULL DEFAULT 0,
+  -- Preferred IANA timezone (migration 0044) — TimezoneSync persists the
+  -- browser zone; month/day boundaries compute in local time downstream.
+  preferred_timezone      TEXT,
+  -- Existing-user budget-method migration (migration 0089): when the
+  -- /app/welcome-back interstitial was first shown (NULL = never), plus a 1
+  -- flag marking a setup completed via the migration path (analytics only).
+  setup_prompted_at         TEXT,
+  setup_completed_migration INTEGER NOT NULL DEFAULT 0,
+  -- Cancellation/reactivation bookkeeping (migration 0092). last_active_method
+  -- is the method snapshot taken at cancellation so /app/reactivate can render
+  -- "your X setup is saved" without scanning budget_setup rows.
+  last_active_method      TEXT,
+  reactivated_at          TEXT,
+  reactivation_count      INTEGER NOT NULL DEFAULT 0,
+  -- Paddle customer ref stamped at checkout (migration 0108) so the
+  -- subscription.created webhook can correlate the first checkout back to a
+  -- user before any subscriptions row exists.
+  billing_customer_ref    TEXT,
   created_at              TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   updated_at              TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
@@ -97,6 +115,14 @@ CREATE INDEX IF NOT EXISTS idx_profiles_deletion     ON profiles(deletion_schedu
   WHERE deletion_scheduled_at IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_profiles_household    ON profiles(household_id)
   WHERE household_id IS NOT NULL;
+-- Correlation anchor for the Paddle trial flow (migration 0108).
+CREATE INDEX IF NOT EXISTS idx_profiles_billing_customer_ref
+  ON profiles (billing_customer_ref)
+  WHERE billing_customer_ref IS NOT NULL;
+-- Case-insensitive email lookup (migration 0123) — auth/coach lookups query
+-- LOWER(email) = ?; this expression index makes that a seek, not a scan.
+CREATE INDEX IF NOT EXISTS idx_profiles_email_lower
+  ON profiles(LOWER(email));
 
 -- ── user_hint_dismissals ────────────────────────────────────────────────────
 -- One-time "Got it" dismissals for the <ProactiveHint> component
@@ -159,11 +185,20 @@ CREATE TABLE IF NOT EXISTS subscriptions (
   -- so the UI shows "Cancels on <date>" instead of "Renews <date>".
   cancel_at_period_end   INTEGER NOT NULL DEFAULT 0,
   cancel_at              TEXT,
+  -- Entitlement-loss stamp (migration 0103): set once on the transition into a
+  -- non-app-granting state (cancelled/past_due/paused), cleared on recovery.
+  -- The entitlement reaper reads this to time Plaid revocation after grace.
+  entitlement_lost_at    TEXT,
   created_at             TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   updated_at             TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 CREATE INDEX IF NOT EXISTS idx_subscriptions_status    ON subscriptions(status);
 CREATE INDEX IF NOT EXISTS idx_subscriptions_billing_c ON subscriptions(billing_customer_ref);
+-- Partial index: the entitlement reaper scans only non-granting rows that
+-- carry a stamp (migration 0103).
+CREATE INDEX IF NOT EXISTS idx_subscriptions_entitlement_lost_at
+  ON subscriptions (entitlement_lost_at)
+  WHERE entitlement_lost_at IS NOT NULL;
 
 -- ── coach_profiles ──────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS coach_profiles (
@@ -196,6 +231,22 @@ CREATE TABLE IF NOT EXISTS coach_profiles (
   practice_description        TEXT,  -- "How do you currently help people with money?" ≥20 chars
   admin_review_note           TEXT,  -- note written by admin on approve/reject
   submitted_at                TEXT,  -- when application was submitted (≠ created_at)
+  -- Directory + landing-page fields (migrations 0017 booking_url/avatar_r2_key/
+  -- short_bio; 0029 public_slug backs /c/<slug>).
+  booking_url                 TEXT,
+  avatar_r2_key               TEXT,
+  short_bio                   TEXT,
+  public_slug                 TEXT,
+  -- Pro-tier white-label branding (migration 0033; brand_color added then
+  -- dropped in 0081). Logo + tagline only.
+  brand_logo_r2_key           TEXT,
+  brand_tagline               TEXT,    -- ≤80 chars
+  -- Application methodology preference (migration 0091; NULL = unanswered).
+  -- CHECK widened to the full six-method list by the 0095 table rebuild.
+  preferred_budget_method     TEXT
+                                CHECK (preferred_budget_method IN ('plan_ahead','zero_based','fifty_thirty_twenty','custom','pay_yourself_first','envelope')),
+  preferred_allow_client_choice INTEGER
+                                CHECK (preferred_allow_client_choice IN (0,1)),
   created_at            TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   updated_at            TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
@@ -205,6 +256,11 @@ CREATE INDEX IF NOT EXISTS idx_coach_profiles_accepting ON coach_profiles(is_acc
 CREATE INDEX IF NOT EXISTS idx_coach_profiles_pending_submitted
   ON coach_profiles(submitted_at)
   WHERE application_status = 'pending';
+-- Partial unique slug — only enforce uniqueness on non-NULL slugs (migration
+-- 0029; index re-created by the 0095 coach_profiles rebuild).
+CREATE UNIQUE INDEX IF NOT EXISTS coach_profiles_public_slug_unique
+  ON coach_profiles (public_slug)
+  WHERE public_slug IS NOT NULL;
 
 -- ── coach_subscriptions ─────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS coach_subscriptions (
@@ -229,6 +285,10 @@ CREATE TABLE IF NOT EXISTS coach_subscriptions (
   updated_at                  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 CREATE INDEX IF NOT EXISTS idx_coach_subs_status ON coach_subscriptions(status);
+-- Looked up on every Paddle coach subscription.created webhook (migration 0111).
+CREATE INDEX IF NOT EXISTS idx_coach_subs_billing_c
+  ON coach_subscriptions(billing_customer_ref)
+  WHERE billing_customer_ref IS NOT NULL;
 
 -- ── sponsored_seats (migration 0100) ────────────────────────────────────────
 -- Coach-sponsored client seats: while a row is 'active' and the sponsoring
@@ -264,6 +324,16 @@ CREATE TABLE IF NOT EXISTS coach_connections (
   invited_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   accepted_at TEXT,
   removed_at  TEXT,
+  -- Per-client budget-method override set by the coach / stamped at invite
+  -- redemption (migration 0084; NULL = no override — see resolve.ts).
+  budget_method TEXT,
+  -- "Method changed — review recommended" flag for the coach dashboard
+  -- (migration 0088), cleared when the coach dismisses it.
+  method_changed_at       TEXT,
+  method_changed_reviewed INTEGER NOT NULL DEFAULT 0,
+  -- Client cancellation soft-pauses the connection (migration 0092); cleared
+  -- on reactivation.
+  inactive_at TEXT,
   created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   updated_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
@@ -307,6 +377,16 @@ CREATE TABLE IF NOT EXISTS accounts (
   plaid_account_id         TEXT,
   plaid_item_id            TEXT,
   balance_updated_at       TEXT,
+  -- NOTE: migration 0106 adds six home_value_* columns (+ the
+  -- idx_accounts_home_value_autosync partial index) to this table. They are
+  -- deliberately NOT folded into this CREATE TABLE: migration 0082 rebuilds
+  -- accounts with `INSERT INTO accounts_new SELECT * FROM accounts` into a
+  -- 16-column table, so a post-0106 (22-column) accounts snapshot here would
+  -- break replaying 0082 (the run-migrations DR path AND the migrations-apply
+  -- harness). The run-migrations recreate produces the full 22-column accounts
+  -- correctly (0082 rebuild → 0106 ALTER); only a mark-applied-without-running
+  -- (`migrate:seed`) recreate would lack them. Do not add them until 0082's
+  -- SELECT * is made column-explicit.
   created_at               TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   updated_at               TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
@@ -343,6 +423,8 @@ CREATE TABLE IF NOT EXISTS categories (
   -- CONTRACT: a row with flow_role IN ('saving','investing','debt_paydown')
   -- that is an internal move MUST also be kind='transfer' (see migration 0060).
   flow_role   TEXT,
+  -- Household sharing (migration 0051). NULL = owned by user_id alone.
+  household_id TEXT,
   created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 CREATE INDEX IF NOT EXISTS idx_categories_user_id   ON categories(user_id, sort_order);
@@ -354,6 +436,8 @@ CREATE INDEX IF NOT EXISTS idx_categories_kind
   ON categories(user_id, kind) WHERE kind != 'expense';
 CREATE INDEX IF NOT EXISTS idx_categories_flow_role
   ON categories(user_id, flow_role) WHERE flow_role IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_categories_household
+  ON categories (household_id) WHERE household_id IS NOT NULL;
 
 -- ── budgets ─────────────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS budgets (
@@ -364,11 +448,14 @@ CREATE TABLE IF NOT EXISTS budgets (
   amount_cents    INTEGER NOT NULL,
   rollover        INTEGER NOT NULL DEFAULT 0,
   rollover_cents  INTEGER NOT NULL DEFAULT 0,
+  -- Household sharing (migration 0010). NULL = owned by user_id alone.
+  household_id    TEXT,
   created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   updated_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   UNIQUE (user_id, category_id, month)
 );
 CREATE INDEX IF NOT EXISTS idx_budgets_user_month ON budgets(user_id, month DESC);
+CREATE INDEX IF NOT EXISTS budgets_household_id_idx ON budgets (household_id);
 
 -- ── goals ───────────────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS goals (
@@ -383,10 +470,21 @@ CREATE TABLE IF NOT EXISTS goals (
   target_date          TEXT,
   status               TEXT NOT NULL DEFAULT 'active'
                          CHECK (status IN ('active','completed','paused')),
+  -- Household sharing (migration 0010). NULL = owned by user_id alone.
+  household_id         TEXT,
+  -- Visual + family-share fields (migration 0017).
+  emoji                TEXT,
+  color                TEXT NOT NULL DEFAULT '#10B981',
+  is_family_visible    INTEGER NOT NULL DEFAULT 0,
+  archived_at          TEXT,
+  -- Snapshot of a linked account's balance at link time (migration 0024;
+  -- NULL = not account-linked). Progress = max(0, current_balance − this).
+  starting_balance_cents INTEGER,
   created_at           TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   updated_at           TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 CREATE INDEX IF NOT EXISTS idx_goals_user_status ON goals(user_id, status);
+CREATE INDEX IF NOT EXISTS goals_household_id_idx ON goals (household_id);
 
 -- ── budget_reallocations ────────────────────────────────────────────────────
 -- Audit log of inter-category fund moves ("cover from another category").
@@ -428,10 +526,13 @@ CREATE TABLE IF NOT EXISTS debts (
   starting_balance_cents INTEGER,                    -- migration 0053; snapshot of linked account balance at link time (NULL = not linked)
   treatment              TEXT                         -- migration 0074; user/coach override for Freedom classification (NULL/'auto' = type+APR, 'payoff' = force toxic, 'strategic' = force productive)
                            CHECK (treatment IN ('auto','payoff','strategic')),
+  -- Household sharing (migration 0010). NULL = owned by user_id alone.
+  household_id           TEXT,
   created_at             TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   updated_at             TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 CREATE INDEX IF NOT EXISTS idx_debts_user_id ON debts(user_id);
+CREATE INDEX IF NOT EXISTS debts_household_id_idx ON debts (household_id);
 
 -- ── debt_payments ─────────────────────────────────────────────────────────
 -- Manual payment ledger for debts NOT linked to an account (migration 0053).
@@ -720,6 +821,9 @@ CREATE TABLE IF NOT EXISTS household_invitations (
   expires_at    TEXT NOT NULL,
   accepted_at   TEXT,
   accepted_by   TEXT REFERENCES profiles(id) ON DELETE SET NULL,
+  -- One-shot dedup marker for the 48h-before-expiry reminder (migration 0118);
+  -- NULL = no reminder sent yet.
+  reminder_sent_at TEXT,
   created_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 CREATE INDEX IF NOT EXISTS idx_household_inv_household ON household_invitations(household_id, created_at DESC);
@@ -787,6 +891,10 @@ CREATE TABLE IF NOT EXISTS notification_preferences (
     CHECK (budget_alert_threshold_pct BETWEEN 50 AND 100),
   -- Added by migration 0101 (opt-out model: 1 = subscribed).
   weekly_digest_enabled INTEGER NOT NULL DEFAULT 1,         -- bell/push: Sunday money-story digest
+  -- Added by migration 0110 (opt-out model: 1 = subscribed).
+  daily_summary_enabled INTEGER NOT NULL DEFAULT 1,         -- daily "safe to spend" push
+  -- Added by migration 0120 (opt-out model: 1 = subscribed).
+  milestones_enabled INTEGER NOT NULL DEFAULT 1,            -- goal/debt/net-worth celebration bell + push
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
@@ -936,6 +1044,9 @@ CREATE TABLE IF NOT EXISTS zero_based_transaction_mappings (
   created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_zb_mappings_user_txn ON zero_based_transaction_mappings(user_id, transaction_id);
+-- Bucket drilldown by category (migration 0111).
+CREATE INDEX IF NOT EXISTS idx_zb_mappings_user_category
+  ON zero_based_transaction_mappings(user_id, category_id);
 
 -- Envelope method tables (migration 0095, Sprint 7). Envelope = zero-based
 -- plus CARRY: monthly funding per envelope, unspent OR overspent (strict —
@@ -1065,26 +1176,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_bucket_target_link_active
 CREATE INDEX IF NOT EXISTS idx_bucket_target_link_target
   ON method_bucket_target_links (target_kind, target_id);
 
--- ── coach_connections: per-client budget-method override ──────────────────
--- Applied via src/db/migrations/0084_coach_methodology_settings.sql.
--- ALTER TABLE coach_connections ADD COLUMN budget_method TEXT;
-
--- ── cancellation/reactivation flow (migration 0092) ───────────────────────
--- profiles: method snapshot at cancellation + reactivation bookkeeping.
--- ALTER TABLE profiles ADD COLUMN last_active_method TEXT;
--- ALTER TABLE profiles ADD COLUMN reactivated_at TEXT;
--- ALTER TABLE profiles ADD COLUMN reactivation_count INTEGER NOT NULL DEFAULT 0;
--- coach_connections: client cancellation soft-pauses the connection
--- (cleared on reactivation; coach dashboard shows "Subscription ended").
--- ALTER TABLE coach_connections ADD COLUMN inactive_at TEXT;
-
--- ── goals: extend with visual + family-share fields ───────────────────────
--- These columns are applied via src/db/migrations/0017_goals_visual_family_coach_extras.sql.
--- Listed here so the file describes the live schema for reference.
--- ALTER TABLE goals ADD COLUMN emoji TEXT;
--- ALTER TABLE goals ADD COLUMN color TEXT NOT NULL DEFAULT '#10B981';
--- ALTER TABLE goals ADD COLUMN is_family_visible INTEGER NOT NULL DEFAULT 0;
--- ALTER TABLE goals ADD COLUMN archived_at TEXT;
+-- (The coach_connections method-override / cancellation columns, the profiles
+-- reactivation columns, and the goals visual/family-share columns that were
+-- previously documented here as commented-out ALTERs are now folded directly
+-- into their CREATE TABLE statements above, each with its migration provenance.)
 
 -- ── savings_goal_contributions ────────────────────────────────────────────
 -- Per-deposit ledger for goals, independent of Plaid transactions so users
@@ -1097,8 +1192,11 @@ CREATE TABLE IF NOT EXISTS savings_goal_contributions (
   note            TEXT,
   source_transaction_id TEXT,   -- migration 0057; plaid_transaction_id of the auto-applied source txn (idempotency)
   applied_via     TEXT,         -- migration 0099; NULL = manual/merchant-link row, 'bucket_link' = bucket→target auto-apply (only these are reversible)
+  -- Household sharing (migration 0010). NULL = owned by user_id alone.
+  household_id    TEXT,
   contributed_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
+CREATE INDEX IF NOT EXISTS savings_goal_contributions_household_id_idx ON savings_goal_contributions (household_id);
 CREATE INDEX IF NOT EXISTS idx_goal_contributions_goal
   ON savings_goal_contributions(goal_id, contributed_at DESC);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_goal_contrib_source
@@ -1106,35 +1204,12 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_goal_contrib_source
 CREATE INDEX IF NOT EXISTS idx_goal_contributions_user
   ON savings_goal_contributions(user_id, contributed_at DESC);
 
--- ── coach_profiles: directory fields ──────────────────────────────────────
--- Applied via src/db/migrations/0017_goals_visual_family_coach_extras.sql.
--- ALTER TABLE coach_profiles ADD COLUMN booking_url TEXT;
--- ALTER TABLE coach_profiles ADD COLUMN avatar_r2_key TEXT;
--- ALTER TABLE coach_profiles ADD COLUMN short_bio TEXT;
-
--- ── coach_profiles: public slug for /c/<slug> landing pages ──────────────
--- Applied via src/db/migrations/0029_coach_slug.sql.
--- ALTER TABLE coach_profiles ADD COLUMN public_slug TEXT;
--- CREATE UNIQUE INDEX coach_profiles_public_slug_unique
---   ON coach_profiles (public_slug) WHERE public_slug IS NOT NULL;
-
--- ── coach_profiles: Pro-tier white-label branding ──────────────────────────
--- Applied via src/db/migrations/0033_coach_branding.sql.
--- ALTER TABLE coach_profiles ADD COLUMN brand_logo_r2_key TEXT;
--- ALTER TABLE coach_profiles ADD COLUMN brand_tagline     TEXT;    -- ≤80 chars
--- brand_color was added in 0033 and dropped in 0081 (it repainted a connected
--- client's whole portal off-brand — too much blast radius). Logo + tagline only.
-
--- ── coach_profiles: application methodology preference ─────────────────────
--- Applied via src/db/migrations/0091_coach_onboarding.sql. Optional answers on
--- /coaches/apply; NULL = "Not sure yet" / unanswered. On approval they seed
--- coach_settings (fallback plan_ahead / 0; 'custom' also falls back to
--- plan_ahead until the coach publishes a template).
--- ALTER TABLE coach_profiles ADD COLUMN preferred_budget_method TEXT
---   CHECK (preferred_budget_method IN ('plan_ahead','zero_based','fifty_thirty_twenty','custom'));
--- (CHECK widened to the six-method list by the 0095 table rebuild.)
--- ALTER TABLE coach_profiles ADD COLUMN preferred_allow_client_choice INTEGER
---   CHECK (preferred_allow_client_choice IN (0,1));
+-- (The coach_profiles directory/branding/methodology columns — booking_url,
+-- avatar_r2_key, short_bio, public_slug, brand_logo_r2_key, brand_tagline,
+-- preferred_budget_method, preferred_allow_client_choice — that were
+-- previously documented here as commented-out ALTERs are now folded directly
+-- into the coach_profiles CREATE TABLE above, each with its migration
+-- provenance. brand_color was added in 0033 and dropped in 0081.)
 
 -- ── coach_onboarding_progress ───────────────────────────────────────────────
 -- Migration 0091. One row per approved coach: the post-approval first-run
@@ -1194,3 +1269,380 @@ CREATE INDEX IF NOT EXISTS idx_active_sessions_stale
 CREATE INDEX IF NOT EXISTS idx_active_sessions_sid
   ON active_sessions(supabase_sid)
   WHERE supabase_sid IS NOT NULL;
+
+-- ════════════════════════════════════════════════════════════════════════════
+-- Tables backfilled from migrations (schema-vs-migrations drift reconciliation).
+-- These were created by numbered migrations after the initial base schema and
+-- had not been folded back into this file, breaking the DR/bootstrap recreate
+-- path (specs/database-and-migrations.md; docs/runbook.md). Each carries its
+-- migration provenance. Ordered so FK-referenced tables precede their children.
+-- ════════════════════════════════════════════════════════════════════════════
+
+-- ── tax_inputs (migration 0014) ─────────────────────────────────────────────
+-- Year-end deduction estimator inputs, one row per (user, tax_year).
+CREATE TABLE IF NOT EXISTS tax_inputs (
+  user_id                          TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  tax_year                         INTEGER NOT NULL,
+  filing_status                    TEXT
+                                     CHECK (filing_status IN ('single','mfj','mfs','hoh','qss')),
+  agi_cents                        INTEGER,
+  mortgage_interest_1098_cents     INTEGER,
+  student_loan_interest_1098e_cents INTEGER,
+  schedule_c_gross_cents           INTEGER,
+  quarterly_paid_cents             INTEGER,
+  charitable_extra_cents           INTEGER,
+  notes                            TEXT,
+  updated_at                       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  PRIMARY KEY (user_id, tax_year)
+);
+
+-- ── recurring_overrides (migration 0011; extended by 0012/0018/0034/0036) ────
+-- Per-scope include/exclude overrides + frequency/amount hints for the
+-- recurring-bill detector (lib/recurring.ts). Household-scoped via
+-- COALESCE(household_id, user_id).
+CREATE TABLE IF NOT EXISTS recurring_overrides (
+  id                    TEXT PRIMARY KEY,
+  user_id               TEXT NOT NULL,
+  household_id          TEXT,
+  merchant_key          TEXT NOT NULL,
+  kind                  TEXT NOT NULL CHECK (kind IN ('exclude', 'force_include')),
+  frequency_months      INTEGER,   -- migration 0012
+  frequency_days        INTEGER,   -- migration 0018_recurring_frequency_days
+  expected_amount_cents INTEGER,   -- migration 0034
+  amount_tolerance_pct  INTEGER,   -- migration 0034
+  stale_snoozed_until   TEXT,      -- migration 0036
+  created_at            TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS recurring_overrides_scope_merchant_idx
+  ON recurring_overrides (COALESCE(household_id, user_id), merchant_key);
+CREATE INDEX IF NOT EXISTS recurring_overrides_user_idx
+  ON recurring_overrides (user_id);
+CREATE INDEX IF NOT EXISTS recurring_overrides_household_idx
+  ON recurring_overrides (household_id);
+
+-- ── category_targets (migration 0059) ───────────────────────────────────────
+-- A standing savings target attached to a budget CATEGORY (sinking fund).
+-- Household-scoped: one target per (scope, category).
+CREATE TABLE IF NOT EXISTS category_targets (
+  id            TEXT PRIMARY KEY,
+  user_id       TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  household_id  TEXT,
+  category_id   TEXT NOT NULL,
+  target_cents  INTEGER NOT NULL,
+  target_date   TEXT,                              -- YYYY-MM-DD, NULL = open-ended
+  note          TEXT,
+  created_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_category_targets_scope_cat
+  ON category_targets (COALESCE(household_id, user_id), category_id);
+
+-- ── planned_cashflow_events (migration 0035) ────────────────────────────────
+-- One-off / monthly planned expenses + income for the cashflow forecast.
+CREATE TABLE IF NOT EXISTS planned_cashflow_events (
+  id            TEXT PRIMARY KEY,
+  user_id       TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  household_id  TEXT,
+  kind          TEXT NOT NULL CHECK (kind IN ('expense','income')),
+  label         TEXT NOT NULL,
+  amount_cents  INTEGER NOT NULL CHECK (amount_cents > 0),
+  occurs_on     TEXT NOT NULL,                          -- YYYY-MM-DD
+  recurrence    TEXT NOT NULL DEFAULT 'none'
+                  CHECK (recurrence IN ('none','monthly')),
+  note          TEXT,
+  created_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS idx_planned_events_user_date
+  ON planned_cashflow_events(user_id, occurs_on);
+CREATE INDEX IF NOT EXISTS idx_planned_events_household_date
+  ON planned_cashflow_events(household_id, occurs_on)
+  WHERE household_id IS NOT NULL;
+
+-- ── device_tokens (migration 0018_device_tokens) ────────────────────────────
+-- Native (FCM) push tokens, one row per (user, platform, token).
+CREATE TABLE IF NOT EXISTS device_tokens (
+  id            TEXT PRIMARY KEY,
+  user_id       TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  platform      TEXT NOT NULL CHECK (platform IN ('ios', 'android')),
+  token         TEXT NOT NULL,
+  app_version   TEXT,
+  created_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  last_seen_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS idx_device_tokens_user
+  ON device_tokens(user_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_device_tokens_unique
+  ON device_tokens(user_id, platform, token);
+
+-- ── dismissed_default_rules (migration 0075) ────────────────────────────────
+-- Per-user dismissals of suggested default categorization rules.
+CREATE TABLE IF NOT EXISTS dismissed_default_rules (
+  user_id    TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  pattern    TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  PRIMARY KEY (user_id, pattern)
+);
+
+-- ── budget_method_history (migration 0088) ──────────────────────────────────
+-- Append-only log of budget-method changes (support + analytics + restore).
+CREATE TABLE IF NOT EXISTS budget_method_history (
+  id              TEXT PRIMARY KEY,
+  user_id         TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  from_method     TEXT,                -- NULL on first setup and on restores
+  to_method       TEXT NOT NULL,
+  changed_by      TEXT NOT NULL CHECK (changed_by IN ('user','coach')),
+  budget_setup_id TEXT,                -- the setup row archived by this change (NULL if none)
+  created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS idx_method_history_user
+  ON budget_method_history(user_id, created_at);
+
+-- ── 50/30/20 method tables (migration 0086) ─────────────────────────────────
+CREATE TABLE IF NOT EXISTS fifty_thirty_twenty_categories (
+  id          TEXT PRIMARY KEY,
+  user_id     TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  bucket      TEXT NOT NULL CHECK (bucket IN ('needs','wants','savings')),
+  name        TEXT NOT NULL,
+  sort_order  INTEGER NOT NULL DEFAULT 0,
+  created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS idx_5320_categories_user   ON fifty_thirty_twenty_categories(user_id);
+CREATE INDEX IF NOT EXISTS idx_5320_categories_bucket ON fifty_thirty_twenty_categories(user_id, bucket);
+
+CREATE TABLE IF NOT EXISTS fifty_thirty_twenty_mappings (
+  id              TEXT PRIMARY KEY,
+  user_id         TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  transaction_id  TEXT NOT NULL,   -- transactions.id in the ledger DB (app-enforced)
+  bucket          TEXT NOT NULL CHECK (bucket IN ('needs','wants','savings')),
+  category_id     TEXT REFERENCES fifty_thirty_twenty_categories(id) ON DELETE SET NULL,
+  source          TEXT NOT NULL CHECK (source IN ('manual','ai','rule')),
+  created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_5320_mappings_user_txn ON fifty_thirty_twenty_mappings(user_id, transaction_id);
+-- Bucket drilldown by bucket (migration 0111).
+CREATE INDEX IF NOT EXISTS idx_5320_mappings_user_bucket
+  ON fifty_thirty_twenty_mappings(user_id, bucket);
+
+-- ── custom method tables (migration 0087) ───────────────────────────────────
+CREATE TABLE IF NOT EXISTS custom_method_templates (
+  id          TEXT PRIMARY KEY,
+  coach_id    TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  name        TEXT NOT NULL,
+  description TEXT,
+  is_active   INTEGER NOT NULL DEFAULT 1,
+  created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_custom_template_active_per_coach
+  ON custom_method_templates(coach_id) WHERE is_active = 1;
+
+CREATE TABLE IF NOT EXISTS custom_method_buckets (
+  id                   TEXT PRIMARY KEY,
+  template_id          TEXT NOT NULL REFERENCES custom_method_templates(id) ON DELETE CASCADE,
+  name                 TEXT NOT NULL,
+  description          TEXT,
+  target_type          TEXT NOT NULL CHECK (target_type IN ('fixed_amount','percentage','untargeted')),
+  target_value         INTEGER,       -- cents (fixed), integer % (percentage), NULL (untargeted)
+  example_transactions TEXT,          -- JSON array of example strings — AI mapper hints
+  color_ramp           TEXT NOT NULL, -- design-system ramp key
+  sort_order           INTEGER NOT NULL DEFAULT 0,
+  is_archived          INTEGER NOT NULL DEFAULT 0,   -- soft delete (buckets with mappings archive)
+  created_at           TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at           TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS idx_custom_buckets_template
+  ON custom_method_buckets(template_id, sort_order);
+
+CREATE TABLE IF NOT EXISTS custom_method_client_setup (
+  id                TEXT PRIMARY KEY,
+  user_id           TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  template_id       TEXT NOT NULL REFERENCES custom_method_templates(id),
+  template_snapshot TEXT NOT NULL,   -- JSON copy of template + buckets at setup time
+  created_at        TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at        TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_custom_setup_user
+  ON custom_method_client_setup(user_id);
+
+CREATE TABLE IF NOT EXISTS custom_method_bucket_targets (
+  id                 TEXT PRIMARY KEY,
+  user_id            TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  bucket_id          TEXT NOT NULL,  -- bucket id from the client's template_snapshot (app-enforced)
+  target_value_cents INTEGER NOT NULL,
+  created_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_custom_targets_user_bucket
+  ON custom_method_bucket_targets(user_id, bucket_id);
+
+CREATE TABLE IF NOT EXISTS custom_method_mappings (
+  id             TEXT PRIMARY KEY,
+  user_id        TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  transaction_id TEXT NOT NULL,   -- transactions.id in the ledger DB (app-enforced)
+  bucket_id      TEXT NOT NULL,   -- bucket id from the client's template_snapshot (app-enforced)
+  source         TEXT NOT NULL CHECK (source IN ('manual','ai','rule','override-recat')),
+  confidence     REAL,
+  created_at     TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_custom_mappings_user_txn
+  ON custom_method_mappings(user_id, transaction_id);
+-- Bucket drilldown by bucket (migration 0111).
+CREATE INDEX IF NOT EXISTS idx_custom_mappings_user_bucket
+  ON custom_method_mappings(user_id, bucket_id);
+
+-- ── pyf_flagged_transactions (migration 0093) ───────────────────────────────
+-- Pay-Yourself-First "not yet recorded as a savings transfer" flags.
+CREATE TABLE IF NOT EXISTS pyf_flagged_transactions (
+  id              TEXT PRIMARY KEY,
+  user_id         TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  transaction_id  TEXT NOT NULL,   -- transactions.id in the ledger DB (app-enforced)
+  flagged_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  reviewed_at     TEXT,            -- NULL = open
+  reviewed_by     TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_pyf_flags_user_txn ON pyf_flagged_transactions(user_id, transaction_id);
+CREATE INDEX IF NOT EXISTS idx_pyf_flags_user_open ON pyf_flagged_transactions(user_id, reviewed_at);
+
+-- ── merchant_automap_overrides (migration 0105) ─────────────────────────────
+-- Per-owner override of whether an "everything-store" merchant auto-maps.
+CREATE TABLE IF NOT EXISTS merchant_automap_overrides (
+  id                  TEXT PRIMARY KEY,
+  user_id             TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,  -- budget OWNER id
+  merchant_normalized TEXT NOT NULL,   -- normalizeMerchant() match key
+  merchant_label      TEXT NOT NULL,   -- raw label as seen (display only)
+  mode                TEXT NOT NULL CHECK (mode IN ('abstain','auto')),
+  created_at          TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at          TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_mao_owner_merchant
+  ON merchant_automap_overrides (user_id, merchant_normalized);
+CREATE INDEX IF NOT EXISTS idx_mao_owner
+  ON merchant_automap_overrides (user_id);
+
+-- ── home_value_estimates (migration 0106) ───────────────────────────────────
+-- Append-only AVM valuation trail for property accounts (see accounts.home_value_*).
+CREATE TABLE IF NOT EXISTS home_value_estimates (
+  id               TEXT PRIMARY KEY,
+  account_id       TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  user_id          TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,   -- denormalized owner for household reads
+  provider         TEXT NOT NULL,
+  value_cents      INTEGER NOT NULL,
+  range_low_cents  INTEGER,
+  range_high_cents INTEGER,
+  confidence       REAL,            -- 0..1 when the provider supplies one; else NULL
+  as_of            TEXT NOT NULL,   -- provider AVM instant (ISO-8601)
+  source           TEXT NOT NULL CHECK (source IN ('initial','auto','manual_refresh')),
+  created_at       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS idx_home_value_estimates_account
+  ON home_value_estimates(account_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_home_value_estimates_user
+  ON home_value_estimates(user_id, created_at DESC);
+
+-- ── coach payments (migration 0114) ─────────────────────────────────────────
+-- v1 track-only invoicing: services/retainers + issued invoices. billing_*_ref
+-- columns are RESERVED for v2 in-app collection (NULL in v1).
+CREATE TABLE IF NOT EXISTS coach_services (
+  id                 TEXT PRIMARY KEY,
+  coach_id           TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  name               TEXT NOT NULL,
+  description        TEXT,
+  kind               TEXT NOT NULL
+                       CHECK (kind IN ('one_off','package','recurring')),
+  amount_cents       INTEGER NOT NULL CHECK (amount_cents >= 0),
+  currency           TEXT NOT NULL DEFAULT 'USD',
+  recurring_interval TEXT
+                       CHECK (recurring_interval IN ('month','year')),
+  archived_at        TEXT,          -- soft delete (invoices reference this row)
+  created_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  CHECK (
+    (kind = 'recurring' AND recurring_interval IS NOT NULL) OR
+    (kind <> 'recurring' AND recurring_interval IS NULL)
+  )
+);
+CREATE INDEX IF NOT EXISTS idx_coach_services_coach
+  ON coach_services(coach_id, archived_at);
+
+CREATE TABLE IF NOT EXISTS coach_invoices (
+  id                       TEXT PRIMARY KEY,
+  coach_id                 TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  client_user_id           TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  service_id               TEXT REFERENCES coach_services(id),
+  status                   TEXT NOT NULL DEFAULT 'draft'
+                             CHECK (status IN ('draft','sent','paid','overdue','void','refunded')),
+  amount_cents             INTEGER NOT NULL CHECK (amount_cents >= 0),   -- SNAPSHOT at issue time
+  currency                 TEXT NOT NULL DEFAULT 'USD',
+  memo                     TEXT,                    -- client-visible note
+  pay_link_url             TEXT,                    -- v1 track-only collection link
+  due_at                   TEXT,                    -- ISO date; drives 'overdue' at read time
+  issued_at                TEXT,                    -- set on draft→sent
+  paid_at                  TEXT,                    -- set on →paid (coach-marked in v1)
+  voided_at                TEXT,
+  billing_customer_ref     TEXT,                    -- v2-reserved, NULL in v1
+  billing_payment_ref      TEXT,                    -- v2 webhook idempotency (unique index below)
+  billing_subscription_ref TEXT,                    -- v2 recurring only
+  created_at               TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at               TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS idx_coach_invoices_coach
+  ON coach_invoices(coach_id, status);
+CREATE INDEX IF NOT EXISTS idx_coach_invoices_client
+  ON coach_invoices(client_user_id, status);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_coach_invoices_payment_ref
+  ON coach_invoices(billing_payment_ref)
+  WHERE billing_payment_ref IS NOT NULL;
+
+-- ── signup_attribution (migration 0117) ─────────────────────────────────────
+-- First-touch marketing attribution, one row per user.
+CREATE TABLE IF NOT EXISTS signup_attribution (
+  user_id        TEXT PRIMARY KEY REFERENCES profiles(id) ON DELETE CASCADE,
+  utm_source     TEXT,
+  utm_medium     TEXT,
+  utm_campaign   TEXT,
+  referrer_host  TEXT,
+  landing_path   TEXT,
+  hdyhau         TEXT,
+  first_touch_at TEXT,
+  created_at     TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- ── testimonials (migration 0121) ───────────────────────────────────────────
+-- User-submitted testimonials, admin-moderated before display.
+CREATE TABLE IF NOT EXISTS testimonials (
+  id            TEXT PRIMARY KEY,
+  user_id       TEXT NOT NULL UNIQUE REFERENCES profiles(id) ON DELETE CASCADE,
+  quote         TEXT NOT NULL,
+  display_name  TEXT NOT NULL,
+  context_label TEXT,
+  status        TEXT NOT NULL DEFAULT 'pending'
+                  CHECK (status IN ('pending','approved','rejected')),
+  created_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  reviewed_at   TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_testimonials_status
+  ON testimonials(status, created_at DESC);
+
+-- ── referrals (migration 0122) ──────────────────────────────────────────────
+-- Referral codes + redemptions (referrer/referee discount tracking).
+CREATE TABLE IF NOT EXISTS referral_codes (
+  user_id    TEXT PRIMARY KEY REFERENCES profiles(id) ON DELETE CASCADE,
+  code       TEXT NOT NULL UNIQUE,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+
+CREATE TABLE IF NOT EXISTS referrals (
+  id                        TEXT PRIMARY KEY,
+  referrer_user_id          TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  referee_user_id           TEXT NOT NULL UNIQUE REFERENCES profiles(id) ON DELETE CASCADE,
+  code                      TEXT NOT NULL,
+  status                    TEXT NOT NULL DEFAULT 'pending'
+                              CHECK (status IN ('pending','rewarded','capped')),
+  referee_discount_applied  INTEGER NOT NULL DEFAULT 0,
+  referrer_discount_applied INTEGER NOT NULL DEFAULT 0,
+  created_at                TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  rewarded_at               TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_referrals_referrer
+  ON referrals(referrer_user_id, status, rewarded_at);

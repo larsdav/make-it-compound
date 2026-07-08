@@ -477,9 +477,20 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
     .all<{ id: string; plaid_transaction_id: string | null; date: string; amount_cents: number; pending: number; merchant_lower: string }>();
 
   const existingKeys = new Set<string>();
+  // Plaid ids already persisted in-window. Checked FIRST in the dedup filter:
+  // a re-delivered transaction whose id we already hold must always take the
+  // INSERT … ON CONFLICT upsert path, even when its tuple drifted (Plaid
+  // moves `date` when authorized_date lands late, and fills merchant_name
+  // once enrichment catches up on a fresh Item). Before this check, such a
+  // row fell through to the tuple lookup and could tuple-match an UNRELATED
+  // stale pending row — queueing a promotion that adopts an id another row
+  // already holds → UNIQUE constraint failure that wedges the whole sync
+  // batch (2026-07-08 re-link incident).
+  const existingPlaidIds = new Set<string>();
   for (const r of existingRes.results ?? []) {
     if (!r.plaid_transaction_id) continue;
     existingKeys.add(`${r.date}|${r.amount_cents}|${r.merchant_lower}|${r.plaid_transaction_id}`);
+    existingPlaidIds.add(r.plaid_transaction_id);
   }
   // Tuple → existing row, for pending→posted promotion (see below).
   // When two existing rows collide on the same (date|amount|merchant) tuple
@@ -592,6 +603,9 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
     const key      = `${t.date}|${amountCents}|${merchantLower}`;
     const exactKey = `${key}|${t.transaction_id}`;
     if (existingKeys.has(exactKey))     return true;
+    // Id already persisted (tuple drifted since we stored it) → upsert path.
+    // Must run before the tuple lookup — see existingPlaidIds above.
+    if (existingPlaidIds.has(t.transaction_id)) return true;
     // Joint-account dedup: a household sibling has the same tuple on a
     // (institution, mask)-matched account → it's the same real-world
     // transaction. Skip without queuing a pending promotion (the row is
@@ -613,6 +627,37 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
       skipped: usable.length - dedupedUsable.length,
       promoted: pendingPromotions.length,
     });
+  }
+
+  // Promotion safety net: the existing-row fetch above is windowed by date,
+  // so an id that already lives on a row OUTSIDE the window (Plaid moved the
+  // date across the window edge) can still reach here. Adopting it would
+  // violate the plaid_transaction_id UNIQUE index and fail the whole batch —
+  // verify each adoptee id is genuinely absent and drop the collisions.
+  if (pendingPromotions.length > 0) {
+    const CHUNK = 80; // D1 bound-parameter limit headroom
+    const taken = new Set<string>();
+    for (let i = 0; i < pendingPromotions.length; i += CHUNK) {
+      const ids = pendingPromotions.slice(i, i + CHUNK).map((p) => p.newPlaidId);
+      const idPh = ids.map(() => "?").join(",");
+      const { results } = await ledger
+        .prepare(
+          `SELECT plaid_transaction_id FROM transactions
+           WHERE user_id = ? AND plaid_transaction_id IN (${idPh})`,
+        )
+        .bind(userId, ...ids)
+        .all<{ plaid_transaction_id: string }>();
+      for (const r of results ?? []) taken.add(r.plaid_transaction_id);
+    }
+    if (taken.size > 0) {
+      log.warn("pending_promotion_id_collision_skipped", {
+        userId,
+        skipped: taken.size,
+      });
+      const kept = pendingPromotions.filter((p) => !taken.has(p.newPlaidId));
+      pendingPromotions.length = 0;
+      pendingPromotions.push(...kept);
+    }
   }
 
   // Apply pending promotions before the main insert batch. Packed into a

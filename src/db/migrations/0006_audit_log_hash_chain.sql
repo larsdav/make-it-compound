@@ -10,6 +10,15 @@
 -- on every subsequent row. An auditor can re-derive row_hash for any row
 -- and verify continuity end-to-end.
 --
+-- SCOPE (comment corrected 2026-07-08; scheme unchanged): the canonical
+-- payload covers id, user_id, action, resource_type, resource_id, success,
+-- metadata, created_at (canonicalRowPayload in lib/audit.ts + lib/audit-core.ts).
+-- ip_address and user_agent are stored columns but are NOT chain-covered —
+-- treat them as best-effort context, not tamper-evident forensic attribution
+-- (specs/security.md §Audit logging documents this boundary). Widening the
+-- payload would require a versioned hash scheme; a retroactive add would
+-- break every historical row_hash and trip the integrity cron's SEV-1 alert.
+--
 -- Trade-off: writes need to read the latest hash, so concurrent writes can
 -- race. The writer wraps the insert in a transaction (read last + insert
 -- new) so worst case a few rows get the same prev_hash — they re-form a

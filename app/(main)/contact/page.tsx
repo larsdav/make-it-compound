@@ -6,6 +6,7 @@ import { SOCIAL_LINKS } from "@/lib/constants";
 import { TRIAL_DAYS } from "@/schemas/domain/subscription";
 import { PRICE_MONTHLY_USD, PRICE_ANNUAL_USD } from "@/app/(main)/_home/pricing-constants";
 import Heading from "@/components/ui/Heading";
+import JsonLd from "@/components/seo/JsonLd";
 
 export const metadata: Metadata = {
   alternates: { canonical: "/contact" },
@@ -163,11 +164,7 @@ const faqSchema = {
 export default function Contact() {
   return (
     <>
-      <script
-        type="application/ld+json"
-        suppressHydrationWarning
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(faqSchema) }}
-      />
+      <JsonLd data={faqSchema} />
       {/* ── Hero ── */}
       <PageHero
         eyebrow="Contact"

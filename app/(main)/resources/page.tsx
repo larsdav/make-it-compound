@@ -8,9 +8,9 @@ import NewsletterSignup from "@/components/marketing/NewsletterSignup";
 
 export const metadata: Metadata = {
   alternates: { canonical: "/resources" },
-  title: "Free Resources for Financial Coaches and Their Clients",
+  title: "Free Resources for Coaches & Clients",
   description:
-    "Free tools, templates, and guides — coach intake forms, session agendas, debt + rent calculators, retirement checklists, and more. Built for financial coaches and the people they serve.",
+    "Free tools and templates for financial coaches and clients: intake forms, session agendas, debt and rent calculators, retirement checklists, and more.",
 };
 
 // ─── Audience-aware data ────────────────────────────────────────────────────

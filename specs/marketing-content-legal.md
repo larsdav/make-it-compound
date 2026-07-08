@@ -80,16 +80,44 @@ in-app `/app/find-a-coach` directory stays separate), `/coaches/apply`,
 (+ `debt-payoff-calculator`, `loan-calculators`, `rent-vs-buy`,
 `compound-interest-calculator` — added 2026-07-07, growth WS-2; math in
 `lib/calculators/compound-interest.ts`, FAQPage JSON-LD mirrors the visible
-FAQ), `/compare` + `/compare/[ynab|monarch|mint]` (added 2026-07-07, growth
-WS-3 — content in `app/(main)/compare/data.ts` under its HONESTY RULES header:
+FAQ), `/compare` + `/compare/[ynab|monarch|mint|everydollar|copilot]` (added
+2026-07-07, growth WS-3; EveryDollar + Copilot added 2026-07-08 — content in
+`app/(main)/compare/data.ts` under its HONESTY RULES header:
 Compound claims must match the shipped product per docs/competitive-matrix.md,
 competitor claims hedged with an as-of date + trademark/pricing disclaimer,
 and every page keeps a real "choose them if" concession; FAQPage JSON-LD
-mirrors the visible FAQ), `/help` + `/help/[slug]`, `/signup`, `/login`.
+mirrors the visible FAQ), `/budgeting-methods` +
+`/budgeting-methods/[zero-based|envelope|50-30-20|pay-yourself-first]`
+(added 2026-07-08, SEO audit — one indexable landing page per client-facing
+budget method, data in `app/(main)/budgeting-methods/data.ts`; copy sourced
+from [budget-methods.md](budget-methods.md) and `lib/budget-methods/types.ts`
+display names; methodology-neutral, the trademarked "Plan Ahead Method" name
+NEVER appears — the mid method is called by its client-facing name "Three
+Buckets" and has no dedicated page), `/help` + `/help/[slug]`, `/signup`,
+`/login`.
+
+**Metadata conventions (2026-07-08 SEO audit — enforce on new marketing
+pages):** the root layout's title template appends `" | Make It Compound"`, so
+page titles must NOT repeat the brand and the full rendered title stays ≤60
+chars; meta descriptions 140–155 chars. A page-level `openGraph` object
+REPLACES (never merges with) the root layout's, so any page that declares one
+MUST carry `images` (`/og-image.png` 1200×630), `siteName`, and `url` itself.
+All JSON-LD goes through `components/seo/JsonLd` (escaping-safe) — never a
+hand-rolled `<script type="application/ld+json">`. Note: Google deprecated FAQ
+rich results (2026-05), so FAQPage JSON-LD is kept for consistency/Bing/AI-search
+only — don't prioritize it on new pages.
 
 The sitemap (`app/sitemap.ts`) carries every route above plus the legal/trust
-pages and the public coach pages (`/c/[slug]` — approved AND accepting only,
-mirroring that page's robots rule; D1-queried at request time, best-effort).
+pages, all `/help/[slug]` articles (from `ARTICLES`), the compare pages
+(derived from `COMPARISON_SLUGS` so new entries can't drift), and the public
+coach pages (`/c/[slug]` — approved AND accepting only, mirroring that page's
+robots rule; D1-queried at request time, failures logged). `sitemap.ts` and
+`robots.ts` are both `force-dynamic` — ENVIRONMENT and the D1 binding only
+exist in the worker at request time, and a statically-baked sitemap silently
+ships zero coach pages forever (2026-07-08 fix). `robots.ts` serves
+disallow-all whenever ENVIRONMENT is set and ≠ production, so the dev worker
+can never be indexed again (Google had indexed dev.makeitcompound.com and
+surfaced it for branded queries while prod was absent).
 
 Legal/trust pages: `/terms`, `/privacy`, `/cookies`, `/disclaimer`, `/dpa`,
 `/subprocessors`, `/security`.

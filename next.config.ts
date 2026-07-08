@@ -146,13 +146,16 @@ const nextConfig: NextConfig = {
       // Marketing + static public pages — no user data (verified: nothing under
       // app/(main) reads the session server-side), safe for a short CDN cache.
       { source: "/",                    headers: marketingCache },
-      { source: "/(about|pricing|resources|for-coaches|cookies|privacy|terms|disclaimer|contact|thank-you|unsubscribed|help)", headers: marketingCache },
+      { source: "/(about|pricing|resources|for-coaches|cookies|privacy|terms|disclaimer|contact|thank-you|unsubscribed|help|newsletter|security|subprocessors|dpa|delete-account|compare|coaches|budgeting-methods)", headers: marketingCache },
       { source: "/blog/:path*",         headers: marketingCache },
       { source: "/help/:path*",         headers: marketingCache },
       { source: "/resources/:path*",    headers: marketingCache },
+      { source: "/compare/:path*",      headers: marketingCache },
+      { source: "/budgeting-methods/:path*", headers: marketingCache },
       // Public, indexable coach landing pages (/c/<slug>) — acquisition surface.
       { source: "/c/:path*",            headers: marketingCache },
       { source: "/coaches/apply",       headers: marketingCache },
+      { source: "/coaches/demo",        headers: marketingCache },
       // iOS Universal Links + Android App Links manifests. Must be served
       // as application/json — Apple is strict about the MIME on the
       // extensionless apple-app-site-association file and the OS will

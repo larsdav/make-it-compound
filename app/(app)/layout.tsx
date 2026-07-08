@@ -7,6 +7,7 @@ import { getBrandingForClient } from "@/lib/coach/branding";
 import { isPlusTier } from "@/lib/billing/tier";
 import { r2Url } from "@/lib/r2-public-url";
 import { ThemeProvider, type Theme } from "@/components/portal/ThemeProvider";
+import PortalThemeScript from "@/components/portal/PortalThemeScript";
 import ReauthBanner from "@/components/portal/ReauthBanner";
 import NotificationsBellMount from "@/components/portal/NotificationsBell";
 import IdleWatcher from "@/components/portal/IdleWatcher";
@@ -15,6 +16,7 @@ import ServiceWorkerRegister from "@/components/pwa/ServiceWorkerRegister";
 import InstallPrompt from "@/components/pwa/InstallPrompt";
 import SessionFollowListener from "@/components/portal/SessionFollowListener";
 import { PaddleScript } from "@/components/billing/PaddleScript";
+import PaddleRetainScripts from "@/components/billing/PaddleRetainScripts";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "app.layout" });
@@ -114,6 +116,13 @@ export default async function AppLayout({
 
   return (
     <ThemeProvider initialTheme={initialTheme}>
+      {/* Pre-paint dark-class stamp — replaces the root layout's headers()-based
+          html class (removed 2026-07-08; it forced the whole app dynamic). */}
+      <PortalThemeScript />
+      {/* Literal paddle.js + ProfitWell loader tags (moved out of the root
+          layout 2026-07-07) — PaddleScript's initializePaddle below reuses the
+          window.Paddle global these set, no double load. */}
+      <PaddleRetainScripts />
       <PaddleScript token={paddleToken} environment={paddleEnv} pwCustomerId={paddleCustomerId} />
       {/* Sidebar Link prefetch (Next's default) warms each route's loading
           boundary + shared shell into the router cache, so a click shows the

@@ -1,22 +1,53 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import JsonLd from "@/components/seo/JsonLd";
 import Heading from "@/components/ui/Heading";
 import SectionHeading from "@/components/ui/SectionHeading";
 import { COACH_TIERS, PRICE_MONTHLY_USD } from "@/app/(main)/_home/pricing-constants";
 import { COACH_SEAT_OVERAGE_USD } from "@/lib/coach/plans";
+import { SITE_URL } from "@/lib/constants";
 
 export const metadata: Metadata = {
-  title: "Compound for Coaches — Run your practice on live client data",
+  title: "Financial Coaching Software",
   description:
-    "Financial coaches use Compound to see every client's real budget and transactions, assign their own methodology, and walk into every session already knowing where clients stand.",
+    "Financial coaching software with live client budget and transaction data, so you walk into every session already knowing exactly where they stand.",
   alternates: { canonical: "/for-coaches" },
   openGraph: {
     title: "Compound for Coaches",
     description: "Run your practice on live client data, not self-reports.",
-    url: "/for-coaches",
+    url: `${SITE_URL}/for-coaches`,
+    siteName: "Make It Compound",
     type: "website",
+    images: [{ url: "/og-image.png", width: 1200, height: 630, alt: "Make It Compound" }],
   },
 };
+
+const FAQ = [
+  {
+    q: "Who can apply?",
+    a: "Any financial coach, advisor, or planner — no certification required. Tell us about your practice, agree to the Coach Agreement, and we'll review your application within 2 business days.",
+  },
+  {
+    q: "What does the application involve?",
+    a: "A short form about your practice and a review of our Coach Agreement. We approve every application manually — you'll hear back within 2 business days. No pitch calls required.",
+  },
+  {
+    q: "What do my clients see vs. what I see?",
+    a: "Your clients see the full Compound app — budget, transactions, goals, accounts. You see the same data, read-only. They never see your session notes.",
+  },
+  {
+    q: "Can clients remove my access?",
+    a: "Yes, any time — from their settings page. Every coach connection is visible in their transparency log so trust stays mutual.",
+  },
+  {
+    q: "How does client billing work?",
+    a: `Your plan includes sponsored seats (10 on Starter, 30 on Growth, 50 on Pro). Sponsored clients never see a bill. Extra seats are $${COACH_SEAT_OVERAGE_USD}/mo each, or clients can subscribe themselves at $${PRICE_MONTHLY_USD}/mo.`,
+  },
+  {
+    q: "What happens if I cancel?",
+    a: "Your clients keep their data and accounts. Clients on a sponsored seat get a 14-day grace period to start their own subscription. You lose dashboard access until you resubscribe.",
+  },
+];
 
 export default function ForCoachesPage() {
   return (
@@ -40,8 +71,9 @@ export default function ForCoachesPage() {
               where they stand.
             </h1>
             <p className="mt-7 text-lg text-gray-600 max-w-xl leading-relaxed">
-              Stop spending the first 10 minutes catching up. Compound gives you live budget and
-              transaction data for every client — and lets you run your own methodology inside their app.
+              Stop spending the first 10 minutes catching up. Compound is financial coaching
+              software that gives you live budget and transaction data for every client — and
+              lets you run your own methodology inside their app.
             </p>
             <div className="mt-10 flex flex-col sm:flex-row gap-3">
               <Link
@@ -510,32 +542,7 @@ export default function ForCoachesPage() {
             <SectionHeading eyebrow="Questions" title="Common questions" />
           </div>
           <div className="space-y-4">
-            {[
-              {
-                q: "Who can apply?",
-                a: "Any financial coach, advisor, or planner — no certification required. Tell us about your practice, agree to the Coach Agreement, and we'll review your application within 2 business days.",
-              },
-              {
-                q: "What does the application involve?",
-                a: "A short form about your practice and a review of our Coach Agreement. We approve every application manually — you'll hear back within 2 business days. No pitch calls required.",
-              },
-              {
-                q: "What do my clients see vs. what I see?",
-                a: "Your clients see the full Compound app — budget, transactions, goals, accounts. You see the same data, read-only. They never see your session notes.",
-              },
-              {
-                q: "Can clients remove my access?",
-                a: "Yes, any time — from their settings page. Every coach connection is visible in their transparency log so trust stays mutual.",
-              },
-              {
-                q: "How does client billing work?",
-                a: `Your plan includes sponsored seats (10 on Starter, 30 on Growth, 50 on Pro). Sponsored clients never see a bill. Extra seats are $${COACH_SEAT_OVERAGE_USD}/mo each, or clients can subscribe themselves at $${PRICE_MONTHLY_USD}/mo.`,
-              },
-              {
-                q: "What happens if I cancel?",
-                a: "Your clients keep their data and accounts. Clients on a sponsored seat get a 14-day grace period to start their own subscription. You lose dashboard access until you resubscribe.",
-              },
-            ].map((item) => (
+            {FAQ.map((item) => (
               <details key={item.q} className="bg-white rounded-2xl p-6 group border border-stone-100">
                 <summary className="font-bold cursor-pointer list-none flex items-center justify-between text-sm">
                   {item.q}
@@ -583,6 +590,17 @@ export default function ForCoachesPage() {
         </div>
       </section>
 
+      <JsonLd
+        data={{
+          "@context": "https://schema.org",
+          "@type": "FAQPage",
+          mainEntity: FAQ.map((item) => ({
+            "@type": "Question",
+            name: item.q,
+            acceptedAnswer: { "@type": "Answer", text: item.a },
+          })),
+        }}
+      />
     </main>
   );
 }

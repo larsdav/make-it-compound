@@ -49,7 +49,7 @@ action has a parallel REST mirror backed by the same shared SQL helper.
 | `GET  /api/mobile/version` | Soft/hard upgrade gate from KV `mobile:version:{ios,android}`; returns `{ minimum, latest, storeUrl, blocked, updateAvailable, message?, maintenance? }`. Public (pre-auth) |
 | `GET  /api/coach/mine` | The caller's connected coach or `{ coach: null }` (shape `coachMineResponseSchema`; same first-name + last-initial privacy reduction as the directory) |
 | `POST /api/analytics/event` | Client-emitted `track()` events (`{ event, metadata?, value? }`). Event name validated against an explicit CLIENT_EVENTS allowlist — billing/coach-approval funnel events stay server-emitted only; userId always from the bearer token; metadata stamped `surface: "mobile"`. Rate-limited 60/min/user |
-| `POST /api/devices/register` | Upsert FCM/APNs token `{ platform, token, appVersion? }` |
+| `POST /api/devices/register` | Upsert FCM/APNs token `{ platform, token, appVersion? }`; first REAPS the token from any OTHER user (ownership is exclusive per install — a shared/handed-down device can't leak the prior user's push; see [notifications-and-realtime.md](notifications-and-realtime.md)) |
 | `POST /api/devices/unregister` | Idempotent delete by `{ token }` |
 
 ## Server Action ↔ REST mirror map
