@@ -240,6 +240,9 @@ export function routeForPushData(data: Record<string, unknown> | null | undefine
     if (path.startsWith("/app/bills")) return "/(app)/bills";
     if (path.startsWith("/app/subscriptions")) return "/(app)/subscriptions";
     if (path.startsWith("/app/reports")) return "/(app)/reports";
+    // The late-December Wrapped push (type "system", metadata.subtype
+    // "wrapped") carries actionUrl /app/wrapped.
+    if (path.startsWith("/app/wrapped")) return "/(app)/wrapped";
     if (path.startsWith("/app/goals")) return "/(app)/goals";
     if (path.startsWith("/app/debts")) return "/(app)/debts";
     if (path.startsWith("/app/notifications")) return "/(app)/notifications";

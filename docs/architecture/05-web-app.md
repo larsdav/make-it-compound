@@ -113,14 +113,20 @@ web and mobile can never diverge in behavior. New `/api/*` routes return the
 - The per-request CSP **nonce** in middleware forces dynamic rendering on every route
   it is applied to (no static/ISR/PPR while the nonce is in the request header — see
   `csp-nonce-forces-dynamic`). Since 2026-07-07 the static marketing zone
-  (`isMarketingCspPath` in middleware.ts) is EXEMPT: those routes get a nonce-free
-  marketing CSP (`buildMarketingCsp`, [lib/csp.ts](../../lib/csp.ts)) so they can be
+  (`isMarketingCspPath`, [lib/csp.ts](../../lib/csp.ts) — moved there from
+  middleware.ts 2026-07-09 so it's unit-testable) is EXEMPT: those routes get a
+  nonce-free marketing CSP (`buildMarketingCsp`) so they can be
   prerendered/ISR'd — the `revalidate` exports on marketing pages are live again.
   Portal/auth/UGC routes (`/app`, `/coach`, `/admin`, `/auth`, `/c/[slug]`,
   `/r/[code]`, `/signup`, `/checkout`, `/share`) keep the nonce and stay
   per-request dynamic; anything prerenderable (incl. the `/coaches` ISR
   directory and `/thank-you`) MUST be on the marketing tier or its cached
-  body's scripts get blocked by a nonce'd CSP. Contract: [specs/security.md](../../specs/security.md)
+  body's scripts get blocked by a nonce'd CSP — this shipped broken on
+  `/coaches/toolkit` + `/tools/*` (2026-07-09), both added after the split
+  without a list entry. The guard test
+  `__tests__/lib/csp-marketing-zone.test.ts` now walks `app/(main)` and fails
+  when a page is neither marketing-classified nor a frozen nonce-tier
+  exception. Contract: [specs/security.md](../../specs/security.md)
   §Security headers.
 - The profiler shows the worker is **CPU-bound, not D1-bound** — slow RSC = render CPU +
   cold start, not query latency (`perf-worker-cpu-bound`).

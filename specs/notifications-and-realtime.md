@@ -190,6 +190,18 @@ isolation is enforced at the routing layer by a Durable Object keyed on user id.
   reserved for ADMIN-ONLY mail; do not widen it to user-facing transactional
   sends without revisiting the split. Supabase auth mail and the marketing
   audience (Resend Contacts/Topics/broadcasts) are Resend-only by design.
+- **Lifecycle drip sequences are gated on `product_updates_enabled`.** The
+  consumer-queue drip sequences to users — winback (day 1/7/30 post-cancel)
+  and the new-signup activation drip (day 1/3/7, `type:"activation_nudge"`,
+  2026-07-09) — are producer-gated on
+  `COALESCE(notification_preferences.product_updates_enabled, 1) = 1` and
+  carry the profiles unsubscribe token (List-Unsubscribe headers + footer →
+  `/unsubscribe?channel=product_updates`). Winback rides the digest split
+  (`MARKETING_TYPES`); the activation drip is deliberately Resend-only
+  (`USER_DRIP_TYPES`, never Cloudflare Email Sending) — its day-7 founder
+  note sends from "David at Make It Compound" with
+  `reply_to: ADMIN_ALERT_EMAIL`. Selection/dedup contract:
+  [background-jobs-and-workers.md](background-jobs-and-workers.md) §Crons.
 - Main worker sends inline; consumer worker sends from the email queue. `RESEND_*`
   secrets on BOTH workers.
 - `/api/webhooks/resend` (Svix-signed) becomes source of truth for
@@ -441,18 +453,60 @@ rebuild): `goal_completed`, `goal_halfway`, `debt_paid_off`,
 ## Compound Wrapped (2026-07-07, growth WS-14)
 
 Year-in-review, delivered late December, computed at READ time (nothing
-persisted): [lib/reports/annual.ts](../lib/reports/annual.ts)
+persisted except the opt-in share snapshot below):
+[lib/reports/annual.ts](../lib/reports/annual.ts)
 (`computeAnnualWrapped` — household-scoped, same canonical
 transfer/reward-exclusion + ledger-seam patterns as the monthly report;
 savings rate here = tracked income vs tracked spend, clamped 0–100).
 
 - **Surfaces:** `/app/wrapped` (previous year through January, current year
-  otherwise; hidden below `MIN_WRAPPED_MONTHS = 3` active months) +
-  `GET /api/wrapped?year=` (mobile mirror — screen deferred, session-handoff)
-  + `GET /api/wrapped/card` (Satori share image, authenticated).
+  otherwise — `currentWrappedYear`; hidden below `MIN_WRAPPED_MONTHS = 3`
+  active months) + `GET /api/wrapped?year=` (mobile mirror; native screen
+  `mobile/app/(app)/wrapped.tsx` shipped 2026-07-09 — same
+  `currentWrappedYear` default, reached from the reports list + the December
+  push routing) + `GET /api/wrapped/card` (Satori share image,
+  authenticated) + the public share page below.
 - **Share card is privacy-safe by DEFAULT:** dollar figures render only with
   the explicit `amounts=1` opt-in — the default card shows counts and
   percentages, never balances. This default is load-bearing, not polish.
+- **Public share LINK (2026-07-09) — explicit, opt-in, revocable.**
+  `/wrapped/share/<token>` renders logged-out from a `wrapped_shares` row
+  (compound-core, migration 0126; helpers
+  [lib/mutations/wrapped-share.ts](../lib/mutations/wrapped-share.ts)).
+  Invariants (enforced in the helper, pinned by
+  `__tests__/lib/wrapped-share.test.ts`):
+  - **Whitelist only** (`wrappedShareSnapshotSchema`): year, months active,
+    transaction count, savings-rate %, goals completed, wins celebrated,
+    paid-down-debt and net-worth-grew as DIRECTIONS (booleans — never
+    amounts), the methodology-neutral method label
+    (`BUDGET_METHOD_INFO[m].name` via `resolveClientBudgetMethod`), and
+    playful superlatives derived from those numbers. NEVER dollar amounts,
+    account/institution names, merchants, category names (`topCategory` is
+    deliberately excluded — a category name can itself be sensitive), or the
+    sharer's name. Adding a snapshot field is a privacy decision, not
+    plumbing.
+  - **Frozen at share time:** the snapshot is STORED JSON — the public page
+    never re-derives, so later data changes can't leak. Reads re-parse the
+    stored JSON through the whitelist schema (unknown keys stripped —
+    defense in depth).
+  - **Token = row id:** 64 hex chars from crypto `randomBytes(32)`
+    (unguessable); reads regex-guard the format before any DB hit.
+  - **Revocable:** unshare stamps `revoked_at` (rows are history, never
+    deleted) → the public page 404s via `notFound()`. A partial unique index
+    allows ONE active share per (user, year); create is IDEMPOTENT while
+    active (a posted URL never silently changes), and re-sharing after a
+    revoke mints a fresh token + re-freezes from data as of now.
+  - **One writer, both clients:** the web Server Actions
+    (`app/(app)/app/wrapped/actions.ts`) and the REST mirror
+    (`GET/POST/DELETE /api/wrapped/share`; stable error code
+    `wrapped_not_ready`) call the same helpers; mobile hands the URL to the
+    native share sheet (`Share.share`).
+  - **Public page:** noindex, marketing-styled (light-only like the
+    marketing zone), signup CTA with `utm_source=wrapped-share`, static
+    `/og-image.png` OG image (no dynamic OG generation). Analytics:
+    `wrapped_share_created`/`_revoked` fire at the shared seam,
+    `wrapped_share_viewed` anonymously (year only). Audit actions:
+    `wrapped_share.created` / `wrapped_share.revoked`.
 - **Cron** ([src/workers/cron/wrapped.ts](../src/workers/cron/wrapped.ts)):
   the 09:00 dispatcher fires it daily **Dec 26–31**; per-user once-ever
   dedupe (`wrapped-<year>`, `system` type + `metadata.subtype "wrapped"`)

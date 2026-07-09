@@ -21,14 +21,17 @@ maintenance, and timeouts. Its work, **in order**:
       blocks every chunk. (This nonce is also why /app/* can't be statically
       rendered — see the CSP memory.)
     └ STATIC MARKETING EXCEPTION (2026-07-07): paths in isMarketingCspPath
-      (home, pricing, compare, blog, help, resources, budgeting-methods,
-      legal, …) skip the request-header nonce entirely — that stamp is what
-      forced every marketing page into per-request dynamic SSR — and their
-      responses carry the nonce-free buildMarketingCsp() policy instead, so
-      they can be prerendered/ISR'd (incl. the /coaches ISR directory and
-      /thank-you — a prerendered body under a nonce'd CSP would have all its
-      scripts blocked). /c/[slug], /r/[code], /signup stay on the nonce tier
-      (request-time by design + coach-authored content). Contract:
+      (lib/csp.ts; home, pricing, compare, blog, help, resources,
+      budgeting-methods, tools, coaches/toolkit, legal, …) skip the
+      request-header nonce entirely — that stamp is what forced every
+      marketing page into per-request dynamic SSR — and their responses carry
+      the nonce-free buildMarketingCsp() policy instead, so they can be
+      prerendered/ISR'd (incl. the /coaches ISR directory and /thank-you — a
+      prerendered body under a nonce'd CSP would have all its scripts
+      blocked; /coaches/toolkit + /tools/* shipped broken exactly this way
+      2026-07-09). /c/[slug], /r/[code], /signup stay on the nonce tier
+      (request-time by design + coach-authored content). Guard test:
+      __tests__/lib/csp-marketing-zone.test.ts walks app/(main). Contract:
       specs/security.md §Security headers.
 
  2. Health-probe short-circuit (x-health-token path) — skip everything else.

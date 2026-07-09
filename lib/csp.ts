@@ -37,7 +37,7 @@ export function buildCsp(nonce?: string): string {
 
 /**
  * Nonce-free CSP for the static marketing zone (app/(main) minus the
- * D1-backed/UGC surfaces — see isMarketingCspPath in middleware.ts).
+ * D1-backed/UGC surfaces — see isMarketingCspPath below).
  *
  * WHY IT EXISTS: the per-request nonce in the request CSP header is what
  * forces EVERY matched route into per-request dynamic rendering (Next reads
@@ -64,6 +64,51 @@ export function buildCsp(nonce?: string): string {
  */
 export function buildMarketingCsp(): string {
   return buildCspInternal({ marketing: true });
+}
+
+/** Static marketing zone — the app/(main) routes that carry no session data
+ *  and no user-generated content. These get the nonce-FREE marketing CSP
+ *  (buildMarketingCsp above) and, critically, NO nonce on the forwarded
+ *  request header in middleware — the request-header nonce is what forces
+ *  per-request dynamic rendering, which was silently defeating the
+ *  `revalidate` ISR these pages declare and inflating TTFB on every crawler
+ *  hit (2026-07-07 SEO audit). Deliberately EXCLUDED (they keep the strong
+ *  nonce CSP because they are per-request dynamic anyway, and /c renders
+ *  coach-authored bios): /c/[slug], /r/[code], /signup (force-dynamic — the
+ *  signups kill-switch + invite-cookie flow stay request-time), and every
+ *  other non-(main) surface (/checkout, /share, auth, portal). /coaches
+ *  (directory) and /thank-you ARE in the static set: both prerender (coaches
+ *  is ISR revalidate=300 with a build-safe D1 try/catch).
+ *
+ *  CRITICAL INVARIANT: any route that can serve a PRERENDERED body must
+ *  classify as marketing here — a nonce'd response CSP over a cached static
+ *  body advertises a nonce the body's script tags don't carry, and
+ *  'strict-dynamic' then blocks EVERY script on the page (dead hydration,
+ *  dead forms). That is exactly what shipped broken on /coaches/toolkit and
+ *  /tools/* on 2026-07-09: both sections were added after the 2026-07-07 CSP
+ *  split and never added to this list. The guard test
+ *  (__tests__/lib/csp-marketing-zone.test.ts) now walks app/(main) and fails
+ *  when a page is neither classified here nor in its frozen nonce-tier
+ *  exception list — keep both in sync when adding marketing pages. */
+const MARKETING_EXACT = new Set([
+  "/", "/about", "/contact", "/cookies", "/delete-account", "/disclaimer",
+  "/dpa", "/for-coaches", "/newsletter", "/pricing", "/privacy", "/security",
+  "/subprocessors", "/terms", "/coaches", "/coaches/apply", "/coaches/demo",
+  "/thank-you",
+]);
+const MARKETING_PREFIXES = [
+  "/blog", "/help", "/resources", "/compare", "/budgeting-methods",
+  // Free calculator/quiz tool pages — fully static, client-side interactivity.
+  "/tools",
+  // Coach lead-magnet landing page + its ungated kit content page.
+  "/coaches/toolkit",
+];
+
+export function isMarketingCspPath(pathname: string): boolean {
+  return (
+    MARKETING_EXACT.has(pathname) ||
+    MARKETING_PREFIXES.some((p) => pathname === p || pathname.startsWith(`${p}/`))
+  );
 }
 
 function buildCspInternal({ nonce, marketing }: { nonce?: string; marketing?: boolean }): string {

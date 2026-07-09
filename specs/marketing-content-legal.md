@@ -92,7 +92,11 @@ noindex and stays out of the sitemap),
 (+ `debt-payoff-calculator`, `loan-calculators`, `rent-vs-buy`,
 `compound-interest-calculator` — added 2026-07-07, growth WS-2; math in
 `lib/calculators/compound-interest.ts`, FAQPage JSON-LD mirrors the visible
-FAQ), `/compare` + `/compare/[ynab|monarch|mint|everydollar|copilot]` (added
+FAQ), `/tools` + `/tools/50-30-20-calculator` + `/tools/budget-method-quiz`
+(added 2026-07-09 — see §Free interactive tools below;
+`/tools/debt-payoff-calculator` also exists but ONLY as a 308
+`permanentRedirect` to the canonical `/resources/debt-payoff-calculator`, so
+it stays out of the sitemap), `/compare` + `/compare/[ynab|monarch|mint|everydollar|copilot]` (added
 2026-07-07, growth WS-3; EveryDollar + Copilot added 2026-07-08 — content in
 `app/(main)/compare/data.ts` under its HONESTY RULES header:
 Compound claims must match the shipped product per docs/competitive-matrix.md,
@@ -205,6 +209,46 @@ Legal/trust pages: `/terms`, `/privacy`, `/cookies`, `/disclaimer`, `/dpa`,
   placeholder copy. An approved row is locked from the user side (409
   `testimonial_locked`); account deletion CASCADE-removes the quote, so
   published social proof never outlives its author's consent.
+
+## Free interactive tools (2026-07-09, `/tools` cluster)
+
+Permanent SEO lead magnets: `/tools` (index) + `/tools/50-30-20-calculator` +
+`/tools/budget-method-quiz`, all indexable and in the sitemap. Server
+component pages own the SEO copy (300+ words of explainer around each
+widget, metadata per the conventions above, breadcrumb/FAQ JSON-LD via
+`JsonLd`); interactivity is client components in `components/calculators/`
+with the pure math/scoring in `lib/calculators/` (`fifty-thirty-twenty.ts`,
+`budget-method-quiz.ts`, `debt-payoff-plan.ts` — the multi-debt simulator
+extracted from `DebtPayoffCalculator.tsx`; all unit-tested in
+`__tests__/lib/`).
+
+- **NO capture, by design.** Unlike the §Gated resources below, these pages
+  have no email gate, no signup wall, and capture NOTHING — all math runs
+  client-side, no API calls, nothing entered is stored or sent. Frictionless
+  is the point (the pages even say so); the only conversion surface is a
+  tasteful end-of-page CTA to `/signup` (calculators: "Compound does this
+  automatically with your real transactions"; quiz result: the matched method
+  is built into the app). Do not add email capture or analytics on entered
+  values to these pages.
+- **Debt payoff calculator is NOT duplicated.** The full avalanche-vs-snowball
+  calculator already lives at `/resources/debt-payoff-calculator` (WS-2);
+  `/tools/debt-payoff-calculator` is a `permanentRedirect` (308) to it so the
+  two paths can't cannibalize each other in search. The `/tools` index links
+  the canonical `/resources` URL directly.
+- **Quiz provenance + copy rules.** The 8-question budget-method quiz is the
+  consumer adaptation of the coach toolkit kit's fit quiz
+  (`/coaches/toolkit/kit`): same signal, second-person copy about the
+  reader's own money. Scoring: highest-count method wins; ties break toward
+  the simpler method (`SIMPLICITY_ORDER`, matching the kit's scoring-key
+  advice); option order is hand-varied per question so no column is always
+  the same method. Results deep-link the matching `/budgeting-methods/[slug]`
+  guide. Copy is methodology-neutral; the trademarked "Plan Ahead Method"
+  never appears (consumer-facing — a jest guard in
+  `__tests__/lib/budget-method-quiz.test.ts` enforces it for the quiz copy).
+- The `/tools` index cross-links `/resources` (the other calculators),
+  `/budgeting-methods`, and `/coaches/toolkit` (the coach-facing kit).
+- **Web-only by design** — marketing site has no mobile mirror (see Mobile
+  parity rule) and is light-only (no dark mode).
 
 ## Newsletter signup (public capture)
 

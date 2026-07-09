@@ -72,6 +72,9 @@ import type {
   MobileBootResponse,
   MobileDashboardResponse,
   MobileVersionResponse,
+  AnnualWrappedResponse,
+  WrappedShareStateResponse,
+  WrappedShareRevokeResponse,
   MonthlyReportResponse,
   MonthlyReportsListResponse,
   NetWorthMilestoneResponse,
@@ -844,6 +847,28 @@ export const api = {
      *  it with FileSystem + a Bearer header (see lib/share-pdf.ts) — fetch()
      *  can't hand a binary to the share sheet. 404 = no PDF for that month. */
     pdfUrl: (month: string) => `${BASE_URL}/api/reports/monthly/${month}/pdf`,
+  },
+
+  wrapped: {
+    /** Year-in-review stats (growth WS-14). Omitting year = the server's
+     *  currentWrappedYear (previous year through January, like web). */
+    get: (year?: number) => request<AnnualWrappedResponse>(`/api/wrapped${q({ year })}`),
+    /** The caller's active public share link, or { share: null }. */
+    getShare: (year?: number) =>
+      request<WrappedShareStateResponse>(`/api/wrapped/share${q({ year })}`),
+    /** Create (or return the existing) public share link — the frozen,
+     *  whitelisted milestones-only page. Stable code on 409:
+     *  `wrapped_not_ready` (< 3 active months). */
+    createShare: (year?: number) =>
+      request<WrappedShareStateResponse>("/api/wrapped/share", {
+        method: "POST",
+        body: year !== undefined ? { year } : {},
+      }),
+    /** Revoke the active link — the public page 404s immediately. */
+    revokeShare: (year?: number) =>
+      request<WrappedShareRevokeResponse>(`/api/wrapped/share${q({ year })}`, {
+        method: "DELETE",
+      }),
   },
 
   milestones: {

@@ -97,6 +97,30 @@ export default function ReportsScreen() {
             tintColor={colors.primary}
           />
         }
+        ListHeaderComponent={
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Open Compound Wrapped, your year in review"
+            onPress={() => router.push("/(app)/wrapped")}
+            className="active:opacity-70"
+          >
+            <Card style={{ marginBottom: 12 }}>
+              <View className="flex-row items-center justify-between">
+                <View className="flex-1 pr-3">
+                  <Text className="font-sans text-base font-semibold text-foreground">
+                    🎁 Compound Wrapped
+                  </Text>
+                  <Text className="mt-1 font-sans text-sm text-muted-foreground">
+                    Your year in review — and a milestones-only share link.
+                  </Text>
+                </View>
+                <Text className="font-sans text-lg" style={{ color: colors.primary }}>
+                  →
+                </Text>
+              </View>
+            </Card>
+          </Pressable>
+        }
         ListEmptyComponent={
           <EmptyState
             icon="📊"

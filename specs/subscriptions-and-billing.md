@@ -615,7 +615,28 @@ statuses `pending → rewarded | capped`, stamped never deleted) — migration
 - **Share**: `/app/settings/refer` (nav entry; `getReferralStats`) +
   `GET /api/referrals` REST mirror (mobile screen deferred — session-handoff).
   Codes are 8 chars from an unambiguous alphabet (`lib/referrals.ts`).
-- **Land**: `GET /r/[code]` validates and parks the code in the HttpOnly
+- **Email surfacing (2026-07-09)**: the two celebratory emails — win-of-week
+  ([src/workers/cron/wins.ts](../src/workers/cron/wins.ts)) and monthly report
+  ([src/workers/cron/monthly-report.ts](../src/workers/cron/monthly-report.ts)
+  `enqueueReportEmail`, covering both the fresh and crash-recovery enqueue
+  paths) — append a small referral-nudge block carrying the user's real share
+  link (`/r/<code>`). Strictly best-effort, MUST NOT affect the send: the
+  producing cron resolves the code via `getReferralCodeForEmail`
+  (`lib/referrals.ts`), which re-checks the share surface's eligibility at
+  send time (own `subscriptions` row in `active`/`trialing` — the same
+  subscription arm as `ENGAGEMENT_ELIGIBLE_SQL`; a fanout message can be
+  consumed after a cancellation) and gets the code from `ensureReferralCode`
+  (the SOLE code-generation path — never a second one). Ineligible user,
+  missing config, or ANY error → `null` → the optional `referralCode` field
+  is omitted from the email-queue message and the email renders exactly as
+  before (older in-flight messages without the field ditto — the consumer
+  treats absence as "no block"). The block HTML is the `referralBlock` helper
+  in the consumer's `renderEmail`
+  ([src/workers/queue-consumer.ts](../src/workers/queue-consumer.ts)); copy
+  mirrors the refer page's reward promise (free month for BOTH sides on the
+  referee's first PAID charge — never trial start; annual = 1/12 off the next
+  renewal). No UTM params: these two emails carry none on any link, and
+  `GET /r/[code]` drops query params on its `/signup` redirect anyway.
   `mic_ref` cookie (90d), then redirects to `/signup`. Deliberately does NOT
   seed `mic_attrib` (that cookie is consent-gated behind the banner); fires
   anonymous `referral_link_visited`.

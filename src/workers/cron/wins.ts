@@ -11,6 +11,7 @@
 import type { D1Database, Queue, KVNamespace } from "@cloudflare/workers-types";
 import { detectWin, mondayOfThisWeek } from "@/lib/wins/detector";
 import { signUnsubToken } from "@/lib/unsub-token";
+import { getReferralCodeForEmail } from "@/lib/referrals";
 import { scanAndEnqueue, ENGAGEMENT_ELIGIBLE_SQL, adminEmailBind } from "./fanout-producer";
 import { recordCronRun, recordCronMetric } from "./heartbeat";
 import { logger } from "@/lib/log";
@@ -73,6 +74,10 @@ export async function winOneUser(
 
   const firstName  = (prefs.full_name?.split(" ")[0] ?? "there").trim() || "there";
   const unsubToken = await signUnsubToken(userId, "wins");
+  // Best-effort referral nudge (give-a-month-get-a-month) — null when the
+  // user is ineligible or anything errors, in which case the email renders
+  // exactly as before. Never blocks the send.
+  const referralCode = await getReferralCodeForEmail(env, userId);
 
   await env.EMAIL_QUEUE.send({
     type:         "win_of_week",
@@ -82,6 +87,7 @@ export async function winOneUser(
     winTitle:     win.winTitle,
     winNarrative: win.winNarrative,
     unsubToken,
+    ...(referralCode ? { referralCode } : {}),
   });
 
   // Stamp email_sent_at + log the notification in one batch — two serial

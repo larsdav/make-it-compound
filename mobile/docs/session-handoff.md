@@ -2023,16 +2023,27 @@ What shipped:
 - The Play warning won't fully clear: Plaid's `LinkActivity` keeps its own
   in-SDK portrait lock (Android 16 ignores it on large screens; harmless).
 
-# Compound Wrapped (2026-07-07, growth WS-14) — mobile screen is a follow-up
+# Compound Wrapped (2026-07-07, growth WS-14) — mobile screen SHIPPED 2026-07-09
 
-Server side complete: `GET /api/wrapped?year=` returns the full
-`AnnualWrapped` stats object (lib/reports/annual.ts) and
-`GET /api/wrapped/card?year=&amounts=1` returns the share PNG. A mobile
-Wrapped screen should render the stats natively and share the card via the
-native share sheet (fetch the PNG → `Share.share`). The December push arrives
-as `system` + `metadata.subtype "wrapped"` with actionUrl `/app/wrapped` —
-add a routing case for the subtype when the screen ships (until then it
-falls to the default route). Web page: /app/wrapped.
+`mobile/app/(app)/wrapped.tsx` renders the `GET /api/wrapped?year=` stats
+natively (default year = the server's `currentWrappedYear` — previous year
+through January, like web) with `WrappedSkeleton` /
+EmptyState-below-3-months / ErrorState. Entry points: a header card on the
+reports list + the December push (actionUrl `/app/wrapped` now routes to
+`/(app)/wrapped` in lib/push.ts).
+
+**Public share link (same change):** `api.wrapped.getShare/createShare/
+revokeShare` ride `GET/POST/DELETE /api/wrapped/share`; create hands the URL
+straight to the native share sheet (`Share.share({ message: url })`), with
+an unshare button when active. The public page shows a WHITELISTED snapshot
+frozen at share time (counts/percentages/directions/method label — never
+dollar amounts, accounts, merchants, category names, or the user's name);
+the shows/never-shows copy on the screen is part of the consent — keep it in
+lockstep with `wrappedShareSnapshotSchema` (lib/mutations/wrapped-share.ts).
+Stable error code `wrapped_not_ready` (409) when the year has < 3 active
+months. The card-PNG share (`GET /api/wrapped/card`) is still web-only —
+mobile shares the LINK instead (richer for the recipient; no binary
+plumbing).
 
 # Referral program (2026-07-07, growth WS-9) — mobile screen is a follow-up
 

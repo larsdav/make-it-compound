@@ -2,6 +2,7 @@
 
 import { useState, useMemo } from 'react';
 import Tooltip, { InfoIcon } from '@/components/portal/Tooltip';
+import { simulateDebtPayoff } from '@/lib/calculators/debt-payoff-plan';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -12,14 +13,6 @@ interface DebtRow {
   apr: string;
   minPayment: string;
 }
-
-interface SimResult {
-  months: number | null;
-  totalInterest: number;
-  firstDebtPaidOffMonth: number | null;
-}
-
-type Strategy = 'minimum' | 'snowball' | 'avalanche';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -54,101 +47,10 @@ function formatPayoffDate(months: number | null): string {
 }
 
 // ── Simulation ────────────────────────────────────────────────────────────────
-//
-// Total monthly budget = sum(all minimums) + extra.
-// Non-target debts receive their minimum; target gets everything left.
-// Freed minimums from paid-off debts cascade naturally to the target.
-
-function simulate(
-  debts: Array<{ balance: number; apr: number; minPayment: number }>,
-  extraMonthly: number,
-  strategy: Strategy
-): SimResult {
-  if (debts.length === 0 || debts.every(d => d.balance === 0)) {
-    return { months: 0, totalInterest: 0, firstDebtPaidOffMonth: null };
-  }
-
-  const balances = debts.map(d => d.balance);
-  const hadBalance = debts.map(d => d.balance > 0.01);
-  let totalInterest = 0;
-  let month = 0;
-  let firstDebtPaidOffMonth: number | null = null;
-  const MAX_MONTHS = 600;
-
-  while (balances.some(b => b > 0.01) && month < MAX_MONTHS) {
-    month++;
-
-    // Accrue interest
-    for (let i = 0; i < debts.length; i++) {
-      const bal = balances[i]!;
-      const debt = debts[i]!;
-      if (bal > 0.01) {
-        const interest = bal * (debt.apr / 100 / 12);
-        totalInterest += interest;
-        balances[i] = bal + interest;
-      }
-    }
-
-    if (strategy === 'minimum') {
-      for (let i = 0; i < debts.length; i++) {
-        const bal = balances[i]!;
-        if (bal > 0.01) {
-          const pay = Math.min(debts[i]!.minPayment, bal);
-          balances[i] = bal - pay < 0.01 ? 0 : bal - pay;
-        }
-      }
-    } else {
-      const activeIdx = debts.map((_, i) => i).filter(i => balances[i]! > 0.01);
-      if (activeIdx.length === 0) break;
-
-      let targetIdx = activeIdx[0]!;
-      if (strategy === 'avalanche') {
-        targetIdx = activeIdx.reduce(
-          (best, i) => debts[i]!.apr > debts[best]!.apr ? i : best,
-          activeIdx[0]!
-        );
-      } else {
-        targetIdx = activeIdx.reduce(
-          (best, i) => balances[i]! < balances[best]! ? i : best,
-          activeIdx[0]!
-        );
-      }
-
-      const totalBudget = debts.reduce((sum, d) => sum + d.minPayment, 0) + extraMonthly;
-      let used = 0;
-
-      for (let i = 0; i < debts.length; i++) {
-        if (i === targetIdx) continue;
-        const bal = balances[i]!;
-        if (bal > 0.01) {
-          const pay = Math.min(debts[i]!.minPayment, bal);
-          balances[i] = bal - pay < 0.01 ? 0 : bal - pay;
-          used += pay;
-        }
-      }
-
-      const targetBal = balances[targetIdx]!;
-      const targetPay = Math.min(totalBudget - used, targetBal);
-      balances[targetIdx] = targetBal - targetPay < 0.01 ? 0 : targetBal - targetPay;
-    }
-
-    // Record the first month any debt is eliminated
-    if (firstDebtPaidOffMonth === null) {
-      for (let i = 0; i < debts.length; i++) {
-        if (hadBalance[i]! && balances[i] === 0) {
-          firstDebtPaidOffMonth = month;
-          break;
-        }
-      }
-    }
-  }
-
-  return {
-    months: month >= MAX_MONTHS ? null : month,
-    totalInterest: Math.round(totalInterest),
-    firstDebtPaidOffMonth,
-  };
-}
+// Pure math lives in lib/calculators/debt-payoff-plan.ts (unit-tested there):
+// total budget = sum(all minimums) + extra; non-target debts get their
+// minimum, the strategy's target gets everything left, and freed minimums
+// cascade naturally.
 
 // ── Default data ──────────────────────────────────────────────────────────────
 
@@ -226,9 +128,9 @@ export default function DebtPayoffCalculator() {
   const extraNum = parseNum(extra);
 
   const results = useMemo(() => ({
-    minimum: simulate(parsedDebts, 0, 'minimum'),
-    snowball: simulate(parsedDebts, extraNum, 'snowball'),
-    avalanche: simulate(parsedDebts, extraNum, 'avalanche'),
+    minimum: simulateDebtPayoff(parsedDebts, 0, 'minimum'),
+    snowball: simulateDebtPayoff(parsedDebts, extraNum, 'snowball'),
+    avalanche: simulateDebtPayoff(parsedDebts, extraNum, 'avalanche'),
   }), [parsedDebts, extraNum]);
 
   function addDebt() {

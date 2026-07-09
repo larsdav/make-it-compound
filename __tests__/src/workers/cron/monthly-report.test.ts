@@ -56,6 +56,9 @@ function makeDb() {
       first: jest.fn(async () => {
         calls.push(call);
         const hit = firstBySql.find(([s]) => sql.includes(s));
+        // Route an Error value to a throw — lets tests simulate a failing
+        // lookup (e.g. the best-effort referral-code resolution).
+        if (hit && hit[1] instanceof Error) throw hit[1];
         return hit ? hit[1] : null;
       }),
       run: jest.fn(async () => { calls.push(call); return { success: true, meta: { changes: 1 } }; }),
@@ -175,4 +178,67 @@ it("does not enqueue on retry when the email pref is muted", async () => {
   expect(r2.get).not.toHaveBeenCalled();
   // Muted users never even pay the dedup lookup.
   expect(core.calls.some((c) => c.sql.includes("FROM notification_log"))).toBe(false);
+});
+
+/**
+ * Referral nudge (growth WS-9 email surfacing): enqueueReportEmail carries the
+ * sender's referral code ONLY for an eligible user (own active/trialing
+ * consumer sub — getReferralCodeForEmail), and any referral failure leaves
+ * the send untouched.
+ */
+describe("referral block in the report email", () => {
+  it("includes the referral code for a user with an active sub", async () => {
+    const { env, core, emailQueue } = makeEnv({
+      prefs: { full_name: "Sam Doe", enabled: 1, inapp_enabled: 1 },
+      emailLogged: false,
+    });
+    core.firstBySql.push(["FROM subscriptions", { eligible: 1 }]);
+    core.firstBySql.push(["FROM referral_codes", { code: "ABCDE234" }]);
+
+    await reportOneUser(USER, MONTH, env);
+
+    expect(emailQueue.send).toHaveBeenCalledTimes(1);
+    expect(emailQueue.send).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "monthly_report", referralCode: "ABCDE234" }),
+    );
+  });
+
+  it("omits the referral code when the user has no active/trialing sub", async () => {
+    const { env, emailQueue } = makeEnv({
+      prefs: { full_name: "Sam Doe", enabled: 1, inapp_enabled: 1 },
+      emailLogged: false,
+    });
+    // No "FROM subscriptions" route → eligibility lookup returns null.
+
+    await reportOneUser(USER, MONTH, env);
+
+    expect(emailQueue.send).toHaveBeenCalledTimes(1);
+    const msg = emailQueue.send.mock.calls[0][0] as Record<string, unknown>;
+    expect("referralCode" in msg).toBe(false);
+  });
+
+  it("still enqueues (without the block) when the referral lookup throws", async () => {
+    const { env, core, emailQueue } = makeEnv({
+      prefs: { full_name: "Sam Doe", enabled: 1, inapp_enabled: 1 },
+      emailLogged: false,
+    });
+    core.firstBySql.push(["FROM subscriptions", { eligible: 1 }]);
+    core.firstBySql.push(["FROM referral_codes", new Error("d1 down")]);
+
+    await reportOneUser(USER, MONTH, env);
+
+    expect(emailQueue.send).toHaveBeenCalledTimes(1);
+    const msg = emailQueue.send.mock.calls[0][0] as Record<string, unknown>;
+    expect(msg).toMatchObject({ type: "monthly_report", userId: USER });
+    expect("referralCode" in msg).toBe(false);
+  });
+
+  it("queue-consumer renders the block from msg.referralCode (source guard — renderEmail isn't exported)", () => {
+    const { readFileSync } = jest.requireActual<typeof import("fs")>("fs");
+    const { join } = jest.requireActual<typeof import("path")>("path");
+    const s = readFileSync(join(process.cwd(), "src/workers/queue-consumer.ts"), "utf8");
+    const reportCase = s.slice(s.indexOf('case "monthly_report"'), s.indexOf('case "winback"'));
+    expect(reportCase).toContain("referralBlock(msg.referralCode");
+    expect(s).toContain("/r/${encodeURIComponent(code)}");
+  });
 });

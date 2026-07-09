@@ -178,12 +178,13 @@ Both built in [lib/csp.ts](../lib/csp.ts), applied per request in
   (`cacheComponents:false`) so the nonce stays. **Do not remove the nonce
   while any `/app/*` route renders dynamically.**
 - **Static marketing tier (`buildMarketingCsp()`)** — the `app/(main)` routes
-  with no session data and no user-generated content (`isMarketingCspPath` in
-  middleware.ts: home, pricing, compare, blog, help, resources,
-  budgeting-methods, legal, …). These get NO nonce on the forwarded request
-  header — the request-header nonce is what forced every page into
-  per-request dynamic rendering, defeating marketing ISR and inflating
-  crawler TTFB (2026-07-07 SEO audit). `script-src` is `'self'
+  with no session data and no user-generated content (`isMarketingCspPath`,
+  [lib/csp.ts](../lib/csp.ts) — moved there from middleware.ts 2026-07-09 so
+  it's unit-testable: home, pricing, compare, blog, help, resources,
+  budgeting-methods, tools, coaches/toolkit, legal, …). These get NO nonce on
+  the forwarded request header — the request-header nonce is what forced
+  every page into per-request dynamic rendering, defeating marketing ISR and
+  inflating crawler TTFB (2026-07-07 SEO audit). `script-src` is `'self'
   'unsafe-inline' 'unsafe-eval' <host-allowlist>` (no `strict-dynamic` —
   browsers ignore `'unsafe-inline'` when a nonce/hash/strict-dynamic is
   present). This is a deliberately weaker policy accepted ONLY because these
@@ -194,7 +195,15 @@ Both built in [lib/csp.ts](../lib/csp.ts), applied per request in
   invariant is just as hard: **any route that can serve a PRERENDERED body
   MUST be on the marketing tier** (`/coaches` ISR directory, `/thank-you`) —
   a nonce'd response CSP over a cached static body blocks every script on
-  the page. All non-script directives are identical across tiers.
+  the page (dead hydration, dead forms). That is exactly how
+  `/coaches/toolkit` and `/tools/*` shipped broken (found 2026-07-09): both
+  sections were added after the 2026-07-07 CSP split without a matching
+  `isMarketingCspPath` entry. **Guard test:**
+  `__tests__/lib/csp-marketing-zone.test.ts` walks every `app/(main)`
+  `page.tsx` and fails unless the route is marketing-classified, declares
+  `force-dynamic`, or is in the test's frozen nonce-tier exception list —
+  new marketing pages update the list and the test together. All non-script
+  directives are identical across tiers.
 
 ## Health check
 

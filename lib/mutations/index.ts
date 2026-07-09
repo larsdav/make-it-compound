@@ -7,6 +7,23 @@ export { dbSubmitTestimonial } from "./testimonials";
 export type { SubmitTestimonialResult } from "./testimonials";
 
 export {
+  wrappedShareSnapshotSchema,
+  deriveWrappedSuperlatives,
+  buildWrappedShareSnapshot,
+  generateWrappedShareToken,
+  wrappedShareUrl,
+  getActiveWrappedShare,
+  createWrappedShare,
+  revokeWrappedShare,
+  loadPublicWrappedSnapshot,
+} from "./wrapped-share";
+export type {
+  WrappedShareSnapshot,
+  WrappedShareRecord,
+  CreateWrappedShareResult,
+} from "./wrapped-share";
+
+export {
   PLANNED_EVENT_CAP,
   plannedEventCreateSchema,
   dbCreatePlannedEvent,

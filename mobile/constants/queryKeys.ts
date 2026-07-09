@@ -63,6 +63,12 @@ export const queryKeys = {
     all: ["reports"] as const,
     month: (month: string) => ["reports", month] as const,
   },
+  wrapped: {
+    /** GET /api/wrapped — the year-in-review stats. */
+    stats: ["wrapped", "stats"] as const,
+    /** GET /api/wrapped/share — the active public share link (or null). */
+    share: ["wrapped", "share"] as const,
+  },
   notifications: {
     list: ["notifications"] as const,
     preferences: ["notifications", "preferences"] as const,

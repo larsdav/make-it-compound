@@ -45,6 +45,14 @@ export function wrappedWindow(year: number): { from: string; to: string } {
   return { from: `${year}-01-01`, to: `${year + 1}-01-01` };
 }
 
+/** The year Wrapped surfaces show right now (pure — tested): the PREVIOUS
+ *  year through January (your "2026 Wrapped" shouldn't vanish at midnight on
+ *  New Year's), the current year otherwise. Shared by /app/wrapped, the
+ *  share-link routes, and the mobile mirror's defaults. */
+export function currentWrappedYear(now: Date = new Date()): number {
+  return now.getUTCMonth() === 0 ? now.getUTCFullYear() - 1 : now.getUTCFullYear();
+}
+
 /** Savings rate from yearly totals (pure — tested). Null when income ≤ 0;
  *  clamped to 0..100 so an over-spent year reads 0%, never negative. */
 export function deriveSavingsRatePct(incomeCents: number, spentCents: number): number | null {

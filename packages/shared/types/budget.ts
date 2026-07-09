@@ -35,6 +35,11 @@ export type {
   MonthlyReportResponse,
   MonthlyReportListItem,
   MonthlyReportsListResponse,
+  // Compound Wrapped (growth WS-14) — 2026-07-09 mobile screen + share link
+  AnnualWrappedResponse,
+  WrappedShareWire,
+  WrappedShareStateResponse,
+  WrappedShareRevokeResponse,
   NetWorthMilestoneResponse,
   NetWorthSnapshotsResponse,
   // Home-value (AVM) property valuation — 2026-06-24

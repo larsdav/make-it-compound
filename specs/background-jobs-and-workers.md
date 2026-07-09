@@ -286,7 +286,13 @@ runs off the request path so user requests never block.
   budget" labels render ONLY when the category has a budget (`budgetedCents >
   0`) — method users have no legacy `budgets` rows, so unconditionally labeling
   showed every category "over budget" (2026-06-24); the method narrative comes
-  from `methodReportSummary`. Also
+  from `methodReportSummary`. This email and the win-of-week email (`wins.ts`)
+  append a best-effort referral-nudge block when the producing cron resolves
+  the sender's share code (`getReferralCodeForEmail`, `lib/referrals.ts` —
+  omitted for ineligible users or on any error, never blocking the send;
+  behavioral contract in
+  [subscriptions-and-billing.md](subscriptions-and-billing.md) §Referral
+  program). Also
   renders a branded PDF (`renderMonthlyReportPdfHtml` → Browser Rendering REST via
   `lib/pdf/render.ts`) and stores it at `reports/{userId}/{month}.pdf` in the
   PRIVATE R2 bucket (`requirePrivateR2`, see the R2 segregation invariant
@@ -332,7 +338,8 @@ runs off the request path so user requests never block.
   `heartbeat.ts`, `alert-email.ts`, `renewal-reminder.ts`, `weekly-digest.ts`,
   `daily-safe-to-spend.ts`, `budget-method-events.ts`, `vectorize-backfill.ts`,
   `cost-alerts.ts` (detailed above), `weekly-score.ts` (detailed above),
-  `winback.ts` / `dormant-accounts.ts` (detailed below).
+  `winback.ts` / `coach-nurture.ts` / `activation-drip.ts` /
+  `dormant-accounts.ts` (detailed below).
   - **`meeting-cadence.ts`'s pre-session-brief sender is prod-guarded
     (2026-07-01, NOTIF-1).** `sendBriefEmail` POSTs directly to the Resend API
     (bypassing `trackedSend`/`sendQueuedEmail`) so it needs its own explicit
@@ -407,6 +414,41 @@ runs off the request path so user requests never block.
   real replies). Behavior contract:
   [marketing-content-legal.md](marketing-content-legal.md) §Coach Onboarding
   Kit.
+- `activation-drip.ts` — `runActivationDripCron`, daily in the 09:00 UTC
+  dispatcher (2026-07-09): the day-1/3/7 consumer ACTIVATION drip (bodies in
+  `lib/email/templates/activation-drip.ts`) for new signups who haven't
+  activated — day 1 "connect your bank" (answers the trust hesitation:
+  read-only via Plaid, encrypted, credentials never seen), day 3 the four
+  budget methods in one methodology-neutral line each (never the trademarked
+  phrase), day 7 a personal founder note ("What's in the way?" — zero
+  features, `reply_to: ADMIN_ALERT_EMAIL`, from-name "David at Make It
+  Compound"). Audience is computed at send time (winback pattern, no
+  enrollment table): profiles with `role NOT IN ('coach','admin')`, not
+  deletion-scheduled, `COALESCE(product_updates_enabled, 1) = 1` (same
+  unsubscribe gate as winback), created in the step's half-open window
+  `[offset, offset + 2)` days ago — the 2-day tolerance means a missed cron
+  day stretches the sequence (coach-nurture property) instead of skipping
+  the cohort, and the windows never overlap so one run sends at most one
+  step per user. NOT-activated = missing either half of
+  (`onboarding_completed_at` set AND ≥1 `plaid_items` row with
+  `status != 'disconnected'`) — activating mid-sequence drops the user from
+  the scan, so later steps suppress for free; household members whose OWNER
+  has a connected Item are excluded (covered by the shared budget). Dedup
+  mirrors winback: `notification_log` rows typed `reengagement`, subject
+  `activation:<step>:…` (once per user per step, ever), written after the
+  enqueue. Delivery: `type:"activation_nudge"` on EMAIL_QUEUE through the
+  standard `sendQueuedEmail` **Resend** path via `USER_DRIP_TYPES` —
+  marketing safeguards (bounce suppression, per-recipient daily cap) plus
+  the profiles `product_updates` unsubscribe token/footer +
+  List-Unsubscribe headers, but deliberately NOT in `MARKETING_TYPES`
+  (never the Cloudflare Email Sending split — day 7 carries a personal
+  reply-to; volume is one email per new signup per step). Inherits
+  `suppressOutboundMessaging`, the Resend plan-limit gate, and the KV
+  send-idempotency marker (`email_sent:activation_nudge:<email>:<step>`).
+  Distinct from `sendOnboardingAbandonedNudges` (WS-5), which targets a
+  STARTED-but-incomplete `budget_setup` row in a 24–48h window — the drip
+  targets the earlier stall (signed up, never connected a bank), and the
+  activation check keeps the two from chasing the same healthy user.
 - **Hourly hard-delete drain also recovers stalled deletions (2026-07-01,
   audit LIFE-2).** The hourly dispatch → `POST /api/jobs/hard-delete` →
   `findDueDeletions` now merges two sources: profiles rows whose grace

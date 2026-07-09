@@ -780,6 +780,49 @@ export const monthlyReportsListResponseSchema = z.object({
   reports: z.array(monthlyReportListItemSchema),
 });
 
+// ── Compound Wrapped (growth WS-14) ─────────────────────────────────────────
+
+/** GET /api/wrapped?year= — the authenticated year-in-review stats object
+ *  (mirrors AnnualWrapped in lib/reports/annual.ts — keep in lockstep). This
+ *  is the OWNER's own data; the public share page uses the separate frozen
+ *  whitelist snapshot, never this shape. */
+export const annualWrappedResponseSchema = z.object({
+  year:                z.number(),
+  monthsActive:        z.number(),
+  transactionCount:    z.number(),
+  totalSpentCents:     z.number(),
+  totalIncomeCents:    z.number(),
+  savingsRatePct:      z.number().nullable(),
+  topCategory:         z.object({ name: z.string(), cents: z.number() }).nullable(),
+  debtPaidCents:       z.number(),
+  goalsCompletedCount: z.number(),
+  netWorthStartCents:  z.number().nullable(),
+  netWorthEndCents:    z.number().nullable(),
+  netWorthDeltaCents:  z.number().nullable(),
+  winsCelebrated:      z.number(),
+});
+
+/** The caller's active public share link for one Wrapped year. */
+export const wrappedShareSchema = z.object({
+  url:       z.string(),
+  year:      z.number(),
+  createdAt: z.string(),
+});
+
+/** GET /api/wrapped/share?year= (share: null when none active) and
+ *  POST /api/wrapped/share (share always set on success; POST is idempotent
+ *  while a share is active — same URL comes back). Stable error code on
+ *  POST: 409 `wrapped_not_ready` (< 3 active months — nothing to share). */
+export const wrappedShareStateResponseSchema = z.object({
+  share: wrappedShareSchema.nullable(),
+});
+
+/** DELETE /api/wrapped/share?year= — `revoked: false` = nothing was active
+ *  (idempotent). */
+export const wrappedShareRevokeResponseSchema = z.object({
+  revoked: z.boolean(),
+});
+
 // ── Mobile dashboard aggregate ──────────────────────────────────────────────
 
 /** One account row on the mobile dashboard / accounts screen, with the
@@ -2123,6 +2166,10 @@ export const askResponseSchema = z.object({
 export type AskResponse = z.infer<typeof askResponseSchema>;
 
 export type MonthlyReportResponse      = z.infer<typeof monthlyReportResponseSchema>;
+export type AnnualWrappedResponse           = z.infer<typeof annualWrappedResponseSchema>;
+export type WrappedShareWire                = z.infer<typeof wrappedShareSchema>;
+export type WrappedShareStateResponse       = z.infer<typeof wrappedShareStateResponseSchema>;
+export type WrappedShareRevokeResponse      = z.infer<typeof wrappedShareRevokeResponseSchema>;
 export type MonthlyReportListItem      = z.infer<typeof monthlyReportListItemSchema>;
 export type MonthlyReportsListResponse = z.infer<typeof monthlyReportsListResponseSchema>;
 

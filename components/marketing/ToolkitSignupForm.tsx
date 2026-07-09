@@ -35,7 +35,17 @@ export default function ToolkitSignupForm({ className = "" }: { className?: stri
     const form = e.currentTarget;
     const email = (form.elements.namedItem("email") as HTMLInputElement).value.trim();
     const firstName = (form.elements.namedItem("firstName") as HTMLInputElement).value.trim();
-    if (!email || !captchaToken) return;
+    if (!email) return;
+    // Never hard-disable the CTA on captcha state — if the widget is slow or
+    // failed to mount (e.g. the Next 16.2.6 dev hydration bug), say so instead
+    // of leaving a mysteriously gray button.
+    if (!captchaToken) {
+      setErrorMsg(
+        "The security check is still loading — give it a second and try again. If this persists, refresh the page.",
+      );
+      setStatus("error");
+      return;
+    }
 
     setStatus("loading");
     setErrorMsg("");
@@ -122,10 +132,10 @@ export default function ToolkitSignupForm({ className = "" }: { className?: stri
       </div>
       <button
         type="submit"
-        disabled={status === "loading" || !captchaToken}
+        disabled={status === "loading"}
         className="w-full sm:w-auto bg-brand-green text-white font-bold px-8 py-3 rounded-xl hover:bg-emerald-800 transition-colors text-sm min-h-[44px] disabled:opacity-50 disabled:cursor-not-allowed"
       >
-        {status === "loading" ? "Sending…" : "Send me the kit"}
+        {status === "loading" ? "Sending…" : "Send Me The Kit"}
       </button>
 
       {status === "error" && errorMsg && (
@@ -140,7 +150,17 @@ export default function ToolkitSignupForm({ className = "" }: { className?: stri
       {siteKey && (
         <Turnstile
           siteKey={siteKey}
-          onSuccess={(token) => setCaptchaToken(token)}
+          onSuccess={(token) => {
+            setCaptchaToken(token);
+            // Clear the "security check is still loading" nudge once it lands.
+            setErrorMsg((msg) => {
+              if (msg.startsWith("The security check is still loading")) {
+                setStatus("idle");
+                return "";
+              }
+              return msg;
+            });
+          }}
           onExpire={() => setCaptchaToken(null)}
           onError={() => {
             setCaptchaToken(null);

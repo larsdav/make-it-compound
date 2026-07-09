@@ -163,6 +163,39 @@ export async function getReferralStats(
 }
 
 /**
+ * Best-effort referral code for the celebratory email surfaces (win-of-week,
+ * monthly report). Mirrors the eligibility the share surface already
+ * enforces: /app/settings/refer sits behind the consumer subscription gate,
+ * so the email block renders only for a user holding their OWN
+ * active/trialing consumer subscription — the same `status IN
+ * ('active','trialing')` arm the engagement producers scan on
+ * (ENGAGEMENT_ELIGIBLE_SQL), re-checked at send time because a fanout message
+ * can be consumed after a cancellation. The code comes from
+ * ensureReferralCode (the ONLY code-generation path). Returns null for
+ * ineligible users or on ANY error — callers MUST render the email exactly as
+ * before when null; this can never block or fail a send.
+ */
+export async function getReferralCodeForEmail(
+  env: Pick<CompoundEnv, "DB_CORE">,
+  userId: string,
+): Promise<string | null> {
+  try {
+    const sub = await env.DB_CORE
+      .prepare(
+        `SELECT 1 AS eligible FROM subscriptions
+         WHERE user_id = ? AND status IN ('active','trialing') LIMIT 1`,
+      )
+      .bind(userId)
+      .first<{ eligible: number }>();
+    if (!sub) return null;
+    return (await ensureReferralCode(env, userId)) || null;
+  } catch (err) {
+    log.warn("referral_email_code_failed", { userId, err });
+    return null;
+  }
+}
+
+/**
  * Grant the give-a-month reward once the referee's subscription is PAID.
  * Called from the Paddle webhook (consumer subscription turning active and on
  * successful payments) — idempotent: only a `pending` row transitions.

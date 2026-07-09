@@ -43,6 +43,7 @@ import { runMonthlyReportCron } from "./cron/monthly-report";
 import { runTrialEmailSequence } from "./cron/trial-emails";
 import { runWinbackCron } from "./cron/winback";
 import { runCoachNurtureCron } from "./cron/coach-nurture";
+import { runActivationDripCron } from "./cron/activation-drip";
 import { runRenewalReminderCron } from "./cron/renewal-reminder";
 import { handleFanoutBatch } from "./fanout";
 import type { FanoutQueueMessage } from "@/schemas/domain/fanout-queue";
@@ -188,8 +189,12 @@ type EmailQueueMessage =
   | { type: "reengage"; userId: string; email: string }
   // Sent by the recurring crons (lib/workers/cron/*.ts):
   | { type: "mid_month_nudge"; userId: string; subject: string; body: string; unsubToken: string }
-  | { type: "win_of_week"; userId: string; firstName: string; subject: string; winTitle: string; winNarrative: string; unsubToken: string }
-  | { type: "monthly_report"; userId: string; firstName: string; subject: string; report: unknown; month: string; unsubToken: string }
+  // `referralCode` (optional, both types): the sender's referral share code,
+  // resolved best-effort by the producing cron (getReferralCodeForEmail —
+  // eligible users only). Present → render the referral nudge block; absent
+  // (ineligible / lookup error / older in-flight message) → email unchanged.
+  | { type: "win_of_week"; userId: string; firstName: string; subject: string; winTitle: string; winNarrative: string; unsubToken: string; referralCode?: string }
+  | { type: "monthly_report"; userId: string; firstName: string; subject: string; report: unknown; month: string; unsubToken: string; referralCode?: string }
   | { type: "trial_email"; userId: string; firstName: string; subject: string; stage: "day_4" | "day_6" | "day_7" }
   // Post-cancellation re-engagement sequence (src/workers/cron/winback.ts).
   // `observation` is the day-7 AI-personalized line (one positive fact about
@@ -247,7 +252,14 @@ type EmailQueueMessage =
   // Resend-only marketing mail: inherits bounce suppression + the daily cap
   // via LEAD_MARKETING_TYPES but is deliberately NOT in MARKETING_TYPES, so
   // it never routes through the Cloudflare Email Sending split.
-  | { type: "coach_nurture"; email: string; firstName?: string; step: number; unsubToken: string };
+  | { type: "coach_nurture"; email: string; firstName?: string; step: number; unsubToken: string }
+  // New-signup activation drip (src/workers/cron/activation-drip.ts) — day
+  // 1/3/7 nudges to consumers who haven't connected a bank + finished
+  // onboarding. Resend-only user drip mail (USER_DRIP_TYPES): marketing
+  // safeguards + the profiles product_updates unsub footer, deliberately NOT
+  // in MARKETING_TYPES (never the Cloudflare split — day 7 is a founder note
+  // with a personal reply_to). Bodies in lib/email/templates/activation-drip.ts.
+  | { type: "activation_nudge"; userId: string; firstName: string; step: "day_1" | "day_3" | "day_7" };
 
 // Wake-signal payload emitted by lib/queue/sync-queue.enqueueSync. The
 // handler doesn't actually need to read the fields — one call to
@@ -400,6 +412,7 @@ const consumerWorker = {
           runRenewalReminderCron(env),                 // every day — annual renewal T-30d (Terms §10b)
           runDailySafeToSpendCron(env),                // every day — Safe-to-Spend engagement push
           runCoachNurtureCron(env),                    // every day — coach-lead nurture drip (day 0/3/7/14/21)
+          runActivationDripCron(env),                  // every day — new-signup activation drip (day 1/3/7)
         ];
         if (dayOfMonth === 1) {
           jobs.push(runMonthlyReportCron(env));
@@ -1034,6 +1047,8 @@ function emailIdempotencyKey(msg: EmailQueueMessage, recipient: string): string 
     : msg.type === "trial_ending"            ? String(m.trialEndsAt ?? "")
     // One send per (lead, step) — key: coach_nurture:<email>:<step>.
     : msg.type === "coach_nurture"           ? String(m.step ?? "")
+    // One send per (user, step) — key: activation_nudge:<email>:<step>.
+    : msg.type === "activation_nudge"        ? String(m.step ?? "")
     : "";
   return `${msg.type}:${recipient}:${disc}`.slice(0, 256);
 }
@@ -1078,7 +1093,17 @@ async function sendQueuedEmail(msg: EmailQueueMessage, env: ConsumerEnv): Promis
   // that set doubles as the Cloudflare Email Sending routing list, and lead
   // mail stays Resend-only (personal reply-to sender, low volume).
   const LEAD_MARKETING_TYPES = new Set(["coach_nurture"]);
-  const isMarketingSend = MARKETING_TYPES.has(msg.type) || LEAD_MARKETING_TYPES.has(msg.type);
+
+  // Marketing drip mail to USERS (activation drip). Gets every marketing
+  // safeguard below plus the profiles unsubscribe token / product_updates
+  // footer (the recipient HAS a profiles row, unlike LEAD_MARKETING_TYPES),
+  // but is deliberately NOT in MARKETING_TYPES — that set doubles as the
+  // Cloudflare Email Sending routing list, and this drip stays Resend-only
+  // (the day-7 founder note carries a personal reply_to; volume is one email
+  // per new signup per step).
+  const USER_DRIP_TYPES = new Set(["activation_nudge"]);
+  const isMarketingSend =
+    MARKETING_TYPES.has(msg.type) || LEAD_MARKETING_TYPES.has(msg.type) || USER_DRIP_TYPES.has(msg.type);
 
   // Provider split (2026-07-07): the deferrable digest types go out via the
   // Cloudflare Email Sending binding when it's bound ($0.35/1k past the
@@ -1141,7 +1166,7 @@ async function sendQueuedEmail(msg: EmailQueueMessage, env: ConsumerEnv): Promis
   }
 
   let unsubToken: string | null = null;
-  if (MARKETING_TYPES.has(msg.type) && "userId" in msg && msg.userId) {
+  if ((MARKETING_TYPES.has(msg.type) || USER_DRIP_TYPES.has(msg.type)) && "userId" in msg && msg.userId) {
     try {
       const row = await env.DB_CORE
         .prepare("SELECT unsubscribe_token FROM profiles WHERE id = ? LIMIT 1")
@@ -1249,10 +1274,12 @@ async function sendQueuedEmail(msg: EmailQueueMessage, env: ConsumerEnv): Promis
       body: JSON.stringify({
         from: isMarketingSend
           ? (env.RESEND_MARKETING_FROM ||
-              // Nurture copy is peer-to-peer from David ("reply — it's really
-              // me"), so personalize the display name on the same verified
-              // marketing mailbox and route replies to the admin address.
-              (msg.type === "coach_nurture"
+              // Nurture copy and the activation day-7 founder note are
+              // peer-to-peer from David ("hit reply and tell me"), so
+              // personalize the display name on the same verified marketing
+              // mailbox and route replies to the admin address.
+              (msg.type === "coach_nurture" ||
+               (msg.type === "activation_nudge" && msg.step === "day_7")
                 ? "David at Make It Compound <hello@makeitcompound.com>"
                 : "Compound <hello@makeitcompound.com>"))
           : "Compound <hello@makeitcompound.com>",
@@ -1260,7 +1287,9 @@ async function sendQueuedEmail(msg: EmailQueueMessage, env: ConsumerEnv): Promis
         subject,
         html,
         text: htmlToText(html),
-        ...(msg.type === "coach_nurture" && env.ADMIN_ALERT_EMAIL
+        ...((msg.type === "coach_nurture" ||
+             (msg.type === "activation_nudge" && msg.step === "day_7")) &&
+            env.ADMIN_ALERT_EMAIL
           ? { reply_to: env.ADMIN_ALERT_EMAIL }
           : {}),
         ...(unsubHeaders && { headers: unsubHeaders }),
@@ -1436,6 +1465,17 @@ ${footerHtml}
     `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:6px 0"><tr><td bgcolor="#0E5A41" style="border-radius:12px"><a href="${href}" style="display:inline-block;padding:13px 26px;font-size:15px;font-weight:700;color:#ffffff;text-decoration:none;border-radius:12px">${label}</a></td></tr></table>`;
   const heroCard = (title: string, body: string, emoji = "") =>
     `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#0E5A41" style="background-color:#0E5A41;background-image:linear-gradient(135deg,#0F624A 0%,#0A3B2B 100%);border-radius:16px;margin:6px 0"><tr><td style="padding:26px 24px;text-align:center">${emoji ? `<div style="font-size:34px;line-height:1;margin-bottom:10px">${emoji}</div>` : ""}<p style="margin:0 0 8px;font-size:18px;font-weight:700;color:#ffffff;line-height:1.35">${title}</p><p style="margin:0;font-size:15px;color:#D7E9E0;line-height:1.6">${body}</p></td></tr></table>`;
+  // Referral nudge for the celebratory emails (win_of_week, monthly_report).
+  // Renders ONLY when the producing cron resolved a code for an eligible user
+  // (msg.referralCode via getReferralCodeForEmail); no code → empty string,
+  // the email is byte-identical to the pre-referral version. Copy mirrors
+  // /app/settings/refer: both sides get a free month once the referred
+  // friend's FIRST PAID charge lands (never at trial start; annual = 1/12
+  // off the next renewal).
+  const referralBlock = (code: string | undefined, lead: string) =>
+    code
+      ? `<div style="margin-top:22px;padding-top:16px;border-top:1px solid #EAEFEC"><p style="margin:0;font-size:13px;color:#5B7567;line-height:1.65">${lead} Give a month, get a month — when they join through your link and become a paying member, you <strong>both</strong> get a free month of Compound (on annual plans it lands as 1/12 off the next renewal).</p><p style="margin:8px 0 0;font-size:13px;line-height:1.6"><a href="${siteUrl}/r/${encodeURIComponent(code)}" style="color:#0E5A41;font-weight:600">${siteUrl.replace(/^https?:\/\//, "")}/r/${escapeHtml(code)}</a></p></div>`
+      : "";
 
   switch (msg.type) {
     case "bank_disconnect_warning":
@@ -1509,6 +1549,7 @@ ${footerHtml}
   <tr><td>
     <p style="margin:0;font-size:14px;color:#5B7567;line-height:1.65">Small wins compound. Keep it going — we'll be watching for your next one.</p>
     <p style="margin:10px 0 0;font-size:13px;color:#5B7567;line-height:1.6">Proud of this one? <a href="${siteUrl}/app/share-your-story" style="color:#0E5A41;font-weight:600">Share your story</a> — with your OK, it could land on our homepage.</p>
+    ${referralBlock(msg.referralCode, "Someone you know is chasing a win like this too.")}
   </td></tr>
 </table>`,
           unsubFooter(msg.unsubToken, "wins", siteUrl),
@@ -1521,7 +1562,7 @@ ${footerHtml}
       return {
         subject: msg.subject,
         html: wrap(
-          `<p>Hey ${escapeHtml(msg.firstName)} — your monthly report is ready in the dashboard.</p><p><a href="${siteUrl}/app/reports" style="display:inline-block;padding:12px 20px;background:#0E5A41;color:#fff;text-decoration:none;border-radius:12px;font-weight:600">Open your report</a></p><p style="font-size:13px"><a href="${siteUrl}/api/reports/monthly/${encodeURIComponent(msg.month)}/pdf" style="color:#0E5A41;font-weight:600">⬇ Download PDF</a></p>`,
+          `<p>Hey ${escapeHtml(msg.firstName)} — your monthly report is ready in the dashboard.</p><p><a href="${siteUrl}/app/reports" style="display:inline-block;padding:12px 20px;background:#0E5A41;color:#fff;text-decoration:none;border-radius:12px;font-weight:600">Open your report</a></p><p style="font-size:13px"><a href="${siteUrl}/api/reports/monthly/${encodeURIComponent(msg.month)}/pdf" style="color:#0E5A41;font-weight:600">⬇ Download PDF</a></p>${referralBlock(msg.referralCode, "Know someone who'd want their own month in numbers?")}`,
           unsubFooter(msg.unsubToken, "monthly_report", siteUrl),
         ),
       };
@@ -1744,6 +1785,30 @@ ${footerHtml}
       return {
         subject: rendered.subject,
         html: wrap(rendered.bodyHtml, unsubFooterDb(msg.unsubToken, "coach_nurture", siteUrl)),
+      };
+    }
+    case "activation_nudge": {
+      // Body copy lives in lib/email/templates/activation-drip.ts (dependency-
+      // free — safe to import here, like coach-nurture). Unknown step (deploy
+      // skew / bad producer) → empty body → the caller's established
+      // email_no_body skip path, never a throw into the DLQ. The unsub footer
+      // is the same product_updates channel winback uses (the caller already
+      // resolved the profiles token via USER_DRIP_TYPES).
+      const { renderActivationDripEmail } = await import("@/lib/email/templates/activation-drip");
+      const rendered = renderActivationDripEmail(msg.step, {
+        firstName: (msg.firstName ?? "").trim() || "there",
+        siteUrl,
+      });
+      if (!rendered) {
+        log.warn("activation_nudge_unknown_step", { step: msg.step });
+        return { subject: "", html: "" };
+      }
+      return {
+        subject: rendered.subject,
+        html: wrap(
+          rendered.bodyHtml,
+          unsubToken ? unsubFooterDb(unsubToken, "product_updates", siteUrl) : "",
+        ),
       };
     }
     case "household_invite_reminder": {

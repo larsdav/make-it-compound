@@ -1646,3 +1646,23 @@ CREATE TABLE IF NOT EXISTS referrals (
 );
 CREATE INDEX IF NOT EXISTS idx_referrals_referrer
   ON referrals(referrer_user_id, status, rewarded_at);
+
+-- ── wrapped_shares (migration 0126) ─────────────────────────────────────────
+-- Opt-in public share links for Compound Wrapped (/wrapped/share/<token>).
+-- id = the unguessable share token (64 hex chars). snapshot = the FROZEN
+-- whitelisted JSON captured at share time (counts/percentages/booleans/method
+-- label only — never dollar amounts, account/merchant/category names); the
+-- public page renders only this stored snapshot. Revoke stamps revoked_at
+-- (never deleted); at most one active share per (user, year).
+CREATE TABLE IF NOT EXISTS wrapped_shares (
+  id          TEXT PRIMARY KEY,
+  user_id     TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  year        INTEGER NOT NULL,
+  snapshot    TEXT NOT NULL,
+  created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  revoked_at  TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_wrapped_shares_user_year
+  ON wrapped_shares(user_id, year);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_wrapped_shares_active
+  ON wrapped_shares(user_id, year) WHERE revoked_at IS NULL;

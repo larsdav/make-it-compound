@@ -29,6 +29,11 @@ const staticRoutes: MetadataRoute.Sitemap = ([
   { url: `${SITE_URL}/resources/rent-vs-buy`, priority: 0.7, changeFrequency: "monthly" },
   { url: `${SITE_URL}/resources/loan-calculators`, priority: 0.7, changeFrequency: "monthly" },
   { url: `${SITE_URL}/resources/compound-interest-calculator`, priority: 0.7, changeFrequency: "monthly" },
+  // /tools/debt-payoff-calculator is deliberately absent — it's a permanent
+  // redirect to the canonical /resources/debt-payoff-calculator above.
+  { url: `${SITE_URL}/tools`, priority: 0.8, changeFrequency: "weekly" },
+  { url: `${SITE_URL}/tools/50-30-20-calculator`, priority: 0.7, changeFrequency: "monthly" },
+  { url: `${SITE_URL}/tools/budget-method-quiz`, priority: 0.7, changeFrequency: "monthly" },
   { url: `${SITE_URL}/compare`, priority: 0.8, changeFrequency: "monthly" },
   { url: `${SITE_URL}/budgeting-methods`, priority: 0.8, changeFrequency: "monthly" },
   { url: `${SITE_URL}/budgeting-methods/zero-based`, priority: 0.8, changeFrequency: "monthly" },

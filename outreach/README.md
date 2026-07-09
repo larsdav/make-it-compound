@@ -24,7 +24,14 @@ mail that reads human because it was human-approved.
 |---|---|
 | `leads/coach-leads.json` | The living lead list. Appended by the weekly gather routine; status updated by the daily draft routine and by hand. |
 | `templates/cold-email.md` | 3-touch cold sequence templates + personalization rules the draft routine follows. |
-| `templates/nurture-sequence.md` | 5-email nurture copy (for Kit once on a paid plan, or manual Resend broadcasts to the coach audience). |
+| `templates/nurture-sequence.md` | 5-email nurture copy — implemented in-product on Resend (see the note at its top). |
+| `listening/` | Community-listening digests + `seen.json` dedup state (M/W/F routine). |
+| `content/` | SEO blog-post drafts + `topics-done.json` (Tuesday routine; founder publishes to the CMS by hand). |
+| `backlinks/prospects.json` | Directory/listicle prospects + prepared submissions (Thursday routine; founder executes). |
+| `reviews/` | App-store review monitor state (routine ships disabled until store launch). |
+
+Growth scorecards land in `reports/growth/`, competitor briefs in
+`reports/competitors/` (repo root — they aren't outreach artifacts).
 
 ## Lead statuses
 

@@ -15,6 +15,7 @@ import { assembleMonthlyReport, priorMonthRange, reportKey, reportPdfKey, render
 import { requirePrivateR2, r2GetPrivate, r2HeadPrivate } from "@/lib/r2-private";
 import type { CompoundEnv } from "@/lib/db/env";
 import { signUnsubToken } from "@/lib/unsub-token";
+import { getReferralCodeForEmail } from "@/lib/referrals";
 import { scanAndEnqueue, ENGAGEMENT_ELIGIBLE_SQL, adminEmailBind } from "./fanout-producer";
 import { recordCronRun, recordCronMetric } from "./heartbeat";
 import { logger } from "@/lib/log";
@@ -159,6 +160,10 @@ async function enqueueReportEmail(
   env:       MonthlyReportEnv,
 ): Promise<void> {
   const unsubToken = await signUnsubToken(userId, "monthly_report");
+  // Best-effort referral nudge (give-a-month-get-a-month) — null when the
+  // user is ineligible or anything errors, in which case the email renders
+  // exactly as before. Never blocks the send.
+  const referralCode = await getReferralCodeForEmail(env, userId);
 
   await env.EMAIL_QUEUE.send({
     type:    "monthly_report",
@@ -168,6 +173,7 @@ async function enqueueReportEmail(
     month:   monthKey,
     unsubToken,
     subject: `${report.label} — your Compound month in numbers`,
+    ...(referralCode ? { referralCode } : {}),
   });
 
   await env.DB_CORE

@@ -60,6 +60,13 @@ export type CompoundEvent =
   // Sharing / engagement
   | "share_link_created"
   | "share_link_viewed"
+  // Compound Wrapped public share link (growth WS-14 follow-on) — created/
+  // revoked fire at the shared seam (lib/mutations/wrapped-share.ts, both
+  // clients); viewed is anonymous from the public /wrapped/share/[token]
+  // page (metadata.year only — the snapshot itself is whitelisted).
+  | "wrapped_share_created"
+  | "wrapped_share_revoked"
+  | "wrapped_share_viewed"
   | "health_score_viewed"
   | "win_banner_dismissed"
   | "insight_dismissed"

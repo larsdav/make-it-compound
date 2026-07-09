@@ -8,7 +8,7 @@ jest.mock("@/lib/household", () => ({}));
 jest.mock("@/lib/categories/system", () => ({}));
 jest.mock("@/lib/db/ledger", () => ({}));
 
-import { wrappedWindow, deriveSavingsRatePct, MIN_WRAPPED_MONTHS } from "@/lib/reports/annual";
+import { wrappedWindow, deriveSavingsRatePct, currentWrappedYear, MIN_WRAPPED_MONTHS } from "@/lib/reports/annual";
 
 describe("wrappedWindow", () => {
   it("spans exactly one calendar year, half-open", () => {
@@ -40,5 +40,17 @@ describe("deriveSavingsRatePct", () => {
 describe("MIN_WRAPPED_MONTHS", () => {
   it("requires a real slice of the year before Wrapped shows", () => {
     expect(MIN_WRAPPED_MONTHS).toBe(3);
+  });
+});
+
+describe("currentWrappedYear", () => {
+  it("shows the previous year through January (Wrapped shouldn't vanish at midnight)", () => {
+    expect(currentWrappedYear(new Date(Date.UTC(2027, 0, 15)))).toBe(2026);
+    expect(currentWrappedYear(new Date(Date.UTC(2027, 0, 1)))).toBe(2026);
+  });
+
+  it("shows the current year from February on", () => {
+    expect(currentWrappedYear(new Date(Date.UTC(2026, 1, 1)))).toBe(2026);
+    expect(currentWrappedYear(new Date(Date.UTC(2026, 11, 27)))).toBe(2026);
   });
 });

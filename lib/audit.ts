@@ -187,6 +187,9 @@ export type AuditAction =
   // Household share links
   | "share_link.created"
   | "share_link.revoked"
+  // Compound Wrapped public share links (growth WS-14 follow-on)
+  | "wrapped_share.created"
+  | "wrapped_share.revoked"
   // Account deletion
   | "account_deletion.initiated"
   | "account_deletion.scheduled"
@@ -333,6 +336,7 @@ export type ResourceType =
   | "coach_onboarding_progress"
   | "client"
   | "share_link"
+  | "wrapped_share"
   | "active_session"
   | "recurring_override"
   | "transfer_pair"

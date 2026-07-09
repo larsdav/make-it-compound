@@ -2,10 +2,12 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { requireRequestUser } from "@/lib/auth/request-user";
 import { getEnvAsync } from "@/lib/cf-context";
-import { computeAnnualWrapped, MIN_WRAPPED_MONTHS } from "@/lib/reports/annual";
+import { computeAnnualWrapped, currentWrappedYear, MIN_WRAPPED_MONTHS } from "@/lib/reports/annual";
+import { getActiveWrappedShare } from "@/lib/mutations";
 import Heading from "@/components/ui/Heading";
 import Card from "@/components/ui/Card";
 import ShareCardActions from "./ShareCardActions";
+import WrappedShareLink from "./WrappedShareLink";
 
 export const metadata: Metadata = {
   title: "Compound Wrapped",
@@ -26,8 +28,7 @@ export default async function WrappedPage() {
   const user = await requireRequestUser();
   const env  = await getEnvAsync();
 
-  const now  = new Date();
-  const year = now.getUTCMonth() === 0 ? now.getUTCFullYear() - 1 : now.getUTCFullYear();
+  const year = currentWrappedYear();
   const w = await computeAnnualWrapped(env, user.id, year);
 
   if (w.monthsActive < MIN_WRAPPED_MONTHS) {
@@ -76,6 +77,8 @@ export default async function WrappedPage() {
     tiles.push({ label: "Wins celebrated", value: String(w.winsCelebrated), sub: "Friday win emails earned" });
   }
 
+  const activeShare = await getActiveWrappedShare(env, user.id, year);
+
   return (
     <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-0 py-8 space-y-6">
       {/* Hero — deliberate decorative brand gradient (allowed on both themes). */}
@@ -116,6 +119,17 @@ export default async function WrappedPage() {
           Your card shows milestones — never balances — unless you choose otherwise.
         </p>
         <ShareCardActions year={year} />
+      </Card>
+
+      <Card bordered className="p-6 space-y-3">
+        <h2 className="text-sm font-bold text-brand-black dark:text-ink-50">
+          Or share a public link
+        </h2>
+        <p className="text-sm text-gray-500 dark:text-ink-50/65 leading-relaxed">
+          Create a link anyone can open — a milestones-only page frozen the
+          moment you share it. You can turn it off any time.
+        </p>
+        <WrappedShareLink year={year} initialShareUrl={activeShare?.url ?? null} />
       </Card>
 
       <p className="text-xs text-gray-400 dark:text-ink-50/40 leading-relaxed">
