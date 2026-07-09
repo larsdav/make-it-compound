@@ -1,0 +1,22 @@
+{
+  "$schema_note": "Living coach lead list. Appended by the weekly gather routine, statuses advanced by the daily draft routine and by hand. Statuses: new | drafted | contacted | followup_1 | followup_2 | replied | demo_booked | customer | not_interested | parked | do_not_contact. Segments: afc (AFC/AFCPE counselors) | ramsey (Ramsey-trained/RPC/FCMT) | creator (independent money coach with audience) | competitor (uses a competing tool) | partner (podcast host / group admin — gets partnership pitch, not sales pitch).",
+  "leads": [
+    {
+      "id": "example-0001",
+      "name": "Jane Example",
+      "business": "Example Money Coaching",
+      "segment": "ramsey",
+      "email": "jane@example.com",
+      "website": "https://example.com",
+      "social": "instagram.com/example",
+      "audience_size": "8k IG",
+      "current_tool": "shared EveryDollar logins",
+      "personalization_hook": "Her June blog post about clients abandoning budgets after week 3 — accountability angle",
+      "source": "example — replace me; this row is a schema sample, do not email",
+      "status": "do_not_contact",
+      "touches": [],
+      "added": "2026-07-09",
+      "notes": "Schema example row. Real leads are appended below by the weekly gather routine."
+    }
+  ]
+}
