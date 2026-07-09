@@ -22,10 +22,15 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { SITE_NAME } from "@/lib/constants";
 
 const TOKEN_REGEX = /^[a-f0-9]{48}$/i;
-type Channel = "newsletter" | "product_updates";
+// `coach_nurture` resolves against coach_nurture_enrollments (compound-audit)
+// — toolkit LEADS have no profiles row; their emails carry the row's stored
+// 48-hex token instead (same format). See lib/marketing/nurture.ts.
+type Channel = "newsletter" | "product_updates" | "coach_nurture";
 
 function parseChannel(raw: string | null): Channel {
-  return raw === "product_updates" ? "product_updates" : "newsletter";
+  if (raw === "product_updates") return "product_updates";
+  if (raw === "coach_nurture") return "coach_nurture";
+  return "newsletter";
 }
 
 async function handleUnsubscribe(token: string | null, channel: Channel): Promise<{
@@ -40,6 +45,27 @@ async function handleUnsubscribe(token: string | null, channel: Channel): Promis
   }
 
   const env = await getEnvAsync();
+
+  // Coach-nurture drip leads (no account): stamp the enrollment row's
+  // unsubscribed_at — the daily cron never selects it again — and best-effort
+  // opt the Resend contact out of the Newsletter topic so broadcasts stop
+  // too. Same anti-enumeration contract: unknown tokens render the identical
+  // confirmation.
+  if (channel === "coach_nurture") {
+    const { unsubscribeCoachNurtureByToken } = await import("@/lib/marketing/nurture");
+    const email = await unsubscribeCoachNurtureByToken(env.DB_AUDIT, token.toLowerCase());
+    if (email) {
+      try {
+        const { setMarketingSubscription } = await import("@/lib/marketing/audience");
+        await setMarketingSubscription(email, "newsletter", false);
+      } catch { /* best-effort — the local opt-out already persisted */ }
+    }
+    return {
+      heading: "You're unsubscribed",
+      body:    `You won't receive any more emails from this series — or any other marketing email from ${SITE_NAME}. The Client Onboarding Kit is still yours to keep.`,
+    };
+  }
+
   const profile = await env.DB_CORE
     .prepare("SELECT id FROM profiles WHERE unsubscribe_token = ? LIMIT 1")
     .bind(token)

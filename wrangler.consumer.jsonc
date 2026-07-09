@@ -281,6 +281,10 @@
     // candidate volume is understood.
     "PLAID_DORMANT_PRUNE_ENABLED": "false",
     "NEXT_PUBLIC_SITE_URL": "https://makeitcompound.com",
+    // Booking link for coach-nurture drip email 5 (src/workers/cron/
+    // coach-nurture.ts → queue renderEmail). Mirrors the main worker's var;
+    // unset would fall back to the /coaches marketing page.
+    "NEXT_PUBLIC_CALENDLY_URL": "https://calendly.com/makeitcompound",
     // Sentry DSN — public by design (safe to commit). Required here because
     // Cloudflare Workers have no process.env at runtime; withSentry reads
     // env.NEXT_PUBLIC_SENTRY_DSN from the vars object, not process.env.
@@ -446,6 +450,8 @@
         "PLAID_COST_REFRESH_PER_CALL": "0.12",
         "PLAID_COST_PER_ITEM":         "0.30",
         "NEXT_PUBLIC_SITE_URL": "https://dev.makeitcompound.com",
+        // Coach-nurture email 5 booking link — see the production block note.
+        "NEXT_PUBLIC_CALENDLY_URL": "https://calendly.com/makeitcompound",
         "PLAID_ENV": "sandbox",
         "ENVIRONMENT": "development",
         "NEXT_PUBLIC_SENTRY_DSN": "",

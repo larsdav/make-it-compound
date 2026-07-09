@@ -42,6 +42,7 @@ import { runDailySafeToSpendCron } from "./cron/daily-safe-to-spend";
 import { runMonthlyReportCron } from "./cron/monthly-report";
 import { runTrialEmailSequence } from "./cron/trial-emails";
 import { runWinbackCron } from "./cron/winback";
+import { runCoachNurtureCron } from "./cron/coach-nurture";
 import { runRenewalReminderCron } from "./cron/renewal-reminder";
 import { handleFanoutBatch } from "./fanout";
 import type { FanoutQueueMessage } from "@/schemas/domain/fanout-queue";
@@ -109,6 +110,9 @@ interface ConsumerEnv {
    *  dedicated marketing subdomain once verified (e.g. "Compound
    *  <hello@news.makeitcompound.com>"). Falls back to the root domain. */
   RESEND_MARKETING_FROM?: string;
+  /** Booking link rendered into coach-nurture email 5 (mirrors the main
+   *  worker's var). Optional — falls back to the /coaches marketing page. */
+  NEXT_PUBLIC_CALENDLY_URL?: string;
   CLOUDFLARE_API_TOKEN?: string;
   ADMIN_ALERT_EMAIL?: string;
   SUPABASE_JWT_SECRET: string;
@@ -236,7 +240,14 @@ type EmailQueueMessage =
       cancelSucceeded?: boolean }
   // trialEndsAt + timezone carried from the webhook because the consumer
   // can't re-derive them (timezone from profiles, trialEndsAt from the event).
-  | { type: "trial_ending"; userId: string; trialEndsAt: string | null; timezone: string };
+  | { type: "trial_ending"; userId: string; trialEndsAt: string | null; timezone: string }
+  // Coach-lead nurture drip (src/workers/cron/coach-nurture.ts). The
+  // recipient is a LEAD, not a user — the message carries the email plus the
+  // row's stored unsubscribe token (48-hex, /unsubscribe?channel=coach_nurture).
+  // Resend-only marketing mail: inherits bounce suppression + the daily cap
+  // via LEAD_MARKETING_TYPES but is deliberately NOT in MARKETING_TYPES, so
+  // it never routes through the Cloudflare Email Sending split.
+  | { type: "coach_nurture"; email: string; firstName?: string; step: number; unsubToken: string };
 
 // Wake-signal payload emitted by lib/queue/sync-queue.enqueueSync. The
 // handler doesn't actually need to read the fields — one call to
@@ -388,6 +399,7 @@ const consumerWorker = {
           runWinbackCron(env),                         // every day — 7d/30d post-cancel
           runRenewalReminderCron(env),                 // every day — annual renewal T-30d (Terms §10b)
           runDailySafeToSpendCron(env),                // every day — Safe-to-Spend engagement push
+          runCoachNurtureCron(env),                    // every day — coach-lead nurture drip (day 0/3/7/14/21)
         ];
         if (dayOfMonth === 1) {
           jobs.push(runMonthlyReportCron(env));
@@ -1020,6 +1032,8 @@ function emailIdempotencyKey(msg: EmailQueueMessage, recipient: string): string 
     : msg.type === "payment_failed"          ? new Date().toISOString().slice(0, 7)
     : msg.type === "subscription_renewed"    ? new Date().toISOString().slice(0, 7)
     : msg.type === "trial_ending"            ? String(m.trialEndsAt ?? "")
+    // One send per (lead, step) — key: coach_nurture:<email>:<step>.
+    : msg.type === "coach_nurture"           ? String(m.step ?? "")
     : "";
   return `${msg.type}:${recipient}:${disc}`.slice(0, 256);
 }
@@ -1057,6 +1071,14 @@ async function sendQueuedEmail(msg: EmailQueueMessage, env: ConsumerEnv): Promis
   // types (bank warnings, trial emails) skip this — CAN-SPAM prohibits
   // List-Unsubscribe on required transactional mail.
   const MARKETING_TYPES = new Set(["reengage", "mid_month_nudge", "win_of_week", "monthly_report", "winback"]);
+
+  // Marketing mail to NON-USER leads (coach-nurture drip). Gets every
+  // marketing safeguard below (bounce suppression, per-recipient daily cap,
+  // marketing from-address) but is deliberately NOT in MARKETING_TYPES —
+  // that set doubles as the Cloudflare Email Sending routing list, and lead
+  // mail stays Resend-only (personal reply-to sender, low volume).
+  const LEAD_MARKETING_TYPES = new Set(["coach_nurture"]);
+  const isMarketingSend = MARKETING_TYPES.has(msg.type) || LEAD_MARKETING_TYPES.has(msg.type);
 
   // Provider split (2026-07-07): the deferrable digest types go out via the
   // Cloudflare Email Sending binding when it's bound ($0.35/1k past the
@@ -1096,7 +1118,7 @@ async function sendQueuedEmail(msg: EmailQueueMessage, env: ConsumerEnv): Promis
   // to known-bad addresses is pure reputation damage. Transactional
   // lifecycle mail on this queue is exempt (required + low-volume). Fails
   // open: a KV error never blocks a send.
-  if (MARKETING_TYPES.has(msg.type)) {
+  if (isMarketingSend) {
     const suppression = await getEmailSuppression(env.KV_CACHE, recipient);
     if (suppression) {
       log.warn("email_bounce_suppressed_skip", { type: msg.type, kind: suppression.kind });
@@ -1105,7 +1127,7 @@ async function sendQueuedEmail(msg: EmailQueueMessage, env: ConsumerEnv): Promis
     }
   }
 
-  if (MARKETING_TYPES.has(msg.type)) {
+  if (isMarketingSend) {
     const day = new Date().toISOString().slice(0, 10);
     const capKey = `email_daily:${recipient}:${day}`;
     try {
@@ -1137,9 +1159,16 @@ async function sendQueuedEmail(msg: EmailQueueMessage, env: ConsumerEnv): Promis
   }
 
   const siteUrl = "https://makeitcompound.com";
+  // Lead mail (coach_nurture) carries its own stored unsubscribe token — the
+  // recipient has no profiles row — resolved by the SAME /unsubscribe route
+  // under the coach_nurture channel.
+  const leadUnsubUrl =
+    msg.type === "coach_nurture"
+      ? `${siteUrl}/unsubscribe?token=${encodeURIComponent(msg.unsubToken)}&channel=coach_nurture`
+      : null;
   const unsubUrl = unsubToken
     ? `${siteUrl}/unsubscribe?token=${encodeURIComponent(unsubToken)}&channel=product_updates`
-    : null;
+    : leadUnsubUrl;
   const unsubHeaders = unsubUrl
     ? {
         "List-Unsubscribe": `<${unsubUrl}>`,
@@ -1218,13 +1247,22 @@ async function sendQueuedEmail(msg: EmailQueueMessage, env: ConsumerEnv): Promis
         "Idempotency-Key": emailIdempotencyKey(msg, recipient),
       },
       body: JSON.stringify({
-        from: MARKETING_TYPES.has(msg.type)
-          ? (env.RESEND_MARKETING_FROM || "Compound <hello@makeitcompound.com>")
+        from: isMarketingSend
+          ? (env.RESEND_MARKETING_FROM ||
+              // Nurture copy is peer-to-peer from David ("reply — it's really
+              // me"), so personalize the display name on the same verified
+              // marketing mailbox and route replies to the admin address.
+              (msg.type === "coach_nurture"
+                ? "David at Make It Compound <hello@makeitcompound.com>"
+                : "Compound <hello@makeitcompound.com>"))
           : "Compound <hello@makeitcompound.com>",
         to: [recipient],
         subject,
         html,
         text: htmlToText(html),
+        ...(msg.type === "coach_nurture" && env.ADMIN_ALERT_EMAIL
+          ? { reply_to: env.ADMIN_ALERT_EMAIL }
+          : {}),
         ...(unsubHeaders && { headers: unsubHeaders }),
       }),
       signal: controller.signal,
@@ -1253,7 +1291,7 @@ async function sendQueuedEmail(msg: EmailQueueMessage, env: ConsumerEnv): Promis
   // Bump the per-recipient daily marketing counter that gates the ceiling
   // above (also bumped by the Cloudflare path — the cap is per-recipient
   // volume, not per-provider spend).
-  if (MARKETING_TYPES.has(msg.type)) {
+  if (isMarketingSend) {
     bumpDailyMarketingCounter(env, recipient);
   }
 }
@@ -1687,6 +1725,27 @@ ${footerHtml}
           + `<div style="text-align:center">${btn(`${siteUrl}/app`, "Pick up where you left off")}</div>`,
         ),
       };
+    case "coach_nurture": {
+      // Body copy lives in lib/email/templates/coach-nurture.ts (dependency-
+      // free — safe to import here, unlike the full monthly-report template).
+      // Unknown step (deploy skew / bad producer) → empty body → the caller's
+      // established email_no_body skip path, never a throw into the DLQ.
+      const { renderCoachNurtureEmail } = await import("@/lib/email/templates/coach-nurture");
+      const calendlyUrl = (env.NEXT_PUBLIC_CALENDLY_URL ?? "").trim() || `${siteUrl}/coaches`;
+      const rendered = renderCoachNurtureEmail(msg.step, {
+        firstName: (msg.firstName ?? "").trim() || "there",
+        siteUrl,
+        calendlyUrl,
+      });
+      if (!rendered) {
+        log.warn("coach_nurture_unknown_step", { step: msg.step });
+        return { subject: "", html: "" };
+      }
+      return {
+        subject: rendered.subject,
+        html: wrap(rendered.bodyHtml, unsubFooterDb(msg.unsubToken, "coach_nurture", siteUrl)),
+      };
+    }
     case "household_invite_reminder": {
       const expiresStr = new Date(msg.expiresAt).toLocaleDateString("en-US", {
         weekday: "long", month: "long", day: "numeric", timeZone: "UTC",

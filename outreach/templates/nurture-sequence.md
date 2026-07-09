@@ -1,9 +1,18 @@
 # Coach Nurture Sequence — 5 emails / ~3 weeks
 
+> **Implemented in-product on Resend (2026-07-09) — Kit is NOT required.**
+> Toolkit signups are auto-enrolled by `POST /api/subscribe`
+> (`lib/marketing/nurture.ts` → `coach_nurture_enrollments`, migration 0125)
+> and the consumer worker's daily cron (`src/workers/cron/coach-nurture.ts`)
+> sends each due step through the standard EMAIL_QUEUE Resend path. The HTML
+> bodies live in `lib/email/templates/coach-nurture.ts` — **this file is the
+> copy source of truth; edit both together.** Unsubscribe:
+> `/unsubscribe?channel=coach_nurture` (per-lead stored token).
+
 For leads who opt in via the toolkit page (`/coaches/toolkit`) or reply
-"not now" to cold outreach. Ready to load into Kit as a sequence (requires a
-paid Kit plan for API/MCP access) or to send as scheduled Resend broadcasts to
-the `audience=coach` + `signup_source=coach-toolkit` contact segment.
+"not now" to cold outreach. The Kit-sequence / manual-Resend-broadcast options
+below are superseded by the in-product drip above (kept for reference for
+one-off cold-outreach use).
 
 From: David Larsen <david@makeitcompound.com> · every email carries a working
 unsubscribe. Tone: peer-to-peer, generous, zero hard sell until email 5.

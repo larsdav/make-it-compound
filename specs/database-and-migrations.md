@@ -15,7 +15,7 @@ query rules that keep plans flat at scale.
   |---|---|
   | `compound-core` | live app state (profiles, accounts, plaid_items, categories, budgets, goals, debts, splits) |
   | `compound-ledger` | transactions + holdings + `transaction_monthly_summary` + recurring_streams |
-  | `compound-audit` | `audit_log` + `webhook_events` + `email_events` + `budget_reallocations` + `failed_webhooks` |
+  | `compound-audit` | `audit_log` + `webhook_events` + `email_events` + `email_send_counters` + `coach_nurture_enrollments` (0125 — email-pipeline state for non-user leads) + `budget_reallocations` + `failed_webhooks` |
   | `compound-sessions` | coach↔client interaction tables (coach_profiles, coach_connections, session_notes, invitations, messages, etc.) |
   | `compound-cache` | global cross-user cache (`merchant_intelligence`, `fund_metrics`) |
   | `compound-notifs` | per-user notifications |

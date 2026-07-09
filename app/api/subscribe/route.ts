@@ -31,8 +31,9 @@ import { verifyTurnstileToken } from "@/lib/turnstile";
 import { subscribeToNewsletter } from "@/lib/marketing/audience";
 import { trackedSend, emailChrome, emailBtn } from "@/lib/email";
 import { SITE_URL } from "@/lib/constants";
+import { enrollCoachNurtureLead } from "@/lib/marketing/nurture";
 import { track } from "@/lib/analytics/track";
-import type { AnalyticsEngineDataset, KVNamespace } from "@cloudflare/workers-types";
+import type { AnalyticsEngineDataset, D1Database, KVNamespace } from "@cloudflare/workers-types";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "api.subscribe" });
@@ -106,6 +107,24 @@ export async function POST(request: NextRequest) {
   track({ ANALYTICS: analytics }, "newsletter_subscribed", {
     metadata: { audience, source: signupSource ?? "unknown" },
   });
+
+  // Coach-toolkit leads additionally enroll in the 5-email nurture drip
+  // (coach_nurture_enrollments on compound-audit; sent by the consumer
+  // worker's daily cron — see lib/marketing/nurture.ts). BEST-EFFORT: a
+  // bookkeeping failure must never fail the capture. Idempotent — re-signup
+  // of an existing lead (incl. unsubscribed/completed) never re-enrolls.
+  if (signupSource === "coach-toolkit") {
+    try {
+      const auditDb = (env as unknown as { DB_AUDIT?: D1Database }).DB_AUDIT;
+      if (auditDb) {
+        await enrollCoachNurtureLead(auditDb, { email, firstName });
+      } else {
+        log.warn("coach_nurture_enroll_skipped", { reason: "no DB_AUDIT binding" });
+      }
+    } catch (err) {
+      log.warn("coach_nurture_enroll_failed", { err });
+    }
+  }
 
   // Gated-resource delivery (growth WS-11): email the download link — so the
   // address is real and the copy survives their inbox — and ALSO return it for

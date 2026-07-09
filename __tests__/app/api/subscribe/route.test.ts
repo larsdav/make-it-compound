@@ -16,8 +16,11 @@ jest.mock("next/server", () => ({
 // rate limiter and a no-op analytics write. Turnstile verification also skips
 // in tests (no TURNSTILE_SECRET_KEY + not production → verifyTurnstileToken
 // resolves { ok: true, skipped: true }), so no captchaToken is required here.
+// `mockEnv` is mutable so individual tests can attach bindings (DB_AUDIT for
+// the coach-nurture enrollment write).
+let mockEnv: Record<string, unknown> = {};
 jest.mock("@/lib/cf-context", () => ({
-  getEnvAsync: async () => ({}),
+  getEnvAsync: async () => mockEnv,
 }));
 
 // The route delegates the actual Resend write to lib/marketing/audience —
@@ -28,11 +31,20 @@ jest.mock("@/lib/marketing/audience", () => ({
   subscribeToNewsletter: (...args: unknown[]) => subscribeToNewsletter(...args),
 }));
 
+// Coach-toolkit captures additionally upsert a nurture enrollment (best-effort).
+const enrollCoachNurtureLead = jest.fn();
+jest.mock("@/lib/marketing/nurture", () => ({
+  enrollCoachNurtureLead: (...args: unknown[]) => enrollCoachNurtureLead(...args),
+}));
+
 describe("POST /api/subscribe", () => {
   beforeEach(() => {
     jest.resetModules();
     subscribeToNewsletter.mockReset();
     subscribeToNewsletter.mockResolvedValue("ok");
+    enrollCoachNurtureLead.mockReset();
+    enrollCoachNurtureLead.mockResolvedValue("enrolled");
+    mockEnv = {};
   });
 
   async function callRoute(body: unknown) {
@@ -116,6 +128,68 @@ describe("POST /api/subscribe", () => {
       audience: "coach",
       firstName: "Jane",
       source: "blog",
+    });
+  });
+
+  describe("coach-nurture enrollment (signupSource=coach-toolkit)", () => {
+    const fakeDb = { prepare: jest.fn() };
+
+    it("upserts an enrollment after a successful capture", async () => {
+      mockEnv = { DB_AUDIT: fakeDb };
+      const res = await callRoute({
+        email: "coach@example.com",
+        audience: "coach",
+        firstName: "Jane",
+        signupSource: "coach-toolkit",
+      });
+      expect(res.status).toBe(200);
+      expect(enrollCoachNurtureLead).toHaveBeenCalledWith(fakeDb, {
+        email: "coach@example.com",
+        firstName: "Jane",
+      });
+    });
+
+    it("does not enroll other signup sources", async () => {
+      mockEnv = { DB_AUDIT: fakeDb };
+      await callRoute({ email: "x@example.com", audience: "coach", signupSource: "blog" });
+      await callRoute({ email: "y@example.com", audience: "consumer" });
+      expect(enrollCoachNurtureLead).not.toHaveBeenCalled();
+    });
+
+    it("does not enroll when the Resend capture failed (502 path)", async () => {
+      mockEnv = { DB_AUDIT: fakeDb };
+      subscribeToNewsletter.mockResolvedValue("error");
+      const res = await callRoute({
+        email: "coach@example.com",
+        audience: "coach",
+        signupSource: "coach-toolkit",
+      });
+      expect(res.status).toBe(502);
+      expect(enrollCoachNurtureLead).not.toHaveBeenCalled();
+    });
+
+    it("is best-effort — an enrollment failure never fails the capture", async () => {
+      mockEnv = { DB_AUDIT: fakeDb };
+      enrollCoachNurtureLead.mockRejectedValue(new Error("D1 down"));
+      const res = await callRoute({
+        email: "coach@example.com",
+        audience: "coach",
+        signupSource: "coach-toolkit",
+      });
+      expect(res.status).toBe(200);
+      const data = (await res.json()) as { success: boolean };
+      expect(data.success).toBe(true);
+    });
+
+    it("skips (still 200) when the DB_AUDIT binding is absent", async () => {
+      mockEnv = {};
+      const res = await callRoute({
+        email: "coach@example.com",
+        audience: "coach",
+        signupSource: "coach-toolkit",
+      });
+      expect(res.status).toBe(200);
+      expect(enrollCoachNurtureLead).not.toHaveBeenCalled();
     });
   });
 });

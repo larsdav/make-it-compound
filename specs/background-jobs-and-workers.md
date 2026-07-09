@@ -378,6 +378,35 @@ runs off the request path so user requests never block.
   [coach-payments.md](coach-payments.md) §Flows (Recurring generation). The
   daily 02:00 cron additionally archives cancelled coaches'
   `session_notes` to R2 at 90 days (`archiveCancelledCoachSessionNotes`).
+- `coach-nurture.ts` — `runCoachNurtureCron`, daily in the 09:00 UTC
+  dispatcher (2026-07-09): the 5-email coach-lead nurture drip
+  (day 0/3/7/14/21 — copy in `outreach/templates/nurture-sequence.md`,
+  bodies in `lib/email/templates/coach-nurture.ts`) for `/coaches/toolkit`
+  leads. Reads `coach_nurture_enrollments` (compound-audit, migration 0125;
+  enrolled by `POST /api/subscribe` when `signupSource="coach-toolkit"` via
+  `lib/marketing/nurture.ts` — idempotent, re-signup never re-enrolls) and,
+  for each lead whose NEXT step is due (`now >= enrolled_at + offset`, so a
+  missed cron day stretches the sequence rather than skipping a step; max
+  one email per lead per day), enqueues `type:"coach_nurture"` onto
+  EMAIL_QUEUE. Batch-capped at 200/run (`coach_nurture_capped` log).
+  Progression (`last_step_sent`/`last_sent_at`, step 5 → `completed_at`) is
+  stamped by the producer after a successful enqueue, guarded on the step it
+  read. Delivery flows through the standard `sendQueuedEmail` **Resend**
+  path and inherits `suppressOutboundMessaging`, bounce suppression + the
+  per-recipient daily cap (via `LEAD_MARKETING_TYPES` — the recipient is a
+  LEAD with no profiles row; deliberately NOT in `MARKETING_TYPES`, so these
+  never route via the Cloudflare Email Sending split), the Resend plan-limit
+  gate, and the KV send-idempotency marker
+  (`email_sent:coach_nurture:<email>:<step>`). Every email carries the row's
+  stored 48-hex unsubscribe token (List-Unsubscribe headers + footer link →
+  `/unsubscribe?channel=coach_nurture`, which stamps `unsubscribed_at` and
+  best-effort opts the Resend contact out of the Newsletter topic). Email 5's
+  booking link reads `NEXT_PUBLIC_CALENDLY_URL` (consumer wrangler var,
+  mirrors the main worker's; falls back to `/coaches`); sends go out with the
+  marketing from-address and `reply_to: ADMIN_ALERT_EMAIL` (the copy invites
+  real replies). Behavior contract:
+  [marketing-content-legal.md](marketing-content-legal.md) §Coach Onboarding
+  Kit.
 - **Hourly hard-delete drain also recovers stalled deletions (2026-07-01,
   audit LIFE-2).** The hourly dispatch → `POST /api/jobs/hard-delete` →
   `findDueDeletions` now merges two sources: profiles rows whose grace

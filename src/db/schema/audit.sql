@@ -94,6 +94,29 @@ CREATE TABLE IF NOT EXISTS email_send_counters (
   updated_at   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 
+-- ── coach_nurture_enrollments (migration 0125) ─────────────────────────────
+-- One row per coach-toolkit LEAD (not app user) driving the 5-email nurture
+-- drip (day 0/3/7/14/21 — outreach/templates/nurture-sequence.md), sent by
+-- src/workers/cron/coach-nurture.ts via the EMAIL_QUEUE Resend path. Stamps,
+-- never deletes: re-signup never re-enrolls (ON CONFLICT(email) DO NOTHING);
+-- unsubscribe (/unsubscribe?channel=coach_nurture, token below) stamps
+-- unsubscribed_at; step 5 stamps completed_at. unsubscribe_token is 48-hex
+-- random, same format as profiles.unsubscribe_token.
+CREATE TABLE IF NOT EXISTS coach_nurture_enrollments (
+  id                TEXT PRIMARY KEY,
+  email             TEXT NOT NULL UNIQUE,
+  first_name        TEXT,
+  unsubscribe_token TEXT NOT NULL UNIQUE,
+  enrolled_at       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  last_step_sent    INTEGER NOT NULL DEFAULT 0 CHECK (last_step_sent BETWEEN 0 AND 5),
+  last_sent_at      TEXT,
+  unsubscribed_at   TEXT,
+  completed_at      TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_coach_nurture_active
+  ON coach_nurture_enrollments (enrolled_at)
+  WHERE unsubscribed_at IS NULL AND completed_at IS NULL;
+
 -- ── cost_alert_history ──────────────────────────────────────────────────────
 -- Dedup ledger for cost alerts — each (metric, threshold, period_month) fires
 -- at most once per month.

@@ -654,7 +654,7 @@ RESEND_FROM_EMAIL=                  # Optional override for the from-address. De
 RESEND_WEBHOOK_SECRET=              # Svix signing secret (whsec_...) for /api/webhooks/resend. When set, the webhook becomes the source of truth for `email_send_counters` and the inline trackEmailSend() defers to it.
 
 # Marketing
-NEXT_PUBLIC_CALENDLY_URL=
+NEXT_PUBLIC_CALENDLY_URL=           # Booking link. Also a wrangler var on the CONSUMER worker (2026-07-09): the coach-nurture drip's email 5 renders it (falls back to /coaches when unset). See specs/background-jobs-and-workers.md §Crons (coach-nurture.ts).
 NEXT_PUBLIC_YOUTUBE_CHANNEL_ID=
 
 # Newsletter / marketing email — Resend (lib/marketing/audience.ts, /api/subscribe).

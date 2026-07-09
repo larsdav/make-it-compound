@@ -168,6 +168,32 @@ Legal/trust pages: `/terms`, `/privacy`, `/cookies`, `/disclaimer`, `/dpa`,
   Method" once (allowed — coach-facing marketing, not client UI/email); the
   kit page itself keeps the product to a single footer CTA. Marketing site is
   web-only by design — no mobile mirror.
+  - **Nurture drip (2026-07-09).** A toolkit capture ALSO enrolls the lead in
+    the 5-email nurture sequence (day 0/3/7/14/21; copy source
+    `outreach/templates/nurture-sequence.md`, HTML bodies
+    `lib/email/templates/coach-nurture.ts`) — implemented entirely in-product
+    on Resend, no Kit/external ESP. The subscribe route upserts
+    `coach_nurture_enrollments` (compound-audit, migration 0125) via
+    `enrollCoachNurtureLead` (`lib/marketing/nurture.ts`) — **best-effort**
+    (never fails the capture) and **idempotent**: re-signup of an existing
+    lead — including one who unsubscribed or completed — NEVER re-enrolls or
+    restarts the sequence. The consumer worker's daily `runCoachNurtureCron`
+    sends due steps through the standard EMAIL_QUEUE Resend path (dev
+    suppression, bounce suppression, plan-limit gate, KV send-idempotency —
+    detail in
+    [background-jobs-and-workers.md](background-jobs-and-workers.md)). Tone
+    contract: peer-to-peer from David, zero hard sell until email 5 (the
+    Calendly ask); replies route to the admin mailbox.
+  - **Lead unsubscribe (CAN-SPAM).** Every drip email carries a working
+    unsubscribe: a stored 48-hex token on the enrollment row (same format as
+    `profiles.unsubscribe_token`) rendered as a footer link + RFC 8058
+    one-click List-Unsubscribe headers pointing at
+    `/unsubscribe?token=<t>&channel=coach_nurture` — the EXISTING public
+    unsubscribe route extended with a lead channel (GET + POST, strict token
+    format, anti-enumeration: unknown tokens render the same confirmation).
+    It stamps `unsubscribed_at` (permanent — the cron never selects the row
+    again) and best-effort opts the Resend contact out of the Newsletter
+    topic so dashboard broadcasts stop too.
 - **Member testimonials.** Submitted at `/app/share-your-story` (linked from
   the Win-of-the-Week email; Server Action + `POST /api/testimonials` mirror →
   `dbSubmitTestimonial`), one row per user (`testimonials`, migration 0121),
