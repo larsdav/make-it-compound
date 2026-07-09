@@ -30,8 +30,14 @@
       "current_tool": null,
       "personalization_hook": "His blog documents his own path to the AFC credential in posts like 'Going for my AFC certification: How I got my 1,000 hours' and 'Taking the exam,' and his practice is built specifically for therapists and other helping professionals working through money anxiety and shame.",
       "source": "Google search + Empathic Finance blog archive, Wealthtender/Purse Strings/Yelp directory listings (Portland, OR solo practice)",
-      "status": "new",
-      "touches": [],
+      "status": "drafted",
+      "touches": [
+        {
+          "touch": 1,
+          "drafted": "2026-07-09",
+          "subject": "your point about the AFC grind"
+        }
+      ],
       "added": "2026-07-09",
       "notes": "Solo independent AFC practitioner, Portland OR. Verified via cross-corroborating search snippets rather than a direct page fetch (WebFetch was blocked for external domains during this research pass) — spot-check the site before drafting."
     },
@@ -47,8 +53,14 @@
       "current_tool": null,
       "personalization_hook": "She and her husband paid off $108,000 of debt in under three years after learning she was pregnant in 2017, a story she's turned into two guides ('Leave Broke Behind', 'Talk Money to Me Honey') and a published guided journal, 'Couples and Currency.'",
       "source": "Google search, cross-checked against daniellerenedavis.com and LinkedIn (Danielle Davis, MBA, AFC®)",
-      "status": "new",
-      "touches": [],
+      "status": "drafted",
+      "touches": [
+        {
+          "touch": 1,
+          "drafted": "2026-07-09",
+          "subject": "your point about couples and money"
+        }
+      ],
       "added": "2026-07-09",
       "notes": "MBA + AFC®, niche is couples/marriage money communication. Verified via cross-corroborating search snippets rather than a direct page fetch — spot-check before drafting. Contact is a shared info@ inbox."
     },
@@ -67,7 +79,7 @@
       "status": "new",
       "touches": [],
       "added": "2026-07-09",
-      "notes": "Solo practice, Albuquerque NM, AFC earned 2025. CAUTION: one source (RocketReach) lists a 'Head of Engagement' role for her at MyBudgetCoach — she may now be staff/partner at a competitor rather than a pure prospect; confirm before outreach. Verified via cross-corroborating search snippets rather than a direct page fetch — spot-check before drafting."
+      "notes": "Solo practice, Albuquerque NM, AFC earned 2025. CAUTION: one source (RocketReach) lists a 'Head of Engagement' role for her at MyBudgetCoach — she may now be staff/partner at a competitor rather than a pure prospect; confirm before outreach. Verified via cross-corroborating search snippets rather than a direct page fetch — spot-check before drafting. SKIPPED 2026-07-09 draft run: caution note above (possible MyBudgetCoach staff/partner) not yet resolved -- hold for founder review before drafting."
     },
     {
       "id": "susan-greenhalgh-20260709",
@@ -81,8 +93,14 @@
       "current_tool": null,
       "personalization_hook": "Her practice specifically markets around empowering single women to own their financial future, and she posts regularly on LinkedIn under recurring themes like #moneyandemotions and 'The Right Track.'",
       "source": "Google search, cross-checked against her LinkedIn and mindyourmoneyllc.com/about",
-      "status": "new",
-      "touches": [],
+      "status": "drafted",
+      "touches": [
+        {
+          "touch": 1,
+          "drafted": "2026-07-09",
+          "subject": "your point about money and emotions"
+        }
+      ],
       "added": "2026-07-09",
       "notes": "Solo practice, Warwick RI. Verified via cross-corroborating search snippets rather than a direct page fetch — spot-check before drafting."
     },
@@ -98,8 +116,14 @@
       "current_tool": null,
       "personalization_hook": "She authored 'Simple Wealth,' a #1 Amazon bestseller in multiple personal-finance categories in 2021 that Bankrate named one of its top 10 personal finance books of 2022, and runs a signature program called 'The Wealth Lab' out of her Denver practice.",
       "source": "Google search, corroborated via her own site pages and a canvasrebel.com profile interview",
-      "status": "new",
-      "touches": [],
+      "status": "drafted",
+      "touches": [
+        {
+          "touch": 1,
+          "drafted": "2026-07-09",
+          "subject": "question about The Wealth Lab"
+        }
+      ],
       "added": "2026-07-09",
       "notes": "Denver, CO. Email is a shared/admin inbox (not first-name) — recommend a subject line referencing \"Simple Wealth\" or \"The Wealth Lab\" to cut through. Verified via cross-corroborating search snippets rather than a direct page fetch — spot-check before drafting."
     },
@@ -149,8 +173,14 @@
       "current_tool": null,
       "personalization_hook": "Taught Dave Ramsey's Financial Peace University classes in Gainesville, FL for 10 years before completing Ramsey's Financial Coach Master Training — a specific FPU-teacher-to-coach origin story worth referencing directly.",
       "source": "WebSearch: Financial Coach Master Training alumni -> yourfinanciallegacy.com/team/tryssa-pacciulli",
-      "status": "new",
-      "touches": [],
+      "status": "drafted",
+      "touches": [
+        {
+          "touch": 1,
+          "drafted": "2026-07-09",
+          "subject": "your point about FPU coaching"
+        }
+      ],
       "added": "2026-07-09",
       "notes": "Hybrid practice — also a licensed fiduciary financial advisor in Gainesville, FL; coaching is one of several services offered."
     },
@@ -183,8 +213,14 @@
       "current_tool": null,
       "personalization_hook": "Named his coaching practice 'Living Beyond Line of Sight' as a callback to his day job — Director of Systems Engineering at a Fortune 500 defense contractor, 35 years in RF/satellite/battle-management engineering — a distinctly engineer-branded positioning for a Ramsey-principles coaching practice.",
       "source": "WebSearch: living-blos.com/ramsey-preferred-coach + living-blos.com/about-living-blos",
-      "status": "new",
-      "touches": [],
+      "status": "drafted",
+      "touches": [
+        {
+          "touch": 1,
+          "drafted": "2026-07-09",
+          "subject": "question about your coaching practice"
+        }
+      ],
       "added": "2026-07-09",
       "notes": "Parrish/Bradenton, FL, remote clients nationwide via Zoom. Full last name not exposed on indexed pages — verify full name on first contact."
     },
@@ -200,8 +236,14 @@
       "current_tool": null,
       "personalization_hook": "Beyond 1:1 coaching he runs paid 'Employee Workshops' and 'Community Seminars' on getting clients 'on F.I.R.E.' and mapping a 'debt free college' degree plan, drawing on 35 years as a classroom teacher before becoming a full-time Ramsey Preferred Coach.",
       "source": "WebSearch: azfpc.com, cross-checked with azfpc.com blog content on FIRE/debt-free college",
-      "status": "new",
-      "touches": [],
+      "status": "drafted",
+      "touches": [
+        {
+          "touch": 1,
+          "drafted": "2026-07-09",
+          "subject": "your point about F.I.R.E. workshops"
+        }
+      ],
       "added": "2026-07-09",
       "notes": "Glendale, AZ. Offers a free 30-minute discovery session. Has a B2B workshop angle beyond solo coaching worth referencing."
     },
@@ -217,8 +259,14 @@
       "current_tool": null,
       "personalization_hook": "Hosts the 'Mind + Money' podcast, including episode 116 'Gamify Your Goals: ADHD Motivation and Accountability,' and coaches ADHD service-based business owners on money systems built to work with their brains, not against them.",
       "source": "Web search + moneymindsetfc.com (Work With Me + podcast pages) and Instagram bio",
-      "status": "new",
-      "touches": [],
+      "status": "drafted",
+      "touches": [
+        {
+          "touch": 1,
+          "drafted": "2026-07-09",
+          "subject": "your point about ADHD money systems"
+        }
+      ],
       "added": "2026-07-09",
       "notes": "ADHD-entrepreneur niche is a strong fit for a coach dashboard — these clients often need extra structure/visibility between sessions."
     },
@@ -268,8 +316,14 @@
       "current_tool": "YNAB (listed as a certified YNAB coach on ynab.com/coaches)",
       "personalization_hook": "Money coach since 2018; after her own 2022 ADHD + Autism diagnosis she niched down specifically to neurodivergent clients, and states her clients have collectively paid off over half a million dollars in debt.",
       "source": "Web search + bermanbudgeting.com and ynab.com/coaches/stephanie-berman listing",
-      "status": "new",
-      "touches": [],
+      "status": "drafted",
+      "touches": [
+        {
+          "touch": 1,
+          "drafted": "2026-07-09",
+          "subject": "your point about neurodivergent coaching"
+        }
+      ],
       "added": "2026-07-09",
       "notes": "Smallest audience on this list but a clearly active paid 1:1 practice. Already runs client work through YNAB — a natural upgrade conversation toward a dedicated coach dashboard."
     },
@@ -285,8 +339,14 @@
       "current_tool": null,
       "personalization_hook": "Offers a 12-week 'jumpstart' coaching program plus ongoing customized 1:1 sessions with published pricing tiers ($125/mo monthly meetings or $75/mo quarterly), and gave a TED Talk titled 'Money As A Tool For Creating the Life of Your Dreams.'",
       "source": "Web search + moneylifementor.com/personal-finance-coaching-programs-1 and testimonials page",
-      "status": "new",
-      "touches": [],
+      "status": "drafted",
+      "touches": [
+        {
+          "touch": 1,
+          "drafted": "2026-07-09",
+          "subject": "question about your coaching programs"
+        }
+      ],
       "added": "2026-07-09",
       "notes": "Also runs B2B 'Employee Financial Wellness Programming' workshops alongside 1:1 coaching — juggling both individual clients and group programs."
     },
@@ -319,8 +379,14 @@
       "current_tool": null,
       "personalization_hook": "Trauma-informed financial coach and NLP + EFT practitioner running a distinct 1:1 format: a free 20-minute discovery call followed by a paid 1-hour Zoom session built around a 'money personality assessment.'",
       "source": "Web search + themoneywhisperer.co.uk/money-coaching-services-emma-maslin",
-      "status": "new",
-      "touches": [],
+      "status": "drafted",
+      "touches": [
+        {
+          "touch": 1,
+          "drafted": "2026-07-09",
+          "subject": "your point about the money personality assessment"
+        }
+      ],
       "added": "2026-07-09",
       "notes": "UK-based — Compound's Paddle billing works internationally as merchant of record, but geography is worth flagging since the rest of go-to-market context is US-centric."
     },
@@ -336,8 +402,14 @@
       "current_tool": "Tiller Money spreadsheet — her Tiller setup page states clients 'can share their Google Sheet with the coach if they wish' and 'revoke access at any time.'",
       "personalization_hook": "Her Tiller page explains coaching clients can optionally share their Google Sheet with her and revoke access anytime — she's built her whole practice around an ad hoc, revocable spreadsheet-sharing workflow instead of a real client-visibility dashboard.",
       "source": "untangleyourmoney.com/tiller/, cross-referenced with tiller.com/financial-pros/caroleen-verly-untangle-your-money-llc/",
-      "status": "new",
-      "touches": [],
+      "status": "drafted",
+      "touches": [
+        {
+          "touch": 1,
+          "drafted": "2026-07-09",
+          "subject": "question about your Tiller workflow"
+        }
+      ],
       "added": "2026-07-09",
       "notes": "Fee-only cash-flow coach, ADHD-focused niche, $1,600 base package then ongoing. Verified via cross-corroborating search snippets rather than a direct page fetch — spot-check before drafting."
     },
@@ -353,8 +425,14 @@
       "current_tool": "Tiller Money spreadsheet, shared via Google Sheets/Docs — sells a dedicated 'Tiller Basics' 2-session package",
       "personalization_hook": "Her 'Tiller Basics' page for clients starting on Tiller, and her 'What I Do' page describing that most client work happens through a shared Google Sheet rather than any dedicated client-visibility tool.",
       "source": "sarahroller.com/tiller-basics and sarahroller.com/what-i-do, also listed at tiller.com/financial-pros/sarah-roller-sarah-roller-financial-coaching/",
-      "status": "new",
-      "touches": [],
+      "status": "drafted",
+      "touches": [
+        {
+          "touch": 1,
+          "drafted": "2026-07-09",
+          "subject": "for your budgeting clients"
+        }
+      ],
       "added": "2026-07-09",
       "notes": "Coaches women and new parents. Verified via cross-corroborating search snippets rather than a direct page fetch — spot-check before drafting."
     },
@@ -387,8 +465,14 @@
       "current_tool": "Shared budget file/spreadsheet workflow — a client testimonial reads: 'I loved the weekly calls and the budget file that we could both access to help share information back and forth.'",
       "personalization_hook": "A client testimonial on her Financial Focus Coaching Program page praising 'the weekly calls and the budget file that we could both access to help share information back and forth' — a direct on-site description of the manual shared-file workflow Compound's dashboard replaces.",
       "source": "citygirlsavings.com/financial-focus-coaching-program/",
-      "status": "new",
-      "touches": [],
+      "status": "drafted",
+      "touches": [
+        {
+          "touch": 1,
+          "drafted": "2026-07-09",
+          "subject": "for your budgeting clients"
+        }
+      ],
       "added": "2026-07-09",
       "notes": "12-week 1:1 coaching program for women in Austin, TX. The quote is a client testimonial about Raya's own program workflow, not her own words, but still real and traceable."
     },
@@ -404,8 +488,14 @@
       "current_tool": null,
       "personalization_hook": "Co-hosts Financial Coaches Network: The Podcast, which has episode #25 devoted exactly to 'What software is there designed for financial coaches?' plus other episodes on the practical back-end of running a coaching business — a natural fit to pitch Make It Compound as a client-budgeting tool coaches can use/recommend to their 5,000-member community.",
       "source": "Google site-search on financialcoachesnetwork.com episode URLs, cross-confirmed via Apple Podcasts and financialplanningassociation.org",
-      "status": "new",
-      "touches": [],
+      "status": "drafted",
+      "touches": [
+        {
+          "touch": 1,
+          "drafted": "2026-07-09",
+          "subject": "guest idea / resource for your coaching community"
+        }
+      ],
       "added": "2026-07-09",
       "notes": "Also independently surfaced as an AFC+CMC-credentialed solo coach running Be Awesome Not Broke (aspiring-entrepreneur niche, Brooklyn/LA) — same person, same email. Kept as ONE lead under segment=partner since his podcast/community reach is the higher-leverage angle (partnership pitch, per templates/cold-email.md's partner variant); his personal coaching practice is a secondary angle if the partnership doesn't land. Verified via cross-corroborating search snippets rather than a direct page fetch — spot-check before drafting."
     },
