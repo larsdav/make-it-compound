@@ -85,7 +85,9 @@ are the secondary self-serve path.
 coaches WITH a `public_slug`, the same consent that indexes their `/c/[slug]`
 page — a paused coach drops off both together; ItemList JSON-LD; the gated
 in-app `/app/find-a-coach` directory stays separate), `/coaches/apply`,
-`/coaches/demo`,
+`/coaches/demo`, `/coaches/toolkit` + `/coaches/toolkit/kit` (added 2026-07-09
+— coach lead magnet, see §Gated resources below; the `/kit` content page is
+noindex and stays out of the sitemap),
 `/contact`, `/newsletter`, `/blog` + `/blog/[slug]`, `/resources`
 (+ `debt-payoff-calculator`, `loan-calculators`, `rent-vs-buy`,
 `compound-interest-calculator` — added 2026-07-07, growth WS-2; math in
@@ -145,6 +147,27 @@ Legal/trust pages: `/terms`, `/privacy`, `/cookies`, `/disclaimer`, `/dpa`,
   button. SOFT gate by design: the file URL stays public; capture is the
   point, not DRM. New gated resources = add to the schema enum + the route's
   `GATED_RESOURCES` map. All other resources stay open downloads.
+- **Coach Onboarding Kit lead magnet (2026-07-09).** `/coaches/toolkit` is a
+  landing page pitching "The Financial Coach's Client Onboarding Kit" (AFC /
+  Ramsey-trained / independent coaches) with a name+email capture
+  (`components/marketing/ToolkitSignupForm.tsx`, client) that posts to the
+  SAME `POST /api/subscribe` route — no new endpoint, so it inherits the full
+  defense-in-depth stack (Turnstile, per-IP + per-email rate limits, edge
+  rule) and the best-effort/no-op-when-unconfigured Resend behavior. The
+  contact is stamped `audience="coach"` + `signup_source="coach-toolkit"`
+  (+ `firstName`) and opted into the Newsletter topic like every other
+  capture. On success the form links to `/coaches/toolkit/kit` — the full kit
+  content rendered as an ungated, **noindex** (robots metadata; absent from
+  the sitemap), print-friendly page (`print:` variants + a page-scoped
+  `@media print` rule hiding the site chrome): a 20-question client intake
+  questionnaire, a 60-minute first-session agenda, and an 8-question
+  budget-method fit quiz mapping to envelope / zero-based / 50-30-20 /
+  pay-yourself-first. SOFT gate like the starter kit — the kit URL is public;
+  capture is the point. Content is methodology-neutral; the landing page's
+  Compound-for-Coaches tie-in section mentions the trademarked "Plan Ahead
+  Method" once (allowed — coach-facing marketing, not client UI/email); the
+  kit page itself keeps the product to a single footer CTA. Marketing site is
+  web-only by design — no mobile mirror.
 - **Member testimonials.** Submitted at `/app/share-your-story` (linked from
   the Win-of-the-Week email; Server Action + `POST /api/testimonials` mirror →
   `dbSubmitTestimonial`), one row per user (`testimonials`, migration 0121),

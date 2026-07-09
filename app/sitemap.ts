@@ -42,6 +42,8 @@ const staticRoutes: MetadataRoute.Sitemap = ([
   { url: `${SITE_URL}/coaches`, priority: 0.8, changeFrequency: "weekly" },
   { url: `${SITE_URL}/coaches/apply`, priority: 0.6, changeFrequency: "monthly" },
   { url: `${SITE_URL}/coaches/demo`, priority: 0.6, changeFrequency: "monthly" },
+  // /coaches/toolkit/kit is deliberately absent — noindex lead-magnet content.
+  { url: `${SITE_URL}/coaches/toolkit`, priority: 0.6, changeFrequency: "monthly" },
   { url: `${SITE_URL}/help`, priority: 0.5, changeFrequency: "weekly" },
   { url: `${SITE_URL}/security`, priority: 0.3, changeFrequency: "yearly" },
   { url: `${SITE_URL}/privacy`, priority: 0.3, changeFrequency: "yearly" },
