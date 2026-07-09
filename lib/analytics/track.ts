@@ -116,6 +116,9 @@ export type CompoundEvent =
   | "push_notification_received"
   | "push_notification_tapped"
   | "dashboard_tab_switched"
+  // Native store-review prompt shown (mobile/lib/store-review.ts; metadata
+  // carries the trigger name, e.g. goal_completed — never PII)
+  | "review_prompted"
   // ── Method-aware product events ──────────────────────────────────────────
   // Defined with Zod payload schemas in lib/analytics/events.ts — fire these
   // through trackEvent() there, never through track() directly, so every

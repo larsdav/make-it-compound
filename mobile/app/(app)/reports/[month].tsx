@@ -6,6 +6,7 @@ import { formatCurrency } from "@compound/shared";
 import { api } from "@/lib/api";
 import { queryKeys } from "@/constants/queryKeys";
 import { trackEvent } from "@/lib/analytics";
+import { maybeRequestReview } from "@/lib/store-review";
 import { sharePdf } from "@/lib/share-pdf";
 import { messageForError } from "@/lib/errors/messages";
 import { Screen } from "@/components/layout/Screen";
@@ -36,6 +37,16 @@ export default function ReportDetailScreen() {
     enabled: Boolean(month),
     staleTime: 60 * 60 * 1000,
   });
+
+  // Emotional peak: the month closed with money SAVED (the green "Saved"
+  // stat) — a good moment to (maybe) ask for a store review. All gating
+  // (session minimum, 120-day/version cooldowns) lives in lib/store-review.
+  const monthSavedCents = report.data?.totalSavedCents;
+  useEffect(() => {
+    if (typeof monthSavedCents === "number" && monthSavedCents > 0) {
+      maybeRequestReview("monthly_report_saved");
+    }
+  }, [monthSavedCents]);
   // hasPdf gates the share button — older reports predate PDF generation.
   const list = useQuery({
     queryKey: queryKeys.reports.all,

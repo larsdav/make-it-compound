@@ -1,6 +1,8 @@
+import { useEffect } from "react";
 import { Text, View } from "react-native";
 import { Button } from "./Button";
 import { useNetwork } from "../../hooks/useNetwork";
+import { noteErrorShown } from "../../lib/store-review";
 
 export interface ErrorStateProps {
   title?: string;
@@ -16,6 +18,12 @@ export interface ErrorStateProps {
 export function ErrorState({ title, body, onRetry, error }: ErrorStateProps) {
   const { isOffline } = useNetwork();
   const isNetworkProblem = isOffline || error instanceof TypeError;
+
+  // An error surface is on screen — hold back store-review prompts for a
+  // beat (lib/store-review.ts ERROR_QUIET_MS).
+  useEffect(() => {
+    noteErrorShown();
+  }, []);
 
   const resolvedTitle =
     title ?? (isNetworkProblem ? "Can't reach Compound" : "Something went wrong");

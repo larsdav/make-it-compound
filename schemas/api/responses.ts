@@ -602,6 +602,20 @@ export const coachInvitationsResponseSchema = z.object({
   invitations: z.array(coachInvitationSchema),
 });
 
+// ── Coach referrals (coach-refers-coach, 2026-07-09) ────────────────────────
+
+/** GET /api/coach/referrals — the coach's share link + program stats
+ *  (`lib/coach/referrals.getCoachReferralStats`; mirrors the consumer
+ *  GET /api/referrals shape). `url` is the full /r/coach/<code> link. */
+export const coachReferralsResponseSchema = z.object({
+  code:             z.string(),
+  url:              z.string(),
+  pendingCount:     z.number(),
+  rewardedCount:    z.number(),
+  rewardedThisYear: z.number(),
+  cap:              z.number(),
+});
+
 // ── Coach <-> client messages ───────────────────────────────────────────────
 
 /** A single coach<->client message. Bodies are plaintext (migration 0030). */
@@ -2179,6 +2193,7 @@ export type CoachMineResponse          = z.infer<typeof coachMineResponseSchema>
 
 export type CoachInvitationResponse      = z.infer<typeof coachInvitationSchema>;
 export type CoachInvitationsResponse     = z.infer<typeof coachInvitationsResponseSchema>;
+export type CoachReferralsResponse       = z.infer<typeof coachReferralsResponseSchema>;
 export type CoachMessageResponse         = z.infer<typeof coachMessageSchema>;
 export type CoachMessagesResponse        = z.infer<typeof coachMessagesResponseSchema>;
 export type CoachMessageSendResponse     = z.infer<typeof coachMessageSendResponseSchema>;

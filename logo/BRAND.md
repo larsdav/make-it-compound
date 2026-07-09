@@ -2,6 +2,19 @@
 
 The mark is four "pillars," each ~1.6× the height of the last, tracing an accelerating curve to a gold payoff. It's the idea of compounding made literal: small consistent inputs accumulating into exponential results. The icon + **Compound** alone is the app lockup; the full "Make It Compound" is the brand lockup.
 
+## Taglines
+
+- **Customer-facing (default):** *"Every dollar, building on the last."* — every
+  surface a consumer sees (marketing site, app, emails, PDFs). Code constant:
+  `copy.tagline` in `lib/copy.ts` (web) / `mobile/constants/copy.ts` (mobile).
+- **Coach-facing:** *"Coach the habit. Compound the results."* — every surface
+  whose AUDIENCE is a coach. Code constant: `copy.taglineCoach`. Wired
+  (2026-07-09) into: all coach-recipient emails (both email shells select by
+  `audience`), the coach's client-snapshot PDF footer, and the marketing footer
+  on `/coaches*` + `/for-coaches`. The rule is by recipient, not topic: mail a
+  CLIENT receives about their coach keeps the customer tagline, and mixed
+  surfaces (auth emails, mobile login) stay on the default.
+
 ## Palette
 
 | Role | Name | Hex |

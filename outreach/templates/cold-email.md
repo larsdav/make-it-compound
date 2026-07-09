@@ -11,6 +11,10 @@ Rules the daily draft routine (and any human drafter) must follow:
 - Plain text, no images, no more than one link, real signature.
 - Never mention "Plan Ahead Method" trademark issues, pricing pressure, or
   competitors by name disparagingly.
+- **Coach-facing tagline** (optional sign-off line for coach materials):
+  *"Coach the habit. Compound the results."* (`copy.taglineCoach`). The
+  customer tagline ("Every dollar, building on the last.") stays on consumer
+  surfaces — don't use it in coach outreach.
 - Always honest: we are a new product; the founder is writing personally.
   Never fake familiarity beyond the researched hook.
 - `do_not_contact` is permanent. Any reply asking to stop → set it and never

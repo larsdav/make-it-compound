@@ -178,6 +178,22 @@ isolation is enforced at the routing layer by a Durable Object keyed on user id.
   required, unusual activity, account deletion confirmation, data export ready,
   billing (renewed / payment failed / trial ending), coach approved/activation.
   All have plain-text fallbacks.
+- **Shell tagline is audience-selected (2026-07-09).** The two hand-synced
+  branded shells (`emailChrome` in [lib/email.ts](../lib/email.ts); the queue
+  `wrap()` in `src/workers/queue-consumer.ts`) render the brand tagline from
+  `lib/copy.ts` by RECIPIENT: coach-recipient sends pass `audience:"coach"` →
+  *"Coach the habit. Compound the results."* (`copy.taglineCoach`); everything
+  else defaults to the customer tagline. Coach-recipient set: coach application
+  received/approved/rejected, activation reminder, client method-changed +
+  setup-completed (both TO the coach), the coach side of connect/disconnect,
+  and queue types `client_cancelled`, `client_reactivated`,
+  `subscription_superseded`, `coach_nurture`, `coach_onboarding`,
+  `coach_plan_recovery`, `coach_seat_utilization`. Client-recipient mail ABOUT
+  a coach (client invite, nudges, invoice notice,
+  `coach_cancelled_client_notice`, `coach_directory_nudge`) MUST stay on the
+  customer tagline, and the shells default to `"consumer"` so a new email can
+  never accidentally show coach copy to customers. Pinned by
+  `__tests__/lib/email-conventions.test.ts`.
 - **Cloudflare Email Sending** (`EMAIL_SEND` binding, both workers; wrapper
   [lib/email/cloudflare-send.ts](../lib/email/cloudflare-send.ts)) carries two
   categories, ALWAYS with a Resend fallback on failure: **(1)** the consumer

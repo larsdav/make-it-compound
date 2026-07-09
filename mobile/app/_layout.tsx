@@ -8,6 +8,7 @@ import * as Notifications from "expo-notifications";
 import * as SplashScreen from "expo-splash-screen";
 import { performPushTap, presentForegroundPush, pushNotificationType } from "../lib/push";
 import { trackEvent } from "../lib/analytics";
+import { recordAppSession } from "../lib/store-review";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { PersistQueryClientProvider, type Persister } from "@tanstack/react-query-persist-client";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
@@ -125,6 +126,9 @@ function RootLayout() {
   // by trackEvent.
   useEffect(() => {
     trackEvent("app_opened", { cold_start: "true" });
+    // Count the session for the store-review gates (never prompts here —
+    // launch is not a trigger; this only feeds the min-sessions gate).
+    void recordAppSession();
     let backgroundedAt: number | null = null;
     const sub = AppState.addEventListener("change", (state) => {
       if (state === "background") {

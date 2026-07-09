@@ -104,7 +104,11 @@ Next.js codebase serves **one product with two purchase paths**: individual cons
 (Base/Plus subscription) and financial coaches (B2B subscription whose plan bundles
 their own consumer app plus sponsored client seats). Both paths share the same auth,
 Plaid, database, email, and AI — they differ only in billing tables, gating, and the
-zone they primarily live in. Tagline: *"Every dollar, building on the last."*
+zone they primarily live in. Taglines: customer-facing *"Every dollar, building
+on the last."* (`copy.tagline`); coach-facing *"Coach the habit. Compound the
+results."* (`copy.taglineCoach` — shown wherever the AUDIENCE is a coach:
+coach-recipient emails, the client-snapshot PDF, `/coaches*`/`/for-coaches`
+marketing footer; never on consumer surfaces).
 
 The four product zones (route groups in `app/`, enforced by `middleware.ts`):
 

@@ -324,7 +324,10 @@ in the linked spec.
   turns paid-`active` (`grantReferralRewardIfEligible` — claim-first idempotent) and applied as
   provider-side one-time discounts via `provider.applyReferralDiscount`; the webhook stays the
   sole `subscriptions` writer. Sandbox-test the discount call before relying on it in prod
-  ([specs/subscriptions-and-billing.md](specs/subscriptions-and-billing.md) §Referral program). **Webhook
+  ([specs/subscriptions-and-billing.md](specs/subscriptions-and-billing.md) §Referral program).
+  The coach-refers-coach arm (2026-07-09) mirrors this exactly for `coach_subscriptions`
+  (`grantCoachReferralRewardIfEligible`, parallel `coach_referrals` table 0127, monthly-only
+  100% discount — same spec section, same sandbox-test caveat). **Webhook
   dedup is status-aware (2026-07-01):** a duplicate delivery only short-circuits as a true no-op
   when the prior row is `processed`/`processing`; `failed`/`received` events REPROCESS on retry
   (never treated as a permanent duplicate), and `dead_letter` is acked but raises a distinct

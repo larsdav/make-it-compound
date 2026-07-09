@@ -31,10 +31,29 @@ jest.mock("@/lib/cf-context", () => ({
   getEnvAsync: async () => ({ KV_CACHE: {} }),
 }));
 
+// Cookie store for the coach-referral stamp (mic_ref consumption). Tests seed
+// `cookieJar` and assert on `mockCookieSet` (clearing = set with maxAge 0).
+const cookieJar: Record<string, string> = {};
+const mockCookieSet = jest.fn((name: string, value: string) => {
+  if (value === "") delete cookieJar[name];
+  else cookieJar[name] = value;
+});
 jest.mock("next/headers", () => ({
   headers: async () => ({
     get: (h: string) => (h === "cf-connecting-ip" ? "1.2.3.4" : null),
   }),
+  cookies: async () => ({
+    get: (name: string) => (cookieJar[name] !== undefined ? { name, value: cookieJar[name] } : undefined),
+    set: (...a: unknown[]) => mockCookieSet(...(a as [string, string])),
+  }),
+}));
+
+// The action reads the cookie NAME from the consumer lib and stamps via the
+// coach lib (dynamic import) — both mocked so no real referral code runs.
+jest.mock("@/lib/referrals", () => ({ REFERRAL_COOKIE: "mic_ref" }));
+const mockRecordCoachReferral = jest.fn().mockResolvedValue(undefined);
+jest.mock("@/lib/coach/referrals", () => ({
+  recordPendingCoachReferral: (...a: unknown[]) => mockRecordCoachReferral(...a),
 }));
 
 import { submitCoachApplyForm } from "@/app/(main)/coaches/apply/actions";
@@ -63,6 +82,7 @@ beforeEach(() => {
   mockSubmit.mockResolvedValue({ ok: true, userId: "u-new" });
   mockSendReceived.mockResolvedValue(undefined);
   mockSendAdminNotif.mockResolvedValue(undefined);
+  for (const k of Object.keys(cookieJar)) delete cookieJar[k];
 });
 
 describe("submitCoachApplyForm — credential gate + manual review", () => {
@@ -250,5 +270,49 @@ describe("submitCoachApplyForm — credential gate + manual review", () => {
     const res = await submitCoachApplyForm(buildFormData());
     expect(res.ok).toBe(false);
     expect((res as { ok: false; error: string }).error).toMatch(/already approved/i);
+  });
+});
+
+describe("submitCoachApplyForm — coach-referral attribution (mic_ref consumption)", () => {
+  it("stamps a pending coach referral and clears the cookie on a FRESH application", async () => {
+    cookieJar["mic_ref"] = "ABCDEFGH";
+    const res = await submitCoachApplyForm(buildFormData());
+    expect(res).toEqual({ ok: true });
+    expect(mockRecordCoachReferral).toHaveBeenCalledWith(
+      expect.anything(),
+      { code: "ABCDEFGH", refereeUserId: "u-new" },
+    );
+    // Cleared: set to "" with maxAge 0.
+    expect(mockCookieSet).toHaveBeenCalledWith("mic_ref", "", expect.objectContaining({ maxAge: 0 }));
+  });
+
+  it("does NOT stamp — but still clears the cookie — when a coach application already exists", async () => {
+    cookieJar["mic_ref"] = "ABCDEFGH";
+    mockSubmit.mockResolvedValue({ ok: true, userId: "u-existing", alreadyExists: true, existingStatus: "pending" });
+    const res = await submitCoachApplyForm(buildFormData());
+    expect(res.ok).toBe(false);
+    expect(mockRecordCoachReferral).not.toHaveBeenCalled();
+    expect(mockCookieSet).toHaveBeenCalledWith("mic_ref", "", expect.objectContaining({ maxAge: 0 }));
+  });
+
+  it("does NOT stamp for an already-approved coach (existing-coach referral blocked)", async () => {
+    cookieJar["mic_ref"] = "ABCDEFGH";
+    mockSubmit.mockResolvedValue({ ok: true, userId: "u-existing", alreadyExists: true, existingStatus: "approved" });
+    await submitCoachApplyForm(buildFormData());
+    expect(mockRecordCoachReferral).not.toHaveBeenCalled();
+  });
+
+  it("no cookie → no stamp, no cookie write", async () => {
+    const res = await submitCoachApplyForm(buildFormData());
+    expect(res).toEqual({ ok: true });
+    expect(mockRecordCoachReferral).not.toHaveBeenCalled();
+    expect(mockCookieSet).not.toHaveBeenCalled();
+  });
+
+  it("never stamps when the application itself failed", async () => {
+    cookieJar["mic_ref"] = "ABCDEFGH";
+    mockSubmit.mockResolvedValue({ ok: false, error: "duplicate email" });
+    await submitCoachApplyForm(buildFormData());
+    expect(mockRecordCoachReferral).not.toHaveBeenCalled();
   });
 });

@@ -339,7 +339,9 @@ runs off the request path so user requests never block.
   `daily-safe-to-spend.ts`, `budget-method-events.ts`, `vectorize-backfill.ts`,
   `cost-alerts.ts` (detailed above), `weekly-score.ts` (detailed above),
   `winback.ts` / `coach-nurture.ts` / `activation-drip.ts` /
-  `dormant-accounts.ts` (detailed below).
+  `coach-onboarding-drip.ts` / `coach-plan-recovery.ts` /
+  `coach-seat-utilization.ts` / `plus-upsell.ts` / `annual-switch.ts` /
+  `coach-directory-nudge.ts` / `dormant-accounts.ts` (detailed below).
   - **`meeting-cadence.ts`'s pre-session-brief sender is prod-guarded
     (2026-07-01, NOTIF-1).** `sendBriefEmail` POSTs directly to the Resend API
     (bypassing `trackedSend`/`sendQueuedEmail`) so it needs its own explicit
@@ -449,6 +451,135 @@ runs off the request path so user requests never block.
   STARTED-but-incomplete `budget_setup` row in a 24–48h window — the drip
   targets the earlier stall (signed up, never connected a bank), and the
   activation check keeps the two from chasing the same healthy user.
+- `coach-onboarding-drip.ts` — `runCoachOnboardingDripCron`, daily in the
+  09:00 UTC dispatcher (2026-07-09): the day-1/3/7 COACH onboarding drip
+  (bodies in `lib/email/templates/coach-funnel.ts`), anchored on
+  `coach_subscriptions.created_at` (the Paddle webhook writes the row the
+  moment an approved coach picks a plan) and requiring the sub to still be
+  `trialing`/`active` at send time. Day 1 "invite your first client"
+  (deep link `/coach/invite`, names the plan's included sponsored seats from
+  `COACH_PLAN_BY_KEY`) — SKIPPED when the coach has a pending/active
+  `coach_connections` row or ANY sent `client_invitations` row (a
+  per-candidate compound-sessions probe); day 3 "make it yours" (default
+  method for everyone via `/coach/settings/methodology`; white-label
+  branding paragraph rendered only for Pro) — SKIPPED when branding is set
+  (`brand_logo_r2_key`/`brand_tagline`) or `coach_settings.updated_at >
+  created_at` (the approval seed writes equal timestamps, so a bare seeded
+  row never counts as configured); day 7 founder note offering a 15-minute
+  walkthrough (reply-driven — from-name "David at Make It Compound",
+  `reply_to: ADMIN_ALERT_EMAIL`, same treatment as activation day 7). Skips
+  are stateless (no dedup row) and re-evaluated inside the window. STOP
+  condition drops fully-launched coaches (≥1 ACTIVE client AND
+  branding-or-method configured) from the whole scan. The platform-admin
+  founder is excluded via the two-signal check (`NOT (role='admin' AND
+  lower(email)=ADMIN_EMAIL)` — the inverse of `ENGAGEMENT_ELIGIBLE_SQL`,
+  same `adminEmailBind`). Half-open tolerance windows `[offset, offset+2)`
+  (activation-drip property — stretch, never skip, never overlap); dedup via
+  `notification_log` typed `reengagement`, subject
+  `coach_onboarding:<step>:…` (once per coach per step, ever), written after
+  the enqueue. Delivery: `type:"coach_onboarding"` on EMAIL_QUEUE through
+  the standard `sendQueuedEmail` **Resend** path via `USER_DRIP_TYPES`
+  (marketing safeguards + the profiles `product_updates` unsubscribe footer;
+  deliberately NOT in `MARKETING_TYPES`); KV send-idempotency marker
+  `email_sent:coach_onboarding:<email>:<step>`. Per-coach best-effort — one
+  failure never aborts the stage.
+- `coach-plan-recovery.ts` — `runCoachPlanRecoveryCron`, daily in the 09:00
+  UTC dispatcher (2026-07-09): ONE once-ever recovery email to coaches
+  approved ≥3 days ago (`coach_profiles.application_status='approved'`,
+  `approved_at`) with **no `coach_subscriptions` row at all** — approval
+  deliberately provisions no sub (the coach picks a plan at
+  `/coach/onboarding`; the Paddle webhook is the sole writer), so this gap
+  is real. A cancelled/past_due row means they DID subscribe once (churn,
+  not recovery) and is excluded by design. Copy ("your spot is ready")
+  derives the Starter price + included-seat count from `COACH_PLANS` and
+  links `/coach/onboarding`. Forms a 2-touch sequence with the PRE-EXISTING
+  `notifyCoachesWithoutSubscription` day-7 `coach_activation_reminder`
+  (daily.ts, KV `coach:activation_reminder:<coachId>`): this is the day-3
+  first touch, and any coach that legacy KV marker already covers is skipped
+  (one recovery conversation per coach across both crons — protects the
+  historical backlog from a re-mail at deploy). Founder excluded via the
+  same two-signal check; dedup once-ever via `notification_log`
+  (`reengagement`, `coach_plan_recovery:…`); delivery
+  `type:"coach_plan_recovery"` via `USER_DRIP_TYPES` (KV marker
+  `email_sent:coach_plan_recovery:<email>:`). Per-coach best-effort.
+- `coach-seat-utilization.ts` — `runCoachSeatUtilizationCron`, monthly (1st)
+  in the 09:00 UTC dispatcher under the same `dayOfMonth === 1` gate as
+  `runMonthlyReportCron` (2026-07-09): "you have N sponsored seats waiting"
+  to LIVE coach subs (`active`, or `trialing` with an unexpired trial — the
+  `coachSubLive` rule from lib/coach/sponsorship.ts) where
+  `includedSponsoredSeats(plan)` (from `COACH_PLAN_BY_KEY` — single source
+  of truth) minus the coach's ACTIVE `sponsored_seats` count is ≥ 3
+  (`COACH_SEAT_UTILIZATION_MIN_UNUSED`). Only `status='active'` seat rows
+  count as used; a coach at/over allotment (unused ≤ 0) can never clear the
+  floor so is never emailed, and an unknown plan resolves to 0 included
+  seats (never sends). CTA links `/coach/invite`. Founder excluded via the
+  two-signal check; dedup once-per-calendar-month via `notification_log`
+  (`reengagement`, `coach_seats:<YYYY-MM>:…`); delivery
+  `type:"coach_seat_utilization"` via `USER_DRIP_TYPES` (KV marker
+  `email_sent:coach_seat_utilization:<email>:<YYYY-MM>`). Per-coach
+  best-effort. Coach-facing behavior contract:
+  [coach-platform.md](coach-platform.md) §Coach lifecycle emails.
+- `plus-upsell.ts` — `runPlusUpsellCron`, weekly (Tuesdays) in the 09:00 UTC
+  dispatcher (2026-07-09): ONE once-ever Base→Plus upsell to BASE-tier
+  granting subs (`status IN ('active','trialing') AND plan_tier='base'`;
+  household members whose OWNER holds a granting Plus sub are excluded via
+  NOT EXISTS — they inherit Plus) showing a Plus-demand signal already in
+  D1: manual `account_holdings` rows (compound-ledger, `source IS NULL OR
+  source != 'plaid'`, probed per-candidate via the `ledgerForUser` seam) or
+  a manually-valued property account (`accounts.subtype='property' AND
+  home_value_auto_sync = 0`). Strongest angle present wins (investments
+  preferred over property); dedup matches `plus_upsell:%` regardless of
+  angle — one email EVER per user, not per angle. Standard consumer-drip
+  gates (role NOT IN coach/admin — also excludes the founder — deletion
+  guard, `product_updates` unsubscribe). Copy names the user's actual
+  manual situation; pricing derives from `pricing-constants` (never
+  hard-coded); CTA `/app/settings/billing` (where `ChangeTierButton`
+  upgrades). Delivery `type:"plus_upsell"` via `USER_DRIP_TYPES` (KV marker
+  `email_sent:plus_upsell:<email>:`); body in
+  `lib/email/templates/plus-upsell.ts`. Per-user best-effort. Consumer-facing
+  contract: [subscriptions-and-billing.md](subscriptions-and-billing.md)
+  §Plan tiers.
+- `annual-switch.ts` — `runAnnualSwitchCron`, monthly (2nd — deliberately
+  off the day-1 monthly-report burst so the per-recipient
+  MARKETING_DAILY_CAP never stacks) in the 09:00 UTC dispatcher
+  (2026-07-09): ONE once-ever monthly→annual switch nudge to consumers on
+  the MONTHLY cycle (`subscriptions.plan='monthly'`, `status='active'` —
+  not trialing), tenure ≥90 days (`ANNUAL_SWITCH_MIN_TENURE_DAYS`, row
+  `created_at`), and NO pending cancellation (`cancel_at_period_end = 0`).
+  Standard consumer-drip gates as above. The message carries the row's
+  `plan_tier` so the template derives the RIGHT tier's savings
+  (12 × monthly − annual) from `pricing-constants`; CTA
+  `/app/settings/billing` (`ChangePlanButton` — the email complement of the
+  in-app `AnnualUpsellBanner`). Dedup once-ever via `notification_log`
+  (`reengagement`, `annual_switch:…`); delivery `type:"annual_switch"` via
+  `USER_DRIP_TYPES` (KV marker `email_sent:annual_switch:<email>:`); body
+  in `lib/email/templates/annual-switch.ts`. Per-user best-effort.
+- `coach-directory-nudge.ts` — `runCoachDirectoryNudgeCron`, monthly (3rd)
+  in the 09:00 UTC dispatcher (2026-07-09): supportive, zero-shame
+  coach-directory email to users over budget in ≥3 CONSECUTIVE completed
+  months. **Math contract:** it never recomputes spend — it counts the
+  deterministic `budget-over-<categoryId|pyf>-<YYYY-MM>` /
+  `type='budget_threshold_over'` rows in compound-notifs that
+  `checkBudgetThresholds` (lib/budget/threshold-alerts.ts — the budget
+  page's exact envelope math + `budgetSpendExclusionClause`) already wrote,
+  requiring one in EVERY of the last 3 completed months (the same
+  precomputed signal the in-app contextual nudge `maybeCoachNudge` uses).
+  Known under-selection, accepted: alerts require
+  `inapp_budget_alerts_enabled`, and notifications retention (180d unread /
+  30d dismissed) can erase a dismissed alert from the oldest month — both
+  err toward missing a user, never wrongly emailing one. Gates: NO
+  `coach_connections` row in any status except `removed`; role NOT IN
+  coach/admin (founder excluded); granting own sub; deletion +
+  `product_updates` guards; **at most once per 6 months**
+  (`COACH_DIRECTORY_NUDGE_RESEND_DAYS` window on the `notification_log`
+  `coach_directory_nudge:%` rows — windowed, not once-ever); batch cap
+  `COACH_DIRECTORY_NUDGE_BATCH_CAP` (200) with a
+  `coach_directory_nudge_cap_reached` log line (remainder re-qualifies next
+  month). The email NEVER names categories or amounts (the render input
+  can't carry them); CTA `/app/find-a-coach` + secondary public `/coaches`
+  link. Delivery `type:"coach_directory_nudge"` via `USER_DRIP_TYPES` (KV
+  marker `email_sent:coach_directory_nudge:<email>:<YYYY-MM>`); body in
+  `lib/email/templates/coach-directory-nudge.ts`. Per-user best-effort.
 - **Hourly hard-delete drain also recovers stalled deletions (2026-07-01,
   audit LIFE-2).** The hourly dispatch → `POST /api/jobs/hard-delete` →
   `findDueDeletions` now merges two sources: profiles rows whose grace

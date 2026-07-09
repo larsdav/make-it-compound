@@ -1,12 +1,13 @@
 "use server";
 
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { z } from "zod";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { rateLimitKv } from "@/lib/rate-limit";
 import { getEnvAsync } from "@/lib/cf-context";
 import { verifyTurnstileToken } from "@/lib/turnstile";
 import { submitCoachApplication } from "@/lib/coach/applications";
+import { REFERRAL_COOKIE } from "@/lib/referrals";
 import { signupsEnabled, SIGNUPS_CLOSED_MESSAGE } from "@/lib/signups";
 import { BUDGET_METHODS } from "@/lib/budget-methods/types";
 import {
@@ -125,6 +126,26 @@ export async function submitCoachApplyForm(formData: FormData): Promise<CoachApp
   });
 
   if (!result.ok || !result.userId) return { ok: false, error: result.error ?? "Could not create account." };
+
+  // Coach-referral stamp (B2B twin of the completePostAuth consumer stamp) —
+  // /r/coach/<code> parked the code in the shared HttpOnly `mic_ref` cookie;
+  // consume it on a FRESH application only (no existing coach_profiles row —
+  // an existing coach/applicant clicking another coach's link can't be
+  // referred; the cookie is still cleared). Best-effort: the reward itself is
+  // granted later by the Paddle webhook when the coach sub turns paid-active.
+  try {
+    const cookieStore = await cookies();
+    const refCode = cookieStore.get(REFERRAL_COOKIE)?.value;
+    if (refCode) {
+      cookieStore.set(REFERRAL_COOKIE, "", { path: "/", maxAge: 0 });
+      if (!result.existingStatus) {
+        const { recordPendingCoachReferral } = await import("@/lib/coach/referrals");
+        await recordPendingCoachReferral(env, { code: refCode, refereeUserId: result.userId });
+      }
+    }
+  } catch (err) {
+    log.error("coach_referral_stamp_failed", { userId: result.userId, err });
+  }
 
   if (result.alreadyExists && result.existingStatus) {
     if (result.existingStatus === "pending") {

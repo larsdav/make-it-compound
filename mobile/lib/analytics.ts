@@ -30,7 +30,12 @@ export type MobileEvent =
   | "app_foregrounded"
   | "push_notification_received"
   | "push_notification_tapped"
-  | "dashboard_tab_switched";
+  | "dashboard_tab_switched"
+  // Store-review prompt attempt (lib/store-review.ts) — metadata: trigger.
+  // PENDING server-side: CLIENT_EVENTS in app/api/analytics/event/route.ts
+  // does not list it yet, so the POST 400s and the event is dropped
+  // (harmlessly — trackEvent swallows) until that allowlist gains it.
+  | "review_prompted";
 
 export function trackEvent(
   event: MobileEvent,

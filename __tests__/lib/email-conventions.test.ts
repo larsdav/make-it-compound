@@ -23,23 +23,78 @@ function src(rel: string): string {
 }
 
 const TAGLINE = "Every dollar, building on the last.";
+const COACH_TAGLINE = "Coach the habit. Compound the results.";
 
 describe("email tagline convention", () => {
-  it("consumer email shell (queue-consumer wrap) includes the tagline", () => {
-    expect(src("src/workers/queue-consumer.ts")).toContain(TAGLINE);
+  // Both shells select the tagline by recipient audience (2026-07-09):
+  // coach-recipient emails show the coach tagline, everything else the
+  // customer tagline. The shells default to "consumer" so a new email can
+  // never accidentally show coaches' copy to customers.
+  it("consumer email shell (queue-consumer wrap) renders the audience-selected tagline", () => {
+    const s = src("src/workers/queue-consumer.ts");
+    expect(s).toMatch(/audience === "coach" \? brandCopy\.taglineCoach : brandCopy\.tagline/);
   });
 
-  it("transactional templates (lib/email.ts) include the tagline in every footer", () => {
+  it("transactional shell (lib/email.ts emailChrome) renders the audience-selected tagline", () => {
     const s = src("lib/email.ts");
-    const taglineCount = s.split(TAGLINE).length - 1;
+    expect(s).toMatch(/audience === "coach" \? copy\.taglineCoach : copy\.tagline/);
+    // Every transactional footer (copyright line) is rendered by the one
+    // shared shell — no bespoke footer may bypass the tagline selection.
     const copyrightCount = s.split("© ${new Date().getFullYear()}").length - 1;
-    expect(taglineCount).toBeGreaterThan(0);
-    // Every transactional footer (copyright line) is paired with the tagline.
-    expect(taglineCount).toBe(copyrightCount);
+    expect(copyrightCount).toBe(1);
   });
 
-  it("monthly-report template includes the tagline", () => {
+  it("monthly-report template includes the (consumer) tagline", () => {
     expect(src("lib/email/templates/monthly-report.ts")).toContain(TAGLINE);
+  });
+
+  it("lib/copy.ts pins both taglines the shells select from", () => {
+    const s = src("lib/copy.ts");
+    expect(s).toContain(TAGLINE);
+    expect(s).toContain(COACH_TAGLINE);
+  });
+});
+
+describe("coach-recipient emails pass the coach audience (2026-07-09)", () => {
+  // Recipient-is-a-coach sends show the coach tagline. Client-recipient mail
+  // ABOUT a coach (invites, nudges, invoice notices, coach_cancelled_client_notice,
+  // coach_directory_nudge) stays on the consumer default — don't add those here.
+  it("lib/email.ts coach senders pass \"coach\" to billingEmail", () => {
+    const s = src("lib/email.ts");
+    for (const idemPrefix of [
+      "coach-approved/",
+      "coach-application-received/",
+      "coach-application-rejected/",
+      "coach-activation-reminder/",
+      "method-changed/",   // to the coach: client changed method
+      "setup-completed/",  // to the coach: client finished setup
+    ]) {
+      const idx = s.indexOf(idemPrefix);
+      expect(idx).toBeGreaterThan(-1);
+      // The audience arg follows the idempotency-key arg in the same call.
+      expect(s.slice(idx, idx + 800)).toMatch(/"coach",\s*\n?\s*\);/);
+    }
+    // The side-split emails pick the audience from `side`.
+    expect((s.match(/side === "coach" \? "coach" : "consumer"/g) ?? []).length).toBe(2);
+  });
+
+  it("queue-consumer coach message types pass \"coach\" to wrap()", () => {
+    const s = src("src/workers/queue-consumer.ts");
+    for (const type of [
+      "client_cancelled",
+      "client_reactivated",
+      "subscription_superseded",
+      "coach_nurture",
+      "coach_onboarding",
+      "coach_plan_recovery",
+      "coach_seat_utilization",
+    ]) {
+      const caseIdx = s.indexOf(`case "${type}"`);
+      expect(caseIdx).toBeGreaterThan(-1);
+      const nextCase = s.indexOf('case "', caseIdx + 6);
+      const block = s.slice(caseIdx, nextCase === -1 ? undefined : nextCase);
+      expect(block).toMatch(/"coach",?\s*\)/);
+    }
   });
 });
 

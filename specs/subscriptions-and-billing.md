@@ -356,6 +356,16 @@ consumer app and that households share one subscription.
   route — show the in-app paywall (and a "Plus" badge where the surface stays
   visible). Mobile gets the resolved tier on `/api/mobile/boot` (`planTier`,
   top-level + optional) and the `plus_required` copy in `messageForError`.
+- **Base→Plus upsell EMAIL (2026-07-09).** The in-app paywalls above are
+  complemented by ONE once-ever email (`plus-upsell.ts`, weekly Tuesday scan
+  in the consumer worker's 09:00 dispatcher) to base-tier subscribers already
+  doing a Plus feature's job by hand — manual `account_holdings` rows (Plus =
+  live Plaid holdings sync) or a manually-valued property account (Plus =
+  automatic AVM). Strongest signal present picks the angle; household members
+  inheriting an owner's Plus are excluded; pricing derives from
+  `pricing-constants`; CTA `/app/settings/billing`. Full selection contract:
+  [background-jobs-and-workers.md](background-jobs-and-workers.md)
+  (`plus-upsell.ts` bullet).
 - **Monthly report PDF is BASE, not Plus (2026-06-24).** `/api/reports/monthly/
   [month]/pdf` is open to all users — the analytics page's client-side jsPDF
   "Download PDF report" was already free, so gating only the server route was
@@ -669,6 +679,60 @@ statuses `pending → rewarded | capped`, stamped never deleted) — migration
   terms-version bump + all-user re-accept; until then the refer page carries
   inline program conditions.
 
+#### Coach-refers-coach arm (2026-07-09)
+
+The B2B twin: a coach shares a link; when the referred coach's subscription
+turns paid-`active`, BOTH coaches get one free month. Everything lives in
+`lib/coach/referrals.ts` and mirrors the consumer mechanics above.
+
+- **Data**: `coach_referrals` (migration 0127, compound-core) — a PARALLEL
+  table, deliberately NOT a `kind` discriminator on `referrals` (matches the
+  `subscriptions`/`coach_subscriptions` split): a discriminator would let
+  `referrals`' `UNIQUE(referee_user_id)` silently swallow a coach referral
+  for anyone consumer-referred in the past, and every deployed consumer query
+  (incl. the webhook's consumer grant arm) would need retro-fitted `kind`
+  filters. Same columns/lifecycle as `referrals` (`pending → rewarded |
+  capped`, stamped never deleted). **`referral_codes` is SHARED** — one code
+  per user, `ensureReferralCode` stays the sole code-generation path.
+- **Share**: the "Refer a Coach" tab on `/coach/settings?tab=refer`
+  (`CoachReferralCard`; `getCoachReferralStats`) + `GET /api/coach/referrals`
+  REST mirror (role gate coach|admin; shape `coachReferralsResponseSchema`).
+  Stats are fetched only when the tab/sheet is opened (get-or-create mints a
+  code). Mobile mirrors it on the coach settings screen (Refer-a-Coach row →
+  bottom sheet with native share).
+- **Landing**: `GET /r/coach/[code]` sets the SAME HttpOnly `mic_ref` cookie
+  the consumer landing uses (one first-touch attribution; the CONVERSION
+  decides the program) and redirects to `/coaches/apply`. Fires anonymous
+  `referral_link_visited` with `metadata.audience: "coach"`.
+- **Stamp**: `submitCoachApplyForm` consumes `mic_ref` on a FRESH coach
+  application only (`recordPendingCoachReferral`); the cookie is cleared even
+  when blocked. Silently dropped: self-referrals, unknown codes, codes whose
+  owner is not an APPROVED coach (a consumer's code earns no coach reward —
+  though the same click still converts in the consumer program if the visitor
+  signs up as a consumer instead), and referees already holding an approved
+  coach profile (existing-coach referral blocked). Attribution needs no extra
+  plumbing through approve → `/coach/onboarding` → checkout: the row keys on
+  the referee's user id, which IS `coach_subscriptions.coach_id`.
+- **Grant**: the webhook's `upsertCoachSubscription` calls
+  `grantCoachReferralRewardIfEligible(env, coachId)` whenever status lands
+  `active` — exactly the consumer conditions (never `trialing`; renewals and
+  duplicate deliveries no-op on the claim-first `pending → rewarded`
+  transition). Discounts go through the SAME subscription-generic
+  **`provider.applyReferralDiscount(ref, "monthly")`** — coach plans are
+  monthly-only (`lib/coach/plans.ts`), so both sides always take the 100%-off
+  next-billing-period shape. Referee side needs their live coach sub; the
+  referrer side applies only with an active/trialing coach sub at grant time
+  (recorded in `*_discount_applied`). Cap `COACH_REFERRAL_ANNUAL_CAP = 12`
+  rewarded/rolling year → `capped`. The webhook remains the sole writer of
+  `coach_subscriptions`. **Sandbox-test the discount call on a coach sub
+  before relying on it in prod** (same caveat as the consumer discount).
+  KNOWN OVER-GRANT (accepted v1): the 100% discount applies to the whole
+  next invoice, so a coach carrying sponsored-seat OVERAGE also gets that
+  month's overage quantity comped.
+- **Comms**: `notify()` both coaches (type `system`, `metadata.subtype
+  "coach_referral_reward"`), audit `coach_referral.rewarded`, analytics
+  `referral_rewarded` with `metadata.audience: "coach"` + `coachId`.
+
 ### Checkout / portal
 - Consumer: `/api/billing/checkout`, `/api/billing/portal`.
 - Coach: `/api/coach/billing/checkout`, `/api/coach/billing/portal`; coach UI at
@@ -778,6 +842,16 @@ statuses `pending → rewarded | capped`, stamped never deleted) — migration
   accounts for webhook lag. Initial selection (no live sub) still uses checkout.
   Mobile mirror: none — mobile billing is read-only by design (store-safe), so
   there is no `change-plan` call to mirror.
+- **Monthly→annual switch EMAIL (2026-07-09).** The `AnnualUpsellBanner` gets
+  an email complement: ONE once-ever nudge (`annual-switch.ts`, monthly on the
+  2nd in the consumer worker's 09:00 dispatcher) to `plan='monthly'` /
+  `status='active'` subs with ≥90-day tenure and `cancel_at_period_end = 0`.
+  Savings are derived per tier from `pricing-constants` (12 × monthly −
+  annual — never hard-coded); CTA `/app/settings/billing` (the switch itself
+  still flows through `ChangePlanButton` → `change-plan` → webhook write).
+  Full selection contract:
+  [background-jobs-and-workers.md](background-jobs-and-workers.md)
+  (`annual-switch.ts` bullet).
 
 ### In-app cancellation flow (consumer)
 - **Pre-cancellation screen (Gap 5): `/app/settings/cancel`** — linked from the

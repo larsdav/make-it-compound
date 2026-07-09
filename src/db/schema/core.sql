@@ -1647,6 +1647,26 @@ CREATE TABLE IF NOT EXISTS referrals (
 CREATE INDEX IF NOT EXISTS idx_referrals_referrer
   ON referrals(referrer_user_id, status, rewarded_at);
 
+-- ── coach_referrals (migration 0127) ────────────────────────────────────────
+-- Coach-refers-coach loop — B2B twin of `referrals`, deliberately a PARALLEL
+-- table (mirrors subscriptions vs coach_subscriptions) so the two programs'
+-- queries stay disjoint and a person consumer-referred in the past can still
+-- be coach-referred. `referral_codes` above is shared (one code per user).
+CREATE TABLE IF NOT EXISTS coach_referrals (
+  id                        TEXT PRIMARY KEY,
+  referrer_user_id          TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  referee_user_id           TEXT NOT NULL UNIQUE REFERENCES profiles(id) ON DELETE CASCADE,
+  code                      TEXT NOT NULL,
+  status                    TEXT NOT NULL DEFAULT 'pending'
+                              CHECK (status IN ('pending','rewarded','capped')),
+  referee_discount_applied  INTEGER NOT NULL DEFAULT 0,
+  referrer_discount_applied INTEGER NOT NULL DEFAULT 0,
+  created_at                TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  rewarded_at               TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_coach_referrals_referrer
+  ON coach_referrals(referrer_user_id, status, rewarded_at);
+
 -- ── wrapped_shares (migration 0126) ─────────────────────────────────────────
 -- Opt-in public share links for Compound Wrapped (/wrapped/share/<token>).
 -- id = the unguessable share token (64 hex chars). snapshot = the FROZEN

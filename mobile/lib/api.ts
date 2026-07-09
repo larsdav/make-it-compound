@@ -58,6 +58,7 @@ import type {
   AssignmentsResponse,
   CoachDirectoryResponse,
   CoachInvitationsResponse,
+  CoachReferralsResponse,
   CoachInvoicesResponse,
   DiscussionPointsResponse,
   CoachMessagesResponse,
@@ -1481,6 +1482,9 @@ export const api = {
     /** Connected-client roster with health enrichment (single page;
      *  nextCursor is reserved for future pagination). */
     getClients: () => request<CoachClientsResponse>("/api/coach/clients"),
+    /** Coach-refers-coach share link + stats (coach-own data — mirrors the
+     *  web /coach/settings?tab=refer card). */
+    referrals: () => request<CoachReferralsResponse>("/api/coach/referrals"),
     /** One client's roster row + latest session-note preview. */
     getClient: (clientId: string) =>
       request<CoachClientDetailResponse>(`/api/coach/clients/${clientId}`),

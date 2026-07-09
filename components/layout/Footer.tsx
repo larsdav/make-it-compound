@@ -1,7 +1,7 @@
 import Link from "next/link";
 import Image from "next/image";
 import { NAV_LINKS, FOOTER_RESOURCE_LINKS, SOCIAL_LINKS } from "@/lib/constants";
-import { copy } from "@/lib/copy";
+import FooterTagline from "@/components/layout/FooterTagline";
 import NewsletterSignup from "@/components/marketing/NewsletterSignup";
 
 const YouTubeIcon = () => (
@@ -70,7 +70,7 @@ export default function Footer() {
                 className="h-8 w-auto"
               />
             </div>
-            <p className="text-sm text-paper/80 italic mb-2">{copy.tagline}</p>
+            <FooterTagline />
             <p className="text-sm text-paper/60 leading-relaxed">
               The budgeting app built for financial coaches and the clients
               they work with.

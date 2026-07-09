@@ -1,6 +1,8 @@
+import { useEffect } from "react";
 import { Pressable, Text, View } from "react-native";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../lib/api";
+import { maybeRequestReview } from "../lib/store-review";
 import { queryKeys } from "../constants/queryKeys";
 import { queryClient } from "../lib/queryClient";
 import { Card } from "./ui";
@@ -50,6 +52,15 @@ export function WeeklyPulse() {
 
   const showWin = win.data?.win && !win.data.dismissed;
   const showInsight = insight.data && !insight.data.dismissed && insight.data.insight;
+
+  // Emotional peak: a fresh (undismissed) 🎉 win card is on screen — a good
+  // moment to (maybe) ask for a store review. All gating (session minimum,
+  // 120-day/version cooldowns, error quiet window) lives in lib/store-review.
+  const hasFreshWin = Boolean(showWin);
+  useEffect(() => {
+    if (hasFreshWin) maybeRequestReview("weekly_win_viewed");
+  }, [hasFreshWin]);
+
   if (!showWin && !showInsight) return null;
 
   return (

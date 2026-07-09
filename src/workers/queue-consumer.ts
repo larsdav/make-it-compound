@@ -44,8 +44,15 @@ import { runTrialEmailSequence } from "./cron/trial-emails";
 import { runWinbackCron } from "./cron/winback";
 import { runCoachNurtureCron } from "./cron/coach-nurture";
 import { runActivationDripCron } from "./cron/activation-drip";
+import { runCoachOnboardingDripCron } from "./cron/coach-onboarding-drip";
+import { runCoachPlanRecoveryCron } from "./cron/coach-plan-recovery";
+import { runCoachSeatUtilizationCron } from "./cron/coach-seat-utilization";
 import { runRenewalReminderCron } from "./cron/renewal-reminder";
+import { runPlusUpsellCron } from "./cron/plus-upsell";
+import { runAnnualSwitchCron } from "./cron/annual-switch";
+import { runCoachDirectoryNudgeCron } from "./cron/coach-directory-nudge";
 import { handleFanoutBatch } from "./fanout";
+import { copy as brandCopy } from "@/lib/copy";
 import type { FanoutQueueMessage } from "@/schemas/domain/fanout-queue";
 import { withSentry } from "@sentry/cloudflare";
 import { beforeSend } from "@/lib/sentry-config";
@@ -259,7 +266,31 @@ type EmailQueueMessage =
   // safeguards + the profiles product_updates unsub footer, deliberately NOT
   // in MARKETING_TYPES (never the Cloudflare split — day 7 is a founder note
   // with a personal reply_to). Bodies in lib/email/templates/activation-drip.ts.
-  | { type: "activation_nudge"; userId: string; firstName: string; step: "day_1" | "day_3" | "day_7" };
+  | { type: "activation_nudge"; userId: string; firstName: string; step: "day_1" | "day_3" | "day_7" }
+  // Coach-funnel flows (B2B mail to COACHES — src/workers/cron/
+  // coach-onboarding-drip.ts / coach-plan-recovery.ts /
+  // coach-seat-utilization.ts). Resend-only user drip mail (USER_DRIP_TYPES):
+  // marketing safeguards + the profiles product_updates unsub footer,
+  // deliberately NOT in MARKETING_TYPES (never the Cloudflare split — the
+  // onboarding day 7 is a founder note with a personal reply_to). Bodies in
+  // lib/email/templates/coach-funnel.ts. `plan` is the coach_subscriptions
+  // plan key ("starter"|"growth"|"pro") — typed as string so an unknown
+  // future plan renders the generic copy instead of failing the message.
+  | { type: "coach_onboarding"; userId: string; firstName: string; step: "day_1" | "day_3" | "day_7"; plan: string }
+  | { type: "coach_plan_recovery"; userId: string; firstName: string }
+  | { type: "coach_seat_utilization"; userId: string; firstName: string; unusedSeats: number; plan: string }
+  // Consumer revenue/lifecycle flows (src/workers/cron/plus-upsell.ts /
+  // annual-switch.ts / coach-directory-nudge.ts). Resend-only user drip mail
+  // (USER_DRIP_TYPES): marketing safeguards + the profiles product_updates
+  // unsub footer, deliberately NOT in MARKETING_TYPES (never the Cloudflare
+  // split). `angle` is the Plus-demand signal the producer detected
+  // ("investments"|"property") — typed string so an unknown future angle
+  // renders nothing (email_no_body) instead of failing the message; `tier`
+  // is the subscriptions plan_tier ("base"|"plus"), same skew rule. Bodies
+  // in lib/email/templates/{plus-upsell,annual-switch,coach-directory-nudge}.ts.
+  | { type: "plus_upsell"; userId: string; firstName: string; angle: string }
+  | { type: "annual_switch"; userId: string; firstName: string; tier: string }
+  | { type: "coach_directory_nudge"; userId: string; firstName: string };
 
 // Wake-signal payload emitted by lib/queue/sync-queue.enqueueSync. The
 // handler doesn't actually need to read the fields — one call to
@@ -413,9 +444,22 @@ const consumerWorker = {
           runDailySafeToSpendCron(env),                // every day — Safe-to-Spend engagement push
           runCoachNurtureCron(env),                    // every day — coach-lead nurture drip (day 0/3/7/14/21)
           runActivationDripCron(env),                  // every day — new-signup activation drip (day 1/3/7)
+          runCoachOnboardingDripCron(env),             // every day — new-coach onboarding drip (day 1/3/7 post-sub)
+          runCoachPlanRecoveryCron(env),               // every day — approved-but-never-subscribed coaches (+3d, once ever)
         ];
         if (dayOfMonth === 1) {
           jobs.push(runMonthlyReportCron(env));
+          jobs.push(runCoachSeatUtilizationCron(env)); // monthly — unused sponsored-seat nudge (once/month)
+        }
+        // Days 2/3 (not 1): these are marketing sends to CONSUMERS, and the
+        // day-1 monthly_report already lands in the same inboxes — stacking
+        // them would burn the per-recipient MARKETING_DAILY_CAP (3/day) and
+        // risk dropping whichever arrives last.
+        if (dayOfMonth === 2) {
+          jobs.push(runAnnualSwitchCron(env));         // monthly — monthly→annual switch nudge (once ever/user)
+        }
+        if (dayOfMonth === 3) {
+          jobs.push(runCoachDirectoryNudgeCron(env));  // monthly — struggling-user coach-directory nudge (≤1 per 6mo/user)
         }
         // Compound Wrapped (WS-14): late-December year-in-review. Daily
         // attempts Dec 26–31 — the per-user once-ever `wrapped-<year>` dedupe
@@ -437,6 +481,10 @@ const consumerWorker = {
           // Detect-only unless PLAID_DORMANT_PRUNE_ENABLED='true'; the revoke
           // stays admin-confirmed via /admin/orphaned-items.
           jobs.push(runDormantAccountSweep(env as unknown as DormantAccountsEnv));
+        } else if (dayOfWeek === 2) {                  // Tuesday
+          // Base→Plus upsell — weekly re-scan of the Plus-demand signals;
+          // once-ever-per-user dedup lives in the cron.
+          jobs.push(runPlusUpsellCron(env));
         } else if (dayOfWeek === 3) {                  // Wednesday
           jobs.push(runNudgeCron(env));
         } else if (dayOfWeek === 5) {                  // Friday
@@ -1049,6 +1097,16 @@ function emailIdempotencyKey(msg: EmailQueueMessage, recipient: string): string 
     : msg.type === "coach_nurture"           ? String(m.step ?? "")
     // One send per (user, step) — key: activation_nudge:<email>:<step>.
     : msg.type === "activation_nudge"        ? String(m.step ?? "")
+    // One send per (coach, step) — key: coach_onboarding:<email>:<step>.
+    : msg.type === "coach_onboarding"        ? String(m.step ?? "")
+    // Once per (coach, calendar month) — a Queue retry the same month is a
+    // no-op; the producer's notification_log dedup owns the monthly cadence.
+    : msg.type === "coach_seat_utilization"  ? new Date().toISOString().slice(0, 7)
+    // Once per (user, calendar month) — a Queue retry the same month is a
+    // no-op; the producer's 6-month notification_log window owns the cadence.
+    : msg.type === "coach_directory_nudge"   ? new Date().toISOString().slice(0, 7)
+    // coach_plan_recovery / plus_upsell / annual_switch: once ever —
+    // type+recipient alone is the identity.
     : "";
   return `${msg.type}:${recipient}:${disc}`.slice(0, 256);
 }
@@ -1094,14 +1152,22 @@ async function sendQueuedEmail(msg: EmailQueueMessage, env: ConsumerEnv): Promis
   // mail stays Resend-only (personal reply-to sender, low volume).
   const LEAD_MARKETING_TYPES = new Set(["coach_nurture"]);
 
-  // Marketing drip mail to USERS (activation drip). Gets every marketing
-  // safeguard below plus the profiles unsubscribe token / product_updates
-  // footer (the recipient HAS a profiles row, unlike LEAD_MARKETING_TYPES),
-  // but is deliberately NOT in MARKETING_TYPES — that set doubles as the
-  // Cloudflare Email Sending routing list, and this drip stays Resend-only
-  // (the day-7 founder note carries a personal reply_to; volume is one email
-  // per new signup per step).
-  const USER_DRIP_TYPES = new Set(["activation_nudge"]);
+  // Marketing drip mail to USERS (activation drip + the coach-funnel flows).
+  // Gets every marketing safeguard below plus the profiles unsubscribe token /
+  // product_updates footer (the recipient HAS a profiles row, unlike
+  // LEAD_MARKETING_TYPES), but is deliberately NOT in MARKETING_TYPES — that
+  // set doubles as the Cloudflare Email Sending routing list, and these drips
+  // stay Resend-only (the day-7 founder notes carry a personal reply_to;
+  // volume is one email per signup/coach per step).
+  const USER_DRIP_TYPES = new Set([
+    "activation_nudge",
+    "coach_onboarding",
+    "coach_plan_recovery",
+    "coach_seat_utilization",
+    "plus_upsell",
+    "annual_switch",
+    "coach_directory_nudge",
+  ]);
   const isMarketingSend =
     MARKETING_TYPES.has(msg.type) || LEAD_MARKETING_TYPES.has(msg.type) || USER_DRIP_TYPES.has(msg.type);
 
@@ -1274,12 +1340,13 @@ async function sendQueuedEmail(msg: EmailQueueMessage, env: ConsumerEnv): Promis
       body: JSON.stringify({
         from: isMarketingSend
           ? (env.RESEND_MARKETING_FROM ||
-              // Nurture copy and the activation day-7 founder note are
-              // peer-to-peer from David ("hit reply and tell me"), so
-              // personalize the display name on the same verified marketing
-              // mailbox and route replies to the admin address.
+              // Nurture copy and the day-7 founder notes (activation + coach
+              // onboarding) are peer-to-peer from David ("hit reply and tell
+              // me"), so personalize the display name on the same verified
+              // marketing mailbox and route replies to the admin address.
               (msg.type === "coach_nurture" ||
-               (msg.type === "activation_nudge" && msg.step === "day_7")
+               (msg.type === "activation_nudge" && msg.step === "day_7") ||
+               (msg.type === "coach_onboarding" && msg.step === "day_7")
                 ? "David at Make It Compound <hello@makeitcompound.com>"
                 : "Compound <hello@makeitcompound.com>"))
           : "Compound <hello@makeitcompound.com>",
@@ -1288,7 +1355,8 @@ async function sendQueuedEmail(msg: EmailQueueMessage, env: ConsumerEnv): Promis
         html,
         text: htmlToText(html),
         ...((msg.type === "coach_nurture" ||
-             (msg.type === "activation_nudge" && msg.step === "day_7")) &&
+             (msg.type === "activation_nudge" && msg.step === "day_7") ||
+             (msg.type === "coach_onboarding" && msg.step === "day_7")) &&
             env.ADMIN_ALERT_EMAIL
           ? { reply_to: env.ADMIN_ALERT_EMAIL }
           : {}),
@@ -1440,12 +1508,15 @@ async function renderEmail(msg: EmailQueueMessage, env: ConsumerEnv, unsubToken:
   // consumer worker can't import lib/email without pulling half the app in.
   // The logo mark is a hosted PNG (<img>, not SVG — SVG doesn't render in
   // Gmail/Outlook); the wordmark text below it survives image-blocking.
-  const wrap = (innerHtml: string, footerHtml = "") => `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="margin:0;padding:0;background:#FBFAF4;font-family:system-ui,-apple-system,sans-serif;color:#11281F">
+  // `audience` picks the tagline: message types whose RECIPIENT is a coach
+  // pass "coach" (→ brandCopy.taglineCoach); client-recipient mail ABOUT a
+  // coach stays "consumer".
+  const wrap = (innerHtml: string, footerHtml = "", audience: "consumer" | "coach" = "consumer") => `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="margin:0;padding:0;background:#FBFAF4;font-family:system-ui,-apple-system,sans-serif;color:#11281F">
 <div style="max-width:560px;margin:0 auto;padding:40px 16px">
 <div style="text-align:center;margin-bottom:24px">
 <img src="${siteUrl}/icon-192.png" width="46" height="46" alt="Compound" style="display:block;margin:0 auto 10px;border-radius:12px" />
 <div style="font-size:19px;font-weight:800;letter-spacing:-0.01em;color:#0E5A41">Compound</div>
-<div style="margin-top:5px;font-size:12.5px;font-style:italic;color:#5B7567">Every dollar, building on the last.</div>
+<div style="margin-top:5px;font-size:12.5px;font-style:italic;color:#5B7567">${audience === "coach" ? brandCopy.taglineCoach : brandCopy.tagline}</div>
 </div>
 <div style="background:#fff;border:1px solid #EAEFEC;border-radius:16px;overflow:hidden;box-shadow:0 1px 4px rgba(17,40,31,0.05)">
 <div style="height:4px;background:linear-gradient(90deg,#0E5A41 0%,#1C8A64 55%,#5FC79B 100%)"></div>
@@ -1625,6 +1696,8 @@ ${footerHtml}
         subject: "A client's subscription has ended",
         html: wrap(
           `<p>${escapeHtml(msg.clientName)}'s subscription has ended. Their data is preserved — nothing was deleted.</p><p>Their card in your dashboard now shows a "Subscription ended" badge. If they resubscribe, your coaching connection will be restored automatically.</p><p><a href="${siteUrl}/coach" style="display:inline-block;padding:12px 20px;background:#0E5A41;color:#fff;text-decoration:none;border-radius:12px;font-weight:600">Open your dashboard</a></p>`,
+          "",
+          "coach",
         ),
       };
     case "client_reactivated":
@@ -1632,6 +1705,8 @@ ${footerHtml}
         subject: "A client is back on Compound",
         html: wrap(
           `<p>Good news — ${escapeHtml(msg.clientName)} has resubscribed to Compound. Your coaching connection is active again and their saved budget setup has been restored.</p><p><a href="${siteUrl}/coach" style="display:inline-block;padding:12px 20px;background:#0E5A41;color:#fff;text-decoration:none;border-radius:12px;font-weight:600">Open your dashboard</a></p>`,
+          "",
+          "coach",
         ),
       };
     case "household_owner_cancelled":
@@ -1700,6 +1775,8 @@ ${footerHtml}
             `<p style="margin:0 0 16px;font-size:15px;color:#5B7567;line-height:1.6">Your Compound for Coaches plan includes full access to the budgeting app, so your separate personal subscription is no longer needed. ${failRefundLine}We couldn't cancel the personal subscription automatically — we're on it, and you can also cancel it yourself anytime from billing settings so you're not billed twice.</p>`
             + `<p style="margin:0 0 16px;font-size:15px;color:#5B7567;line-height:1.6">Nothing changes about your access — you keep every feature through your coaching plan.</p>`
             + `<div style="text-align:center">${btn(`${siteUrl}/app/settings/billing`, "Review billing settings")}</div>`,
+            "",
+            "coach",
           ),
         };
       }
@@ -1709,6 +1786,8 @@ ${footerHtml}
           `<p style="margin:0 0 16px;font-size:15px;color:#5B7567;line-height:1.6">Your Compound for Coaches plan includes full access to the budgeting app, so we've cancelled your separate personal subscription to avoid billing you twice. ${refundLine}</p>`
           + `<p style="margin:0 0 16px;font-size:15px;color:#5B7567;line-height:1.6">Nothing changes about your access — you keep every feature through your coaching plan.</p>`
           + `<div style="text-align:center">${btn(`${siteUrl}/app`, "Open dashboard")}</div>`,
+          "",
+          "coach",
         ),
       };
     }
@@ -1784,7 +1863,7 @@ ${footerHtml}
       }
       return {
         subject: rendered.subject,
-        html: wrap(rendered.bodyHtml, unsubFooterDb(msg.unsubToken, "coach_nurture", siteUrl)),
+        html: wrap(rendered.bodyHtml, unsubFooterDb(msg.unsubToken, "coach_nurture", siteUrl), "coach"),
       };
     }
     case "activation_nudge": {
@@ -1803,6 +1882,124 @@ ${footerHtml}
         log.warn("activation_nudge_unknown_step", { step: msg.step });
         return { subject: "", html: "" };
       }
+      return {
+        subject: rendered.subject,
+        html: wrap(
+          rendered.bodyHtml,
+          unsubToken ? unsubFooterDb(unsubToken, "product_updates", siteUrl) : "",
+        ),
+      };
+    }
+    case "coach_onboarding": {
+      // Body copy lives in lib/email/templates/coach-funnel.ts (its only
+      // import is the dependency-free lib/coach/plans.ts — safe here, like
+      // coach-nurture). Unknown step (deploy skew / bad producer) → empty
+      // body → the caller's established email_no_body skip path, never a
+      // throw into the DLQ. Unsub footer = the same product_updates channel
+      // (the caller already resolved the profiles token via USER_DRIP_TYPES).
+      const { renderCoachOnboardingEmail } = await import("@/lib/email/templates/coach-funnel");
+      const rendered = renderCoachOnboardingEmail(msg.step, {
+        firstName: (msg.firstName ?? "").trim() || "there",
+        siteUrl,
+        plan: msg.plan,
+      });
+      if (!rendered) {
+        log.warn("coach_onboarding_unknown_step", { step: msg.step });
+        return { subject: "", html: "" };
+      }
+      return {
+        subject: rendered.subject,
+        html: wrap(
+          rendered.bodyHtml,
+          unsubToken ? unsubFooterDb(unsubToken, "product_updates", siteUrl) : "",
+          "coach",
+        ),
+      };
+    }
+    case "coach_plan_recovery": {
+      const { renderCoachPlanRecoveryEmail } = await import("@/lib/email/templates/coach-funnel");
+      const rendered = renderCoachPlanRecoveryEmail({
+        firstName: (msg.firstName ?? "").trim() || "there",
+        siteUrl,
+      });
+      return {
+        subject: rendered.subject,
+        html: wrap(
+          rendered.bodyHtml,
+          unsubToken ? unsubFooterDb(unsubToken, "product_updates", siteUrl) : "",
+          "coach",
+        ),
+      };
+    }
+    case "coach_seat_utilization": {
+      const { renderCoachSeatUtilizationEmail } = await import("@/lib/email/templates/coach-funnel");
+      const rendered = renderCoachSeatUtilizationEmail({
+        firstName:   (msg.firstName ?? "").trim() || "there",
+        siteUrl,
+        unusedSeats: msg.unusedSeats,
+        plan:        msg.plan,
+      });
+      return {
+        subject: rendered.subject,
+        html: wrap(
+          rendered.bodyHtml,
+          unsubToken ? unsubFooterDb(unsubToken, "product_updates", siteUrl) : "",
+          "coach",
+        ),
+      };
+    }
+    case "plus_upsell": {
+      // Body copy lives in lib/email/templates/plus-upsell.ts (import-light —
+      // pricing constants only, safe here like coach-funnel). Unknown angle
+      // (deploy skew / bad producer) → empty body → the caller's established
+      // email_no_body skip path, never a throw into the DLQ. Unsub footer =
+      // the same product_updates channel (the caller already resolved the
+      // profiles token via USER_DRIP_TYPES).
+      const { renderPlusUpsellEmail } = await import("@/lib/email/templates/plus-upsell");
+      const rendered = renderPlusUpsellEmail(msg.angle, {
+        firstName: (msg.firstName ?? "").trim() || "there",
+        siteUrl,
+      });
+      if (!rendered) {
+        log.warn("plus_upsell_unknown_angle", { angle: msg.angle });
+        return { subject: "", html: "" };
+      }
+      return {
+        subject: rendered.subject,
+        html: wrap(
+          rendered.bodyHtml,
+          unsubToken ? unsubFooterDb(unsubToken, "product_updates", siteUrl) : "",
+        ),
+      };
+    }
+    case "annual_switch": {
+      // Body copy lives in lib/email/templates/annual-switch.ts (import-light
+      // — pricing constants only). An unknown tier renders the Base copy
+      // inside the template (deploy-skew rule), so this case always renders.
+      const { renderAnnualSwitchEmail } = await import("@/lib/email/templates/annual-switch");
+      const rendered = renderAnnualSwitchEmail({
+        firstName: (msg.firstName ?? "").trim() || "there",
+        siteUrl,
+        tier:      msg.tier,
+      });
+      return {
+        subject: rendered.subject,
+        html: wrap(
+          rendered.bodyHtml,
+          unsubToken ? unsubFooterDb(unsubToken, "product_updates", siteUrl) : "",
+        ),
+      };
+    }
+    case "coach_directory_nudge": {
+      // Body copy lives in lib/email/templates/coach-directory-nudge.ts
+      // (dependency-free). The render input is firstName/siteUrl ONLY — the
+      // supportive-tone contract forbids the user's categories or amounts in
+      // this email, so the payload cannot even carry them.
+      const { renderCoachDirectoryNudgeEmail } = await import("@/lib/email/templates/coach-directory-nudge");
+      const rendered = renderCoachDirectoryNudgeEmail({
+        firstName: (msg.firstName ?? "").trim() || "there",
+        siteUrl,
+      });
       return {
         subject: rendered.subject,
         html: wrap(

@@ -1,5 +1,37 @@
 # Mobile Sessions 1–3 Handoff (build complete)
 
+> **2026-07-09 coach-facing brand tagline (no mobile change needed).**
+> Web added a coach-audience tagline — *"Coach the habit. Compound the
+> results."* (`copy.taglineCoach`, mirrored into `mobile/constants/copy.ts`) —
+> shown on coach-RECIPIENT emails, the client-snapshot PDF, and the
+> `/coaches*`/`/for-coaches` marketing footer. All of those are server-rendered
+> or web-marketing surfaces; no mobile screen renders the brand tagline to
+> coaches (the auth landing's `copy.tagline` is a pre-login mixed surface and
+> deliberately keeps the customer tagline). If a mobile coach screen ever
+> gains a brand tagline, use `copy.taglineCoach`.
+
+> **2026-07-09 native store-review prompting (expo-store-review).**
+> `lib/store-review.ts` `maybeRequestReview(trigger)` asks the OS for the
+> native rating card at emotional-peak moments only: goal completed
+> (`goals/[id]`), fresh weekly-win card on the dashboard (`WeeklyPulse`),
+> monthly report closed with money saved (`reports/[month]`). Local gates
+> (all must pass; fire-and-forget, never throws): ≥6th app session (cold
+> starts counted by `recordAppSession()` in the root layout), once per 120
+> days AND once per native app version (`Application.nativeApplicationVersion`),
+> not within 10s of an error surface (`noteErrorShown()` — wired into
+> `ErrorState` mounts + error-variant toasts in `Toast.tsx`), and
+> `StoreReview.isAvailableAsync()`. State = one SecureStore JSON blob
+> (`mic-store-review`); corrupt blobs fail CLOSED for prompting. Never
+> triggered on launch/login/errors/paywall/settings — add new triggers only
+> at positive moments. Tests: `__tests__/lib/store-review.test.ts`.
+> **Needs a fresh native build (EAS or local archive)** — `expo-store-review`
+> is a new native module (also added `expo-application` as a direct dep;
+> it was already in the tree via expo-notifications, so no new native code
+> from that one). **Server follow-up:** `review_prompted` is emitted via
+> `trackEvent` but is NOT in `CLIENT_EVENTS`
+> (app/api/analytics/event/route.ts) yet — events are dropped (400,
+> swallowed) until that one-line allowlist addition ships.
+
 > **2026-07-07 per-account MFA-enroll exemption (store-review account).**
 > `deriveMfaState` (`stores/auth.ts`) now suppresses `mfaEnrollRequired` (never
 > `mfaRequired`) when the session's `app_metadata.mfa_exempt === true` —

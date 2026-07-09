@@ -899,6 +899,19 @@ async function upsertCoachSubscription(c: CanonicalSubscriptionData, isCreated: 
     );
   }
 
+  // Coach-referral reward (B2B twin of the consumer arm in
+  // handleSubscriptionUpsert): the referred coach's sub turning PAID active
+  // is the qualification moment — never trial start (a trialing coach sub
+  // arrives with status 'trialing' and skips this). Idempotent inside — only
+  // a `pending` coach_referrals row transitions (claim-first), so renewals/
+  // updates and duplicate deliveries re-entering here are no-ops. Never
+  // throws; the webhook stays the sole writer of coach_subscriptions (the
+  // reward is provider-side discount state + coach_referrals bookkeeping).
+  if (status === "active") {
+    const { grantCoachReferralRewardIfEligible } = await import("@/lib/coach/referrals");
+    await grantCoachReferralRewardIfEligible(env, coachId);
+  }
+
   if (isCreated) {
     track(env, "subscription_started", { userId: coachId, coachId, planTier: coachPlan });
     if (status === "trialing") track(env, "trial_started", { userId: coachId, coachId, planTier: coachPlan });

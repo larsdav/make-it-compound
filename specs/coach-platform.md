@@ -221,6 +221,11 @@ consumer app but runs separate billing, RLS surfaces, and role logic.
    once if 7+ days approved with no active sub. Queries `WHERE
    application_status='approved'` — pending applicants are never targeted. Dedup via
    KV `coach:activation_reminder:<coachId>` (1-year TTL — one reminder ever).
+   Since 2026-07-09 this is the SECOND touch: the day-3
+   `coach_plan_recovery` email (see §Coach lifecycle emails below) fires
+   first with pricing/seat copy; a coach the KV marker already covers is
+   skipped by the day-3 cron, so no coach ever gets more than one recovery
+   conversation across the two.
 10. **Review-SLA escalation cron** (`notifyStaleCoachApplications`, daily cron,
     2026-06-12): the apply form + received email promise a decision within 2
     business days; any application still `pending` 36+ hours after
@@ -297,6 +302,53 @@ so web and mobile can't drift).
   `lib/billing/cancellation-lifecycle.ts`; detail:
   [specs/subscriptions-and-billing.md](subscriptions-and-billing.md).)
 
+### Coach lifecycle emails (funnel crons, 2026-07-09)
+
+Three automated B2B flows to COACHES, all producer crons on the consumer
+worker's 09:00 UTC dispatcher, all delivered through the standard
+EMAIL_QUEUE → `sendQueuedEmail` pipeline via `USER_DRIP_TYPES` (Resend-only;
+marketing safeguards — bounce suppression, per-recipient daily cap, plan-limit
+gate, `suppressOutboundMessaging` — plus the profiles `product_updates`
+unsubscribe footer, since coaches have profiles rows). Bodies in
+`lib/email/templates/coach-funnel.ts` (plan numbers always derived from
+`COACH_PLANS`, never hard-coded). Coach mail MAY mention "Plan Ahead Method"
+but keeps it minimal — exactly one mention, in the onboarding day-3 method
+list (guarded by test). All three exclude the platform-admin founder with the
+two-signal check (`NOT (role='admin' AND lower(email)=ADMIN_EMAIL)` — the
+inverse of `ENGAGEMENT_ELIGIBLE_SQL`, same `adminEmailBind`; never role
+alone), dedupe via `notification_log` rows typed `reengagement`, and are
+best-effort per coach (one failure never aborts a run).
+
+1. **Onboarding drip** (`coach-onboarding-drip.ts`, day 1/3/7 after the
+   `coach_subscriptions` row lands; sub must still be trialing/active).
+   Day 1 "invite your first client" (→ `/coach/invite`, names the plan's
+   included sponsored seats) — skipped when the coach already has a
+   pending/active connection or any sent `client_invitations` row. Day 3
+   "make it yours" (default method → `/coach/settings/methodology`;
+   white-label paragraph Pro-only) — skipped when branding is configured or
+   `coach_settings.updated_at > created_at` (the approval seed writes equal
+   timestamps). Day 7 founder note offering a 15-min walkthrough
+   (reply-driven, `reply_to` admin, from "David at Make It Compound" —
+   mirrors activation-drip day 7). Whole sequence STOPS for launched coaches
+   (≥1 active client AND branding-or-method configured). Dedup
+   `coach_onboarding:<step>:…`, once per step ever; skips write no row.
+2. **Approved-but-never-subscribed recovery** (`coach-plan-recovery.ts`) —
+   one email, once ever, ≥3 days after approval, ONLY when no
+   `coach_subscriptions` row exists at all (cancelled/past_due = churned,
+   excluded). "Your spot is ready", Starter price + 10 included seats from
+   `COACH_PLANS`, CTA `/coach/onboarding`. Skips coaches already covered by
+   the legacy day-7 KV `coach:activation_reminder` marker (see the apply
+   flow, step 9). Dedup `coach_plan_recovery:…`.
+3. **Sponsored-seat utilization** (`coach-seat-utilization.ts`, monthly on
+   the 1st — same dispatcher gate as the monthly report) — live subs
+   (`coachSubLive` rule) whose `includedSponsoredSeats − active seats ≥ 3`;
+   at/over-allotment coaches can never qualify. "You have N sponsored seats
+   waiting", CTA `/coach/invite`. Dedup `coach_seats:<YYYY-MM>:…`, one per
+   calendar month max.
+
+Full producer mechanics (windows, pagination, idempotency keys):
+[background-jobs-and-workers.md](background-jobs-and-workers.md).
+
 ### Client invitation
 1. Coach at `/coach/invite` enters client email + optional message.
 2. `createCoachInvitation` enforces the client limit, generates a 32-byte hex
@@ -328,6 +380,28 @@ so web and mobile can't drift).
 4. Session notes are retained 90 days post-cancellation, then archived to R2
    (see data-lifecycle-and-retention.md). A resubscribed coach re-invites
    previous clients through the normal invitation flow.
+
+### Refer a Coach (coach-refers-coach loop, 2026-07-09)
+- Share surface: the **"Refer a Coach" tab** on `/coach/settings?tab=refer`
+  (`components/coach/CoachReferralCard.tsx`) — the coach's
+  `/r/coach/<code>` link, the give-a-month-get-a-month terms, and their
+  applied/rewarded/cap counts from
+  `lib/coach/referrals.getCoachReferralStats`. Stats load only when the tab
+  is opened (the helper get-or-creates the share code via the consumer
+  program's `ensureReferralCode` — one code per user, shared table).
+- REST mirror `GET /api/coach/referrals` (role gate coach|admin, shape
+  `coachReferralsResponseSchema`); the mobile coach settings screen renders
+  the same card as a "Refer a Coach" row → bottom sheet with the native
+  share sheet (`mobile/app/(coach)/settings/index.tsx`). Coach-OWN data —
+  never client data.
+- Attribution: `/r/coach/[code]` → shared `mic_ref` cookie →
+  `/coaches/apply`; `submitCoachApplyForm` stamps `coach_referrals`
+  (migration 0127) on a FRESH application only. Self-referral blocked;
+  existing coaches/applicants blocked; referrer must be an approved coach.
+  Reward: the Paddle webhook grants one free month EACH when the referred
+  coach's sub turns paid-`active` (never trialing/renewal). Full mechanics +
+  invariants: [subscriptions-and-billing.md](subscriptions-and-billing.md)
+  §Referral program → Coach-refers-coach arm.
 
 ### Coach client view
 - `/coach/clients/[id]` asserts an active connection on every render and writes to
@@ -448,6 +522,10 @@ above for where those are bypassed too.
 - `lib/coach/invitations.ts` — create/redeem (both call `enforceClientLimit`)
 - `lib/coach/limits.ts` — `enforceClientLimit`, `clientLimitForPlan`
 - `lib/coach/plans.ts` / `lib/coach/billing.ts` — plan source of truth
+- `lib/coach/referrals.ts` — coach-refers-coach loop (stamp/stats/grant);
+  `app/(main)/r/coach/[code]/route.ts` — landing;
+  `app/api/coach/referrals/route.ts` — REST mirror;
+  `components/coach/CoachReferralCard.tsx` — settings-tab share card
 - `lib/coach/slug.ts` — coach slug
 - `lib/encryption.ts` — `encryptSessionNote` / `decryptSessionNote`
 - `lib/coach/messages.ts` — message data layer (double-scoped reads, send,
@@ -464,6 +542,9 @@ above for where those are bypassed too.
   `components/coach/DiscussionFlagButton.tsx` on ClientView rows, list =
   `components/coach/DiscussionPointsCard.tsx`, cross-widget sync =
   `components/coach/discussionPointsSync.ts`)
+- `src/workers/cron/coach-onboarding-drip.ts` / `coach-plan-recovery.ts` /
+  `coach-seat-utilization.ts` — coach lifecycle-email producers;
+  `lib/email/templates/coach-funnel.ts` — bodies (see §Coach lifecycle emails)
 - `app/(coach)/*` — coach pages; `app/(coach)/layout.tsx` — gating
 - `app/api/coach/*` — connect, disconnect, billing, avatar, client briefs/exports
 - `app/api/coaches/directory/route.ts` — in-app directory API (avatar fallback).
@@ -477,8 +558,34 @@ above for where those are bypassed too.
   already indexes the coach's landing page — toggling off removes the coach
   from BOTH surfaces at once. Marketing-layout RSC (edge-cached, no session
   read); D1 read fails soft to an empty state at build time.
+  - **Directory demand surfaces (consumer→coach flywheel):** the in-app
+    contextual bell nudge (3+ over-budget months in one category →
+    `/app/find-a-coach`; [budgets-goals-debts.md](budgets-goals-debts.md))
+    and, since 2026-07-09, the monthly **coach-directory nudge EMAIL**
+    (`src/workers/cron/coach-directory-nudge.ts` — over budget ≥3 consecutive
+    completed months per the precomputed threshold-alert history, no existing
+    coach connection, ≤1 per 6 months, supportive zero-shame copy that never
+    names categories/amounts; CTA `/app/find-a-coach` + public `/coaches`).
+    Selection contract:
+    [background-jobs-and-workers.md](background-jobs-and-workers.md)
+    (`coach-directory-nudge.ts` bullet).
 
 ## Tests
 
 - `__tests__/lib/coach/*` (jest) — slug, limits, invitations,
-  discussion-points (scoping, upsert/truncation/cap, hard-delete semantics)
+  discussion-points (scoping, upsert/truncation/cap, hard-delete semantics);
+  `referrals.test.ts` — stamping guards (self/non-coach-referrer/existing
+  coach), shared-code reuse, claim-first grant (cap, monthly discount shape,
+  duplicate-delivery no-op)
+- `__tests__/app/coach/apply-self-serve.test.ts` — incl. `mic_ref`
+  consumption (fresh-application stamp, blocked-path cookie clear);
+  `__tests__/app/api/coach/referrals.test.ts` — REST auth/role gate;
+  `__tests__/app/api/webhooks/paddle.test.ts` — the coach grant arm
+  (active-only, never trialing, consumer/coach separation, dedup)
+- `__tests__/src/workers/cron/coach-onboarding-drip.test.ts` /
+  `coach-plan-recovery.test.ts` / `coach-seat-utilization.test.ts` —
+  lifecycle-email selection (skip-when-done, stop condition, once-ever /
+  once-per-month dedup, founder exclusion, per-coach failure isolation);
+  `__tests__/lib/email/templates/coach-funnel.test.ts` — copy guards
+  (plan-derived numbers, Pro-only white-label, reply-driven day 7,
+  single minimal "Plan Ahead" mention, escaping, unknown-step null)

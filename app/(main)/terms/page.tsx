@@ -12,7 +12,7 @@ export const metadata: Metadata = {
 
 import { TERMS_VERSION, COACH_AGREEMENT_VERSION } from "@/lib/legal/versions";
 
-const LAST_UPDATED = "June 24, 2026";
+const LAST_UPDATED = "July 9, 2026";
 const CONTACT_EMAIL = "hello@makeitcompound.com";
 
 export default function Terms() {
@@ -728,6 +728,52 @@ export default function Terms() {
               N.Y. Gen. Bus. Law &sect;527-a).
             </p>
 
+            <h2>10c. Referral Program</h2>
+            <p>
+              Subscribers may be given a personal referral link to share
+              with others. When a person who signs up through your referral
+              link becomes a <strong>paying subscriber</strong> (their first
+              successful paid charge &mdash; starting a free trial does not
+              qualify), both you and the referred subscriber receive a
+              one-time reward: <strong>one free month</strong> of the
+              Compound app, applied by Paddle as a 100% discount on the next
+              monthly renewal, or a one-twelfth discount on the next annual
+              renewal. Rewards are applied automatically to the applicable
+              subscription; they have <strong>no cash value</strong>, are
+              non-transferable, cannot be exchanged or redeemed for money,
+              and do not carry over if the subscription is cancelled before
+              the discounted renewal occurs.
+            </p>
+            <ul>
+              <li>
+                One referral reward per referred person (and per household);
+                referring yourself, creating duplicate or fictitious
+                accounts, or misrepresenting your affiliation with Make It
+                Compound is prohibited.
+              </li>
+              <li>
+                Referral links may not be promoted through paid search
+                advertising on our trademarks, bulk/unsolicited messaging,
+                or coupon-aggregation sites. We may withhold or reverse
+                rewards obtained in violation of these rules and may remove
+                a participant from the program.
+              </li>
+              <li>
+                We may require your subscription to be in good standing at
+                the time a reward is granted.
+              </li>
+              <li>
+                We may modify, suspend, or end the referral program at any
+                time on a prospective basis; rewards already earned under
+                the rules in effect when they were earned will be honored.
+              </li>
+            </ul>
+            <p>
+              A separate referral reward for coaches referring other coaches
+              to the Compound for Coaches platform is described in Section
+              13.4 below.
+            </p>
+
             {/* 12. Limitation of Liability */}
             <h2>11. Disclaimer of Warranties &amp; Limitation of Liability</h2>
 
@@ -1113,6 +1159,19 @@ export default function Terms() {
               duration of an active subscription — you are not billed the
               consumer fee separately while your coach subscription is
               active.
+            </p>
+            <p>
+              <strong>Coach referrals.</strong> Coaches may be given a
+              personal referral link to share with other coaches. When a
+              coach who applies through your referral link becomes a paying
+              Compound for Coaches subscriber (their first successful paid
+              charge &mdash; a trial does not qualify), both coaches receive
+              a one-time reward of one free month, applied by Paddle as a
+              100% discount on the next monthly renewal of each coach&apos;s
+              own subscription. The conditions in Section 10c &mdash;
+              including the no-cash-value, anti-abuse, good-standing, and
+              program-modification terms &mdash; apply equally to coach
+              referral rewards.
             </p>
 
             <h3>13.5 Effect of cancellation, suspension, and termination</h3>

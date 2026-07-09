@@ -10,6 +10,7 @@
 export type {
   CoachInvitationResponse as CoachInvitation,
   CoachInvitationsResponse,
+  CoachReferralsResponse,
   CoachMessageResponse as CoachMessage,
   CoachMessagesResponse,
   CoachMessageSendResponse,

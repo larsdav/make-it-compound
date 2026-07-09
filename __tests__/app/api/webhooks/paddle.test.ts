@@ -72,6 +72,18 @@ jest.mock("@/lib/notifications", () => ({ notify: (...a: unknown[]) => notify(..
 const revokeAllUserPlaidItems = jest.fn().mockResolvedValue(undefined);
 jest.mock("@/lib/plaid/revoke", () => ({ revokeAllUserPlaidItems: (...a: unknown[]) => revokeAllUserPlaidItems(...a) }));
 
+// Referral grant arms (consumer + coach) — spied so the tests can pin WHEN
+// the webhook calls them (paid-active only; the pending-only/claim-first
+// no-op on renewals/duplicates is unit-tested in the lib suites).
+const grantReferralRewardIfEligible = jest.fn().mockResolvedValue(undefined);
+jest.mock("@/lib/referrals", () => ({
+  grantReferralRewardIfEligible: (...a: unknown[]) => grantReferralRewardIfEligible(...a),
+}));
+const grantCoachReferralRewardIfEligible = jest.fn().mockResolvedValue(undefined);
+jest.mock("@/lib/coach/referrals", () => ({
+  grantCoachReferralRewardIfEligible: (...a: unknown[]) => grantCoachReferralRewardIfEligible(...a),
+}));
+
 // ── helpers ──────────────────────────────────────────────────────────────
 
 function buildRequest(headers: Record<string, string> = {}) {
@@ -431,6 +443,61 @@ describe("POST /api/webhooks/paddle", () => {
     const notifyArg = notify.mock.calls.map((c) => c[0] as { type?: string; body?: string })
       .find((a) => a.type === "subscription_superseded");
     expect(notifyArg?.body).toContain("We cancelled your separate personal subscription");
+  });
+
+  // ── Referral grant arms (consumer + coach-refers-coach) ───────────────────
+
+  it("calls the CONSUMER referral grant (never the coach one) when a consumer sub lands active", async () => {
+    instrumentCore();
+    instrumentAudit();
+    parseWebhook.mockResolvedValue({ ...base("subscription.created"), kind: "subscription_upsert", created: true,
+      subscription: sub({ status: "active" }) } as CanonicalBillingEvent);
+    const res = await post();
+    expect(res.status).toBe(200);
+    expect(grantReferralRewardIfEligible).toHaveBeenCalledWith(expect.anything(), "u-1");
+    expect(grantCoachReferralRewardIfEligible).not.toHaveBeenCalled();
+  });
+
+  it("calls the COACH referral grant (never the consumer one) when a coach sub lands active", async () => {
+    instrumentAudit();
+    instrumentCoachSupersede({ priorCoachStatus: null, consumerRef: null });
+    parseWebhook.mockResolvedValue(coachEvent(true, "active"));
+    const res = await post();
+    expect(res.status).toBe(200);
+    expect(grantCoachReferralRewardIfEligible).toHaveBeenCalledWith(expect.anything(), "coach-uuid");
+    expect(grantReferralRewardIfEligible).not.toHaveBeenCalled();
+  });
+
+  it("NEVER calls the coach referral grant while the coach sub is only trialing", async () => {
+    instrumentAudit();
+    instrumentCoachSupersede({ priorCoachStatus: null, consumerRef: null });
+    parseWebhook.mockResolvedValue(coachEvent(true, "trialing"));
+    const res = await post();
+    expect(res.status).toBe(200);
+    expect(grantCoachReferralRewardIfEligible).not.toHaveBeenCalled();
+  });
+
+  it("re-enters the coach grant on an active renewal update — renewal safety lives in the lib's pending-only claim", async () => {
+    // Mirrors the consumer arm exactly: the webhook calls the grant on EVERY
+    // active upsert; grantCoachReferralRewardIfEligible itself no-ops unless a
+    // `pending` coach_referrals row exists (claim-first — pinned in
+    // __tests__/lib/coach/referrals.test.ts), so renewals grant nothing.
+    instrumentAudit();
+    instrumentCoachSupersede({ priorCoachStatus: "active", consumerRef: null });
+    parseWebhook.mockResolvedValue(coachEvent(false, "active"));
+    const res = await post();
+    expect(res.status).toBe(200);
+    expect(grantCoachReferralRewardIfEligible).toHaveBeenCalledWith(expect.anything(), "coach-uuid");
+  });
+
+  it("does NOT reach the coach grant on a duplicate delivery of a processed coach event", async () => {
+    instrumentCoachSupersede({ priorCoachStatus: null, consumerRef: null });
+    instrumentAudit({ alreadySeen: true, existingStatus: "processed" });
+    parseWebhook.mockResolvedValue(coachEvent(true, "active"));
+    const res = await post();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ received: true, duplicate: true });
+    expect(grantCoachReferralRewardIfEligible).not.toHaveBeenCalled();
   });
 
   it("processes a refund_rejected event as a passive alert — no state change", async () => {

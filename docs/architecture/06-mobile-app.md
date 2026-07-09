@@ -149,6 +149,13 @@ password policy, or payoff math diverge between platforms.
   makeitcompound.com as plain text (no IAP, no checkout/portal links).
 - **UpdateGate kill switch:** reads `mobile:version:ios`/`mobile:version:android` from
   KV; unset = fail-open (nobody blocked).
+- **Store-review prompts:** only via `maybeRequestReview(trigger)`
+  (`mobile/lib/store-review.ts`) — never call `expo-store-review` directly. Triggers
+  belong at POSITIVE moments only (goal completed, fresh win, month saved) — never on
+  launch, login, errors, the paywall, or settings. It self-gates (≥6th session, once
+  per 120 days + per app version, 10s error quiet window, availability) and never
+  throws. New error surfaces outside `ErrorState`/error toasts should call
+  `noteErrorShown()`.
 - **Adaptive layout (Android large screens, 2026-07-06):** width caps and the 600dp
   threshold come from `mobile/constants/layout.ts` only; branch on size via
   `useBreakpoint()` (window-based) and **never snapshot `Dimensions` at module scope**.

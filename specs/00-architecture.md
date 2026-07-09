@@ -58,6 +58,7 @@ D1. Everything is served from `makeitcompound.com`.
 | **Secondary buyer** | Individuals — Base $9.99/mo or $99/yr (Plus $16.99/mo or $169/yr) via `subscriptions`. May connect a coach at any time. |
 | **Audience** | Middle-income families. |
 | **Brand voice** | Motivational, energetic, approachable — not corporate. |
+| **Taglines** | Customer-facing (default): *"Every dollar, building on the last."* (`copy.tagline`, [lib/copy.ts](../lib/copy.ts) / `mobile/constants/copy.ts`). Coach-facing: *"Coach the habit. Compound the results."* (`copy.taglineCoach`) — shown wherever the AUDIENCE is a coach: coach-recipient emails (audience-selected shells, see [notifications-and-realtime.md](notifications-and-realtime.md) §Email), the client-snapshot PDF footer, the `/coaches*`/`/for-coaches` marketing footer, and coach outreach. Selection is by RECIPIENT, not topic — client-recipient mail about a coach and mixed surfaces (auth, mobile login) keep the customer tagline. |
 
 ## Zones
 

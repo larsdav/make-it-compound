@@ -10,6 +10,8 @@ import AcceptingClientsToggle from "./AcceptingClientsToggle";
 import CoachAvatarUpload from "@/components/coach/CoachAvatarUpload";
 import PublicSlugCard from "@/components/coach/PublicSlugCard";
 import BrandingCard from "@/components/coach/BrandingCard";
+import CoachReferralCard from "@/components/coach/CoachReferralCard";
+import { getCoachReferralStats } from "@/lib/coach/referrals";
 import BillingActions from "./billing/BillingActions";
 import CancelCoachPlanFlow from "./billing/CancelCoachPlanFlow";
 import { getSlugForCoach } from "@/lib/coach/slug";
@@ -26,10 +28,10 @@ export const metadata: Metadata = {
 
 export const dynamic = "force-dynamic";
 
-type Tab = "profile" | "branding" | "billing";
+type Tab = "profile" | "branding" | "billing" | "refer";
 
 function parseTab(raw: string | undefined): Tab {
-  if (raw === "branding" || raw === "billing") return raw;
+  if (raw === "branding" || raw === "billing" || raw === "refer") return raw;
   return "profile";
 }
 
@@ -51,7 +53,7 @@ export default async function CoachSettingsPage({
   const env = await getEnvAsync();
   const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "https://makeitcompound.com";
 
-  const [rawProfile, sub, publicSlug, branding, cancelState, clientCountRow, seatUsage] = await Promise.all([
+  const [rawProfile, sub, publicSlug, branding, cancelState, clientCountRow, seatUsage, referralStats] = await Promise.all([
     env.DB_CORE
       .prepare(
         // connection_code lives on profiles, not coach_profiles — migration 0070
@@ -94,6 +96,9 @@ export default async function CoachSettingsPage({
       .first<{ n: number }>()
       .catch(() => null),
     getSeatUsage(user.id).catch(() => null),
+    // Only the refer tab needs stats, and getCoachReferralStats get-or-creates
+    // the share code — don't mint codes on every settings visit.
+    tab === "refer" ? getCoachReferralStats(env, user.id).catch(() => null) : Promise.resolve(null),
   ]);
 
   const isPendingCancel = (cancelState?.cancel_at_period_end ?? 0) === 1;
@@ -122,6 +127,7 @@ export default async function CoachSettingsPage({
     { id: "profile",  label: "Profile" },
     { id: "branding", label: "Branding" },
     { id: "billing",  label: "Billing" },
+    { id: "refer",    label: "Refer a Coach" },
   ];
 
   return (
@@ -288,6 +294,22 @@ export default async function CoachSettingsPage({
             through their own accounts.
           </p>
         </div>
+      )}
+
+      {/* Refer a Coach tab (coach-refers-coach loop, 2026-07-09) */}
+      {tab === "refer" && (
+        referralStats ? (
+          <CoachReferralCard
+            url={`${siteUrl}/r/coach/${referralStats.code}`}
+            stats={referralStats}
+          />
+        ) : (
+          <Card bordered className="p-6">
+            <p className="text-sm text-gray-600 dark:text-ink-50/80">
+              We couldn&apos;t load your referral link right now. Refresh to try again.
+            </p>
+          </Card>
+        )
       )}
     </PageShell>
   );

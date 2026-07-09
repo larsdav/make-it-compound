@@ -44,6 +44,7 @@ const CLIENT_EVENTS = [
   "push_notification_received",
   "push_notification_tapped",
   "dashboard_tab_switched",
+  "review_prompted",
 ] as const satisfies readonly CompoundEvent[];
 
 const BodySchema = z.object({

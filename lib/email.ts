@@ -1,5 +1,6 @@
 import { Resend } from "resend";
 import { SITE_NAME, SITE_URL } from "@/lib/constants";
+import { copy } from "@/lib/copy";
 import { getEnvAsync } from "@/lib/cf-context";
 import { currentPeriodMonth } from "@/lib/admin/metrics";
 import { escapeHtml } from "@/lib/html";
@@ -242,6 +243,9 @@ async function trackEmailSend(): Promise<void> {
 
 const SITE_HOST = SITE_URL.replace(/^https?:\/\//, "");
 
+/** Which brand tagline an email shell shows, by recipient. */
+export type EmailAudience = "consumer" | "coach";
+
 /**
  * The one branded shell every transactional email shares: the OTP / magic-link
  * look — logo mark (hosted PNG; SVG doesn't render in Gmail/Outlook) +
@@ -250,14 +254,18 @@ const SITE_HOST = SITE_URL.replace(/^https?:\/\//, "");
  * (headline + paragraphs + CTA). Kept visually identical (by hand) to the
  * `wrap()` shell in src/workers/queue-consumer.ts + lib/email/templates/* —
  * the consumer worker can't import this module without pulling in half the app.
+ * `audience` picks the tagline: emails whose RECIPIENT is a coach pass
+ * `"coach"` (→ `copy.taglineCoach`); everything else keeps the customer
+ * tagline. Client-recipient mail ABOUT a coach is still `"consumer"`.
  */
-export function emailChrome(innerHtml: string, footerExtraHtml = ""): string {
+export function emailChrome(innerHtml: string, footerExtraHtml = "", audience: EmailAudience = "consumer"): string {
+  const tagline = audience === "coach" ? copy.taglineCoach : copy.tagline;
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="margin:0;padding:0;background:#FBFAF4;font-family:-apple-system,'Segoe UI',sans-serif;color:#11281F">
 <div style="max-width:560px;margin:0 auto;padding:40px 16px">
   <div style="text-align:center;margin-bottom:24px">
     <img src="${SITE_URL}/icon-192.png" width="46" height="46" alt="${SITE_NAME}" style="display:block;margin:0 auto 10px;border-radius:12px" />
     <div style="font-size:19px;font-weight:800;letter-spacing:-0.01em;color:#0E5A41">Compound</div>
-    <div style="margin-top:5px;font-size:12.5px;font-style:italic;color:#5B7567">Every dollar, building on the last.</div>
+    <div style="margin-top:5px;font-size:12.5px;font-style:italic;color:#5B7567">${tagline}</div>
   </div>
   <div style="background:#fff;border:1px solid #EAEFEC;border-radius:16px;overflow:hidden;box-shadow:0 1px 4px rgba(17,40,31,0.05)">
     <div style="height:4px;background:linear-gradient(90deg,#0E5A41 0%,#1C8A64 55%,#5FC79B 100%)"></div>
@@ -434,6 +442,7 @@ function billingEmail(
   ctaHref: string,
   ctaLabel: string,
   idempotencyKey?: string,
+  audience: EmailAudience = "consumer",
 ): Promise<void> {
   return trackedSend({
     to:      email,
@@ -443,6 +452,8 @@ function billingEmail(
       `<h1 style="margin:0 0 14px;font-size:22px;font-weight:700;color:#11281F;letter-spacing:-0.3px">${headline}</h1>
       ${bodyHtml}
       <div style="text-align:center;margin-top:26px">${emailBtn(ctaHref, ctaLabel)}</div>`,
+      "",
+      audience,
     ).trim(),
   });
 }
@@ -518,6 +529,7 @@ export function sendCoachConnectedEmail(
     side === "customer" ? `${SITE_URL}/app/settings/coach` : `${SITE_URL}/coach`,
     side === "customer" ? "Manage coach" : "View clients",
     `coach-connected/${side}/${email}/${new Date().toISOString().slice(0, 10)}`,
+    side === "coach" ? "coach" : "consumer",
   );
 }
 
@@ -543,6 +555,7 @@ export function sendCoachDisconnectedEmail(
     `${SITE_URL}/app/settings/coach`,
     "Open settings",
     `coach-disconnected/${side}/${email}/${new Date().toISOString().slice(0, 10)}`,
+    side === "coach" ? "coach" : "consumer",
   );
 }
 
@@ -676,6 +689,7 @@ export async function sendClientMethodChangedEmail(input: {
     `${SITE_URL}/coach?client=${encodeURIComponent(input.clientId)}`,
     `View ${clientName}'s profile →`,
     `method-changed/${input.clientId}/${new Date().toISOString().slice(0, 10)}`,
+    "coach",
   );
 }
 
@@ -697,6 +711,7 @@ export async function sendClientSetupCompletedEmail(input: {
     `${SITE_URL}/coach?client=${encodeURIComponent(input.clientId)}`,
     "View their plan →",
     `setup-completed/${input.clientId}`,
+    "coach",
   );
 }
 
@@ -739,6 +754,7 @@ export async function sendCoachApprovedEmail(input: {
     `${SITE_URL}/login?next=${encodeURIComponent("/coach/onboarding")}`,
     "Choose your plan",
     `coach-approved/${input.email}`,
+    "coach",
   );
 }
 
@@ -761,6 +777,7 @@ export async function sendCoachApplicationReceivedEmail(input: {
     `${SITE_URL}/coaches/apply`,
     "Back to the site",
     `coach-application-received/${input.email}`,
+    "coach",
   );
 }
 
@@ -786,6 +803,7 @@ export async function sendCoachApplicationRejectedEmail(input: {
     `${SITE_URL}/coaches`,
     "Learn more about Compound",
     `coach-application-rejected/${input.email}/${new Date().toISOString().slice(0, 10)}`,
+    "coach",
   );
 }
 
@@ -858,6 +876,7 @@ export async function sendCoachActivationReminderEmail(input: {
     // retry with the same body truly idempotent, and a genuinely new body (the
     // next day's higher count) a fresh, non-colliding request.
     `coach-activation-reminder/${input.email}/${input.daysApproved}`,
+    "coach",
   );
 }
 

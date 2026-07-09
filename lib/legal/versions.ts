@@ -16,6 +16,14 @@
  * dates so users see the same version they're being asked to accept.
  */
 
+// 2026-07-09: Referral Program terms added — new Terms §10c (consumer
+// give-a-month/get-a-month reward on the referred user's first paid charge,
+// 100% monthly / one-twelfth annual Paddle discount, no-cash-value +
+// anti-abuse + prospective-modification conditions) and a coach-refers-coach
+// reward clause in §13.4 referencing §10c. New benefit/obligation + fee-adjacent
+// mechanics → substantive → TERMS_VERSION and COACH_AGREEMENT_VERSION (a §13
+// change) both bumped. Privacy unchanged (referral attribution uses existing
+// account data; no new data category/subprocessor).
 // 2026-06-24 (same-day correction, no extra version bump): Terms §Access price
 // updated to the live consumer price ($9.99/mo or $99/yr; was a stale $12/$120)
 // and §13.4 Pro sponsored-seat allotment corrected to 50 (was 60, mismatching
@@ -56,6 +64,6 @@
 // Compound LLC" — both substantive (fee/refund + legal-entity) → Terms bumped.
 // 2026-06-12: coach tier fee change ($79/$159/$299) + sponsored client seats
 // added to §13.4 — substantive (fee change) → Terms + Coach Agreement bumped.
-export const TERMS_VERSION           = "2026-06-24";
+export const TERMS_VERSION           = "2026-07-09";
 export const PRIVACY_VERSION         = "2026-06-24";
-export const COACH_AGREEMENT_VERSION = "2026-06-12";
+export const COACH_AGREEMENT_VERSION = "2026-07-09";

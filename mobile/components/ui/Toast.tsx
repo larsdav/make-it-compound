@@ -3,6 +3,7 @@ import { Pressable, Text, View } from "react-native";
 import Animated, { SlideInDown, SlideOutDown } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useColors } from "../../contexts/ThemeContext";
+import { noteErrorShown } from "../../lib/store-review";
 
 export type ToastVariant = "success" | "error" | "info";
 
@@ -134,6 +135,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   }, [current, advance]);
 
   const show = useCallback((options: ToastOptions) => {
+    // Error toasts hold back store-review prompts for a beat
+    // (lib/store-review.ts ERROR_QUIET_MS).
+    if (options.variant === "error") noteErrorShown();
     setCurrent((existing) => {
       if (existing) {
         queue.current.push(options);

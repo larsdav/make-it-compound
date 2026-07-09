@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -8,6 +8,7 @@ import { api } from "@/lib/api";
 import { queryKeys } from "@/constants/queryKeys";
 import { queryClient } from "@/lib/queryClient";
 import { messageForError } from "@/lib/errors/messages";
+import { maybeRequestReview } from "@/lib/store-review";
 import { Screen } from "@/components/layout/Screen";
 import { Header } from "@/components/layout/Header";
 import { GoalFormSheet } from "@/components/GoalFormSheet";
@@ -48,6 +49,14 @@ export default function GoalDetailScreen() {
     queryFn: () => api.goals.get(id),
     enabled: Boolean(id),
   });
+
+  // Emotional peak: the goal is done and the "Completed 🎉" celebration is on
+  // screen — the best moment to (maybe) ask for a store review. All gating
+  // (session minimum, 120-day/version cooldowns) lives in lib/store-review.
+  const goalCompleted = goal.data?.status === "completed";
+  useEffect(() => {
+    if (goalCompleted) maybeRequestReview("goal_completed");
+  }, [goalCompleted]);
 
   const contribute = useMutation({
     mutationFn: (vars: { amount: number; note?: string | null }) =>
