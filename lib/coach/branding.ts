@@ -13,6 +13,7 @@
 
 import { getEnvAsync } from "@/lib/cf-context";
 import { getCoachSubscriptionState } from "@/lib/coach/billing";
+import { isPlatformAdminById } from "@/lib/auth/require-admin";
 
 export const BRAND_TAGLINE_MAX = 80;
 
@@ -122,11 +123,17 @@ export interface SaveBrandingInput {
 }
 
 export async function saveBranding(input: SaveBrandingInput): Promise<{ ok: boolean; error?: string }> {
+  const env = await getEnvAsync();
+
   // Gate on plan server-side so a non-Pro coach can't write the columns
-  // even via a hand-crafted request.
+  // even via a hand-crafted request. Founder admin bypass (isPlatformAdminById)
+  // — same invariant as the other coach-gate bypasses; only consulted when the
+  // plan check would otherwise deny, fails closed on error.
   const sub = await getCoachSubscriptionState(input.coachId);
   if (!sub.hasActive || sub.plan !== "pro") {
-    return { ok: false, error: "White-label branding is available on the Pro plan only" };
+    if (!(await isPlatformAdminById(input.coachId, env).catch(() => false))) {
+      return { ok: false, error: "White-label branding is available on the Pro plan only" };
+    }
   }
 
   if (input.brandTagline !== undefined && input.brandTagline !== null) {
@@ -142,7 +149,6 @@ export async function saveBranding(input: SaveBrandingInput): Promise<{ ok: bool
   if (sets.length === 0) return { ok: true };
   sets.push("updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')");
 
-  const env = await getEnvAsync();
   await env.DB_CORE
     .prepare(`UPDATE coach_profiles SET ${sets.join(", ")} WHERE id = ?`)
     .bind(...params, input.coachId)

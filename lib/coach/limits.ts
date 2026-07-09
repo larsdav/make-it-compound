@@ -8,6 +8,7 @@
 
 import { getEnvAsync } from "@/lib/cf-context";
 import { COACH_PLAN_BY_KEY } from "@/lib/coach/plans";
+import { isPlatformAdminById } from "@/lib/auth/require-admin";
 
 export interface ClientLimitState {
   ok: boolean;
@@ -53,13 +54,23 @@ export async function enforceClientLimit(coachId: string): Promise<ClientLimitSt
   const active = activeRow?.n ?? 0;
   const plan   = sub?.plan ?? null;
 
-  if (profile?.application_status !== "approved") {
-    return { ok: false, limit, active, plan, reason: "coach_application_not_approved" };
-  }
-  if (!hasActiveSub) {
-    return { ok: false, limit, active, plan, pendingPlan: true, reason: "no_active_coach_subscription" };
-  }
-  if (active >= limit) {
+  const notApproved = profile?.application_status !== "approved";
+  const atLimit = active >= limit;
+
+  if (notApproved || !hasActiveSub || atLimit) {
+    // Founder admin bypass (isPlatformAdminById: role='admin' AND ADMIN_EMAIL
+    // match — never bare role='admin'). The lookup only runs when one of the
+    // three gates would otherwise deny, matching the resolvePlanTier pattern;
+    // fails closed on error.
+    if (await isPlatformAdminById(coachId, env).catch(() => false)) {
+      return { ok: true, limit: Number.MAX_SAFE_INTEGER, active, plan };
+    }
+    if (notApproved) {
+      return { ok: false, limit, active, plan, reason: "coach_application_not_approved" };
+    }
+    if (!hasActiveSub) {
+      return { ok: false, limit, active, plan, pendingPlan: true, reason: "no_active_coach_subscription" };
+    }
     return { ok: false, limit, active, plan, reason: "client_limit_reached" };
   }
   return { ok: true, limit, active, plan };

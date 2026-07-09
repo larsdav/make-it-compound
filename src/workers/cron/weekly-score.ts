@@ -23,7 +23,7 @@ import { methodBudget } from "@/lib/budget-methods/headline-budget";
 import { detectSavingsTransferForUsers } from "@/lib/budget-methods/pay-yourself-first/setup";
 import type { CompoundEnv } from "@/lib/db/env";
 import { ledgerForUser } from "@/lib/db/ledger";
-import { scanAndEnqueue } from "./fanout-producer";
+import { scanAndEnqueue, ENGAGEMENT_ELIGIBLE_SQL, adminEmailBind } from "./fanout-producer";
 import { recordCronRun, recordCronMetric } from "./heartbeat";
 import { logger } from "@/lib/log";
 import type { Queue } from "@cloudflare/workers-types";
@@ -39,6 +39,8 @@ interface WeeklyScoreEnv {
   FANOUT_QUEUE: Queue<unknown>;
   ANALYTICS?:   import("@cloudflare/workers-types").AnalyticsEngineDataset;
   ENVIRONMENT?:  string;
+  /** Platform-admin email — engagement-eligibility bypass (see fanout-producer). */
+  ADMIN_EMAIL?:  string;
 }
 
 /** Producer page size — ids per keyset-pagination scan. The expensive
@@ -262,14 +264,13 @@ export async function runWeeklyScoreCron(env: WeeklyScoreEnv): Promise<void> {
         .prepare(
           `SELECT p.id AS user_id
            FROM profiles p
-           JOIN subscriptions s ON s.user_id = p.id
            WHERE p.onboarding_completed_at IS NOT NULL
-             AND s.status IN ('active','trialing')
+             AND ${ENGAGEMENT_ELIGIBLE_SQL}
              AND p.id > ?
            ORDER BY p.id
            LIMIT ?`,
         )
-        .bind(cursor, limit)
+        .bind(adminEmailBind(env), cursor, limit)
         .all<{ user_id: string }>();
       return (results ?? []).map((r) => r.user_id);
     },

@@ -196,6 +196,20 @@ runs off the request path so user requests never block.
   user). See [notifications-and-realtime.md](notifications-and-realtime.md).
 - `src/workers/push-delivery.ts` — native push dispatch.
 - `src/workers/fanout.ts` + `src/workers/cron/fanout-producer.ts` — fanout queue.
+  - **Engagement-producer eligibility (2026-07-09).** Every engagement producer
+    (daily-safe-to-spend, weekly-digest, wins, weekly-score, nudge,
+    monthly-report, wrapped) selects users via the shared
+    `ENGAGEMENT_ELIGIBLE_SQL` fragment + `adminEmailBind` from
+    `fanout-producer.ts`: an `EXISTS` on `subscriptions.status IN
+    ('active','trialing')` **OR the two-signal platform admin**
+    (`role='admin' AND lower(email) = ADMIN_EMAIL` — never role alone). This is
+    founder-bypass site **(5)** in the CLAUDE.md platform-admin contract: the
+    2026-07-06 supersede-cancel of the founder's personal sub silently dropped
+    them from every engagement cron until 2026-07-09. `ADMIN_EMAIL` must be set
+    on the CONSUMER worker (`wrangler.consumer.jsonc`, both env blocks) — unset
+    binds `""`, which matches no row (fails closed). MUST NOT be replaced with
+    a per-producer inline `JOIN subscriptions` again; new engagement producers
+    use the shared fragment.
 - `src/workers/workflows/account-deletion.ts`,
   `src/workers/workflows/plaid-onboarding.ts` — Cloudflare Workflows (durable,
   multi-step). **Per-step rundown:** [docs/workflows.md](../docs/workflows.md).

@@ -24,35 +24,39 @@ jest.mock("@/lib/auth/api-user", () => ({
   getApiUser: (...args: unknown[]) => mockGetApiUser(...args),
 }));
 
-import { assertCoachAccess } from "@/lib/coach/access";
+import { assertCoachAccess, resolveCoachInviteCaller } from "@/lib/coach/access";
 
 const COACH_ID    = "coach-1";
 const ADMIN_ID    = "admin-1";
 const CLIENT_ID   = "client-1";
 const ADMIN_EMAIL = "admin@test.com";
 
-let connectionRow: { id: string } | null = null;
-let roleRow:       { role: string } | null = null;
+let connectionRow:   { id: string } | null = null;
+let roleRow:         { role?: string; full_name?: string | null } | null = null;
+let coachProfileRow: { display_name: string; application_status: string } | null = null;
 let lastSql = "";
 
 const ORIGINAL_ADMIN_EMAIL = process.env.ADMIN_EMAIL;
 
 beforeEach(() => {
   jest.clearAllMocks();
-  connectionRow = null;
-  roleRow       = null;
-  lastSql       = "";
+  connectionRow   = null;
+  roleRow         = null;
+  coachProfileRow = null;
+  lastSql         = "";
   process.env.ADMIN_EMAIL = ADMIN_EMAIL;
   // Route D1 reads by the last-prepared SQL: the connection check, the role
-  // short-circuit inside assertCoachAccess, and isPlatformAdmin's own role
-  // read all flow through the same statement mock.
+  // short-circuit inside assertCoachAccess, isPlatformAdmin's own role read,
+  // the coach_profiles approval check, and the admin full_name fallback all
+  // flow through the same statement mock.
   mockEnv.DB_CORE.prepare.mockImplementation((sql: string) => {
     lastSql = sql;
     return mockEnv.DB_CORE._stmt;
   });
   mockEnv.DB_CORE._stmt.first.mockImplementation(async () => {
     if (lastSql.includes("FROM coach_connections")) return connectionRow;
-    if (lastSql.includes("FROM profiles")) return roleRow;
+    if (lastSql.includes("coach_profiles"))         return coachProfileRow;
+    if (lastSql.includes("FROM profiles"))          return roleRow;
     return null;
   });
   mockGetApiUser.mockResolvedValue(null);
@@ -139,5 +143,55 @@ describe("assertCoachAccess — admin bypass (AUTH-1)", () => {
     mockGetApiUser.mockResolvedValue({ id: ADMIN_ID, email: ADMIN_EMAIL });
     const result = await assertCoachAccess(ADMIN_ID, CLIENT_ID);
     expect(result.ok).toBe(false);
+  });
+});
+
+describe("resolveCoachInviteCaller — coach-invite gate shared by send/list/resend", () => {
+  it("returns the coach's own display name for an approved coach_profiles row", async () => {
+    coachProfileRow = { display_name: "Jane Coach", application_status: "approved" };
+    const result = await resolveCoachInviteCaller({ id: COACH_ID, email: "jane@test.com" }, mockEnv as never);
+    expect(result).toEqual({ displayName: "Jane Coach" });
+  });
+
+  it("denies an unapproved coach who is not the platform admin", async () => {
+    coachProfileRow = { display_name: "Jane Coach", application_status: "pending" };
+    roleRow = { role: "coach" };
+    const result = await resolveCoachInviteCaller({ id: COACH_ID, email: "jane@test.com" }, mockEnv as never);
+    expect(result).toBeNull();
+  });
+
+  it("denies a user with no coach_profiles row at all who is not the admin", async () => {
+    coachProfileRow = null;
+    const result = await resolveCoachInviteCaller({ id: CLIENT_ID, email: "someone@test.com" }, mockEnv as never);
+    expect(result).toBeNull();
+  });
+
+  it("grants the founder admin bypass with no coach_profiles row, using profiles.full_name", async () => {
+    coachProfileRow = null;
+    roleRow = { role: "admin", full_name: "David Larsen" };
+    const result = await resolveCoachInviteCaller({ id: ADMIN_ID, email: ADMIN_EMAIL }, mockEnv as never);
+    expect(result).toEqual({ displayName: "David Larsen", isAdminBypass: true });
+  });
+
+  it("falls back to a generic display name when the admin has no full_name set", async () => {
+    coachProfileRow = null;
+    roleRow = { role: "admin", full_name: null };
+    const result = await resolveCoachInviteCaller({ id: ADMIN_ID, email: ADMIN_EMAIL }, mockEnv as never);
+    expect(result).toEqual({ displayName: "Compound", isAdminBypass: true });
+  });
+
+  it("does NOT grant the bypass when the admin-shaped email doesn't match ADMIN_EMAIL", async () => {
+    coachProfileRow = null;
+    roleRow = { role: "admin", full_name: "David Larsen" };
+    const result = await resolveCoachInviteCaller({ id: ADMIN_ID, email: "someone@else.com" }, mockEnv as never);
+    expect(result).toBeNull();
+  });
+
+  it("fails CLOSED when ADMIN_EMAIL is unset, even with an admin-shaped profiles row", async () => {
+    delete process.env.ADMIN_EMAIL;
+    coachProfileRow = null;
+    roleRow = { role: "admin", full_name: "David Larsen" };
+    const result = await resolveCoachInviteCaller({ id: ADMIN_ID, email: ADMIN_EMAIL }, mockEnv as never);
+    expect(result).toBeNull();
   });
 });

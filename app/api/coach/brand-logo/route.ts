@@ -3,6 +3,7 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
 import { getCoachSubscriptionState } from "@/lib/coach/billing";
+import { isPlatformAdminById } from "@/lib/auth/require-admin";
 import { auditAction } from "@/lib/audit";
 import { rateLimit } from "@/lib/rate-limit";
 import { unauthorized, badRequest as apiBadRequest, forbidden, rateLimited, serverError } from "@/lib/api-error";
@@ -53,11 +54,17 @@ export async function POST(request: NextRequest) {
   try { coachId = await assertApprovedCoach(); }
   catch (r) { return r instanceof Response ? r : unauthorized(); }
 
+  const env = await getEnvAsync();
+
   // White-label is Pro-only — gate server-side so a non-Pro coach can't write
-  // the column via a hand-crafted request.
+  // the column via a hand-crafted request. Founder admin bypass mirrors
+  // saveBranding's (lib/coach/branding.ts) — only consulted when the plan
+  // check would otherwise deny, fails closed on error.
   const sub = await getCoachSubscriptionState(coachId);
   if (!sub.hasActive || sub.plan !== "pro") {
-    return forbidden("White-label branding is available on the Pro plan only");
+    if (!(await isPlatformAdminById(coachId, env).catch(() => false))) {
+      return forbidden("White-label branding is available on the Pro plan only");
+    }
   }
 
   // 10 uploads per coach per hour — bounds IMAGES transform + R2 PUT cost.
@@ -77,8 +84,6 @@ export async function POST(request: NextRequest) {
   if (file.size > MAX_BYTES)     return apiBadRequest("Image is too large (8 MB max)");
   const baseType = file.type.split(";")[0]?.trim().toLowerCase() ?? "";
   if (!ALLOWED.has(baseType))    return apiBadRequest("Unsupported image type");
-
-  const env = await getEnvAsync();
 
   // Always normalise through IMAGES to webp — this re-encodes the pixels and
   // drops any embedded active content, so only inert raster data is stored.

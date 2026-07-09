@@ -289,6 +289,12 @@
     "ENVIRONMENT": "production",
     "RESEND_FROM_EMAIL": "noreply@makeitcompound.com",
     "ADMIN_ALERT_EMAIL": "david.larsen@makeitcompound.com",
+    // Platform-admin account email — the engagement cron producers (daily
+    // safe-to-spend, digest, wins, score, nudge, monthly report, wrapped)
+    // include this account even without an active/trialing subscription
+    // (founder-bypass site (5), two-signal with role='admin'). Mirrors the
+    // main worker's ADMIN_EMAIL; unset = bypass inert (fails closed).
+    "ADMIN_EMAIL": "david.larsen@makeitcompound.com",
     "NEXT_PUBLIC_SUPABASE_URL": "https://vhtgxnhchlbucrkonogx.supabase.co",
     "AI_GATEWAY_URL": "https://gateway.ai.cloudflare.com/v1/64aa1ee0afc40580ee580b68139fd0ed/make-it-compound",
     // Paddle price IDs — needed by cron + queue handlers that generate
@@ -454,6 +460,8 @@
         "HOME_VALUE_ENABLED": "true",
         "RESEND_FROM_EMAIL": "noreply@makeitcompound.com",
         "ADMIN_ALERT_EMAIL": "david.larsen@makeitcompound.com",
+        // Engagement-producer founder bypass — see the production block note.
+        "ADMIN_EMAIL": "david.larsen@makeitcompound.com",
         "NEXT_PUBLIC_SUPABASE_URL": "https://dkbkxcjoasijpditqrqw.supabase.co",
         "AI_GATEWAY_URL": "https://gateway.ai.cloudflare.com/v1/64aa1ee0afc40580ee580b68139fd0ed/make-it-compound",
         // Paddle (SANDBOX) — dev runs on the Paddle sandbox (Stripe was

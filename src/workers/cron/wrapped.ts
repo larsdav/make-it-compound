@@ -22,6 +22,7 @@ import { getNotificationPrefs } from "@/lib/notification-prefs";
 import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import { ledgerForUser } from "@/lib/db/ledger";
 import { wrappedWindow, MIN_WRAPPED_MONTHS } from "@/lib/reports/annual";
+import { ENGAGEMENT_ELIGIBLE_SQL, adminEmailBind } from "./fanout-producer";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "cron.wrapped" });
@@ -40,12 +41,11 @@ export async function runWrappedCron(
       .prepare(
         `SELECT p.id, p.full_name, p.unsubscribe_token
          FROM profiles p
-         JOIN subscriptions s ON s.user_id = p.id
          WHERE p.onboarding_completed_at IS NOT NULL
-           AND s.status IN ('active', 'trialing')
+           AND ${ENGAGEMENT_ELIGIBLE_SQL}
          LIMIT ?`,
       )
-      .bind(SCAN_LIMIT)
+      .bind(adminEmailBind(env), SCAN_LIMIT)
       .all<{ id: string; full_name: string | null; unsubscribe_token: string | null }>();
     candidates = results ?? [];
   } catch (err) {

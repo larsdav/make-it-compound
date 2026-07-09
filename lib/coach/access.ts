@@ -4,16 +4,54 @@
  *   • assertCoachAccess(userId, customerId) — connection check; admin bypass
  *     only for the verified platform admin (isPlatformAdmin: role='admin'
  *     AND ADMIN_EMAIL match — never bare role='admin').
+ *   • resolveCoachInviteCaller(user, env) — the "approved coach profile OR
+ *     admin" gate shared by every coach-invite entry point.
  *   • logCoachAccess(input) — append-only write to coach_access_log.
  *   • listConnectedCustomers(coachId) — for /coach and /admin/clients.
  *   • listAllCoaches() — for /admin/coaches with client counts.
  */
 
 import { getEnvAsync } from "@/lib/cf-context";
+import { isPlatformAdmin } from "@/lib/auth/require-admin";
+import type { CompoundEnv } from "@/lib/db/env";
 import type { CoachAction } from "@/schemas/domain/coach";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "coach.access" });
+
+export interface CoachInviteCaller {
+  displayName: string;
+  isAdminBypass?: boolean;
+}
+
+/**
+ * Gate shared by every coach-invite entry point (send/list/resend, web +
+ * REST): an approved `coach_profiles` row, or — via the founder admin bypass
+ * (isPlatformAdmin, same two-signal invariant as assertCoachAccess) — a
+ * synthetic identity using the admin's `profiles.full_name`. Returns null
+ * when neither applies (caller should 403/Unauthorized).
+ */
+export async function resolveCoachInviteCaller(
+  user: { id: string; email?: string | null },
+  env:  CompoundEnv,
+): Promise<CoachInviteCaller | null> {
+  const profile = await env.DB_CORE
+    .prepare("SELECT display_name, application_status FROM coach_profiles WHERE id = ? LIMIT 1")
+    .bind(user.id)
+    .first<{ display_name: string; application_status: string }>();
+  if (profile?.application_status === "approved") {
+    return { displayName: profile.display_name };
+  }
+
+  if (await isPlatformAdmin(user, env).catch(() => false)) {
+    const admin = await env.DB_CORE
+      .prepare("SELECT full_name FROM profiles WHERE id = ? LIMIT 1")
+      .bind(user.id)
+      .first<{ full_name: string | null }>();
+    return { displayName: admin?.full_name ?? "Compound", isAdminBypass: true };
+  }
+  return null;
+}
 
 export interface AssertCoachAccessResult {
   ok: boolean;

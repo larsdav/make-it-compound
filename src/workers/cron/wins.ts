@@ -11,7 +11,7 @@
 import type { D1Database, Queue, KVNamespace } from "@cloudflare/workers-types";
 import { detectWin, mondayOfThisWeek } from "@/lib/wins/detector";
 import { signUnsubToken } from "@/lib/unsub-token";
-import { scanAndEnqueue } from "./fanout-producer";
+import { scanAndEnqueue, ENGAGEMENT_ELIGIBLE_SQL, adminEmailBind } from "./fanout-producer";
 import { recordCronRun, recordCronMetric } from "./heartbeat";
 import { logger } from "@/lib/log";
 
@@ -26,6 +26,8 @@ interface WinsCronEnv {
   FANOUT_QUEUE?: Queue<unknown>;
   ANALYTICS?:   import("@cloudflare/workers-types").AnalyticsEngineDataset;
   ENVIRONMENT?:  string;
+  /** Platform-admin email — engagement-eligibility bypass (see fanout-producer). */
+  ADMIN_EMAIL?:  string;
 }
 
 /** Producer page size for the eligible-user scan. */
@@ -125,14 +127,13 @@ export async function runWinsCron(env: WinsCronEnv): Promise<void> {
         .prepare(
           `SELECT p.id AS user_id
            FROM profiles p
-           JOIN subscriptions s ON s.user_id = p.id
            WHERE p.onboarding_completed_at IS NOT NULL
-             AND s.status IN ('active','trialing')
+             AND ${ENGAGEMENT_ELIGIBLE_SQL}
              AND p.id > ?
            ORDER BY p.id
            LIMIT ?`,
         )
-        .bind(cursor, limit)
+        .bind(adminEmailBind(env), cursor, limit)
         .all<{ user_id: string }>();
       return (results ?? []).map((r) => r.user_id);
     },

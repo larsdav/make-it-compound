@@ -286,6 +286,24 @@ entitlement-lapsed users.
   they augment, not replace, the heuristics. Webhook:
   `RECURRING_TRANSACTIONS:DEFAULT_UPDATE/HISTORICAL_UPDATE` →
   `lib/plaid/recurring.ts syncRecurringStreams`.
+  - **`is_active` is liveness, `status` is confidence — store and filter BOTH
+    (2026-07-09).** A finished stream (loan paid off, subscription ended) stays
+    `MATURE` forever with `is_active: false`; the sync parsed the flag but
+    never stored it, so a $20,756.42 Capital One loan **payoff** from 2025-06
+    fed the dashboard "upcoming bills" list — and therefore Safe-to-Spend —
+    every day at its LAST amount ("$23,792 over your safe-to-spend"). The
+    upsert now writes `recurring_streams.is_active` (migration 0124 backfills
+    from `raw_json`; NULL = pre-column rows, treated active) and
+    `loadPlaidStreams` filters `is_active = 0` like TOMBSTONED. MUST NOT feed
+    a stream into money math on `status` alone.
+  - **Gap-staleness guards the money paths** (`isStreamGapStale`, 1.5× cadence
+    since `last_date`): the dashboard-upcoming append/overlay
+    (`enrichUpcomingWithMatureStreams` → Safe-to-Spend) and the
+    recurring-income append/overlay SKIP gap-stale streams (Plaid's
+    `is_active` can lag reality). The bills/forecast variant instead KEEPS
+    them with `stale: true` (subscriptions-page "possibly cancelled" review;
+    bill reminders + forecast already drop `stale`). All three paths share the
+    one helper — don't fork the gap math.
   - **Gated by `PLAID_RECURRING_ENABLED` (2026-06-24). PROD=true, dev=false.**
     The gate is the first thing `syncRecurringStreams` checks, so when off the
     recurring product is never initialized (no `/transactions/recurring/get`

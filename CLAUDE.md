@@ -359,6 +359,31 @@ in the linked spec.
   and the teardown paths never treat the founder as churned. There is still
   no general comp/lifetime flag on `subscriptions` — don't hand-edit that table.
   ([specs/subscriptions-and-billing.md](specs/subscriptions-and-billing.md))
+  **(5)+(6) coach-invite gating + white-label branding (2026-07-09):** separate
+  from (1)–(4) above, which only cover consumer `/app/*` access — coach-only
+  ACTIONS (not just page loads) had their own un-bypassed `coach_subscriptions`/
+  `coach_profiles` checks. `enforceClientLimit` ([lib/coach/limits.ts](lib/coach/limits.ts))
+  and `resolveCoachInviteCaller` ([lib/coach/access.ts](lib/coach/access.ts)) now
+  bypass for the founder (same invariant, same fail-closed-on-error rule) so
+  coach-invite send/list/resend work even with a cancelled `coach_subscriptions`
+  row; `saveBranding` ([lib/coach/branding.ts](lib/coach/branding.ts)) and
+  `POST /api/coach/brand-logo` do the same for the white-label Pro-plan gate.
+  `app/(coach)/layout.tsx` already bypassed both checks at the PAGE level for
+  `role='admin'` — this was a gap in the deeper action layer only. Full detail:
+  [specs/coach-platform.md](specs/coach-platform.md) §Invariants.
+  **(7) engagement-cron eligibility (2026-07-09):** all seven engagement
+  producers (daily-safe-to-spend, weekly-digest, wins, weekly-score, nudge,
+  monthly-report, wrapped — consumer worker) select users via the shared
+  `ENGAGEMENT_ELIGIBLE_SQL` + `adminEmailBind`
+  ([src/workers/cron/fanout-producer.ts](src/workers/cron/fanout-producer.ts)):
+  active/trialing sub `EXISTS` OR the two-signal admin. Their old inline
+  `JOIN subscriptions … IN ('active','trialing')` treated the founder as
+  churned — the 2026-07-06 supersede-cancel silently stopped ALL the founder's
+  engagement notifications until 2026-07-09. `ADMIN_EMAIL` is therefore now a
+  var on the CONSUMER worker too (both env blocks in
+  [wrangler.consumer.jsonc](wrangler.consumer.jsonc)); unset fails closed.
+  New engagement producers MUST use the shared fragment, never a bare
+  subscription join. ([specs/background-jobs-and-workers.md](specs/background-jobs-and-workers.md) §fanout)
 - **R2 storage segregation (2026-07-01).** The public `compound-files` bucket (`R2` binding —
   `assets.makeitcompound.com` serves it bucket-wide) may ONLY ever hold avatars/coach-avatars/
   brand-logos. Reports, exports, and cold archives (audit-log, webhook_events, email_events,

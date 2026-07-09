@@ -15,6 +15,7 @@ import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized, forbidden, notFound, apiError, serverError, rateLimited } from "@/lib/api-error";
 import { rateLimit } from "@/lib/rate-limit";
+import { resolveCoachInviteCaller } from "@/lib/coach/access";
 import { resendInvitation } from "@/lib/coach/invitations";
 import { sendClientInvitationEmail } from "@/lib/email";
 import { SITE_URL } from "@/lib/constants";
@@ -35,11 +36,8 @@ export async function POST(
   if (!rl.allowed) return rateLimited(Math.ceil((rl.resetAt - Date.now()) / 1000));
 
   const env = await getEnvAsync();
-  const profile = await env.DB_CORE
-    .prepare("SELECT display_name, application_status FROM coach_profiles WHERE id = ? LIMIT 1")
-    .bind(user.id)
-    .first<{ display_name: string; application_status: string }>();
-  if (!profile || profile.application_status !== "approved") return forbidden();
+  const caller = await resolveCoachInviteCaller(user, env);
+  if (!caller) return forbidden();
 
   const { invitationId } = await ctx.params;
 
@@ -66,7 +64,7 @@ export async function POST(
   try {
     await sendClientInvitationEmail({
       toEmail:         invitation.invited_email,
-      coachName:       profile.display_name,
+      coachName:       caller.displayName,
       inviteUrl,
       personalMessage: invitation.personal_message ?? null,
     });

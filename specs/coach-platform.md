@@ -45,6 +45,23 @@ consumer app but runs separate billing, RLS surfaces, and role logic.
   is called in `createCoachInvitation` (pre-flight) AND `redeemInvitation`
   (re-check at redemption, since the cap may have been hit in between). Never trust
   client-side counts.
+- **Founder admin bypass for coach-invite gating (2026-07-09).** Sending/listing/
+  resending a coach invite is gated by TWO independent checks — an approved
+  `coach_profiles` row (`resolveCoachInviteCaller`, `lib/coach/access.ts`, shared
+  by the web Server Action and both REST mirrors) and an active/trialing
+  `coach_subscriptions` row (`enforceClientLimit`, `lib/coach/limits.ts`). Neither
+  had an admin bypass before 2026-07-09 even though the `/coach/*` layout
+  (`app/(coach)/layout.tsx`) already bypassed both for `role='admin'` at the
+  page level — a real gap: the founder could load `/coach/invite` but every send
+  attempt 403'd with `no_active_coach_subscription`. Both functions now consult
+  `isPlatformAdminById`/`isPlatformAdmin` (`lib/auth/require-admin.ts`) ONLY when
+  the underlying check would otherwise deny, fail closed on error — same
+  invariant as the consumer billing bypasses in
+  [subscriptions-and-billing.md](subscriptions-and-billing.md). The same pattern
+  covers the white-label Pro-plan gate (`saveBranding` in `lib/coach/branding.ts`
+  and `POST /api/coach/brand-logo`) — never widen either bypass to a bare
+  `role='admin'` check, and never hand-edit `coach_subscriptions` (Paddle webhook
+  single-writer invariant, CLAUDE.md) to fake an active plan instead.
 - **Every `client_invitations` read/write is coach_id-scoped (2026-07-01,
   API-1).** `resendInvitation` (`lib/coach/invitations.ts`) verifies ownership
   via `WHERE id = ? AND coach_id = ?` before refreshing the token. BOTH the REST
@@ -407,6 +424,13 @@ so web and mobile can't drift).
 | `/coach/settings/billing` | ✓ | coach | ✓ | not required |
 | `/coach` + everything else | ✓ | coach | ✓ | required |
 | `/coach/clients/[id]/notes` | ✓ | coach (NOT admin) | ✓ | required |
+
+"Required" columns are admin-bypassable at the route/page level
+(`app/(coach)/layout.tsx`) for every row except the notes boundary. The
+invite-sending action layer and the white-label branding Pro-gate enforce
+their own independent copies of the `coach_profiles`/`coach_subscriptions`
+checks (not just the page load) — see the founder-admin-bypass invariant
+above for where those are bypassed too.
 
 ## Edge cases & rationale
 

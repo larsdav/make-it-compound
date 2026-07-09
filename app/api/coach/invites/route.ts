@@ -17,6 +17,7 @@ import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized, forbidden, badRequest, apiError, serverError, rateLimited } from "@/lib/api-error";
 import { rateLimitKv } from "@/lib/rate-limit";
+import { resolveCoachInviteCaller } from "@/lib/coach/access";
 import { createCoachInvitation, listCoachInvitations } from "@/lib/coach/invitations";
 import type { CoachInvitationsResponse } from "@/schemas/api/responses";
 import { sendClientInvitationEmail } from "@/lib/email";
@@ -39,11 +40,7 @@ export async function GET() {
   if (!user) return unauthorized();
 
   const env = await getEnvAsync();
-  const profile = await env.DB_CORE
-    .prepare("SELECT application_status FROM coach_profiles WHERE id = ? LIMIT 1")
-    .bind(user.id)
-    .first<{ application_status: string }>();
-  if (!profile || profile.application_status !== "approved") return forbidden();
+  if (!(await resolveCoachInviteCaller(user, env))) return forbidden();
 
   const rows = await listCoachInvitations(user.id);
   const body: CoachInvitationsResponse = {
@@ -69,11 +66,8 @@ export async function POST(req: NextRequest) {
   const rl = await rateLimitKv(env.KV_CACHE, `coach-invite:${user.id}`, 10, 60_000);
   if (!rl.allowed) return rateLimited(Math.ceil((rl.resetAt - Date.now()) / 1000));
 
-  const profile = await env.DB_CORE
-    .prepare("SELECT display_name, application_status FROM coach_profiles WHERE id = ? LIMIT 1")
-    .bind(user.id)
-    .first<{ display_name: string; application_status: string }>();
-  if (!profile || profile.application_status !== "approved") return forbidden();
+  const caller = await resolveCoachInviteCaller(user, env);
+  if (!caller) return forbidden();
 
   let raw: unknown;
   try { raw = await req.json(); } catch { return badRequest("Invalid JSON"); }
@@ -113,7 +107,7 @@ export async function POST(req: NextRequest) {
   try {
     await sendClientInvitationEmail({
       toEmail:         email,
-      coachName:       profile.display_name,
+      coachName:       caller.displayName,
       inviteUrl,
       personalMessage: personalMessage?.trim() || null,
     });

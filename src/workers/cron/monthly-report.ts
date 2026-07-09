@@ -15,7 +15,7 @@ import { assembleMonthlyReport, priorMonthRange, reportKey, reportPdfKey, render
 import { requirePrivateR2, r2GetPrivate, r2HeadPrivate } from "@/lib/r2-private";
 import type { CompoundEnv } from "@/lib/db/env";
 import { signUnsubToken } from "@/lib/unsub-token";
-import { scanAndEnqueue } from "./fanout-producer";
+import { scanAndEnqueue, ENGAGEMENT_ELIGIBLE_SQL, adminEmailBind } from "./fanout-producer";
 import { recordCronRun, recordCronMetric } from "./heartbeat";
 import { logger } from "@/lib/log";
 
@@ -40,6 +40,8 @@ interface MonthlyReportEnv {
   CLOUDFLARE_API_TOKEN?:  string;
   ANALYTICS?:   import("@cloudflare/workers-types").AnalyticsEngineDataset;
   ENVIRONMENT?:  string;
+  /** Platform-admin email — engagement-eligibility bypass (see fanout-producer). */
+  ADMIN_EMAIL?:  string;
 }
 
 /** Producer page size for the eligible-user scan. */
@@ -310,14 +312,13 @@ export async function runMonthlyReportCron(env: MonthlyReportEnv): Promise<void>
         .prepare(
           `SELECT p.id AS user_id
            FROM profiles p
-           JOIN subscriptions s ON s.user_id = p.id
            WHERE p.onboarding_completed_at IS NOT NULL
-             AND s.status IN ('active','trialing')
+             AND ${ENGAGEMENT_ELIGIBLE_SQL}
              AND p.id > ?
            ORDER BY p.id
            LIMIT ?`,
         )
-        .bind(cursor, limit)
+        .bind(adminEmailBind(env), cursor, limit)
         .all<{ user_id: string }>();
       return (results ?? []).map((r) => r.user_id);
     },

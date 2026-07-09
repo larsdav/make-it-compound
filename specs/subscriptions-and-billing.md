@@ -89,6 +89,18 @@ consumer app and that households share one subscription.
   absent from `process.env`; there the override degrades to a false negative
   in the detect-only `plaid_orphaned_items` list (admin-confirmed before any
   revoke) — never an automatic revocation.
+- **Fifth+sixth sites — coach-invite gating + white-label branding (2026-07-09).**
+  The four sites above only cover consumer `/app/*` access and Plus-tier
+  features; they do NOT touch the separate `coach_subscriptions` gate that
+  blocks coach-only actions (`enforceClientLimit`, `saveBranding`). Until
+  2026-07-09 neither had a founder bypass, even though `app/(coach)/layout.tsx`
+  already bypassed both `coach_profiles` approval and `coach_subscriptions`
+  status for `role='admin'` at the PAGE level — so the founder could load
+  `/coach/invite` but every invite-send 403'd with `no_active_coach_subscription`
+  once their own coach plan was cancelled. Same invariant, same
+  `isPlatformAdminById`/`isPlatformAdmin` helper, same fail-closed-on-error
+  rule. Full detail: [coach-platform.md](coach-platform.md) §Invariants
+  ("Founder admin bypass for coach-invite gating").
 - **Coach plans bundle the consumer app.** An `active`/`trialing`
   `coach_subscriptions` row grants `/app/*` regardless of consumer-sub state.
   Coach trial expiry is honored the same way as a consumer trial. Marketing must

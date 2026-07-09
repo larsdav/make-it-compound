@@ -209,10 +209,12 @@ CREATE INDEX IF NOT EXISTS idx_account_holdings_plaid_security
   ON account_holdings(account_id, plaid_security_id)
   WHERE plaid_security_id IS NOT NULL;
 
--- ── recurring_streams (migrations 0062 + 0063) ─────────────────────────────
+-- ── recurring_streams (migrations 0062 + 0063 + 0124) ──────────────────────
 -- Plaid Recurring Transactions streams (outflow/inflow subscriptions + bills)
 -- cached per user. Enriches the heuristic recurring detector in
--- lib/recurring.ts. merchant_entity_id added by 0063 for entity-keyed lookups.
+-- lib/recurring.ts. merchant_entity_id added by 0063 for entity-keyed lookups;
+-- is_active added by 0124 (Plaid liveness — status alone is detection
+-- confidence, so a paid-off loan stays MATURE with is_active=false).
 CREATE TABLE IF NOT EXISTS recurring_streams (
   id                   TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
   user_id              TEXT NOT NULL,
@@ -232,6 +234,7 @@ CREATE TABLE IF NOT EXISTS recurring_streams (
   next_date            TEXT,                    -- YYYY-MM-DD, may be null
   raw_json             TEXT,
   merchant_entity_id   TEXT,                    -- Plaid Enrich entity (migration 0063) — preferred rule key
+  is_active            INTEGER,                 -- Plaid stream liveness (0124); NULL = pre-column row, treated active
   created_at           TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   updated_at           TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );

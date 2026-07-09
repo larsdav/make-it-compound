@@ -26,7 +26,7 @@ import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
 import type { CompoundEnv } from "@/lib/db/env";
 import { ledgerForUser } from "@/lib/db/ledger";
-import { scanAndEnqueue } from "./fanout-producer";
+import { scanAndEnqueue, ENGAGEMENT_ELIGIBLE_SQL, adminEmailBind } from "./fanout-producer";
 import { recordCronRun, recordCronMetric } from "./heartbeat";
 import { logger } from "@/lib/log";
 
@@ -41,6 +41,8 @@ interface WeeklyDigestEnv {
   NOTIFICATION_HUB: import("@cloudflare/workers-types").DurableObjectNamespace;
   ANALYTICS?:   import("@cloudflare/workers-types").AnalyticsEngineDataset;
   ENVIRONMENT?:  string;
+  /** Platform-admin email — engagement-eligibility bypass (see fanout-producer). */
+  ADMIN_EMAIL?:  string;
 }
 
 const SCAN_PAGE = 1_000;
@@ -209,14 +211,13 @@ export async function runWeeklyDigestCron(env: WeeklyDigestEnv): Promise<void> {
         .prepare(
           `SELECT p.id AS user_id
            FROM profiles p
-           JOIN subscriptions s ON s.user_id = p.id
            WHERE p.onboarding_completed_at IS NOT NULL
-             AND s.status IN ('active','trialing')
+             AND ${ENGAGEMENT_ELIGIBLE_SQL}
              AND p.id > ?
            ORDER BY p.id
            LIMIT ?`,
         )
-        .bind(cursor, limit)
+        .bind(adminEmailBind(env), cursor, limit)
         .all<{ user_id: string }>();
       return (results ?? []).map((r) => r.user_id);
     },

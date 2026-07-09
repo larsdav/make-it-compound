@@ -22,7 +22,7 @@
 import type { D1Database, KVNamespace, Queue } from "@cloudflare/workers-types";
 import type { CompoundEnv } from "@/lib/db/env";
 import { computeSafeToSpend } from "@/lib/budget/safe-to-spend";
-import { scanAndEnqueue } from "./fanout-producer";
+import { scanAndEnqueue, ENGAGEMENT_ELIGIBLE_SQL, adminEmailBind } from "./fanout-producer";
 import { recordCronRun, recordCronMetric } from "./heartbeat";
 import { logger } from "@/lib/log";
 
@@ -41,6 +41,8 @@ interface DailySafeToSpendEnv {
   VAPID_PRIVATE_KEY?: string;
   VAPID_SUBJECT?:     string;
   ENVIRONMENT?:  string;
+  /** Platform-admin email — engagement-eligibility bypass (see fanout-producer). */
+  ADMIN_EMAIL?:  string;
 }
 
 const SCAN_PAGE = 1_000;
@@ -73,8 +75,15 @@ export async function dailySafeToSpendOneUser(
       (sts.daysLeft > 1
         ? ` — about ${fmtUsd(sts.safePerDayCents)}/day for the next ${sts.daysLeft} days.`
         : ` for the rest of today.`);
+  } else if (sts.safeToSpendSource === "pay_yourself_first") {
+    // PYF's figure IS overspend: available-to-spend minus month spend.
+    body = `You've spent ${fmtUsd(sts.safeToSpendCents)} more than your available-to-spend this month. Tap to see where.`;
   } else {
-    body = `You're ${fmtUsd(sts.safeToSpendCents)} over your safe-to-spend for the month. Tap to see where.`;
+    // The default figure nets month-to-date income against spend + upcoming
+    // bills + goal set-asides — "you're $X over" read as an overspending
+    // accusation (the 2026-07-09 "$23,792 over" confusion), so say what the
+    // gap actually is.
+    body = `Spending plus upcoming bills put you ${fmtUsd(sts.safeToSpendCents)} past this month's income so far. Tap to see where.`;
   }
 
   // Deterministic id keyed to the calendar day → INSERT OR IGNORE makes a
@@ -120,14 +129,13 @@ export async function runDailySafeToSpendCron(env: DailySafeToSpendEnv): Promise
         .prepare(
           `SELECT p.id AS user_id
            FROM profiles p
-           JOIN subscriptions s ON s.user_id = p.id
            WHERE p.onboarding_completed_at IS NOT NULL
-             AND s.status IN ('active','trialing')
+             AND ${ENGAGEMENT_ELIGIBLE_SQL}
              AND p.id > ?
            ORDER BY p.id
            LIMIT ?`,
         )
-        .bind(cursor, limit)
+        .bind(adminEmailBind(env), cursor, limit)
         .all<{ user_id: string }>();
       return (results ?? []).map((r) => r.user_id);
     },

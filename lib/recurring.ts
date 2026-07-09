@@ -40,7 +40,13 @@ export interface PlaidRecurringStream {
 }
 
 /**
- * Load active (non-TOMBSTONED) Plaid recurring streams for a user.
+ * Load LIVE Plaid recurring streams for a user: non-TOMBSTONED and not
+ * flagged `is_active = 0`. Plaid's `status` is detection confidence, not
+ * liveness — a finished stream (loan paid off, subscription ended) stays
+ * MATURE forever with `is_active: false`, so filtering on status alone let
+ * dead streams into the money math (the $20,756 loan-payoff-as-upcoming-bill
+ * incident, 2026-07-09). `is_active IS NULL` (pre-0124 rows without the raw
+ * payload) is treated as active — same behavior as before the column existed.
  * Returns empty array when the recurring_streams table doesn't exist yet
  * (pre-migration) so callers degrade gracefully to heuristic-only mode.
  */
@@ -53,6 +59,7 @@ async function loadPlaidStreams(userId: string, env: CompoundEnv): Promise<Plaid
                 pfc_primary, pfc_detailed, merchant_entity_id, first_date, last_date
          FROM recurring_streams
          WHERE user_id = ? AND status != 'TOMBSTONED'
+           AND (is_active IS NULL OR is_active != 0)
          ORDER BY average_amount_cents DESC`,
       )
       .bind(userId)
@@ -62,6 +69,25 @@ async function loadPlaidStreams(userId: string, env: CompoundEnv): Promise<Plaid
     // Table doesn't exist yet — migration not applied. Degrade silently.
     return [];
   }
+}
+
+/**
+ * True when the stream's last observed charge is older than 1.5× its expected
+ * cadence — a dead/paused stream Plaid hasn't flagged inactive (yet). Plaid's
+ * `is_active` can lag reality, so money-math paths (dashboard upcoming bills →
+ * Safe-to-Spend, expected recurring income) must ALSO skip gap-stale streams;
+ * the bills/forecast variant instead surfaces them with `stale: true` so the
+ * subscriptions page can offer a review. Single source of the gap math — keep
+ * the bills variant on this helper so the two paths can't drift.
+ */
+function isStreamGapStale(s: PlaidRecurringStream, now: Date): boolean {
+  if (!s.last_date) return false;
+  const lastMs = new Date(s.last_date + "T00:00:00Z").getTime();
+  if (!Number.isFinite(lastMs)) return false;
+  const daysSinceLast = Math.floor((now.getTime() - lastMs) / 86_400_000);
+  const { frequencyMonths, frequencyDays } = plaidFrequencyToFields(s.frequency);
+  const expectedGapDays = frequencyDays ?? Math.max(frequencyMonths, 1) * 30;
+  return daysSinceLast >= expectedGapDays * 1.5;
 }
 
 /**
@@ -613,22 +639,31 @@ async function enrichUpcomingWithMatureStreams(
   const mature = streams.filter((s) => s.stream_type === "outflow" && s.status === "MATURE");
   if (mature.length === 0) return upcoming;
 
+  const now = new Date();
   const streamByName = new Map<string, PlaidRecurringStream>();
   for (const s of mature) streamByName.set(normalizeMerchant(streamDisplayName(s)), s);
 
   const present = new Set(upcoming.map((u) => normalizeMerchant(u.merchant)));
 
-  // Overlay last_amount on heuristic entries that Plaid also tracks.
+  // Overlay last_amount on heuristic entries that Plaid also tracks. A
+  // gap-stale stream's last_amount is old news (the ledger heuristic says the
+  // bill still recurs — e.g. the charge moved to another card) — keep the
+  // heuristic average instead.
   const overlaid = upcoming.map((u) => {
     const s = streamByName.get(normalizeMerchant(u.merchant));
-    if (!s || s.last_amount_cents <= 0) return u;
+    if (!s || s.last_amount_cents <= 0 || isStreamGapStale(s, now)) return u;
     return { ...u, typicalCents: s.last_amount_cents };
   });
 
   // Append MATURE streams the heuristic missed — only if not charged this
-  // month (genuinely upcoming) and not user-excluded.
+  // month (genuinely upcoming), not user-excluded, and not gap-stale. This
+  // list feeds Safe-to-Spend as "upcoming bills," so a dead-but-unflagged
+  // stream here directly corrupts the headline money figure ("not charged
+  // this month" is NOT the same as "due later this month" — a stream last
+  // seen 14 months ago satisfies the former).
   for (const s of mature) {
     if (isTransferStream(s)) continue; // transfers aren't bills
+    if (isStreamGapStale(s, now)) continue; // dead/paused — not upcoming
     const key = normalizeMerchant(streamDisplayName(s));
     if (present.has(key) || excludeSet.has(key)) continue;
     const seenThisMonth = !!s.last_date && s.last_date >= monthStart && s.last_date <= monthEnd;
@@ -1116,14 +1151,7 @@ async function enrichBillsWithPlaidStreams(
       && stream.last_date >= monthStart
       && stream.last_date <= monthEnd;
 
-    const lastDateMs = stream.last_date
-      ? new Date(stream.last_date + "T00:00:00Z").getTime()
-      : 0;
-    const daysSinceLast = lastDateMs
-      ? Math.floor((now.getTime() - lastDateMs) / 86_400_000)
-      : 0;
-    const expectedGapDays = frequencyDays ?? Math.max(frequencyMonths, 1) * 30;
-    const stale = daysSinceLast >= expectedGapDays * 1.5
+    const stale = isStreamGapStale(stream, now)
       && !isStaleSnoozed(streamDisplayName(stream));
 
     enriched.push({
@@ -1420,6 +1448,7 @@ async function enrichIncomeWithPlaidStreams(
     return streamByName.get(normalizeMerchant(src.source));
   }
 
+  const now = new Date();
   const enriched: RecurringIncome[] = income.map((src) => {
     const stream = findStream(src);
     if (!stream || stream.status === "TOMBSTONED") return src;
@@ -1431,7 +1460,9 @@ async function enrichIncomeWithPlaidStreams(
       : ("UNKNOWN" as const);
     return {
       ...src,
-      typicalCents:    stream.last_amount_cents > 0 ? stream.last_amount_cents : src.typicalCents,
+      typicalCents:    stream.last_amount_cents > 0 && !isStreamGapStale(stream, now)
+        ? stream.last_amount_cents
+        : src.typicalCents,
       frequencyMonths: frequencyDays ? 0 : frequencyMonths,
       frequencyDays,
       plaidStatus,
@@ -1444,6 +1475,9 @@ async function enrichIncomeWithPlaidStreams(
     if (stream.status !== "MATURE" && stream.status !== "EARLY_DETECTION") continue;
     // Transfers in (e.g. moving money from savings) aren't income.
     if (isTransferStream(stream)) continue;
+    // Gap-stale = the deposit stopped arriving (old employer, ended benefit).
+    // Expected-income math must not keep counting it.
+    if (isStreamGapStale(stream, now)) continue;
 
     const { frequencyMonths, frequencyDays } = plaidFrequencyToFields(stream.frequency);
     const seenThisMonth = !!stream.last_date

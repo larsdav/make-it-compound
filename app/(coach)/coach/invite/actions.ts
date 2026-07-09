@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
+import { resolveCoachInviteCaller } from "@/lib/coach/access";
 import { createCoachInvitation, resendInvitation } from "@/lib/coach/invitations";
 import { BULK_INVITE_MAX } from "@/lib/coach/invite-constants";
 import { sendClientInvitationEmail } from "@/lib/email";
@@ -24,12 +25,9 @@ async function assertCoach(): Promise<{ userId: string; displayName: string }> {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) throw new Error("Unauthorized");
   const env = await getEnvAsync();
-  const profile = await env.DB_CORE
-    .prepare("SELECT display_name, application_status FROM coach_profiles WHERE id = ? LIMIT 1")
-    .bind(user.id)
-    .first<{ display_name: string; application_status: string }>();
-  if (!profile || profile.application_status !== "approved") throw new Error("Unauthorized");
-  return { userId: user.id, displayName: profile.display_name };
+  const caller = await resolveCoachInviteCaller(user, env);
+  if (!caller) throw new Error("Unauthorized");
+  return { userId: user.id, displayName: caller.displayName };
 }
 
 export type InviteResult =

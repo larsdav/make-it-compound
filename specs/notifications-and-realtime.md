@@ -371,6 +371,18 @@ is NOT a new wrangler cron entry), fanned out as `daily_safe_to_spend` messages.
   `metadata.subtype = "daily_safe_to_spend"`, deterministic id
   `daily_sts_<sha(user|day)>` + INSERT OR IGNORE, push (`deliverNotification`)
   only on first insert.
+- **Producer eligibility includes the platform admin** via the shared
+  `ENGAGEMENT_ELIGIBLE_SQL` fragment (founder-bypass site (5) — see
+  [background-jobs-and-workers.md](background-jobs-and-workers.md) §fanout).
+- **Negative copy states the composition, branched by source (2026-07-09).**
+  The default figure nets month-to-date income against spend + upcoming bills +
+  goal set-asides, so a negative day reads "Spending plus upcoming bills put
+  you $X past this month's income so far" — the old "You're $X over your
+  safe-to-spend" was read as an overspending accusation (the "$23,792 over"
+  incident, where the $X was a dead Plaid stream, not spending — see
+  [plaid-integration.md](plaid-integration.md) §Recurring streams). PYF keeps
+  overspend phrasing ("You've spent $X more than your available-to-spend")
+  because its figure IS spend against the allowance.
 - The prefs wire field `dailySummaryEnabled` is `.optional()` in the shared
   schema (same forward-compat reason as `weeklyDigestEnabled`).
 - **Frequency note:** default ON to match the opt-out model, but a daily push is

@@ -22,6 +22,36 @@ import type { Queue } from "@cloudflare/workers-types";
 import type { FanoutQueueMessage } from "@/schemas/domain/fanout-queue";
 
 /**
+ * Shared eligibility predicate for the engagement producers (daily
+ * safe-to-spend, weekly digest/score, wins, nudges, monthly report, wrapped).
+ *
+ * A user is engagement-eligible when they hold an active/trialing consumer
+ * subscription OR they are the platform admin — the same two-signal check
+ * (`role='admin'` AND email = ADMIN_EMAIL, never role alone) as
+ * `isPlatformAdmin`. This is founder-bypass site (5) in the CLAUDE.md
+ * platform-admin contract: the 2026-07-06 supersede-cancel of the founder's
+ * personal sub silently dropped them from EVERY engagement cron, because each
+ * producer's `JOIN subscriptions … status IN ('active','trialing')` treated
+ * the founder as churned (same failure family as bypass sites 1–4).
+ *
+ * The fragment assumes the producer aliases profiles as `p`, and takes ONE
+ * bind: the lowercased ADMIN_EMAIL (use `adminEmailBind`). An unset/blank
+ * ADMIN_EMAIL binds "" which matches no row — fails closed, exactly the
+ * pre-bypass behavior. EXISTS (not JOIN) so a user with multiple subscription
+ * rows can never be enqueued twice.
+ */
+export const ENGAGEMENT_ELIGIBLE_SQL = `(
+             EXISTS (SELECT 1 FROM subscriptions s
+                     WHERE s.user_id = p.id AND s.status IN ('active','trialing'))
+             OR (p.role = 'admin' AND lower(p.email) = ?)
+           )`;
+
+/** The single bind for ENGAGEMENT_ELIGIBLE_SQL. */
+export function adminEmailBind(env: { ADMIN_EMAIL?: string }): string {
+  return (env.ADMIN_EMAIL ?? "").trim().toLowerCase();
+}
+
+/**
  * Queue.sendBatch is capped at 100 messages per call. Chunk larger lists into
  * 100-message batches. (Previously a private helper in daily.ts — hoisted here
  * so every producer uses one implementation.)

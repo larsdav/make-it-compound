@@ -51,13 +51,20 @@ jest.mock("@/lib/rate-limit", () => ({
 }));
 
 const COACH = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+const ADMIN_EMAIL = "founder@test.com";
+const ORIGINAL_ADMIN_EMAIL = process.env.ADMIN_EMAIL;
 
 type Call = { sql: string; bindings: unknown[] };
 const calls: Call[] = [];
 
+afterAll(() => {
+  process.env.ADMIN_EMAIL = ORIGINAL_ADMIN_EMAIL;
+});
+
 beforeEach(() => {
   jest.clearAllMocks();
   calls.length = 0;
+  process.env.ADMIN_EMAIL = ORIGINAL_ADMIN_EMAIL;
   mockGetUser.mockResolvedValue({ data: { user: { id: COACH, email: "coach@test.com" } } });
 
   const stmt = env.DB_CORE._stmt;
@@ -113,6 +120,19 @@ describe("POST /api/coach/brand-logo", () => {
     const res = await POST(uploadReq(new File([new Uint8Array([1])], "logo.png", { type: "image/png" })));
     expect(res.status).toBe(403);
     expect(env.R2.put).not.toHaveBeenCalled();
+  });
+
+  it("founder admin bypasses the Pro gate even with no active subscription", async () => {
+    process.env.ADMIN_EMAIL = ADMIN_EMAIL;
+    env.DB_CORE._stmt.first
+      .mockResolvedValueOnce({ application_status: "approved" }) // assertApprovedCoach
+      .mockResolvedValueOnce({ role: "admin", email: ADMIN_EMAIL }) // isPlatformAdminById
+      .mockResolvedValueOnce({ brand_logo_r2_key: null });          // previous key lookup
+    getCoachSubscriptionState.mockResolvedValue({ hasActive: false, plan: "starter" });
+    const { POST } = await import("@/app/api/coach/brand-logo/route");
+    const res = await POST(uploadReq(new File([new Uint8Array([1])], "logo.png", { type: "image/png" })));
+    expect(res.status).toBe(200);
+    expect(env.R2.put).toHaveBeenCalledTimes(1);
   });
 
   it("rejects SVG uploads (stored-XSS guard) with 400", async () => {

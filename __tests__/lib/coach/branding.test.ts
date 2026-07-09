@@ -21,14 +21,39 @@ jest.mock("@/lib/coach/billing", () => ({
 
 import { saveBranding, getBrandingForClient } from "@/lib/coach/branding";
 
+const ADMIN_EMAIL = "founder@test.com";
+const ORIGINAL_ADMIN_EMAIL = process.env.ADMIN_EMAIL;
+
 beforeEach(() => {
   jest.clearAllMocks();
   env.DB_CORE._stmt.run.mockResolvedValue({ success: true, meta: { changes: 1 } });
+  process.env.ADMIN_EMAIL = ORIGINAL_ADMIN_EMAIL;
+});
+
+afterAll(() => {
+  process.env.ADMIN_EMAIL = ORIGINAL_ADMIN_EMAIL;
 });
 
 describe("saveBranding", () => {
   it("blocks non-Pro coaches at the server", async () => {
     getCoachSubscriptionState.mockResolvedValue({ hasActive: true, plan: "growth" });
+    const res = await saveBranding({ coachId: "c", brandTagline: "Confidence with cash" });
+    expect(res.ok).toBe(false);
+    expect(env.DB_CORE._stmt.run).not.toHaveBeenCalled();
+  });
+
+  it("founder admin bypasses the Pro-plan gate even with a cancelled subscription", async () => {
+    process.env.ADMIN_EMAIL = ADMIN_EMAIL;
+    getCoachSubscriptionState.mockResolvedValue({ hasActive: false, plan: "starter" });
+    env.DB_CORE._stmt.first.mockResolvedValue({ role: "admin", email: ADMIN_EMAIL });
+    const res = await saveBranding({ coachId: "admin-1", brandTagline: "Coached by the founder" });
+    expect(res.ok).toBe(true);
+    expect(env.DB_CORE._stmt.run).toHaveBeenCalled();
+  });
+
+  it("does not bypass for a non-admin profiles row", async () => {
+    getCoachSubscriptionState.mockResolvedValue({ hasActive: false, plan: null });
+    env.DB_CORE._stmt.first.mockResolvedValue({ role: "coach", email: "coach@test.com" });
     const res = await saveBranding({ coachId: "c", brandTagline: "Confidence with cash" });
     expect(res.ok).toBe(false);
     expect(env.DB_CORE._stmt.run).not.toHaveBeenCalled();

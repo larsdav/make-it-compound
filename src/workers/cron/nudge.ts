@@ -19,7 +19,7 @@ import { methodBudget } from "@/lib/budget-methods/headline-budget";
 import type { BudgetMethod } from "@/lib/budget-methods/types";
 import { aiRunGatewayOpts } from "@/lib/ai/gateway";
 import { isAiOptedOut } from "@/lib/ai/opt-out";
-import { scanAndEnqueue } from "./fanout-producer";
+import { scanAndEnqueue, ENGAGEMENT_ELIGIBLE_SQL, adminEmailBind } from "./fanout-producer";
 import { recordCronRun, recordCronMetric } from "./heartbeat";
 import { logger } from "@/lib/log";
 
@@ -34,6 +34,8 @@ interface NudgeEnv {
   FANOUT_QUEUE?: Queue<unknown>;
   ANALYTICS?:   import("@cloudflare/workers-types").AnalyticsEngineDataset;
   ENVIRONMENT?:  string;
+  /** Platform-admin email — engagement-eligibility bypass (see fanout-producer). */
+  ADMIN_EMAIL?:  string;
 }
 
 const MODEL = "@cf/meta/llama-3.2-3b-instruct";
@@ -288,16 +290,15 @@ export async function runNudgeCron(env: NudgeEnv): Promise<void> {
           `SELECT p.id AS user_id
            FROM profiles p
            LEFT JOIN notification_preferences np ON np.user_id = p.id
-           JOIN subscriptions s ON s.user_id = p.id
            WHERE p.onboarding_completed_at IS NOT NULL
-             AND s.status IN ('active','trialing')
+             AND ${ENGAGEMENT_ELIGIBLE_SQL}
              AND COALESCE(np.nudges_enabled, 1) = 1
              AND COALESCE(np.nudge_frequency, 'weekly') != 'off'
              AND p.id > ?
            ORDER BY p.id
            LIMIT ?`,
         )
-        .bind(cursor, limit)
+        .bind(adminEmailBind(env), cursor, limit)
         .all<{ user_id: string }>();
       return (results ?? []).map((r) => r.user_id);
     },

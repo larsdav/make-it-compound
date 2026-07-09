@@ -372,9 +372,9 @@ export async function syncRecurringStreams(
                 merchant_name, description, status, frequency,
                 average_amount_cents, last_amount_cents,
                 pfc_primary, pfc_detailed, merchant_entity_id,
-                first_date, last_date, next_date, raw_json,
+                first_date, last_date, next_date, is_active, raw_json,
                 created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
                      strftime('%Y-%m-%dT%H:%M:%fZ','now'),
                      strftime('%Y-%m-%dT%H:%M:%fZ','now'))
              ON CONFLICT (user_id, plaid_stream_id) DO UPDATE SET
@@ -392,6 +392,7 @@ export async function syncRecurringStreams(
                first_date           = excluded.first_date,
                last_date            = excluded.last_date,
                next_date            = excluded.next_date,
+               is_active            = excluded.is_active,
                raw_json             = excluded.raw_json,
                updated_at           = strftime('%Y-%m-%dT%H:%M:%fZ','now')`,
           )
@@ -412,6 +413,9 @@ export async function syncRecurringStreams(
             stream.first_date ?? null,
             stream.last_date  ?? null,
             stream.predicted_next_date ?? null, // Plaid's predicted next occurrence (newer API)
+            // Liveness, distinct from `status` (detection confidence): a paid-off
+            // loan stays MATURE with is_active=false. Missing field → active.
+            stream.is_active === false ? 0 : 1,
             JSON.stringify(stream),
           ),
       );
