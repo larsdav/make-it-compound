@@ -23,6 +23,16 @@ are the secondary self-serve path.
   on-demand STATIC render → 500 `DYNAMIC_SERVER_USAGE` on every blog post.
   Caching split: HTML at the CF edge (`s-maxage=300`, next.config.ts), Sanity
   data via per-fetch `next: { revalidate: 3600 }`.
+  - **Post-CSP-split exception (2026-07-07):** the homepage (`(main)/page.tsx`)
+    and `/coaches/apply` were carved out to statically prerender + ISR
+    (`export const revalidate = 3600`) so the `SIGNUPS_ENABLED` "coming soon"
+    branch re-evaluates in the worker on a ≤1h window (the root layout no longer
+    forces those two dynamic). These are the intended ISR exceptions to the
+    "never ISR" rule above — the `never` still holds for `/blog/[slug]` and any
+    NEW marketing route. Their background revalidation depends on the OpenNext DO
+    revalidation queue being wired (`queue: doQueue` + `NEXT_CACHE_DO_QUEUE`);
+    without it the ≤1h refresh silently never runs — see
+    [background-jobs-and-workers.md](background-jobs-and-workers.md) §Main worker.
 - **The home page section order is fixed** (coach-first, as of 2026-05-25):
   1. Hero — "Your Clients' Real Numbers — Live, in One Dashboard." CTA `Apply
      as a Coach` (→ `/coaches/apply`), secondary `See a Live Client Dashboard →`

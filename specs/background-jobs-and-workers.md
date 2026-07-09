@@ -392,6 +392,25 @@ runs off the request path so user requests never block.
   Logs tab shows the error inline. Do not revert to reading `err` off the
   post-redaction `fields` — that was the bug where main-worker errors created
   no Issue at all and consumer Issues were titled with the event slug.
+- **ISR revalidation queue (OpenNext, 2026-07-09).** Pages with a segment
+  `revalidate = N` (the ISR marketing surfaces — homepage hero, `/coaches/apply`,
+  `/coaches`, `/blog`, `/newsletter`, `/dpa`, `/security`) serve the stale copy
+  and enqueue a **background** re-render via OpenNext's queue. That queue MUST be
+  configured in [open-next.config.ts](../open-next.config.ts) — it is
+  `queue: doQueue`, which sends to the `NEXT_CACHE_DO_QUEUE` Durable Object
+  (class `DOQueueHandler`, exported by the OpenNext build; declared as a
+  `durable_objects` binding + `new_sqlite_classes` migration in `wrangler.jsonc`,
+  both the prod block AND `env.dev`). The DO re-renders by fetching the worker
+  back through the `WORKER_SELF_REFERENCE` self service binding. **Do not remove
+  any of the three** (config `queue`, the DO binding+migration, the self
+  service binding): with `queue` unset it defaults to the `"dummy"` queue whose
+  `send()` throws `FatalError("Dummy queue is not implemented")` on every stale
+  page — caught + logged as `Failed to revalidate stale page …`, non-fatal to the
+  request but ISR silently STOPS: stale pages freeze at their last-rendered
+  (deploy-time) state and runtime env flips (e.g. `SIGNUPS_ENABLED`'s "coming
+  soon" UI) never re-evaluate within their documented ≤1h window. The `env.dev`
+  worker is a separate script with its own DO namespace, so the binding +
+  migration are declared per-env, not inherited.
 
 ## Edge cases & rationale
 

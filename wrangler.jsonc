@@ -24,6 +24,14 @@
 			// worker handlers that haven't redeployed yet).
 			"binding": "CONSUMER",
 			"service": "make-it-compound-consumer"
+		},
+		{
+			// Self-reference used by the OpenNext ISR revalidation queue
+			// (NEXT_CACHE_DO_QUEUE / DOQueueHandler) to fetch this worker and
+			// re-render stale ISR pages. Required by both do-queue and
+			// memory-queue overrides — see open-next.config.ts.
+			"binding": "WORKER_SELF_REFERENCE",
+			"service": "make-it-compound"
 		}
 	],
 	// D1 uses LOCAL bindings in dev (schema seeded via `npm run seed:local`).
@@ -178,6 +186,26 @@
 			"name":        "plaid-onboarding",
 			"class_name":  "PlaidOnboardingWorkflow",
 			"script_name": "make-it-compound-consumer"
+		}
+	],
+	// OpenNext ISR revalidation queue (Durable Object). DOQueueHandler is
+	// exported by the OpenNext build (.open-next/worker.js); open-next.config.ts
+	// wires `queue: doQueue`, which sends to this NEXT_CACHE_DO_QUEUE binding.
+	// Without it, ISR revalidation falls back to the "dummy" queue and throws
+	// "Dummy queue is not implemented" on every stale page. The DO fetches the
+	// worker back via WORKER_SELF_REFERENCE (in services above).
+	"durable_objects": {
+		"bindings": [
+			{
+				"name": "NEXT_CACHE_DO_QUEUE",
+				"class_name": "DOQueueHandler"
+			}
+		]
+	},
+	"migrations": [
+		{
+			"tag": "v1",
+			"new_sqlite_classes": ["DOQueueHandler"]
 		}
 	],
 	// Cloudflare Analytics Engine — product-event sink. See lib/analytics/track.ts.
@@ -361,6 +389,30 @@
 				{
 					"binding": "CONSUMER",
 					"service": "make-it-compound-consumer-dev"
+				},
+				{
+					// Self-reference for the OpenNext ISR revalidation queue
+					// (see the prod block + open-next.config.ts).
+					"binding": "WORKER_SELF_REFERENCE",
+					"service": "make-it-compound-dev"
+				}
+			],
+			// OpenNext ISR revalidation queue (Durable Object) — dev twin of the
+			// prod durable_objects/migrations blocks. Each Worker script tracks
+			// its own DO namespace + migration state, so this must be declared
+			// per-env, not inherited.
+			"durable_objects": {
+				"bindings": [
+					{
+						"name": "NEXT_CACHE_DO_QUEUE",
+						"class_name": "DOQueueHandler"
+					}
+				]
+			},
+			"migrations": [
+				{
+					"tag": "v1",
+					"new_sqlite_classes": ["DOQueueHandler"]
 				}
 			],
 			"d1_databases": [
