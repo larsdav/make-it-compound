@@ -13,6 +13,7 @@ import { type NextRequest } from "next/server";
 import { z } from "zod";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
+import { isEntitledToApp } from "@/lib/billing/entitlement";
 import { unauthorized, badRequest, forbidden } from "@/lib/api-error";
 import { jsonPrivate } from "@/lib/http-cache";
 import { coachDirectoryCacheKey } from "@/lib/coach/directory-cache";
@@ -54,12 +55,15 @@ export async function GET(req: NextRequest) {
 
   const env = await getEnvAsync();
 
-  // Subscription gate — only active customers can browse the directory.
-  const sub = await env.DB_CORE
-    .prepare("SELECT status FROM subscriptions WHERE user_id = ? LIMIT 1")
-    .bind(user.id)
-    .first<{ status: string }>();
-  if (!sub || (sub.status !== "active" && sub.status !== "trialing")) {
+  // Entitlement gate — same decider as the /app/* middleware gate
+  // (own sub OR coach bundle OR household coverage OR sponsored seat, plus
+  // the founder-admin override). The old inline own-`subscriptions` check
+  // 403'd entitled users with no personal sub row: the founder (personal sub
+  // superseded by the coach plan), household partners, and sponsored clients
+  // — while the web page (server component behind middleware) let them
+  // through. Mobile hits this route directly, so it must mirror the gate.
+  const entitled = await isEntitledToApp(env, user.id);
+  if (!entitled) {
     return forbidden("Active subscription required");
   }
 

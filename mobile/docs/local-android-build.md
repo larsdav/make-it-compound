@@ -86,6 +86,34 @@ done locally.
    `resolver.blockList` entry scoped to exactly that nested path (narrow, so
    it doesn't also block the sibling nested `@react-native/virtualized-lists`,
    which `react-native/Libraries/Lists/SectionList.js` genuinely needs).
+6. **Transitive Expo-package drift = instant boot crash (the 2026-07-10
+   build-58 incident).** Adding a package whose *peer* range names an Expo
+   module npm doesn't have pinned installs the LATEST satisfying version at
+   top level — `@expo/vector-icons` (peer `expo-font >=14.0.4`) pulled
+   `expo-font@57.0.0` into an SDK 54 tree. Its Kotlin compiles against a
+   newer `expo-modules-core` API, and the release build dies on EVERY launch
+   with `NoSuchMethodError ... getDirectConverter ... FontLoaderModule` —
+   before Sentry init, so no event. `npx expo install --check` does NOT
+   catch this (it validates direct deps only, and `expo-font` wasn't one).
+   Fix/prevention: pin the module as a direct dep at the SDK-bundled version
+   (`npx expo install expo-font` → `~14.0.12`); before any release build run
+   `npm ls expo-font expo-asset expo-constants expo-modules-core` and confirm
+   ONE deduped version per package, matching the `expo`-nested copy.
+7. **Stale `createReleaseUpdatesResources` output = assets missing from the
+   embedded update manifest (blank tab icons, 2026-07-10).** The expo-updates
+   Gradle task that generates `app.manifest` (the asset index expo-asset
+   consults at runtime because updates are enabled) can stay UP-TO-DATE
+   across `npm install`s that add new bundled assets. Result: the new asset
+   (e.g. the Ionicons .ttf) IS in the APK's `res/raw` but NOT in
+   `app.manifest`, so expo-asset resolves `uri: ''` and throws
+   `ExpoAsset.downloadAsync ... Unable to download asset from url:` — icon
+   fonts never load (the font entries are simply absent, so nothing renders).
+   After adding any dependency that bundles assets (fonts/images),
+   force-regenerate before building:
+   `rm -rf android/app/build/generated/assets/createReleaseUpdatesResources`.
+   Verify the built AAB: `unzip -p .../app-release.aab base/assets/app.manifest`
+   — `commitTime` must be NOW and the asset list must include your new types
+   (`ttf`, not just `png`).
 
 ## Steps
 

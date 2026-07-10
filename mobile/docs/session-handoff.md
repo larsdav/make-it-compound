@@ -1,5 +1,39 @@
 # Mobile Sessions 1–3 Handoff (build complete)
 
+> **2026-07-10 Android release incident (build 58 crash-on-open → build 59
+> fixed + device-verified).** Two independent defects, both fallout from the
+> same-day `@expo/vector-icons` addition; full gotcha write-ups are
+> [local-android-build.md](local-android-build.md) gotchas 6–7:
+> **(1) Boot crash.** vector-icons' loose peer dep pulled `expo-font@57.0.0`
+> (SDK 57) into this SDK 54 tree; Gradle compiled its Kotlin against a newer
+> `expo-modules-core` API and Play-installed build 58 died on every launch
+> (`NoSuchMethodError ... FontLoaderModule`, pre-Sentry so no event). Fixed by
+> pinning `expo-font@~14.0.12` as a direct dependency (`npx expo install
+> expo-font` — also added the bare `expo-font` config plugin to app.json,
+> inert until the next prebuild). The earlier claim below that vector-icons
+> is "pure JS, no rebuild required" was true of the package itself but it
+> smuggled this mismatched NATIVE module into the next native build.
+> **(2) Blank tab-bar icons** (first post-fix launch): the expo-updates
+> `createReleaseUpdatesResources` Gradle task had served a stale Jul-6
+> `app.manifest` (27 png assets, no fonts) in every build since — the
+> Ionicons .ttf was in `res/raw` but absent from the manifest, so expo-asset
+> resolved an empty URI (`ExpoAsset.downloadAsync` Sentry error). Fixed by
+> deleting the task's generated-assets output and rebuilding; manifest now
+> lists all 15 icon fonts. **Build 59** (versionCode/buildNumber bumped 58→59)
+> carries both fixes, was installed on the founder's Pixel via adb and
+> verified: clean launch, tabs render, data loads. iOS TestFlight build 58
+> predates vector-icons and is unaffected, but the NEXT iOS archive needs the
+> pinned expo-font (already in package.json) + `pod install`.
+> **(1)** `InlineAlert`'s `action` prop now takes `disabled` (dims + blocks
+> presses); `bills.tsx`'s Undo passes `undoExclude.isPending`, restoring the
+> double-submit guard lost in the UI pass. **(2)** Goal-contribute and
+> debt-pay `onSuccess` haptics downgraded from Notification-Success to Light
+> impact (matching their sibling edit/delete mutations) — the Success buzz is
+> now exclusively `<Celebration>`'s, so a completing contribution/payment no
+> longer double-buzzes. **(3)** `InlineAlert`'s `success` variant now uses
+> `colors.successSurface` (parity with `Badge`); `info` still washes onto
+> `colors.muted` — no info surface token exists yet.
+
 > **2026-07-10 UI-consistency overhaul (presentation only — no behavior/API
 > change).** Mirrors the same-day web pass (docs/architecture/05-web-app.md,
 > app-overview.md). New shared primitives in `mobile/components/ui/`:
@@ -14,9 +48,12 @@
 > the pushed-screen `Header` on purpose). `TabBar.tsx` now renders
 > `@expo/vector-icons` **Ionicons** (filled/outline pair per tab) instead of
 > emoji — `@expo/vector-icons` (`^15.0.3`) is a new **direct** `package.json`
-> dependency (pure JS, no native code, so no rebuild is required for this
-> alone — but per mobile/CLAUDE.md, run `pod install` before the next iOS
-> archive as routine hygiene after any `npm install`). Other in-screen
+> dependency (~~pure JS, no native code, so no rebuild is required for this
+> alone~~ — WRONG in effect: its loose `expo-font` peer dep dragged a
+> mismatched native module into the next Android build and crashed it on
+> open; see the 2026-07-10 Android release incident entry at the top — but
+> per mobile/CLAUDE.md, run `pod install` before the next iOS archive as
+> routine hygiene after any `npm install`). Other in-screen
 > glyphs (e.g. `TabHeader`'s bell/gear) are still emoji — the app has not
 > fully moved off emoji glyphs.
 >
@@ -68,22 +105,17 @@
 > (a custom in-repo iOS-style action-sheet component, not a third-party lib).
 > New `colors.successSurface` token (`constants/colors.ts`) backs `Badge`'s
 > `success` variant so it reads as tinted rather than the neutral `muted`
-> wash every other unstyled variant gets — **known gap:** `InlineAlert.tsx`
-> was not updated to match; its `success` variant still falls through to
-> `colors.muted` (its own code comment is now stale/inconsistent with
-> `Badge.tsx` — fix in a follow-up).
+> wash every other unstyled variant gets — ~~known gap: `InlineAlert.tsx`
+> was not updated to match~~ (fixed same day, see the follow-up entry above).
 >
 > **Settings home** consolidated to 6 `SettingsSection`/`SettingsRow`
 > sections: Account, Subscription, Money, Preferences, Security, Data &
 > Legal.
 >
 > **Three review flags to track (not fixed in this pass):**
-> 1. **Bills undo lost its `isPending` affordance.** `bills.tsx`'s "Undo"
->    (mark-not-recurring) now renders through the new `InlineAlert`
->    `action` prop, which has no disabled/loading state — a double-tap
->    while `undoExclude.isPending` can double-fire the mutation. Add a
->    `disabled`/pending option to `InlineAlert`'s action if this becomes a
->    real double-submit report.
+> 1. ~~**Bills undo lost its `isPending` affordance.**~~ Fixed same day
+>    (see the follow-up entry above): `InlineAlert`'s action now takes
+>    `disabled`, and bills.tsx passes `undoExclude.isPending`.
 > 2. **Onboarding step-count seam (pre-existing, not introduced here, but
 >    now more visible with the shared `FlowHeader`):** the pre-method
 >    screens (`welcome`→1, `profile`→2, `connect-bank`→3, `method`→4) all
@@ -130,9 +162,10 @@
 > **(5) Celebrations** — `components/ui/Celebration.tsx` (reanimated
 > particle burst + success haptic, no new deps) plays once on goal
 > completion / debt payoff transitions; debts also gained the missing
-> `maybeRequestReview("debt_paid_off")` (parity with goals). Minor known
+> `maybeRequestReview("debt_paid_off")` (parity with goals). ~~Minor known
 > quirk: the completing contribution/payment double-haptics (mutation
-> success + celebration) — harmless.
+> success + celebration)~~ — fixed 2026-07-10 (mutation haptics downgraded
+> to Light impact; see that follow-up entry).
 > `trackEvent("health_score_viewed")` fires on the Progress screen — the
 > event was already in the server `CLIENT_EVENTS` allowlist.
 

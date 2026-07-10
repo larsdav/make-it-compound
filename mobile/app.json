@@ -126,13 +126,17 @@
         {
           "ios": {
             "useFrameworks": "static",
-            "forceStaticLinking": ["RNFBApp", "RNFBMessaging"]
+            "forceStaticLinking": [
+              "RNFBApp",
+              "RNFBMessaging"
+            ]
           }
         }
       ],
       "./plugins/withFirebaseNonModularHeaders",
       "./plugins/withFirebaseNotificationMetadataFix",
-      "./plugins/withAndroidAdaptiveOrientation"
+      "./plugins/withAndroidAdaptiveOrientation",
+      "expo-font"
     ],
     "experiments": {
       "typedRoutes": true,

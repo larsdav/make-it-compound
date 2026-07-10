@@ -172,7 +172,11 @@ export default function BillsScreen() {
                 compact
                 style={{ marginBottom: 12 }}
                 message={`${lastExcluded} marked as not a bill.`}
-                action={{ label: "Undo", onPress: () => undoExclude.mutate(lastExcluded) }}
+                action={{
+                  label: "Undo",
+                  onPress: () => undoExclude.mutate(lastExcluded),
+                  disabled: undoExclude.isPending,
+                }}
               />
             ) : null}
 
