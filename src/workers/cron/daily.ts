@@ -686,6 +686,9 @@ const LOG_RETENTION: ReadonlyArray<{
   { binding: "DB_CORE",  table: "notification_log",          column: "sent_at",    days: 365 },
   { binding: "DB_CORE",  table: "weekly_wins",               column: "created_at", days: 730 },
   { binding: "DB_CORE",  table: "budget_health_scores",      column: "created_at", days: 730 },
+  // Day-level activity ledger (migration 0128) — retention analytics only
+  // need the same 2-year window as the score/wins history it joins against.
+  { binding: "DB_CORE",  table: "user_activity_days",        column: "first_seen_at", days: 730 },
   { binding: "DB_CACHE", table: "merchant_intelligence_audit", column: "called_at", days: 30 },
   { binding: "DB_CACHE", table: "fund_metrics_audit",        column: "called_at", days: 30 },
 ];

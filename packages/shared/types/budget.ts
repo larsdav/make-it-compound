@@ -108,6 +108,11 @@ export type {
   // Bucket → goal/debt links (migration 0099) — 2026-06-12
   MethodBucketLinkedTargetWire,
   MethodBucketLinkSaveResponse,
+  // Progress surface (growth) — 2026-07-09 mobile screen (weekly health
+  // score, streaks, badge shelf, wins) + dashboard checklist/round-up cards.
+  ProgressResponse,
+  GettingStartedResponse,
+  RoundupResponse,
 } from "../../../schemas/api/responses";
 
 /** Budget envelope status used by BudgetProgressBar + getBudgetStatus().

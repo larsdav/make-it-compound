@@ -100,6 +100,11 @@ import type {
   NotificationPreferences,
   NotificationPreferencesPatch,
   OnboardingAnswersBody,
+  // Progress surface (growth) — weekly health score, streaks, badges, wins;
+  // the post-onboarding checklist; the weekly round-up nudge.
+  ProgressResponse,
+  GettingStartedResponse,
+  RoundupResponse,
 } from "@compound/shared";
 import { Platform } from "react-native";
 import Constants from "expo-constants";
@@ -654,6 +659,31 @@ export const api = {
         dismissed: boolean;
       }>("/api/wins/latest"),
     dismiss: () => request<Json>("/api/wins/latest", { method: "DELETE" }),
+  },
+
+  /** The Progress surface: weekly health-score trend, tolerance-banded
+   *  streaks (green weeks, months under budget), recent wins, and the badge
+   *  shelf. Same payload backs the dashboard's HealthScoreCard preview and
+   *  the full /progress screen — share the query key so the preview's fetch
+   *  warms the screen's cache. */
+  progress: {
+    get: () => request<ProgressResponse>("/api/progress"),
+  },
+
+  /** Post-onboarding setup checklist — mobile mirror of the web dashboard's
+   *  GettingStartedChecklist (DashboardBelowFold.tsx). Items are computed
+   *  server-side; dismiss is a body-less POST. */
+  gettingStarted: {
+    get: () => request<GettingStartedResponse>("/api/getting-started"),
+    dismiss: () => request<Json>("/api/getting-started", { method: "POST", body: {} }),
+  },
+
+  /** Weekly round-up opportunity — mirrors the web dashboard's RoundupCard.
+   *  "Applying" it goes through the existing goal-contribution endpoint
+   *  (api.goals.contribute below) — no bank money moves, it just records a
+   *  savings_goal_contributions row. */
+  roundup: {
+    get: () => request<RoundupResponse>("/api/roundup"),
   },
 
   ask: {

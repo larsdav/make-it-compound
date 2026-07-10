@@ -462,6 +462,7 @@ export async function middleware(request: NextRequest) {
             userId:      user!.id,
             supabaseSid: fast.sid,
             ip,
+            platform:    "web",
           });
         } catch { /* never break a request on activity bookkeeping */ }
       })();

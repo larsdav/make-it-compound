@@ -20,9 +20,25 @@
 
 import { notify } from "@/lib/notifications";
 import type { CompoundEnv } from "@/lib/db/env";
+import { grantAchievements } from "@/lib/achievements";
+import { invalidateProgressCache } from "@/lib/progress";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "celebrations" });
+
+/** Silent badge grant riding an already-celebrated moment (the notify()
+ *  above IS the celebration — the ledger row just makes it permanent on the
+ *  Progress shelf). Best-effort, never blocks the mutation. */
+async function grantBadgeQuietly(
+  env: CompoundEnv,
+  userId: string,
+  key: string,
+): Promise<void> {
+  try {
+    const granted = await grantAchievements(env.DB_CORE, userId, [{ key }]);
+    if (granted.length > 0) await invalidateProgressCache(env.KV_CACHE, userId);
+  } catch { /* never break the celebration path */ }
+}
 
 export type GoalCelebration = "completed" | "halfway";
 
@@ -78,6 +94,7 @@ export async function celebrateGoalProgress(
         actionUrl: "/app/goals",
         dedupeId:  `goal-complete-${input.goalId}`,
       }, env);
+      await grantBadgeQuietly(env, input.userId, "goal_getter");
     } else {
       await notify({
         userId:    input.userId,
@@ -119,6 +136,7 @@ export async function celebrateDebtPaidOff(
       actionUrl: "/app/debts",
       dedupeId:  `debt-paidoff-${input.debtId}`,
     }, env);
+    await grantBadgeQuietly(env, input.userId, "debt_slayer");
   } catch (err) {
     log.warn("celebrate_debt_failed", { debtId: input.debtId, err });
   }

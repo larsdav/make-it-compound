@@ -1,5 +1,39 @@
 # Mobile Sessions 1–3 Handoff (build complete)
 
+> **2026-07-09 engagement Phase 0+1 (Progress surface, push priming, badge
+> sync).** Contract: `specs/engagement-and-progress.md`. JS-only — no new
+> native modules, shippable via EAS Update. What landed:
+> **(1) Progress screen** `app/(app)/progress.tsx` (+ `ProgressSkeleton`,
+> `Tabs.Screen` registered) reading `GET /api/progress`
+> (`progressResponseSchema`, re-exported through `packages/shared/types/budget.ts`):
+> score sparkline, tolerance-banded streaks (green weeks / months under
+> budget — no-data pauses, never breaks), badge shelf (12-badge catalog,
+> locked = greyed + earn condition), recent wins.
+> **(2) Dashboard parity widgets** on `(app)/index.tsx`: `HealthScoreCard`
+> (dial → /progress), `GettingStartedChecklist` (`GET/POST
+> /api/getting-started` — items mirror web's DashboardBelowFold verbatim),
+> `RoundupCard` (`GET /api/roundup`, applies via the existing
+> `api.goals.contribute`, hides per-week via SecureStore Monday key).
+> **(3) Push priming** — the OS permission dialog NO LONGER fires cold on
+> first launch: `(app)/_layout` now registers silently only when already
+> granted (`registerForPushNotificationsIfGranted`); `PushPrimingModal`
+> (soft-ask: ≥2 sessions, undetermined permission, ≤2 asks, 14d between,
+> state in SecureStore `mic-push-priming`) is the only path to the OS
+> prompt, plus an enable/denied→Open Settings row atop
+> `NotificationPreferencesScreen`. Coach zone `(coach)/_layout` does NOT
+> have priming/badge-sync yet — known follow-up.
+> **(4) App-icon badge sync** — `setBadgeCountAsync(unreadCount)` on
+> unread-count change + foreground; fixes the stale badge that never
+> cleared after in-app reads.
+> **(5) Celebrations** — `components/ui/Celebration.tsx` (reanimated
+> particle burst + success haptic, no new deps) plays once on goal
+> completion / debt payoff transitions; debts also gained the missing
+> `maybeRequestReview("debt_paid_off")` (parity with goals). Minor known
+> quirk: the completing contribution/payment double-haptics (mutation
+> success + celebration) — harmless.
+> `trackEvent("health_score_viewed")` fires on the Progress screen — the
+> event was already in the server `CLIENT_EVENTS` allowlist.
+
 > **2026-07-09 coach-facing brand tagline (no mobile change needed).**
 > Web added a coach-audience tagline — *"Coach the habit. Compound the
 > results."* (`copy.taglineCoach`, mirrored into `mobile/constants/copy.ts`) —

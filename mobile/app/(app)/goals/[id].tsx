@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -20,6 +20,7 @@ import {
   BudgetProgressBar,
   Button,
   Card,
+  Celebration,
   CurrencyInput,
   ErrorState,
   Input,
@@ -57,6 +58,23 @@ export default function GoalDetailScreen() {
   useEffect(() => {
     if (goalCompleted) maybeRequestReview("goal_completed");
   }, [goalCompleted]);
+
+  // Separately, fire the particle burst only for a completion that happens
+  // WHILE this screen is open — not for a goal that was already completed on
+  // arrival (re-opening a finished goal shouldn't replay the celebration
+  // every time). previousStatusRef starts `undefined` so the first status we
+  // ever observe just gets recorded, never treated as a transition.
+  const previousStatusRef = useRef<string | undefined>(undefined);
+  const [justCompleted, setJustCompleted] = useState(false);
+  useEffect(() => {
+    const status = goal.data?.status;
+    if (status === undefined) return;
+    const previous = previousStatusRef.current;
+    previousStatusRef.current = status;
+    if (previous !== undefined && previous !== "completed" && status === "completed") {
+      setJustCompleted(true);
+    }
+  }, [goal.data?.status]);
 
   const contribute = useMutation({
     mutationFn: (vars: { amount: number; note?: string | null }) =>
@@ -190,6 +208,7 @@ export default function GoalDetailScreen() {
                 Target date {formatDate(g.targetDate)}
               </Text>
             ) : null}
+            <Celebration trigger={justCompleted} />
           </View>
         </Card>
 

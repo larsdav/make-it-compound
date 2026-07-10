@@ -26,7 +26,7 @@ import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
 import type { CompoundEnv } from "@/lib/db/env";
 import { ledgerForUser } from "@/lib/db/ledger";
-import { scanAndEnqueue, ENGAGEMENT_ELIGIBLE_SQL, adminEmailBind } from "./fanout-producer";
+import { scanAndEnqueue, sendWindowDelaySeconds, ENGAGEMENT_ELIGIBLE_SQL, adminEmailBind } from "./fanout-producer";
 import { recordCronRun, recordCronMetric } from "./heartbeat";
 import { logger } from "@/lib/log";
 
@@ -209,7 +209,7 @@ export async function runWeeklyDigestCron(env: WeeklyDigestEnv): Promise<void> {
     async (cursor, limit) => {
       const { results } = await env.DB_CORE
         .prepare(
-          `SELECT p.id AS user_id
+          `SELECT p.id AS user_id, p.preferred_timezone AS tz
            FROM profiles p
            WHERE p.onboarding_completed_at IS NOT NULL
              AND ${ENGAGEMENT_ELIGIBLE_SQL}
@@ -218,8 +218,12 @@ export async function runWeeklyDigestCron(env: WeeklyDigestEnv): Promise<void> {
            LIMIT ?`,
         )
         .bind(adminEmailBind(env), cursor, limit)
-        .all<{ user_id: string }>();
-      return (results ?? []).map((r) => r.user_id);
+        .all<{ user_id: string; tz: string | null }>();
+      // Sunday 09:00 UTC is 1–4am US — shift into the local send window.
+      return (results ?? []).map((r) => ({
+        id: r.user_id,
+        delaySeconds: sendWindowDelaySeconds(r.tz),
+      }));
     },
     (userId) => ({ kind: "weekly_digest", userId, runDate }),
     SCAN_PAGE,

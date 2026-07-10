@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -8,6 +8,7 @@ import { api } from "@/lib/api";
 import { queryKeys } from "@/constants/queryKeys";
 import { queryClient } from "@/lib/queryClient";
 import { messageForError } from "@/lib/errors/messages";
+import { maybeRequestReview } from "@/lib/store-review";
 import { Screen } from "@/components/layout/Screen";
 import { Header } from "@/components/layout/Header";
 import { DebtFormSheet } from "@/components/DebtFormSheet";
@@ -19,6 +20,7 @@ import {
   BudgetProgressBar,
   Button,
   Card,
+  Celebration,
   CurrencyInput,
   ErrorState,
   Input,
@@ -61,6 +63,30 @@ export default function DebtDetailScreen() {
     staleTime: 5 * 60 * 1000,
   });
   const listRow = listQuery.data?.debts.find((d) => d.id === id) ?? null;
+
+  // Emotional peak: the debt is paid off — same trigger + gating as the
+  // goals screen's "Completed 🎉" moment (session minimum, 120-day/version
+  // cooldowns all live in lib/store-review).
+  const debtPaidOff = debt.data ? debt.data.balanceCents <= 0 : false;
+  useEffect(() => {
+    if (debtPaidOff) maybeRequestReview("debt_paid_off");
+  }, [debtPaidOff]);
+
+  // Separately, fire the particle burst only for a payoff that happens
+  // WHILE this screen is open — not for a debt that was already paid off on
+  // arrival. previousPaidOffRef starts `undefined` so the first balance we
+  // ever observe just gets recorded, never treated as a transition.
+  const previousPaidOffRef = useRef<boolean | undefined>(undefined);
+  const [justPaidOff, setJustPaidOff] = useState(false);
+  useEffect(() => {
+    if (!debt.data) return;
+    const paidOff = debt.data.balanceCents <= 0;
+    const previous = previousPaidOffRef.current;
+    previousPaidOffRef.current = paidOff;
+    if (previous !== undefined && !previous && paidOff) {
+      setJustPaidOff(true);
+    }
+  }, [debt.data]);
 
   const removeDebt = useMutation({
     mutationFn: () => api.debts.remove(id),
@@ -179,6 +205,7 @@ export default function DebtDetailScreen() {
             <Text className="mt-2 font-sans text-xs text-muted-foreground">
               {formatCurrency(paidCents, { compact: true })} paid so far
             </Text>
+            <Celebration trigger={justPaidOff} />
           </View>
         </Card>
 

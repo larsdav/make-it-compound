@@ -335,6 +335,19 @@ isolation is enforced at the routing layer by a Durable Object keyed on user id.
   fires, regardless of the recipient's local time. The former 22:00–07:00
   quiet-hours gate (`lib/push/quiet-hours.ts` + its urgent-type bypass) was
   deleted; per-channel pref toggles are the only send/no-send controls.
+  **Producer-side send windows (2026-07-09) are timing-SHAPING, not a gate:**
+  the three high-frequency fanout push producers (daily-safe-to-spend,
+  weekly-digest, wins) enqueue with a per-user CF Queues `delaySeconds`
+  (`sendWindowDelaySeconds`, fanout-producer.ts) that shifts delivery into
+  09:00–20:59 in `profiles.preferred_timezone` — nothing is ever dropped,
+  and event-driven pushes (threshold/anomaly/reauth) stay immediate. See
+  [engagement-and-progress.md](engagement-and-progress.md) §Delivery timing.
+- **Win of the Week bell/push leg (2026-07-09):** `winOneUser` (wins.ts)
+  writes a `system` row (`metadata.subtype:"win_of_week"`, deterministic id
+  `win_week_<sha(user|weekStart)>`) + `deliverNotification` on first insert,
+  gated by `milestones_enabled`; the Friday email keeps its separate
+  `email_wins_enabled` gate. Previously the win was the one weekly
+  engagement type with no in-app/push delivery.
 - **Winback push complement (Gap 12):** the day-1 and day-7 winback stages
   also send a native push directly via `dispatchPushIfTokens` from the
   consumer cron (day 7 reuses the AI observation as the body; day 30 is

@@ -106,7 +106,9 @@ flow) would use the transaction-mode pooler; DDL would use the direct connection
 - **Append-only log/audit tables are pruned by `cleanupLogs` in the daily cron**
   (`src/workers/cron/daily.ts`, 2026-06-29). Each is a bounded `DELETE` on its
   timestamp column: `notification_log` (`sent_at`, 365d), `weekly_wins` +
-  `budget_health_scores` (`created_at`, 730d), and `merchant_intelligence_audit`
+  `budget_health_scores` (`created_at`, 730d), `user_activity_days`
+  (`first_seen_at`, 730d — the day-level engagement ledger, migration 0128),
+  and `merchant_intelligence_audit`
   + `fund_metrics_audit` (`called_at`, 30d — these two had schema comments
   PROMISING 30-day retention that no code delivered until now).
   (`plaid_item_errors` left the list 2026-07-01 — the table was dropped by

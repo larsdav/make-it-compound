@@ -128,7 +128,7 @@ export async function GET() {
 
       // Stamp profiles.last_active_at (throttled 60s/user); also refreshes the
       // active_sessions row above.
-      await refreshSessionActivity(env.DB_CORE, { userId: user.id, supabaseSid: sid, ip });
+      await refreshSessionActivity(env.DB_CORE, { userId: user.id, supabaseSid: sid, ip, platform: "mobile" });
     } catch (err) {
       log.warn("activity_stamp_failed", { userId: user.id, err });
     }

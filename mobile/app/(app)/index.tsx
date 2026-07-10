@@ -18,6 +18,9 @@ import { WeeklyPulse } from "@/components/WeeklyPulse";
 import { OutstandingInvoiceBanner } from "@/components/OutstandingInvoiceBanner";
 import { CoachTasksCard } from "@/components/CoachTasksCard";
 import { HomeworkCard } from "@/components/HomeworkCard";
+import { HealthScoreCard } from "@/components/HealthScoreCard";
+import { GettingStartedChecklist } from "@/components/GettingStartedChecklist";
+import { RoundupCard } from "@/components/RoundupCard";
 import { MethodSection } from "@/components/method-dashboard";
 import {
   Button,
@@ -276,6 +279,10 @@ export default function DashboardScreen() {
           </Pressable>
         </View>
 
+        {/* Post-onboarding setup checklist — hides itself once dismissed,
+            all done, or once the essentials (bank/budget/goal) are done. */}
+        <GettingStartedChecklist />
+
         {/* Serving cached data while the refetch fails (offline / server
             blip) — say how old it is rather than replacing data with an
             error screen. Pull-to-refresh retries. */}
@@ -427,6 +434,11 @@ export default function DashboardScreen() {
           </View>
         </View>
 
+        {/* Health score preview — taps through to the full Progress screen. */}
+        <View className="mt-4">
+          <HealthScoreCard />
+        </View>
+
         {/* Quick links to the secondary money screens */}
         <ScrollView
           horizontal
@@ -561,6 +573,10 @@ export default function DashboardScreen() {
 
         {/* Weekly AI insight + win (server-cached weekly; dismiss syncs to web) */}
         <WeeklyPulse />
+
+        {/* "Round up this week" nudge — renders nothing once applied for the
+            week or when there's nothing to round up / no goal to apply it to. */}
+        <RoundupCard />
 
         {/* Coach-assigned action items + goal proposals (renders nothing without a coach) */}
         <CoachTasksCard />

@@ -44,6 +44,10 @@ describe("cleanupLogs retention sweep", () => {
       [core,  "notification_log",            "sent_at"],
       [core,  "weekly_wins",                 "created_at"],
       [core,  "budget_health_scores",        "created_at"],
+      // user_activity_days joined 2026-07-09 (migration 0128) — the day-level
+      // engagement ledger keeps the same 2-year window as the score/wins
+      // history it joins against.
+      [core,  "user_activity_days",          "first_seen_at"],
       [cache, "merchant_intelligence_audit", "called_at"],
       [cache, "fund_metrics_audit",          "called_at"],
     ];
@@ -56,10 +60,10 @@ describe("cleanupLogs retention sweep", () => {
       expect(String(call!.bindings[0])).toMatch(/^\d{4}-\d{2}-\d{2}T/);
     }
 
-    // Exactly the five sweeps, routed correctly (no cross-DB leakage; the
+    // Exactly the six sweeps, routed correctly (no cross-DB leakage; the
     // audit DB no longer has a retention row here — its audit_log/webhook
     // sweeps live in the archive functions, not cleanupLogs).
-    expect(core).toHaveLength(3);
+    expect(core).toHaveLength(4);
     expect(audit).toHaveLength(0);
     expect(cache).toHaveLength(2);
   });
@@ -68,6 +72,6 @@ describe("cleanupLogs retention sweep", () => {
     env.DB_CORE._stmt.run.mockRejectedValueOnce(new Error("d1 unavailable"));
     await expect(cleanupLogs(env as unknown as Parameters<typeof cleanupLogs>[0])).resolves.toBeUndefined();
     // The remaining core + cache sweeps still ran despite the failure.
-    expect(core.length + cache.length).toBe(5);
+    expect(core.length + cache.length).toBe(6);
   });
 });

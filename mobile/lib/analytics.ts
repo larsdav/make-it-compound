@@ -24,6 +24,10 @@ export type MobileEvent =
   | "coach_intro_booked"
   | "report_viewed"
   | "insight_dismissed"
+  // Progress screen view (growth) — already in the server's CLIENT_EVENTS
+  // allowlist (app/api/analytics/event/route.ts); registered here so the
+  // mobile Progress screen can emit it too.
+  | "health_score_viewed"
   // App lifecycle (Gap 12) — metadata: cold_start / minutes_since_background
   // / notification_type / screen / from_tab / to_tab.
   | "app_opened"

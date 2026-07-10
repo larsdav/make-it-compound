@@ -96,6 +96,7 @@ Each domain spec uses this skeleton:
 | [budget-methods.md](budget-methods.md) | First-class budget methods, Plan Ahead setup flow, coach three-bucket surfaces |
 | [ai-features.md](ai-features.md) | The wired AI surfaces, models, caching, fallbacks, Vectorize isolation |
 | [notifications-and-realtime.md](notifications-and-realtime.md) | In-app + email + push, NotificationHub DO, WebSocket invalidation |
+| [engagement-and-progress.md](engagement-and-progress.md) | Activity ledger (DAU/retention), Progress surface, streaks/badges, send windows, push priming |
 | [data-lifecycle-and-retention.md](data-lifecycle-and-retention.md) | Account deletion, archival, retention schedule, R2 cold storage |
 | [security.md](security.md) | Non-negotiables, encryption, API security, audit log, anomaly detection |
 | [database-and-migrations.md](database-and-migrations.md) | Six D1 DBs, migration discipline, query rules, indexes, sharding |

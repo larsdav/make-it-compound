@@ -52,18 +52,69 @@ export function adminEmailBind(env: { ADMIN_EMAIL?: string }): string {
 }
 
 /**
+ * Local-time send window for user-facing push producers (2026-07-09).
+ *
+ * The 09:00 UTC dispatcher lands pushes at 1–4am for US timezones (quiet
+ * hours were removed 2026-07-07 — per-channel prefs are the only send/no-send
+ * control, so TIMING is handled here at the producer instead). Returns the
+ * per-message `delaySeconds` that shifts delivery into a 09:00–20:59 window
+ * in the user's `profiles.preferred_timezone`:
+ *   • no/invalid timezone, or already inside the window → 0 (send now)
+ *   • otherwise → seconds until the next 09:00 local, capped at CF Queues'
+ *     12h delay maximum (a 21:00-local edge case lands ~08:59 — close enough).
+ *
+ * Delay only shifts DELIVERY: `runDate`/`weekStart`/dedupe keys stay frozen at
+ * producer time, so a delayed message still writes the intended day's row.
+ */
+export function sendWindowDelaySeconds(
+  timezone: string | null | undefined,
+  now: Date = new Date(),
+): number {
+  if (!timezone) return 0;
+  let minutes: number;
+  try {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone: timezone, hour12: false, hour: "2-digit", minute: "2-digit",
+    }).formatToParts(now);
+    const h = Number(parts.find((p) => p.type === "hour")?.value);
+    const m = Number(parts.find((p) => p.type === "minute")?.value);
+    if (!Number.isFinite(h) || !Number.isFinite(m)) return 0;
+    minutes = (h % 24) * 60 + m; // some ICU locales render midnight as "24"
+  } catch {
+    return 0; // unknown/garbage tz string — fail toward sending now
+  }
+  const WINDOW_START = 9 * 60;   // 09:00 local
+  const WINDOW_END   = 21 * 60;  // last send 20:59 local
+  if (minutes >= WINDOW_START && minutes < WINDOW_END) return 0;
+  const untilStart =
+    minutes < WINDOW_START ? WINDOW_START - minutes : 24 * 60 - minutes + WINDOW_START;
+  return Math.min(untilStart * 60, 43_200); // CF Queues max delay: 12h
+}
+
+/** A producer scan row: bare user id, or id + a delivery delay. */
+export type FanoutTarget = string | { id: string; delaySeconds?: number };
+
+/**
  * Queue.sendBatch is capped at 100 messages per call. Chunk larger lists into
  * 100-message batches. (Previously a private helper in daily.ts — hoisted here
- * so every producer uses one implementation.)
+ * so every producer uses one implementation.) Entries may carry a per-message
+ * `delaySeconds` (send-window shifting); bare messages send immediately.
  */
 export async function sendFanoutBatch(
   queue:    Queue<unknown>,
-  messages: FanoutQueueMessage[],
+  messages: Array<FanoutQueueMessage | { body: FanoutQueueMessage; delaySeconds?: number }>,
 ): Promise<void> {
   const CHUNK = 100;
-  for (let i = 0; i < messages.length; i += CHUNK) {
-    const slice = messages.slice(i, i + CHUNK);
-    await queue.sendBatch(slice.map((body) => ({ body })));
+  const entries = messages.map((m) =>
+    "kind" in m ? { body: m, delaySeconds: undefined } : m,
+  );
+  for (let i = 0; i < entries.length; i += CHUNK) {
+    const slice = entries.slice(i, i + CHUNK);
+    await queue.sendBatch(
+      slice.map(({ body, delaySeconds }) =>
+        delaySeconds && delaySeconds > 0 ? { body, delaySeconds } : { body },
+      ),
+    );
   }
 }
 
@@ -83,7 +134,7 @@ export async function sendFanoutBatch(
  */
 export async function scanAndEnqueue(
   queue:       Queue<unknown>,
-  nextPage:    (cursor: string, limit: number) => Promise<string[]>,
+  nextPage:    (cursor: string, limit: number) => Promise<FanoutTarget[]>,
   makeMessage: (userId: string) => FanoutQueueMessage,
   pageSize     = 1_000,
 ): Promise<number> {
@@ -93,12 +144,16 @@ export async function scanAndEnqueue(
   // far past the shard-needed threshold. Prevents an unbounded loop if a
   // buggy nextPage ever returns a non-advancing cursor.
   for (let guard = 0; guard < 5_000; guard++) {
-    const ids = await nextPage(cursor, pageSize);
-    if (ids.length === 0) break;
-    await sendFanoutBatch(queue, ids.map(makeMessage));
-    total += ids.length;
-    if (ids.length < pageSize) break;
-    cursor = ids[ids.length - 1]!;
+    const page = await nextPage(cursor, pageSize);
+    if (page.length === 0) break;
+    const targets = page.map((t) => (typeof t === "string" ? { id: t } : t));
+    await sendFanoutBatch(
+      queue,
+      targets.map((t) => ({ body: makeMessage(t.id), delaySeconds: t.delaySeconds })),
+    );
+    total += targets.length;
+    if (targets.length < pageSize) break;
+    cursor = targets[targets.length - 1]!.id;
   }
   return total;
 }

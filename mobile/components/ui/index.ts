@@ -37,3 +37,5 @@ export { NoteCard, type NoteCardProps } from "./NoteCard";
 export { InsightCard, type InsightCardProps } from "./InsightCard";
 export { TrendChip, type TrendChipProps } from "./TrendChip";
 export { StatePickerSheet, type StatePickerSheetProps } from "./StatePickerSheet";
+// ── Engagement primitives ──
+export { Celebration, type CelebrationProps } from "./Celebration";

@@ -16,6 +16,7 @@ export { BillsSkeleton } from "./screens/BillsSkeleton";
 export { GoalsSkeleton } from "./screens/GoalsSkeleton";
 export { ForecastSkeleton } from "./screens/ForecastSkeleton";
 export { ReportsSkeleton } from "./screens/ReportsSkeleton";
+export { ProgressSkeleton } from "./screens/ProgressSkeleton";
 export { SubscriptionsSkeleton } from "./screens/SubscriptionsSkeleton";
 export { TaxesSkeleton } from "./screens/TaxesSkeleton";
 export { InterestSkeleton } from "./screens/InterestSkeleton";

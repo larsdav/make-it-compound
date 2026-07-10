@@ -1,18 +1,26 @@
 import { useEffect, useRef, useState } from "react";
-import { Text, View } from "react-native";
+import { AppState, Text, View } from "react-native";
 import { Redirect, Tabs, router } from "expo-router";
+import * as Notifications from "expo-notifications";
 import { useSession } from "../../hooks/useSession";
 import { useCurrentUser } from "../../hooks/useCurrentUser";
 import { useRealtime } from "../../hooks/useRealtime";
 import { useSessionFollow } from "../../hooks/useSessionFollow";
 import { useAuthStore } from "../../stores/auth";
-import { performPushTap, pushNotificationType, registerForPushNotifications } from "../../lib/push";
+import {
+  performPushTap,
+  pushNotificationType,
+  registerForPushNotifications,
+  registerForPushNotificationsIfGranted,
+} from "../../lib/push";
+import { recordPrimingDeclined, recordPrimingShown, shouldShowPushPriming } from "../../lib/push-priming";
 import { trackEvent } from "../../lib/analytics";
 import { pendingColdStartTap } from "../_layout";
 import { TabBar } from "../../components/layout/TabBar";
 import { Screen } from "../../components/layout/Screen";
 import { LegalReacceptScreen } from "../../components/LegalReacceptScreen";
 import { BootErrorScreen } from "../../components/BootErrorScreen";
+import { PushPrimingModal } from "../../components/PushPrimingModal";
 import { Button, Skeleton } from "../../components/ui";
 
 /** Subscription gate wall — boot's `gate` is the same server-side answer the
@@ -95,16 +103,31 @@ function BootSkeleton() {
 
 export default function AppLayout() {
   const { session, isInitialized, isCoach, mfaRequired, mfaEnrollRequired } = useSession();
-  const { profile, gate, gateReason, staleLegalDocs, isLoading, isBootError, refetch } = useCurrentUser();
+  const {
+    profile,
+    gate,
+    gateReason,
+    staleLegalDocs,
+    isLoading,
+    isBootError,
+    refetch,
+    unreadCount,
+  } = useCurrentUser();
   const [pushRegistered, setPushRegistered] = useState(false);
-  // Guard so we only consume the cold-start tap once per mount.
+  const [showPushPriming, setShowPushPriming] = useState(false);
+  // Guard so we only consume the cold-start tap / check push priming once per mount.
   const coldStartHandled = useRef(false);
+  const primingChecked = useRef(false);
 
-  // Register the native push token once per signed-in launch.
+  // Silent token (re)registration once per signed-in launch — never prompts.
+  // The cold OS permission ask instead goes through the priming modal below,
+  // which calls registerForPushNotifications() (the prompting variant) with
+  // context. This still keeps an already-granted token fresh on every boot
+  // (reinstall, OS-level token rotation).
   useEffect(() => {
     if (session && !pushRegistered) {
       setPushRegistered(true);
-      void registerForPushNotifications();
+      void registerForPushNotificationsIfGranted();
     }
   }, [session, pushRegistered]);
 
@@ -138,6 +161,38 @@ export default function AppLayout() {
       screen_navigated_to: target ?? "none",
     });
   }, [appReady]);
+
+  // Push-permission priming: once the app is fully in its normal
+  // authenticated state (not mid-boot/paywall/onboarding), ask
+  // lib/push-priming's gate whether to show the soft in-app ask before the
+  // real OS prompt. Checked once per mount — an enable/decline answer either
+  // way shouldn't re-surface the modal again this session.
+  useEffect(() => {
+    if (!appReady || primingChecked.current) return;
+    primingChecked.current = true;
+    shouldShowPushPriming()
+      .then((show) => setShowPushPriming(show))
+      .catch(() => {
+        // Fail closed — never show on an unexpected error.
+      });
+  }, [appReady]);
+
+  // App-icon badge sync: the foreground notification handler sets
+  // shouldSetBadge: true on receipt (lib/push.ts), but nothing previously
+  // cleared it as notifications were read in-app — the badge only ever grew.
+  // Mirror the server's unread count on every change and whenever the app
+  // returns to the foreground (covers reads that happened elsewhere, e.g. a
+  // push tap while backgrounded, or clearing them on the web).
+  useEffect(() => {
+    const syncBadge = () => {
+      Notifications.setBadgeCountAsync(unreadCount ?? 0).catch(() => {});
+    };
+    syncBadge();
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state === "active") syncBadge();
+    });
+    return () => sub.remove();
+  }, [unreadCount]);
 
   // Live invalidation socket (NotificationHub DO) — foreground only.
   useRealtime(Boolean(session) && gate === "allow");
@@ -192,34 +247,55 @@ export default function AppLayout() {
     return <Redirect href="/onboarding/welcome" />;
   }
 
+  const handleEnablePush = () => {
+    void recordPrimingShown();
+    void registerForPushNotifications();
+    setShowPushPriming(false);
+  };
+
+  const handleDismissPriming = () => {
+    void recordPrimingDeclined();
+    setShowPushPriming(false);
+  };
+
   return (
-    <Tabs
-      tabBar={(props) => <TabBar {...props} variant="consumer" />}
-      screenOptions={{ headerShown: false }}
-    >
-      <Tabs.Screen name="index" options={{ title: "Home" }} />
-      <Tabs.Screen name="budget" options={{ title: "Budget" }} />
-      <Tabs.Screen name="transactions" options={{ title: "Transactions" }} />
-      <Tabs.Screen name="accounts" options={{ title: "Accounts" }} />
-      <Tabs.Screen name="coach" options={{ title: "Coach" }} />
-      {/* The screens below live under the tab navigator but get no tab —
-          reached from the dashboard header/quick links. The custom TabBar
-          skips unknown names. */}
-      <Tabs.Screen name="settings" options={{ title: "Settings" }} />
-      <Tabs.Screen name="goals" options={{ title: "Goals" }} />
-      <Tabs.Screen name="debts" options={{ title: "Debts" }} />
-      <Tabs.Screen name="reports" options={{ title: "Reports" }} />
-      <Tabs.Screen name="wrapped" options={{ title: "Wrapped" }} />
-      <Tabs.Screen name="net-worth" options={{ title: "Net Worth" }} />
-      <Tabs.Screen name="notifications" options={{ title: "Notifications" }} />
-      <Tabs.Screen name="subscriptions" options={{ title: "Subscriptions" }} />
-      <Tabs.Screen name="bills" options={{ title: "Bills" }} />
-      <Tabs.Screen name="forecast" options={{ title: "Forecast" }} />
-      <Tabs.Screen name="analytics" options={{ title: "Analytics" }} />
-      <Tabs.Screen name="taxes" options={{ title: "Taxes" }} />
-      <Tabs.Screen name="interest" options={{ title: "Interest Paid" }} />
-      <Tabs.Screen name="calculator" options={{ title: "Calculator" }} />
-      <Tabs.Screen name="ask" options={{ title: "Ask" }} />
-    </Tabs>
+    <>
+      <Tabs
+        tabBar={(props) => <TabBar {...props} variant="consumer" />}
+        screenOptions={{ headerShown: false }}
+      >
+        <Tabs.Screen name="index" options={{ title: "Home" }} />
+        <Tabs.Screen name="budget" options={{ title: "Budget" }} />
+        <Tabs.Screen name="transactions" options={{ title: "Transactions" }} />
+        <Tabs.Screen name="accounts" options={{ title: "Accounts" }} />
+        <Tabs.Screen name="coach" options={{ title: "Coach" }} />
+        {/* The screens below live under the tab navigator but get no tab —
+            reached from the dashboard header/quick links. The custom TabBar
+            skips unknown names. */}
+        <Tabs.Screen name="settings" options={{ title: "Settings" }} />
+        <Tabs.Screen name="goals" options={{ title: "Goals" }} />
+        <Tabs.Screen name="debts" options={{ title: "Debts" }} />
+        <Tabs.Screen name="reports" options={{ title: "Reports" }} />
+        <Tabs.Screen name="progress" options={{ title: "Progress" }} />
+        <Tabs.Screen name="wrapped" options={{ title: "Wrapped" }} />
+        <Tabs.Screen name="net-worth" options={{ title: "Net Worth" }} />
+        <Tabs.Screen name="notifications" options={{ title: "Notifications" }} />
+        <Tabs.Screen name="subscriptions" options={{ title: "Subscriptions" }} />
+        <Tabs.Screen name="bills" options={{ title: "Bills" }} />
+        <Tabs.Screen name="forecast" options={{ title: "Forecast" }} />
+        <Tabs.Screen name="analytics" options={{ title: "Analytics" }} />
+        <Tabs.Screen name="taxes" options={{ title: "Taxes" }} />
+        <Tabs.Screen name="interest" options={{ title: "Interest Paid" }} />
+        <Tabs.Screen name="calculator" options={{ title: "Calculator" }} />
+        <Tabs.Screen name="ask" options={{ title: "Ask" }} />
+      </Tabs>
+      {/* Soft in-app ask before the real OS permission dialog — gated by
+          lib/push-priming.ts; see the shouldShowPushPriming effect above. */}
+      <PushPrimingModal
+        isOpen={showPushPriming}
+        onEnable={handleEnablePush}
+        onDismiss={handleDismissPriming}
+      />
+    </>
   );
 }

@@ -49,6 +49,7 @@ const NAV: NavItem[] = [
 
   { label: "Goals & Debts",href: "/app/goals",        icon: GoalIcon,     section: "planning", mobile: "primary" },
   { label: "Reports",      href: "/app/reports",      icon: ReportIcon,   section: "planning" },
+  { label: "Progress",     href: "/app/progress",     icon: ProgressIcon, section: "planning" },
   { label: "Analytics",    href: "/app/analytics",    icon: ChartIcon,    section: "planning" },
   { label: "Forecast",     href: "/app/forecast",     icon: ForecastIcon, section: "planning" },
   { label: "Retirement",   href: "/app/retirement",   icon: ChartIcon,    section: "planning", plus: true },
@@ -70,6 +71,7 @@ const NAV: NavItem[] = [
   { label: "Payments",        href: "/coach/payments",        icon: BillIcon,   section: "staff", roles: ["coach"] },
   { label: "Coach Settings",  href: "/coach/settings",        icon: GearIcon,   section: "staff", roles: ["coach"] },
   { label: "Admin Dashboard", href: "/admin",                 icon: ShieldIcon, section: "staff", roles: ["admin"] },
+  { label: "Engagement",      href: "/admin/engagement",      icon: ChartIcon,  section: "staff", roles: ["admin"] },
   { label: "My Clients",      href: "/admin/clients",         icon: CoachIcon,  section: "staff", roles: ["admin"] },
   { label: "Coaches",         href: "/admin/coaches",         icon: CoachIcon,  section: "staff", roles: ["admin"] },
   { label: "All Users",       href: "/admin/users",           icon: ListIcon,   section: "staff", roles: ["admin"] },
@@ -886,6 +888,13 @@ function ReportIcon() {
   return (
     <svg className="w-[18px] h-[18px]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 17v-2a4 4 0 014-4h6m-6-4l4 4-4 4M3 6v12a2 2 0 002 2h6" />
+    </svg>
+  );
+}
+function ProgressIcon() {
+  return (
+    <svg className="w-[18px] h-[18px]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.196-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118l-3.976-2.888c-.784-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z" />
     </svg>
   );
 }

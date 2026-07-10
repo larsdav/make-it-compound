@@ -51,6 +51,15 @@ export interface ReviewState {
 
 const FRESH_STATE: ReviewState = { sessions: 0, promptedAt: null, promptedVersion: null };
 
+/** Positive-moment triggers eligible to request a review — see the module
+ *  doc for the "never on launch/login/errors/paywall/settings" rule. Keep
+ *  this list in sync with every `maybeRequestReview` call site. */
+export type ReviewTrigger =
+  | "goal_completed"
+  | "debt_paid_off"
+  | "weekly_win_viewed"
+  | "monthly_report_saved";
+
 /** Session-scoped: when an error surface was last shown (never persisted). */
 let lastErrorShownAt: number | null = null;
 /** Prevents two triggers racing past the async gates in the same session. */
@@ -111,10 +120,26 @@ export async function recordAppSession(): Promise<void> {
 }
 
 /**
+ * Current recorded app-session count (the same counter `recordAppSession`
+ * increments) — exposed so other engagement gates (e.g. lib/push-priming.ts's
+ * session-minimum check) share this one counter instead of drifting with a
+ * second one. Fails closed (returns 0, the conservative value for a gate
+ * keyed on "at least N sessions") on any storage error.
+ */
+export async function getSessionCount(): Promise<number> {
+  try {
+    const raw = await SecureStore.getItemAsync(KEY);
+    return parseReviewState(raw).sessions;
+  } catch {
+    return 0;
+  }
+}
+
+/**
  * The awaitable core of maybeRequestReview — exported for tests only.
  * Resolves without throwing in every case.
  */
-export async function attemptReview(trigger: string): Promise<void> {
+export async function attemptReview(trigger: ReviewTrigger): Promise<void> {
   if (attemptInFlight) return;
   attemptInFlight = true;
   try {
@@ -148,6 +173,6 @@ export async function attemptReview(trigger: string): Promise<void> {
  * passes. Fire-and-forget: returns immediately, never throws/rejects, never
  * blocks UI. Call from POSITIVE moments only.
  */
-export function maybeRequestReview(trigger: string): void {
+export function maybeRequestReview(trigger: ReviewTrigger): void {
   void attemptReview(trigger);
 }

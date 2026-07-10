@@ -123,7 +123,15 @@ const recentRefreshes = new Map<string, number>();
 
 export async function refreshSessionActivity(
   db: D1Database,
-  args: { userId: string; supabaseSid: string | null; ip?: string | null },
+  args: {
+    userId: string;
+    supabaseSid: string | null;
+    ip?: string | null;
+    /** Which client this request came from — recorded on the first activity
+     *  of each UTC day in user_activity_days (web middleware passes "web",
+     *  /api/mobile/boot passes "mobile"). */
+    platform?: "web" | "mobile";
+  },
 ): Promise<void> {
   // Throttle per (user, sid) — or per user when there is no sid. The native
   // Bearer path (mobile) reaches this from /api/mobile/boot, which is excluded
@@ -142,6 +150,13 @@ export async function refreshSessionActivity(
     db.prepare(
       "UPDATE profiles SET last_active_at = ? WHERE id = ?",
     ).bind(ts, args.userId),
+    // Day-level activity ledger (migration 0128) — powers DAU/WAU/retention
+    // and check-in streaks. Only the first write of each UTC day inserts;
+    // the 60s throttle above keeps the attempt rate sane.
+    db.prepare(
+      "INSERT INTO user_activity_days (user_id, day, platform) VALUES (?, ?, ?) " +
+      "ON CONFLICT (user_id, day) DO NOTHING",
+    ).bind(args.userId, ts.slice(0, 10), args.platform ?? null),
   ];
   if (args.supabaseSid) {
     statements.unshift(

@@ -22,7 +22,7 @@
 import type { D1Database, KVNamespace, Queue } from "@cloudflare/workers-types";
 import type { CompoundEnv } from "@/lib/db/env";
 import { computeSafeToSpend } from "@/lib/budget/safe-to-spend";
-import { scanAndEnqueue, ENGAGEMENT_ELIGIBLE_SQL, adminEmailBind } from "./fanout-producer";
+import { scanAndEnqueue, sendWindowDelaySeconds, ENGAGEMENT_ELIGIBLE_SQL, adminEmailBind } from "./fanout-producer";
 import { recordCronRun, recordCronMetric } from "./heartbeat";
 import { logger } from "@/lib/log";
 
@@ -127,7 +127,7 @@ export async function runDailySafeToSpendCron(env: DailySafeToSpendEnv): Promise
     async (cursor, limit) => {
       const { results } = await env.DB_CORE
         .prepare(
-          `SELECT p.id AS user_id
+          `SELECT p.id AS user_id, p.preferred_timezone AS tz
            FROM profiles p
            WHERE p.onboarding_completed_at IS NOT NULL
              AND ${ENGAGEMENT_ELIGIBLE_SQL}
@@ -136,8 +136,13 @@ export async function runDailySafeToSpendCron(env: DailySafeToSpendEnv): Promise
            LIMIT ?`,
         )
         .bind(adminEmailBind(env), cursor, limit)
-        .all<{ user_id: string }>();
-      return (results ?? []).map((r) => r.user_id);
+        .all<{ user_id: string; tz: string | null }>();
+      // Shift delivery into the user's 09:00–20:59 local window — the 09:00
+      // UTC dispatch lands 1–4am for US timezones otherwise.
+      return (results ?? []).map((r) => ({
+        id: r.user_id,
+        delaySeconds: sendWindowDelaySeconds(r.tz),
+      }));
     },
     (userId) => ({ kind: "daily_safe_to_spend", userId, runDate }),
     SCAN_PAGE,

@@ -1686,3 +1686,38 @@ CREATE INDEX IF NOT EXISTS idx_wrapped_shares_user_year
   ON wrapped_shares(user_id, year);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_wrapped_shares_active
   ON wrapped_shares(user_id, year) WHERE revoked_at IS NULL;
+
+-- ── user_activity_days (migration 0128) ─────────────────────────────────────
+-- Per-day activity ledger — the DAU/WAU/retention + streak substrate.
+-- INSERT OR IGNORE'd from the same throttled path that stamps
+-- profiles.last_active_at (lib/sessions.ts refreshSessionActivity: web
+-- middleware + /api/mobile/boot), so writes are already capped at 1/min/user
+-- and only the first write of a UTC day inserts. platform = which client saw
+-- the user first that day. Purged after 730 days by the daily cron; deleted
+-- with the account.
+CREATE TABLE IF NOT EXISTS user_activity_days (
+  user_id       TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  day           TEXT NOT NULL,              -- UTC calendar day, YYYY-MM-DD
+  platform      TEXT,                       -- 'web' | 'mobile' | NULL
+  first_seen_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  PRIMARY KEY (user_id, day)
+);
+CREATE INDEX IF NOT EXISTS idx_user_activity_days_day
+  ON user_activity_days(day);
+
+-- ── user_achievements (migration 0129) ──────────────────────────────────────
+-- Badge ledger for the Progress surface. Definitions (title/copy/emoji) live
+-- in lib/achievements/badges.ts, NOT here — the ledger only records which
+-- badge was earned when, plus a frozen `meta` JSON of the numbers that earned
+-- it (recomputation drift can never un-earn a badge). Granted claim-first via
+-- INSERT OR IGNORE (referrals-ledger idempotency family). Never age-purged;
+-- deleted with the account.
+CREATE TABLE IF NOT EXISTS user_achievements (
+  user_id   TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  badge_key TEXT NOT NULL,
+  earned_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  meta      TEXT,
+  PRIMARY KEY (user_id, badge_key)
+);
+CREATE INDEX IF NOT EXISTS idx_user_achievements_user
+  ON user_achievements(user_id, earned_at DESC);

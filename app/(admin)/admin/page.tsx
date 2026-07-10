@@ -433,6 +433,7 @@ export default async function AdminOverviewPage() {
         <QuickLink href="/admin/coaches" label="Coaches"    description="All coaches on the platform" />
         <QuickLink href="/admin/recurring-streams" label="Recurring Streams" description="Plaid-detected recurring streams (debug)" />
         <QuickLink href="/admin/testimonials" label="Testimonials" description="Review member stories for the homepage" />
+        <QuickLink href="/admin/engagement" label="Engagement" description="DAU/WAU/MAU and signup-cohort retention" />
       </div>
 
       <section>

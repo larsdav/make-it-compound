@@ -1,13 +1,16 @@
-import { Pressable, ScrollView, Switch, Text, View } from "react-native";
+import { useCallback, useEffect, useState } from "react";
+import { AppState, Linking, Pressable, ScrollView, Switch, Text, View } from "react-native";
 import { useMutation, useQuery } from "@tanstack/react-query";
+import * as Notifications from "expo-notifications";
 import type { NotificationPreferences, NotificationPreferencesPatch } from "@compound/shared";
 import { api } from "./../lib/api";
 import { queryKeys } from "./../constants/queryKeys";
 import { queryClient } from "./../lib/queryClient";
 import { messageForError } from "./../lib/errors/messages";
+import { registerForPushNotifications } from "./../lib/push";
 import { Screen } from "./layout/Screen";
 import { Header } from "./layout/Header";
-import { ErrorState, Skeleton, useToast } from "./ui";
+import { Button, ErrorState, Skeleton, useToast } from "./ui";
 import { colors } from "./../constants/colors";
 import { MIN_TOUCH_TARGET } from "./../constants/spacing";
 
@@ -113,6 +116,64 @@ function ChoiceRow<T extends string | number>({
 }
 
 /**
+ * OS-level push permission status, driven directly by expo-notifications —
+ * independent of the server-side toggles below, which only control WHICH
+ * notification types the server sends (they're inert if the OS permission
+ * itself is off). Re-checks on mount and whenever the app returns to the
+ * foreground, so coming back from the OS Settings app reflects immediately.
+ * Renders nothing once permission is granted (or before the first check
+ * resolves) — this is a status row, not a loading state worth a skeleton.
+ */
+function PushStatusRow() {
+  const [status, setStatus] = useState<Notifications.PermissionStatus | null>(null);
+
+  const checkStatus = useCallback(async () => {
+    try {
+      const settings = await Notifications.getPermissionsAsync();
+      setStatus(settings.status);
+    } catch {
+      // Leave status as-is — a failed check just skips rendering the row.
+    }
+  }, []);
+
+  useEffect(() => {
+    void checkStatus();
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state === "active") void checkStatus();
+    });
+    return () => sub.remove();
+  }, [checkStatus]);
+
+  if (status === "denied") {
+    return (
+      <View
+        className="mx-4 mt-4 flex-row items-center justify-between rounded-xl px-3 py-2"
+        style={{ backgroundColor: colors.warningSurface }}
+      >
+        <Text className="flex-1 pr-2 font-sans text-sm font-medium" style={{ color: colors.warning }}>
+          Push is off at the system level
+        </Text>
+        <Button variant="secondary" size="sm" onPress={() => void Linking.openSettings()}>
+          Open Settings
+        </Button>
+      </View>
+    );
+  }
+
+  if (status === "undetermined") {
+    return (
+      <View className="mx-4 mt-4">
+        <Button variant="secondary" size="sm" onPress={() => void registerForPushNotifications()}>
+          Enable push notifications
+        </Button>
+      </View>
+    );
+  }
+
+  return null;
+}
+
+/**
  * Notification-preferences screen body, shared by the consumer
  * ((app)/settings/notifications) and coach ((coach)/settings/notifications)
  * routes — the preference set is per-user, not per-role, so both zones
@@ -176,6 +237,7 @@ export function NotificationPreferencesScreen() {
   return (
     <Screen>
       <Header title="Notifications" />
+      <PushStatusRow />
       <ScrollView contentContainerStyle={{ paddingBottom: 40 }}>
         {GROUPS.map((group) => (
           <View key={group.title}>

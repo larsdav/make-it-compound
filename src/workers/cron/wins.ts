@@ -12,7 +12,7 @@ import type { D1Database, Queue, KVNamespace } from "@cloudflare/workers-types";
 import { detectWin, mondayOfThisWeek } from "@/lib/wins/detector";
 import { signUnsubToken } from "@/lib/unsub-token";
 import { getReferralCodeForEmail } from "@/lib/referrals";
-import { scanAndEnqueue, ENGAGEMENT_ELIGIBLE_SQL, adminEmailBind } from "./fanout-producer";
+import { scanAndEnqueue, sendWindowDelaySeconds, ENGAGEMENT_ELIGIBLE_SQL, adminEmailBind } from "./fanout-producer";
 import { recordCronRun, recordCronMetric } from "./heartbeat";
 import { logger } from "@/lib/log";
 
@@ -29,6 +29,15 @@ interface WinsCronEnv {
   ENVIRONMENT?:  string;
   /** Platform-admin email — engagement-eligibility bypass (see fanout-producer). */
   ADMIN_EMAIL?:  string;
+  // Bell + push leg (2026-07-09) — present on the consumer worker at runtime;
+  // optional so detector-only tests don't have to stub delivery bindings.
+  // Without DB_NOTIFS + NOTIFICATION_HUB the bell/push leg self-skips.
+  DB_NOTIFS?:        D1Database;
+  NOTIFICATION_HUB?: import("@cloudflare/workers-types").DurableObjectNamespace;
+  FCM_SERVICE_ACCOUNT_JSON?: string;
+  VAPID_PUBLIC_KEY?:  string;
+  VAPID_PRIVATE_KEY?: string;
+  VAPID_SUBJECT?:     string;
 }
 
 /** Producer page size for the eligible-user scan. */
@@ -63,13 +72,53 @@ export async function winOneUser(
 
   const prefs = await env.DB_CORE
     .prepare(
-      `SELECT p.full_name, COALESCE(np.email_wins_enabled, 1) AS wins_enabled
+      `SELECT p.full_name,
+              COALESCE(np.email_wins_enabled, 1) AS wins_enabled,
+              COALESCE(np.milestones_enabled, 1) AS milestones_enabled
        FROM profiles p
        LEFT JOIN notification_preferences np ON np.user_id = p.id
        WHERE p.id = ? LIMIT 1`,
     )
     .bind(userId)
-    .first<{ full_name: string | null; wins_enabled: number }>();
+    .first<{ full_name: string | null; wins_enabled: number; milestones_enabled: number }>();
+
+  // ── Bell + push leg (2026-07-09) ─────────────────────────────────────────
+  // The win used to be email-only — the one weekly engagement type with no
+  // in-app/push delivery, while lower-value alerts all had one. Same pattern
+  // as daily-safe-to-spend: a `system`-type row with metadata.subtype (avoids
+  // a notifications CHECK rebuild), deterministic id keyed to the week, push
+  // only on first insert. Gated on the Milestones & Celebrations toggle
+  // (migration 0120) — the email keeps its own email_wins_enabled gate below.
+  if (prefs?.milestones_enabled && env.DB_NOTIFS && env.NOTIFICATION_HUB) {
+    try {
+      const idSeed = `${userId}|win_week|${weekStart}`;
+      const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(idSeed));
+      const idHash = Array.from(new Uint8Array(buf)).slice(0, 8).map((b) => b.toString(16).padStart(2, "0")).join("");
+      const notifId = `win_week_${idHash}`;
+      const title = `🎉 ${win.winTitle}`;
+
+      const bell = await env.DB_NOTIFS
+        .prepare(
+          `INSERT OR IGNORE INTO notifications
+             (id, user_id, type, title, body, action_url, metadata)
+           VALUES (?, ?, 'system', ?, ?, '/app', ?)`,
+        )
+        .bind(
+          notifId, userId, title, win.winNarrative,
+          JSON.stringify({ subtype: "win_of_week", weekStart, winType: win.winType }),
+        )
+        .run();
+      if ((bell.meta?.changes ?? 0) > 0) {
+        const { deliverNotification } = await import("../push-delivery");
+        await deliverNotification(env as never, userId, {
+          id: notifId, type: "system", title, body: win.winNarrative, actionUrl: "/app",
+        }).catch(() => undefined);
+      }
+    } catch (err) {
+      log.warn("win_bell_failed", { userId, err });
+    }
+  }
+
   if (!prefs?.wins_enabled) return;
 
   const firstName  = (prefs.full_name?.split(" ")[0] ?? "there").trim() || "there";
@@ -131,7 +180,7 @@ export async function runWinsCron(env: WinsCronEnv): Promise<void> {
     async (cursor, limit) => {
       const { results } = await env.DB_CORE
         .prepare(
-          `SELECT p.id AS user_id
+          `SELECT p.id AS user_id, p.preferred_timezone AS tz
            FROM profiles p
            WHERE p.onboarding_completed_at IS NOT NULL
              AND ${ENGAGEMENT_ELIGIBLE_SQL}
@@ -140,8 +189,13 @@ export async function runWinsCron(env: WinsCronEnv): Promise<void> {
            LIMIT ?`,
         )
         .bind(adminEmailBind(env), cursor, limit)
-        .all<{ user_id: string }>();
-      return (results ?? []).map((r) => r.user_id);
+        .all<{ user_id: string; tz: string | null }>();
+      // The bell/push leg makes timing matter: shift delivery into the
+      // user's 09:00–20:59 local window (Friday 15:00 UTC is 7–8am Pacific).
+      return (results ?? []).map((r) => ({
+        id: r.user_id,
+        delaySeconds: sendWindowDelaySeconds(r.tz),
+      }));
     },
     (userId) => ({ kind: "weekly_win", userId, weekStart, runDate }),
     SCAN_PAGE,

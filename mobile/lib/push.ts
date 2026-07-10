@@ -133,21 +133,14 @@ export async function presentForegroundPush(
   }
 }
 
-/** Ask permission (no-op if already granted) and upsert the native token.
- *  Returns true when a token was registered. Never throws. */
-export async function registerForPushNotifications(): Promise<boolean> {
-  // Remote push is not supported in Expo Go (removed in SDK 53). Skip
-  // registration silently — a dev build is required to test push.
-  if (Constants.appOwnership === "expo") return false;
-
+/**
+ * Shared tail of registration once permission is already known to be
+ * granted: creates the Android channels, mints/refreshes the native token,
+ * and upserts it server-side. Returns true when a token was registered.
+ * Never throws (caught internally — callers can rely on a plain boolean).
+ */
+async function completeRegistration(): Promise<boolean> {
   try {
-    const settings = await Notifications.getPermissionsAsync();
-    let status = settings.status;
-    if (status !== "granted") {
-      status = (await Notifications.requestPermissionsAsync()).status;
-    }
-    if (status !== "granted") return false;
-
     if (Platform.OS === "android") {
       // Per-category channels so users get granular OS-level control. Ids
       // must match the server's androidChannelForType map in
@@ -192,8 +185,9 @@ export async function registerForPushNotifications(): Promise<boolean> {
     // Token type differs by platform: Android's device push token IS the FCM
     // registration token, but iOS's is a raw APNs token that FCM v1 rejects.
     // So on iOS we mint the FCM token via RN Firebase (dynamically imported so
-    // the native module never loads in Expo Go / the vitest suite). The early
-    // Expo-Go guard above means this only runs in a real dev/prod build.
+    // the native module never loads in Expo Go / the vitest suite). The
+    // Expo-Go guard in the callers means this only runs in a real dev/prod
+    // build.
     let token: string | null;
     if (Platform.OS === "ios") {
       const { default: messaging } = await import("@react-native-firebase/messaging");
@@ -208,8 +202,56 @@ export async function registerForPushNotifications(): Promise<boolean> {
     await api.devices.register(token, Platform.OS === "ios" ? "ios" : "android");
     return true;
   } catch (err) {
-    // Permission prompts and token fetches can fail on simulators / fresh
-    // installs — log, never block app startup.
+    // Token fetches can fail on simulators / fresh installs — log, never
+    // block app startup.
+    Sentry.captureException(err);
+    return false;
+  }
+}
+
+/** Ask permission (no-op if already granted) and upsert the native token.
+ *  May show the OS permission dialog — pair with the priming flow
+ *  (lib/push-priming.ts) rather than calling this cold. Returns true when a
+ *  token was registered. Never throws. */
+export async function registerForPushNotifications(): Promise<boolean> {
+  // Remote push is not supported in Expo Go (removed in SDK 53). Skip
+  // registration silently — a dev build is required to test push.
+  if (Constants.appOwnership === "expo") return false;
+
+  try {
+    const settings = await Notifications.getPermissionsAsync();
+    let status = settings.status;
+    if (status !== "granted") {
+      status = (await Notifications.requestPermissionsAsync()).status;
+    }
+    if (status !== "granted") return false;
+    return await completeRegistration();
+  } catch (err) {
+    // Permission prompts can fail on simulators / fresh installs — log,
+    // never block app startup.
+    Sentry.captureException(err);
+    return false;
+  }
+}
+
+/**
+ * Silent token (re)registration for an ALREADY-granted permission — never
+ * shows the OS prompt. Safe to call unconditionally on every authenticated
+ * app boot (unlike {@link registerForPushNotifications}) so a token refresh
+ * (reinstall, OS-level token rotation) keeps reaching the server without
+ * risking a cold, context-free permission prompt. Returns false (a no-op)
+ * when permission isn't already granted — pair with the priming flow
+ * (lib/push-priming.ts) or `registerForPushNotifications` to actually ask.
+ * Never throws.
+ */
+export async function registerForPushNotificationsIfGranted(): Promise<boolean> {
+  if (Constants.appOwnership === "expo") return false;
+
+  try {
+    const settings = await Notifications.getPermissionsAsync();
+    if (settings.status !== "granted") return false;
+    return await completeRegistration();
+  } catch (err) {
     Sentry.captureException(err);
     return false;
   }

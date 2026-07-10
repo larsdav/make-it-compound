@@ -196,6 +196,17 @@ runs off the request path so user requests never block.
   user). See [notifications-and-realtime.md](notifications-and-realtime.md).
 - `src/workers/push-delivery.ts` — native push dispatch.
 - `src/workers/fanout.ts` + `src/workers/cron/fanout-producer.ts` — fanout queue.
+  - **Send windows (2026-07-09).** `scanAndEnqueue` accepts per-target
+    `delaySeconds` and the three high-frequency push producers
+    (daily-safe-to-spend, weekly-digest, wins) shift each user's message into
+    a 09:00–20:59 window in `profiles.preferred_timezone` via
+    `sendWindowDelaySeconds` (0 on missing/invalid tz — fail toward sending;
+    capped at CF Queues' 12h max). `runDate`/`weekStart`/dedupe keys freeze at
+    producer time, so a delayed message still writes the intended day's row.
+    The inline net-worth-milestones + wrapped crons are NOT windowed (low
+    volume — documented gap). The wins consumer also delivers a bell/push leg
+    (`milestones_enabled`-gated) alongside the email — full contract in
+    [engagement-and-progress.md](engagement-and-progress.md).
   - **Engagement-producer eligibility (2026-07-09).** Every engagement producer
     (daily-safe-to-spend, weekly-digest, wins, weekly-score, nudge,
     monthly-report, wrapped) selects users via the shared

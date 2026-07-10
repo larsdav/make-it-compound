@@ -2273,3 +2273,74 @@ export type CoachServicesResponse        = z.infer<typeof coachServicesResponseS
 export type CoachInvoiceResponse         = z.infer<typeof coachInvoiceSchema>;
 export type CoachInvoicesResponse        = z.infer<typeof coachInvoicesResponseSchema>;
 export type CoachInvoiceMutationResponse = z.infer<typeof coachInvoiceMutationResponseSchema>;
+
+// ── Progress (engagement P1 — /api/progress) ────────────────────────────────
+// Mirror of lib/progress ProgressData. Streaks are tolerance-banded: a month/
+// week with no data is `null`/absent (pause), never counted as a break.
+
+export const progressBadgeSchema = z.object({
+  key:         z.string(),
+  emoji:       z.string(),
+  title:       z.string(),
+  description: z.string(),
+  category:    z.string(),
+  /** null = not yet earned (locked badge — render greyed with description). */
+  earnedAt:    z.string().nullable(),
+});
+
+export const progressResponseSchema = z.object({
+  scoreHistory: z.array(z.object({ weekStart: z.string(), score: z.number() })),
+  currentScore: z.number().nullable(),
+  scoreDelta:   z.number().nullable(),
+  greenWeeks:   z.object({ current: z.number(), best: z.number(), threshold: z.number() }),
+  monthsUnderBudget: z.object({
+    available: z.boolean(),
+    current:   z.number(),
+    best:      z.number(),
+    months:    z.array(z.object({ month: z.string(), onBudget: z.boolean().nullable() })),
+  }),
+  wins: z.array(z.object({
+    weekStart:    z.string(),
+    winType:      z.string(),
+    winTitle:     z.string(),
+    winNarrative: z.string(),
+  })),
+  badges:      z.array(progressBadgeSchema),
+  memberSince: z.string().nullable(),
+});
+export type ProgressResponse = z.infer<typeof progressResponseSchema>;
+
+// ── Getting-started checklist (/api/getting-started) ────────────────────────
+// Mirror of the web dashboard's GettingStartedChecklist items — labels/order/
+// done-conditions must stay in lockstep with DashboardBelowFold.tsx.
+
+export const gettingStartedItemSchema = z.object({
+  key:   z.string(),
+  label: z.string(),
+  done:  z.boolean(),
+  /** Web route the item links to — mobile maps it via its push-route table. */
+  href:  z.string(),
+  hint:  z.string().optional(),
+});
+export const gettingStartedResponseSchema = z.object({
+  items:          z.array(gettingStartedItemSchema),
+  dismissed:      z.boolean(),
+  essentialsDone: z.boolean(),
+});
+export type GettingStartedResponse = z.infer<typeof gettingStartedResponseSchema>;
+
+// ── Weekly round-up (/api/roundup) ───────────────────────────────────────────
+
+export const roundupResponseSchema = z.object({
+  totalCents:  z.number(),
+  txnCount:    z.number(),
+  windowStart: z.string().nullable(),
+  eligibleGoals: z.array(z.object({
+    id:                 z.string(),
+    name:               z.string(),
+    emoji:              z.string().nullable(),
+    currentAmountCents: z.number(),
+    targetAmountCents:  z.number(),
+  })),
+});
+export type RoundupResponse = z.infer<typeof roundupResponseSchema>;

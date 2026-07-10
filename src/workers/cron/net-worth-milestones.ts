@@ -23,6 +23,8 @@ import type { CompoundEnv } from "@/lib/db/env";
 import { loadHouseholdNetWorth } from "@/lib/net-worth";
 import { detectNetWorthMilestone } from "@/lib/milestones/net-worth";
 import { notify } from "@/lib/notifications";
+import { grantAchievements } from "@/lib/achievements";
+import { invalidateProgressCache } from "@/lib/progress";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "cron.net-worth-milestones" });
@@ -67,15 +69,34 @@ export async function runNetWorthMilestonesCron(env: CompoundEnv): Promise<void>
       const milestone = detectNetWorthMilestone(current, priorPeak, prev);
       if (!milestone || milestone.kind !== "ladder") continue;
 
+      // Dedupe id carries the USER (2026-07-09 fix): notifications.id is a
+      // global PK and notify()'s deterministic mode INSERT OR IGNOREs on it,
+      // so the old un-scoped `networth-<rung>` id meant the SECOND household
+      // member to cross a rung collided with the first's row and was silently
+      // swallowed. Ids must hash in the target user (see
+      // existingNotificationIds' contract in lib/notifications.ts). Already-
+      // crossed rungs can't re-fire under the new key — detection only
+      // triggers on a prev→current crossing.
       const id = await notify({
         userId:    user_id,
         type:      "net_worth_milestone",
         title:     milestone.title,
         body:      milestone.narrative,
         actionUrl: "/app/net-worth",
-        dedupeId:  `networth-${milestone.amountCents}`,
+        dedupeId:  `networth-${milestone.amountCents}-${user_id}`,
       }, env);
       if (id) sent++;
+
+      // Permanent badge-shelf record riding the same moment (silent — the
+      // notify above IS the celebration). Threshold badges key off the
+      // household net worth this crossing just confirmed.
+      const badgeKeys: Array<{ key: string }> = [];
+      if (current >= 10_000_00)  badgeKeys.push({ key: "net_worth_10k" });
+      if (current >= 100_000_00) badgeKeys.push({ key: "net_worth_100k" });
+      if (badgeKeys.length > 0) {
+        const granted = await grantAchievements(env.DB_CORE, user_id, badgeKeys);
+        if (granted.length > 0) await invalidateProgressCache(env.KV_CACHE, user_id);
+      }
     } catch (err) {
       log.warn("user_milestone_failed", { userId: user_id, err });
     }

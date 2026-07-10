@@ -95,6 +95,13 @@ export const TABLES: TableSpec[] = [
     columns: "id, coach_id, status, invited_at, accepted_at, removed_at" },
   { table: "weekly_wins",                 db: "core",   label: "weekly_wins",              filter: "user_id_eq",
     columns: "id, win_type, win_title, win_narrative, week_start, email_sent_at" },
+  // Engagement & Progress (migrations 0128–0129, 2026-07-09). The activity
+  // ledger is personal data (which days the user opened the app) and the
+  // badge ledger is user-generated history — both belong in the export.
+  { table: "user_activity_days",          db: "core",   label: "activity_days",            filter: "user_id_eq",
+    columns: "day, platform, first_seen_at" },
+  { table: "user_achievements",           db: "core",   label: "achievements",             filter: "user_id_eq",
+    columns: "badge_key, earned_at, meta" },
   // Budget-method tables (Sprints 1–5). Archived budget_setup rows are
   // included deliberately — they are the user's restorable previous setups.
   { table: "budget_setup",                db: "core",   label: "budget_setup",             filter: "user_id_eq",

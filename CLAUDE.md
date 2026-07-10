@@ -36,6 +36,7 @@ reverted/deleted/regressed.
 | Budget methods (Plan Ahead, zero-based, 50/30/20), setup flows, coach method cards, method-aware AI summaries | [specs/budget-methods.md](specs/budget-methods.md) |
 | AI surfaces, models, caching, fallbacks, Vectorize isolation | [specs/ai-features.md](specs/ai-features.md) |
 | In-app + email + push, NotificationHub DO, realtime invalidation | [specs/notifications-and-realtime.md](specs/notifications-and-realtime.md) |
+| Activity ledger (DAU/retention), Progress surface, streaks/badges, send windows, push priming | [specs/engagement-and-progress.md](specs/engagement-and-progress.md) |
 | Account deletion, archival, retention, R2 cold storage | [specs/data-lifecycle-and-retention.md](specs/data-lifecycle-and-retention.md) |
 | Identity rule, encryption, audit, anomaly, rate limits, headers | [specs/security.md](specs/security.md) |
 | Six D1 DBs, migration discipline, query rules, sharding | [specs/database-and-migrations.md](specs/database-and-migrations.md) |
@@ -566,6 +567,18 @@ in the linked spec.
     restores <12mo (clears `cancelled_at`, bumps `reactivated_at`); gated cancelled users →
     `/app/reactivate`; winback emails cron-driven (day 1/7/30, never from the webhook).
     ([specs/subscriptions-and-billing.md](specs/subscriptions-and-billing.md))
+- **Engagement & Progress (2026-07-09).** Day-level activity writes ride
+  `refreshSessionActivity` ONLY (`user_activity_days`, migration 0128 — never add a
+  bespoke writer); badges (`user_achievements`, 0129) grant claim-first + SILENT via
+  `grantAchievements`, and any grant outside `computeProgressForUser` must call
+  `invalidateProgressCache`. Streaks are tolerance-banded (no-data pauses, never
+  breaks; grants key off the BEST run — a badge is never un-earned). No app-open
+  streaks, no leaderboards, no variable rewards — outcome-aligned mechanics only.
+  The three high-frequency push producers (daily-safe-to-spend, weekly-digest, wins)
+  enqueue with per-user `sendWindowDelaySeconds` (09:00–20:59 local shaping; NOT a
+  quiet-hours gate). Deterministic notification dedupe ids MUST hash in the target
+  user id — notifications.id is a global PK (the 2026-07-09 net-worth rung fix).
+  ([specs/engagement-and-progress.md](specs/engagement-and-progress.md))
 - **Budget-threshold alerts must match the budget page's envelope math**
   (`amount_cents + rollover_cents`, same exclusions + refund-netting;
   [lib/budget/threshold-alerts.ts](lib/budget/threshold-alerts.ts) from `incrementalSync` vs

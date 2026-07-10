@@ -54,6 +54,13 @@ export const queryKeys = {
   taxSummary: (year: number) => ["tax-summary", year] as const,
   weeklyInsight: ["insights", "weekly"] as const,
   weeklyWin: ["wins", "weekly"] as const,
+  /** GET /api/progress — shared by HealthScoreCard's dashboard preview and
+   *  the full Progress screen so one fetch warms both. */
+  progress: ["progress"] as const,
+  /** GET /api/getting-started — the post-onboarding setup checklist. */
+  gettingStarted: ["getting-started"] as const,
+  /** GET /api/roundup — the weekly round-up nudge. */
+  roundup: ["roundup"] as const,
   wealthBuilding: ["wealth-building"] as const,
   spendingInsights: ["insights", "spending"] as const,
   netWorth: ["net-worth"] as const,
